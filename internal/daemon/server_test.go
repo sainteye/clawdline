@@ -348,9 +348,9 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 			t.Fatalf("Save identity: %v", err)
 		}
 		if _, err := nextconfig.Open(dir).Set(map[string]any{
-			cloud.KeyEnabled:  true,
-			cloud.KeyAPIBase:  cloudBackend.URL,
-			cloud.KeyRelayURL: relayURL,
+			domaincloud.KeyEnabled:  true,
+			domaincloud.KeyAPIBase:  cloudBackend.URL,
+			domaincloud.KeyRelayURL: relayURL,
 		}); err != nil {
 			t.Fatalf("seed cloud settings: %v", err)
 		}

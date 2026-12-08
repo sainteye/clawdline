@@ -7255,7 +7255,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.BrowserInviteHistoryLimit"
+      "internal/transport/cloud/enrollment.BrowserInviteHistoryLimit"
     ]
   },
   {
@@ -7274,7 +7274,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.BrowserInviteNameLimit"
+      "internal/transport/cloud/enrollment.BrowserInviteNameLimit"
     ]
   },
   {
@@ -7313,7 +7313,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.BrowserInvitesLiveLimit"
+      "internal/transport/cloud/enrollment.BrowserInvitesLiveLimit"
     ]
   },
   {
@@ -8497,7 +8497,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.IdentityPairingLifetimeLimit"
+      "internal/transport/cloud/enrollment.IdentityPairingLifetimeLimit"
     ]
   },
   {
@@ -8888,7 +8888,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.RawRekeyIntervalSecondsLimit"
+      "internal/transport/cloud/enrollment.RawRekeyIntervalSecondsLimit"
     ]
   },
   {

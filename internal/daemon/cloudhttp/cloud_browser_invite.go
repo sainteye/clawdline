@@ -8,14 +8,9 @@ import (
 	"strings"
 
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
-
-// CloudBrowserInviteLine is a Cloud link that can invite browsers.
-type CloudBrowserInviteLine interface {
-	BrowserInvites() *cloudtransport.BrowserInvites
-}
 
 // maxBrowserInviteBody bounds every invitation request body: an expiry
 // word, an id and a bool.
@@ -163,17 +158,16 @@ func decodeInviteBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	return true
 }
 
-func (s *Service) cloudBrowserInvites(w http.ResponseWriter) (*cloudtransport.BrowserInvites, bool) {
-	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
-	if !ok {
+func (s *Service) cloudBrowserInvites(w http.ResponseWriter) (*enrollment.BrowserInvites, bool) {
+	if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_off", "The Cloud line is off in this app's settings.")
 		return nil, false
 	}
-	holder, ok := line.(CloudBrowserInviteLine)
-	if !ok || holder.BrowserInvites() == nil {
+	enroll := s.enrollment()
+	if enroll == nil || enroll.Invites == nil {
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_not_signed_in",
 			"This machine is not connected to a Clawdline Cloud account. Run `clawdline cloud login` first.")
 		return nil, false
 	}
-	return holder.BrowserInvites(), true
+	return enroll.Invites, true
 }

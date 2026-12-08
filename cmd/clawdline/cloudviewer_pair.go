@@ -167,7 +167,7 @@ func viewerPairRun(ctx context.Context, out io.Writer, client *cloud.AccountClie
 	fmt.Fprintf(out, cliCopy("viewer", "pair_offer", "Machine fingerprint %s\nRun on that machine: clawdline cloud pair --offer %s\nWaiting for encrypted handover…\n"), expectedFingerprint, offer.Fragment())
 	for time.Now().Before(deadline) {
 		claim, err := client.ClaimViewerPairing(ctx, identity.ViewerCredential, start.PairingID, start.ClaimNonce)
-		if errors.Is(err, cloud.ErrPairingPending) {
+		if errors.Is(err, domain.ErrPairingPending) {
 			if err := viewerWait(ctx, 5*time.Second); err != nil {
 				return err
 			}

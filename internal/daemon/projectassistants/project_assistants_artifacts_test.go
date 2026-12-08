@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -294,7 +295,7 @@ func TestProjectAssistantOutputCloudRead(t *testing.T) {
 	}
 	// Start at the verified encrypted-channel seam and exercise the generated
 	// decoder, pairing grant, actual router and bounded complete Cloud reply.
-	pin := f.pin(t, "output-reader", adaptercloud.ScopeReadOnly, false)
+	pin := f.pin(t, "output-reader", domaincloud.ScopeReadOnly, false)
 	public, _ := base64.StdEncoding.DecodeString(pin.PublicKey)
 	bridge := cloudops.Bridge{MachineID: f.key.MachineID, Router: f.cloudRouter(), AllowCommands: func() bool { return true }}
 	fields := map[string]any{"type": "project-assistants.output", "session": cloudops.MachineReplySession, "request": strings.Repeat("<", 128), "machine_id": f.key.MachineID, "bot_id": f.key.BotID, "conversation_id": x.Conversation.ID, "message_id": cards[0].ID, "id": cards[0].Output.ID, "artifact_id": "", "offset": 0}

@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"io"
 	"net"
 	"net/http"
@@ -926,7 +927,7 @@ type browserFixtureDirect struct {
 
 func (f *browserFixture) newDirect(id string, v *browserFixtureViewer) *browserFixtureDirect {
 	d := &browserFixtureDirect{f: f, id: id, frames: map[string]uint64{}, terminal: v.terminal}
-	d.l = &Link{identity: adaptercloud.Identity{MachineID: "synthetic-machine"}, opts: LinkOptions{Now: time.Now}, settings: adaptercloud.Settings{TerminalDirect: true}, direct: directCarrier{loopback: true, noSTUN: true}, terminals: terminalManager{connections: map[string]*terminalConnection{}, metadata: func(context.Context, string, *terminalConnection) error { return nil }}}
+	d.l = &Link{identity: adaptercloud.Identity{MachineID: "synthetic-machine"}, opts: LinkOptions{Now: time.Now}, settings: cloudport.Settings{TerminalDirect: true}, direct: directCarrier{loopback: true, noSTUN: true}, terminals: terminalManager{connections: map[string]*terminalConnection{}, metadata: func(context.Context, string, *terminalConnection) error { return nil }}}
 	se := webrtc.SettingEngine{}
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetIncludeLoopbackCandidate(true)

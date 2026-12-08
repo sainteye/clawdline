@@ -29,10 +29,7 @@ import (
 )
 
 // Options configure one transport.
-// ErrRekeyOverload is a bounded raw-control admission refusal.
 const RawRekeyPendingLimit = 8
-
-var ErrRekeyOverload = errors.New("content_key_offer_overloaded")
 
 type Options struct {
 	// RawRekeyOffer runs in a bounded worker, outside the socket reader.
@@ -856,7 +853,7 @@ func (t *Transport) admitTraced(raw []byte, directViewer string, h connectionhea
 		// binds the installed epoch, just as it does for Session requests.
 		// Legacy callers without an epoch still require the legacy master id.
 		if len(parts) != 3 || parts[2] != envelope.Sender ||
-			(t.opts.KeyEpoch == nil && envelope.KeyID != MasterKeyID) {
+			(t.opts.KeyEpoch == nil && envelope.KeyID != cloud.MasterKeyID) {
 			t.opts.Status.Dropped(DropWrongChannel)
 			return false
 		}
@@ -1288,7 +1285,7 @@ func (t *Transport) dispatchRawRekey(raw []byte) {
 	select {
 	case slots <- struct{}{}:
 	default:
-		t.logf("cloud: raw rekey refused: %v", ErrRekeyOverload)
+		t.logf("cloud: raw rekey refused: %v", cloud.ErrRekeyOverload)
 		return
 	}
 	body := append([]byte(nil), raw...)

@@ -6,10 +6,9 @@ package projectassistants
 // authorization revision for the same key makes the request stale.
 
 import (
-	"testing"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"testing"
 )
 
 func TestProjectAssistantCloudAccessDefectD1RePairDuringAdmission(t *testing.T) {
@@ -23,14 +22,14 @@ func TestProjectAssistantCloudAccessDefectD1RePairDuringAdmission(t *testing.T) 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newPAMatrix(t)
-			m.pair(t, "guest-writer", adaptercloud.ScopeOperate, true)
+			m.pair(t, "guest-writer", domaincloud.ScopeOperate, true)
 			before := m.grant(t, "guest-writer")
 			repaired := 0
 			m.p.setCaps(func() {
 				m.p.setCaps(nil)
 				repaired++
 				if tc.rotateKey {
-					m.pair(t, "guest-writer", adaptercloud.ScopeOperate, true)
+					m.pair(t, "guest-writer", domaincloud.ScopeOperate, true)
 					return
 				}
 				pin := m.pins["guest-writer"]

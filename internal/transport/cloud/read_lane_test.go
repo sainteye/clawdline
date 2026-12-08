@@ -374,7 +374,8 @@ func TestRuntimeReadDoesNotHoldOtherReadsOrKeyAuthority(t *testing.T) {
 		return cloudops.LocalResponse{Status: 200, Body: []byte(`{"places":[],"personas":[]}`)}, nil
 	})
 	l, fake := laneLink(t, router)
-	l.contentAuthority = &runtimeAuthority{}
+	var authorityMu sync.Mutex
+	l.authorityMu = &authorityMu
 	// Stop after releasing the held route, including on failure.
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -388,8 +389,8 @@ func TestRuntimeReadDoesNotHoldOtherReadsOrKeyAuthority(t *testing.T) {
 	}
 	deliver(t, l, 2, map[string]any{"type": "personas", "session": cloudops.MachineReplySession, "request": "fast"})
 	waitFor(t, "another read to answer while the first is held", func() bool { _, ok := publishedNamed(fake, "read:fast"); return ok })
-	if !l.contentAuthority.mu.TryLock() {
+	if !l.authorityMu.TryLock() {
 		t.Fatal("slow read prevents pairing/revocation from acquiring authority")
 	}
-	l.contentAuthority.mu.Unlock()
+	l.authorityMu.Unlock()
 }

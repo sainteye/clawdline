@@ -359,8 +359,8 @@ func TestProjectAssistantInputCloudBoundary(t *testing.T) {
 	for _, row := range []struct {
 		id, scope string
 		key       domaincloud.DeviceKey
-	}{{"input-owner", adaptercloud.ScopeOperate, ownerSigner}, {"input-reader", adaptercloud.ScopeReadOnly, readerSigner}} {
-		if err := pins.Pin(f.identity.AccountID, adaptercloud.PinnedDevice{DeviceID: row.id, PublicKey: base64.StdEncoding.EncodeToString(row.key.PublicKey()), Fingerprint: row.key.Fingerprint(), PairedAt: time.Now().Unix(), Scope: row.scope}); err != nil {
+	}{{"input-owner", domaincloud.ScopeOperate, ownerSigner}, {"input-reader", domaincloud.ScopeReadOnly, readerSigner}} {
+		if err := pins.Pin(f.identity.AccountID, domaincloud.PinnedDevice{DeviceID: row.id, PublicKey: base64.StdEncoding.EncodeToString(row.key.PublicKey()), Fingerprint: row.key.Fingerprint(), PairedAt: time.Now().Unix(), Scope: row.scope}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -375,7 +375,7 @@ func TestProjectAssistantInputCloudBoundary(t *testing.T) {
 		refused, e := pins.Refused(sender)
 		scope, other := pins.ViewerScope(sender)
 		allowed := err == nil && e == nil && other == nil && !refused && ok && bytes.Equal(current, key)
-		return cloudops.Authority{ClockReady: true, RosterReadable: true, RosterAllowsSender: allowed, WriteGateAllows: allowed && (!write || scope == adaptercloud.ScopeOperate), ViewerReadOnly: scope == adaptercloud.ScopeReadOnly}
+		return cloudops.Authority{ClockReady: true, RosterReadable: true, RosterAllowsSender: allowed, WriteGateAllows: allowed && (!write || scope == domaincloud.ScopeOperate), ViewerReadOnly: scope == domaincloud.ScopeReadOnly}
 	}
 	sequence := uint64(0)
 	call := func(sender string, key []byte, fields map[string]any) cloudops.Answer {

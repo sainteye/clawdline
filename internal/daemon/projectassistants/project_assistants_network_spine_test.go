@@ -289,7 +289,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 		if e = cloud.NewIdentityStore(keys.Dir()).Save(f.identity); e != nil {
 			t.Fatal(e)
 		}
-		_, e = f.s.settingsFile().Set(map[string]any{cloud.KeyEnabled: true, cloud.KeyAPIBase: backend.URL, cloud.KeyRelayURL: "ws" + strings.TrimPrefix(backend.URL, "http"), "project_assistants_enabled": false})
+		_, e = f.s.settingsFile().Set(map[string]any{domaincloud.KeyEnabled: true, domaincloud.KeyAPIBase: backend.URL, domaincloud.KeyRelayURL: "ws" + strings.TrimPrefix(backend.URL, "http"), "project_assistants_enabled": false})
 		if e != nil {
 			t.Fatal(e)
 		}

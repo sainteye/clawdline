@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"testing"
 	"time"
 )
@@ -8,9 +9,7 @@ import (
 func withPinnedClock(t *testing.T, at time.Time) *time.Time {
 	t.Helper()
 	now := at
-	saved := pinnedNow
-	pinnedNow = func() time.Time { return now }
-	t.Cleanup(func() { pinnedNow = saved })
+	t.Cleanup(domaincloud.SetPinnedNowForTest(func() time.Time { return now }))
 	return &now
 }
 

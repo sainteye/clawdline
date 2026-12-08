@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/daemon/cloudwiring"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 
 	"net/http"
 	"os"
@@ -18,7 +20,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/healthsealed"
 
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -64,27 +65,27 @@ func TestIdentityPairingRoutesEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	epochs := adaptercloud.ContentEpochStore{Dir: filepath.Join(cfg.Dir, "machine")}
-	identity := &cloudtransport.IdentityPairing{
+	identity := &enrollment.IdentityPairing{
 		AccountID: cfg.AccountID, AppOrigin: "https://app.clawdline.test",
-		Client: &adaptercloud.IdentityClient{BaseURL: cfg.BaseURL,
-			Credential: func(context.Context) (string, error) { return cfg.Credential, nil }},
-		Keys:   func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) { return key, secret, nil },
-		Epochs: epochs,
-		Log:    t.Logf,
+		Keys: func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) { return key, secret, nil },
+		Run:  cloudwiring.NewIdentityPairingRunner(cfg.BaseURL, cfg.Credential, epochs.Dir),
+		Log:  t.Logf,
 	}
 	dir := t.TempDir()
-	s := newRouteHarness(t, New(Options{StateDir: dir}))
+	svc := New(Options{StateDir: dir})
+	svc.SetEnrollment(&Enrollment{Identity: identity})
+	s := newRouteHarness(t, svc)
 	httptransport.SetCloudLine(dir, identityPairingLine{identity: identity})
 	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	read := func() cloudtransport.IdentityPairingState {
-		var st cloudtransport.IdentityPairingState
+	read := func() enrollment.IdentityPairingState {
+		var st enrollment.IdentityPairingState
 		_ = json.Unmarshal(identityRequest(s, true, http.MethodGet, "/v1/cloud/pairing/identity", "").Body.Bytes(), &st)
 		return st
 	}
-	until := func(ok func(cloudtransport.IdentityPairingState) bool) cloudtransport.IdentityPairingState {
+	until := func(ok func(enrollment.IdentityPairingState) bool) enrollment.IdentityPairingState {
 		for {
 			st := read()
 			if ok(st) {
@@ -102,15 +103,15 @@ func TestIdentityPairingRoutesEndToEnd(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: begin answered %d: %s", round, rec.Code, rec.Body)
 		}
-		var begun cloudtransport.IdentityPairingState
+		var begun enrollment.IdentityPairingState
 		_ = json.Unmarshal(rec.Body.Bytes(), &begun)
 		fragment := strings.TrimPrefix(begun.Link, "https://app.clawdline.test/#pairid=")
 		if fragment == begun.Link || begun.PairingID == "" {
 			t.Fatalf("%s: begin state %+v", round, begun)
 		}
 		os.WriteFile(filepath.Join(cfg.Dir, round+".qr"), []byte(fragment), 0o600)
-		confirm := until(func(st cloudtransport.IdentityPairingState) bool {
-			return st.Phase == cloudtransport.IdentityPairingConfirm
+		confirm := until(func(st enrollment.IdentityPairingState) bool {
+			return st.Phase == enrollment.IdentityPairingConfirm
 		})
 		viewer, err := waitFile(ctx, filepath.Join(cfg.Dir, round+".viewer-code"))
 		if err != nil {
@@ -121,16 +122,16 @@ func TestIdentityPairingRoutesEndToEnd(t *testing.T) {
 		if rec := identityRequest(s, true, http.MethodPost, "/v1/cloud/pairing/identity/decision", string(body)); rec.Code != http.StatusOK {
 			t.Fatalf("%s: decision answered %d: %s", round, rec.Code, rec.Body)
 		}
-		final := until(func(st cloudtransport.IdentityPairingState) bool {
-			return st.Phase != cloudtransport.IdentityPairingConfirm && st.Phase != cloudtransport.IdentityPairingHanding
+		final := until(func(st enrollment.IdentityPairingState) bool {
+			return st.Phase != enrollment.IdentityPairingConfirm && st.Phase != enrollment.IdentityPairingHanding
 		})
 		out, _ := json.Marshal(final)
 		os.WriteFile(filepath.Join(cfg.Dir, round+".result"), out, 0o600)
 		_, recorded, _ := epochs.Load(cfg.AccountID, master)
 		switch {
-		case round == "deny" && (final.Phase != cloudtransport.IdentityPairingDenied || recorded):
+		case round == "deny" && (final.Phase != enrollment.IdentityPairingDenied || recorded):
 			t.Fatalf("deny: final %+v, epoch recorded %v", final, recorded)
-		case round == "pair" && (final.Phase != cloudtransport.IdentityPairingPaired || !recorded):
+		case round == "pair" && (final.Phase != enrollment.IdentityPairingPaired || !recorded):
 			t.Fatalf("pair: final %+v, epoch recorded %v", final, recorded)
 		}
 	}

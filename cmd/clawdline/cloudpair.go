@@ -22,6 +22,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	"io"
 	"net"
 	"net/http"
@@ -31,7 +33,6 @@ import (
 	"strings"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/devices"
 	"github.com/sainteye/clawdline/internal/adapters/qrcode"
 	"github.com/sainteye/clawdline/internal/config"
@@ -144,12 +145,12 @@ func cloudPairFlags() (*flag.FlagSet, *string, *string, *time.Duration) {
 func cloudPairCommand(args []string) {
 	fs, scope, offer, wait := cloudPairFlags()
 	_ = fs.Parse(args)
-	if *scope != "" && !adaptercloud.ValidViewerScope(*scope) {
+	if *scope != "" && !domaincloud.ValidViewerScope(*scope) {
 		fail(errors.New(cliCopy("cloud", "grant.invalid_scope", "scope must be readonly or operate")))
 	}
 
 	if *offer != "" {
-		var state cloudtransport.PairingState
+		var state enrollment.PairingState
 		if err := cloudPairJSON(http.MethodPost, "/v1/cloud/pairing/offer",
 			map[string]any{"offer": strings.TrimSpace(*offer), "scope": *scope}, &state); err != nil {
 			fail(err)
@@ -158,7 +159,7 @@ func cloudPairCommand(args []string) {
 		return
 	}
 
-	var state cloudtransport.PairingState
+	var state enrollment.PairingState
 	if err := cloudPairJSON(http.MethodPost, "/v1/cloud/pairing", map[string]any{"scope": *scope}, &state); err != nil {
 		fail(err)
 	}
@@ -191,15 +192,15 @@ func cloudPairCommand(args []string) {
 
 	deadline := time.Now().Add(*wait)
 	for time.Now().Before(deadline) {
-		time.Sleep(cloudtransport.PairingPollInterval)
-		var now cloudtransport.PairingState
+		time.Sleep(enrollment.PairingPollInterval)
+		var now enrollment.PairingState
 		if err := cloudPairJSON(http.MethodGet, "/v1/cloud/pairing", nil, &now); err != nil {
 			fail(err)
 		}
 		switch now.Phase {
-		case cloudtransport.PairingPaired, cloudtransport.PairingFailed:
+		case enrollment.PairingPaired, enrollment.PairingFailed:
 			printPairingState(now)
-			if now.Phase == cloudtransport.PairingFailed {
+			if now.Phase == enrollment.PairingFailed {
 				os.Exit(1)
 			}
 			return
@@ -209,18 +210,18 @@ func cloudPairCommand(args []string) {
 	os.Exit(1)
 }
 
-func printPairingState(state cloudtransport.PairingState) {
+func printPairingState(state enrollment.PairingState) {
 	switch state.Phase {
-	case cloudtransport.PairingPaired:
+	case enrollment.PairingPaired:
 		fmt.Printf(cliCopy("cloud", "pair.paired", "paired     %s\n"), state.ViewerDeviceID)
 		fmt.Printf(cliCopy("cloud", "pair.browser", "browser    %s\n"), state.ViewerFingerprint)
 		fmt.Printf(cliCopy("cloud", "pair.machine", "machine    %s\n"), state.MachineFingerprint)
-		if state.Scope == adaptercloud.ScopeReadOnly {
+		if state.Scope == domaincloud.ScopeReadOnly {
 			fmt.Println(cliCopy("cloud", "pair.readonly", "           that browser may read; operating this machine is disabled"))
 		} else {
 			fmt.Println(cliCopy("cloud", "pair.access", "           that browser can now read and, if commands are on, drive this machine"))
 		}
-	case cloudtransport.PairingFailed:
+	case enrollment.PairingFailed:
 		fmt.Fprintf(os.Stderr, cliCopy("cloud", "pair.failed", "clawdline: the pairing did not complete: %s\n"), state.Error)
 	default:
 		fmt.Printf(cliCopy("cloud", "pair.phase", "pairing    %s\n"), state.Phase)
@@ -343,7 +344,7 @@ func cloudRotateCommand(args []string) {
 }
 
 func cloudGrantCommand(args []string) {
-	if len(args) != 2 || !adaptercloud.ValidViewerScope(args[1]) {
+	if len(args) != 2 || !domaincloud.ValidViewerScope(args[1]) {
 		fail(errors.New(cliCopy("cloud", "grant.usage", "usage: clawdline cloud grant <device-id> <readonly|operate>")))
 	}
 	var answer struct {

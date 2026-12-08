@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,11 +63,11 @@ func newUnverifiedFixture(t *testing.T) *unverifiedFixture {
 	}))
 	t.Cleanup(server.Close)
 	pins := adaptercloud.NewPinnedStore(t.TempDir())
-	if err := pins.Pin("account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: f.row.PublicKey}); err != nil {
+	if err := pins.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: f.row.PublicKey}); err != nil {
 		t.Fatal(err)
 	}
 	file := nextconfig.Open(t.TempDir())
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	f.spool, err = adaptercloud.NewSpool(adaptercloud.DefaultSpoolLimits(), nil, time.Now)
@@ -86,7 +87,7 @@ func newUnverifiedFixture(t *testing.T) *unverifiedFixture {
 		t.Fatal(err)
 	}
 	clock := func() time.Time { f.mu.Lock(); defer f.mu.Unlock(); return f.now }
-	f.l = &Link{file: file, settings: adaptercloud.Settings{Enabled: true}, pinned: pins,
+	f.l = &Link{readSettings: testReadSettingsFile(file), settings: cloudport.Settings{Enabled: true}, pinned: pins,
 		roster: adaptercloud.NewRoster(server.URL, "credential", clock), identity: adaptercloud.Identity{MachineID: "machine"},
 		machineIncarnation: "incarnation"}
 	f.svc = terminals.New(nil, func(p terminals.Principal) error { return f.l.TerminalViewerAccess(p.Device) })
@@ -97,7 +98,7 @@ func newUnverifiedFixture(t *testing.T) *unverifiedFixture {
 			f.mu.Unlock()
 		}}
 	f.l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: f.spool, MachineID: "machine", Signer: f.signer,
-		Secret: master, KeyID: adaptercloud.MasterKeyID}
+		Secret: master, KeyID: domaincloud.MasterKeyID}
 	f.l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "retire" {
 			f.mu.Lock()

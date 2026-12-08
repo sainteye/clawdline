@@ -34,10 +34,10 @@ package cloud
 
 import (
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"os"
 	"path/filepath"
 	"sort"
@@ -53,66 +53,6 @@ const PinnedFile = "paired-devices-v1.json"
 // ErrPinnedUnreadable is a pin file that exists and is not readable as one.
 var ErrPinnedUnreadable = errors.New("the paired-device file cannot be read")
 
-const ScopeReadOnly = "readonly"
-const ScopeOperate = "operate"
-
-var ErrViewerScope = errors.New("viewer scope must be readonly or operate")
-var ErrViewerNotPinned = errors.New("the viewer has no active local pin")
-
-func ValidViewerScope(scope string) bool { return scope == ScopeReadOnly || scope == ScopeOperate }
-
-// PinnedDevice is one browser this machine paired.
-//
-// `PublicKey` is standard padded base64 of 32 bytes — the same spelling the
-// sealed offer carried, kept rather than re-encoded so that the file and the
-// wire agree byte for byte. No private material is ever in this file: it holds
-// public keys, ids and times, which is why it is JSON a person can read.
-type PinnedDevice struct {
-	// Scope is machine-local authority. Empty preserves pre-scope grants.
-	Scope string `json:"scope,omitempty"`
-	// PairingPending distinguishes a readonly ceiling reservation from a
-	// completed handover; raw key exchange never treats it as a pairing pin.
-	PairingPending bool   `json:"pairing_pending,omitempty"`
-	DeviceID       string `json:"device_id"`
-	PublicKey      string `json:"public_key"`
-	Fingerprint    string `json:"fingerprint"`
-	// PairedAt is when this machine sealed the handover, in Unix seconds.
-	PairedAt int64 `json:"paired_at"`
-	// Name is what the person will recognise the browser by, as the offer's
-	// account and device ids allow. It is cosmetic and may be empty.
-	Name string `json:"name,omitempty"`
-	// RevokedAt is when this machine threw the device out, in Unix seconds.
-	// A revoked row is kept rather than deleted: the row is the refusal, and
-	// deleting it would let the cloud's roster quietly re-admit the device.
-	RevokedAt int64 `json:"revoked_at,omitempty"`
-	// Invited marks a browser admitted by a browser invitation rather than an
-	// account pairing. Such a browser has no Clawdline account of its own and
-	// may not use the words that run as this machine (cloudops checks).
-	Invited bool `json:"invited,omitempty"`
-	// ExpiresAt ends the admission, in Unix seconds; 0 never ends it. An
-	// expired row refuses its device exactly as a revoked one does, so the
-	// account roster cannot re-admit it either.
-	ExpiresAt int64 `json:"expires_at,omitempty"`
-}
-
-// pinnedNow is the clock expiry is judged by; tests replace it.
-var pinnedNow = time.Now
-
-// Expired reports whether this row's admission has ended by time.
-func (d PinnedDevice) Expired() bool {
-	return d.ExpiresAt != 0 && pinnedNow().Unix() >= d.ExpiresAt
-}
-
-// Active reports whether this row still admits its device.
-func (d PinnedDevice) Active() bool { return d.RevokedAt == 0 && !d.Expired() }
-
-func (d PinnedDevice) EffectiveScope() string {
-	if d.Scope == "" {
-		return ScopeOperate
-	}
-	return d.Scope
-}
-
 // ViewerScope returns the local ceiling. Missing pins retain legacy admission;
 // malformed, revoked or future scopes fail closed rather than becoming operate.
 func (s *PinnedStore) ViewerScope(sender string) (string, error) {
@@ -123,21 +63,21 @@ func (s *PinnedStore) ViewerScope(sender string) (string, error) {
 	for _, row := range rows {
 		if row.DeviceID == sender {
 			if !row.Active() {
-				return "", ErrViewerNotPinned
+				return "", domaincloud.ErrViewerNotPinned
 			}
-			if !ValidViewerScope(row.EffectiveScope()) {
-				return "", ErrViewerScope
+			if !domaincloud.ValidViewerScope(row.EffectiveScope()) {
+				return "", domaincloud.ErrViewerScope
 			}
 			return row.EffectiveScope(), nil
 		}
 	}
-	return ScopeOperate, nil
+	return domaincloud.ScopeOperate, nil
 }
 
 // SetScope changes only an existing active local pin, atomically and idempotently.
 func (s *PinnedStore) SetScope(sender, scope string) error {
-	if !ValidViewerScope(scope) {
-		return ErrViewerScope
+	if !domaincloud.ValidViewerScope(scope) {
+		return domaincloud.ErrViewerScope
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -155,24 +95,15 @@ func (s *PinnedStore) SetScope(sender, scope string) error {
 			return nil
 		}
 	}
-	return ErrViewerNotPinned
-}
-
-// Key answers the pinned public key, and whether the row holds a usable one.
-func (d PinnedDevice) Key() (ed25519.PublicKey, bool) {
-	raw, err := base64.StdEncoding.DecodeString(d.PublicKey)
-	if err != nil || len(raw) != ed25519.PublicKeySize {
-		return nil, false
-	}
-	return ed25519.PublicKey(raw), true
+	return domaincloud.ErrViewerNotPinned
 }
 
 // pinnedRecord is the file's shape. The account id is stored so that a record
 // left behind by a previous account is refused rather than half-used.
 type pinnedRecord struct {
-	Version   int            `json:"version"`
-	AccountID string         `json:"account_id"`
-	Devices   []PinnedDevice `json:"devices"`
+	Version   int                        `json:"version"`
+	AccountID string                     `json:"account_id"`
+	Devices   []domaincloud.PinnedDevice `json:"devices"`
 }
 
 // PinnedStore reads and writes the record.
@@ -215,13 +146,13 @@ func (s *PinnedStore) Path() string { return filepath.Join(s.dir, PinnedFile) }
 // Devices answers every row, newest pairing first, and whether the file could
 // be read at all. A caller that treats `false` as "no devices" has made the
 // mistake this store exists to prevent.
-func (s *PinnedStore) Devices() ([]PinnedDevice, error) {
+func (s *PinnedStore) Devices() ([]domaincloud.PinnedDevice, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.loadLocked(); err != nil {
 		return nil, err
 	}
-	out := append([]PinnedDevice(nil), s.record.Devices...)
+	out := append([]domaincloud.PinnedDevice(nil), s.record.Devices...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].PairedAt > out[j].PairedAt })
 	return out, nil
 }
@@ -294,16 +225,16 @@ func (s *PinnedStore) ActiveRekeyPin(account, viewer string) (ed25519.PublicKey,
 		return nil, err
 	}
 	if s.record.AccountID != account || account == "" {
-		return nil, ErrViewerNotPinned
+		return nil, domaincloud.ErrViewerNotPinned
 	}
 	for _, row := range s.record.Devices {
-		if row.DeviceID == viewer && row.Active() && !row.PairingPending && ValidViewerScope(row.EffectiveScope()) {
+		if row.DeviceID == viewer && row.Active() && !row.PairingPending && domaincloud.ValidViewerScope(row.EffectiveScope()) {
 			if key, ok := row.Key(); ok {
 				return key, nil
 			}
 		}
 	}
-	return nil, ErrViewerNotPinned
+	return nil, domaincloud.ErrViewerNotPinned
 }
 
 // Pin records a browser this machine has just handed the account key to.
@@ -311,7 +242,7 @@ func (s *PinnedStore) ActiveRekeyPin(account, viewer string) (ed25519.PublicKey,
 // Re-pinning an existing device replaces its key and clears any refusal: that
 // is what "pair this browser again" means, and it is the browser's own
 // repair path when its keys drift.
-func (s *PinnedStore) Pin(accountID string, device PinnedDevice) error {
+func (s *PinnedStore) Pin(accountID string, device domaincloud.PinnedDevice) error {
 	_, err := s.pin(accountID, device, false)
 	return err
 }
@@ -333,26 +264,26 @@ func (s *PinnedStore) RepairScope(sender string) (string, error) {
 func (s *PinnedStore) repairScopeLocked(sender string) (string, error) {
 	for _, row := range s.record.Devices {
 		if row.DeviceID == sender {
-			if !ValidViewerScope(row.EffectiveScope()) {
-				return "", ErrViewerScope
+			if !domaincloud.ValidViewerScope(row.EffectiveScope()) {
+				return "", domaincloud.ErrViewerScope
 			}
 			return row.EffectiveScope(), nil
 		}
 	}
-	return ScopeOperate, nil
+	return domaincloud.ScopeOperate, nil
 }
 
 // PinKeepingScope is Pin for a re-pairing with no scope chosen: the scope
 // written is RepairScope's answer, read under the same lock as the write, so a
 // grant that lands while the handover is in flight is not overwritten. It
 // answers the scope it wrote.
-func (s *PinnedStore) PinKeepingScope(accountID string, device PinnedDevice) (string, error) {
+func (s *PinnedStore) PinKeepingScope(accountID string, device domaincloud.PinnedDevice) (string, error) {
 	return s.pin(accountID, device, true)
 }
 
-func (s *PinnedStore) pin(accountID string, device PinnedDevice, keepScope bool) (string, error) {
-	if device.Scope != "" && !ValidViewerScope(device.Scope) {
-		return "", ErrViewerScope
+func (s *PinnedStore) pin(accountID string, device domaincloud.PinnedDevice, keepScope bool) (string, error) {
+	if device.Scope != "" && !domaincloud.ValidViewerScope(device.Scope) {
+		return "", domaincloud.ErrViewerScope
 	}
 	if device.DeviceID == "" {
 		return "", errors.New("refusing to pin a device with no id")
@@ -385,7 +316,7 @@ func (s *PinnedStore) pin(accountID string, device PinnedDevice, keepScope bool)
 		device.Scope = scope
 	}
 	before := s.record
-	before.Devices = append([]PinnedDevice(nil), s.record.Devices...)
+	before.Devices = append([]domaincloud.PinnedDevice(nil), s.record.Devices...)
 	s.record.Version = 1
 	if accountID != "" {
 		s.record.AccountID = accountID
@@ -418,7 +349,7 @@ func (s *PinnedStore) pin(accountID string, device PinnedDevice, keepScope bool)
 // a new active readonly row, which is what stops a failed final write from
 // leaving it to the roster's legacy operate fallback. The pin written after a
 // completed handover is what restores a revoked device.
-func (s *PinnedStore) ReserveReadOnly(accountID string, device PinnedDevice) error {
+func (s *PinnedStore) ReserveReadOnly(accountID string, device domaincloud.PinnedDevice) error {
 	if device.DeviceID == "" {
 		return errors.New("refusing to reserve a device with no id")
 	}
@@ -428,7 +359,7 @@ func (s *PinnedStore) ReserveReadOnly(accountID string, device PinnedDevice) err
 	if device.PairedAt == 0 {
 		device.PairedAt = time.Now().Unix()
 	}
-	device.Scope, device.RevokedAt = ScopeReadOnly, 0
+	device.Scope, device.RevokedAt = domaincloud.ScopeReadOnly, 0
 	device.PairingPending = true
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -440,7 +371,7 @@ func (s *PinnedStore) ReserveReadOnly(accountID string, device PinnedDevice) err
 			s.record.AccountID, accountID)
 	}
 	before := s.record
-	before.Devices = append([]PinnedDevice(nil), s.record.Devices...)
+	before.Devices = append([]domaincloud.PinnedDevice(nil), s.record.Devices...)
 	s.record.Version = 1
 	if accountID != "" {
 		s.record.AccountID = accountID
@@ -448,7 +379,7 @@ func (s *PinnedStore) ReserveReadOnly(accountID string, device PinnedDevice) err
 	found := false
 	for i := range s.record.Devices {
 		if s.record.Devices[i].DeviceID == device.DeviceID {
-			s.record.Devices[i].Scope, found = ScopeReadOnly, true
+			s.record.Devices[i].Scope, found = domaincloud.ScopeReadOnly, true
 			break
 		}
 	}

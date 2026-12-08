@@ -29,6 +29,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/daemon/cloudwiring"
 	"net/http"
 	"net/url"
 	"os"
@@ -383,7 +384,7 @@ func cloudFail(err error) {
 // cutover is done, touching nothing on the network.
 func cloudPreflightCommand() {
 	cfg := config.Load()
-	report := cloudtransport.Preflight(cloudtransport.LinkOptions{Dir: cfg.Dir, ForeignDirs: foreignDirs()})
+	report := cloudwiring.Preflight(cfg.Dir, foreignDirs()...)
 	for _, check := range report.Checks {
 		fmt.Printf("%-5s %-10s %s\n", check.Result, check.Name, check.Detail)
 	}
@@ -542,7 +543,7 @@ func publishProbe(spool *cloud.Spool, transport *cloud.Transport, channel, machi
 		Seq:    seq,
 		Ts:     uint64(now.UnixMilli()),
 		Class:  class[0],
-		KeyID:  cloud.MasterKeyID,
+		KeyID:  domaincloud.MasterKeyID,
 		Sender: machine,
 		Key:    secret,
 		Signer: key,

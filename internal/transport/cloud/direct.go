@@ -23,7 +23,6 @@ import (
 
 	"github.com/pion/webrtc/v4"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/terminals"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
@@ -172,10 +171,10 @@ func directLocalNetworkAllowed(ip net.IP, typ string) bool {
 // Remote enablement must not tear down the relay carrying its own receipt.
 // An unreadable policy fails closed; test-only links without a file use settings.
 func (l *Link) directLocalNetworkEnabled() bool {
-	if l.file == nil {
+	if l.readSettings == nil {
 		return l.settings.DirectLocalNetwork
 	}
-	settings, err := adaptercloud.ReadSettings(l.file)
+	settings, err := l.readSettings()
 	return err == nil && settings.DirectLocalNetwork
 }
 

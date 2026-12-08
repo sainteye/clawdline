@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"os"
 	"path/filepath"
 	"testing"
@@ -60,7 +61,7 @@ func TestTheDefaultsArePublicClawdline(t *testing.T) {
 	if !settings.Enabled {
 		t.Fatal("the switch did not take")
 	}
-	if settings.RelayURL != DefaultRelayURL || settings.APIBase != DefaultAPIBase {
+	if settings.RelayURL != domaincloud.DefaultRelayURL || settings.APIBase != domaincloud.DefaultAPIBase {
 		t.Fatalf("endpoints: %s %s", settings.RelayURL, settings.APIBase)
 	}
 	if !settings.TerminalDirect || settings.DirectUDPPort != 0 || settings.DirectPublicIP != "" {

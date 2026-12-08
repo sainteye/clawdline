@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"image"
 	"image/color"
 	"image/png"
@@ -34,7 +35,7 @@ func TestProjectAssistantPicturesCloudUploadReadReplayAndRevocation(t *testing.T
 	}
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
-	pins := map[string]adaptercloud.PinnedDevice{"owner": f.pin(t, "owner", adaptercloud.ScopeOperate, false), "reader": f.pin(t, "reader", adaptercloud.ScopeReadOnly, false)}
+	pins := map[string]domaincloud.PinnedDevice{"owner": f.pin(t, "owner", domaincloud.ScopeOperate, false), "reader": f.pin(t, "reader", domaincloud.ScopeReadOnly, false)}
 	bridge := cloudops.Bridge{MachineID: f.key.MachineID, Router: f.cloudRouter(), AllowCommands: func() bool { return true }}
 	ask := func(sender, word string, fields map[string]any) cloudops.Answer {
 		t.Helper()

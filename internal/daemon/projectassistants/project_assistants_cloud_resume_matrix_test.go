@@ -2,13 +2,12 @@ package projectassistants
 
 import (
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"sort"
 	"strings"
 	"testing"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/contract"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 func (m *paMatrix) list(t *testing.T, sender, cursor string, size int) contract.ProjectAssistantListResponse {
@@ -83,9 +82,9 @@ func (m *paMatrix) markRead(t *testing.T, sender, id string, seq int64) contract
 // conversation, with exact command receipt identity and per-reader frontiers.
 func TestProjectAssistantCloudResumeMatrixTwoViewersContinueOneConversation(t *testing.T) {
 	m := newPAMatrix(t)
-	m.pair(t, "owner-phone", adaptercloud.ScopeOperate, false)
-	m.pair(t, "owner-laptop", adaptercloud.ScopeOperate, false)
-	m.pair(t, "guest", adaptercloud.ScopeOperate, true)
+	m.pair(t, "owner-phone", domaincloud.ScopeOperate, false)
+	m.pair(t, "owner-laptop", domaincloud.ScopeOperate, false)
+	m.pair(t, "guest", domaincloud.ScopeOperate, true)
 
 	// C1: the phone sends; the laptop asks for the same command after an
 	// unknown reply and receives the identical receipt without a new prompt.
@@ -209,7 +208,7 @@ func TestProjectAssistantCloudResumeMatrixRePairInvalidatesCursorsWithoutReplay(
 	other.Command.Key.BotID = "synthetic-bot-two"
 	other.Command.IdempotencyKey = "create-two"
 	paServerOK(t, m.request(t, "POST", "/v1/project-assistants", m.local, other))
-	m.pair(t, "guest", adaptercloud.ScopeOperate, true)
+	m.pair(t, "guest", domaincloud.ScopeOperate, true)
 
 	// D1: a roster page cursor is bound to the grant revision.
 	page := m.list(t, "guest", "", 1)
@@ -217,7 +216,7 @@ func TestProjectAssistantCloudResumeMatrixRePairInvalidatesCursorsWithoutReplay(
 		t.Fatalf("D1 no second page: %+v", page)
 	}
 	readerBefore := m.grant(t, "guest").ReaderID
-	m.pair(t, "guest", adaptercloud.ScopeOperate, true)
+	m.pair(t, "guest", domaincloud.ScopeOperate, true)
 	a, inner := m.word(t, "guest", "list", map[string]any{"machine_id": m.key.MachineID, "query": "", "cursor": page.NextCursor, "page_size": 1})
 	if a.OK() || paMatrixCode(a, inner) != string(pa.CursorExpired) {
 		t.Fatalf("D1 old roster cursor after re-pair: %d %s", a.Status, a.Payload)
@@ -242,7 +241,7 @@ func TestProjectAssistantCloudResumeMatrixRePairInvalidatesCursorsWithoutReplay(
 	if text := <-started; text != "Reply crosses a re-pair" {
 		t.Fatalf("D2 provider got %q", text)
 	}
-	m.pair(t, "guest", adaptercloud.ScopeOperate, true)
+	m.pair(t, "guest", domaincloud.ScopeOperate, true)
 	// The replay while the reply is held is the accepted receipt, not a prompt.
 	a, inner = m.word(t, "guest", "send", inflight)
 	if !a.OK() || paMatrixReceipt(t, inner).ID != accepted.ID {
@@ -274,7 +273,7 @@ func TestProjectAssistantCloudResumeMatrixRePairInvalidatesCursorsWithoutReplay(
 	m.s.projectAssistants.beforeViewPublish = func() {
 		m.s.projectAssistants.beforeViewPublish = nil
 		repaired++
-		m.pair(t, "guest", adaptercloud.ScopeOperate, true)
+		m.pair(t, "guest", domaincloud.ScopeOperate, true)
 	}
 	a, inner = m.word(t, "guest", "view", m.viewFields(t, contract.ProjectAssistantReadViewModeSnapshot, "", 1))
 	if repaired != 1 || a.OK() || paMatrixCode(a, inner) != string(pa.Revoked) {
@@ -291,7 +290,7 @@ func TestProjectAssistantCloudResumeMatrixRePairInvalidatesCursorsWithoutReplay(
 
 	// D4: the older-history cursor of that snapshot does not survive a fresh
 	// re-pair; a new snapshot under the new grant pages normally.
-	m.pair(t, "guest", adaptercloud.ScopeOperate, true)
+	m.pair(t, "guest", domaincloud.ScopeOperate, true)
 	older := m.viewFields(t, contract.ProjectAssistantReadViewModeHistory, snapshot.NextCursor, 1)
 	older.SourceEpoch = snapshot.SourceEpoch
 	a, inner = m.word(t, "guest", "view", older)

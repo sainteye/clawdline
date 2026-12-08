@@ -12,7 +12,7 @@ import (
 	domain "github.com/sainteye/clawdline/internal/domain/cloud"
 )
 
-func assistantPin(t *testing.T, sender string) PinnedDevice {
+func assistantPin(t *testing.T, sender string) domain.PinnedDevice {
 	t.Helper()
 	pin := freshPin(t, sender)
 	key, _ := pin.Key()
@@ -101,7 +101,7 @@ func TestProjectAssistantGrantKeepsInvitedReaderAcrossAuthorizationChanges(t *te
 	store := NewPinnedStore(t.TempDir())
 	pin := assistantPin(t, "guest")
 	pin.Invited = true
-	pin.Scope = ScopeReadOnly
+	pin.Scope = domain.ScopeReadOnly
 	if err := store.Pin("account", pin); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestProjectAssistantGrantKeepsInvitedReaderAcrossAuthorizationChanges(t *te
 	}
 	pin = assistantPin(t, "guest")
 	pin.Invited = true
-	pin.Scope = ScopeOperate
+	pin.Scope = domain.ScopeOperate
 	if err := store.Pin("account", pin); err != nil {
 		t.Fatal(err)
 	}
@@ -131,10 +131,10 @@ func TestProjectAssistantGrantKeepsInvitedReaderAcrossAuthorizationChanges(t *te
 
 func TestProjectAssistantGrantFollowsEffectiveScopeWithoutChangingViewerScope(t *testing.T) {
 	store := NewPinnedStore(t.TempDir())
-	if scope, err := store.ViewerScope("missing"); err != nil || scope != ScopeOperate {
+	if scope, err := store.ViewerScope("missing"); err != nil || scope != domain.ScopeOperate {
 		t.Fatalf("legacy missing-pin scope changed: %q %v", scope, err)
 	}
-	if grant, err := store.VerifiedProjectAssistantGrant("account", "missing", nil); !errors.Is(err, ErrViewerNotPinned) || grant != (AssistantViewerGrant{}) {
+	if grant, err := store.VerifiedProjectAssistantGrant("account", "missing", nil); !errors.Is(err, domain.ErrViewerNotPinned) || grant != (AssistantViewerGrant{}) {
 		t.Fatalf("missing proof produced an assistant grant: %+v %v", grant, err)
 	}
 	key, _ := assistantPin(t, "missing").Key()
@@ -154,12 +154,12 @@ func TestProjectAssistantGrantFollowsEffectiveScopeWithoutChangingViewerScope(t 
 	if !legacy.Writable {
 		t.Fatal("completed legacy empty-scope pin lost operate authority")
 	}
-	for _, scope := range []string{ScopeReadOnly, ScopeOperate} {
+	for _, scope := range []string{domain.ScopeReadOnly, domain.ScopeOperate} {
 		if err := store.SetScope("viewer", scope); err != nil {
 			t.Fatal(err)
 		}
 		grant := requireAssistantGrant(t, store, "account", "viewer")
-		if grant.Writable != (scope == ScopeOperate) || grant.AuthorizationRevision == legacy.AuthorizationRevision {
+		if grant.Writable != (scope == domain.ScopeOperate) || grant.AuthorizationRevision == legacy.AuthorizationRevision {
 			t.Fatalf("scope did not affect authority and revision: %+v", grant)
 		}
 		if grant.ReaderID != legacy.ReaderID || grant.PrincipalID != legacy.PrincipalID {
@@ -179,18 +179,18 @@ func TestProjectAssistantGrantRejectsInvalidPins(t *testing.T) {
 		mutate func(*pinnedRecord)
 		want   error
 	}{
-		{"no account", func(r *pinnedRecord) { r.AccountID = "" }, ErrViewerNotPinned},
-		{"wrong account", func(r *pinnedRecord) { r.AccountID = "other" }, ErrViewerNotPinned},
-		{"pending", func(r *pinnedRecord) { r.Devices[0].PairingPending = true }, ErrViewerNotPinned},
-		{"revoked", func(r *pinnedRecord) { r.Devices[0].RevokedAt = 1 }, ErrViewerNotPinned},
-		{"expired", func(r *pinnedRecord) { r.Devices[0].ExpiresAt = 1 }, ErrViewerNotPinned},
-		{"unknown scope", func(r *pinnedRecord) { r.Devices[0].Scope = "future" }, ErrViewerScope},
+		{"no account", func(r *pinnedRecord) { r.AccountID = "" }, domain.ErrViewerNotPinned},
+		{"wrong account", func(r *pinnedRecord) { r.AccountID = "other" }, domain.ErrViewerNotPinned},
+		{"pending", func(r *pinnedRecord) { r.Devices[0].PairingPending = true }, domain.ErrViewerNotPinned},
+		{"revoked", func(r *pinnedRecord) { r.Devices[0].RevokedAt = 1 }, domain.ErrViewerNotPinned},
+		{"expired", func(r *pinnedRecord) { r.Devices[0].ExpiresAt = 1 }, domain.ErrViewerNotPinned},
+		{"unknown scope", func(r *pinnedRecord) { r.Devices[0].Scope = "future" }, domain.ErrViewerScope},
 		{"invalid key encoding", func(r *pinnedRecord) { r.Devices[0].PublicKey = "invalid" }, ErrPinnedUnreadable},
 		{"short key", func(r *pinnedRecord) { r.Devices[0].PublicKey = "AA==" }, ErrPinnedUnreadable},
 		{"missing fingerprint", func(r *pinnedRecord) { r.Devices[0].Fingerprint = "" }, ErrPinnedUnreadable},
 		{"wrong fingerprint", func(r *pinnedRecord) { r.Devices[0].Fingerprint = "AAAA-BBBB-CCCC-DDDD" }, ErrPinnedUnreadable},
-		{"no completed pairing time", func(r *pinnedRecord) { r.Devices[0].PairedAt = 0 }, ErrViewerNotPinned},
-		{"negative pairing time", func(r *pinnedRecord) { r.Devices[0].PairedAt = -1 }, ErrViewerNotPinned},
+		{"no completed pairing time", func(r *pinnedRecord) { r.Devices[0].PairedAt = 0 }, domain.ErrViewerNotPinned},
+		{"negative pairing time", func(r *pinnedRecord) { r.Devices[0].PairedAt = -1 }, domain.ErrViewerNotPinned},
 		{"duplicate active", func(r *pinnedRecord) { r.Devices = append(r.Devices, valid) }, ErrPinnedUnreadable},
 		{"duplicate revoked", func(r *pinnedRecord) {
 			copy := valid
@@ -201,7 +201,7 @@ func TestProjectAssistantGrantRejectsInvalidPins(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := NewPinnedStore(t.TempDir())
-			record := pinnedRecord{Version: 1, AccountID: "account", Devices: []PinnedDevice{valid}}
+			record := pinnedRecord{Version: 1, AccountID: "account", Devices: []domain.PinnedDevice{valid}}
 			test.mutate(&record)
 			writeAssistantPins(t, store, record)
 			grant, err := store.VerifiedProjectAssistantGrant("account", "viewer", key)
@@ -216,7 +216,7 @@ func TestProjectAssistantGrantRejectsInvalidPins(t *testing.T) {
 	}
 	for _, args := range [][2]string{{"", "viewer"}, {"account", ""}, {" account", "viewer"}, {"account", " viewer"}} {
 		grant, err := store.VerifiedProjectAssistantGrant(args[0], args[1], key)
-		if !errors.Is(err, ErrViewerNotPinned) || grant != (AssistantViewerGrant{}) {
+		if !errors.Is(err, domain.ErrViewerNotPinned) || grant != (AssistantViewerGrant{}) {
 			t.Fatalf("unmatched identity granted authority: %+v %v", grant, err)
 		}
 	}
@@ -241,7 +241,7 @@ func TestProjectAssistantGrantReloadsAuthorizationAndKeepsReader(t *testing.T) {
 		}
 		previous = grant
 	}
-	if err := writer.SetScope("viewer", ScopeReadOnly); err != nil {
+	if err := writer.SetScope("viewer", domain.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
 	assertChanged()
@@ -249,7 +249,7 @@ func TestProjectAssistantGrantReloadsAuthorizationAndKeepsReader(t *testing.T) {
 		t.Fatal("another store's readonly change was not observed")
 	}
 	pin = assistantPin(t, "viewer")
-	pin.Scope = ScopeReadOnly
+	pin.Scope = domain.ScopeReadOnly
 	if err := writer.Pin("account", pin); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestProjectAssistantGrantReloadsAuthorizationAndKeepsReader(t *testing.T) {
 	if changed, err := writer.Revoke("viewer", time.Now()); err != nil || !changed {
 		t.Fatalf("revoke: %v %v", changed, err)
 	}
-	if _, err := reader.VerifiedProjectAssistantGrant("account", "viewer", key); !errors.Is(err, ErrViewerNotPinned) {
+	if _, err := reader.VerifiedProjectAssistantGrant("account", "viewer", key); !errors.Is(err, domain.ErrViewerNotPinned) {
 		t.Fatalf("cached authorization survived revoke: %v", err)
 	}
 	if err := writer.Pin("account", pin); err != nil {
@@ -279,11 +279,11 @@ func TestProjectAssistantGrantReloadsAuthorizationAndKeepsReader(t *testing.T) {
 	if err := writer.Pin("account", pin); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reader.VerifiedProjectAssistantGrant("account", "viewer", key); !errors.Is(err, ErrViewerNotPinned) {
+	if _, err := reader.VerifiedProjectAssistantGrant("account", "viewer", key); !errors.Is(err, domain.ErrViewerNotPinned) {
 		t.Fatalf("cached authorization survived expiry change: %v", err)
 	}
-	writeAssistantPins(t, writer, pinnedRecord{Version: 1, AccountID: "other-account", Devices: []PinnedDevice{pin}})
-	if _, err := reader.VerifiedProjectAssistantGrant("account", "viewer", key); !errors.Is(err, ErrViewerNotPinned) {
+	writeAssistantPins(t, writer, pinnedRecord{Version: 1, AccountID: "other-account", Devices: []domain.PinnedDevice{pin}})
+	if _, err := reader.VerifiedProjectAssistantGrant("account", "viewer", key); !errors.Is(err, domain.ErrViewerNotPinned) {
 		t.Fatalf("cached account survived replacement: %v", err)
 	}
 	if err := os.WriteFile(writer.Path(), []byte("{broken"), 0o600); err != nil {
@@ -402,11 +402,11 @@ func TestProjectAssistantGrantSerializesWithScopeChanges(t *testing.T) {
 	if err := store.Pin("account", pin); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetScope("viewer", ScopeReadOnly); err != nil {
+	if err := store.SetScope("viewer", domain.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
 	readonly := requireAssistantGrant(t, store, "account", "viewer")
-	if err := store.SetScope("viewer", ScopeOperate); err != nil {
+	if err := store.SetScope("viewer", domain.ScopeOperate); err != nil {
 		t.Fatal(err)
 	}
 	operate := requireAssistantGrant(t, store, "account", "viewer")
@@ -415,9 +415,9 @@ func TestProjectAssistantGrantSerializesWithScopeChanges(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 20; i++ {
-			scope := ScopeReadOnly
+			scope := domain.ScopeReadOnly
 			if i%2 == 0 {
-				scope = ScopeOperate
+				scope = domain.ScopeOperate
 			}
 			if err := store.SetScope("viewer", scope); err != nil {
 				t.Error(err)

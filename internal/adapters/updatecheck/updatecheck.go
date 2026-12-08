@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"io"
 	"net/http"
 	"os"
@@ -26,7 +27,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -53,7 +53,7 @@ func SourceURL() string {
 	if v := strings.TrimSpace(os.Getenv(URLEnv)); v != "" {
 		return v
 	}
-	return strings.TrimRight(cloud.DefaultAppOrigin, "/") + "/BUILD.json"
+	return strings.TrimRight(domaincloud.DefaultAppOrigin, "/") + "/BUILD.json"
 }
 
 // Disabled says the check was turned off with CLAWDLINE_NEXT_UPDATE_CHECK=off.

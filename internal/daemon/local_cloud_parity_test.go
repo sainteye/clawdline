@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -222,9 +224,12 @@ func TestLocalCloudParity(t *testing.T) {
 		}
 	})
 	t.Run("local exemption", func(t *testing.T) {
-		line := parityInviteLine{invites: &cloud.BrowserInvites{
+		invites := &enrollment.BrowserInvites{
 			Pinned: adaptercloud.NewPinnedStore(filepath.Join(srv.cfg.Dir, "pins")),
-		}}
+		}
+		srv.cloud.SetEnrollment(&cloudhttp.Enrollment{Invites: invites})
+		t.Cleanup(func() { srv.cloud.SetEnrollment(nil) })
+		line := parityInviteLine{invites: invites}
 		httptransport.SetCloudLine(srv.cfg.Dir, line)
 		t.Cleanup(func() { httptransport.SetCloudLine(srv.cfg.Dir, nil) })
 		want := local(http.MethodGet, "/v1/cloud/browser-invites", "", "", localToken)
@@ -291,8 +296,8 @@ func parityLocalCode(t *testing.T, answer *httptest.ResponseRecorder) string {
 	return code
 }
 
-type parityInviteLine struct{ invites *cloud.BrowserInvites }
+type parityInviteLine struct{ invites *enrollment.BrowserInvites }
 
 func (parityInviteLine) Status() cloud.Status { return cloud.Status{} }
 
-func (l parityInviteLine) BrowserInvites() *cloud.BrowserInvites { return l.invites }
+func (l parityInviteLine) BrowserInvites() *enrollment.BrowserInvites { return l.invites }

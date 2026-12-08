@@ -27,7 +27,7 @@ func cloudBounds() []Entry {
 		{
 			Name: "cloud.rekey_interval", Class: Buffer, Unit: Seconds,
 			Limit: 2, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.RawRekeyIntervalSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/enrollment.RawRekeyIntervalSecondsLimit"},
 		},
 		{
 			Name: "cloud.envelope_key_id", Class: Buffer, Unit: Bytes,

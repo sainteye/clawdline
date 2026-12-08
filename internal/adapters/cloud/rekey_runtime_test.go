@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"encoding/base64"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,7 +42,7 @@ func TestFailedRevocationWriteDoesNotPretendToPersist(t *testing.T) {
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "pins")
 	s := NewPinnedStore(dir)
-	if err := s.Pin("account", PinnedDevice{DeviceID: "A", PublicKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), Scope: ScopeReadOnly, PairedAt: 1}); err != nil {
+	if err := s.Pin("account", domaincloud.PinnedDevice{DeviceID: "A", PublicKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), Scope: domaincloud.ScopeReadOnly, PairedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	moved := dir + "-saved"

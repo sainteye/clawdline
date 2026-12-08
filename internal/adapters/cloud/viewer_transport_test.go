@@ -28,7 +28,7 @@ func TestViewerTransportOpensOnlyTheSendingPairedMachinesChannels(t *testing.T) 
 			return key.PublicKey(), ok
 		},
 		ContentKeyFor: func(sender, keyID string) (domain.ContentKey, bool) {
-			if keyID != MasterKeyID {
+			if keyID != domain.MasterKeyID {
 				return domain.ContentKey{}, false
 			}
 			key, ok := secrets[sender]
@@ -49,7 +49,7 @@ func TestViewerTransportOpensOnlyTheSendingPairedMachinesChannels(t *testing.T) 
 		}
 		envelope, err := domain.Seal([]byte("row"), domain.SealParams{
 			Ch: channel, Seq: seq, Ts: uint64(time.Now().UnixMilli()), Class: class,
-			KeyID: MasterKeyID, Sender: sender, Key: key, Signer: signer,
+			KeyID: domain.MasterKeyID, Sender: sender, Key: key, Signer: signer,
 		})
 		if err != nil {
 			t.Fatal(err)

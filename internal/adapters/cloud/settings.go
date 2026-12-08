@@ -17,6 +17,7 @@ package cloud
 import (
 	"encoding/json"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"net"
 	"net/url"
 	"strings"
@@ -27,20 +28,8 @@ import (
 // Settings keys. They are prefixed `cloud_` so that one glance at the file
 // says which half of the app a line belongs to.
 const (
-	// KeyEnabled is the switch. Anything but a JSON `true` is off.
-	KeyEnabled = "cloud_enabled"
-	// KeyRelayURL is the relay's WebSocket URL. Empty means the default.
-	KeyRelayURL = "cloud_relay_url"
-	// KeyAPIBase is the control plane's HTTPS base. Empty means the default.
-	KeyAPIBase = "cloud_api_base"
 	// KeyMachineName is what the person will see in their machine list.
 	KeyMachineName = "cloud_machine_name"
-	// KeyAppOrigin is where the hosted console lives. It is a separate key
-	// from the api and the relay because a pairing link is the one thing this
-	// machine hands to a **person**: they open it in a browser, so it has to
-	// name the site they will be looking at, not the control plane behind it.
-	// Empty means the default.
-	KeyAppOrigin = "cloud_app_origin"
 	// KeyTerminalDirect lets a Cloud viewer's Terminal and Session reads
 	// use a direct data channel (docs/cloud-terminal-wire.md). Absent is on;
 	// false keeps both on the relay.
@@ -57,20 +46,6 @@ const (
 	KeyDirectUDPPort  = "cloud_direct_udp_port"
 	KeyDirectPublicIP = "cloud_direct_public_ip"
 )
-
-// The production endpoints, `CloudBridgeLifecycle.swift:397`.
-const (
-	DefaultRelayURL = "wss://relay.clawdline.com/v1/connect"
-	DefaultAPIBase  = "https://api.clawdline.com"
-	// DefaultAppOrigin is the hosted console, `cloud-onboarding.js`'s
-	// CLOUD_APP_ORIGIN. A pairing QR carries this origin and the browser
-	// reading it checks the origin before it will treat the fragment as a
-	// pairing invitation at all.
-	DefaultAppOrigin = "https://app.clawdline.com"
-)
-
-// MasterKeyID is the key id this machine seals with, `CloudBridgeLifecycle.swift:396`.
-const MasterKeyID = "ms-1"
 
 // Settings is one reading of the switch.
 type Settings struct {
@@ -99,12 +74,12 @@ func ReadSettings(file *nextconfig.File) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	settings := Settings{RelayURL: DefaultRelayURL, APIBase: DefaultAPIBase, AppOrigin: DefaultAppOrigin, TerminalDirect: true}
+	settings := Settings{RelayURL: domaincloud.DefaultRelayURL, APIBase: domaincloud.DefaultAPIBase, AppOrigin: domaincloud.DefaultAppOrigin, TerminalDirect: true}
 
-	if raw, ok := values.Raw[KeyEnabled]; ok {
+	if raw, ok := values.Raw[domaincloud.KeyEnabled]; ok {
 		var enabled bool
 		if err := json.Unmarshal(raw, &enabled); err != nil {
-			return Settings{}, fmt.Errorf("%s must be true or false", KeyEnabled)
+			return Settings{}, fmt.Errorf("%s must be true or false", domaincloud.KeyEnabled)
 		}
 		settings.Enabled = enabled
 	}
@@ -139,19 +114,19 @@ func ReadSettings(file *nextconfig.File) (Settings, error) {
 	if (settings.DirectUDPPort == 0) != (settings.DirectPublicIP == "") {
 		return Settings{}, fmt.Errorf("%s and %s must be set together", KeyDirectUDPPort, KeyDirectPublicIP)
 	}
-	if relay, ok := values.String(KeyRelayURL); ok && relay != "" {
+	if relay, ok := values.String(domaincloud.KeyRelayURL); ok && relay != "" {
 		if err := ValidateRelayURL(relay); err != nil {
 			return Settings{}, err
 		}
 		settings.RelayURL = relay
 	}
-	if base, ok := values.String(KeyAPIBase); ok && base != "" {
+	if base, ok := values.String(domaincloud.KeyAPIBase); ok && base != "" {
 		if err := ValidateAPIBase(base); err != nil {
 			return Settings{}, err
 		}
 		settings.APIBase = base
 	}
-	if origin, ok := values.String(KeyAppOrigin); ok && origin != "" {
+	if origin, ok := values.String(domaincloud.KeyAppOrigin); ok && origin != "" {
 		if err := ValidateAppOrigin(origin); err != nil {
 			return Settings{}, err
 		}
@@ -165,7 +140,7 @@ func ReadSettings(file *nextconfig.File) (Settings, error) {
 
 // SetEnabled writes the switch and leaves every other key as it was.
 func SetEnabled(file *nextconfig.File, enabled bool) error {
-	_, err := file.Set(map[string]any{KeyEnabled: enabled})
+	_, err := file.Set(map[string]any{domaincloud.KeyEnabled: enabled})
 	return err
 }
 
@@ -195,11 +170,11 @@ const maxRelayURLBytes = 2048
 // meant it to be.
 func ValidateRelayURL(raw string) error {
 	if len(raw) > maxRelayURLBytes {
-		return fmt.Errorf("%s is longer than %d bytes", KeyRelayURL, maxRelayURLBytes)
+		return fmt.Errorf("%s is longer than %d bytes", domaincloud.KeyRelayURL, maxRelayURLBytes)
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("%s is not a URL: %w", KeyRelayURL, err)
+		return fmt.Errorf("%s is not a URL: %w", domaincloud.KeyRelayURL, err)
 	}
 	switch parsed.Scheme {
 	case "wss":
@@ -208,31 +183,31 @@ func ValidateRelayURL(raw string) error {
 		// token on an unencrypted socket to another host is the credential
 		// travelling in clear.
 		if !isLoopback(parsed.Hostname()) {
-			return fmt.Errorf("%s may only be ws:// for a relay on this machine; %s needs wss://", KeyRelayURL, parsed.Hostname())
+			return fmt.Errorf("%s may only be ws:// for a relay on this machine; %s needs wss://", domaincloud.KeyRelayURL, parsed.Hostname())
 		}
 	default:
-		return fmt.Errorf("%s must be ws:// or wss://, not %q", KeyRelayURL, parsed.Scheme)
+		return fmt.Errorf("%s must be ws:// or wss://, not %q", domaincloud.KeyRelayURL, parsed.Scheme)
 	}
 	if parsed.Hostname() == "" {
-		return fmt.Errorf("%s names no host", KeyRelayURL)
+		return fmt.Errorf("%s names no host", domaincloud.KeyRelayURL)
 	}
 	if parsed.User != nil {
-		return fmt.Errorf("%s must not carry a user or password", KeyRelayURL)
+		return fmt.Errorf("%s must not carry a user or password", domaincloud.KeyRelayURL)
 	}
 	if parsed.Fragment != "" {
-		return fmt.Errorf("%s must not carry a fragment", KeyRelayURL)
+		return fmt.Errorf("%s must not carry a fragment", domaincloud.KeyRelayURL)
 	}
 	if parsed.RawQuery != "" {
 		// The role is added by the transport. A query here would either be
 		// overwritten or would carry a token, and the relay refuses a token in
 		// a query string precisely because it lands in every proxy log.
-		return fmt.Errorf("%s must not carry a query string", KeyRelayURL)
+		return fmt.Errorf("%s must not carry a query string", domaincloud.KeyRelayURL)
 	}
 	switch parsed.Path {
 	case "", "/", "/v1/connect":
 		return nil
 	}
-	return fmt.Errorf("%s must end in /v1/connect, not %q", KeyRelayURL, parsed.Path)
+	return fmt.Errorf("%s must end in /v1/connect, not %q", domaincloud.KeyRelayURL, parsed.Path)
 }
 
 // ValidateAppOrigin refuses a console origin this build will not put in front
@@ -246,28 +221,28 @@ func ValidateRelayURL(raw string) error {
 func ValidateAppOrigin(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("%s is not a URL: %w", KeyAppOrigin, err)
+		return fmt.Errorf("%s is not a URL: %w", domaincloud.KeyAppOrigin, err)
 	}
 	switch parsed.Scheme {
 	case "https":
 	case "http":
 		if !isLoopback(parsed.Hostname()) {
-			return fmt.Errorf("%s may only be http:// for a console on this machine; %s needs https://", KeyAppOrigin, parsed.Hostname())
+			return fmt.Errorf("%s may only be http:// for a console on this machine; %s needs https://", domaincloud.KeyAppOrigin, parsed.Hostname())
 		}
 	default:
-		return fmt.Errorf("%s must be http:// or https://, not %q", KeyAppOrigin, parsed.Scheme)
+		return fmt.Errorf("%s must be http:// or https://, not %q", domaincloud.KeyAppOrigin, parsed.Scheme)
 	}
 	if parsed.Hostname() == "" {
-		return fmt.Errorf("%s names no host", KeyAppOrigin)
+		return fmt.Errorf("%s names no host", domaincloud.KeyAppOrigin)
 	}
 	if parsed.User != nil {
-		return fmt.Errorf("%s must not carry a user or password", KeyAppOrigin)
+		return fmt.Errorf("%s must not carry a user or password", domaincloud.KeyAppOrigin)
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
-		return fmt.Errorf("%s must be an origin, with no query or fragment", KeyAppOrigin)
+		return fmt.Errorf("%s must be an origin, with no query or fragment", domaincloud.KeyAppOrigin)
 	}
 	if parsed.Path != "" && parsed.Path != "/" {
-		return fmt.Errorf("%s must be an origin, not %q", KeyAppOrigin, parsed.Path)
+		return fmt.Errorf("%s must be an origin, not %q", domaincloud.KeyAppOrigin, parsed.Path)
 	}
 	return nil
 }
@@ -276,22 +251,22 @@ func ValidateAppOrigin(raw string) error {
 func ValidateAPIBase(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("%s is not a URL: %w", KeyAPIBase, err)
+		return fmt.Errorf("%s is not a URL: %w", domaincloud.KeyAPIBase, err)
 	}
 	switch parsed.Scheme {
 	case "https":
 	case "http":
 		if !isLoopback(parsed.Hostname()) {
-			return fmt.Errorf("%s may only be http:// for an api on this machine; %s needs https://", KeyAPIBase, parsed.Hostname())
+			return fmt.Errorf("%s may only be http:// for an api on this machine; %s needs https://", domaincloud.KeyAPIBase, parsed.Hostname())
 		}
 	default:
-		return fmt.Errorf("%s must be http:// or https://, not %q", KeyAPIBase, parsed.Scheme)
+		return fmt.Errorf("%s must be http:// or https://, not %q", domaincloud.KeyAPIBase, parsed.Scheme)
 	}
 	if parsed.Hostname() == "" {
-		return fmt.Errorf("%s names no host", KeyAPIBase)
+		return fmt.Errorf("%s names no host", domaincloud.KeyAPIBase)
 	}
 	if parsed.User != nil {
-		return fmt.Errorf("%s must not carry a user or password", KeyAPIBase)
+		return fmt.Errorf("%s must not carry a user or password", domaincloud.KeyAPIBase)
 	}
 	return nil
 }

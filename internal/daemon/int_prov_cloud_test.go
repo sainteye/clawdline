@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -33,7 +34,7 @@ func intProvSyntheticViewerPin(t *testing.T) *adaptercloud.PinnedStore {
 		t.Fatal(err)
 	}
 	pins := adaptercloud.NewPinnedStore(filepath.Join(t.TempDir(), "pins"))
-	if err := pins.Pin("synthetic-account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
+	if err := pins.Pin("synthetic-account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
 		t.Fatal(err)
 	}
 	return pins
@@ -51,7 +52,7 @@ func TestCloudQueuedSendRechecksOriginalViewerAfterTheLaneWait(t *testing.T) {
 	b := cloudops.Bridge{MachineID: "machine", AllowCommands: func() bool { return true }, Router: cloudtransport.Router{Handler: h, Authorize: cloudtransport.LocalAuthorizer(local, machine)}}
 	b.Authority = func(_ context.Context, sender string, _ ed25519.PublicKey, write bool) cloudops.Authority {
 		scope, err := pins.ViewerScope(sender)
-		return cloudops.Authority{ClockReady: true, RosterReadable: err == nil, RosterAllowsSender: err == nil, WriteGateAllows: true, ViewerReadOnly: write && scope == adaptercloud.ScopeReadOnly}
+		return cloudops.Authority{ClockReady: true, RosterReadable: err == nil, RosterAllowsSender: err == nil, WriteGateAllows: true, ViewerReadOnly: write && scope == domaincloud.ScopeReadOnly}
 	}
 	lanes := app.TerminalLanes()
 	release, err := lanes.Acquire(context.Background(), lane.TerminalKey(string(session.BackendTmux), "%4"))
@@ -71,7 +72,7 @@ func TestCloudQueuedSendRechecksOriginalViewerAfterTheLaneWait(t *testing.T) {
 	if lanes.Stats().Admitted <= admitted {
 		t.Fatal("send did not queue")
 	}
-	if err := pins.SetScope("viewer", adaptercloud.ScopeReadOnly); err != nil {
+	if err := pins.SetScope("viewer", domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
 	release()

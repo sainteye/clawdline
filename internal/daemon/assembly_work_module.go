@@ -175,11 +175,8 @@ func WorkRuntime(s *Server) daemonports.WorkRuntime {
 }
 
 func noteCloudMachineID(s *Server) string {
-	line, _ := httptransport.RegisteredCloudLine(s.cfg.Dir)
-	if holder, ok := line.(httptransport.CloudPairingLine); ok {
-		if pairing := holder.Pairing(); pairing != nil {
-			return pairing.MachineID
-		}
+	if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
+		return line.Status().MachineID
 	}
 	return ""
 }

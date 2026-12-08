@@ -3,6 +3,7 @@ package cloudhttp
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 
 	"io/fs"
 
@@ -20,7 +21,6 @@ import (
 
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/productcopy"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -52,14 +52,15 @@ func TestCloudUpdateUnavailableRejectsManagementWithoutDiskWrites(t *testing.T) 
 	if key == "" || productcopy.HTTPRefusalText("zh-Hant", key, message) == message {
 		t.Fatal("Cloud update refusal must have English and Taiwan Traditional Chinese copy")
 	}
-	f := newRouteHarness(t, New(Options{StateDir: t.TempDir()}))
+	svc := New(Options{StateDir: t.TempDir()})
+	f := newRouteHarness(t, svc)
 	// Real durable pin/key stores, all synthetic and confined to this fixture.
 	pins := adaptercloud.NewPinnedStore(filepath.Join(f.dir, "synthetic-pins"))
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pins.Pin("synthetic-account", adaptercloud.PinnedDevice{DeviceID: "viewer", Scope: adaptercloud.ScopeReadOnly, PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
+	if err := pins.Pin("synthetic-account", domaincloud.PinnedDevice{DeviceID: "viewer", Scope: domaincloud.ScopeReadOnly, PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
 		t.Fatal(err)
 	}
 	keys, err := cloudkeys.Open(f.dir)
@@ -73,7 +74,7 @@ func TestCloudUpdateUnavailableRejectsManagementWithoutDiskWrites(t *testing.T) 
 		t.Fatal(err)
 	}
 	baseline := cloudDiskSnapshot(t, f.dir)
-	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil) })
+	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil); svc.SetEnrollment(nil) })
 	for _, blocked := range []bool{false, true} {
 		if blocked {
 			httptransport.SetCloudUnavailable(f.dir)
@@ -95,12 +96,14 @@ func TestCloudUpdateUnavailableRejectsManagementWithoutDiskWrites(t *testing.T) 
 			t.Logf("blocked=%v %s: HTTP %d code=%s disk unchanged", blocked, path, got.Code, wantCode)
 		}
 	}
-	httptransport.SetCloudLine(f.dir, pairingOnlyLine{pairing: &cloudtransport.Pairing{Pinned: pins}})
+	pair := &enrollment.Pairing{Pinned: pins}
+	svc.SetEnrollment(&Enrollment{Pairing: pair})
+	httptransport.SetCloudLine(f.dir, pairingOnlyLine{pairing: pair})
 	got := f.do(http.MethodPost, "/v1/cloud/devices/grant", f.local, `{"device":"viewer","scope":"operate"}`)
 	if got.Code != http.StatusOK {
 		t.Fatalf("resumed grant: %d %s", got.Code, got.Body)
 	}
-	if scope, err := pins.ViewerScope("viewer"); err != nil || scope != adaptercloud.ScopeOperate {
+	if scope, err := pins.ViewerScope("viewer"); err != nil || scope != domaincloud.ScopeOperate {
 		t.Fatalf("resumed scope %s %v", scope, err)
 	}
 	if reflect.DeepEqual(baseline, cloudDiskSnapshot(t, f.dir)) {

@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -22,10 +23,10 @@ func TestAnotherViewerPreservesALiveCarrierProof(t *testing.T) {
 			f := newDirectFixture(t)
 			f.carrier(t)
 			file := nextconfig.Open(t.TempDir())
-			if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+			if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 				t.Fatal(err)
 			}
-			f.l.file = file
+			f.l.readSettings = testReadSettingsFile(file)
 			f.l.settings.Enabled = true
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"devices": []adaptercloud.RosterDevice{{ID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(f.viewer.PublicKey()), Caps: []string{"read_transcript"}}}})
@@ -62,10 +63,10 @@ func TestAnotherViewerPreservesALiveCarrierProof(t *testing.T) {
 func TestAPendingCarrierKeepsItsProofUntilItsReservationEnds(t *testing.T) {
 	f := newDirectFixture(t)
 	file := nextconfig.Open(t.TempDir())
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	f.l.file = file
+	f.l.readSettings = testReadSettingsFile(file)
 	f.l.settings.Enabled = true
 	f.l.terminals.connections = map[string]*terminalConnection{}
 	f.l.direct.peers = map[string]*directPeer{"viewer": nil}

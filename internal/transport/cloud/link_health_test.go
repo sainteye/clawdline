@@ -92,7 +92,7 @@ func TestOneCorrelationRunsFromTheFrameThroughTheRelayToTheLane(t *testing.T) {
 		t.Fatal(err)
 	}
 	env, err := domaincloud.Seal([]byte(`{"v":1,"op":"read"}`), domaincloud.SealParams{Ch: "r/machine", Seq: 7,
-		Ts: uint64(time.Now().UnixMilli()), Class: domaincloud.ClassCtl, KeyID: adaptercloud.MasterKeyID,
+		Ts: uint64(time.Now().UnixMilli()), Class: domaincloud.ClassCtl, KeyID: domaincloud.MasterKeyID,
 		Sender: "viewer", Key: secret, Signer: viewer})
 	if err != nil {
 		t.Fatal(err)

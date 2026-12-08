@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,7 +21,83 @@ import (
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 )
+
+type runtimePairingHarness struct {
+	mu        sync.Mutex
+	delivered []byte
+	machineID string
+	pairing   *enrollment.Pairing
+	pinned    *adaptercloud.PinnedStore
+	key       domaincloud.DeviceKey
+	secret    domaincloud.ContentKey
+	deviceID  string
+	ephemeral []byte
+	offer     domaincloud.PairingOffer
+}
+
+func newRuntimePairingHarness(t *testing.T) *runtimePairingHarness {
+	t.Helper()
+	h := &runtimePairingHarness{machineID: "mac_test", deviceID: "dev_browser"}
+	signing, err := domaincloud.NewDeviceKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ephemeral, err := domaincloud.NewX25519PrivateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := domaincloud.X25519PublicKey(ephemeral)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.ephemeral = ephemeral
+	pairingNonce := make([]byte, domaincloud.PairingNonceBytes)
+	pairingNonce[0] = 0xAB
+	h.offer = domaincloud.PairingOffer{
+		PairingID:          "pair_1",
+		ClaimNonce:         base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		PairingNonce:       base64.StdEncoding.EncodeToString(pairingNonce),
+		AccountID:          "usr_test",
+		ViewerDeviceID:     h.deviceID,
+		ViewerSigningKey:   base64.StdEncoding.EncodeToString(signing.PublicKey()),
+		ViewerEphemeralKey: base64.StdEncoding.EncodeToString(pub),
+		ViewerFingerprint:  signing.Fingerprint(),
+		ExpiresAt:          time.Now().Add(5 * time.Minute).UnixMilli(),
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Ciphertext string `json:"ciphertext"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		raw, _ := base64.StdEncoding.DecodeString(body.Ciphertext)
+		h.mu.Lock()
+		h.delivered = raw
+		h.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "delivered", "fingerprint": h.offer.ViewerFingerprint})
+	}))
+	t.Cleanup(srv.Close)
+	h.key, err = domaincloud.NewDeviceKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.secret, err = domaincloud.NewContentKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.pinned = adaptercloud.NewPinnedStore(t.TempDir())
+	h.pairing = &enrollment.Pairing{
+		AccountID: "usr_test", MachineID: h.machineID,
+		Credential: "machine-credential", AppOrigin: "https://console.example",
+		Client: adaptercloud.NewAccountClient(srv.URL),
+		Keys:   func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) { return h.key, h.secret, nil },
+		Pinned: h.pinned,
+	}
+	return h
+}
 
 func TestRuntimeWireIsOptInAndPairingUsesDurableState(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
@@ -30,12 +107,21 @@ func TestRuntimeWireIsOptInAndPairingUsesDurableState(t *testing.T) {
 				t.Fatal(err)
 			}
 			pins := adaptercloud.NewPinnedStore(keys.Dir())
-			l := &Link{keys: keys, pinned: pins, pairing: &Pairing{Pinned: pins}, identityPairing: &IdentityPairing{}, identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "synthetic"}, settings: adaptercloud.Settings{RelayURL: "ws://127.0.0.1:9/v1/connect"}, opts: LinkOptions{ContentKeyRuntime: enabled, Now: time.Now}}
+			var rekey *enrollment.RekeyController
+			opts := LinkOptions{ContentKeyRuntime: enabled, Now: time.Now}
+			if enabled {
+				rekey = &enrollment.RekeyController{}
+				opts.OnContentEpoch = func(host cloudport.RekeyHost) (func([]byte) error, func(domaincloud.RevocationIntent) error, *sync.Mutex) {
+					rekey.Host = host
+					return rekey.EnqueueRekey, rekey.ResumeRevocation, &rekey.Mu
+				}
+			}
+			l := &Link{keys: keys, pinned: pins, identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "synthetic"}, settings: cloudport.Settings{RelayURL: "ws://127.0.0.1:9/v1/connect"}, opts: opts}
 			if err := l.wire(); err != nil {
 				t.Fatal(err)
 			}
 			if !enabled {
-				if l.contentEpoch != nil || l.relay.Keys != nil || l.pairing.RevokeContent != nil {
+				if l.contentEpoch != nil || l.relay.Keys != nil {
 					t.Fatal("legacy path unexpectedly enabled")
 				}
 				if _, err := os.Stat(filepath.Join(keys.Dir(), "content-key-state-v1")); !os.IsNotExist(err) {
@@ -43,7 +129,7 @@ func TestRuntimeWireIsOptInAndPairingUsesDurableState(t *testing.T) {
 				}
 				return
 			}
-			if l.contentEpoch == nil || l.relay.Keys != l.contentEpoch || l.pairing.ContentState == nil {
+			if l.contentEpoch == nil || l.relay.Keys != l.contentEpoch || rekey.Host == nil {
 				t.Fatal("runtime fence not wired")
 			}
 			state, _ := l.contentEpoch.Current()
@@ -51,14 +137,18 @@ func TestRuntimeWireIsOptInAndPairingUsesDurableState(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := l.contentEpoch.Recover(keys.RecoverContentKey, l.retireContent); err != nil {
+			if _, err := l.contentEpoch.Recover(keys.RecoverContentKey, l.RekeyHost().RetireContent); err != nil {
 				t.Fatal(err)
 			}
-			_, key, err := l.pairingKeys()
+			_, key, err := l.PairingKeys()
 			if err != nil || !bytes.Equal(key.Bytes(), next.Key.Bytes()) {
 				t.Fatal("pairing read legacy key", err)
 			}
-			current, err := l.pairing.ContentState()
+			info, ok := l.EnrollmentInfo()
+			if !ok || info.ContentState == nil {
+				t.Fatal("enrollment info missing content state")
+			}
+			current, err := info.ContentState()
 			if err != nil || current.KeyID != next.KeyID {
 				t.Fatal("pairing labels retired epoch", err)
 			}
@@ -67,25 +157,25 @@ func TestRuntimeWireIsOptInAndPairingUsesDurableState(t *testing.T) {
 }
 
 func TestRuntimePairingHandoverCarriesRotatedKeyAndID(t *testing.T) {
-	l, _, _ := runtimeFixture(t)
+	l, _, _, _ := runtimeFixture(t)
 	old, _ := l.contentEpoch.Current()
 	next, err := l.keys.RotateContentKey("synthetic-handover", old.Epoch, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := newPairingHarness(t)
+	h := newRuntimePairingHarness(t)
 	h.pairing.ContentState = func() (domaincloud.ContentKeyState, error) { return next, nil }
-	if _, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), adaptercloud.ScopeReadOnly); err != nil {
+	if _, err := h.pairing.Complete(context.Background(), h.offer.Fragment(), domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
-	h.plane.mu.Lock()
-	raw := bytes.Clone(h.plane.delivered)
-	h.plane.mu.Unlock()
+	h.mu.Lock()
+	raw := bytes.Clone(h.delivered)
+	h.mu.Unlock()
 	wrapper, err := domaincloud.DecodePairingWrapper(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	handover, err := domaincloud.OpenPairingHandover(wrapper, h.viewer.offer, h.viewer.ephemeral, h.plane.machineID, time.Now().UnixMilli())
+	handover, err := domaincloud.OpenPairingHandover(wrapper, h.offer, h.ephemeral, h.machineID, time.Now().UnixMilli())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,11 +185,11 @@ func TestRuntimePairingHandoverCarriesRotatedKeyAndID(t *testing.T) {
 }
 
 func TestRuntimePairingFinalPinCannotRacePastRevocation(t *testing.T) {
-	l, _, _ := runtimeFixture(t)
-	h := newPairingHarness(t)
+	l, rc, _, _ := runtimeFixture(t)
+	h := newRuntimePairingHarness(t)
 	l.pinned = h.pinned
-	h.pairing.Authority = &l.contentAuthority.mu
-	h.pairing.Generation = &l.contentAuthority.generation
+	h.pairing.Authority = &rc.Mu
+	h.pairing.Generation = &rc.Generation
 	h.pairing.ContentState = l.contentEpoch.Current
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -110,7 +200,7 @@ func TestRuntimePairingFinalPinCannotRacePastRevocation(t *testing.T) {
 	}
 	paired := make(chan error, 1)
 	go func() {
-		_, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), adaptercloud.ScopeReadOnly)
+		_, err := h.pairing.Complete(context.Background(), h.offer.Fragment(), domaincloud.ScopeReadOnly)
 		paired <- err
 	}()
 	<-entered
@@ -119,7 +209,7 @@ func TestRuntimePairingFinalPinCannotRacePastRevocation(t *testing.T) {
 		err     error
 	}
 	revoked := make(chan outcome, 1)
-	go func() { changed, err := l.revokeContentViewer(h.viewer.deviceID); revoked <- outcome{changed, err} }()
+	go func() { changed, err := rc.RevokeViewer(h.deviceID); revoked <- outcome{changed, err} }()
 	select {
 	case got := <-revoked:
 		close(release)
@@ -134,35 +224,23 @@ func TestRuntimePairingFinalPinCannotRacePastRevocation(t *testing.T) {
 	if got := <-revoked; got.err != nil || !got.changed {
 		t.Fatalf("revocation after handover: %+v", got)
 	}
-	if refused, err := h.pinned.Refused(h.viewer.deviceID); err != nil || !refused {
+	if refused, err := h.pinned.Refused(h.deviceID); err != nil || !refused {
 		t.Fatal("final pin resurrected revoked viewer", err)
 	}
 }
 
-func TestPairingFromRetiredGenerationCannotDeliver(t *testing.T) {
-	var generation atomic.Uint64
-	p := &Pairing{Generation: &generation}
-	ctx := p.withGeneration(context.Background())
-	generation.Add(1)
-	p.Keys = func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) {
-		t.Fatal("stale pairing reached key disclosure")
-		return domaincloud.DeviceKey{}, domaincloud.ContentKey{}, nil
-	}
-	if _, err := p.deliver(ctx, domaincloud.PairingOffer{}); err != domaincloud.ErrRekey {
-		t.Fatalf("stale generation: %v", err)
-	}
-}
-
 func TestRuntimeAnswerDeliveryPrecedesRevocation(t *testing.T) {
-	l, _, b := runtimeFixture(t)
+	_, rc, _, b := runtimeFixture(t)
 	raw, _ := runtimeOffer(t, "B", b, time.Now().UnixMilli())
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	answerDone := make(chan error, 1)
-	go func() { answerDone <- l.answerRekey(raw, func([]byte) error { close(entered); <-release; return nil }) }()
+	go func() {
+		answerDone <- rc.AnswerRekey(raw, func([]byte) error { close(entered); <-release; return nil })
+	}()
 	<-entered
 	revoked := make(chan error, 1)
-	go func() { _, err := l.revokeContentViewer("B"); revoked <- err }()
+	go func() { _, err := rc.RevokeViewer("B"); revoked <- err }()
 	select {
 	case err := <-revoked:
 		t.Fatalf("revocation returned before key delivery left authority sequence: %v", err)
@@ -175,12 +253,12 @@ func TestRuntimeAnswerDeliveryPrecedesRevocation(t *testing.T) {
 	if err := <-revoked; err != nil {
 		t.Fatal(err)
 	}
-	if err := l.answerRekey(raw, func([]byte) error { t.Fatal("revoked B received late answer"); return nil }); err == nil {
+	if err := rc.AnswerRekey(raw, func([]byte) error { t.Fatal("revoked B received late answer"); return nil }); err == nil {
 		t.Fatal("revoked offer accepted")
 	}
 }
 
-func runtimeFixture(t *testing.T) (*Link, domaincloud.DeviceKey, domaincloud.DeviceKey) {
+func runtimeFixture(t *testing.T) (*Link, *enrollment.RekeyController, domaincloud.DeviceKey, domaincloud.DeviceKey) {
 	t.Helper()
 	dir := t.TempDir()
 	keys, err := cloudkeys.Open(dir)
@@ -204,7 +282,7 @@ func runtimeFixture(t *testing.T) (*Link, domaincloud.DeviceKey, domaincloud.Dev
 	b, _ := domaincloud.NewDeviceKey(rand.Reader)
 	pins := adaptercloud.NewPinnedStore(keys.Dir())
 	for id, key := range map[string]domaincloud.DeviceKey{"A": a, "B": b} {
-		if err := pins.Pin("account", adaptercloud.PinnedDevice{DeviceID: id, PublicKey: base64.StdEncoding.EncodeToString(key.PublicKey()), Scope: adaptercloud.ScopeReadOnly, PairedAt: 1}); err != nil {
+		if err := pins.Pin("account", domaincloud.PinnedDevice{DeviceID: id, PublicKey: base64.StdEncoding.EncodeToString(key.PublicKey()), Scope: domaincloud.ScopeReadOnly, PairedAt: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -219,8 +297,10 @@ func runtimeFixture(t *testing.T) (*Link, domaincloud.DeviceKey, domaincloud.Dev
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &Link{keys: keys, pinned: pins, contentEpoch: epoch, contentAuthority: &runtimeAuthority{}, opts: LinkOptions{Now: time.Now}, identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine"}, roster: adaptercloud.NewRoster(server.URL, "synthetic", time.Now), relay: &Relay{Spool: spool}}
-	return l, a, b
+	l := &Link{keys: keys, pinned: pins, contentEpoch: epoch, opts: LinkOptions{Now: time.Now}, identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine"}, roster: adaptercloud.NewRoster(server.URL, "synthetic", time.Now), relay: &Relay{Spool: spool}}
+	rc := &enrollment.RekeyController{Host: l.RekeyHost()}
+	l.authorityMu = &rc.Mu
+	return l, rc, a, b
 }
 
 func runtimeOffer(t *testing.T, id string, key domaincloud.DeviceKey, now int64) ([]byte, []byte) {
@@ -243,9 +323,9 @@ func runtimeOffer(t *testing.T, id string, key domaincloud.DeviceKey, now int64)
 }
 
 func TestRuntimeRevokedCannotReadFutureAndReadonlyRecovers(t *testing.T) {
-	l, a, b := runtimeFixture(t)
+	l, rc, a, b := runtimeFixture(t)
 	old, _ := l.contentEpoch.Current()
-	changed, err := l.revokeContentViewer("A")
+	changed, err := rc.RevokeViewer("A")
 	if err != nil || !changed {
 		t.Fatalf("revoke %v %v", changed, err)
 	}
@@ -253,7 +333,7 @@ func TestRuntimeRevokedCannotReadFutureAndReadonlyRecovers(t *testing.T) {
 	if err != nil || next.Epoch != old.Epoch+1 {
 		t.Fatalf("next %v %v", next, err)
 	}
-	changed, err = l.revokeContentViewer("A")
+	changed, err = rc.RevokeViewer("A")
 	if err != nil || changed {
 		t.Fatalf("retry %v %v", changed, err)
 	}
@@ -264,12 +344,12 @@ func TestRuntimeRevokedCannotReadFutureAndReadonlyRecovers(t *testing.T) {
 	now := time.Now().UnixMilli()
 	rejected, _ := runtimeOffer(t, "A", a, now)
 	sent := false
-	if err := l.answerRekey(rejected, func([]byte) error { sent = true; return nil }); err == nil || sent {
+	if err := rc.AnswerRekey(rejected, func([]byte) error { sent = true; return nil }); err == nil || sent {
 		t.Fatal("revoked A received a key")
 	}
 	offer, private := runtimeOffer(t, "B", b, now)
 	var answer []byte
-	if err := l.answerRekey(offer, func(raw []byte) error { answer = raw; return nil }); err != nil {
+	if err := rc.AnswerRekey(offer, func(raw []byte) error { answer = raw; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	machine, _, _ := l.keys.DeviceKey()
@@ -292,7 +372,7 @@ func TestRuntimeRevokedCannotReadFutureAndReadonlyRecovers(t *testing.T) {
 }
 
 func TestRuntimeRestartResumesExactRevocation(t *testing.T) {
-	l, _, _ := runtimeFixture(t)
+	l, rc, _, _ := runtimeFixture(t)
 	before, _ := l.contentEpoch.Current()
 	r, err := l.keys.BeginRevocation("A", before.Epoch)
 	if err != nil {
@@ -308,7 +388,7 @@ func TestRuntimeRestartResumesExactRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.keys = reopened
-	if err := l.resumeRevocation(r); err != nil {
+	if err := rc.ResumeRevocation(r); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := l.contentEpoch.Current()
@@ -324,31 +404,31 @@ func TestRuntimeRestartResumesExactRevocation(t *testing.T) {
 }
 
 func TestRuntimeRejectsUnknownAndWrongSigningPin(t *testing.T) {
-	l, a, _ := runtimeFixture(t)
+	_, rc, a, _ := runtimeFixture(t)
 	for _, id := range []string{"unknown", "B"} {
 		raw, _ := runtimeOffer(t, id, a, time.Now().UnixMilli())
-		if err := l.answerRekey(raw, func([]byte) error { t.Fatal("unverified pin received key"); return nil }); err == nil {
+		if err := rc.AnswerRekey(raw, func([]byte) error { t.Fatal("unverified pin received key"); return nil }); err == nil {
 			t.Fatal("unverified offer accepted")
 		}
 	}
 }
 
 func TestRuntimeReadonlyReservationCannotObtainAKey(t *testing.T) {
-	l, _, b := runtimeFixture(t)
+	l, rc, _, b := runtimeFixture(t)
 	// A new readonly row is a pre-delivery ceiling, not a completed pairing.
-	if err := l.pinned.ReserveReadOnly("account", adaptercloud.PinnedDevice{DeviceID: "pending", PublicKey: base64.StdEncoding.EncodeToString(b.PublicKey()), PairedAt: 1}); err != nil {
+	if err := l.pinned.ReserveReadOnly("account", domaincloud.PinnedDevice{DeviceID: "pending", PublicKey: base64.StdEncoding.EncodeToString(b.PublicKey()), PairedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := runtimeOffer(t, "pending", b, time.Now().UnixMilli())
-	if err := l.answerRekey(raw, func([]byte) error { t.Fatal("unfinished pairing got content key"); return nil }); err == nil {
+	if err := rc.AnswerRekey(raw, func([]byte) error { t.Fatal("unfinished pairing got content key"); return nil }); err == nil {
 		t.Fatal("reservation admitted as completed pin")
 	}
 }
 
 func TestRuntimeRetiredDirectFrameIsRefusedAtSend(t *testing.T) {
-	l, _, _ := runtimeFixture(t)
+	l, rc, _, _ := runtimeFixture(t)
 	old, _ := l.contentEpoch.Current()
-	if _, err := l.revokeContentViewer("A"); err != nil {
+	if _, err := rc.RevokeViewer("A"); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(directMessage{T: "env", E: json.RawMessage(`{"key_id":"` + old.KeyID + `"}`)})
@@ -362,7 +442,10 @@ func TestRuntimeRetiredDirectFrameIsRefusedAtSend(t *testing.T) {
 // no roster key is used to manufacture the completed pin.
 type identityRuntimeHarness struct {
 	link           *Link
-	pairing        *IdentityPairing
+	rekey          *enrollment.RekeyController
+	pairing        *enrollment.IdentityPairing
+	epochs         adaptercloud.ContentEpochStore
+	client         *adaptercloud.IdentityClient
 	viewer         domaincloud.DeviceKey
 	beforeGrant    func()
 	beforeActivate func()
@@ -374,12 +457,12 @@ type identityRuntimeHarness struct {
 
 func newIdentityRuntimeHarness(t *testing.T) *identityRuntimeHarness {
 	t.Helper()
-	l, _, viewer := runtimeFixture(t)
+	l, rc, _, viewer := runtimeFixture(t)
 	machine, err := domaincloud.LoadOrCreateDeviceKey(l.keys, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &identityRuntimeHarness{link: l, viewer: viewer, lifetime: time.Minute}
+	h := &identityRuntimeHarness{link: l, rekey: rc, viewer: viewer, lifetime: time.Minute}
 	var q domaincloud.IdentityPairingQR
 	var offer domaincloud.IdentityOffer
 	var offerWrapper, activate domaincloud.PairingWrapper
@@ -494,16 +577,29 @@ func newIdentityRuntimeHarness(t *testing.T) *identityRuntimeHarness {
 		}
 	}))
 	t.Cleanup(server.Close)
-	h.pairing = &IdentityPairing{AccountID: "account", Client: &adaptercloud.IdentityClient{BaseURL: server.URL, Credential: func(context.Context) (string, error) { return "synthetic", nil }}, Keys: func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) {
-		s, e := l.contentEpoch.Current()
-		return machine, s.Key, e
-	}, Epochs: adaptercloud.ContentEpochStore{Dir: l.keys.Dir()}, Authority: &l.contentAuthority.mu, Generation: &l.contentAuthority.generation, ContentState: l.contentEpoch.Current, Pinned: l.pinned}
-	h.pairing.Run = func(ctx context.Context, m *adaptercloud.MachineIdentityPairing, account string) (adaptercloud.IdentityPairingResult, error) {
-		result, err := m.Run(ctx, account)
-		if err != nil {
-			t.Logf("synthetic identity adapter: %v", err)
-		}
-		return result, err
+	h.client = &adaptercloud.IdentityClient{BaseURL: server.URL, Credential: func(context.Context) (string, error) { return "synthetic", nil }}
+	h.epochs = adaptercloud.ContentEpochStore{Dir: l.keys.Dir()}
+	h.pairing = &enrollment.IdentityPairing{
+		AccountID: "account",
+		Keys: func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) {
+			s, e := l.contentEpoch.Current()
+			return machine, s.Key, e
+		},
+		Authority: &rc.Mu, Generation: &rc.Generation,
+		ContentState: l.contentEpoch.Current, Pinned: l.pinned,
+		Run: func(ctx context.Context, req cloudport.IdentityPairingRun) (domaincloud.IdentityPairingResult, error) {
+			m := &adaptercloud.MachineIdentityPairing{
+				Client: h.client, MachineKey: req.MachineKey, Master: req.Master,
+				ContentState: req.ContentState, Epochs: h.epochs, Now: req.Now,
+				Show: req.Show, Approve: req.Approve, Authorize: req.Authorize,
+				Reserve: req.Reserve, Complete: req.Complete,
+			}
+			result, err := m.Run(ctx, req.AccountID)
+			if err != nil {
+				t.Logf("synthetic identity adapter: %v", err)
+			}
+			return result, err
+		},
 	}
 
 	return h
@@ -517,28 +613,28 @@ func (h *identityRuntimeHarness) begin(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		s := h.pairing.State()
-		if s.Phase == IdentityPairingConfirm {
+		if s.Phase == enrollment.IdentityPairingConfirm {
 			return
 		}
-		if s.Phase == IdentityPairingFailed {
+		if s.Phase == enrollment.IdentityPairingFailed {
 			t.Fatalf("begin failed: %+v", s)
 		}
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("identity pairing never requested decision")
 }
-func (h *identityRuntimeHarness) finish(t *testing.T) IdentityPairingState {
+func (h *identityRuntimeHarness) finish(t *testing.T) enrollment.IdentityPairingState {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		s := h.pairing.State()
-		if s.Phase == IdentityPairingPaired || s.Phase == IdentityPairingFailed || s.Phase == IdentityPairingStopped {
+		if s.Phase == enrollment.IdentityPairingPaired || s.Phase == enrollment.IdentityPairingFailed || s.Phase == enrollment.IdentityPairingStopped {
 			return s
 		}
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("identity pairing never completed")
-	return IdentityPairingState{}
+	return enrollment.IdentityPairingState{}
 }
 
 func TestIdentityRuntimeCurrentEpochAndVerifiedPin(t *testing.T) {
@@ -548,31 +644,31 @@ func TestIdentityRuntimeCurrentEpochAndVerifiedPin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = h.link.contentEpoch.Recover(h.link.keys.RecoverContentKey, h.link.retireContent); err != nil {
+	if _, err = h.link.contentEpoch.Recover(h.link.keys.RecoverContentKey, h.link.RekeyHost().RetireContent); err != nil {
 		t.Fatal(err)
 	}
 	oldID, _ := domaincloud.ContentKeyID(old.Key.Bytes())
-	if err = h.pairing.Epochs.Save(adaptercloud.ContentEpoch{V: 1, AccountID: "account", ContentKeyEpoch: 1, KeyID: oldID}); err != nil {
+	if err = h.epochs.Save(adaptercloud.ContentEpoch{V: 1, AccountID: "account", ContentKeyEpoch: 1, KeyID: oldID}); err != nil {
 		t.Fatal(err)
 	}
 	h.begin(t)
 	h.pairing.Decide(h.pairing.State().PairingID, true)
 	s := h.finish(t)
-	if s.Phase != IdentityPairingPaired || s.ContentKeyEpoch != int64(next.Epoch) {
+	if s.Phase != enrollment.IdentityPairingPaired || s.ContentKeyEpoch != int64(next.Epoch) {
 		t.Fatalf("handover: %+v", s)
 	}
 	pin, err := h.link.pinned.ActiveRekeyPin("account", "identity-viewer")
 	if err != nil || !bytes.Equal(pin, h.viewer.PublicKey()) {
 		t.Fatal("verified offer did not become a completed pin", err)
 	}
-	if scope, err := h.link.pinned.ViewerScope("identity-viewer"); err != nil || scope != adaptercloud.ScopeReadOnly {
+	if scope, err := h.link.pinned.ViewerScope("identity-viewer"); err != nil || scope != domaincloud.ScopeReadOnly {
 		t.Fatal("identity pairing raised authority", scope, err)
 	}
 	restarted := adaptercloud.NewPinnedStore(h.link.keys.Dir())
 	if _, err = restarted.ActiveRekeyPin("account", "identity-viewer"); err != nil {
 		t.Fatal("pin not durable", err)
 	}
-	e, known, err := h.pairing.Epochs.Load("account", next.Key.Bytes())
+	e, known, err := h.epochs.Load("account", next.Key.Bytes())
 	if err != nil || !known || e != int64(next.Epoch) {
 		t.Fatal("legacy epoch bridge lost current epoch", e, known, err)
 	}
@@ -584,10 +680,10 @@ func TestIdentityRuntimeCurrentEpochAndVerifiedPin(t *testing.T) {
 	h.link.roster = adaptercloud.NewRoster(roster.URL, "synthetic", time.Now)
 	raw, _ := runtimeOffer(t, "identity-viewer", h.viewer, time.Now().UnixMilli())
 	var answer []byte
-	if err := h.link.answerRekey(raw, func(b []byte) error { answer = bytes.Clone(b); return nil }); err != nil || len(answer) == 0 {
+	if err := h.rekey.AnswerRekey(raw, func(b []byte) error { answer = bytes.Clone(b); return nil }); err != nil || len(answer) == 0 {
 		t.Fatal("completed readonly identity pin cannot rekey", err)
 	}
-	if changed, err := h.link.revokeContentViewer("identity-viewer"); err != nil || !changed {
+	if changed, err := h.rekey.RevokeViewer("identity-viewer"); err != nil || !changed {
 		t.Fatal("completed identity pin is not revocable", changed, err)
 	}
 }
@@ -598,19 +694,19 @@ func TestIdentityRuntimeRevocationInvalidatesLongRun(t *testing.T) {
 			h := newIdentityRuntimeHarness(t)
 			if stage == "activate" {
 				h.beforeActivate = func() {
-					if _, err := h.link.revokeContentViewer("identity-viewer"); err != nil {
+					if _, err := h.rekey.RevokeViewer("identity-viewer"); err != nil {
 						t.Error(err)
 					}
 				}
 			}
 			h.begin(t)
 			if stage == "decision" {
-				if _, err := h.link.revokeContentViewer("identity-viewer"); err != nil {
+				if _, err := h.rekey.RevokeViewer("identity-viewer"); err != nil {
 					t.Fatal(err)
 				}
 			}
 			h.pairing.Decide(h.pairing.State().PairingID, true)
-			if s := h.finish(t); s.Phase != IdentityPairingFailed {
+			if s := h.finish(t); s.Phase != enrollment.IdentityPairingFailed {
 				t.Fatalf("retired generation completed: %+v", s)
 			}
 			if h.confirms.Load() != 0 {
@@ -631,7 +727,7 @@ func TestIdentityRuntimeFinalPinSerializesRevocation(t *testing.T) {
 	revoked := make(chan error, 1)
 	h.beforeConfirm = func() {
 		go func() {
-			changed, err := h.link.revokeContentViewer("identity-viewer")
+			changed, err := h.rekey.RevokeViewer("identity-viewer")
 			if !changed && err == nil {
 				err = fmt.Errorf("handover pin was not visible to revoke")
 			}
@@ -646,7 +742,7 @@ func TestIdentityRuntimeFinalPinSerializesRevocation(t *testing.T) {
 	}
 	h.begin(t)
 	h.pairing.Decide(h.pairing.State().PairingID, true)
-	if s := h.finish(t); s.Phase != IdentityPairingPaired {
+	if s := h.finish(t); s.Phase != enrollment.IdentityPairingPaired {
 		t.Fatalf("handover failed: %+v", s)
 	}
 	if err := <-revoked; err != nil {
@@ -670,7 +766,7 @@ func TestIdentityRuntimeStorageFailureDoesNotReportPaired(t *testing.T) {
 	}
 	h.begin(t)
 	h.pairing.Decide(h.pairing.State().PairingID, true)
-	if s := h.finish(t); s.Phase != IdentityPairingFailed {
+	if s := h.finish(t); s.Phase != enrollment.IdentityPairingFailed {
 		t.Fatalf("failed pin storage reported success: %+v", s)
 	}
 	if _, err := adaptercloud.NewPinnedStore(h.link.keys.Dir()).ActiveRekeyPin("account", "identity-viewer"); err == nil {
@@ -686,20 +782,26 @@ func TestIdentityRuntimeCancelAndReplacementCannotComplete(t *testing.T) {
 			switch action {
 			case "cancel":
 				h.pairing.Cancel()
-				if s := h.finish(t); s.Phase != IdentityPairingStopped {
+				if s := h.finish(t); s.Phase != enrollment.IdentityPairingStopped {
 					t.Fatalf("cancel state: %+v", s)
 				}
 			case "replace":
 				// Capture the first run's authorization seam, then start another generation.
-				var old *adaptercloud.MachineIdentityPairing
-				h.pairing.Run = func(ctx context.Context, m *adaptercloud.MachineIdentityPairing, account string) (adaptercloud.IdentityPairingResult, error) {
-					old = m
-					return m.Run(ctx, account)
+				var old cloudport.IdentityPairingRun
+				h.pairing.Run = func(ctx context.Context, req cloudport.IdentityPairingRun) (domaincloud.IdentityPairingResult, error) {
+					old = req
+					m := &adaptercloud.MachineIdentityPairing{
+						Client: h.client, MachineKey: req.MachineKey, Master: req.Master,
+						ContentState: req.ContentState, Epochs: h.epochs, Now: req.Now,
+						Show: req.Show, Approve: req.Approve, Authorize: req.Authorize,
+						Reserve: req.Reserve, Complete: req.Complete,
+					}
+					return m.Run(ctx, req.AccountID)
 				}
 				h.pairing.Cancel()
 				h.begin(t)
 				h.pairing.Cancel()
-				if old == nil {
+				if old.Authorize == nil {
 					t.Fatal("replacement runner missing")
 				}
 				called := false
@@ -711,11 +813,11 @@ func TestIdentityRuntimeCancelAndReplacementCannotComplete(t *testing.T) {
 				if _, err := h.link.keys.RotateContentKey("external-key-change", current.Epoch, rand.Reader); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := h.link.contentEpoch.Recover(h.link.keys.RecoverContentKey, h.link.retireContent); err != nil {
+				if _, err := h.link.contentEpoch.Recover(h.link.keys.RecoverContentKey, h.link.RekeyHost().RetireContent); err != nil {
 					t.Fatal(err)
 				}
 				h.pairing.Decide(h.pairing.State().PairingID, true)
-				if s := h.finish(t); s.Phase != IdentityPairingFailed {
+				if s := h.finish(t); s.Phase != enrollment.IdentityPairingFailed {
 					t.Fatalf("changed key completed old transcript: %+v", s)
 				}
 			}
@@ -731,7 +833,7 @@ func TestIdentityRuntimeSignedInvitationExpiresWithoutPin(t *testing.T) {
 	h.lifetime = 250 * time.Millisecond
 	h.begin(t)
 	time.Sleep(300 * time.Millisecond)
-	if s := h.finish(t); s.Phase != IdentityPairingFailed {
+	if s := h.finish(t); s.Phase != enrollment.IdentityPairingFailed {
 		t.Fatalf("expired invitation completed: %+v", s)
 	}
 	if h.grants.Load() != 0 || h.confirms.Load() != 0 {
@@ -744,10 +846,10 @@ func TestIdentityRuntimeSignedInvitationExpiresWithoutPin(t *testing.T) {
 func TestRuntimeJournalCreationFailureStopsPublication(t *testing.T) {
 	for _, durable := range []bool{false, true} {
 		t.Run(fmt.Sprintf("durable=%v", durable), func(t *testing.T) {
-			l, a, b := runtimeFixture(t)
+			l, rc, a, b := runtimeFixture(t)
 			old, _ := l.contentEpoch.Current()
-			_, err := l.revokeContentViewerWithJournal("A", func(viewer string, epoch uint64) (cloudkeys.RevocationIntent, error) {
-				var intent cloudkeys.RevocationIntent
+			_, err := rc.RevokeViewerWithJournal("A", func(viewer string, epoch uint64) (domaincloud.RevocationIntent, error) {
+				var intent domaincloud.RevocationIntent
 				if durable {
 					var err error
 					intent, err = l.keys.BeginRevocation(viewer, epoch)
@@ -771,10 +873,10 @@ func TestRuntimeJournalCreationFailureStopsPublication(t *testing.T) {
 				t.Fatal("epoch did not halt", err)
 			}
 			offer, _ := runtimeOffer(t, "A", a, time.Now().UnixMilli())
-			if err := l.answerRekey(offer, func([]byte) error { t.Fatal("A received a key after uncertain revoke"); return nil }); err == nil {
+			if err := rc.AnswerRekey(offer, func([]byte) error { t.Fatal("A received a key after uncertain revoke"); return nil }); err == nil {
 				t.Fatal("uncertain revoke allowed key disclosure")
 			}
-			changed, err := l.revokeContentViewer("A")
+			changed, err := rc.RevokeViewer("A")
 			if err != nil || !changed {
 				t.Fatal("retry failed", changed, err)
 			}
@@ -788,19 +890,19 @@ func TestRuntimeJournalCreationFailureStopsPublication(t *testing.T) {
 					t.Fatal("retry replaced the durable operation", err)
 				}
 			}
-			if changed, err := l.revokeContentViewer("A"); err != nil || changed {
+			if changed, err := rc.RevokeViewer("A"); err != nil || changed {
 				t.Fatal("completed revoke repeated", changed, err)
 			}
 			final, _ := l.contentEpoch.Current()
 			if final.KeyID != current.KeyID {
 				t.Fatal("completed retry minted another key")
 			}
-			if err := l.answerRekey(offer, func([]byte) error { t.Fatal("revoked A received a key"); return nil }); err == nil {
+			if err := rc.AnswerRekey(offer, func([]byte) error { t.Fatal("revoked A received a key"); return nil }); err == nil {
 				t.Fatal("A was resurrected")
 			}
 			offerB, _ := runtimeOffer(t, "B", b, time.Now().UnixMilli())
 			answered := false
-			if err := l.answerRekey(offerB, func([]byte) error { answered = true; return nil }); err != nil || !answered {
+			if err := rc.AnswerRekey(offerB, func([]byte) error { answered = true; return nil }); err != nil || !answered {
 				t.Fatal("readonly B could not recover", err)
 			}
 		})
@@ -810,7 +912,7 @@ func TestRuntimeJournalCreationFailureStopsPublication(t *testing.T) {
 func TestRuntimePendingRevocationReadAndPinFailuresHalt(t *testing.T) {
 	for _, stage := range []string{"journal-read", "pin-write"} {
 		t.Run(stage, func(t *testing.T) {
-			l, a, _ := runtimeFixture(t)
+			l, rc, a, _ := runtimeFixture(t)
 			old, _ := l.contentEpoch.Current()
 			intent, err := l.keys.BeginRevocation("A", old.Epoch)
 			if err != nil {
@@ -852,7 +954,7 @@ func TestRuntimePendingRevocationReadAndPinFailuresHalt(t *testing.T) {
 					}
 				}
 			}
-			if _, err := l.revokeContentViewer("A"); err == nil {
+			if _, err := rc.RevokeViewer("A"); err == nil {
 				t.Fatal("storage failure was ignored")
 			}
 			if err := l.contentEpoch.Use(func(domaincloud.ContentKeyState) error {
@@ -862,7 +964,7 @@ func TestRuntimePendingRevocationReadAndPinFailuresHalt(t *testing.T) {
 				t.Fatal("pending failure did not halt", err)
 			}
 			repair()
-			if changed, err := l.revokeContentViewer("A"); err != nil || !changed {
+			if changed, err := rc.RevokeViewer("A"); err != nil || !changed {
 				t.Fatal("repair did not resume", changed, err)
 			}
 			state, err := l.contentEpoch.Current()
@@ -874,7 +976,7 @@ func TestRuntimePendingRevocationReadAndPinFailuresHalt(t *testing.T) {
 				t.Fatal("repair replaced intent", err)
 			}
 			offer, _ := runtimeOffer(t, "A", a, time.Now().UnixMilli())
-			if err := l.answerRekey(offer, func([]byte) error { t.Fatal("repair resurrected A"); return nil }); err == nil {
+			if err := rc.AnswerRekey(offer, func([]byte) error { t.Fatal("repair resurrected A"); return nil }); err == nil {
 				t.Fatal("revoked A was accepted")
 			}
 		})
@@ -897,8 +999,8 @@ func TestRuntimeHistoricalStrongPinRekeysWithoutChangingScope(t *testing.T) {
 		{name: "bad-key", badKey: true}, {name: "wrong-signer", wrongSigner: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			l, a, b := runtimeFixture(t)
-			if _, err := l.revokeContentViewer("A"); err != nil {
+			l, rc, a, b := runtimeFixture(t)
+			if _, err := rc.RevokeViewer("A"); err != nil {
 				t.Fatal(err)
 			}
 			var doc map[string]any
@@ -939,7 +1041,7 @@ func TestRuntimeHistoricalStrongPinRekeysWithoutChangingScope(t *testing.T) {
 			}
 			offer, private := runtimeOffer(t, "B", signer, time.Now().UnixMilli())
 			var answer []byte
-			err = l.answerRekey(offer, func(v []byte) error { answer = bytes.Clone(v); return nil })
+			err = rc.AnswerRekey(offer, func(v []byte) error { answer = bytes.Clone(v); return nil })
 			if got := err == nil && len(answer) > 0; got != c.want {
 				t.Fatalf("answered=%v want %v: %v", got, c.want, err)
 			}

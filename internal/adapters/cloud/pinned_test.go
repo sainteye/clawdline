@@ -5,19 +5,20 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
 
-func freshPin(t *testing.T, id string) PinnedDevice {
+func freshPin(t *testing.T, id string) domaincloud.PinnedDevice {
 	t.Helper()
 	public, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("drawing a key: %v", err)
 	}
-	return PinnedDevice{
+	return domaincloud.PinnedDevice{
 		DeviceID:    id,
 		PublicKey:   base64.StdEncoding.EncodeToString(public),
 		Fingerprint: "AAAA-BBBB-CCCC-DDDD",
@@ -157,10 +158,10 @@ func TestAPinFileBelongingToAnotherAccountIsNotMergedInto(t *testing.T) {
 
 func TestAPinWithNoUsableKeyIsRefused(t *testing.T) {
 	store := NewPinnedStore(t.TempDir())
-	if err := store.Pin("usr_one", PinnedDevice{DeviceID: "dev_one", PublicKey: "not base64"}); err == nil {
+	if err := store.Pin("usr_one", domaincloud.PinnedDevice{DeviceID: "dev_one", PublicKey: "not base64"}); err == nil {
 		t.Fatal("a device with no usable key was pinned")
 	}
-	if err := store.Pin("usr_one", PinnedDevice{PublicKey: "AA=="}); err == nil {
+	if err := store.Pin("usr_one", domaincloud.PinnedDevice{PublicKey: "AA=="}); err == nil {
 		t.Fatal("a device with no id was pinned")
 	}
 }
@@ -207,41 +208,41 @@ func TestViewerScopePersistsAndCannotBeExpandedByLegacyPinReads(t *testing.T) {
 	for _, id := range []string{"reader", "operator", "legacy"} {
 		d := freshPin(t, id)
 		if id == "reader" {
-			d.Scope = ScopeReadOnly
+			d.Scope = domaincloud.ScopeReadOnly
 		}
 		if id == "operator" {
-			d.Scope = ScopeOperate
+			d.Scope = domaincloud.ScopeOperate
 		}
 		if err := s.Pin("account", d); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, store := range []*PinnedStore{s, NewPinnedStore(dir)} {
-		for id, want := range map[string]string{"reader": ScopeReadOnly, "operator": ScopeOperate, "legacy": ScopeOperate} {
+		for id, want := range map[string]string{"reader": domaincloud.ScopeReadOnly, "operator": domaincloud.ScopeOperate, "legacy": domaincloud.ScopeOperate} {
 			if got, err := store.ViewerScope(id); err != nil || got != want {
 				t.Fatalf("%s: %q %v", id, got, err)
 			}
 		}
 	}
-	if err := s.SetScope("reader", "admin"); !errors.Is(err, ErrViewerScope) {
+	if err := s.SetScope("reader", "admin"); !errors.Is(err, domaincloud.ErrViewerScope) {
 		t.Fatal(err)
 	}
-	if err := s.SetScope("missing", ScopeOperate); !errors.Is(err, ErrViewerNotPinned) {
+	if err := s.SetScope("missing", domaincloud.ScopeOperate); !errors.Is(err, domaincloud.ErrViewerNotPinned) {
 		t.Fatal(err)
 	}
-	if err := s.SetScope("operator", ScopeReadOnly); err != nil {
+	if err := s.SetScope("operator", domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetScope("operator", ScopeReadOnly); err != nil {
+	if err := s.SetScope("operator", domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := NewPinnedStore(dir).ViewerScope("operator"); err != nil || got != ScopeReadOnly {
+	if got, err := NewPinnedStore(dir).ViewerScope("operator"); err != nil || got != domaincloud.ScopeReadOnly {
 		t.Fatalf("restart: %q %v", got, err)
 	}
 	if _, err := s.Revoke("reader", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetScope("reader", ScopeOperate); !errors.Is(err, ErrViewerNotPinned) {
+	if err := s.SetScope("reader", domaincloud.ScopeOperate); !errors.Is(err, domaincloud.ErrViewerNotPinned) {
 		t.Fatal(err)
 	}
 }
@@ -253,7 +254,7 @@ func TestFailedScopeWriteDoesNotChangeLiveOrRestartedAuthority(t *testing.T) {
 	dir := t.TempDir()
 	s := NewPinnedStore(dir)
 	d := freshPin(t, "reader")
-	d.Scope = ScopeReadOnly
+	d.Scope = domaincloud.ScopeReadOnly
 	if err := s.Pin("account", d); err != nil {
 		t.Fatal(err)
 	}
@@ -261,19 +262,19 @@ func TestFailedScopeWriteDoesNotChangeLiveOrRestartedAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
-	if err := s.SetScope("reader", ScopeOperate); err == nil {
+	if err := s.SetScope("reader", domaincloud.ScopeOperate); err == nil {
 		t.Fatal("write unexpectedly succeeded")
 	}
 	for _, store := range []*PinnedStore{s, NewPinnedStore(dir)} {
-		if got, err := store.ViewerScope("reader"); err != nil || got != ScopeReadOnly {
+		if got, err := store.ViewerScope("reader"); err != nil || got != domaincloud.ScopeReadOnly {
 			t.Fatalf("failed write elevated: %q %v", got, err)
 		}
 	}
-	d.Scope = ScopeOperate
+	d.Scope = domaincloud.ScopeOperate
 	if err := s.Pin("account", d); err == nil {
 		t.Fatal("re-pin unexpectedly succeeded")
 	}
-	if got, err := s.ViewerScope("reader"); err != nil || got != ScopeReadOnly {
+	if got, err := s.ViewerScope("reader"); err != nil || got != domaincloud.ScopeReadOnly {
 		t.Fatalf("failed re-pin elevated: %q %v", got, err)
 	}
 }
@@ -282,7 +283,7 @@ func TestAReadonlyReservationKeepsARefusalAndOnlyLowersAnExistingRow(t *testing.
 	dir := t.TempDir()
 	s := NewPinnedStore(dir)
 	revoked, active := freshPin(t, "revoked"), freshPin(t, "active")
-	for _, d := range []PinnedDevice{revoked, active} {
+	for _, d := range []domaincloud.PinnedDevice{revoked, active} {
 		if err := s.Pin("account", d); err != nil {
 			t.Fatal(err)
 		}
@@ -303,7 +304,7 @@ func TestAReadonlyReservationKeepsARefusalAndOnlyLowersAnExistingRow(t *testing.
 		t.Fatalf("a reservation replaced an active pin's key: %v %v", ok, err)
 	}
 	for _, id := range []string{"active", "new"} {
-		if got, err := restarted.ViewerScope(id); err != nil || got != ScopeReadOnly {
+		if got, err := restarted.ViewerScope(id); err != nil || got != domaincloud.ScopeReadOnly {
 			t.Fatalf("%s ceiling: %q %v", id, got, err)
 		}
 	}
@@ -338,7 +339,7 @@ func TestAFailedReservationWriteLeavesTheRecordAsItWas(t *testing.T) {
 		t.Fatal("write unexpectedly succeeded")
 	}
 	for _, store := range []*PinnedStore{s, NewPinnedStore(dir)} {
-		if got, err := store.ViewerScope("operator"); err != nil || got != ScopeOperate {
+		if got, err := store.ViewerScope("operator"); err != nil || got != domaincloud.ScopeOperate {
 			t.Fatalf("failed reservation changed live or stored scope: %q %v", got, err)
 		}
 		if _, ok, err := store.PublicKeyFor("newcomer"); err != nil || ok {

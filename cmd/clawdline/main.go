@@ -481,17 +481,17 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		link, err := cloudtransport.Open(opts)
+		link, enroll, err := cloudwiring.OpenLink(opts)
 		if err != nil {
 			httptransport.SetCloudLine(cfg.Dir, nil)
-			syncCloudPeer(nil, cloud, srv, opts.Log)
+			syncCloudSubsystems(nil, nil, cloud, srv, opts.Log)
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		httptransport.SetCloudLine(cfg.Dir, link)
-		syncCloudPeer(link, cloud, srv, opts.Log)
+		syncCloudSubsystems(link, enroll, cloud, srv, opts.Log)
 		if !link.Enabled() {
 			return nil
 		}
@@ -535,6 +535,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		mu.Lock()
 		defer mu.Unlock()
 		cloud.SetPeerService(nil)
+		cloud.SetEnrollment(nil)
 		if stop != nil {
 			stop()
 		}
@@ -563,10 +564,19 @@ func waitCloudWorker(ch <-chan struct{}, limit time.Duration, name string) error
 	}
 }
 
-func syncCloudPeer(link *cloudtransport.Link, cloud *cloudhttp.Service, srv *daemon.Server, logf func(string, ...any)) {
+func syncCloudSubsystems(link *cloudtransport.Link, enroll *cloudwiring.EnrollmentSet, cloud *cloudhttp.Service, srv *daemon.Server, logf func(string, ...any)) {
 	if link == nil || !link.Enabled() {
 		cloud.SetPeerService(nil)
+		cloud.SetEnrollment(nil)
 		return
+	}
+	if enroll != nil {
+		cloud.SetEnrollment(&cloudhttp.Enrollment{
+			Pairing: enroll.Pairing, Identity: enroll.Identity,
+			Invites: enroll.Invites, Rekey: enroll.Rekey,
+		})
+	} else {
+		cloud.SetEnrollment(nil)
 	}
 	peerSvc := cloudwiring.NewPeerService(link.PeerRuntime(), cloudport.PeerHooks{
 		Receipts: cloud.PeerReceipts(), AdmitTarget: srv.AdmitExecutionTarget,

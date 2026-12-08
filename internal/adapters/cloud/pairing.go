@@ -27,92 +27,50 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/cloud"
 )
-
-// Pairing refusals, typed. They are `errors.Is`-able because the settings page
-// and the CLI both turn them into a sentence, and a string match would drift.
-var (
-	// ErrPairingPending is not a failure: the browser has not answered yet.
-	// Reading it as an error is what made pairing impossible rather than slow
-	// in the Swift app's first attempt.
-	ErrPairingPending = errors.New("the browser has not answered this invitation yet")
-	// ErrInvitationGone is an invitation that expired or was already used.
-	ErrInvitationGone = errors.New("that pairing invitation has expired or was already used")
-	// ErrPairingRefused is the control plane saying this is not ours to do.
-	ErrPairingRefused = errors.New("the control plane refused this pairing")
-	// ErrPairingUnknown is a pairing id the control plane does not hold.
-	ErrPairingUnknown = errors.New("the control plane holds no such pairing")
-)
-
-// InvitationStart is what `invitations/start` answers.
-type InvitationStart struct {
-	InvitationID string `json:"invitation_id"`
-	ExpiresAt    string `json:"expires_at"`
-	ExpiresIn    int    `json:"expires_in"`
-}
-
-// InvitationPoll is what `invitations/poll` answers. `Status` is `pending` or
-// `ready`.
-type InvitationPoll struct {
-	Status         string `json:"status"`
-	AccountID      string `json:"account_id"`
-	MachineID      string `json:"machine_id"`
-	ViewerDeviceID string `json:"viewer_device_id"`
-	EncryptedOffer string `json:"encrypted_offer"`
-	OfferSHA256    string `json:"offer_sha256"`
-	RecordedAtMS   int64  `json:"recorded_at_ms"`
-}
-
-// PairingDelivery is what `complete` answers: the fingerprint the control
-// plane recorded at `start`, echoed back.
-type PairingDelivery struct {
-	Status      string `json:"status"`
-	Fingerprint string `json:"fingerprint"`
-}
 
 // StartInvitation asks for an invitation id, telling the cloud only the hash.
 //
 // The secret itself stays in this process and in whatever a person carries. A
 // control plane that learned it could decrypt the browser's offer, which is
 // the one thing this whole route exists to prevent.
-func (c *AccountClient) StartInvitation(ctx context.Context, machineCredential string, secretHash []byte) (InvitationStart, error) {
+func (c *AccountClient) StartInvitation(ctx context.Context, machineCredential string, secretHash []byte) (cloud.InvitationStart, error) {
 	if len(secretHash) != 32 {
-		return InvitationStart{}, fmt.Errorf("%w: an invitation hash is 32 bytes", ErrInvalidToken)
+		return cloud.InvitationStart{}, fmt.Errorf("%w: an invitation hash is 32 bytes", ErrInvalidToken)
 	}
-	var out InvitationStart
+	var out cloud.InvitationStart
 	err := c.postPairing(ctx, "/v1/pairing/invitations/start", machineCredential, map[string]any{
 		"secret_hash": base64.StdEncoding.EncodeToString(secretHash),
 	}, &out)
 	if err != nil {
-		return InvitationStart{}, err
+		return cloud.InvitationStart{}, err
 	}
 	if out.InvitationID == "" {
-		return InvitationStart{}, fmt.Errorf("%w: the answer names no invitation", ErrInvalidToken)
+		return cloud.InvitationStart{}, fmt.Errorf("%w: the answer names no invitation", ErrInvalidToken)
 	}
 	return out, nil
 }
 
 // PollInvitation asks once whether a browser has answered.
 //
-// `202` is the ordinary waiting state and is reported as ErrPairingPending, not
+// `202` is the ordinary waiting state and is reported as cloud.ErrPairingPending, not
 // as a failure. A `404` or `409` means the invitation is gone, which is
 // terminal: the person shows a fresh one rather than waiting longer.
-func (c *AccountClient) PollInvitation(ctx context.Context, machineCredential, invitationID string) (InvitationPoll, error) {
-	var out InvitationPoll
+func (c *AccountClient) PollInvitation(ctx context.Context, machineCredential, invitationID string) (cloud.InvitationPoll, error) {
+	var out cloud.InvitationPoll
 	err := c.postPairing(ctx, "/v1/pairing/invitations/poll", machineCredential, map[string]any{
 		"invitation_id": invitationID,
 	}, &out)
 	if err != nil {
-		return InvitationPoll{}, err
+		return cloud.InvitationPoll{}, err
 	}
 	if out.Status != "ready" {
-		return InvitationPoll{}, ErrPairingPending
+		return cloud.InvitationPoll{}, cloud.ErrPairingPending
 	}
 	if out.EncryptedOffer == "" || out.ViewerDeviceID == "" {
-		return InvitationPoll{}, fmt.Errorf("%w: a ready invitation with no offer", ErrInvalidToken)
+		return cloud.InvitationPoll{}, fmt.Errorf("%w: a ready invitation with no offer", ErrInvalidToken)
 	}
 	return out, nil
 }
@@ -126,17 +84,17 @@ func (c *AccountClient) PollInvitation(ctx context.Context, machineCredential, i
 // this machine just sealed for, the offer was not the one that opened this
 // pairing — which is exactly the substitution a person comparing codes on two
 // screens cannot see.
-func (c *AccountClient) CompletePairing(ctx context.Context, machineCredential, pairingID string, wrapper []byte) (PairingDelivery, error) {
-	var out PairingDelivery
+func (c *AccountClient) CompletePairing(ctx context.Context, machineCredential, pairingID string, wrapper []byte) (cloud.PairingDelivery, error) {
+	var out cloud.PairingDelivery
 	err := c.postPairing(ctx, "/v1/pairing/complete", machineCredential, map[string]any{
 		"pairing_id": pairingID,
 		"ciphertext": base64.StdEncoding.EncodeToString(wrapper),
 	}, &out)
 	if err != nil {
-		return PairingDelivery{}, err
+		return cloud.PairingDelivery{}, err
 	}
 	if out.Fingerprint == "" {
-		return PairingDelivery{}, fmt.Errorf("%w: the delivery echoed no fingerprint", ErrInvalidToken)
+		return cloud.PairingDelivery{}, fmt.Errorf("%w: the delivery echoed no fingerprint", ErrInvalidToken)
 	}
 	return out, nil
 }
@@ -207,11 +165,11 @@ func (c *AccountClient) postPairing(ctx context.Context, path, bearer string, bo
 	// distinctions, and they are read off the status text `post` carries.
 	switch {
 	case errors.Is(err, ErrUnauthorized):
-		return fmt.Errorf("%w: %v", ErrPairingRefused, err)
+		return fmt.Errorf("%w: %v", cloud.ErrPairingRefused, err)
 	case containsStatus(err, http.StatusConflict):
-		return fmt.Errorf("%w: %v", ErrInvitationGone, err)
+		return fmt.Errorf("%w: %v", cloud.ErrInvitationGone, err)
 	case containsStatus(err, http.StatusNotFound):
-		return fmt.Errorf("%w: %v", ErrPairingUnknown, err)
+		return fmt.Errorf("%w: %v", cloud.ErrPairingUnknown, err)
 	}
 	return err
 }
@@ -256,8 +214,3 @@ func (c *AccountClient) getJSON(ctx context.Context, path, bearer string, out an
 	}
 	return nil
 }
-
-// InvitationLifetime is how long this machine will keep polling one
-// invitation before it says the window closed. The control plane's own TTL is
-// authoritative; this is the ceiling for a machine whose clock disagrees.
-const InvitationLifetime = 10 * time.Minute

@@ -2,13 +2,12 @@ package projectassistants
 
 import (
 	"encoding/json"
-	"testing"
-	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"testing"
+	"time"
 )
 
 func TestProjectAssistantViewProgressCrossesCloudReadBridge(t *testing.T) {
@@ -16,7 +15,7 @@ func TestProjectAssistantViewProgressCrossesCloudReadBridge(t *testing.T) {
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	snapshot := paViewServerRead(t, f, pa.ReadViewSnapshot, "", "", 0, 20, f.local)
-	f.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+	f.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 	q := contract.ProjectAssistantReadViewRequest{
 		Key: snapshot.Head.Key, ConversationID: snapshot.Head.Conversation.ID,
 		Mode: contract.ProjectAssistantReadViewModeProgress, SourceEpoch: snapshot.SourceEpoch, PageSize: 20,

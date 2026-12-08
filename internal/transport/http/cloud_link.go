@@ -79,7 +79,6 @@ func CloudRuntimeBlocked(line CloudLine) bool {
 // refuses these, which is the honest pair of answers.
 type CloudPairingLine interface {
 	CloudLine
-	Pairing() *cloudtransport.Pairing
 	RotationCost() []string
 	RotateSigningKey(ctx context.Context, confirm bool) (cloudtransport.RotationOutcome, error)
 }

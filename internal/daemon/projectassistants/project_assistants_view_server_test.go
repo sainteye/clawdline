@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -226,7 +227,7 @@ func paViewServerHistory(t *testing.T, messageCount, eventCount int, messageText
 		t.Fatal(err)
 	}
 	t.Logf("fixture message write elapsed=%s", time.Since(started))
-	f.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+	f.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 	// This is the existing Cloud reader wait budget (READ_TIMEOUT_MS=60000),
 	// not a raised timeout or a latency target invented for this feature.
 	read := func(q contract.ProjectAssistantReadViewRequest) cloudops.Answer {
@@ -304,7 +305,7 @@ func TestProjectAssistantViewCloudBridgeRouterServerRealStore(t *testing.T) {
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	g := f.get(t, f.local)
-	f.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+	f.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 	q := contract.ProjectAssistantReadViewRequest{Key: pahttp.WireBotKey(f.key), ConversationID: g.Conversation.ID, Mode: contract.ProjectAssistantReadViewModeSnapshot, PageSize: 100}
 	a := paViewServerBridge(t, f, "reader", q)
 	if !a.OK() || a.Mutating || a.Session != cloudops.MachineReplySession || len(a.Payload) > cloudops.ReadPlaintextBytesLimit {
@@ -345,7 +346,7 @@ func TestProjectAssistantCloudReadRecordsReachedStages(t *testing.T) {
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	got := f.get(t, f.local)
-	f.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+	f.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 	const traceID = "bot-view-b0700001-0000-4000-8000-000000000001"
 	fields, err := json.Marshal(map[string]any{
 		"type": "project-assistants.view", "session": cloudops.MachineReplySession, "request": traceID,
@@ -542,7 +543,7 @@ func TestProjectAssistantViewServerDiscardsPackedBytesAfterAuthorityChanges(t *t
 			f.enable(t)
 			paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 			g := f.get(t, f.local)
-			pin := f.pin(t, "viewer", adaptercloud.ScopeOperate, false)
+			pin := f.pin(t, "viewer", domaincloud.ScopeOperate, false)
 			called := 0
 			f.s.projectAssistants.beforeViewPublish = func() {
 				called++
@@ -557,7 +558,7 @@ func TestProjectAssistantViewServerDiscardsPackedBytesAfterAuthorityChanges(t *t
 					}
 				case "downgraded", "expired", "reader":
 					if change == "downgraded" {
-						pin.Scope = adaptercloud.ScopeReadOnly
+						pin.Scope = domaincloud.ScopeReadOnly
 					}
 					if change == "expired" {
 						pin.ExpiresAt = time.Now().Unix() - 1
@@ -626,7 +627,7 @@ func TestProjectAssistantViewServerCloudOversizedStoredItemKeepsHonestPrefix(t *
 	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
-	f.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+	f.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 	q := contract.ProjectAssistantReadViewRequest{Key: pahttp.WireBotKey(f.key), ConversationID: g.Conversation.ID, Mode: contract.ProjectAssistantReadViewModeSnapshot, PageSize: 100}
 	a := paViewServerBridge(t, f, "reader", q)
 	if !a.OK() || len(a.Payload) > cloudops.ReadPlaintextBytesLimit {
@@ -687,7 +688,7 @@ func TestProjectAssistantViewServerRetainsOldGenerationFactsAndUnknownBarrier(t 
 	if err := projectassistanttest.MoveInlineCollections(context.Background(), db, f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
-	f.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+	f.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 	q := contract.ProjectAssistantReadViewRequest{Key: pahttp.WireBotKey(f.key), ConversationID: g.Conversation.ID, Mode: contract.ProjectAssistantReadViewModeSnapshot, PageSize: 1}
 	a := paViewServerBridge(t, f, "reader", q)
 	if !a.OK() || strings.Contains(string(a.Payload), "synthetic-native") {

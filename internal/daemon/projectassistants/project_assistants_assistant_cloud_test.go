@@ -70,7 +70,7 @@ func TestAssistantCloudPrivateSource(t *testing.T) {
 	if err = cloud.NewIdentityStore(keys.Dir()).Save(f.identity); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.s.settingsFile().Set(map[string]any{cloud.KeyEnabled: true, cloud.KeyAPIBase: f.identity.APIBase, cloud.KeyRelayURL: input.Relay}); err != nil {
+	if _, err = f.s.settingsFile().Set(map[string]any{domaincloud.KeyEnabled: true, domaincloud.KeyAPIBase: f.identity.APIBase, domaincloud.KeyRelayURL: input.Relay}); err != nil {
 		t.Fatal(err)
 	}
 	policyPath := filepath.Join(f.s.cfg.Dir, assistantSourcePolicyFile)

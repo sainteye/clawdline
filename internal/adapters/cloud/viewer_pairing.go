@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 )
 
 // ViewerPairingStart is the one-time routing handle for an encrypted handover.
@@ -32,7 +33,7 @@ type ViewerPairingClaim struct {
 	SenderDeviceID string `json:"sender_device_id"`
 }
 
-// ClaimViewerPairing returns ErrPairingPending while the machine has not answered.
+// ClaimViewerPairing returns domaincloud.ErrPairingPending while the machine has not answered.
 func (c *AccountClient) ClaimViewerPairing(ctx context.Context, credential, pairingID, claimNonce string) (ViewerPairingClaim, error) {
 	var out ViewerPairingClaim
 	err := c.post(ctx, "/v1/pairing/claim", credential, map[string]any{
@@ -42,7 +43,7 @@ func (c *AccountClient) ClaimViewerPairing(ctx context.Context, credential, pair
 		return ViewerPairingClaim{}, err
 	}
 	if out.Ciphertext == "" && out.SenderDeviceID == "" {
-		return ViewerPairingClaim{}, ErrPairingPending
+		return ViewerPairingClaim{}, domaincloud.ErrPairingPending
 	}
 	if out.Ciphertext == "" || out.SenderDeviceID == "" {
 		return ViewerPairingClaim{}, fmt.Errorf("%w: pairing claim was incomplete", ErrIncompatible)

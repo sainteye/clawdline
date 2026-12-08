@@ -5,18 +5,17 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
+	store "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	store "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
-	"github.com/sainteye/clawdline/internal/app/cloudops"
-	app "github.com/sainteye/clawdline/internal/app/projectassistant"
-	"github.com/sainteye/clawdline/internal/contract"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 type handoffSourceProbe struct {
@@ -212,9 +211,9 @@ func TestHandoffCardSourceForgetAndRevocationBeforePrompt(t *testing.T) {
 			send := contract.ProjectAssistantSendRequest{Command: f.command(pa.SendOperation, "fenced-input"), Fence: card.Fence, Text: "Next human input", Handoff: &card.Card.Ref}
 			var matrix *paMatrix
 			if effect == "revoke-cloud" {
-				matrix = &paMatrix{paServerFixture: f, pins: map[string]adaptercloud.PinnedDevice{}, privs: map[string]ed25519.PrivateKey{},
+				matrix = &paMatrix{paServerFixture: f, pins: map[string]domaincloud.PinnedDevice{}, privs: map[string]ed25519.PrivateKey{},
 					bridge: cloudops.Bridge{MachineID: f.key.MachineID, Router: f.cloudRouter(), AllowCommands: func() bool { return true }}}
-				matrix.pair(t, "write-viewer", adaptercloud.ScopeOperate, false)
+				matrix.pair(t, "write-viewer", domaincloud.ScopeOperate, false)
 				answer, raw := matrix.word(t, "write-viewer", "handoff-card", map[string]string{"bot_id": f.key.BotID, "machine_id": f.key.MachineID, "conversation_id": card.Fence.ConversationID})
 				if !answer.OK() || readHandoffResponse(t, raw).Card.Ref != card.Card.Ref {
 					t.Fatalf("Cloud visitor cannot read exact draft: %+v %s", answer, raw)

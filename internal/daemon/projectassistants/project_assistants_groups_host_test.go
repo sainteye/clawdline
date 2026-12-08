@@ -7,6 +7,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,13 +21,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	app "github.com/sainteye/clawdline/internal/app/projectassistant"
-	"github.com/sainteye/clawdline/internal/contract"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
 // This scripted provider receives the real Host-owned NativeWork. It blocks
@@ -660,7 +659,7 @@ func TestGroupsRootWiringTeamChatCardSurvivesProgressAndReload(t *testing.T) {
 	for _, action := range []string{"create_bot", "update_bot"} {
 		t.Run(action, func(t *testing.T) {
 			f, p := groupsManagerFixture(t, true)
-			f.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+			f.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 			p.trace = make(chan func() error, 1)
 			if action == "update_bot" {
 				p.action = action

@@ -7,6 +7,8 @@ package cloud
 // network, which is itself one of the things asserted.
 
 import (
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,7 +51,7 @@ func TestTheStatusRouteNamesWhyTheLineIsNotUp(t *testing.T) {
 			if c.identity != "" {
 				writeIdentity(t, dir, c.identity)
 			}
-			link, err := Open(LinkOptions{Dir: dir})
+			link, err := openTestLinkOnly(LinkOptions{Dir: dir})
 			if err != nil {
 				t.Fatalf("open: %v", err)
 			}
@@ -78,18 +80,18 @@ func TestThePreflightStopsBeforeThePersonsStepOnlyWhenItShould(t *testing.T) {
 		result   string
 		next     string
 	}{
-		{name: "a fresh machine with production defaults", ready: true, row: "endpoints", result: PreflightOK, next: "the person's step"},
+		{name: "a fresh machine with production defaults", ready: true, row: "endpoints", result: enrollment.PreflightOK, next: "the person's step"},
 		{name: "a local test relay left in the file",
 			settings: `{"cloud_api_base":"http://127.0.0.1:8180","cloud_relay_url":"ws://127.0.0.1:8787/v1/connect","cloud_app_origin":"https://127.0.0.1:8443"}`,
-			row:      "endpoints", result: PreflightBlock},
+			row:      "endpoints", result: enrollment.PreflightBlock},
 		{name: "production api, local relay",
 			settings: `{"cloud_relay_url":"ws://127.0.0.1:8787/v1/connect"}`,
-			row:      "endpoints", result: PreflightBlock},
+			row:      "endpoints", result: enrollment.PreflightBlock},
 		{name: "an identity from a local test control plane", identity: "http://127.0.0.1:8180",
-			ready: true, row: "identity", result: PreflightWarn, next: "the person's step"},
-		{name: "already signed in to production", identity: adaptercloud.DefaultAPIBase,
-			ready: true, row: "identity", result: PreflightOK, next: "clawdline cloud on"},
-		{name: "an identity file that cannot be read", identity: "unreadable", row: "identity", result: PreflightBlock},
+			ready: true, row: "identity", result: enrollment.PreflightWarn, next: "the person's step"},
+		{name: "already signed in to production", identity: domaincloud.DefaultAPIBase,
+			ready: true, row: "identity", result: enrollment.PreflightOK, next: "clawdline cloud on"},
+		{name: "an identity file that cannot be read", identity: "unreadable", row: "identity", result: enrollment.PreflightBlock},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -109,7 +111,7 @@ func TestThePreflightStopsBeforeThePersonsStepOnlyWhenItShould(t *testing.T) {
 			default:
 				writeIdentity(t, dir, c.identity)
 			}
-			report := Preflight(LinkOptions{Dir: dir})
+			report := testPreflight(LinkOptions{Dir: dir})
 			if report.Ready != c.ready {
 				t.Errorf("ready %v, want %v: %+v", report.Ready, c.ready, report)
 			}
@@ -136,7 +138,7 @@ func TestThePreflightStopsBeforeThePersonsStepOnlyWhenItShould(t *testing.T) {
 // rather than reporting on it.
 func TestThePreflightRefusesTheSwiftAppsDirectory(t *testing.T) {
 	foreign := t.TempDir()
-	report := Preflight(LinkOptions{Dir: foreign, ForeignDirs: []string{foreign}})
+	report := testPreflight(LinkOptions{Dir: foreign, ForeignDirs: []string{foreign}})
 	if report.Ready {
 		t.Fatalf("the Swift app's directory passed: %+v", report)
 	}

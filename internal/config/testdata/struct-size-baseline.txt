@@ -19,7 +19,7 @@ internal/app/projectassistant	Engine	40	224
 internal/app/projectassistant	Service	40	105
 internal/daemon/sessions	Service	40	139
 internal/daemon/workv2	Service	40	146
-internal/transport/cloud	Link	40	159
+internal/transport/cloud	Link	40	149
 internal/transport/cloud	Publisher	63	100
 internal/transport/cloud	terminalConnection	53	100
 internal/transport/http/workv2	ItemWire	43	100

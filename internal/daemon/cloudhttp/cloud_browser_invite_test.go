@@ -1,28 +1,31 @@
 package cloudhttp
 
 import (
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type browserInviteLine struct {
 	pairingOnlyLine
-	invites *cloudtransport.BrowserInvites
+	invites *enrollment.BrowserInvites
 }
 
-func (l browserInviteLine) BrowserInvites() *cloudtransport.BrowserInvites { return l.invites }
+func (l browserInviteLine) BrowserInvites() *enrollment.BrowserInvites { return l.invites }
 
 func TestBrowserInviteRoutesUseTheLocalGate(t *testing.T) {
-	f := newRouteHarness(t, New(Options{StateDir: t.TempDir()}))
-	line := browserInviteLine{invites: &cloudtransport.BrowserInvites{
+	svc := New(Options{StateDir: t.TempDir()})
+	f := newRouteHarness(t, svc)
+	invites := &enrollment.BrowserInvites{
 		Pinned: adaptercloud.NewPinnedStore(filepath.Join(f.dir, "pins")),
-	}}
+	}
+	svc.SetEnrollment(&Enrollment{Invites: invites})
+	line := browserInviteLine{invites: invites}
 	httptransport.SetCloudLine(f.dir, line)
 	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil) })
 	for _, path := range []string{"/v1/cloud/browser-invites", "/v1/cloud/browser-invites/invalid"} {

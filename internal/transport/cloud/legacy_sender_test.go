@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -43,10 +44,10 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 	defer server.Close()
 	dir := t.TempDir()
 	file := nextconfig.Open(dir)
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	l := &Link{file: file, settings: adaptercloud.Settings{Enabled: true}, opts: LinkOptions{Now: time.Now},
+	l := &Link{readSettings: testReadSettingsFile(file), settings: cloudport.Settings{Enabled: true}, opts: LinkOptions{Now: time.Now},
 		pinned:           adaptercloud.NewPinnedStore(t.TempDir()),
 		roster:           adaptercloud.NewRoster(server.URL, "credential", time.Now),
 		identity:         adaptercloud.Identity{MachineID: "machine"},
@@ -73,7 +74,7 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 		t.Helper()
 		env, err := domaincloud.Seal([]byte(`{"type":"send","session":"%1","text":"hello"}`),
 			domaincloud.SealParams{Ch: "termi/machine/viewer", Seq: seq, Ts: uint64(time.Now().UnixMilli()),
-				Class: domaincloud.ClassCtl, KeyID: adaptercloud.MasterKeyID,
+				Class: domaincloud.ClassCtl, KeyID: domaincloud.MasterKeyID,
 				Sender: "viewer", Key: key, Signer: viewer})
 		if err != nil {
 			t.Fatal(err)
@@ -106,7 +107,7 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 	if !l.authority(context.Background(), "viewer", viewer.PublicKey(), true).WriteGateAllows {
 		t.Fatal("a saved legacy switch blocked an authenticated paired viewer")
 	}
-	if err := l.pinned.Pin("account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: row.PublicKey}); err != nil {
+	if err := l.pinned.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: row.PublicKey}); err != nil {
 		t.Fatal(err)
 	}
 	if changed, err := l.pinned.Revoke("viewer", time.Now()); err != nil || !changed {

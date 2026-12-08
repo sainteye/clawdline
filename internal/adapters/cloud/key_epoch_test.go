@@ -38,7 +38,7 @@ func epochKeys(t *testing.T) (*domain.KeyEpoch, domain.ContentKeyState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := domain.ContentKeyState{Epoch: 1, KeyID: MasterKeyID, Key: key}
+	first := domain.ContentKeyState{Epoch: 1, KeyID: domain.MasterKeyID, Key: key}
 	keys, err := domain.NewKeyEpoch(first)
 	if err != nil {
 		t.Fatal(err)

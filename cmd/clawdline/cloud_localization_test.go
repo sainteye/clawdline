@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	"io"
 	"os"
 	"strings"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/cloud"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 func captureCloudStream(t *testing.T, stream **os.File, fn func()) string {
@@ -49,8 +49,8 @@ func TestCloudCatalogKeepsBaselineAndReportsNewFallbacks(t *testing.T) {
 func TestCloudOutputTranslatesGermanAndTraditionalChineseWithoutChangingWireData(t *testing.T) {
 	previous := commandLanguage
 	t.Cleanup(func() { commandLanguage = previous })
-	state := cloudtransport.PairingState{
-		Phase: cloudtransport.PairingPaired, ViewerDeviceID: "viewer-raw-id",
+	state := enrollment.PairingState{
+		Phase: enrollment.PairingPaired, ViewerDeviceID: "viewer-raw-id",
 		ViewerFingerprint: "viewer-raw-key", MachineFingerprint: "machine-raw-key",
 	}
 	for _, tc := range []struct{ language, usage, paired, access, status string }{

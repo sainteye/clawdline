@@ -1,4 +1,4 @@
-package cloud
+package enrollment
 
 // One pairing against a control plane that behaves like the real one and a
 // viewer written in Go.
@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -390,7 +391,7 @@ func TestAnOverlongInvitationWindowIsCutToThisMachinesCeiling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginning: %v", err)
 	}
-	ceiling := time.Now().Add(adaptercloud.InvitationLifetime).Unix()
+	ceiling := time.Now().Add(domaincloud.InvitationLifetime).Unix()
 	if state.ExpiresAt > ceiling+2 {
 		t.Fatalf("the invitation claims to live until %d, past this build's ceiling %d",
 			state.ExpiresAt, ceiling)
@@ -468,7 +469,7 @@ func TestCheckOfferRefusesWhatCompleteRefusesWithoutFailingThePairing(t *testing
 }
 
 func TestPairingScopeIsMachineSelectedAndSurvivesRestart(t *testing.T) {
-	for _, scope := range []string{adaptercloud.ScopeReadOnly, adaptercloud.ScopeOperate} {
+	for _, scope := range []string{domaincloud.ScopeReadOnly, domaincloud.ScopeOperate} {
 		t.Run(scope, func(t *testing.T) {
 			h := newPairingHarness(t)
 			state, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), scope)
@@ -485,7 +486,7 @@ func TestPairingScopeIsMachineSelectedAndSurvivesRestart(t *testing.T) {
 		})
 	}
 	h := newPairingHarness(t)
-	if _, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), "admin"); err != adaptercloud.ErrViewerScope {
+	if _, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), "admin"); err != domaincloud.ErrViewerScope {
 		t.Fatal(err)
 	}
 	if len(h.plane.delivered) != 0 {
@@ -497,7 +498,7 @@ func TestReadonlyCeilingExistsBeforeTheHandoverLeaves(t *testing.T) {
 	h := newPairingHarness(t)
 	checked := false
 	h.pairing.OnScopeChange = func(device string) error {
-		if got, err := h.pinned.ViewerScope(device); err != nil || got != adaptercloud.ScopeReadOnly {
+		if got, err := h.pinned.ViewerScope(device); err != nil || got != domaincloud.ScopeReadOnly {
 			t.Fatalf("ceiling: %q %v", got, err)
 		}
 		h.plane.mu.Lock()
@@ -508,7 +509,7 @@ func TestReadonlyCeilingExistsBeforeTheHandoverLeaves(t *testing.T) {
 		checked = true
 		return nil
 	}
-	if _, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), adaptercloud.ScopeReadOnly); err != nil {
+	if _, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
 	if !checked {
@@ -518,7 +519,7 @@ func TestReadonlyCeilingExistsBeforeTheHandoverLeaves(t *testing.T) {
 
 func TestInvitationCarriesItsMachineSelectedReadonlyScope(t *testing.T) {
 	h := newPairingHarness(t)
-	state, err := h.pairing.Begin(context.Background(), adaptercloud.ScopeReadOnly)
+	state, err := h.pairing.Begin(context.Background(), domaincloud.ScopeReadOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,10 +536,10 @@ func TestInvitationCarriesItsMachineSelectedReadonlyScope(t *testing.T) {
 	h.plane.encryptedOffer, h.plane.viewerDeviceID = sealed, h.viewer.deviceID
 	h.plane.mu.Unlock()
 	waitFor(t, "readonly invitation", func() bool { return h.pairing.State().Phase == PairingPaired })
-	if state := h.pairing.State(); state.Scope != adaptercloud.ScopeReadOnly {
+	if state := h.pairing.State(); state.Scope != domaincloud.ScopeReadOnly {
 		t.Fatalf("pairing scope: %q", state.Scope)
 	}
-	if got, err := h.pinned.ViewerScope(h.viewer.deviceID); err != nil || got != adaptercloud.ScopeReadOnly {
+	if got, err := h.pinned.ViewerScope(h.viewer.deviceID); err != nil || got != domaincloud.ScopeReadOnly {
 		t.Fatalf("pin scope: %q %v", got, err)
 	}
 }
@@ -551,7 +552,7 @@ func TestFailedFinalReadonlyPinWriteCannotRestoreLegacyOperate(t *testing.T) {
 	dir := filepath.Dir(h.pinned.Path())
 	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
 	h.pairing.OnScopeChange = func(string) error { return os.Chmod(dir, 0500) }
-	if _, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), adaptercloud.ScopeReadOnly); err == nil {
+	if _, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), domaincloud.ScopeReadOnly); err == nil {
 		t.Fatal("final pin write unexpectedly succeeded")
 	}
 	h.plane.mu.Lock()
@@ -560,7 +561,7 @@ func TestFailedFinalReadonlyPinWriteCannotRestoreLegacyOperate(t *testing.T) {
 	if !delivered {
 		t.Fatal("the failure did not exercise the post-handover write")
 	}
-	if got, err := adaptercloud.NewPinnedStore(dir).ViewerScope(h.viewer.deviceID); err != nil || got != adaptercloud.ScopeReadOnly {
+	if got, err := adaptercloud.NewPinnedStore(dir).ViewerScope(h.viewer.deviceID); err != nil || got != domaincloud.ScopeReadOnly {
 		t.Fatalf("failed final pin elevated viewer: %q %v", got, err)
 	}
 }
@@ -572,10 +573,10 @@ func TestFailedLeaseSweepKeepsThePersistedDowngradeAndNamesPartialSuccess(t *tes
 	}
 	h.pairing.OnScopeChange = func(string) error { return errors.New("synthetic terminal unavailable") }
 	for i := 0; i < 2; i++ {
-		if err := h.pairing.SetViewerScope(h.viewer.deviceID, adaptercloud.ScopeReadOnly); !errors.Is(err, ErrViewerScopeApplied) {
+		if err := h.pairing.SetViewerScope(h.viewer.deviceID, domaincloud.ScopeReadOnly); !errors.Is(err, ErrViewerScopeApplied) {
 			t.Fatalf("partial outcome: %v", err)
 		}
-		if got, err := adaptercloud.NewPinnedStore(filepath.Dir(h.pinned.Path())).ViewerScope(h.viewer.deviceID); err != nil || got != adaptercloud.ScopeReadOnly {
+		if got, err := adaptercloud.NewPinnedStore(filepath.Dir(h.pinned.Path())).ViewerScope(h.viewer.deviceID); err != nil || got != domaincloud.ScopeReadOnly {
 			t.Fatalf("partial downgrade: %q %v", got, err)
 		}
 	}
@@ -585,7 +586,7 @@ func TestFailedLeaseSweepKeepsThePersistedDowngradeAndNamesPartialSuccess(t *tes
 // then limited with `cloud grant <device> <scope>`.
 func (h *pairingHarness) prePin(t *testing.T, scope string) {
 	t.Helper()
-	if err := h.pinned.Pin(h.plane.accountID, adaptercloud.PinnedDevice{
+	if err := h.pinned.Pin(h.plane.accountID, domaincloud.PinnedDevice{
 		DeviceID: h.viewer.deviceID, PublicKey: h.viewer.offer.ViewerSigningKey,
 		Fingerprint: h.viewer.offer.ViewerFingerprint, Scope: scope, PairedAt: time.Now().Unix() - 60,
 	}); err != nil {
@@ -601,16 +602,16 @@ func (h *pairingHarness) deliveries() int {
 
 func TestRepairingWithoutAScopeKeepsTheDevicesReadonlyCeiling(t *testing.T) {
 	h := newPairingHarness(t)
-	h.prePin(t, adaptercloud.ScopeReadOnly)
+	h.prePin(t, domaincloud.ScopeReadOnly)
 	state, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Scope != adaptercloud.ScopeReadOnly {
+	if state.Scope != domaincloud.ScopeReadOnly {
 		t.Fatalf("pairing state reports %q for a readonly device paired again", state.Scope)
 	}
 	for _, store := range []*adaptercloud.PinnedStore{h.pinned, adaptercloud.NewPinnedStore(filepath.Dir(h.pinned.Path()))} {
-		if got, err := store.ViewerScope(h.viewer.deviceID); err != nil || got != adaptercloud.ScopeReadOnly {
+		if got, err := store.ViewerScope(h.viewer.deviceID); err != nil || got != domaincloud.ScopeReadOnly {
 			t.Fatalf("re-pairing without a scope promoted the device: %q %v", got, err)
 		}
 	}
@@ -618,7 +619,7 @@ func TestRepairingWithoutAScopeKeepsTheDevicesReadonlyCeiling(t *testing.T) {
 
 func TestRepairingByInvitationWithoutAScopeKeepsTheReadonlyCeiling(t *testing.T) {
 	h := newPairingHarness(t)
-	h.prePin(t, adaptercloud.ScopeReadOnly)
+	h.prePin(t, domaincloud.ScopeReadOnly)
 	state, err := h.pairing.Begin(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -636,22 +637,22 @@ func TestRepairingByInvitationWithoutAScopeKeepsTheReadonlyCeiling(t *testing.T)
 	h.plane.encryptedOffer, h.plane.viewerDeviceID = sealed, h.viewer.deviceID
 	h.plane.mu.Unlock()
 	waitFor(t, "invitation answered", func() bool { return h.pairing.State().Phase == PairingPaired })
-	if got, err := h.pinned.ViewerScope(h.viewer.deviceID); err != nil || got != adaptercloud.ScopeReadOnly {
+	if got, err := h.pinned.ViewerScope(h.viewer.deviceID); err != nil || got != domaincloud.ScopeReadOnly {
 		t.Fatalf("invitation re-pairing promoted the device: %q %v", got, err)
 	}
 }
 
 func TestOnlyAnExplicitOperateRaisesAReadonlyDevice(t *testing.T) {
 	h := newPairingHarness(t)
-	h.prePin(t, adaptercloud.ScopeReadOnly)
-	if _, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), adaptercloud.ScopeOperate); err != nil {
+	h.prePin(t, domaincloud.ScopeReadOnly)
+	if _, err := h.pairing.Complete(context.Background(), h.viewer.offer.Fragment(), domaincloud.ScopeOperate); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := h.pinned.ViewerScope(h.viewer.deviceID); err != nil || got != adaptercloud.ScopeOperate {
+	if got, err := h.pinned.ViewerScope(h.viewer.deviceID); err != nil || got != domaincloud.ScopeOperate {
 		t.Fatalf("explicit operate: %q %v", got, err)
 	}
 	fresh := newPairingHarness(t)
-	if state, err := fresh.pairing.Complete(context.Background(), fresh.viewer.offer.Fragment()); err != nil || state.Scope != adaptercloud.ScopeOperate {
+	if state, err := fresh.pairing.Complete(context.Background(), fresh.viewer.offer.Fragment()); err != nil || state.Scope != domaincloud.ScopeOperate {
 		t.Fatalf("a never-pinned device lost the legacy default: %q %v", state.Scope, err)
 	}
 }
@@ -681,8 +682,8 @@ func TestFailedFinalPinOnARepairKeepsTheReadonlyCeiling(t *testing.T) {
 		t.Skip("root bypasses directory write permissions")
 	}
 	h := newPairingHarness(t)
-	h.prePin(t, adaptercloud.ScopeOperate)
-	if err := h.pinned.SetScope(h.viewer.deviceID, adaptercloud.ScopeReadOnly); err != nil {
+	h.prePin(t, domaincloud.ScopeOperate)
+	if err := h.pinned.SetScope(h.viewer.deviceID, domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Dir(h.pinned.Path())
@@ -694,7 +695,7 @@ func TestFailedFinalPinOnARepairKeepsTheReadonlyCeiling(t *testing.T) {
 	if h.deliveries() == 0 {
 		t.Fatal("the failure did not exercise the post-handover write")
 	}
-	if got, err := adaptercloud.NewPinnedStore(dir).ViewerScope(h.viewer.deviceID); err != nil || got != adaptercloud.ScopeReadOnly {
+	if got, err := adaptercloud.NewPinnedStore(dir).ViewerScope(h.viewer.deviceID); err != nil || got != domaincloud.ScopeReadOnly {
 		t.Fatalf("failed repair pin elevated viewer: %q %v", got, err)
 	}
 }
@@ -713,11 +714,11 @@ func TestAFailedReadonlyRepairingDoesNotReviveARevokedBrowser(t *testing.T) {
 			h.plane.mu.Unlock()
 		},
 	}
-	for _, scope := range []string{"", adaptercloud.ScopeReadOnly} {
+	for _, scope := range []string{"", domaincloud.ScopeReadOnly} {
 		for name, inject := range failures {
 			t.Run(fmt.Sprintf("%s/scope=%q", name, scope), func(t *testing.T) {
 				h := newPairingHarness(t)
-				h.prePin(t, adaptercloud.ScopeReadOnly)
+				h.prePin(t, domaincloud.ScopeReadOnly)
 				if changed, err := h.pinned.Revoke(h.viewer.deviceID, time.Now()); err != nil || !changed {
 					t.Fatalf("revoke: %v %v", changed, err)
 				}
@@ -739,10 +740,10 @@ func TestAFailedReadonlyRepairingDoesNotReviveARevokedBrowser(t *testing.T) {
 }
 
 func TestASuccessfulRepairingRestoresARevokedBrowserAcrossRestart(t *testing.T) {
-	for _, scope := range []string{"", adaptercloud.ScopeReadOnly} {
+	for _, scope := range []string{"", domaincloud.ScopeReadOnly} {
 		t.Run(fmt.Sprintf("scope=%q", scope), func(t *testing.T) {
 			h := newPairingHarness(t)
-			h.prePin(t, adaptercloud.ScopeReadOnly)
+			h.prePin(t, domaincloud.ScopeReadOnly)
 			if _, err := h.pinned.Revoke(h.viewer.deviceID, time.Now()); err != nil {
 				t.Fatal(err)
 			}
@@ -759,16 +760,30 @@ func TestASuccessfulRepairingRestoresARevokedBrowserAcrossRestart(t *testing.T) 
 			if !sawRefusal {
 				t.Fatal("the reservation lifted the refusal before the handover completed")
 			}
-			if state.Scope != adaptercloud.ScopeReadOnly {
+			if state.Scope != domaincloud.ScopeReadOnly {
 				t.Fatalf("state scope: %q", state.Scope)
 			}
 			restarted := adaptercloud.NewPinnedStore(filepath.Dir(h.pinned.Path()))
 			if refused, err := restarted.Refused(h.viewer.deviceID); err != nil || refused {
 				t.Fatalf("still refused after a completed re-pairing: %v %v", refused, err)
 			}
-			if got, err := restarted.ViewerScope(h.viewer.deviceID); err != nil || got != adaptercloud.ScopeReadOnly {
+			if got, err := restarted.ViewerScope(h.viewer.deviceID); err != nil || got != domaincloud.ScopeReadOnly {
 				t.Fatalf("restored scope: %q %v", got, err)
 			}
 		})
+	}
+}
+
+func TestPairingFromRetiredGenerationCannotDeliver(t *testing.T) {
+	var generation atomic.Uint64
+	p := &Pairing{Generation: &generation}
+	ctx := p.withGeneration(context.Background())
+	generation.Add(1)
+	p.Keys = func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) {
+		t.Fatal("stale pairing reached key disclosure")
+		return domaincloud.DeviceKey{}, domaincloud.ContentKey{}, nil
+	}
+	if _, err := p.deliver(ctx, domaincloud.PairingOffer{}); err != domaincloud.ErrRekey {
+		t.Fatalf("stale generation: %v", err)
 	}
 }

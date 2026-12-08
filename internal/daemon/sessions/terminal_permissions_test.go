@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -27,7 +29,7 @@ func syntheticViewerPin(t *testing.T) *adaptercloud.PinnedStore {
 		t.Fatal(err)
 	}
 	pins := adaptercloud.NewPinnedStore(filepath.Join(t.TempDir(), "pins"))
-	if err := pins.Pin("synthetic-account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
+	if err := pins.Pin("synthetic-account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
 		t.Fatal(err)
 	}
 	return pins
@@ -44,7 +46,7 @@ func (l scopeTerminalLine) PinnedTerminalViewer(string) (string, bool) { return 
 func (l scopeTerminalLine) TerminalViewerAccess(string) error          { return nil }
 func (l scopeTerminalLine) TerminalViewerOperate(device string) error {
 	scope, err := l.pins.ViewerScope(device)
-	if err != nil || scope != adaptercloud.ScopeOperate {
+	if err != nil || scope != domaincloud.ScopeOperate {
 		return terminal.Refuse(terminal.RefusalCode("viewer_read_only"), "This device may read, and not send.")
 	}
 	return nil
@@ -54,7 +56,7 @@ func TestCloudDowngradeVoidsTerminalLeaseAndPreservesReads(t *testing.T) {
 	f := newTermFixture(t, newFakeTerms())
 	id := terminal.ID(f.open(f.local).ID)
 	pins := syntheticViewerPin(t)
-	pair := &cloudtransport.Pairing{Pinned: pins}
+	pair := &enrollment.Pairing{Pinned: pins}
 	httptransport.SetCloudLine(f.dir, scopeTerminalLine{pins: pins})
 	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil) })
 	svc, err := f.s.TerminalService()
@@ -72,7 +74,7 @@ func TestCloudDowngradeVoidsTerminalLeaseAndPreservesReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer watch.Stop()
-	if err := pair.SetViewerScope("viewer", adaptercloud.ScopeReadOnly); err != nil {
+	if err := pair.SetViewerScope("viewer", domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
 	if svc.Control(id).Held {

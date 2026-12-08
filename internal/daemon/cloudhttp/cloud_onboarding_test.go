@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 
 	"net/http"
@@ -64,7 +65,7 @@ func TestLegacyCloudSetupCanEnableButCannotChangeOperationAccess(t *testing.T) {
 func TestCloudDirectSwitchReloadsAnEnabledLineAndKeepsOtherSettings(t *testing.T) {
 	dir := t.TempDir()
 	file := nextconfig.Open(dir)
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	s := newRouteHarness(t, New(Options{StateDir: dir}))
@@ -95,7 +96,7 @@ func TestCloudDirectSwitchReloadsAnEnabledLineAndKeepsOtherSettings(t *testing.T
 func TestCloudSameNetworkSwitchReloadsAnEnabledLineAndKeepsOtherSettings(t *testing.T) {
 	dir := t.TempDir()
 	file := nextconfig.Open(dir)
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	s := newRouteHarness(t, New(Options{StateDir: dir}))
@@ -146,7 +147,7 @@ func TestCloudOnboardingLoginIsIdempotentAndConnectsWithoutRestart(t *testing.T)
 	defer plane.Close()
 	dir := t.TempDir()
 	file := nextconfig.Open(dir)
-	if _, err := file.Set(map[string]any{adaptercloud.KeyAPIBase: plane.URL}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyAPIBase: plane.URL}); err != nil {
 		t.Fatal(err)
 	}
 	s := newRouteHarness(t, New(Options{StateDir: dir}))
@@ -229,7 +230,7 @@ func TestCloudLoginDenialKeepsItsCodeAndCanStartAgain(t *testing.T) {
 	}))
 	defer plane.Close()
 	dir := t.TempDir()
-	if _, err := nextconfig.Open(dir).Set(map[string]any{adaptercloud.KeyAPIBase: plane.URL}); err != nil {
+	if _, err := nextconfig.Open(dir).Set(map[string]any{domaincloud.KeyAPIBase: plane.URL}); err != nil {
 		t.Fatal(err)
 	}
 	s := newRouteHarness(t, New(Options{StateDir: dir}))
@@ -262,7 +263,7 @@ func TestCloudViewerEnablesSameNetworkWithoutLosingItsReceipt(t *testing.T) {
 		})
 	}
 	file := nextconfig.Open(h.dir)
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	reloads := 0
@@ -277,7 +278,7 @@ func TestCloudViewerEnablesSameNetworkWithoutLosingItsReceipt(t *testing.T) {
 	if err != nil || !settings.DirectLocalNetwork || !settings.TerminalDirect || reloads != 0 {
 		t.Fatalf("settings %+v, reloads %d, err %v", settings, reloads, err)
 	}
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: false, adaptercloud.KeyDirectLocalNetwork: false}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: false, adaptercloud.KeyDirectLocalNetwork: false}); err != nil {
 		t.Fatal(err)
 	}
 	// The route rechecks the persisted connection setting even after bridge admission.

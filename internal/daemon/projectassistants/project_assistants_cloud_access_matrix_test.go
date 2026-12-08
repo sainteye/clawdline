@@ -112,7 +112,7 @@ type paMatrix struct {
 	p      *paMatrixProvider
 	server *httptest.Server
 	bridge cloudops.Bridge
-	pins   map[string]adaptercloud.PinnedDevice
+	pins   map[string]domaincloud.PinnedDevice
 	privs  map[string]ed25519.PrivateKey
 	seq    atomic.Uint64
 }
@@ -129,7 +129,7 @@ func newPAMatrix(t *testing.T) *paMatrix {
 	if !strings.HasPrefix(server.URL, "http://127.0.0.1:") {
 		t.Fatalf("matrix listener is not loopback TCP: %s", server.URL)
 	}
-	return &paMatrix{paServerFixture: f, p: p, server: server, pins: map[string]adaptercloud.PinnedDevice{}, privs: map[string]ed25519.PrivateKey{},
+	return &paMatrix{paServerFixture: f, p: p, server: server, pins: map[string]domaincloud.PinnedDevice{}, privs: map[string]ed25519.PrivateKey{},
 		bridge: cloudops.Bridge{MachineID: f.key.MachineID, Router: f.cloudRouter(), AllowCommands: func() bool { return true }}}
 }
 
@@ -149,7 +149,7 @@ func (m *paMatrix) pair(t *testing.T, sender, scope string, invited bool) {
 	if old, ok := m.pins[sender]; ok && old.PairedAt >= at {
 		at = old.PairedAt + 1
 	}
-	pin := adaptercloud.PinnedDevice{DeviceID: sender, PublicKey: base64.StdEncoding.EncodeToString(pub), Fingerprint: domaincloud.Fingerprint(pub), PairedAt: at, Scope: scope, Invited: invited}
+	pin := domaincloud.PinnedDevice{DeviceID: sender, PublicKey: base64.StdEncoding.EncodeToString(pub), Fingerprint: domaincloud.Fingerprint(pub), PairedAt: at, Scope: scope, Invited: invited}
 	if err := m.pinned().Pin(m.identity.AccountID, pin); err != nil {
 		t.Fatal(err)
 	}
@@ -319,10 +319,10 @@ func (m *paMatrix) viewFields(t *testing.T, mode contract.ProjectAssistantReadVi
 // Matrix rows A1-A6 in docs/project-assistants-cloud-access-verification.md.
 func TestProjectAssistantCloudAccessMatrixIdentityGrantsAndSpoofing(t *testing.T) {
 	m := newPAMatrix(t)
-	m.pair(t, "owner", adaptercloud.ScopeOperate, false)
-	m.pair(t, "reader", adaptercloud.ScopeReadOnly, false)
-	m.pair(t, "guest-reader", adaptercloud.ScopeReadOnly, true)
-	m.pair(t, "guest-writer", adaptercloud.ScopeOperate, true)
+	m.pair(t, "owner", domaincloud.ScopeOperate, false)
+	m.pair(t, "reader", domaincloud.ScopeReadOnly, false)
+	m.pair(t, "guest-reader", domaincloud.ScopeReadOnly, true)
+	m.pair(t, "guest-writer", domaincloud.ScopeOperate, true)
 	key := map[string]any{"machine_id": m.key.MachineID, "bot_id": m.key.BotID}
 	g := m.get(t, m.local)
 	history := map[string]any{"key": key, "conversation_id": g.Conversation.ID, "before_seq": 0, "page_size": 10}
@@ -457,9 +457,9 @@ func (m *paMatrix) sendBody2(t *testing.T, g contract.ProjectAssistantGetRespons
 // effect are interleaved with explicit barriers, never with sleeps.
 func TestProjectAssistantCloudAccessMatrixRevocationBarriers(t *testing.T) {
 	m := newPAMatrix(t)
-	m.pair(t, "guest-reader", adaptercloud.ScopeReadOnly, true)
-	m.pair(t, "guest-writer", adaptercloud.ScopeOperate, true)
-	m.pair(t, "owner-two", adaptercloud.ScopeOperate, false)
+	m.pair(t, "guest-reader", domaincloud.ScopeReadOnly, true)
+	m.pair(t, "guest-writer", domaincloud.ScopeOperate, true)
+	m.pair(t, "owner-two", domaincloud.ScopeOperate, false)
 
 	// B1: a Cloud read revoked after the SQL read and before publication
 	// publishes nothing of the packed snapshot.
@@ -503,7 +503,7 @@ func TestProjectAssistantCloudAccessMatrixRevocationBarriers(t *testing.T) {
 	first := paMatrixReceipt(t, inner)
 	routineHumanIdle(t, m.paServerFixture)
 	before := m.grant(t, "guest-writer")
-	m.pair(t, "guest-writer", adaptercloud.ScopeOperate, true)
+	m.pair(t, "guest-writer", domaincloud.ScopeOperate, true)
 	after := m.grant(t, "guest-writer")
 	if before.AuthorizationRevision == after.AuthorizationRevision || before.PrincipalID != after.PrincipalID || before.ReaderID != after.ReaderID {
 		t.Fatal("B2 re-pair did not change only the authorization revision")
@@ -536,11 +536,11 @@ func TestProjectAssistantCloudAccessMatrixRevocationBarriers(t *testing.T) {
 	}
 
 	// B4: a downgrade to read-only while a TCP write is admitted is refused.
-	m.pair(t, "owner-three", adaptercloud.ScopeOperate, false)
+	m.pair(t, "owner-three", domaincloud.ScopeOperate, false)
 	m.p.setCaps(func() {
 		m.p.setCaps(nil)
 		pin := m.pins["owner-three"]
-		if err := m.pinned().SetScope(pin.DeviceID, adaptercloud.ScopeReadOnly); err != nil {
+		if err := m.pinned().SetScope(pin.DeviceID, domaincloud.ScopeReadOnly); err != nil {
 			t.Error(err)
 		}
 	})

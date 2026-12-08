@@ -1,4 +1,4 @@
-package cloud
+package enrollment
 
 import (
 	"context"
@@ -38,17 +38,17 @@ type inviteCloud struct {
 	reportKey string
 }
 
-func (c *inviteCloud) StartBrowserInvite(_ context.Context, _, _ string) (adaptercloud.BrowserInviteStart, error) {
+func (c *inviteCloud) StartBrowserInvite(_ context.Context, _, _ string) (domaincloud.BrowserInviteStart, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.status = adaptercloud.InviteStatusWaiting
-	return adaptercloud.BrowserInviteStart{InviteID: c.id, ExpiresAt: time.Now().Add(10 * time.Minute).UnixMilli()}, nil
+	c.status = domaincloud.InviteStatusWaiting
+	return domaincloud.BrowserInviteStart{InviteID: c.id, ExpiresAt: time.Now().Add(10 * time.Minute).UnixMilli()}, nil
 }
 
-func (c *inviteCloud) PollBrowserInvite(_ context.Context, _, id string) (adaptercloud.BrowserInvitePoll, error) {
+func (c *inviteCloud) PollBrowserInvite(_ context.Context, _, id string) (domaincloud.BrowserInvitePoll, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	p := adaptercloud.BrowserInvitePoll{InviteID: id, MachineID: "mac_test", Status: c.status,
+	p := domaincloud.BrowserInvitePoll{InviteID: id, MachineID: "mac_test", Status: c.status,
 		DeviceID: c.deviceID, DevicePublicKey: c.publicKey, BrowserConfirm: c.confirm}
 	if c.reportKey != "" {
 		p.DevicePublicKey = c.reportKey
@@ -66,21 +66,21 @@ func (c *inviteCloud) AnswerBrowserInvite(_ context.Context, _, _, m string) err
 	return nil
 }
 
-func (c *inviteCloud) AdmitBrowserInvite(_ context.Context, _, _, device, handover string, ends int64) (adaptercloud.BrowserInviteAdmit, error) {
+func (c *inviteCloud) AdmitBrowserInvite(_ context.Context, _, _, device, handover string, ends int64) (domaincloud.BrowserInviteAdmit, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.admitErr != nil {
-		return adaptercloud.BrowserInviteAdmit{}, c.admitErr
+		return domaincloud.BrowserInviteAdmit{}, c.admitErr
 	}
-	c.handover, c.admitEnds, c.status = handover, ends, adaptercloud.InviteStatusAdmitted
-	return adaptercloud.BrowserInviteAdmit{DeviceID: device}, nil
+	c.handover, c.admitEnds, c.status = handover, ends, domaincloud.InviteStatusAdmitted
+	return domaincloud.BrowserInviteAdmit{DeviceID: device}, nil
 }
 
 func (c *inviteCloud) DenyBrowserInvite(context.Context, string, string) error {
 	time.Sleep(c.denyDelay)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.denied, c.status = true, adaptercloud.InviteStatusDenied
+	c.denied, c.status = true, domaincloud.InviteStatusDenied
 	return nil
 }
 
@@ -112,7 +112,7 @@ func (c *inviteCloud) join(t *testing.T, typed string) *inviteBrowser {
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	b := &inviteBrowser{party: party, public: base64.StdEncoding.EncodeToString(pub)}
 	c.mu.Lock()
-	c.browserY, c.deviceID, c.publicKey, c.status = party.Message(), "dev_invited", b.public, adaptercloud.InviteStatusJoined
+	c.browserY, c.deviceID, c.publicKey, c.status = party.Message(), "dev_invited", b.public, domaincloud.InviteStatusJoined
 	c.mu.Unlock()
 	return b
 }
@@ -133,7 +133,7 @@ func (c *inviteCloud) confirmAs(t *testing.T, b *inviteBrowser, name string) {
 		t.Fatal(err)
 	}
 	c.mu.Lock()
-	c.confirm, c.status = sealed, adaptercloud.InviteStatusConfirmed
+	c.confirm, c.status = sealed, domaincloud.InviteStatusConfirmed
 	c.mu.Unlock()
 }
 
@@ -201,7 +201,7 @@ func TestAnInvitedBrowserIsPinnedWithItsExpiryThenHandedItsKeys(t *testing.T) {
 	}
 	v = invitePhaseOf(t, invites, "K7M4Q", InvitePhaseAdmitted)
 	rows, _ := pinned.Devices()
-	if len(rows) != 1 || !rows[0].Invited || rows[0].EffectiveScope() != adaptercloud.ScopeOperate ||
+	if len(rows) != 1 || !rows[0].Invited || rows[0].EffectiveScope() != domaincloud.ScopeOperate ||
 		rows[0].ExpiresAt == 0 || rows[0].ExpiresAt != v.AdmissionEndsAt || rows[0].PublicKey != browser.public {
 		t.Fatalf("pin: %+v view %+v", rows, v)
 	}
@@ -262,7 +262,7 @@ func TestDenyingAndAFailedAdmissionLeaveNothingAdmitted(t *testing.T) {
 		t.Fatalf("after deny: %+v denied=%v", rows, c.denied)
 	}
 
-	if got := inviteErrorCode(fmt.Errorf("%w: /v1/pairing/browser-invites/admit answered 409: {\"error\":{\"code\":\"device_limit_reached\"}}", adaptercloud.ErrInviteUnusable)); got != "device_limit" {
+	if got := inviteErrorCode(fmt.Errorf("%w: /v1/pairing/browser-invites/admit answered 409: {\"error\":{\"code\":\"device_limit_reached\"}}", domaincloud.ErrInviteUnusable)); got != "device_limit" {
 		t.Fatalf("a full account reads as %q", got)
 	}
 	c2 := &inviteCloud{id: "M9Q2X", admitErr: errors.New("Cloud is down")}
@@ -346,9 +346,9 @@ func TestRevokingAnInvitedBrowserRefusesItHereAndTellsCloud(t *testing.T) {
 	}
 }
 
-func freshInvitePin(t *testing.T, id string) adaptercloud.PinnedDevice {
+func freshInvitePin(t *testing.T, id string) domaincloud.PinnedDevice {
 	t.Helper()
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
-	return adaptercloud.PinnedDevice{DeviceID: id, PublicKey: base64.StdEncoding.EncodeToString(pub),
+	return domaincloud.PinnedDevice{DeviceID: id, PublicKey: base64.StdEncoding.EncodeToString(pub),
 		Fingerprint: "AAAA-BBBB-CCCC-DDDD", PairedAt: time.Now().Unix()}
 }

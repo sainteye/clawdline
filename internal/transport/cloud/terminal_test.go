@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -76,7 +77,7 @@ func TestSlowCloudListDoesNotBlockInputAdmission(t *testing.T) {
 		terminalLists:    make(chan Inbound, CloudTerminalListIngressLimit),
 		terminalRefusals: make(chan Inbound, CloudTerminalRefusalsLimit)}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer,
-		Secret: master, KeyID: adaptercloud.MasterKeyID}
+		Secret: master, KeyID: domaincloud.MasterKeyID}
 	request := func(operation, id string) Inbound {
 		data, err := json.Marshal(terminalRequest{V: 1, Type: "terminal_request", RequestID: id,
 			Connection: testConnection, Operation: operation, TerminalID: "invalid"})
@@ -191,7 +192,7 @@ func TestTerminalFramesWaitForRelaySettlementAndKeepNewestCapture(t *testing.T) 
 		expires: time.Now().Add(time.Minute), terminalID: id}
 	l := &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now},
 		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}}
-	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: adaptercloud.MasterKeyID}
+	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: domaincloud.MasterKeyID}
 	svc := terminals.New(nil, func(terminals.Principal) error { return nil })
 	p := terminals.Principal{Device: "viewer", Cloud: true}
 	first := time.Now().Add(-4 * time.Second)
@@ -357,7 +358,7 @@ func TestTerminalRequestRejectsForgedShapeAndKey(t *testing.T) {
 func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	dir := t.TempDir()
 	file := nextconfig.Open(dir)
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	pinned := adaptercloud.NewPinnedStore(filepath.Join(dir, "pins"))
@@ -365,7 +366,7 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pinned.Pin("account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
+	if err := pinned.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
 		t.Fatal(err)
 	}
 	var mu sync.Mutex
@@ -382,8 +383,8 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"devices": []adaptercloud.RosterDevice{current}})
 	}))
 	defer server.Close()
-	l := &Link{opts: LinkOptions{Now: time.Now}, file: file,
-		settings: adaptercloud.Settings{Enabled: true}, pinned: pinned,
+	l := &Link{opts: LinkOptions{Now: time.Now}, readSettings: testReadSettingsFile(file),
+		settings: cloudport.Settings{Enabled: true}, pinned: pinned,
 		roster: adaptercloud.NewRoster(server.URL, "credential", time.Now)}
 	if !l.TerminalViewerAllowed("viewer") {
 		t.Fatal("exact pin was refused")
@@ -391,7 +392,7 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	if l.TerminalViewerAllowed("another-viewer") {
 		t.Fatal("another viewer inherited the authorized viewer connection")
 	}
-	if err := pinned.SetScope("viewer", adaptercloud.ScopeReadOnly); err != nil {
+	if err := pinned.SetScope("viewer", domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.TerminalViewerAccess("viewer"); err != nil {
@@ -410,7 +411,7 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	if a := l.authority(context.Background(), "viewer", pub, false); a.ViewerReadOnly || !a.RosterAllowsSender {
 		t.Fatalf("readonly read authority: %+v", a)
 	}
-	if err := l.pinned.SetScope("viewer", adaptercloud.ScopeOperate); err != nil {
+	if err := l.pinned.SetScope("viewer", domaincloud.ScopeOperate); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.TerminalViewerOperate("viewer"); err != nil {
@@ -426,13 +427,13 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	if err := l.TerminalViewerOperate("viewer"); err != nil {
 		t.Fatalf("stale account send bit refused a local operator: %v", err)
 	}
-	if err := l.pinned.SetScope("viewer", adaptercloud.ScopeReadOnly); err != nil {
+	if err := l.pinned.SetScope("viewer", domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
 	if a := l.transcriptAuthority(context.Background(), "viewer", pub); !a.RosterAllowsSender || !a.ReadTranscriptAllows {
 		t.Fatalf("readonly Session/image/document content: %+v", a)
 	}
-	if err := l.pinned.SetScope("viewer", adaptercloud.ScopeOperate); err != nil {
+	if err := l.pinned.SetScope("viewer", domaincloud.ScopeOperate); err != nil {
 		t.Fatal(err)
 	}
 
@@ -455,8 +456,8 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	failed = false
 	row.PublicKey = base64.StdEncoding.EncodeToString(pub)
 	mu.Unlock()
-	legacy := &Link{opts: LinkOptions{Now: time.Now}, file: file,
-		settings: adaptercloud.Settings{Enabled: true},
+	legacy := &Link{opts: LinkOptions{Now: time.Now}, readSettings: testReadSettingsFile(file),
+		settings: cloudport.Settings{Enabled: true},
 		pinned:   adaptercloud.NewPinnedStore(filepath.Join(dir, "legacy-pins")),
 		roster:   adaptercloud.NewRoster(server.URL, "credential", time.Now)}
 	if legacy.TerminalViewerAllowed("viewer") {
@@ -489,7 +490,7 @@ func TestTerminalReceiptUsesOnlyViewerConnectionKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer,
-		Secret: master, KeyID: adaptercloud.MasterKeyID}
+		Secret: master, KeyID: domaincloud.MasterKeyID}
 	payload := []byte(`{"v":1,"type":"terminal_receipt","status":"ok"}`)
 	if err := r.Publish(context.Background(), Outbound{Channel: "termr/machine/viewer/" + testConnection,
 		Class: string(domaincloud.ClassCtl), Payload: payload, Key: connectionKey, KeyID: testKeyID}); err != nil {
@@ -537,7 +538,7 @@ func TestLocalGrantRefusalRegistersBeforeReceiptAndRetiresAfterSettlement(t *tes
 		t.Fatal(err)
 	}
 	pins := adaptercloud.NewPinnedStore(t.TempDir())
-	if err := pins.Pin("account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
+	if err := pins.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -545,7 +546,7 @@ func TestLocalGrantRefusalRegistersBeforeReceiptAndRetiresAfterSettlement(t *tes
 	}))
 	defer server.Close()
 	file := nextconfig.Open(t.TempDir())
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	spool, err := adaptercloud.NewSpool(adaptercloud.DefaultSpoolLimits(), nil, time.Now)
@@ -560,9 +561,9 @@ func TestLocalGrantRefusalRegistersBeforeReceiptAndRetiresAfterSettlement(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &Link{opts: LinkOptions{Now: time.Now}, file: file, settings: adaptercloud.Settings{Enabled: true}, pinned: pins,
+	l := &Link{opts: LinkOptions{Now: time.Now}, readSettings: testReadSettingsFile(file), settings: cloudport.Settings{Enabled: true}, pinned: pins,
 		roster: adaptercloud.NewRoster(server.URL, "credential", time.Now), identity: adaptercloud.Identity{MachineID: "machine"}}
-	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: adaptercloud.MasterKeyID}
+	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: domaincloud.MasterKeyID}
 	registered := false
 	retired := make(chan struct{}, 1)
 	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
@@ -622,7 +623,7 @@ func TestRosterOnlyCommandSenderGetsEncryptedTerminalRefusal(t *testing.T) {
 	}))
 	defer server.Close()
 	file := nextconfig.Open(t.TempDir())
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	spool, err := adaptercloud.NewSpool(adaptercloud.DefaultSpoolLimits(), nil, time.Now)
@@ -641,10 +642,10 @@ func TestRosterOnlyCommandSenderGetsEncryptedTerminalRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &Link{opts: LinkOptions{Now: time.Now}, file: file, settings: adaptercloud.Settings{Enabled: true},
+	l := &Link{opts: LinkOptions{Now: time.Now}, readSettings: testReadSettingsFile(file), settings: cloudport.Settings{Enabled: true},
 		pinned: adaptercloud.NewPinnedStore(t.TempDir()), roster: adaptercloud.NewRoster(server.URL, "credential", time.Now),
 		identity: adaptercloud.Identity{MachineID: "machine"}}
-	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: adaptercloud.MasterKeyID}
+	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: domaincloud.MasterKeyID}
 	registered := false
 	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "register" {
@@ -703,7 +704,7 @@ func TestRevokedTerminalNoticesViewerAndRefusesNextInput(t *testing.T) {
 	l := &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now,
 		TerminalService: func() (*terminals.Service, error) { return svc, nil }}, machineIncarnation: "incarnation",
 		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}}
-	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: adaptercloud.MasterKeyID}
+	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: domaincloud.MasterKeyID}
 	retired := make(chan struct{}, 1)
 	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "retire" {
@@ -824,7 +825,7 @@ func TestReadonlyTerminalEffectsRefuseBeforeAnyHostIsReached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pins.Pin("account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub), Scope: adaptercloud.ScopeReadOnly}); err != nil {
+	if err := pins.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub), Scope: domaincloud.ScopeReadOnly}); err != nil {
 		t.Fatal(err)
 	}
 	l := &Link{pinned: pins}

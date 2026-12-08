@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"net/http"
 	"testing"
 	"time"
@@ -184,9 +185,9 @@ func TestLeadRosterMarksPerspectiveAndReportsUserUnreadAcrossLocalAndCloud(t *te
 
 	// Pair Cloud owner devices (desktop + mobile) and an invited guest, plus two local
 	// browsers opened through /v1/auth/devices/browser (the localhost:7727 / 127.0.0.1:7727 path).
-	f.pin(t, "owner-desktop", adaptercloud.ScopeOperate, false)
-	f.pin(t, "owner-phone", adaptercloud.ScopeOperate, false)
-	f.pin(t, "guest", adaptercloud.ScopeOperate, true)
+	f.pin(t, "owner-desktop", domaincloud.ScopeOperate, false)
+	f.pin(t, "owner-phone", domaincloud.ScopeOperate, false)
+	f.pin(t, "guest", domaincloud.ScopeOperate, true)
 	makeBrowser := func() string {
 		t.Helper()
 		w := f.request(t, http.MethodPost, "/v1/auth/devices/browser", f.local, map[string]any{})

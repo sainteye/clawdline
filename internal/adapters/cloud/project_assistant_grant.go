@@ -29,7 +29,7 @@ type AssistantViewerGrant struct {
 func (s *PinnedStore) VerifiedProjectAssistantGrant(expectedAccountID, verifiedSender string, verifiedKey ed25519.PublicKey) (AssistantViewerGrant, error) {
 	if s == nil || expectedAccountID == "" || verifiedSender == "" || len(verifiedKey) != ed25519.PublicKeySize ||
 		strings.TrimSpace(verifiedSender) != verifiedSender {
-		return AssistantViewerGrant{}, ErrViewerNotPinned
+		return AssistantViewerGrant{}, domain.ErrViewerNotPinned
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -40,9 +40,9 @@ func (s *PinnedStore) VerifiedProjectAssistantGrant(expectedAccountID, verifiedS
 		return AssistantViewerGrant{}, err
 	}
 	if snapshot.record.AccountID != expectedAccountID && !snapshot.stamp.missing {
-		return AssistantViewerGrant{}, ErrViewerNotPinned
+		return AssistantViewerGrant{}, domain.ErrViewerNotPinned
 	}
-	var pin PinnedDevice
+	var pin domain.PinnedDevice
 	found := false
 	for _, row := range snapshot.record.Devices {
 		if row.DeviceID != verifiedSender {
@@ -61,11 +61,11 @@ func (s *PinnedStore) VerifiedProjectAssistantGrant(expectedAccountID, verifiedS
 		}, nil
 	}
 	if !pin.Active() || pin.PairingPending || pin.PairedAt <= 0 {
-		return AssistantViewerGrant{}, ErrViewerNotPinned
+		return AssistantViewerGrant{}, domain.ErrViewerNotPinned
 	}
 	scope := pin.EffectiveScope()
-	if !ValidViewerScope(scope) {
-		return AssistantViewerGrant{}, ErrViewerScope
+	if !domain.ValidViewerScope(scope) {
+		return AssistantViewerGrant{}, domain.ErrViewerScope
 	}
 	key, ok := pin.Key()
 	if !ok || pin.Fingerprint == "" || domain.Fingerprint(key) != pin.Fingerprint || !bytes.Equal(key, verifiedKey) {
@@ -85,7 +85,7 @@ func (s *PinnedStore) VerifiedProjectAssistantGrant(expectedAccountID, verifiedS
 			pin.Scope, strconv.FormatInt(pin.PairedAt, 10),
 			strconv.FormatInt(pin.RevokedAt, 10), strconv.FormatInt(pin.ExpiresAt, 10),
 			strconv.FormatBool(pin.Invited), strconv.FormatBool(pin.PairingPending)),
-		Writable: scope == ScopeOperate,
+		Writable: scope == domain.ScopeOperate,
 		Invited:  pin.Invited,
 	}, nil
 }
