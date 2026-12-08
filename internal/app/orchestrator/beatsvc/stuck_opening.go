@@ -77,7 +77,7 @@ func (b *Service) failStuckAssignmentsIn(ctx context.Context, state, reason stri
 			continue
 		}
 		failed++
-		if out.BotOwner != nil {
+		if out.BotOwner != nil && b.bots != nil {
 			if rootChanged := b.bots.RootChangedSink(); rootChanged != nil {
 				_ = rootChanged(ctx, out.ID)
 			}

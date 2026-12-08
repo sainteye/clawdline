@@ -97,7 +97,8 @@ func (b *Broker) DispatchAssistantWork(ctx context.Context, q pa.WorkRequest, re
 	r.WorkID = q.BoardItemID
 	ownerFence, ownerTurn := q.Owner()
 	r.AssistantOwner = &model.AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: botsvc.AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
-	if b.Bots.WorkCompletedSink() != nil && b.assistantContinuationEnabled() {
+	continuationEnabled := b.Settings == nil || b.Settings.BotWorkContinuationEnabled()
+	if b.Bots.WorkCompletedSink() != nil && continuationEnabled {
 		r.AssistantReview = &model.AssistantReview{Round: 1}
 	}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {

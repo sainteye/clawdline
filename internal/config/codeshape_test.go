@@ -685,7 +685,10 @@ func baselineLines(t *testing.T, path string) (header []string, lines []string) 
 func writeBaseline(t *testing.T, path string, header, lines []string) {
 	t.Helper()
 	sort.Strings(lines)
-	out := strings.Join(header, "\n") + "\n" + strings.Join(lines, "\n") + "\n"
+	out := strings.Join(header, "\n") + "\n"
+	if len(lines) > 0 {
+		out += strings.Join(lines, "\n") + "\n"
+	}
 	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
 		t.Fatal(err)
 	}

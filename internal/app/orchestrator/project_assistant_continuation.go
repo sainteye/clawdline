@@ -23,13 +23,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
-func (b *Broker) assistantContinuationEnabled() bool {
-	if b.Settings == nil {
-		return true
-	}
-	return b.Settings.BotWorkContinuationEnabled()
-}
-
 func (b *Broker) CollectAssistantReport(ctx context.Context, r brokerstate.Record) (bool, error) {
 	if r.State != model.StateBriefed || (r.AwaitingDispatcher() && r.AssistantReview.Pending == "") || r.AssistantReviewExpired(b.Now()) {
 		return false, task.ErrNoResult

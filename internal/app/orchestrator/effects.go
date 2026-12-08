@@ -140,6 +140,18 @@ func (b *Broker) RunRecorded(ctx context.Context, ids []int64) []outboxsvc.Resul
 // unfinished is run again only when its handler can tell whether the first
 // attempt happened, and is otherwise recorded `unknown` — with the request it
 // answered told so — rather than done twice. It answers how many it settled.
+//
+// Two sets, for two different ways of being unattended:
+//
+//   - A broker that has since died left rows under its own name. They are
+//     taken over by AdoptEffects, which proves the owner gone before it moves
+//     one.
+//   - This broker's own rows, recorded by a request that then went away —
+//     `unattended` below. AdoptEffects will not touch these and must not: an
+//     owner that is running is exactly what it refuses to take from. Only this
+//     process knows which of its rows have somebody on them, so only this
+//     process can settle the rest, and the proof it uses is the in-memory hold
+//     plus an age past which a row that is still unheld is not a race.
 func (b *Broker) RecoverEffects(ctx context.Context) int {
 	adopted, unattended := b.Outbox.CollectRecoverable(ctx, b.Store, b.Now)
 	n := b.DrainRecoveredEffects(ctx, nil, adopted, unattended, true)
