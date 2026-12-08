@@ -127,7 +127,6 @@ type Publisher struct {
 	PromptChanges   <-chan struct{}
 	Fresh           func(context.Context) ([]byte, bool)
 	Look            func(id string)
-	TaskListMoved   func() bool
 	Publish         func(context.Context, cloudport.SnapshotFrame) error
 	Every           time.Duration
 	Log             func(format string, args ...any)
@@ -188,12 +187,48 @@ var freshnessOnlySessionRowFields = [][]string{
 
 const descriptorKey = "orch"
 
+// ResetGeneration clears per-connection audience receipts, snapshot caches, and
+// task-list readings before a new socket generation (such as after signing-key
+// rotation) becomes active, while preserving any pending TaskListChanged flag.
+func (p *Publisher) ResetGeneration() {
+	p.mu.Lock()
+	p.sched.running = false
+	p.audience.viewerAt = time.Time{}
+	p.audience.emptyAt = time.Time{}
+	p.audience.restate = false
+	p.audience.unwatched = false
+	p.audience.richAudiences = nil
+	p.mu.Unlock()
+
+	p.resetChangeHistory()
+	p.index.inventoried = nil
+	p.index.held = nil
+	p.index.listed = nil
+	p.index.statusRows = nil
+	p.tasks.tasks = nil
+	p.tasks.rows = nil
+	p.tasks.roots = nil
+	p.tasks.readAt = time.Time{}
+	p.tasks.reads.Store(0)
+	p.tasks.passes.Store(0)
+	p.tasks.readUnix.Store(0)
+}
+
 // Run publishes until ctx is done.
 func (p *Publisher) Run(ctx context.Context) error {
 	every := p.interval()
 	p.resetChangeHistory()
 	p.index.inventoried = map[string]inventoriedRow{}
 	p.index.held = map[string]heldRow{}
+	p.index.listed = nil
+	p.index.statusRows = nil
+	p.tasks.tasks = nil
+	p.tasks.rows = nil
+	p.tasks.roots = nil
+	p.tasks.readAt = time.Time{}
+	p.tasks.reads.Store(0)
+	p.tasks.passes.Store(0)
+	p.tasks.readUnix.Store(0)
 	wake := p.open()
 	defer p.close()
 	p.mu.Lock()

@@ -18,6 +18,7 @@ type SnapshotFrame struct {
 // external snapshot publisher without Link owning Publisher state.
 type PublishIngress interface {
 	Run(ctx context.Context) error
+	ResetGeneration()
 	Seen(device string)
 	Acked(channel string, fanout int)
 	RichRowAcked(channel string, seq uint64, fanout int)

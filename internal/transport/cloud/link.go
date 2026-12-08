@@ -807,24 +807,8 @@ func (l *Link) runOnce(ctx context.Context) error {
 	// report a roster from this morning, and the status route is read by a
 	// person asking "does this machine know about my phone yet".
 	go l.refreshRoster(ctx)
-	// The snapshots this machine publishes without being asked. They start
-	// only once the first handshake has completed: a snapshot reserved before
-	// the socket is up spends a sequence the relay has not seen a connection
-	// for, and the spool would hold it until the line came up anyway.
-	pubCtx, stopPub := context.WithCancel(ctx)
-	pubDone := make(chan struct{})
-	go func() {
-		defer close(pubDone)
-		select {
-		case <-pubCtx.Done():
-			return
-		case <-l.transport.Ready():
-		}
-		if pub := l.currentPublishIngress(); pub != nil {
-			_ = pub.Run(pubCtx)
-		}
-	}()
-	defer func() { stopPub(); <-pubDone }()
+	stopPub := l.startPublishGeneration(ctx)
+	defer stopPub()
 
 	err := l.transport.Run(ctx)
 	// Closing the queue ends Service.Run. It is closed here rather than by the

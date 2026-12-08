@@ -40,9 +40,6 @@ func (p *Publisher) TaskListChanged() {
 }
 
 func (p *Publisher) takeTaskListMoved() bool {
-	if p.TaskListMoved != nil {
-		return p.TaskListMoved() || p.tasks.moved.Swap(false)
-	}
 	return p.tasks.moved.Swap(false)
 }
 

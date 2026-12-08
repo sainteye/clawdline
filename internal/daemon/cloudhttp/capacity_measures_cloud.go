@@ -46,16 +46,24 @@ func (s *Service) cloudBrowserInviteMeasure(history bool) func() capacity.Readin
 }
 
 func (s *Service) cloudTaskListRereadMeasure() capacity.Reading {
-	if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
+	if !ok {
 		return capacity.Reading{Known: true,
 			Note: "the Cloud line is off: this machine's own task list is not read for Cloud at all"}
 	}
-	pub := s.publishService()
-	if pub == nil {
+	if pub := s.publishService(); pub != nil {
+		return pub.TaskListReading()
+	}
+	if httptransport.CloudRuntimeBlocked(line) {
+		return capacity.Unmeasured("this Cloud line does not report its task list")
+	}
+	st := line.Status()
+	if !st.Enabled || !st.Configured || st.LastError != "" {
 		return capacity.Reading{Known: true,
 			Note: "the Cloud line was never built: the task list has not been read"}
 	}
-	return pub.TaskListReading()
+	return capacity.Reading{Known: false,
+		Note: "the Cloud line is reloading: the task list reading is temporarily unavailable"}
 }
 
 func (s *Service) cloudRelayQueueMeasure() capacity.Reading {

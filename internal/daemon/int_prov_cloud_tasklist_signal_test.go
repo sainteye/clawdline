@@ -1,55 +1,50 @@
 package daemon
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/config"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
-// A line that answers a status and nothing else, which is what a build with
-// Cloud compiled in but nothing to publish is.
-type intProvStatusOnlyLine struct{}
-
-func (intProvStatusOnlyLine) Status() cloudtransport.Status { return cloudtransport.Status{} }
-
-// A line that is also told the task list moved, which is what the real one is.
-type intProvTaskListLine struct {
-	intProvStatusOnlyLine
+type intProvPublishStub struct {
 	told int
 }
 
-func (l *intProvTaskListLine) TaskListChanged() { l.told++ }
+func (p *intProvPublishStub) TaskListChanged()                                          { p.told++ }
+func (p *intProvPublishStub) TaskListReading() capacity.Reading                         { return capacity.Reading{Known: true} }
+func (p *intProvPublishStub) MayHaveSessionViewer(string, time.Duration) bool           { return false }
+func (p *intProvPublishStub) ProbeSessionViewer(context.Context, string, time.Duration) {}
 
-// **The broker's signal reaches the registered Cloud link, and a daemon with
-// no link is not a crash.** This is the hop between the two halves of the
-// change: the broker tells `TaskListChanged` after every commit, and the
-// publisher reads its own task list on the next pass instead of on every pass.
+// The broker's signal reaches the wired Cloud publish service, and a daemon
+// with no wired publisher is a safe no-op.
 func TestTheTaskListSignalReachesTheCloudLine(t *testing.T) {
 	dir := t.TempDir()
 	s := intProvNew(t, config.Config{Dir: dir})
 
-	// No link registered: the broker's call is a no-op, not a panic.
+	// No publisher wired: the broker's call is a no-op, not a panic.
 	noteTaskListChanged(s)
 
-	// A line that does not carry a task list is simply not told.
-	httptransport.SetCloudLine(dir, intProvStatusOnlyLine{})
-	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
+	cloudSvc := cloudhttp.New(cloudhttp.Options{StateDir: dir})
+	s.ext.cloudPublish = cloudSvc
 	noteTaskListChanged(s)
 
-	line := &intProvTaskListLine{}
-	httptransport.SetCloudLine(dir, line)
+	pub := &intProvPublishStub{}
+	cloudSvc.SetPublishService(pub)
+	t.Cleanup(func() { cloudSvc.SetPublishService(nil) })
 	noteTaskListChanged(s)
 	noteTaskListChanged(s)
-	if line.told != 2 {
-		t.Errorf("the link was told %d times, want 2", line.told)
+	if pub.told != 2 {
+		t.Errorf("the publisher was told %d times, want 2", pub.told)
 	}
 
-	// Another machine's state directory is not this one's link.
+	// Another machine's daemon is isolated from this one's publisher.
 	other := intProvNew(t, config.Config{})
 	noteTaskListChanged(other)
-	if line.told != 2 {
-		t.Errorf("a second state directory's write was told to this link: %d", line.told)
+	if pub.told != 2 {
+		t.Errorf("a second daemon's write was told to this publisher: %d", pub.told)
 	}
 }

@@ -46,6 +46,12 @@ func TestSyncCloudSubsystemsPreservesDisabledPeerContractAndWiresIngress(t *test
 	httptransport.SetCloudLine(dir, disabledLink)
 	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
 	syncCloudSubsystems(disabledLink, enroll, cloudSvc, srv, nil)
+	if watching, known := cloudSvc.MayHaveSessionViewer("sess-1", time.Minute); !known || watching {
+		t.Fatalf("disabled Link MayHaveSessionViewer = (%v, %v), want (false, true)", watching, known)
+	}
+	if termR := cloudSvc.CapacityMeasures()[capacity.CloudTerminalConnections](); !termR.Known || termR.Used != 0 {
+		t.Fatalf("disabled Link terminal connections reading = %+v, want Known=true Used=0", termR)
+	}
 
 	handler := srv.Handler()
 	tokenRaw, err := os.ReadFile(filepath.Join(dir, "local-token"))
@@ -110,6 +116,12 @@ func TestSyncCloudSubsystemsPreservesDisabledPeerContractAndWiresIngress(t *test
 	}
 	httptransport.SetCloudLine(dir, enabledLink)
 	syncCloudSubsystems(enabledLink, enabledEnroll, cloudSvc, srv, nil)
+	if watching, known := cloudSvc.MayHaveSessionViewer("sess-1", time.Minute); !known || !watching {
+		t.Fatalf("enabled disconnected Link MayHaveSessionViewer = (%v, %v), want (true, true)", watching, known)
+	}
+	if taskR := cloudSvc.CapacityMeasures()[capacity.CloudTaskListReread](); !taskR.Known {
+		t.Fatalf("enabled Link task list reading = %+v, want Known=true", taskR)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

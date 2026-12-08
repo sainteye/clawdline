@@ -191,7 +191,7 @@ func (p *Publisher) ProbeSessionViewer(ctx context.Context, id string, maxAge ti
 
 	timeout := p.ProbeAckTimeout
 	if timeout <= 0 {
-		timeout = 5 * time.Second
+		timeout = 3 * time.Second
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

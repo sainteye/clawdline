@@ -23,17 +23,6 @@ type CloudTerminalLine interface {
 	TerminalViewerAccess(device string) error
 }
 
-// CloudTaskLine is the half of a Cloud link that is told this machine's task
-// list has moved. A link that carries a task list on its machine descriptor
-// implements it; one that does not is simply not told, and a build with no
-// link at all is the same answer.
-//
-// It is separate from CloudLine for the reason CloudPairingLine is: a test
-// line that answers only a status must stay a valid line.
-type CloudTaskLine interface {
-	TaskListChanged()
-}
-
 var cloudLines sync.Map
 
 type cloudUnavailable struct{}
