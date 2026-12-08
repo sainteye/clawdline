@@ -48,7 +48,7 @@ type TaskStartSubmission struct {
 }
 
 func (s *Service) runTaskNotices(ctx context.Context) {
-	if s.runtime == nil || s.hooks.TaskNotice == nil || s.runtime.Keys() == nil {
+	if s.runtime == nil || s.hooks.TaskNotice == nil || s.runtime.Snapshot().Keys == nil {
 		return
 	}
 	var st cloudport.PeerStore
@@ -93,7 +93,7 @@ func (s *Service) deliverPendingNotices(ctx context.Context, st cloudport.PeerSt
 	if err != nil {
 		return
 	}
-	machineID := s.runtime.Identity().MachineID
+	machineID := s.runtime.Snapshot().Identity.MachineID
 	for i, row := range rows {
 		if i >= PeerIngressLimit || ctx.Err() != nil {
 			return
@@ -128,7 +128,7 @@ func (s *Service) deliverPendingNotices(ctx context.Context, st cloudport.PeerSt
 func (s *Service) taskNoticeAuthorized(ctx context.Context, st cloudport.PeerStore, start peercontract.TaskStart) bool {
 	pair, err := st.Pair(ctx, start.PairID)
 	return err == nil && pair.TargetSignature != "" && pair.RevokedAt.IsZero() &&
-		s.now().Before(pair.ExpiresAt) && s.authorizeTaskStart(ctx, s.runtime.Identity(), start, pair) == nil
+		s.now().Before(pair.ExpiresAt) && s.authorizeTaskStart(ctx, s.runtime.Snapshot().Identity, start, pair) == nil
 }
 
 func (s *Service) authorizeTaskStart(ctx context.Context, identity cloudport.Identity,
@@ -161,7 +161,8 @@ func (s *Service) verifyTaskStartAuthority(ctx context.Context, st cloudport.Pee
 func (s *Service) PublishTaskStart(ctx context.Context, start peercontract.TaskStart, body []byte) (TaskStartSubmission, error) {
 	answer := TaskStartSubmission{TaskID: start.TaskID, RequestID: start.RequestID,
 		RelayAccepted: "unknown", RelayDelivered: "unknown", MachineExecution: "unknown"}
-	identity, keys, transport, ok := s.activeOutbound()
+	snap, ok := s.activeOutbound()
+	identity, keys := snap.Identity, snap.Keys
 	if !ok || start.Source.MachineID != identity.MachineID {
 		return answer, errors.New("peer_task_start_unavailable")
 	}
@@ -180,7 +181,7 @@ func (s *Service) PublishTaskStart(ctx context.Context, start peercontract.TaskS
 		if prior.Start != start {
 			return answer, errors.New("peer_task_start_outbox_conflict")
 		}
-		return s.resendTaskStart(ctx, st, identity, keys, transport, prior)
+		return s.resendTaskStart(ctx, st, snap, prior)
 	} else if !errors.Is(err, peercontract.ErrRecordNotFound) {
 		return answer, err
 	}
@@ -208,6 +209,10 @@ func (s *Service) PublishTaskStart(ctx context.Context, start peercontract.TaskS
 	}); err != nil {
 		return answer, err
 	}
+	transport, err := s.transportForSend(snap.Generation)
+	if err != nil {
+		return answer, err
+	}
 	return answer, transport.PublishPeerTaskStart(frame)
 }
 
@@ -215,7 +220,7 @@ func (s *Service) PublishTaskStart(ctx context.Context, start peercontract.TaskS
 // execution and the pair again. It never creates a second task or request ID.
 func (s *Service) RetryTaskStart(ctx context.Context, taskID string) (TaskStartSubmission, error) {
 	answer := TaskStartSubmission{TaskID: taskID, RelayAccepted: "unknown", RelayDelivered: "unknown", MachineExecution: "unknown"}
-	identity, keys, transport, ok := s.activeOutbound()
+	snap, ok := s.activeOutbound()
 	if !ok {
 		return answer, errors.New("peer_task_start_unavailable")
 	}
@@ -228,23 +233,27 @@ func (s *Service) RetryTaskStart(ctx context.Context, taskID string) (TaskStartS
 	if err != nil {
 		return answer, err
 	}
-	return s.resendTaskStart(ctx, st, identity, keys, transport, item)
+	return s.resendTaskStart(ctx, st, snap, item)
 }
 
-func (s *Service) resendTaskStart(ctx context.Context, st cloudport.PeerStore, identity cloudport.Identity,
-	keys cloudport.KeySource, transport cloudport.PeerTransport, item peercontract.TaskStartOutboxItem) (TaskStartSubmission, error) {
+func (s *Service) resendTaskStart(ctx context.Context, st cloudport.PeerStore, snap cloudport.PeerSnapshot,
+	item peercontract.TaskStartOutboxItem) (TaskStartSubmission, error) {
 	start := item.Start
 	answer := TaskStartSubmission{
 		TaskID: start.TaskID, RequestID: start.RequestID,
 		RelayAccepted: item.RelayAccepted, RelayDelivered: item.RelayDelivered, MachineExecution: "unknown",
 	}
-	if len(item.Frame) == 0 || start.Source.MachineID != identity.MachineID {
+	if len(item.Frame) == 0 || start.Source.MachineID != snap.Identity.MachineID {
 		return answer, errors.New("peer_task_start_frame_unavailable")
 	}
 	if err := s.hooks.AdmitTarget(ctx, start.Source.MachineID, start.Source.SessionID, start.Source.ExecutionGeneration); err != nil {
 		return answer, err
 	}
-	if _, _, err := s.verifyTaskStartAuthority(ctx, st, identity, keys, start); err != nil {
+	if _, _, err := s.verifyTaskStartAuthority(ctx, st, snap.Identity, snap.Keys, start); err != nil {
+		return answer, err
+	}
+	transport, err := s.transportForSend(snap.Generation)
+	if err != nil {
 		return answer, err
 	}
 	return answer, transport.PublishPeerTaskStart(item.Frame)
@@ -286,7 +295,8 @@ func (s *Service) verifyTaskEventAuthority(ctx context.Context, st cloudport.Pee
 // PublishTaskEvent stores the exact sealed frame before writing to the relay.
 // The sender's local Session and task ownership are rechecked at every send.
 func (s *Service) PublishTaskEvent(ctx context.Context, event peercontract.TaskEvent, body []byte) error {
-	identity, keys, transport, ok := s.activeOutbound()
+	snap, ok := s.activeOutbound()
+	identity, keys := snap.Identity, snap.Keys
 	if !ok || event.Sender.MachineID != identity.MachineID {
 		return errors.New("peer_task_event_unavailable")
 	}
@@ -302,10 +312,20 @@ func (s *Service) PublishTaskEvent(ctx context.Context, event peercontract.TaskE
 	}
 	defer st.Close()
 	if prior, err := st.TaskEventByRequest(ctx, event.RequestID); err == nil {
-		if prior.Direction != "out" || prior.Event != event || len(prior.Frame) == 0 {
+		if prior.Direction != "out" || prior.Event != event {
 			return errors.New("peer_task_event_request_conflict")
 		}
+		if len(prior.Frame) == 0 {
+			return errors.New("peer_task_event_outbox_missing")
+		}
+		if err := s.hooks.AdmitTarget(ctx, prior.Event.Sender.MachineID, prior.Event.Sender.SessionID, prior.Event.Sender.ExecutionGeneration); err != nil {
+			return err
+		}
 		if _, _, err := s.verifyTaskEventAuthority(ctx, st, identity, keys, prior.Event, nil, false); err != nil {
+			return err
+		}
+		transport, err := s.transportForSend(snap.Generation)
+		if err != nil {
 			return err
 		}
 		return transport.PublishPeerTaskEvent(prior.Frame)
@@ -337,6 +357,10 @@ func (s *Service) PublishTaskEvent(ctx context.Context, event peercontract.TaskE
 	}); err != nil {
 		return err
 	}
+	transport, err := s.transportForSend(snap.Generation)
+	if err != nil {
+		return err
+	}
 	return transport.PublishPeerTaskEvent(frame)
 }
 
@@ -344,9 +368,10 @@ func (s *Service) receivePeerTaskStart(ctx context.Context, raw []byte) {
 	if s.runtime == nil || s.hooks.Receipts == nil || s.hooks.TaskStartOpen == nil {
 		return
 	}
-	identity, keys, transport := s.runtime.Identity(), s.runtime.Keys(), s.runtime.PeerTransport()
+	snap := s.runtime.Snapshot()
+	identity, keys := snap.Identity, snap.Keys
 	var frame peerTaskStartFrame
-	if keys == nil || transport == nil || json.Unmarshal(raw, &frame) != nil ||
+	if keys == nil || snap.Transport == nil || json.Unmarshal(raw, &frame) != nil ||
 		frame.Type != "peer_task_start_envelope" || frame.Start.TargetMachineID != identity.MachineID {
 		return
 	}
@@ -372,6 +397,10 @@ func (s *Service) receivePeerTaskStart(ctx context.Context, raw []byte) {
 		return
 	}
 	challenge, err := peercontract.NewTaskChallenge(frame.Start, ed25519.NewKeyFromSeed(key.Seed()))
+	if err != nil {
+		return
+	}
+	transport, err := s.transportForSend(snap.Generation)
 	if err != nil || !s.awaitSourceProof(ctx, transport, frame.Start.TaskID, pair.SourcePublicKey, challenge) {
 		return
 	}
@@ -448,12 +477,13 @@ func publishProbe(transport cloudport.PeerTransport, probe peercontract.TaskProb
 
 func (s *Service) taskStartFacts(ctx context.Context, start peercontract.TaskStart,
 	principal peercontract.Principal) (peercontract.TaskStartFacts, error) {
-	identity := s.runtime.Identity()
+	snap := s.runtime.Snapshot()
+	identity := snap.Identity
 	facts := peercontract.TaskStartFacts{
 		LocalMachineID: identity.MachineID, Principal: principal,
-		MachineWritesAllowed: s.runtime.AllowCommands(), Now: s.now(),
+		MachineWritesAllowed: snap.AllowCommands, Now: s.now(),
 	}
-	if s.runtime.Keys() == nil {
+	if snap.Keys == nil {
 		return facts, errors.New("peer_task_start_unavailable")
 	}
 	st, err := s.openPeerStore()
@@ -486,9 +516,10 @@ func (s *Service) receivePeerTaskProbe(ctx context.Context, raw []byte) {
 	if s.runtime == nil || s.hooks.AdmitTarget == nil {
 		return
 	}
-	identity, keys, transport := s.runtime.Identity(), s.runtime.Keys(), s.runtime.PeerTransport()
+	snap := s.runtime.Snapshot()
+	identity, keys := snap.Identity, snap.Keys
 	var frame peerTaskProbeFrame
-	if keys == nil || transport == nil || json.Unmarshal(raw, &frame) != nil ||
+	if keys == nil || snap.Transport == nil || json.Unmarshal(raw, &frame) != nil ||
 		frame.Type != "peer_task_probe_envelope" || peercontract.ValidateTaskStartHeader(frame.Probe.Start) != nil {
 		return
 	}
@@ -527,7 +558,9 @@ func (s *Service) receivePeerTaskProbe(ctx context.Context, raw []byte) {
 			return
 		}
 		if proof, err := peercontract.AnswerTaskChallenge(frame.Probe, targetSigner, ed25519.NewKeyFromSeed(key.Seed())); err == nil {
-			_ = publishProbe(transport, proof, pair.SourcePublicKey)
+			if transport, err := s.transportForSend(snap.Generation); err == nil {
+				_ = publishProbe(transport, proof, pair.SourcePublicKey)
+			}
 		}
 	case peercontract.TaskProbeProof:
 		if identity.MachineID != pair.TargetMachineID || peercontract.VerifyTaskProbe(frame.Probe, sourceSigner) != nil {
@@ -547,10 +580,14 @@ func (s *Service) receivePeerTaskProbe(ctx context.Context, raw []byte) {
 }
 
 func (s *Service) receivePeerTaskEvent(ctx context.Context, raw []byte) {
-	if s.runtime == nil || s.runtime.Keys() == nil {
+	if s.runtime == nil {
 		return
 	}
-	identity := s.runtime.Identity()
+	snap := s.runtime.Snapshot()
+	if snap.Keys == nil {
+		return
+	}
+	identity := snap.Identity
 	var frame peerTaskEventFrame
 	if json.Unmarshal(raw, &frame) != nil || frame.Type != "peer_task_event_envelope" ||
 		peercontract.ValidateTaskEventHeader(frame.Event) != nil || frame.Event.Recipient.MachineID != identity.MachineID {

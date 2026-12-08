@@ -16,12 +16,10 @@ type stubPeerRuntime struct {
 	keys cloudport.KeySource
 }
 
-func (r stubPeerRuntime) Identity() cloudport.Identity           { return cloudport.Identity{} }
-func (r stubPeerRuntime) Keys() cloudport.KeySource              { return r.keys }
-func (r stubPeerRuntime) Fingerprint() string                    { return "" }
-func (r stubPeerRuntime) PeerTransport() cloudport.PeerTransport { return nil }
-func (r stubPeerRuntime) AllowCommands() bool                    { return false }
-func (r stubPeerRuntime) PeerFrameBytesLimit() int               { return 1 << 20 }
+func (r stubPeerRuntime) Snapshot() cloudport.PeerSnapshot {
+	return cloudport.PeerSnapshot{Keys: r.keys}
+}
+func (r stubPeerRuntime) PeerFrameBytesLimit() int { return 1 << 20 }
 
 // The notice loop opens the peer store once for its life and closes it when
 // the line stops, however many passes it makes.

@@ -194,8 +194,6 @@ type LinkOptions struct {
 	// signed Cloud envelopes. The regular Router remains forbidden.
 	TerminalService func() (*terminals.Service, error)
 	TerminalProject func(context.Context, string) (string, bool)
-	// PeerIngress connects the external peer subsystem's inbound workers.
-	PeerIngress cloudport.PeerIngress
 	// OpenSettings and OpenKeys inject adapter-backed config and key stores.
 	OpenSettings cloudport.SettingsOpener
 	OpenKeys     cloudport.KeyStoreOpener
@@ -294,6 +292,7 @@ type Link struct {
 	direct             directCarrier
 	terminals          terminalManager
 	machineIncarnation string
+	peerGen            uint64
 	peerIngress        cloudport.PeerIngress
 	terminalRequests   chan Inbound
 	terminalLists      chan Inbound
@@ -311,9 +310,6 @@ func (l *Link) SetPeerIngress(p cloudport.PeerIngress) {
 func (l *Link) currentPeerIngress() cloudport.PeerIngress {
 	l.mu.Lock()
 	p := l.peerIngress
-	if p == nil {
-		p = l.opts.PeerIngress
-	}
 	l.mu.Unlock()
 	return p
 }
@@ -568,9 +564,6 @@ func (l *Link) wire() error {
 			return err
 		}
 	}
-	l.mu.Lock()
-	l.fingerprint = key.Fingerprint()
-	l.mu.Unlock()
 
 	fence := adaptercloud.NewFileFence(keys.Dir(), identity.MachineID)
 	limits := adaptercloud.DefaultSpoolLimits()
@@ -651,7 +644,7 @@ func (l *Link) wire() error {
 	if err != nil {
 		return err
 	}
-	l.setTransport(transport)
+	l.publishTransport(key.Fingerprint(), transport)
 	l.relay.Transport = transport
 	if epoch != nil && resumeRevocation != nil {
 		if r, pending, err := keys.PendingRevocation(); err != nil {
@@ -869,9 +862,8 @@ func (l *Link) Run(ctx context.Context) error {
 func (l *Link) runOnce(ctx context.Context) error {
 	if peer := l.currentPeerIngress(); peer != nil {
 		peerCtx, stopPeer := context.WithCancel(ctx)
-		peerDone := make(chan struct{})
-		go func() { defer close(peerDone); peer.Run(peerCtx) }()
-		defer func() { stopPeer(); <-peerDone }()
+		waitPeer := peer.Start(peerCtx)
+		defer func() { stopPeer(); waitPeer() }()
 	}
 	l.terminalRequests = make(chan Inbound, CloudTerminalIngressLimit)
 	l.terminalLists = make(chan Inbound, CloudTerminalListIngressLimit)
@@ -1411,6 +1403,8 @@ func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutc
 		Repair:        cost,
 	}
 	l.mu.Lock()
+	l.peerGen++
+	l.transport = nil
 	stop := l.stopRun
 	if stop != nil {
 		l.rotated = true

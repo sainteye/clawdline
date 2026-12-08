@@ -139,7 +139,7 @@ func (s *Service) EnqueueAck(frame []byte) {
 	}
 }
 
-func (s *Service) Run(ctx context.Context) {
+func (s *Service) Start(ctx context.Context) func() {
 	requests := make(chan []byte, PeerIngressLimit)
 	acks := make(chan []byte, PeerAckIngressLimit)
 	starts := make(chan []byte, PeerTaskStartIngressLimit)
@@ -155,7 +155,27 @@ func (s *Service) Run(ctx context.Context) {
 	go func() { defer wg.Done(); s.runQueue(ctx, starts, 180*time.Second, s.receivePeerTaskStart) }()
 	go func() { defer wg.Done(); s.runQueue(ctx, probes, 8*time.Second, s.receivePeerTaskProbe) }()
 	go func() { defer wg.Done(); s.runTaskNotices(ctx) }()
-	wg.Wait()
+	return func() {
+		wg.Wait()
+		s.mu.Lock()
+		if s.requests == requests {
+			s.requests = nil
+		}
+		if s.acks == acks {
+			s.acks = nil
+		}
+		if s.taskStarts == starts {
+			s.taskStarts = nil
+		}
+		if s.taskProbes == probes {
+			s.taskProbes = nil
+		}
+		s.mu.Unlock()
+	}
+}
+
+func (s *Service) Run(ctx context.Context) {
+	s.Start(ctx)()
 }
 
 func (s *Service) runQueue(ctx context.Context, ch <-chan []byte, timeout time.Duration, fn func(context.Context, []byte)) {
@@ -196,10 +216,14 @@ func (s *Service) runPeer(ctx context.Context, requests, acks <-chan []byte) {
 }
 
 func (s *Service) openPeerStore() (cloudport.PeerStore, error) {
-	if s.runtime == nil || s.runtime.Keys() == nil || s.openStore == nil {
+	if s.runtime == nil || s.openStore == nil {
 		return nil, peercontract.ErrRecordNotFound
 	}
-	return s.openStore(s.runtime.Keys().Dir())
+	keys := s.runtime.Snapshot().Keys
+	if keys == nil {
+		return nil, peercontract.ErrRecordNotFound
+	}
+	return s.openStore(keys.Dir())
 }
 
 func (s *Service) accountClient(apiBase string) cloudport.PeerAccountClient {
@@ -209,12 +233,26 @@ func (s *Service) accountClient(apiBase string) cloudport.PeerAccountClient {
 	return s.openAccount(apiBase)
 }
 
-func (s *Service) activeOutbound() (cloudport.Identity, cloudport.KeySource, cloudport.PeerTransport, bool) {
-	if s.runtime == nil || s.hooks.AdmitTarget == nil || !s.runtime.AllowCommands() {
-		return cloudport.Identity{}, nil, nil, false
+func (s *Service) activeOutbound() (cloudport.PeerSnapshot, bool) {
+	if s.runtime == nil || s.hooks.AdmitTarget == nil {
+		return cloudport.PeerSnapshot{}, false
 	}
-	id, keys, tr := s.runtime.Identity(), s.runtime.Keys(), s.runtime.PeerTransport()
-	return id, keys, tr, keys != nil && tr != nil
+	snap := s.runtime.Snapshot()
+	return snap, snap.AllowCommands && snap.Keys != nil && snap.Transport != nil
+}
+
+func (s *Service) transportForSend(gen uint64) (cloudport.PeerTransport, error) {
+	if s.runtime == nil {
+		return nil, errors.New("peer_send_unavailable")
+	}
+	cur := s.runtime.Snapshot()
+	if !cur.AllowCommands || cur.Transport == nil {
+		return nil, errors.New("peer_send_unavailable")
+	}
+	if cur.Generation != gen {
+		return nil, errors.New("peer_runtime_rotated")
+	}
+	return cur.Transport, nil
 }
 
 func (s *Service) pairActive(pair peercontract.Pair, sourceMachineID, targetMachineID string) bool {

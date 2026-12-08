@@ -565,12 +565,12 @@ func waitCloudWorker(ch <-chan struct{}, limit time.Duration, name string) error
 }
 
 func syncCloudSubsystems(link *cloudtransport.Link, enroll *cloudwiring.EnrollmentSet, cloud *cloudhttp.Service, srv *daemon.Server, logf func(string, ...any)) {
-	if link == nil || !link.Enabled() {
+	if link == nil {
 		cloud.SetPeerService(nil)
 		cloud.SetEnrollment(nil)
 		return
 	}
-	if enroll != nil {
+	if link.Enabled() && enroll != nil {
 		cloud.SetEnrollment(&cloudhttp.Enrollment{
 			Pairing: enroll.Pairing, Identity: enroll.Identity,
 			Invites: enroll.Invites, Rekey: enroll.Rekey,

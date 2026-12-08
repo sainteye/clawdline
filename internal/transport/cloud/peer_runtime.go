@@ -11,26 +11,32 @@ func (l *Link) PeerRuntime() cloudport.PeerRuntime { return linkPeerRuntime{link
 
 type linkPeerRuntime struct{ link *Link }
 
-func (r linkPeerRuntime) Identity() cloudport.Identity {
+func (r linkPeerRuntime) Snapshot() cloudport.PeerSnapshot {
+	r.link.mu.Lock()
+	gen := r.link.peerGen
 	id, s := r.link.identity, r.link.settings
-	return cloudport.Identity{
-		AccountID: id.AccountID, MachineID: id.MachineID,
-		MachineCredential: id.MachineCredential, Name: id.Name,
-		RelayURL: s.RelayURL, APIBase: s.APIBase,
+	keys := r.link.keys
+	fp := r.link.fingerprint
+	tr := r.link.transport
+	r.link.mu.Unlock()
+
+	snap := cloudport.PeerSnapshot{
+		Generation: gen,
+		Identity: cloudport.Identity{
+			AccountID: id.AccountID, MachineID: id.MachineID,
+			MachineCredential: id.MachineCredential, Name: id.Name,
+			RelayURL: s.RelayURL, APIBase: s.APIBase,
+		},
+		Fingerprint:   fp,
+		AllowCommands: r.link.allowCommands(),
 	}
-}
-func (r linkPeerRuntime) Keys() cloudport.KeySource {
-	if r.link.keys == nil {
-		return nil
+	if keys != nil {
+		snap.Keys = keys
 	}
-	return r.link.keys
-}
-func (r linkPeerRuntime) Fingerprint() string { return r.link.Fingerprint() }
-func (r linkPeerRuntime) PeerTransport() cloudport.PeerTransport {
-	if r.link.transport == nil {
-		return nil
+	if tr != nil {
+		snap.Transport = tr
 	}
-	return r.link.transport
+	return snap
 }
-func (r linkPeerRuntime) AllowCommands() bool      { return r.link.allowCommands() }
+
 func (r linkPeerRuntime) PeerFrameBytesLimit() int { return adaptercloud.PeerFrameBytesLimit }
