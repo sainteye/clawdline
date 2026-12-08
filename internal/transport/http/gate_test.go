@@ -288,6 +288,46 @@ func TestGateChangeChecks(t *testing.T) {
 	}
 }
 
+func TestGateAdmitsBrowserUploadOnlyFromTheLocalMachineOnTheExactRoute(t *testing.T) {
+	f, _ := newGateFixture(t)
+	mux := http.NewServeMux()
+	for _, route := range []string{"/v1/browser/commands", "/v1/browser/stop"} {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			_, _ = io.WriteString(w, "reached")
+		})
+	}
+	h := f.g.wrapWithPolicies(testRoutePolicies(), boundBodies(mux, mux))
+	large := strings.Repeat("x", commandBodyLimit+1)
+	for _, tc := range []struct {
+		name string
+		call call
+		want int
+	}{
+		{"local browser upload", call{path: "/v1/browser/commands", body: large,
+			headers: map[string]string{machineHeader: f.machine, "Content-Type": "multipart/form-data; boundary=fixture"}}, 200},
+		{"local browser JSON still bounded", call{path: "/v1/browser/commands", body: large,
+			headers: map[string]string{machineHeader: f.machine, "Content-Type": "application/json"}}, 413},
+		{"no multipart boundary", call{path: "/v1/browser/commands", body: "fixture",
+			headers: map[string]string{machineHeader: f.machine, "Content-Type": "multipart/form-data"}}, 415},
+		{"cookie is not machine authority", call{path: "/v1/browser/commands", body: "fixture",
+			headers: map[string]string{"Cookie": "clawdline-next=" + f.send, "Origin": "http://127.0.0.1:7757", "Content-Type": "multipart/form-data; boundary=fixture"}}, 415},
+		{"foreign origin", call{path: "/v1/browser/commands", body: "fixture",
+			headers: map[string]string{machineHeader: f.machine, "Origin": "https://other.test", "Content-Type": "multipart/form-data; boundary=fixture"}}, 403},
+		{"encoded route", call{path: "/v1/browser/%63ommands", body: "fixture",
+			headers: map[string]string{machineHeader: f.machine, "Content-Type": "multipart/form-data; boundary=fixture"}}, 415},
+		{"different route", call{path: "/v1/browser/stop", body: "fixture",
+			headers: map[string]string{machineHeader: f.machine, "Content-Type": "multipart/form-data; boundary=fixture"}}, 415},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := tc.call.do(h)
+			if rec.Code != tc.want {
+				t.Fatalf("HTTP %d %s, want %d", rec.Code, rec.Body, tc.want)
+			}
+		})
+	}
+}
+
 // Every route that changes something, whoever owns its handler, goes through
 // the same two checks: a page on another port is refused with this machine's
 // own cookie, and a body that is not JSON is refused with every credential

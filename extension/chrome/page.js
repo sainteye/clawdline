@@ -147,10 +147,9 @@ export function selectFocusedField() {
 // Targeted operations resolve and act in the same page call. A label must
 // identify one candidate inside the named ancestor, if one was supplied.
 export async function pageAction(op, args, clipboardLimit, waitMillis) {
-  const { normalize, named, label, visible, inScope, labelledFile, controls } = pageLabels()
+  const { normalize, named, label, visible, inScope, controls } = pageLabels()
   const candidates = (selector) => Array.from(document.querySelectorAll(selector)).filter(el =>
-    normalize(label(el).slice(0, 120)) === normalize(args.label) && inScope(el, args.within) &&
-    (visible(el) || op === "upload" && labelledFile(el)))
+    normalize(label(el).slice(0, 120)) === normalize(args.label) && inScope(el, args.within) && visible(el))
   const failure = (error) => ({ error })
 
   if (op === "wait") {
@@ -183,7 +182,6 @@ export async function pageAction(op, args, clipboardLimit, waitMillis) {
     copy: textSelector + ",p,legend,summary,button,a,h1,h2,h3,h4,h5,h6,[role=heading],[role=status]",
     select: "select",
     check: "input[type=checkbox],input[type=radio],[role=checkbox],[role=radio],[role=switch]",
-    upload: "input[type=file]",
   }
   const active = () => {
     let el = document.activeElement
@@ -216,15 +214,6 @@ export async function pageAction(op, args, clipboardLimit, waitMillis) {
   }
   if (!el || el.matches(":disabled") || el.readOnly || el.closest("[inert],[aria-disabled=true]")) return failure("browser_field_unavailable")
 
-  if (op === "upload") {
-    const contents = Uint8Array.from(atob(args.data), character => character.charCodeAt(0))
-    const transfer = new DataTransfer()
-    transfer.items.add(new File([contents], args.name, { type: args.mime || "" }))
-    el.files = transfer.files
-    el.dispatchEvent(new Event("input", { bubbles: true, composed: true }))
-    el.dispatchEvent(new Event("change", { bubbles: true }))
-    return { attached: true, bytes: contents.length }
-  }
   if (op === "select") {
     const options = Array.from(el.options).filter(option => normalize(option.label) === normalize(args.option))
     if (!options.length) return failure("browser_element_not_found")

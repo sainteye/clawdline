@@ -50,7 +50,7 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 	bridge, _ := s.browserService().Profiles().Channel("isolated")
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
-	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"})
+	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", Editing: "1", UploadPaths: "1"})
 	hostCtx, stop := context.WithCancel(t.Context())
 	defer stop()
 	var ops []string
@@ -58,7 +58,7 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 	go func() {
 		defer close(done)
 		for hostCtx.Err() == nil {
-			for _, c := range bridge.Poll(hostCtx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"}) {
+			for _, c := range bridge.Poll(hostCtx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", Editing: "1", UploadPaths: "1"}) {
 				ops = append(ops, c.Op)
 				tab := c.Tab
 				if c.Op == "open" {
@@ -313,6 +313,11 @@ func TestBotBrowserACPSubprocess(t *testing.T) {
 				command("read", nil, "")
 				command("click", map[string]any{"label": "Count"}, "")
 				command("type", map[string]any{"text": "Ada"}, "")
+				upload := command("upload", map[string]any{"label": "Supporting PDF", "paths": []string{"fixture.pdf"}}, "")
+				badUpload := command("upload", map[string]any{"label": "Supporting PDF", "paths": []string{"../other.pdf"}}, "")
+				if upload.IsError || !badUpload.IsError || !strings.Contains(string(badUpload.Value), `"field":"paths[0]"`) {
+					fail("upload handoff or path refusal")
+				}
 				last := command("read", nil, "")
 				command("screenshot", nil, "")
 				command("read", map[string]any{"tab": 77}, "")
@@ -431,7 +436,7 @@ func (h *scriptedNativeHost) seen() []browserbridge.Command {
 
 func (h *scriptedNativeHost) serve(ctx context.Context, t *testing.T) {
 	for ctx.Err() == nil {
-		for _, c := range h.bridge.Poll(ctx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"}) {
+		for _, c := range h.bridge.Poll(ctx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", Editing: "1", UploadPaths: "1"}) {
 			h.mu.Lock()
 			h.ops = append(h.ops, c)
 			h.mu.Unlock()
@@ -452,6 +457,19 @@ func (h *scriptedNativeHost) serve(ctx context.Context, t *testing.T) {
 				} else {
 					h.clicks++
 				}
+			case "upload":
+				var upload struct {
+					Files []struct {
+						Path, Name string
+						Bytes      int64
+					}
+				}
+				if json.Unmarshal(c.Args, &upload) != nil || len(upload.Files) != 1 ||
+					!filepath.IsAbs(upload.Files[0].Path) || upload.Files[0].Name != "fixture.pdf" || upload.Files[0].Bytes != 20<<20 {
+					t.Errorf("native host did not receive the validated file metadata")
+				}
+				result.Value = json.RawMessage(`{"attached":true,"files":[{"name":"fixture.pdf","bytes":20971520}],"bytes":20971520}`)
+
 			case "type":
 				h.text = a.Text
 			case "read":
@@ -566,7 +584,7 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 	}
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
-	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"})
+	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", Editing: "1", UploadPaths: "1"})
 	logPath := filepath.Join(t.TempDir(), "browser-peer.log")
 	native := &scriptedNativeHost{bridge: bridge, profiles: f.s.browserService().Profiles(), shot: scriptedJPEG(t), closeMarkers: logPath}
 	hostCtx, stopHost := context.WithCancel(context.Background())
@@ -631,6 +649,18 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 		return x
 	}
 
+	fixture, err := os.Create(filepath.Join(f.project, "fixture.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	truncateErr := fixture.Truncate(20 << 20)
+	if err := fixture.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if truncateErr != nil {
+		t.Fatal(truncateErr)
+	}
+
 	// 1. open → read → click → type → read → screenshot → close.
 	x := turnFinished("browser-drive")
 	owner := projectassistanthost.BrowserOwner(pa.Fence{Key: f.key, Project: project, ConversationID: x.Conversation.ID}, 0)
@@ -643,7 +673,7 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 			got[l.Op] = l
 		}
 	}
-	want := "open,browser_status,read,click,type,read,screenshot,read!browser_tab_other_session,close,browser_status"
+	want := "open,browser_status,read,click,type,upload,upload!browser_bad_request,read,screenshot,read!browser_tab_other_session,close,browser_status"
 	if strings.Join(order, ",") != want {
 		t.Fatalf("MCP results = %v\nwant %s", order, want)
 	}
@@ -662,13 +692,13 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 	for _, c := range seen {
 		ids, ops = append(ids, c.ID), append(ops, c.Op)
 	}
-	if strings.Join(ops, ",") != "open,read,click,type,read,screenshot,close" {
+	if strings.Join(ops, ",") != "open,read,click,type,upload,read,screenshot,close" {
 		t.Fatalf("native host received %v", ops)
 	}
 	// Every executed command and the refused foreign-tab read are audited
 	// under the Host-derived owner; the refusal never reached the host.
 	rows, _ := bridge.Records(owner, 50)
-	if len(rows) != len(seen)+1 {
+	if len(rows) != len(seen)+2 {
 		t.Fatalf("audit rows %d for %d commands: %+v", len(rows), len(seen), rows)
 	}
 	refused := 0
@@ -678,12 +708,15 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 		}
 		if row.Error != "" {
 			refused++
+			if row.Op == "upload" && row.Error == string(browserbridge.BadRequest) && !row.OK {
+				continue
+			}
 			if row.Error != string(browserbridge.OtherSessionsTab) || row.Tab != 77 || row.OK {
 				t.Fatalf("refused audit row = %+v", row)
 			}
 		}
 	}
-	if refused != 1 {
+	if refused != 2 {
 		t.Fatalf("refused audit rows = %d", refused)
 	}
 	for _, id := range ids {

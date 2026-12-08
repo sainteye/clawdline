@@ -39,19 +39,22 @@ func browserArgsSchema() map[string]any {
 		return map[string]any{"type": "integer", "minimum": browserViewportMin, "maximum": maximum, "description": about}
 	}
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"tab":       map[string]any{"type": "integer", "minimum": 1, "description": "A tab you opened; omit for your current tab."},
-		"url":       map[string]any{"type": "string", "description": "open: the http or https address."},
-		"label":     map[string]any{"type": "string", "minLength": 1, "description": "click, fill, select, check, wait or upload: the element's visible text, aria-label, placeholder or title."},
-		"x":         px("click: CSS pixels from the viewport's left edge.", 0, browserClickMax),
-		"y":         px("click: CSS pixels from the viewport's top edge.", 0, browserClickMax),
-		"text":      map[string]any{"type": "string", "description": "type, paste, fill or wait: entered or expected visible text. Empty text clears a field with fill."},
-		"key":       map[string]any{"type": "string", "description": "key: Enter, Tab, Backspace, Escape, arrow and page keys, SelectAll, Clear, Copy, Cut, Paste, Undo or Redo. Command/Ctrl editing aliases also work."},
-		"within":    map[string]any{"type": "string", "description": "Accessible name of the enclosing form, dialog or section from read."},
-		"option":    map[string]any{"type": "string", "description": "select: exact visible name of a dropdown option."},
-		"checked":   map[string]any{"type": "boolean", "description": "check: desired checkbox, radio or switch state."},
-		"name":      map[string]any{"type": "string", "description": "upload: filename, without a directory."},
-		"mime":      map[string]any{"type": "string", "description": "upload: optional media type."},
-		"data":      map[string]any{"type": "string", "description": "upload: standard base64 file bytes within the browser command size limit."},
+		"tab":     map[string]any{"type": "integer", "minimum": 1, "description": "A tab you opened; omit for your current tab."},
+		"url":     map[string]any{"type": "string", "description": "open: the http or https address."},
+		"label":   map[string]any{"type": "string", "minLength": 1, "description": "click, fill, select, check, wait or upload: the element's visible text, aria-label, placeholder or title."},
+		"x":       px("click: CSS pixels from the viewport's left edge.", 0, browserClickMax),
+		"y":       px("click: CSS pixels from the viewport's top edge.", 0, browserClickMax),
+		"text":    map[string]any{"type": "string", "description": "type, paste, fill or wait: entered or expected visible text. Empty text clears a field with fill."},
+		"key":     map[string]any{"type": "string", "description": "key: Enter, Tab, Backspace, Escape, arrow and page keys, SelectAll, Clear, Copy, Cut, Paste, Undo or Redo. Command/Ctrl editing aliases also work."},
+		"within":  map[string]any{"type": "string", "description": "Accessible name of the enclosing form, dialog or section from read."},
+		"option":  map[string]any{"type": "string", "description": "select: exact visible name of a dropdown option."},
+		"checked": map[string]any{"type": "boolean", "description": "check: desired checkbox, radio or switch state."},
+		"paths": map[string]any{
+			"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "minLength": 1},
+			"description": "upload: explicitly named local file paths inside the Bot's working directory on the daemon machine, relative or absolute.",
+		},
+		"drop":      map[string]any{"type": "boolean", "description": "upload: true when label identifies a drop zone."},
+		"picker":    map[string]any{"type": "boolean", "description": "upload: true to activate a standalone file-picker button you are authorized to click."},
 		"direction": map[string]any{"type": "string", "enum": []string{"down", "up"}},
 		"mode":      map[string]any{"type": "string", "enum": []string{"mobile", "desktop"}, "description": "viewport: a preset; do not combine with width and height."},
 		"width":     side("viewport: CSS pixels.", browserViewportMaxWidth),
@@ -147,6 +150,9 @@ func browserFailureResult(err error) any {
 	var browser *app.BrowserFailure
 	if errors.As(err, &browser) {
 		out := map[string]string{"code": browser.Code}
+		if browser.Field != "" {
+			out["field"] = browser.Field
+		}
 		if browser.Message != "" {
 			out["message"] = browser.Message
 		}

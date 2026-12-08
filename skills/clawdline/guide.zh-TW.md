@@ -1474,7 +1474,9 @@ clawdline browser paste --text <text>
 clawdline browser select --label <field> <option>
 clawdline browser check --label <field> true
 clawdline browser wait <visible-text>
-clawdline browser upload --label <field> <file>
+clawdline browser upload --label <field> <file> [<file> ...]
+clawdline browser upload --drop --label <drop-zone> <file> [<file> ...]
+clawdline browser upload --picker --label <picker-button> <file> [<file> ...]
 clawdline browser scroll
 clawdline browser viewport mobile
 clawdline browser screenshot
@@ -1484,7 +1486,9 @@ clawdline browser --help
 ```
 
 - 依 `read` 顯示的欄位標籤操作。標籤重複時加上 `--within` 指定區塊，空的 `--text ''` 可清空欄位。先確認 `verified`，再用 `wait` 確認網站顯示已儲存。
-- 編輯按鍵支援 `SelectAll`、`Clear`、`Copy`、`Cut`、`Undo`、`Redo`。複製及剪下回傳選取文字，貼上使用指定文字，系統剪貼簿由使用者掌控。附加檔案限於使用者指定的檔案，並受指令大小上限約束。
+- 編輯按鍵支援 `SelectAll`、`Clear`、`Copy`、`Cut`、`Undo`、`Redo`。複製及剪下回傳選取文字，貼上使用指定文字，系統剪貼簿由使用者掌控。
+- 依序提供使用者明確要求附加的檔案路徑。相對路徑從目前工作目錄解析。給檔案欄位或已連結選檔按鈕的標籤。拖放區加上 `--drop`，有權點擊的獨立選檔按鈕加上 `--picker`。多個路徑需要網頁支援多檔。Clawdline 不限制單檔位元組數。確認回傳的 `files` 清單，再查網站是否完成上傳。本機上傳快照保留 24 小時。跨站 iframe 的選檔操作需要 Chrome 125 以上。
+- Bot 使用 `browser_command` 的 `op: "upload"` 和 `args: {label, paths}`。目標為拖放區時加上 `drop: true`，獨立選檔按鈕則加上 `picker: true`。路徑須位於 daemon 所在機器的 Bot 工作目錄內。
 - `viewport mobile` 切成網站手機版並重新載入頁面，讓網站送出手機版；`viewport desktop` 恢復視窗版面並重新載入。
 - `close` 關閉自己目前的分頁，或用 `--tab N` 指定自己持有的分頁。`release` 只交回控制權，分頁仍開著。使用者已接手的分頁不能關閉。
 - 優先用 `read` 和它回傳的 label，不要用座標。只有非看版面不可時才截圖。
@@ -1492,6 +1496,8 @@ clawdline browser --help
 - `browser_stopped`：使用者停止了 Clawdline 瀏覽器通道。不要重試。
 - `browser_setup_required` 或 `browser_extension_missing`：指定的 Chrome 尚未就緒。請使用者到 設定 → Chrome 完成設定；不能假裝安裝完成，也不能把使用者明確指定的瀏覽器換成別的。
 - `browser_extension_reload_required`：Chrome 已連線，這項操作需要新版 Clawdline 擴充功能。請使用者到「設定 → Chrome」查看更新步驟。如果已使用固定資料夾，請在 `chrome://extensions` 開啟開發人員模式，再按重新載入箭頭。使用舊資料夾時，需先移到固定資料夾一次。
+- `browser_upload_multiple`：一次給一個檔案，或改選支援多檔的上傳欄位。
+- `browser_upload_file_access`：這個 Chrome 設定檔未授予擴充功能本機檔案存取權。請使用者用 Chrome 的選檔視窗附加檔案，或由使用者決定是否恢復該設定。
 - `browser_disabled`：這種瀏覽器的自動選用已關閉。只有使用者明確指定，才能在本次 Session 使用 `--explicit`。
 - `browser_native_tools`：使用實際可用的原生工具；daemon 尚未執行瀏覽器操作。
 - `browser_session_busy` 或 `browser_tab_closing`：等待已接受的操作完成，不可換瀏覽器重做。

@@ -15,8 +15,9 @@ import (
 // The shell ID syntax used by the transcript parser, with the same 64-byte limit.
 var shellIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
 
-// Every request body this daemon reads itself has a size it is refused past
-// (docs/limits.md N27). Before, the broker's routes, the coordinator, a
+// Bodies buffered by this middleware have a size limit (docs/limits.md N27).
+// The authenticated local browser upload streams its files inside its handler;
+// the metadata is still bounded there. Before this middleware, the broker's routes, the coordinator, a
 // session's close and the retired dispatch read `json.NewDecoder(r.Body)` with
 // no bound at all, and the auth routes cut a body at 64 KiB and then read what
 // was left as `{}`.
@@ -102,6 +103,10 @@ func boundBodies(mux *http.ServeMux, next http.Handler) http.Handler {
 			return
 		}
 		_, pattern := mux.Handler(r)
+		if pattern == "/v1/browser/commands" && gateBrowserUploadBody(r, MachineAuthed(r)) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		limit, bounded := bodyLimitFor(pattern, r)
 		if !bounded {
 			mux.ServeHTTP(w, r)

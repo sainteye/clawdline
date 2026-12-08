@@ -2,7 +2,6 @@ package browserbridge
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"strings"
 )
@@ -80,9 +79,6 @@ func editingArgs(op string, raw json.RawMessage) (json.RawMessage, error) {
 		Text    *string `json:"text,omitempty"`
 		Option  string  `json:"option,omitempty"`
 		Checked *bool   `json:"checked,omitempty"`
-		Name    string  `json:"name,omitempty"`
-		MIME    string  `json:"mime,omitempty"`
-		Data    *string `json:"data,omitempty"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -132,17 +128,6 @@ func editingArgs(op string, raw json.RawMessage) (json.RawMessage, error) {
 		if hasLabel == hasText {
 			return nil, badArg("label", "give either the element label or visible text to wait for")
 		}
-	case "upload":
-		labelRequired = true
-		if strings.TrimSpace(a.Name) == "" || strings.ContainsAny(a.Name, "/\\\x00\r\n") || a.Name == "." || a.Name == ".." {
-			return nil, badArg("name", "give a filename without a directory")
-		}
-		if a.Data == nil {
-			return nil, badArg("data", "give the user-specified file bytes as base64")
-		}
-		if _, err := base64.StdEncoding.DecodeString(*a.Data); err != nil {
-			return nil, badArg("data", "give valid base64")
-		}
 	}
 	if labelRequired && strings.TrimSpace(a.Label) == "" {
 		return nil, badArg("label", "give the exact field label")
@@ -157,7 +142,7 @@ func editingArgs(op string, raw json.RawMessage) (json.RawMessage, error) {
 // checkedAgentArgs is what the extension receives: a click with a label or a
 // CSS-pixel point, a viewport preset or size. A refusal names the field.
 func checkedAgentArgs(op string, args json.RawMessage) (json.RawMessage, error) {
-	if extensionEditing(op, args) {
+	if op != "upload" && extensionEditing(op, args) {
 		return editingArgs(op, args)
 	}
 	switch op {
@@ -173,7 +158,7 @@ func checkedAgentArgs(op string, args json.RawMessage) (json.RawMessage, error) 
 // it names, or an ExtensionError carrying the text.
 func extensionFailure(op, message string) error {
 	switch Refusal(message) {
-	case Closing, Disabled, Stopped, PersonControlling, TimedOut, StateWriteFailed, SecretInputFailed, NoTab, QueueFull, Cancelled, SetupRequired, ExtensionReloadRequired, OtherSessionsTab, NotFound, ElementAmbiguous, FieldUnavailable, NoSelection, SelectionTooBig, EditRejected:
+	case Closing, SessionBusy, Disabled, Stopped, PersonControlling, TimedOut, StateWriteFailed, SecretInputFailed, NoTab, QueueFull, Cancelled, SetupRequired, ExtensionReloadRequired, OtherSessionsTab, NotFound, ElementAmbiguous, FieldUnavailable, NoSelection, SelectionTooBig, EditRejected:
 		return Refusal(message)
 	}
 	if strings.HasPrefix(message, string(OtherDebugger)) {
@@ -191,7 +176,7 @@ func extensionFailure(op, message string) error {
 // are safe to retain for a sensitive operation.
 func secretSafeError(raw string) string {
 	switch Refusal(raw) {
-	case Disabled, WrongMode, Closing, HostMissing, Stopped, PersonControlling, OtherSessionsTab, QueueFull, TimedOut, BadRequest, NoTab, OtherDebugger, StateWriteFailed, SecretInputFailed, Cancelled, SetupRequired, ExtensionReloadRequired, NotFound, ElementAmbiguous, FieldUnavailable, NoSelection, SelectionTooBig, EditRejected:
+	case UploadFileAccess, UploadMultiple, SessionBusy, Disabled, WrongMode, Closing, HostMissing, Stopped, PersonControlling, OtherSessionsTab, QueueFull, TimedOut, BadRequest, NoTab, OtherDebugger, StateWriteFailed, SecretInputFailed, Cancelled, SetupRequired, ExtensionReloadRequired, NotFound, ElementAmbiguous, FieldUnavailable, NoSelection, SelectionTooBig, EditRejected:
 		return raw
 	}
 	return string(SecretInputFailed)

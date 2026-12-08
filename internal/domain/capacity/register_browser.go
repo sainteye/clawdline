@@ -2,24 +2,25 @@ package capacity
 
 // Rows of the browser bridge (internal/app/browserbridge, docs/browser.md).
 const (
-	BrowserSessionChoices    = "browser.session_choices"
-	BrowserProfileStateBytes = "browser.profile_state_bytes"
-	BrowserCloseReceipts     = "browser.close_receipt_rows"
-	BrowserCloseReceiptBytes = "browser.close_receipt_bytes"
-	BrowserPendingCommands   = "browser.pending_commands"
-	BrowserScopedTabs        = "browser.scoped_tabs"
-	BrowserAuditRows         = "browser.audit_rows"
-	BrowserArgBytes          = "browser.command_arg_bytes"
-	BrowserResultBytes       = "browser.result_bytes"
-	BrowserHostMessage       = "browser.host_message_bytes"
-	BrowserAuditText         = "browser.audit_text_characters"
-	BrowserStdinText         = "browser.stdin_text_bytes"
-	BrowserUploadBytes       = "browser.upload_file_bytes"
-	BrowserActivityRows      = "browser.activity_picture_rows"
-	BrowserActivityBytes     = "browser.activity_picture_bytes"
-	BrowserViewportWidth     = "browser.viewport_width"
-	BrowserViewportHeight    = "browser.viewport_height"
-	BrowserClickCoordinate   = "browser.click_coordinate"
+	BrowserUploadPreparations = "browser.upload_preparations"
+	BrowserUploadRetention    = "browser.upload_retention_seconds"
+	BrowserSessionChoices     = "browser.session_choices"
+	BrowserProfileStateBytes  = "browser.profile_state_bytes"
+	BrowserCloseReceipts      = "browser.close_receipt_rows"
+	BrowserCloseReceiptBytes  = "browser.close_receipt_bytes"
+	BrowserPendingCommands    = "browser.pending_commands"
+	BrowserScopedTabs         = "browser.scoped_tabs"
+	BrowserAuditRows          = "browser.audit_rows"
+	BrowserArgBytes           = "browser.command_arg_bytes"
+	BrowserResultBytes        = "browser.result_bytes"
+	BrowserHostMessage        = "browser.host_message_bytes"
+	BrowserAuditText          = "browser.audit_text_characters"
+	BrowserStdinText          = "browser.stdin_text_bytes"
+	BrowserActivityRows       = "browser.activity_picture_rows"
+	BrowserActivityBytes      = "browser.activity_picture_bytes"
+	BrowserViewportWidth      = "browser.viewport_width"
+	BrowserViewportHeight     = "browser.viewport_height"
+	BrowserClickCoordinate    = "browser.click_coordinate"
 )
 
 // browserBounds is every registered row named browser.*.
@@ -50,6 +51,12 @@ func browserBounds() []Entry {
 			Limit: 24 * 60 * 60, AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 			Sources: []string{"internal/adapters/browserlaunch.BrowserShotRetentionSecondsLimit"},
 		},
+		{Name: BrowserUploadPreparations, Class: Buffer, Unit: Rows, Limit: 4, AtLimit: Refuse,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"internal/app/browserbridge.MaxUploadPreparations"}},
+		{Name: BrowserUploadRetention, Class: Cache, Unit: Seconds, Limit: 24 * 60 * 60, AtLimit: Expire,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/app/browserbridge.UploadSnapshotRetentionSecondsLimit"}},
 		{
 			// Commands waiting for the native messaging host. One more is
 			// refused browser_queue_full and the agent is told to retry.
@@ -84,11 +91,6 @@ func browserBounds() []Entry {
 			Limit: 16 << 10, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"cmd/clawdline.maxStdinText"},
-		},
-		{
-			Name: BrowserUploadBytes, Class: Buffer, Unit: Bytes,
-			Limit: 48 << 10, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"cmd/clawdline.maxBrowserUploadBytes"},
 		},
 		{
 			// Recent actions that keep a small picture of the page after them,

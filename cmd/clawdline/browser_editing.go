@@ -1,14 +1,12 @@
 package main
 
 import (
-	"encoding/base64"
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"mime"
+	"mime/multipart"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -47,42 +45,88 @@ func browserEditingArgs(op string, parts []string, args map[string]any, errOut i
 			args["text"] = words
 		}
 	case "upload":
-		if len(parts) != 1 || args["label"] == nil {
-			fmt.Fprintln(errOut, cliCopy("core", "browser.upload_required", "Give --label and exactly one local file path."))
+		if len(parts) == 0 || args["label"] == nil {
+			fmt.Fprintln(errOut, cliCopy("core", "browser.upload_required", "Give --label and one or more local file paths."))
 			return true, false
 		}
-		name, data, mediaType, err := browserUploadFile(parts[0])
-		args["name"], args["data"], args["mime"] = name, data, mediaType
-		encoded, encodeErr := json.Marshal(args)
-		if err != nil || encodeErr != nil || len(encoded) > browserbridge.MaxArgBytes {
-			fmt.Fprintln(errOut, cliCopy("core", "browser.upload_unreadable", "Choose a readable regular file that fits the browser command size limit."))
-			return true, false
+		paths := make([]string, 0, len(parts))
+		for i, part := range parts {
+			path, err := filepath.Abs(part)
+			if err != nil || part == "" {
+				fmt.Fprintf(errOut, "paths[%d] %s\n", i, cliCopy("core", "browser.upload_invalid_path", "Choose a readable, non-sensitive regular file on this machine."))
+				return true, false
+			}
+			paths = append(paths, path)
 		}
+		args["paths"] = paths
 	default:
 		return false, true
 	}
 	return true, true
 }
 
-const maxBrowserUploadBytes = browserbridge.MaxArgBytes / 4 * 3
-
-func browserUploadFile(path string) (name, encoded, mediaType string, err error) {
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBrowserUploadBytes {
-		return "", "", "", errors.New("file is unavailable or too large")
+func runBrowserUpload(b *broker, command, args map[string]any, out, errOut io.Writer) int {
+	paths := args["paths"].([]string)
+	names := make([]string, 0, len(paths))
+	for i, path := range paths {
+		name := filepath.Base(path)
+		if strings.ContainsAny(name, "/\\\x00\r\n") {
+			fmt.Fprintf(errOut, "paths[%d] %s\n", i, cliCopy("core", "browser.upload_invalid_path", "Choose a readable, non-sensitive regular file on this machine."))
+			return 2
+		}
+		names = append(names, name)
 	}
-	file, err := os.Open(path)
+	args["paths"] = names
+	stream, pipe := io.Pipe()
+	defer stream.Close()
+	parts := multipart.NewWriter(pipe)
+	go func() { _ = pipe.CloseWithError(writeBrowserUploadParts(parts, command, paths)) }()
+	client := *b.client
+	// The file may take longer than a normal command to hand to the daemon.
+	// The daemon applies the browser operation deadline after preparation.
+	client.Timeout = 0
+	b.client = &client
+	a, err := b.requestBody(context.Background(), http.MethodPost, "/v1/browser/commands", nil, stream, parts.FormDataContentType(), "")
 	if err != nil {
-		return "", "", "", err
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return report(out, errOut, "browser upload", a)
+}
+
+func writeBrowserUploadParts(parts *multipart.Writer, command map[string]any, paths []string) error {
+	metadata, err := parts.CreateFormField("command")
+	if err != nil {
+		return err
+	}
+	if err := json.NewEncoder(metadata).Encode(command); err != nil {
+		return err
+	}
+	for i, path := range paths {
+		if err := writeBrowserUploadFile(parts, path); err != nil {
+			return fmt.Errorf("paths[%d]: %w", i, err)
+		}
+	}
+	return parts.Close()
+}
+
+func writeBrowserUploadFile(parts *multipart.Writer, path string) error {
+	file, before, err := browserbridge.OpenSessionUploadPath(path)
+	if err != nil {
+		return err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxBrowserUploadBytes+1))
-	if err != nil || len(data) > maxBrowserUploadBytes {
-		return "", "", "", errors.New("file is unavailable or too large")
+	part, err := parts.CreateFormFile("file", filepath.Base(path))
+	if err != nil {
+		return err
 	}
-	mediaType = mime.TypeByExtension(filepath.Ext(path))
-	if mediaType == "" {
-		mediaType = http.DetectContentType(data)
+	size, err := io.Copy(part, file)
+	if err != nil {
+		return err
 	}
-	return filepath.Base(path), base64.StdEncoding.EncodeToString(data), mediaType, nil
+	after, err := file.Stat()
+	if err != nil || size != before.Size() || size != after.Size() || !after.ModTime().Equal(before.ModTime()) {
+		return fmt.Errorf("%s", cliCopy("core", "browser.upload_source_changed", "The file changed during the handoff. Choose a stable copy and try again."))
+	}
+	return nil
 }

@@ -145,6 +145,7 @@ func (j *journal) Err() error {
 // Open makes a bridge whose audit is kept in dir, loading what is there.
 func Open(dir string, onSite func(NewSite)) (*Bridge, error) {
 	b := New(onSite)
+	b.uploadDirectory = filepath.Join(dir, "browser-uploads")
 	j := &journal{path: filepath.Join(dir, JournalFile)}
 	rows, pruned, err := j.load()
 	b.audit, b.pruned, b.journal = rows, pruned, j

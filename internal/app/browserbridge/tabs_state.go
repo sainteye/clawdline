@@ -17,14 +17,15 @@ import (
 const TabsFile = "browser-tabs.json"
 
 type tabsState struct {
-	Mode    string               `json:"mode,omitempty"`
-	Closing map[int]string       `json:"closing,omitempty"`
-	Scoped  map[string]scopedTab `json:"scoped,omitempty"`
-	Stopped bool                 `json:"stopped"`
-	Owner   map[string]string    `json:"owner"`
-	Current map[string]int       `json:"current"`
-	Person  []int                `json:"person"`
-	Muted   []string             `json:"muted"`
+	Mode      string               `json:"mode,omitempty"`
+	Closing   map[int]string       `json:"closing,omitempty"`
+	Uploading map[int]string       `json:"uploading,omitempty"`
+	Scoped    map[string]scopedTab `json:"scoped,omitempty"`
+	Stopped   bool                 `json:"stopped"`
+	Owner     map[string]string    `json:"owner"`
+	Current   map[string]int       `json:"current"`
+	Person    []int                `json:"person"`
+	Muted     []string             `json:"muted"`
 }
 
 // saveTabs writes the control state atomically; the caller holds b.mu.
@@ -34,7 +35,7 @@ func (b *Bridge) saveTabs() (err error) {
 	if b.tabsPath == "" {
 		return nil
 	}
-	st := tabsState{Mode: b.mode, Closing: b.closing, Scoped: b.scopedTabs, Stopped: b.stopped, Owner: map[string]string{}, Current: b.current, Person: []int{}, Muted: []string{}}
+	st := tabsState{Mode: b.mode, Closing: b.closing, Uploading: b.uploadSent, Scoped: b.scopedTabs, Stopped: b.stopped, Owner: map[string]string{}, Current: b.current, Person: []int{}, Muted: []string{}}
 	for t, c := range b.owner {
 		st.Owner[strconv.Itoa(t)] = c
 	}
@@ -109,6 +110,13 @@ func (b *Bridge) loadTabs(path string) (err error) {
 			b.owner[t] = c
 		}
 	}
+	for tab, id := range st.Uploading {
+		if tab <= 0 || !validUploadDirectory(id) || b.owner[tab] == "" {
+			return StateWriteFailed
+		}
+		b.uploadSent[tab] = id
+	}
+
 	for c, t := range st.Current {
 		if b.owner[t] == c {
 			b.current[c] = t
@@ -133,6 +141,8 @@ func (b *Bridge) Forget(tab int) {
 }
 
 func (b *Bridge) forgetLocked(tab int) {
+	b.cancelUploadPreparations(tab)
+	delete(b.uploadSent, tab)
 	delete(b.closing, tab)
 	c := b.owner[tab]
 	delete(b.owner, tab)
@@ -150,7 +160,7 @@ func (b *Bridge) forgetLocked(tab int) {
 func (b *Bridge) Quiet(now time.Time, quiet time.Duration) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.queue) > 0 || len(b.inflight) > 0 {
+	if len(b.queue) > 0 || len(b.inflight) > 0 || len(b.uploadSent) > 0 {
 		return false
 	}
 	for _, on := range b.person {

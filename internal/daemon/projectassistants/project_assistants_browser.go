@@ -2,7 +2,6 @@ package projectassistants
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
@@ -67,12 +66,7 @@ func (s *hostRuntime) projectAssistantBrowserCommand(ctx, lifetime context.Conte
 		return app.BrowserResult{}, browserFailure(browserbridge.StateWriteFailed)
 	}
 	profiles := svc.Profiles()
-	var value json.RawMessage
-	if lifetime == nil {
-		value, err = profiles.DoOwned(ctx, owner, command.Op, command.Args, policy, command.Mode)
-	} else {
-		value, err = profiles.DoScoped(ctx, lifetime, owner, command.Op, command.Args, policy, command.Mode)
-	}
+	value, err := profiles.DoBot(ctx, lifetime, owner, command.Op, command.Args, policy, command.Mode, command.FileRoot)
 	if err != nil {
 		return app.BrowserResult{}, browserFailure(err)
 	}
@@ -83,7 +77,7 @@ func (s *hostRuntime) projectAssistantBrowserCommand(ctx, lifetime context.Conte
 func browserFailure(err error) error {
 	var arg *browserbridge.ArgError
 	if errors.As(err, &arg) {
-		return &app.BrowserFailure{Code: string(arg.Code), Message: arg.Field + ": " + arg.Message}
+		return &app.BrowserFailure{Code: string(arg.Code), Field: arg.Field, Message: arg.Field + ": " + arg.Message}
 	}
 	if refusal, ok := browserbridge.IsRefusal(err); ok {
 		return &app.BrowserFailure{Code: string(refusal)}

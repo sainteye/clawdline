@@ -22,6 +22,9 @@ func (b *Bridge) SessionBusy(conversation string) error {
 		if b.closing[tab] != "" {
 			return Closing
 		}
+		if b.uploadSent[tab] != "" {
+			return SessionBusy
+		}
 		if b.person[tab] {
 			return PersonControlling
 		}
@@ -47,6 +50,11 @@ func (b *Bridge) knowsResult(id string) bool {
 	}
 	for _, closing := range b.closing {
 		if closing == id {
+			return true
+		}
+	}
+	for _, upload := range b.uploadSent {
+		if upload == id {
 			return true
 		}
 	}

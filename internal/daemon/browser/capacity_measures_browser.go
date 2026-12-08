@@ -7,6 +7,12 @@ import (
 // CapacityMeasures returns the readings for the browser capacity area.
 func (s *Service) CapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
+		capacity.BrowserUploadPreparations: func() capacity.Reading {
+			return capacity.Reading{Known: true, Used: int64(s.Profiles().UploadPreparations()), Note: "largest per-profile count of file snapshots being prepared"}
+		},
+		capacity.BrowserUploadRetention: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "retention window for snapshots available to the browser"}
+		},
 		capacity.BrowserSessionChoices: func() capacity.Reading {
 			h := s.Profiles()
 			if h.StateError() {
@@ -49,9 +55,6 @@ func (s *Service) CapacityMeasures() map[string]func() capacity.Reading {
 		},
 		capacity.BrowserAuditText: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-row cut"} },
 		capacity.BrowserStdinText: func() capacity.Reading { return capacity.Reading{Known: true, Note: "checked by the CLI"} },
-		capacity.BrowserUploadBytes: func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "checked in the CLI before base64 encoding"}
-		},
 		capacity.BrowserActivityRows: func() capacity.Reading {
 			_, _, rows := s.Profiles().CapacityMaxima()
 			return capacity.Reading{Known: true, Used: int64(rows), Note: "largest per-profile picture history"}

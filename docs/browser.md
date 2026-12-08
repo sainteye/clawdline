@@ -400,9 +400,11 @@ what it was told and turning the setting on or off reaches only executions start
 The text grants nothing: normal selection obeys automatic switches; an actual explicit request may select a ready browser for this Session without changing them. Emergency stop and setup requirements remain enforced. The same
 rules are `clawdline guide browser`, and the transparency page lists them as `browser-use`.
 
+See [Local files handed to a browser tab](browser-file-transfer.md) for the upload handoff and its permission boundary.
+
 ## Testing
 
-`TestBrowserBridgeEndToEnd` (internal/transport/http) drives a real Chromium through the whole
+`TestBrowserBridgeEndToEnd` (internal/daemon/browser) drives a real Chromium through the whole
 path when `CLAWDLINE_BROWSER_E2E_BIN` and `CLAWDLINE_BROWSER_E2E_CHROMIUM` are set. Branded Chrome
 ignores `--load-extension`, so it needs Chromium. It uses a temporary profile and a test server,
 never the person's daemon or Chrome. `web/console/src/session/browser-panel.e2e.ts` exercises the
