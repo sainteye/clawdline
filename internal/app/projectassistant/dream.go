@@ -53,7 +53,8 @@ func resolveDreamRuns(opts ServiceOptions) (interface {
 	return dreams, ok
 }
 
-// DreamStore is what a dream reads and writes; the Bot store implements it.
+// DreamStore is what a dream reads and writes; callers compose it from a core
+// Repository and a dedicated DreamRepository via CombineDreamStore.
 type DreamStore interface {
 	Bot(context.Context, pa.BotKey) (pa.Bot, error)
 	Conversation(context.Context, pa.BotKey, string) (pa.Conversation, error)
