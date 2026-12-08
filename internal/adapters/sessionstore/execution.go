@@ -42,85 +42,86 @@ func (s *Store) ObserveExecutions(ctx context.Context, machine string, seen []Ex
 	if machine == "" || provesAbsence == nil {
 		return nil, ErrExecutionSourceUnknown
 	}
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return nil, sqlitedb.Classify(err)
-	}
-	defer tx.Rollback()
-	type prior struct {
-		source, fingerprint, generation string
-		present                         bool
-	}
-	known := map[string]prior{}
-	rows, err := tx.QueryContext(ctx, `SELECT terminal, source, fingerprint, generation, present FROM session_executions WHERE machine=?`, machine)
-	if err != nil {
-		return nil, sqlitedb.Classify(err)
-	}
-	for rows.Next() {
-		var id string
-		var p prior
-		if err = rows.Scan(&id, &p.source, &p.fingerprint, &p.generation, &p.present); err != nil {
-			break
-		}
-		known[id] = p
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		return nil, sqlitedb.Classify(err)
-	}
 	result := map[string]string{}
-	current := map[string]bool{}
-	for _, item := range seen {
-		current[item.ID] = true
-	}
-	// Once this scan proves absence, the old nonce has no authority left.
-	// Removing the row also bounds long-lived machines that reuse terminal ids
-	// over years; an uncertain absence keeps its row and cannot be evicted.
-	for id, old := range known {
-		if current[id] || !provesAbsence(id, old.source) {
-			continue
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		type prior struct {
+			source, fingerprint, generation string
+			present                         bool
 		}
-		if _, err = tx.ExecContext(ctx, `DELETE FROM session_executions WHERE machine=? AND terminal=?`, machine, id); err != nil {
-			return nil, sqlitedb.Classify(err)
+		known := map[string]prior{}
+		rows, err := tx.QueryContext(ctx, `SELECT terminal, source, fingerprint, generation, present FROM session_executions WHERE machine=?`, machine)
+		if err != nil {
+			return 0, err
 		}
-		delete(known, id)
-	}
-	for _, item := range seen {
-		if item.ID == "" || item.Source == "" || item.Fingerprint == "" || result[item.ID] != "" {
-			return nil, ErrExecutionSourceUnknown
-		}
-		old, exists := known[item.ID]
-		if !exists && len(known) >= ExecutionRecordsLimit {
-			return nil, ErrExecutionsFull
-		}
-		if !exists {
-			known[item.ID] = prior{}
-		}
-		generation := old.generation
-		if !exists || !old.present || old.fingerprint != item.Fingerprint || old.source != item.Source {
-			var nonce [16]byte
-			if _, err = rand.Read(nonce[:]); err != nil {
-				return nil, fmt.Errorf("execution nonce: %w", err)
+		for rows.Next() {
+			var id string
+			var p prior
+			if err = rows.Scan(&id, &p.source, &p.fingerprint, &p.generation, &p.present); err != nil {
+				break
 			}
-			generation = hex.EncodeToString(nonce[:])
+			known[id] = p
 		}
-		if exists && old.present && old.fingerprint == item.Fingerprint && old.source == item.Source {
+		if err == nil {
+			err = rows.Err()
+		}
+		rows.Close()
+		if err != nil {
+			return 0, err
+		}
+		var changed int64
+		current := map[string]bool{}
+		for _, item := range seen {
+			current[item.ID] = true
+		}
+		// Once this scan proves absence, the old nonce has no authority left.
+		// Removing the row also bounds long-lived machines that reuse terminal ids
+		// over years; an uncertain absence keeps its row and cannot be evicted.
+		for id, old := range known {
+			if current[id] || !provesAbsence(id, old.source) {
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, `DELETE FROM session_executions WHERE machine=? AND terminal=?`, machine, id); err != nil {
+				return 0, err
+			}
+			changed++
+			delete(known, id)
+		}
+		for _, item := range seen {
+			if item.ID == "" || item.Source == "" || item.Fingerprint == "" || result[item.ID] != "" {
+				return 0, ErrExecutionSourceUnknown
+			}
+			old, exists := known[item.ID]
+			if !exists && len(known) >= ExecutionRecordsLimit {
+				return 0, ErrExecutionsFull
+			}
+			if !exists {
+				known[item.ID] = prior{}
+			}
+			generation := old.generation
+			if !exists || !old.present || old.fingerprint != item.Fingerprint || old.source != item.Source {
+				var nonce [16]byte
+				if _, err = rand.Read(nonce[:]); err != nil {
+					return 0, fmt.Errorf("execution nonce: %w", err)
+				}
+				generation = hex.EncodeToString(nonce[:])
+			}
+			if exists && old.present && old.fingerprint == item.Fingerprint && old.source == item.Source {
+				result[item.ID] = generation
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, `INSERT INTO session_executions(machine,terminal,source,fingerprint,generation,present,updated_at)
+				VALUES(?,?,?,?,?,1,?) ON CONFLICT(machine,terminal) DO UPDATE SET source=excluded.source,
+				fingerprint=excluded.fingerprint,generation=excluded.generation,present=1,updated_at=excluded.updated_at`,
+				machine, item.ID, item.Source, item.Fingerprint, generation, time.Now().Unix()); err != nil {
+				return 0, err
+			}
+			changed++
 			result[item.ID] = generation
-			continue
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO session_executions(machine,terminal,source,fingerprint,generation,present,updated_at)
-			VALUES(?,?,?,?,?,1,?) ON CONFLICT(machine,terminal) DO UPDATE SET source=excluded.source,
-			fingerprint=excluded.fingerprint,generation=excluded.generation,present=1,updated_at=excluded.updated_at`,
-			machine, item.ID, item.Source, item.Fingerprint, generation, time.Now().Unix()); err != nil {
-			return nil, sqlitedb.Classify(err)
-		}
-		result[item.ID] = generation
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, sqlitedb.Classify(err)
+		return changed, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }

@@ -185,12 +185,7 @@ func migrateClosedReasons(db *sql.DB) error {
 
 // WorkTx is what a change to the board may do while it holds the write
 // right. Every method runs inside the one transaction.
-type WorkTx struct {
-	ctx   context.Context
-	tx    *sql.Tx
-	s     *repository
-	wrote int64
-}
+type WorkTx struct{ *workV2State }
 
 // Item reads one work item as the transaction sees it.
 func (t *WorkTx) Item(id string) (work.Item, error) {
@@ -208,10 +203,7 @@ func (t *WorkTx) WorkV2Item(id string) (work.ItemV2, error) {
 // WorkV2 runs fn on the current Board inside this transaction: a decision's
 // end and the item that waited on it are one write (Participation.decisionMove).
 func (t *WorkTx) WorkV2(fn func(*WorkV2Tx) error) error {
-	v := &WorkV2Tx{&workV2State{ctx: t.ctx, tx: t.tx, s: t.s}}
-	err := fn(v)
-	t.wrote += v.wrote
-	return err
+	return fn(&WorkV2Tx{t.workV2State})
 }
 
 // Tasks reads every broker task bound to a work item, as the transaction
@@ -349,13 +341,16 @@ func (t *WorkTx) CompleteReceipt(k ReceiptKey, a ReceiptAnswer) error {
 // WriteWork runs fn as one write transaction. fn answering an error writes
 // nothing; fn that wrote nothing commits nothing.
 func (s *BoardStore) WriteWork(ctx context.Context, fn func(*WorkTx) error) error {
-	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
-		t := &WorkTx{ctx: ctx, tx: tx, s: s.repository}
-		if err := fn(t); err != nil {
+	var state *workV2State
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		state = &workV2State{ctx: ctx, tx: tx, s: s.repository}
+		if err := fn(&WorkTx{state}); err != nil {
 			return 0, err
 		}
-		return t.wrote, nil
+		return state.wrote, nil
 	})
+	s.finishWorkV2(ctx, state, err)
+	return err
 }
 
 // WorkItem reads one work item.

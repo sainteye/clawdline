@@ -30,9 +30,8 @@ import (
 // failing test; so is leaving a baseline line behind after the thing it names
 // has gone.
 
-// boundName is the naming convention the scan relies on. It is a convention
-// and not a proof: a bound named anything else passes unseen, which is written
-// down in the C1 report rather than pretended away.
+// boundName is the naming convention used to discover undeclared bounds.
+// Explicitly registered declarations can also use names outside the convention.
 var boundName = regexp.MustCompile(`^[mM]ax(?:imum)?(?:[A-Z0-9_]|$)|Limit$|^limit$`)
 
 // scan answers every bounded declaration under root/dirs, keyed as the
@@ -41,7 +40,7 @@ var boundName = regexp.MustCompile(`^[mM]ax(?:imum)?(?:[A-Z0-9_]|$)|Limit$|^limi
 //	internal/adapters/board.MaximumStoreBytes           a package-level name
 //	internal/app.(*Screens).watch.maxWait               a constant inside a function
 //	internal/transport/cloud.(*Relay).start:chan(r.depth())   a buffered channel
-func scan(t *testing.T, root string, dirs ...string) map[string]string {
+func scan(t *testing.T, root string, registered map[string]string, dirs ...string) map[string]string {
 	t.Helper()
 	found := map[string]string{}
 	for _, dir := range dirs {
@@ -63,7 +62,7 @@ func scan(t *testing.T, root string, dirs ...string) map[string]string {
 			if err != nil {
 				return err
 			}
-			scanFile(t, path, filepath.ToSlash(rel), found)
+			scanFile(t, path, filepath.ToSlash(rel), registered, found)
 			return nil
 		})
 		if err != nil {
@@ -73,7 +72,7 @@ func scan(t *testing.T, root string, dirs ...string) map[string]string {
 	return found
 }
 
-func scanFile(t *testing.T, path, pkg string, found map[string]string) {
+func scanFile(t *testing.T, path, pkg string, registered, found map[string]string) {
 	t.Helper()
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
@@ -98,8 +97,9 @@ func scanFile(t *testing.T, path, pkg string, found map[string]string) {
 				continue
 			}
 			for _, id := range vs.Names {
-				if boundName.MatchString(id.Name) {
-					add(pkg+"."+prefix+id.Name, id.Pos())
+				key := pkg + "." + prefix + id.Name
+				if boundName.MatchString(id.Name) || registered[key] != "" {
+					add(key, id.Pos())
 				}
 			}
 		}
@@ -301,17 +301,17 @@ func TestRegisterRowsAnswerTheFourQuestions(t *testing.T) {
 
 func TestEveryBoundIsRegistered(t *testing.T) {
 	root := moduleRoot(t)
-	found := scan(t, root, "internal", "cmd")
-	if len(found) < 50 {
-		// The scan finding almost nothing is the scan broken, not the
-		// repository clean (DG-8).
-		t.Fatalf("the scan found %d bounded declarations; it is not reading the tree", len(found))
-	}
 	registered := map[string]string{}
 	for _, e := range append(Register(), ToolRegister()...) {
 		for _, s := range e.Sources {
 			registered[s] = e.Name
 		}
+	}
+	found := scan(t, root, registered, "internal", "cmd")
+	if len(found) < 50 {
+		// The scan finding almost nothing is the scan broken, not the
+		// repository clean (DG-8).
+		t.Fatalf("the scan found %d bounded declarations; it is not reading the tree", len(found))
 	}
 	baseline := readBaseline(t, filepath.Join(root, "internal", "domain", "capacity", "testdata", "baseline.txt"))
 	var unregistered, stale []string
@@ -347,7 +347,7 @@ func TestEveryBoundIsRegistered(t *testing.T) {
 // buffered channel, scanned against an empty baseline, is two findings.
 func TestTheScanFindsAnUnregisteredBound(t *testing.T) {
 	root := moduleRoot(t)
-	found := scan(t, filepath.Join(root, "internal", "domain", "capacity", "testdata"), "redsample")
+	found := scan(t, filepath.Join(root, "internal", "domain", "capacity", "testdata"), nil, "redsample")
 	for _, want := range []string{
 		"redsample.MaximumWidgets",
 		"redsample.widgetLimit",

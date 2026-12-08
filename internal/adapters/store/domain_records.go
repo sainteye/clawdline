@@ -15,8 +15,6 @@ const AntigravityConsentRootBytesLimit = usagestore.AntigravityConsentRootBytesL
 
 const AntigravityConsentIdentityBytesLimit = usagestore.AntigravityConsentIdentityBytesLimit
 
-type AntigravityConsentPhase = usagestore.AntigravityConsentPhase
-
 const AntigravityConsentAbsent = usagestore.AntigravityConsentAbsent
 
 const AntigravityConsentPreparing = usagestore.AntigravityConsentPreparing
@@ -35,19 +33,7 @@ const AntigravityConsentDisable = usagestore.AntigravityConsentDisable
 
 type AntigravityConsentError = usagestore.AntigravityConsentError
 
-const AntigravityConsentInvalid = usagestore.AntigravityConsentInvalid
-
-const AntigravityConsentVersionConflict = usagestore.AntigravityConsentVersionConflict
-
-const AntigravityConsentPhaseConflict = usagestore.AntigravityConsentPhaseConflict
-
-const AntigravityConsentDigestConflict = usagestore.AntigravityConsentDigestConflict
-
-const AntigravityConsentOperationConflict = usagestore.AntigravityConsentOperationConflict
-
 const AntigravityConsentKeyConflict = usagestore.AntigravityConsentKeyConflict
-
-const AntigravityConsentReceiptExpired = usagestore.AntigravityConsentReceiptExpired
 
 const AntigravityConsentBusy = usagestore.AntigravityConsentBusy
 
@@ -67,8 +53,6 @@ const BotProcessVacuumFreeLimit = usagestore.BotProcessVacuumFreeLimit
 
 const BotProcessOpenBudgetLimit = usagestore.BotProcessOpenBudgetLimit
 
-type BotProcessCleanup = usagestore.BotProcessCleanup
-
 type GoCache = usagestore.GoCache
 
 var ErrNoOps = usagestore.ErrNoOps
@@ -80,8 +64,6 @@ const SnippetTotalLimit = usagestore.SnippetTotalLimit
 const SnippetScopeLimit = usagestore.SnippetScopeLimit
 
 var SnippetRateLimited = usagestore.SnippetRateLimited
-
-var ErrResourceConflict = usagestore.ErrResourceConflict
 
 const TextInstructions = usagestore.TextInstructions
 
@@ -153,8 +135,6 @@ const ExecutionRecordsLimit = sessionstore.ExecutionRecordsLimit
 
 var ErrExecutionsFull = sessionstore.ErrExecutionsFull
 
-var ErrExecutionSourceUnknown = sessionstore.ErrExecutionSourceUnknown
-
 var ErrExecutionTargetRequired = sessionstore.ErrExecutionTargetRequired
 
 var ErrExecutionTargetMissing = sessionstore.ErrExecutionTargetMissing
@@ -166,8 +146,6 @@ type ExecutionSeen = sessionstore.ExecutionSeen
 type ArchiveRow = sessionstore.ArchiveRow
 
 type SessionResponsibility = sessionstore.SessionResponsibility
-
-type UnstartedBoardItem = sessionstore.UnstartedBoardItem
 
 type PauseRow = sessionstore.PauseRow
 
@@ -183,11 +161,7 @@ type BootReading = sessionstore.BootReading
 
 type Linger = proposalstore.Linger
 
-var ErrNoLinger = proposalstore.ErrNoLinger
-
 type Opened = proposalstore.Opened
-
-var ErrOpenedExists = proposalstore.ErrOpenedExists
 
 var ErrNoOpened = proposalstore.ErrNoOpened
 
@@ -198,8 +172,6 @@ const TableRootAssignments = proposalstore.TableRootAssignments
 type Reclaim = proposalstore.Reclaim
 
 type ReclaimCount = proposalstore.ReclaimCount
-
-var ErrNoReclaim = proposalstore.ErrNoReclaim
 
 const ProposalOpenLimit = proposalstore.ProposalOpenLimit
 
@@ -227,19 +199,7 @@ type DigestRow = proposalstore.DigestRow
 
 type DigestMove = proposalstore.DigestMove
 
-var ErrWebhookDeliveryConflict = schedulestore.ErrWebhookDeliveryConflict
-
-type ScheduleWebhookDelivery = schedulestore.ScheduleWebhookDelivery
-
-type ScheduleFile = schedulestore.ScheduleFile
-
-var ErrScheduleExists = schedulestore.ErrScheduleExists
-
 type ScheduleRun = schedulestore.ScheduleRun
-
-var ErrBindingConflict = schedulestore.ErrBindingConflict
-
-type WebhookBind = schedulestore.WebhookBind
 
 type SquadLimits = squadstore.SquadLimits
 
@@ -287,15 +247,7 @@ var ErrSquadSnapshotTooLarge = squadstore.ErrSquadSnapshotTooLarge
 
 var ErrSquadLaunchUnknown = squadstore.ErrSquadLaunchUnknown
 
-var ErrSquadLaunchConflict = squadstore.ErrSquadLaunchConflict
-
-var ErrSquadConversationTaken = squadstore.ErrSquadConversationTaken
-
 type SquadLaunch = squadstore.SquadLaunch
-
-type SquadActor = squadstore.SquadActor
-
-type SquadSessionBinding = squadstore.SquadSessionBinding
 
 type PendingSquadLaunch = squadstore.PendingSquadLaunch
 

@@ -191,10 +191,7 @@ func (f *MediaFiles) remove(r imageRef) {
 // each once its row is proved absent. A file whose fate cannot be proved is
 // left to the sweep, which is the safe way round: a stray file costs bytes, a
 // removed one costs a picture.
-func (s *MediaStore) settleImageFiles(ctx context.Context, t *WorkV2Tx, err error) {
-	if t == nil {
-		return
-	}
+func (s *MediaStore) settleImageFiles(ctx context.Context, t *workV2State, err error) {
 	if err == nil {
 		for _, r := range t.dropped {
 			s.images.remove(r)
@@ -230,10 +227,9 @@ func (s *MediaStore) referenceImage(ctx context.Context, id string) (imageRef, i
 // name in the directory is somebody else's and is left alone. It answers how
 // many it removed.
 //
-// The directory is listed before the rows are read. A picture being added in
-// this process is in a transaction on the store's one connection, so the read
-// waits for its commit and sees the row; one being added by another process is
-// younger than the age limit.
+// The directory is listed before reading the database snapshot. Files still
+// being added are younger than the age limit, even if their rows are not yet
+// visible to the reader.
 func (s *MediaStore) SweepReferenceImages(ctx context.Context, now time.Time) (int, error) {
 	if err := reading(); err != nil {
 		return 0, err
@@ -260,7 +256,10 @@ func (s *MediaStore) SweepReferenceImages(ctx context.Context, now time.Time) (i
 		}
 		named[r.id+artifacts.Extension(r.mediaType)] = true
 	}
-	if err := rows.Close(); err != nil {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return 0, err
+	}
+	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
 	removed := 0
@@ -415,7 +414,7 @@ func moveReferenceImageStep(db *sql.DB, files *MediaFiles, table string) (int, i
 		batch = append(batch, p)
 		total += p.size
 	}
-	if err := rows.Close(); err != nil {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return 0, 0, err
 	}
 	for i := range batch {

@@ -1,33 +1,28 @@
 package store
 
 import (
-	"github.com/sainteye/clawdline/internal/domain/work"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
 	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // Work data aliases keep consumer signatures independent of the SQLite adapter.
 type BacklogQuery = workstore.BacklogQuery
 type BoardSettings = workstore.BoardSettings
-type DirectTodoImagePayload = workstore.DirectTodoImagePayload
-type DueIssueLink = workstore.DueIssueLink
 type EpicRootParent = workstore.EpicRootParent
 type IssueLink = workstore.IssueLink
 type PendingAcceptance = workstore.PendingAcceptance
 type ReferenceImageFileStats = workstore.ReferenceImageFileStats
 type RootLanding = ledger.RootLanding
-type TodoQuery = workstore.TodoQuery
 type WorkCursor = workstore.WorkCursor
 type WorkCursorUnit = workstore.WorkCursorUnit
 type WorkGateAuthorization = workstore.WorkGateAuthorization
 type WorkGateDue = workstore.WorkGateDue
 type WorkGateEscalationRecord = workstore.WorkGateEscalationRecord
-type WorkGateExport = workstore.WorkGateExport
 type WorkGateFeedback = workstore.WorkGateFeedback
-type WorkGateMetrics = workstore.WorkGateMetrics
 type WorkTx = workstore.WorkTx
 type WorkV2CardProgress = workstore.WorkV2CardProgress
 type WorkV2Change = workstore.WorkV2Change
@@ -45,7 +40,6 @@ var ErrHumanInterventionNotFound = workstore.ErrHumanInterventionNotFound
 var ErrHumanInterventionsFull = workstore.ErrHumanInterventionsFull
 var ErrIssueLinkMoved = workstore.ErrIssueLinkMoved
 var ErrNoBoardSettings = workstore.ErrNoBoardSettings
-var ErrNoWorkGateRound = workstore.ErrNoWorkGateRound
 var ErrNoWorkV2 = workstore.ErrNoWorkV2
 var ErrPlanningV2Full = workstore.ErrPlanningV2Full
 var ErrReferenceImageMismatch = workstore.ErrReferenceImageMismatch

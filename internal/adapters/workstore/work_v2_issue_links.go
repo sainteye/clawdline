@@ -144,7 +144,7 @@ func (s *GateStore) IssueLinks(ctx context.Context, ids []string) (map[string]Is
 			}
 			out[l.WorkID] = l
 		}
-		if err := rows.Close(); err != nil {
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return nil, err
 		}
 	}

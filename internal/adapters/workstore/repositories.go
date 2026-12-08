@@ -104,7 +104,7 @@ func EnsureSchema(db *sql.DB) error {
 	if err := openWorkV2(db); err != nil {
 		return err
 	}
-	return sqlitedb.ApplyDDL(db, voiceWorkSchema)
+	return sqlitedb.ApplyDDL(db, voiceWorkSchema, workflowSchema)
 }
 
 // These schemas run at separate points in the store's migration order.

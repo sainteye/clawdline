@@ -21607,7 +21607,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.ReadConnectionsLimit"
+      "internal/adapters/store.ReadConnectionsLimit",
+      "internal/adapters/sqlitedb.ReadConnections"
     ]
   },
   {

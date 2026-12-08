@@ -1,6 +1,7 @@
 package usagestore
 
 import (
+	"context"
 	"database/sql"
 	"log"
 	"strconv"
@@ -88,6 +89,31 @@ type BotProcessCleanup struct {
 // and is told the store is busy. A failed VACUUM keeps the space and is only
 // logged.
 func clearBotProcessBacklog(db *sql.DB, budget time.Duration, vacuum bool, vacuumFree int64) (BotProcessCleanup, error) {
+	start := time.Now()
+	out, err := pruneBotProcessBacklog(db, budget, func(statement string) (int64, error) {
+		res, err := db.Exec(statement, BotProcessPruneBatchLimit)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
+	})
+	if err != nil || !out.Finished || !vacuum || len(out.Deleted) == 0 {
+		return out, err
+	}
+	free, err := sqlitedb.FreelistBytes(db)
+	if err != nil {
+		return out, err
+	}
+	out.FreeBytes = free
+	if free >= vacuumFree {
+		out.VacuumErr = sqlitedb.Vacuum(db)
+		out.Vacuumed = out.VacuumErr == nil
+	}
+	out.Took = time.Since(start)
+	return out, nil
+}
+
+func pruneBotProcessBacklog(db *sql.DB, budget time.Duration, deleteBatch func(string) (int64, error)) (BotProcessCleanup, error) {
 	out := BotProcessCleanup{Deleted: map[string]int64{}}
 	start := time.Now()
 	var tables int
@@ -106,11 +132,7 @@ func clearBotProcessBacklog(db *sql.DB, budget time.Duration, vacuum bool, vacuu
 				out.Finished = false
 				break
 			}
-			res, err := db.Exec(step.statement, BotProcessPruneBatchLimit)
-			if err != nil {
-				return out, err
-			}
-			n, err := res.RowsAffected()
+			n, err := deleteBatch(step.statement)
 			if err != nil {
 				return out, err
 			}
@@ -119,19 +141,6 @@ func clearBotProcessBacklog(db *sql.DB, budget time.Duration, vacuum bool, vacuu
 				break
 			}
 		}
-	}
-	if !out.Finished || !vacuum {
-		out.Took = time.Since(start)
-		return out, nil
-	}
-	free, err := sqlitedb.FreelistBytes(db)
-	if err != nil {
-		return out, err
-	}
-	out.FreeBytes = free
-	if free >= vacuumFree {
-		out.VacuumErr = sqlitedb.Vacuum(db)
-		out.Vacuumed = out.VacuumErr == nil
 	}
 	out.Took = time.Since(start)
 	return out, nil
@@ -143,9 +152,12 @@ func OpenBotProcessBacklog(db *sql.DB) bool {
 	return err == nil && out.Finished
 }
 
-// maintainBotProcessBacklog deletes what Open's budget left, without VACUUM.
+// MaintainBotProcessBacklog deletes what Open's budget left, without VACUUM.
 func (s *ResourceStore) MaintainBotProcessBacklog() {
-	logBotProcessCleanup(clearBotProcessBacklog(s.base.Writer(), 0, false, BotProcessVacuumFreeLimit))
+	ctx := context.Background()
+	logBotProcessCleanup(pruneBotProcessBacklog(s.base.Reader(), 0, func(statement string) (int64, error) {
+		return s.base.WriteStatement(ctx, statement, BotProcessPruneBatchLimit)
+	}))
 }
 
 func logBotProcessCleanup(out BotProcessCleanup, err error) {

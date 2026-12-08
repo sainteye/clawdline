@@ -66,6 +66,12 @@ func Classify(err error) error {
 	return err
 }
 
+// IsSQLiteError identifies driver failures, including previously classified contention.
+func IsSQLiteError(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) || errors.Is(Classify(err), ErrBusy)
+}
+
 func InsideWrite() bool { return ports.InsideWrite() }
 
 // Write runs fn as one write transaction and records what it cost. fn answers
@@ -97,6 +103,23 @@ func (d *DB) Write(ctx context.Context, fn func(tx *sql.Tx) (int64, error)) erro
 		}
 		return n, nil
 	})
+}
+
+// WriteStatement runs one data change and returns its committed row count.
+func (d *DB) WriteStatement(ctx context.Context, statement string, args ...any) (int64, error) {
+	var rows int64
+	err := d.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		result, err := tx.ExecContext(ctx, statement, args...)
+		if err != nil {
+			return 0, err
+		}
+		rows, err = result.RowsAffected()
+		return rows, err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return rows, nil
 }
 
 // Reading refuses a read made from inside a write callback, which would wait

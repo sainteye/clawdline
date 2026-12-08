@@ -445,19 +445,26 @@ func migrateWorkV2DocumentRoles(db *sql.DB) error {
 }
 
 func (s *ItemStore) WriteWorkV2(ctx context.Context, fn func(*WorkV2Tx) error) error {
-	var t *WorkV2Tx
+	var state *workV2State
 	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
-		t = &WorkV2Tx{&workV2State{ctx: ctx, tx: tx, s: s.repository}}
-		if err := fn(t); err != nil {
+		state = &workV2State{ctx: ctx, tx: tx, s: s.repository}
+		if err := fn(&WorkV2Tx{state}); err != nil {
 			return 0, err
 		}
-		return t.wrote, nil
+		return state.wrote, nil
 	})
-	(&MediaStore{s.repository}).settleImageFiles(ctx, t, err)
-	if err == nil && t != nil {
-		s.toldWorkV2(t.changes)
-	}
+	s.finishWorkV2(ctx, state, err)
 	return err
+}
+
+func (r *repository) finishWorkV2(ctx context.Context, state *workV2State, err error) {
+	if state == nil {
+		return
+	}
+	(&MediaStore{r}).settleImageFiles(ctx, state, err)
+	if err == nil {
+		(&ItemStore{r}).toldWorkV2(state.changes)
+	}
 }
 
 func (t *WorkV2Tx) CompleteReceipt(k ReceiptKey, a ReceiptAnswer) error {

@@ -666,8 +666,8 @@ func MoveSessionBoardRoster(ctx context.Context, tx *sql.Tx, sourceID string, ta
 }
 
 func (s *BoardStore) PruneSessionBoards(ctx context.Context, now time.Time) error {
-	_, err := s.base.Writer().ExecContext(ctx, "DELETE FROM session_boards WHERE archived_at>0 AND archived_at<=?", now.AddDate(0, 0, -sb.MaxArchiveDays).Unix())
-	return sqlitedb.Classify(err)
+	_, err := s.base.WriteStatement(ctx, "DELETE FROM session_boards WHERE archived_at>0 AND archived_at<=?", now.AddDate(0, 0, -sb.MaxArchiveDays).Unix())
+	return err
 }
 
 func (s *BoardStore) SessionBoardOccupancy(ctx context.Context, kind string) (int64, error) {

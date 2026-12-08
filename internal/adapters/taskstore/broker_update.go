@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
@@ -123,8 +124,10 @@ func (s *TaskStore) UpdateBrokerTask(ctx context.Context, id string, change func
 		t := &Tx{ctx: ctx, tx: sqlTx, owner: s.base.Owner().String()}
 		w, err := change(t, row)
 		if err != nil {
-			// The change function's own refusal is not the store failing:
-			// carried out beside the write rather than through it.
+			if sqlitedb.IsSQLiteError(err) {
+				return 0, err
+			}
+			// Keep domain refusals out of the write failure counters.
 			inner = err
 			return 0, nil
 		}

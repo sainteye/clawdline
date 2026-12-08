@@ -288,7 +288,6 @@ func (t *ItemTx) putItem(prev, next work.ItemV2, kind, actor, payload string, le
 // is left as it is.
 func (t *ItemTx) withdrawDecision(id string, item work.ItemV2, actor string) error {
 	p := t.participation()
-	defer func() { t.wrote += p.wrote }()
 	prev, err := p.Decision(id)
 	if errors.Is(err, ErrNoDecision) {
 		return nil
@@ -312,7 +311,7 @@ func (t *ItemTx) withdrawDecision(id string, item work.ItemV2, actor string) err
 // same SQL transaction, so a decision and the item that waits on it change
 // together or not at all.
 func (t *ItemTx) participation() *WorkTx {
-	return &WorkTx{ctx: t.ctx, tx: t.tx, s: t.s}
+	return &WorkTx{t.workV2State}
 }
 
 // Decision reads one decision inside this item transaction.

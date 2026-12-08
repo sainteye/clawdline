@@ -20,18 +20,12 @@ type Event = domainledger.Event
 // terminal, a session taken away — and a fact has no retry semantics. Writing
 // it through Commit would offer an idempotency this side cannot honour.
 func Append(ctx context.Context, db *sqlitedb.DB, e Event) error {
-	return db.TimedWrite(func() (int64, error) {
-		_, err := db.Writer().ExecContext(ctx,
-			`INSERT INTO events (at, kind, subject, payload) VALUES (?, ?, ?, ?)`,
-			time.Now().Unix(), e.Kind, e.Subject, string(e.Payload))
-		if err != nil {
-			return 0, err
-		}
-		return 1, nil
+	return db.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		return 1, InsertEvents(ctx, tx, []Event{e})
 	})
 }
 
-// insertEvents appends events inside a transaction somebody else owns.
+// InsertEvents appends events inside a transaction somebody else owns.
 func InsertEvents(ctx context.Context, tx *sql.Tx, events []Event) error {
 	now := time.Now().Unix()
 	for _, e := range events {

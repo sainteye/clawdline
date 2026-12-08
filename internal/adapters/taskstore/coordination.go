@@ -389,7 +389,9 @@ func (s *CoordStore) Leases(ctx context.Context) ([]LeaseState, error) {
 		}
 		keys = append(keys, x)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, classify(err)
+	}
 	out := make([]LeaseState, 0, len(keys))
 	for _, x := range keys {
 		st, err := readLease(ctx, s.base.Reader(), x.r, x.k)
@@ -654,9 +656,9 @@ func (s *CoordStore) CompletionNotices(ctx context.Context, since time.Time, all
 	return out, rows.Err()
 }
 
-// UpdateBrokerNoticeWith is UpdateBrokerNotice that also records the effects
-// the move owes — a dead letter's push to the person — as intent in the same
-// transaction (D08, D24). The ids come back only when the move applied.
+// UpdateBrokerNoticeWith moves a notice still at the expected state and
+// attempt count. Events and effects commit with the move. The effect IDs
+// come back only when the move commits.
 func (s *CoordStore) UpdateBrokerNoticeWith(ctx context.Context, expect NoticeExpect, next BrokerNotice, events []Event, effects []Effect) (bool, []int64, error) {
 	applied := false
 	var ids []int64
@@ -688,8 +690,8 @@ func (s *CoordStore) UpdateBrokerNoticeWith(ctx context.Context, expect NoticeEx
 		applied = true
 		return n + int64(len(events)+len(effects)), nil
 	})
-	if !applied {
-		ids = nil
+	if err != nil {
+		return false, nil, err
 	}
-	return applied, ids, err
+	return applied, ids, nil
 }

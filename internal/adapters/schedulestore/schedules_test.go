@@ -2,12 +2,70 @@ package schedulestore_test
 
 import (
 	"context"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
+
+func TestConcurrentWebhookBindHasOneFreshRequest(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// Queue every caller before letting any insert run.
+	writer := st.DB().Writer()
+	blocker, err := writer.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback()
+	before := writer.Stats().WaitCount
+	const callers = 8
+	type result struct {
+		bind schedulestore.WebhookBind
+		err  error
+	}
+	results := make(chan result, callers)
+	schedules := schedulestore.New(st.DB())
+	now := time.Now()
+	for range callers {
+		go func() {
+			bind, err := schedules.BeginWebhookBind(ctx, "request", "digest", now)
+			results <- result{bind, err}
+		}()
+	}
+	for writer.Stats().WaitCount-before < callers && ctx.Err() == nil {
+		runtime.Gosched()
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	var fresh, pending int
+	for range callers {
+		r := <-results
+		switch {
+		case r.err != nil:
+			t.Errorf("begin: %v", r.err)
+		case r.bind.Fresh:
+			fresh++
+		case r.bind.Pending:
+			pending++
+		default:
+			t.Errorf("unexpected bind: %+v", r.bind)
+		}
+	}
+	if fresh != 1 || pending != callers-1 {
+		t.Fatalf("fresh=%d pending=%d, want 1 and %d", fresh, pending, callers-1)
+	}
+}
 
 // A sighting half a second into a schedule's own minute must not be stored as
 // that minute: the occurrence would then not be before its sighting, and the

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -232,7 +233,7 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, age, keptAge tim
 				}
 				seen = append(seen, r)
 			}
-			if err := rows.Close(); err != nil {
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 				return 0, err
 			}
 			done = len(seen) < batch

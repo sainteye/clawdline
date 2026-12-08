@@ -279,24 +279,6 @@ func (s *TaskStore) BrokerTask(ctx context.Context, id string) (BrokerRow, error
 	return row, nil
 }
 
-// BrokerTasks reads every task, newest first, optionally narrowed to one
-// repository, without its long prose. It is the whole table: nothing on a
-// loop may call it (G33) — the beat reads BrokerTasksInState, and the lists
-// read BrokerTaskHeads and fetch only the records they have not decoded.
-func (s *TaskStore) BrokerTasks(ctx context.Context, repository string) ([]BrokerRow, error) {
-	if err := reading(); err != nil {
-		return nil, err
-	}
-	query := `SELECT ` + ledger.BrokerColumns + ` FROM broker_tasks`
-	args := []any{}
-	if repository != "" {
-		query += ` WHERE repository = ?`
-		args = append(args, repository)
-	}
-	query += ` ORDER BY created_at DESC, id DESC`
-	return ledger.QueryBroker(ctx, s.base, query, args...)
-}
-
 // BrokerTasksInState reads the tasks whose state column is one of states,
 // oldest first, without their long prose. It is the beat's read: its cost is
 // the number of tasks in those states, not the length of the history (G33).
@@ -472,31 +454,17 @@ func (s *TaskStore) BrokerTaskRecords(ctx context.Context, ids []string) (map[st
 // seen number n has seen every note up to it.
 func (s *TaskStore) AppendBrokerNote(ctx context.Context, taskID, note string) (BrokerNote, bool, error) {
 	var out BrokerNote
-	added := false
-	if sqlitedb.InsideWrite() {
-		return out, false, ErrNestedWrite
-	}
-	err := s.base.TimedWrite(func() (int64, error) {
-		at := time.Now()
-		res, err := s.base.Writer().ExecContext(ctx,
-			`INSERT OR IGNORE INTO broker_notes (task_id, at, note) VALUES (?, ?, ?)`,
-			taskID, at.Unix(), note)
-		if err != nil {
-			return 0, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil || n == 0 {
-			return 0, err
-		}
-		seq, err := res.LastInsertId()
-		if err != nil {
-			return 0, err
-		}
-		added = true
-		out = BrokerNote{Seq: seq, TaskID: taskID, At: time.Unix(at.Unix(), 0), Note: note}
-		return n, nil
+	var added bool
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		t := Tx{ctx: ctx, tx: tx}
+		var err error
+		out, added, err = t.AppendNote(taskID, note, time.Now())
+		return t.wrote, err
 	})
-	return out, added, err
+	if err != nil {
+		return BrokerNote{}, false, err
+	}
+	return out, added, nil
 }
 
 // HasBrokerNote answers whether this exact sentence is already recorded for
@@ -545,32 +513,23 @@ func (s *TaskStore) BrokerNotes(ctx context.Context, taskID string, limit int) (
 // protocol states, and a caller that has to ask for them separately will
 // check one of them against a moment the other has already moved past.
 func (s *TaskStore) RecordNotification(ctx context.Context, taskID, title, body string) (perTask, perHour int, err error) {
-	if sqlitedb.InsideWrite() {
-		return 0, 0, ErrNestedWrite
-	}
-	began := time.Now()
-	defer func() { s.base.RecordWrite(time.Since(began), 1, err) }()
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
+	err = s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		now := time.Now()
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO broker_notifications (task_id, at, title, body) VALUES (?, ?, ?, ?)`,
+			taskID, now.Unix(), title, body); err != nil {
+			return 0, err
+		}
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM broker_notifications WHERE task_id = ?`, taskID).Scan(&perTask); err != nil {
+			return 0, err
+		}
+		err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM broker_notifications WHERE at >= ?`,
+			now.Add(-time.Hour).Unix()).Scan(&perHour)
+		return 1, err
+	})
 	if err != nil {
-		return 0, 0, classify(err)
-	}
-	defer tx.Rollback()
-	now := time.Now()
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO broker_notifications (task_id, at, title, body) VALUES (?, ?, ?, ?)`,
-		taskID, now.Unix(), title, body); err != nil {
-		return 0, 0, err
-	}
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM broker_notifications WHERE task_id = ?`, taskID).Scan(&perTask); err != nil {
-		return 0, 0, err
-	}
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM broker_notifications WHERE at >= ?`,
-		now.Add(-time.Hour).Unix()).Scan(&perHour); err != nil {
-		return 0, 0, err
-	}
-	if err := tx.Commit(); err != nil {
 		return 0, 0, err
 	}
 	return perTask, perHour, nil

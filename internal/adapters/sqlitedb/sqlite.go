@@ -182,9 +182,8 @@ func (d *DB) Dir() string { return d.dir }
 
 // Close closes the reader pool and the writer.
 func (d *DB) Close() error {
-	rerr := d.rd.Close()
-	if err := d.db.Close(); err != nil {
-		return err
+	if d == nil {
+		return nil
 	}
-	return rerr
+	return errors.Join(d.rd.Close(), d.db.Close())
 }
