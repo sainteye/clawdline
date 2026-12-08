@@ -100,7 +100,7 @@ type browserInvite struct {
 
 func (b *BrowserInvites) Start(ctx context.Context, expiry string) (BrowserInviteView, error) {
 	if b == nil || b.Client == nil || b.Credential == "" || b.MachineID == "" || b.Pinned == nil {
-		return BrowserInviteView{}, ErrPairingUnavailable
+		return BrowserInviteView{}, domaincloud.ErrPairingUnavailable
 	}
 	if _, ok := domaincloud.InviteExpirySeconds(expiry); !ok {
 		return BrowserInviteView{}, ErrInviteExpiry
@@ -166,7 +166,7 @@ func (b *BrowserInvites) List() []BrowserInviteView {
 
 func (b *BrowserInvites) InvitedBrowsers() ([]InvitedBrowser, error) {
 	if b == nil || b.Pinned == nil {
-		return nil, ErrPairingUnavailable
+		return nil, domaincloud.ErrPairingUnavailable
 	}
 	rows, err := b.Pinned.Devices()
 	if err != nil {
@@ -266,7 +266,7 @@ func (b *BrowserInvites) Cancel(ctx context.Context, id string) (BrowserInviteVi
 
 func (b *BrowserInvites) RevokeInvited(deviceID string) (bool, error) {
 	if b == nil || b.Pinned == nil || b.Revoke == nil {
-		return false, ErrPairingUnavailable
+		return false, domaincloud.ErrPairingUnavailable
 	}
 	rows, err := b.Pinned.Devices()
 	if err != nil {
@@ -376,7 +376,7 @@ func (b *BrowserInvites) admit(ctx context.Context, inv *browserInvite) (int64, 
 		return 0, err
 	}
 	if !key.Valid() || !secret.Valid() {
-		return 0, ErrPairingUnavailable
+		return 0, domaincloud.ErrPairingUnavailable
 	}
 	keyID, master := domaincloud.MasterKeyID, secret.Bytes()
 	if b.ContentState != nil {

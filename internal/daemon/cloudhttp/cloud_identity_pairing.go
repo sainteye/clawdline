@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -83,8 +84,12 @@ func (s *Service) cloudIdentityPairingDecisionRoute(w http.ResponseWriter, r *ht
 }
 
 func (s *Service) cloudIdentityPairing(w http.ResponseWriter) (*enrollment.IdentityPairing, bool) {
-	if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
+	if !ok {
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_off", "The Cloud line is off in this app's settings.")
+		return nil, false
+	}
+	if cloudRuntimeUnavailable(w, line) {
 		return nil, false
 	}
 	enroll := s.enrollment()
@@ -98,7 +103,7 @@ func (s *Service) cloudIdentityPairing(w http.ResponseWriter) (*enrollment.Ident
 
 func writeCloudIdentityPairingError(w http.ResponseWriter, state enrollment.IdentityPairingState, err error) {
 	switch {
-	case errors.Is(err, enrollment.ErrPairingUnavailable):
+	case errors.Is(err, domaincloud.ErrPairingUnavailable):
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_not_signed_in", err.Error())
 	case errors.Is(err, enrollment.ErrIdentityPairingUnknown):
 		httptransport.WriteAuthRefusal(w, http.StatusNotFound, "unknown_pairing", err.Error())

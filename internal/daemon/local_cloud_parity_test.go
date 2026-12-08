@@ -13,7 +13,10 @@ import (
 	"testing"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -24,7 +27,17 @@ func TestLocalCloudParity(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	pane := intProvWaitingPane("%4", "")
-	srv := intProvPaneServer(t, pane)
+	t.Setenv("CLAWDLINE_ISOLATED", "1")
+	t.Setenv("CLAWDLINE_NEXT_DIR", t.TempDir())
+	srv, cloudSvc, err := NewWithCloud(config.Config{Dir: t.TempDir(), Host: "127.0.0.1", Port: 7757})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = srv.StopProjectAssistants(context.Background())
+		_ = srv.Close()
+	})
+	intProvConfigureInventory(srv, app.Inventory{Terminals: []ports.TerminalHost{pane}, Screen: pane})
 
 	localToken, machineToken := intSessCredentials(t, srv)
 	_, readonlyToken := intSessDevice(t, srv, "Reader", false)
@@ -227,8 +240,8 @@ func TestLocalCloudParity(t *testing.T) {
 		invites := &enrollment.BrowserInvites{
 			Pinned: adaptercloud.NewPinnedStore(filepath.Join(srv.cfg.Dir, "pins")),
 		}
-		srv.cloud.SetEnrollment(&cloudhttp.Enrollment{Invites: invites})
-		t.Cleanup(func() { srv.cloud.SetEnrollment(nil) })
+		cloudSvc.SetEnrollment(&cloudhttp.Enrollment{Invites: invites})
+		t.Cleanup(func() { cloudSvc.SetEnrollment(nil) })
 		line := parityInviteLine{invites: invites}
 		httptransport.SetCloudLine(srv.cfg.Dir, line)
 		t.Cleanup(func() { httptransport.SetCloudLine(srv.cfg.Dir, nil) })

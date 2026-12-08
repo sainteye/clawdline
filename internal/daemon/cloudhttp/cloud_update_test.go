@@ -75,13 +75,24 @@ func TestCloudUpdateUnavailableRejectsManagementWithoutDiskWrites(t *testing.T) 
 	}
 	baseline := cloudDiskSnapshot(t, f.dir)
 	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil); svc.SetEnrollment(nil) })
+	// Even if enrollment was previously mounted, update-gate unavailability must
+	// refuse every management route including identity pairing and browser invites.
+	svc.SetEnrollment(&Enrollment{
+		Pairing:  &enrollment.Pairing{Pinned: pins},
+		Identity: &enrollment.IdentityPairing{Pinned: pins},
+		Invites:  &enrollment.BrowserInvites{Pinned: pins},
+	})
 	for _, blocked := range []bool{false, true} {
 		if blocked {
 			httptransport.SetCloudUnavailable(f.dir)
 		} else {
 			httptransport.SetCloudLine(f.dir, nil)
 		}
-		for _, path := range []string{"/v1/cloud/pairing", "/v1/cloud/pairing/offer", "/v1/cloud/devices/revoke", "/v1/cloud/devices/grant", "/v1/cloud/keys/rotate"} {
+		for _, path := range []string{
+			"/v1/cloud/pairing", "/v1/cloud/pairing/offer",
+			"/v1/cloud/pairing/identity", "/v1/cloud/browser-invites",
+			"/v1/cloud/devices/revoke", "/v1/cloud/devices/grant", "/v1/cloud/keys/rotate",
+		} {
 			got := f.do(http.MethodPost, path, f.local, `{"device":"viewer","scope":"operate","offer":"synthetic","confirm":true}`)
 			wantStatus, wantCode := http.StatusConflict, "cloud_off"
 			if blocked {
@@ -99,6 +110,11 @@ func TestCloudUpdateUnavailableRejectsManagementWithoutDiskWrites(t *testing.T) 
 	pair := &enrollment.Pairing{Pinned: pins}
 	svc.SetEnrollment(&Enrollment{Pairing: pair})
 	httptransport.SetCloudLine(f.dir, pairingOnlyLine{pairing: pair})
+	// When content-key runtime is off (Rekey == nil), cloud.rekey_pending must
+	// remain a known zero reading rather than Unmeasured.
+	if reading := svc.CapacityMeasures()["cloud.rekey_pending"](); !reading.Known || reading.Used != 0 {
+		t.Fatalf("rekey_pending with runtime disabled = %+v, want Known=true Used=0", reading)
+	}
 	got := f.do(http.MethodPost, "/v1/cloud/devices/grant", f.local, `{"device":"viewer","scope":"operate"}`)
 	if got.Code != http.StatusOK {
 		t.Fatalf("resumed grant: %d %s", got.Code, got.Body)

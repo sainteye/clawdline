@@ -20,7 +20,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -81,7 +80,6 @@ type Server struct {
 	cfg                 config.Config
 	store               *store.Store
 	broker              *orchestrator.Broker
-	cloud               *cloudhttp.Service
 	lifecycle           daemonports.SessionLifecycleService
 	agents              daemonports.SubagentsPort
 	bootID              daemonports.BootIDFunc

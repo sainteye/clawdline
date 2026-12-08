@@ -17,14 +17,13 @@ import (
 
 const RawRekeyIntervalSecondsLimit = 2
 
-const rekeyRosterDeadline = 2 * time.Second
-
 // RekeyController orders key disclosure, final pairing pins, content-key
 // revocations, and raw rekey answers without touching adapters directly.
 type RekeyController struct {
-	Host       cloudport.RekeyHost
-	Mu         sync.Mutex
-	Generation atomic.Uint64
+	Host           cloudport.RekeyHost
+	RosterDeadline time.Duration
+	Mu             sync.Mutex
+	Generation     atomic.Uint64
 
 	admission sync.Mutex
 	last      time.Time
@@ -156,7 +155,11 @@ func (c *RekeyController) AnswerRekey(raw []byte, send func([]byte) error) error
 	if _, err := domaincloud.VerifyRekeyOffer(raw, authority, c.Host.Now().UnixMilli()); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), rekeyRosterDeadline)
+	deadline := c.RosterDeadline
+	if deadline <= 0 {
+		deadline = RawRekeyIntervalSecondsLimit * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
 	devices, err := c.Host.RefreshRosterDevices(ctx)
 	if err != nil {

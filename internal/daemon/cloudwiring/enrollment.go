@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
@@ -101,10 +102,16 @@ func OpenLink(opts cloudtransport.LinkOptions) (*cloudtransport.Link, *Enrollmen
 	if opts.OpenKeys == nil {
 		opts.OpenKeys = OpenKeyStore
 	}
-	if opts.ContentKeyRuntime && opts.OnContentEpoch == nil {
-		rekey = &enrollment.RekeyController{}
+	if opts.ContentKeyRuntime {
+		if opts.OnContentEpoch != nil {
+			return nil, nil, errors.New("cloudwiring: custom OnContentEpoch is not supported by OpenLink")
+		}
+		rekey = &enrollment.RekeyController{
+			RosterDeadline: cloudtransport.CloudTerminalRosterDeadlineLimit * time.Second,
+		}
+		var bindHost sync.Once
 		opts.OnContentEpoch = func(host cloudport.RekeyHost) (func([]byte) error, func(domaincloud.RevocationIntent) error, *sync.Mutex) {
-			rekey.Host = host
+			bindHost.Do(func() { rekey.Host = host })
 			return rekey.EnqueueRekey, rekey.ResumeRevocation, &rekey.Mu
 		}
 	}

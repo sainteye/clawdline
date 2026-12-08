@@ -461,6 +461,10 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 	reload := func() error {
 		mu.Lock()
 		defer mu.Unlock()
+		// Close enrollment entry points before retiring the previous line or
+		// publishing a replacement Link so HTTP routes never pair a new Link
+		// with an old enrollment authority.
+		cloud.SetEnrollment(nil)
 		if stop != nil {
 			stop()
 			for _, w := range []struct {

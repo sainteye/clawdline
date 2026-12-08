@@ -20,7 +20,7 @@ func (s *Service) cloudRekeyPendingMeasure() capacity.Reading {
 	if enroll := s.enrollment(); enroll != nil && enroll.Rekey != nil {
 		return enroll.Rekey.PendingReading()
 	}
-	return capacity.Unmeasured("Cloud link does not expose raw key exchange usage")
+	return capacity.Reading{Known: true, Note: "content-key runtime is disabled"}
 }
 
 func (s *Service) cloudBrowserInviteMeasure(history bool) func() capacity.Reading {

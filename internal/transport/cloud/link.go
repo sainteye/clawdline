@@ -122,7 +122,8 @@ type Status struct {
 	// Commandset is what this machine would advertise it can answer.
 	Commandset []string `json:"commandset,omitempty"`
 
-	// Pairing is the handover in progress, if there is one.
+	// Pairing is the handover in progress, if there is one. Link.Status leaves
+	// it idle; cloudhttp's status route overlays the live enrollment state.
 	Pairing enrollment.PairingState `json:"pairing"`
 	// PinnedReadable is false when the local paired-device file could not be
 	// read. An unreadable pin file is not an empty one: see `pinned.go`.
@@ -554,7 +555,9 @@ func (l *Link) wire() error {
 			return err
 		}
 		secret, keyID = state.Key, state.KeyID
+		l.mu.Lock()
 		l.contentEpoch = epoch
+		l.mu.Unlock()
 		if opts.OnContentEpoch != nil {
 			rawRekey, resumeRevocation, l.authorityMu = opts.OnContentEpoch(l.RekeyHost())
 		}

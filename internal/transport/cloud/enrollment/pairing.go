@@ -70,10 +70,7 @@ type Pairing struct {
 	cancel     context.CancelFunc
 }
 
-var (
-	ErrViewerScopeApplied = errors.New("viewer scope was persisted but terminal lease revalidation failed")
-	ErrPairingUnavailable = domaincloud.ErrPairingUnavailable
-)
+var ErrViewerScopeApplied = errors.New("viewer scope was persisted but terminal lease revalidation failed")
 
 func (p *Pairing) State() PairingState {
 	p.mu.Lock()
@@ -102,7 +99,7 @@ func (p *Pairing) Begin(ctx context.Context, scopes ...string) (PairingState, er
 		return PairingState{}, err
 	}
 	if p == nil || p.Client == nil || p.Credential == "" || p.MachineID == "" {
-		return PairingState{}, ErrPairingUnavailable
+		return PairingState{}, domaincloud.ErrPairingUnavailable
 	}
 	key, _, err := p.Keys()
 	if err != nil {
@@ -234,7 +231,7 @@ func (p *Pairing) Complete(ctx context.Context, offerFragment string, scopes ...
 		return PairingState{}, err
 	}
 	if p == nil || p.Client == nil || p.Credential == "" || p.MachineID == "" {
-		return PairingState{}, ErrPairingUnavailable
+		return PairingState{}, domaincloud.ErrPairingUnavailable
 	}
 	offer, err := p.CheckOffer(offerFragment)
 	if err != nil {
@@ -252,7 +249,7 @@ func (p *Pairing) Complete(ctx context.Context, offerFragment string, scopes ...
 
 func (p *Pairing) CheckOffer(offerFragment string) (domaincloud.PairingOffer, error) {
 	if p == nil {
-		return domaincloud.PairingOffer{}, ErrPairingUnavailable
+		return domaincloud.PairingOffer{}, domaincloud.ErrPairingUnavailable
 	}
 	offer, err := domaincloud.DecodePairingOfferFragment(offerFragment, p.now().UnixMilli())
 	if err != nil {
@@ -288,7 +285,7 @@ func (p *Pairing) deliver(ctx context.Context, offer domaincloud.PairingOffer, s
 		return PairingState{}, err
 	}
 	if !key.Valid() || !secret.Valid() {
-		return PairingState{}, ErrPairingUnavailable
+		return PairingState{}, domaincloud.ErrPairingUnavailable
 	}
 	handover := domaincloud.PairingHandover{
 		AccountID: p.AccountID, MachineID: p.MachineID,
@@ -371,7 +368,7 @@ func (p *Pairing) deliver(ctx context.Context, offer domaincloud.PairingOffer, s
 
 func (p *Pairing) Revoke(deviceID string) (bool, error) {
 	if p == nil || p.Pinned == nil {
-		return false, ErrPairingUnavailable
+		return false, domaincloud.ErrPairingUnavailable
 	}
 	invited := p.Pinned.IsInvited(deviceID)
 	changed, err := p.revokeLocal(deviceID)
@@ -401,7 +398,7 @@ func (p *Pairing) revokeLocal(deviceID string) (bool, error) {
 
 func (p *Pairing) SetViewerScope(device, scope string) error {
 	if p == nil || p.Pinned == nil {
-		return ErrPairingUnavailable
+		return domaincloud.ErrPairingUnavailable
 	}
 	if err := p.Pinned.SetScope(device, scope); err != nil {
 		return err
