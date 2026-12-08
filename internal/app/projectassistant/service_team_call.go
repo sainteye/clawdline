@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/sainteye/clawdline/internal/app/projectassistant/teampolicy"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -21,7 +22,7 @@ type managerCall struct {
 	fence  pa.Fence
 	turn   string
 	action string
-	m      ManagerContext
+	m      teampolicy.ManagerContext
 	fields map[string]json.RawMessage
 
 	id                                              string
@@ -88,7 +89,7 @@ func (t *TeamCoordinator) Call(ctx context.Context, fence pa.Fence, turn, action
 }
 
 // listTeam answers list_team with the Bots this manager may set up.
-func (t *TeamCoordinator) listTeam(ctx context.Context, fence pa.Fence, turn string, m ManagerContext, fields map[string]json.RawMessage) (any, error) {
+func (t *TeamCoordinator) listTeam(ctx context.Context, fence pa.Fence, turn string, m teampolicy.ManagerContext, fields map[string]json.RawMessage) (any, error) {
 	var query string
 	if raw, ok := fields["query"]; ok {
 		if string(raw) == "null" || json.Unmarshal(raw, &query) != nil {
@@ -118,7 +119,7 @@ func (t *TeamCoordinator) listTeam(ctx context.Context, fence pa.Fence, turn str
 	if err != nil {
 		return nil, err
 	}
-	if err := ConfirmManagerPlan(m.Grant, current); err != nil {
+	if err := teampolicy.ConfirmManagerPlan(m.Grant, current); err != nil {
 		return nil, err
 	}
 	return map[string]any{"bots": out}, nil
@@ -139,7 +140,7 @@ func (call *managerCall) parse() error {
 	for key := range fields {
 		keys = append(keys, key)
 	}
-	if err := CheckManagerFields(keys); err != nil {
+	if err := teampolicy.CheckManagerFields(keys); err != nil {
 		return err
 	}
 	for _, f := range []struct {
@@ -241,7 +242,7 @@ func (t *TeamCoordinator) planManagedCreate(ctx context.Context, call *managerCa
 			created++
 		}
 	}
-	plan, err := PlanManagedCreate(call.m, ManagedCreate{Project: call.creationProject, Name: *call.name, Instructions: instruction, Appearance: look}, created, DefaultManagerLimits())
+	plan, err := teampolicy.PlanManagedCreate(call.m, teampolicy.ManagedCreate{Project: call.creationProject, Name: *call.name, Instructions: instruction, Appearance: look}, created, teampolicy.DefaultManagerLimits())
 	if err != nil {
 		return err
 	}
@@ -273,8 +274,8 @@ func (t *TeamCoordinator) planManagedEdit(ctx context.Context, call *managerCall
 		}
 		look = &value
 	}
-	edit := ManagedEdit{Target: call.key, Name: call.name, Instructions: call.instructions, Appearance: look, Hidden: call.hidden}
-	if err = CheckManagedEdit(call.m, target, edit); err != nil {
+	edit := teampolicy.ManagedEdit{Target: call.key, Name: call.name, Instructions: call.instructions, Appearance: look, Hidden: call.hidden}
+	if err = teampolicy.CheckManagedEdit(call.m, target, edit); err != nil {
 		return err
 	}
 	settings := pa.EditBot{ExpectedVersion: target.Version, Name: target.Name, Instructions: target.Instructions.Text, Appearance: target.Appearance}

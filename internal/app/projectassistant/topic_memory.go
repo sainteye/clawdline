@@ -10,7 +10,7 @@ import (
 
 // editTopicMemory consumes a literal replacement with an explicit index revision.
 // Its command digest is derived from the requested edit, never a later snapshot.
-func (r *Engine) editTopicMemory(ctx context.Context, key pa.BotKey, turnID, callID string, note MemoryNoteEdit) (pa.MemoryRevision, error) {
+func editTopicMemory(r *Engine, ctx context.Context, key pa.BotKey, turnID, callID string, note MemoryNoteEdit) (pa.MemoryRevision, error) {
 	if note.ExpectedRevision < 1 {
 		return pa.MemoryRevision{}, runtimeFailure(pa.Invalid, "memory_revision")
 	}

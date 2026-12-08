@@ -26,11 +26,11 @@ type OutputRead struct {
 // Output resolves only publications already committed to this conversation.
 // Artifact reads follow the newest whole publication; files require their exact card.
 func (s *Service) Output(ctx context.Context, key pa.BotKey, conversation, message, id, artifact string) (OutputRead, error) {
-	ctx, _, err := s.backgroundChannel(ctx, key)
+	ctx, _, err := backgroundChannel(s, ctx, key)
 	if err != nil {
 		return OutputRead{}, err
 	}
-	a, err := s.readViewAuthority(ctx, key)
+	a, err := readViewAuthority(s, ctx, key)
 	if err != nil {
 		return OutputRead{}, err
 	}
@@ -81,11 +81,11 @@ func (s *Service) Output(ctx context.Context, key pa.BotKey, conversation, messa
 	}
 	binding := readViewBinding(a)
 	check := func(ctx context.Context) error {
-		ctx, _, e := s.backgroundChannel(ctx, key)
+		ctx, _, e := backgroundChannel(s, ctx, key)
 		if e != nil {
 			return e
 		}
-		current, e := s.readViewAuthority(ctx, key)
+		current, e := readViewAuthority(s, ctx, key)
 		if e != nil {
 			return e
 		}

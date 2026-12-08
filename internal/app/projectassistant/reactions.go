@@ -56,7 +56,7 @@ func (s *Service) React(ctx context.Context, q ReactionRequest) (pa.Receipt, fun
 	if b.Project != q.Fence.Project || b.ConversationID != q.Fence.ConversationID {
 		return pa.Receipt{}, nil, serviceFailure(pa.ScopeDenied, "reaction_scope")
 	}
-	if err = s.routineProject(ctx, b); err != nil {
+	if err = routineProject(s, ctx, b); err != nil {
 		return pa.Receipt{}, nil, err
 	}
 	p, ok := s.opts.Repository.(Reactions)
@@ -64,7 +64,7 @@ func (s *Service) React(ctx context.Context, q ReactionRequest) (pa.Receipt, fun
 		return pa.Receipt{}, nil, serviceFailure(pa.Unsupported, "reactions")
 	}
 	check := func(ctx context.Context) error {
-		_, e := s.authorizeEffect(ctx, b.Key, true, a)
+		_, e := authorizeEffect(s, ctx, b.Key, true, a)
 		if e != nil {
 			return e
 		}

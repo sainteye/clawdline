@@ -13,7 +13,7 @@ import (
 // stable, including a retry from another device; no model chooses this ID.
 // CreateGroup itself remains the trusted host port used by coordinators.
 func (s *Service) CreatePersonGroup(ctx context.Context, c pa.Command, in CreateGroup) (pa.Group, pa.Receipt, error) {
-	return s.createGroup(ctx, c, in, true)
+	return createGroup(s, ctx, c, in, true)
 }
 
 // The person's group operations. Each is authorized with the existing human
@@ -62,10 +62,10 @@ func person(a Authority, machine string) PersonAuthority {
 }
 
 func (s *Service) CreateGroup(ctx context.Context, c pa.Command, in CreateGroup) (pa.Group, pa.Receipt, error) {
-	return s.createGroup(ctx, c, in, false)
+	return createGroup(s, ctx, c, in, false)
 }
 
-func (s *Service) createGroup(ctx context.Context, c pa.Command, in CreateGroup, assignKey bool) (pa.Group, pa.Receipt, error) {
+func createGroup(s *Service, ctx context.Context, c pa.Command, in CreateGroup, assignKey bool) (pa.Group, pa.Receipt, error) {
 	rooms, _, err := s.groups()
 	if err != nil {
 		return pa.Group{}, pa.Receipt{}, err
@@ -101,7 +101,7 @@ func (s *Service) createGroup(ctx context.Context, c pa.Command, in CreateGroup,
 		scope = resolved.Scope
 	}
 	d := pa.GroupDraft{Key: c.Key, Project: scope, ConversationID: s.opts.ID(), Name: in.Name, Description: in.Description, Members: in.Members}
-	if a, err = s.authorizeEffect(ctx, c.Key, true, a); err != nil {
+	if a, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
 		return pa.Group{}, pa.Receipt{}, err
 	}
 	r, err := rooms.Create(ctx, person(a, c.Key.MachineID), c, d)
@@ -122,7 +122,7 @@ func (s *Service) EditGroup(ctx context.Context, c pa.Command, e pa.GroupEdit) (
 	if err != nil {
 		return pa.Group{}, pa.Receipt{}, err
 	}
-	if a, err = s.authorizeEffect(ctx, c.Key, true, a); err != nil {
+	if a, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
 		return pa.Group{}, pa.Receipt{}, err
 	}
 	r, err := rooms.Edit(ctx, person(a, c.Key.MachineID), c, e)
@@ -145,7 +145,7 @@ func (s *Service) DeleteGroup(ctx context.Context, c pa.Command, expectedVersion
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if a, err = s.authorizeEffect(ctx, c.Key, true, a); err != nil {
+	if a, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	who := person(a, c.Key.MachineID)
@@ -171,7 +171,7 @@ func (s *Service) StopGroup(ctx context.Context, key pa.BotKey) (GroupStop, erro
 	if err != nil {
 		return GroupStop{}, err
 	}
-	if a, err = s.authorizeEffect(ctx, key, true, a); err != nil {
+	if a, err = authorizeEffect(s, ctx, key, true, a); err != nil {
 		return GroupStop{}, err
 	}
 	return driver.Stop(ctx, person(a, key.MachineID), key)
@@ -192,7 +192,7 @@ func (s *Service) SendGroup(ctx context.Context, c pa.Command, text string, atta
 		return pa.RoomEntry{}, RoomStep{}, err
 	}
 	check := func(ctx context.Context) error {
-		_, e := s.authorizeEffect(ctx, c.Key, true, a)
+		_, e := authorizeEffect(s, ctx, c.Key, true, a)
 		return e
 	}
 	e, step, err := driver.Send(ctx, person(a, c.Key.MachineID), c, text, attachments, replyToAuthor, check, quoted...)
@@ -276,7 +276,7 @@ func (s *Service) GroupPublication(ctx context.Context, key pa.BotKey) (func(con
 		return nil, err
 	}
 	return func(ctx context.Context) error {
-		_, err := s.authorizeEffect(ctx, key, false, a)
+		_, err := authorizeEffect(s, ctx, key, false, a)
 		return err
 	}, nil
 }
@@ -303,4 +303,71 @@ func (d *RoomDriver) CancelRooms() {
 		cancel()
 		delete(d.running, key)
 	}
+}
+
+type GroupReactionRequest struct {
+	Command                                    pa.Command
+	ConversationID                             string
+	GroupVersion, MessageSeq, ExpectedRevision int64
+	Emoji                                      string
+	Present                                    bool
+}
+
+type GroupReactionWriter interface {
+	ReactToGroupLine(context.Context, GroupReactionRequest, string) (pa.Receipt, error)
+}
+
+func (s *Service) ReactToGroupLine(ctx context.Context, q GroupReactionRequest) (pa.Receipt, func(context.Context) error, error) {
+	rooms, _, err := s.groups()
+	if err != nil {
+		return pa.Receipt{}, nil, err
+	}
+	a, err := s.authorize(ctx, q.Command.Key, true)
+	if err != nil {
+		return pa.Receipt{}, nil, err
+	}
+	if q.ConversationID == "" || q.GroupVersion < 1 || q.MessageSeq < 1 || q.ExpectedRevision < 0 {
+		return pa.Receipt{}, nil, serviceFailure(pa.Invalid, "group_reaction_scope")
+	}
+	q.Emoji, err = pa.ReactionEmoji(q.Emoji)
+	if err != nil {
+		return pa.Receipt{}, nil, err
+	}
+	orig := q.Command
+	actor := pa.HumanReactionID(a.ReaderID)
+	q.Command, err = canonicalCommand(orig, pa.ReactOperation, a.PrincipalID, struct {
+		Conversation, Actor, Emoji         string
+		GroupVersion, MessageSeq, Revision int64
+		Present                            bool
+	}{q.ConversationID, actor, q.Emoji, q.GroupVersion, q.MessageSeq, q.ExpectedRevision, q.Present})
+	if err != nil {
+		return pa.Receipt{}, nil, err
+	}
+	store, ok := rooms.store.(GroupReactionWriter)
+	if !ok {
+		return pa.Receipt{}, nil, serviceFailure(pa.Unsupported, "group_reactions")
+	}
+	check := func(ctx context.Context) error {
+		_, err := authorizeEffect(s, ctx, q.Command.Key, true, a)
+		return err
+	}
+	if err := check(ctx); err != nil {
+		return pa.Receipt{}, nil, err
+	}
+	receipt, err := store.ReactToGroupLine(ctx, q, actor)
+	if pa.Code(err) == pa.IdempotencyConflict && a.LegacyReaderID != "" {
+		legacyActor := pa.HumanReactionID(a.LegacyReaderID)
+		legacyReq := q
+		if legacyCmd, hashErr := canonicalCommand(orig, pa.ReactOperation, a.PrincipalID, struct {
+			Conversation, Actor, Emoji         string
+			GroupVersion, MessageSeq, Revision int64
+			Present                            bool
+		}{q.ConversationID, legacyActor, q.Emoji, q.GroupVersion, q.MessageSeq, q.ExpectedRevision, q.Present}); hashErr == nil {
+			legacyReq.Command = legacyCmd
+			if replayed, replayErr := store.ReactToGroupLine(ctx, legacyReq, legacyActor); replayErr == nil {
+				return replayed, check, nil
+			}
+		}
+	}
+	return receipt, check, err
 }

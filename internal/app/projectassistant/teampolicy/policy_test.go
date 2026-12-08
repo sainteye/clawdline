@@ -1,4 +1,4 @@
-package projectassistant
+package teampolicy
 
 import (
 	"testing"

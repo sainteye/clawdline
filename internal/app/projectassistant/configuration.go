@@ -9,7 +9,7 @@ func (s *Service) Configuration(ctx context.Context, q MemoryReadRequest, agent 
 	if err := pa.ValidateRuntimeSettings(pa.RuntimeSettings{Model: model}); err != nil {
 		return pa.ConfigurationCatalog{}, nil, err
 	}
-	b, authority, resolved, epoch, err := s.memoryOwner(ctx, q)
+	b, authority, resolved, epoch, err := memoryOwner(s, ctx, q)
 	if err != nil {
 		return pa.ConfigurationCatalog{}, nil, err
 	}
@@ -32,7 +32,7 @@ func (s *Service) Configuration(ctx context.Context, q MemoryReadRequest, agent 
 		b.LoginProfile = profiles[0]
 	}
 	if b.LoginProfile != "" {
-		if err = s.validateLoginSelection(ctx, b); err != nil {
+		if err = validateLoginSelection(s, ctx, b); err != nil {
 			return pa.ConfigurationCatalog{}, nil, err
 		}
 	}
@@ -55,7 +55,7 @@ func (s *Service) Configuration(ctx context.Context, q MemoryReadRequest, agent 
 		s.catalogs.put(key, out, s.opts.Clock())
 	}
 	check := func(ctx context.Context) error {
-		_, _, _, now, err := s.memoryOwner(ctx, q)
+		_, _, _, now, err := memoryOwner(s, ctx, q)
 		if err != nil {
 			return err
 		}
@@ -67,7 +67,7 @@ func (s *Service) Configuration(ctx context.Context, q MemoryReadRequest, agent 
 	return out, check, check(ctx)
 }
 
-func (s *Service) validateConfiguration(ctx context.Context, bot pa.Bot) error {
+func validateConfiguration(s *Service, ctx context.Context, bot pa.Bot) error {
 	if s.opts.Configuration == nil {
 		return serviceFailure(pa.Unsupported, "configuration")
 	}

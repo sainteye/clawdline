@@ -8,7 +8,7 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func (r *Engine) collaboration() (CollaborationRepository, error) {
+func collaboration(r *Engine) (CollaborationRepository, error) {
 	p, ok := r.o.Repository.(CollaborationRepository)
 	if !ok {
 		return nil, runtimeFailure(pa.Unsupported, "collaboration")
@@ -19,7 +19,7 @@ func (r *Engine) collaboration() (CollaborationRepository, error) {
 // MessageBot admits a new request or an input to one existing exchange. The
 // recipient's execution has an independent lifetime after admission.
 func (r *Engine) MessageBot(ctx context.Context, fence pa.Fence, turnID string, q pa.BotMessageRequest) (pa.Exchange, error) {
-	p, err := r.collaboration()
+	p, err := collaboration(r)
 	if err != nil {
 		return pa.Exchange{}, err
 	}
@@ -30,20 +30,20 @@ func (r *Engine) MessageBot(ctx context.Context, fence pa.Fence, turnID string, 
 	defer r.release(a)
 	for {
 		a.mu.Lock()
-		plan, err := r.planBotMessageLocked(ctx, a, p, fence, turnID, q)
+		plan, err := planBotMessageLocked(r, ctx, a, p, fence, turnID, q)
 		if err != nil {
 			a.mu.Unlock()
 			return pa.Exchange{}, err
 		}
 		if plan.replay != nil {
 			a.mu.Unlock()
-			return r.replayBotMessage(ctx, p, *plan.replay)
+			return replayBotMessage(r, ctx, p, *plan.replay)
 		}
 		if plan.prior.AcceptsSupplement() {
 			// Never hold both actor locks. The append transaction rechecks
 			// the source turn and exchange while admitting the input.
 			a.mu.Unlock()
-			x, err := r.appendBotMessage(ctx, p, plan)
+			x, err := appendBotMessage(r, ctx, p, plan)
 			var refusal *pa.Failure
 			if errors.As(err, &refusal) && refusal.Code == pa.StaleVersion && refusal.Field == ExchangeFinishedField {
 				continue
@@ -63,10 +63,10 @@ func (r *Engine) MessageBot(ctx context.Context, fence pa.Fence, turnID string, 
 			if rec == nil {
 				return pa.Exchange{}, runtimeFailure(pa.OutcomeUnknown, "exchange_supplement_receipt")
 			}
-			return r.replayBotMessage(ctx, p, *rec)
+			return replayBotMessage(r, ctx, p, *rec)
 		}
 		if x.RequestWorkerID == "" {
-			r.wakeBot(x.Target.Key)
+			wakeBot(r, x.Target.Key)
 		}
 		x.MessageDelivery = pa.BotMessageNewExchange
 		return x, nil
@@ -79,7 +79,7 @@ type botMessagePlan struct {
 	replay    *pa.Receipt
 }
 
-func (r *Engine) planBotMessageLocked(ctx context.Context, a *runtimeActor, p CollaborationRepository, fence pa.Fence, turnID string, q pa.BotMessageRequest) (botMessagePlan, error) {
+func planBotMessageLocked(r *Engine, ctx context.Context, a *runtimeActor, p CollaborationRepository, fence pa.Fence, turnID string, q pa.BotMessageRequest) (botMessagePlan, error) {
 	var plan botMessagePlan
 	bot, err := r.o.Repository.Bot(ctx, fence.Key)
 	if err != nil {
@@ -125,7 +125,7 @@ func (r *Engine) planBotMessageLocked(ctx context.Context, a *runtimeActor, p Co
 	if err != nil {
 		return plan, err
 	}
-	source, err := r.collaborationContactSource(ctx, bot)
+	source, err := collaborationContactSource(r, ctx, bot)
 	if err != nil {
 		return plan, err
 	}
@@ -184,7 +184,7 @@ func (r *Engine) planBotMessageLocked(ctx context.Context, a *runtimeActor, p Co
 
 // A private worker contacts the same Bots as its owner. The exchange still
 // belongs to the worker's conversation, where the correlated reply returns.
-func (r *Engine) collaborationContactSource(ctx context.Context, bot pa.Bot) (pa.Bot, error) {
+func collaborationContactSource(r *Engine, ctx context.Context, bot pa.Bot) (pa.Bot, error) {
 	repo, ok := r.o.Repository.(backgroundOwnership)
 	if !ok || !bot.Hidden {
 		return bot, nil
@@ -197,7 +197,7 @@ func (r *Engine) collaborationContactSource(ctx context.Context, bot pa.Bot) (pa
 }
 
 func (r *Engine) ListBots(ctx context.Context, fence pa.Fence, turn string, q pa.BotDirectoryQuery) (pa.BotDirectoryPage, error) {
-	p, err := r.collaboration()
+	p, err := collaboration(r)
 	if err != nil {
 		return pa.BotDirectoryPage{}, err
 	}
@@ -214,8 +214,8 @@ func collaborationAggregateConflict(err error) bool {
 	return errors.As(err, &f) && f.Code == pa.StaleVersion && (f.Field == "bot" || f.Field == "exchange_bot")
 }
 
-func (r *Engine) wakeBot(key pa.BotKey) {
-	if r.tryWakeBot(key) {
+func wakeBot(r *Engine, key pa.BotKey) {
+	if tryWakeBot(r, key) {
 		return
 	}
 	r.mu.Lock()
@@ -229,14 +229,14 @@ func (r *Engine) wakeBot(key pa.BotKey) {
 	r.pendingWakes[key] = struct{}{}
 	if !r.waking {
 		r.waking = true
-		go r.drainCollaborationWakes()
+		go drainCollaborationWakes(r)
 	}
 }
 
 // A committed request remains queued when every actor is occupied. One
 // runtime waiter rechecks after owner release; it never allocates a waiter per
 // request or bypasses retained cleanup.
-func (r *Engine) drainCollaborationWakes() {
+func drainCollaborationWakes(r *Engine) {
 	for {
 		r.mu.Lock()
 		if r.closed {
@@ -257,7 +257,7 @@ func (r *Engine) drainCollaborationWakes() {
 		changed := r.changed
 		r.mu.Unlock()
 		for _, key := range keys {
-			if r.tryWakeBot(key) {
+			if tryWakeBot(r, key) {
 				r.mu.Lock()
 				delete(r.pendingWakes, key)
 				r.mu.Unlock()
@@ -278,7 +278,7 @@ func (r *Engine) drainCollaborationWakes() {
 
 // False means only an existing runtime owner prevents admission. Other
 // failures do not authorize repeated work or a fallback to another Bot.
-func (r *Engine) tryWakeBot(key pa.BotKey) bool {
+func tryWakeBot(r *Engine, key pa.BotKey) bool {
 	a, err := r.acquire(key)
 	if err != nil {
 		return pa.Code(err) != pa.CapacityFull && pa.Code(err) != pa.ExecutionEffectUnknown
@@ -293,7 +293,7 @@ func (r *Engine) tryWakeBot(key pa.BotKey) bool {
 	if err != nil {
 		return true
 	}
-	r.setProject(a, bot.Project)
+	setProject(r, a, bot.Project)
 	a.working = true
 	r.mu.Lock()
 	a.owner.acquireUser()
@@ -302,11 +302,11 @@ func (r *Engine) tryWakeBot(key pa.BotKey) bool {
 	return true
 }
 
-func (r *Engine) wakeExchangeReply(t pa.Turn) {
+func wakeExchangeReply(r *Engine, t pa.Turn) {
 	if t.Origin != pa.BotRequestOrigin {
 		return
 	}
-	p, err := r.collaboration()
+	p, err := collaboration(r)
 	if err != nil {
 		return
 	}
@@ -317,10 +317,10 @@ func (r *Engine) wakeExchangeReply(t pa.Turn) {
 	if x.FollowUpWorkerTurn(t) {
 		review, err := r.o.Repository.Turn(context.Background(), x.Target.Key, x.ReviewTurnID())
 		if err == nil && review.State == pa.TurnQueued {
-			r.wakeBot(x.Target.Key)
+			wakeBot(r, x.Target.Key)
 		}
 	} else if x.Delivery == "queued" || x.Delivery == "waiting" {
-		r.wakeBot(x.Source.Key)
+		wakeBot(r, x.Source.Key)
 	}
 }
 
@@ -348,7 +348,7 @@ func unstartedExchangeRequest(x pa.Exchange, key pa.BotKey, t pa.Turn) bool {
 // ResumeExchangeReplies wakes the normal worker for a sender with a durable
 // reply after startup. It uses the same actor and queue limits as a live reply.
 func (r *Engine) ResumeExchangeReplies(key pa.BotKey) {
-	r.wakeBot(key)
+	wakeBot(r, key)
 }
 
 func (r *Engine) WakePeerDispatchReview(ctx context.Context, link pa.WorkLink) (bool, error) {
@@ -358,7 +358,7 @@ func (r *Engine) WakePeerDispatchReview(ctx context.Context, link pa.WorkLink) (
 	}
 	peer, err := p.PeerDispatchReview(ctx, link)
 	if err == nil && peer {
-		r.wakeBot(link.Fence.Key)
+		wakeBot(r, link.Fence.Key)
 	}
 	return peer, err
 }
@@ -366,11 +366,11 @@ func (r *Engine) WakePeerDispatchReview(ctx context.Context, link pa.WorkLink) (
 // quotedRounds reads the earlier rounds a follow-up names, newest first, from
 // stored exchange records only. It reads as the visible target, which took
 // part in every round of the pair, and never more than the quote bound allows.
-func (r *Engine) quotedRounds(ctx context.Context, t pa.Turn, input *pa.Message) ([]pa.Exchange, bool) {
+func quotedRounds(r *Engine, ctx context.Context, t pa.Turn, input *pa.Message) ([]pa.Exchange, bool) {
 	if t.Origin != pa.BotRequestOrigin || input.Exchange == nil || input.Exchange.ReplyTo == "" {
 		return nil, false
 	}
-	p, err := r.collaboration()
+	p, err := collaboration(r)
 	if err != nil {
 		return nil, true
 	}
@@ -410,9 +410,9 @@ func quotedRoundsText(recipient pa.BotKey, earlier []pa.Exchange, omitted bool) 
 
 // quotedCollaborationPrompt builds a Bot request's prompt with the earlier
 // rounds its follow-up quotes.
-func (r *Engine) quotedCollaborationPrompt(ctx context.Context, t pa.Turn, input *pa.Message) error {
+func quotedCollaborationPrompt(r *Engine, ctx context.Context, t pa.Turn, input *pa.Message) error {
 	if t.ExchangeSupplement {
-		p, err := r.collaboration()
+		p, err := collaboration(r)
 		if err != nil {
 			return err
 		}
@@ -428,7 +428,7 @@ func (r *Engine) quotedCollaborationPrompt(ctx context.Context, t pa.Turn, input
 		input.Exchange = &x
 		return nil
 	}
-	earlier, omitted := r.quotedRounds(ctx, t, input)
+	earlier, omitted := quotedRounds(r, ctx, t, input)
 	return collaborationPrompt(t, input, earlier, omitted)
 }
 
@@ -492,7 +492,7 @@ func peerRoutineInstructions(x pa.Exchange) string {
 	return instructions
 }
 
-func (r *Engine) promoteExchangeReply(ctx context.Context, key pa.BotKey) error {
+func promoteExchangeReply(r *Engine, ctx context.Context, key pa.BotKey) error {
 	p, ok := r.o.Repository.(CollaborationRepository)
 	if !ok {
 		return nil
@@ -520,7 +520,7 @@ const PeerNoteRule = "If you cannot do part of the request, a tool is refused or
 
 // peerPublication handles peer notes and refusals. A valid picture continues
 // through the ordinary output commit in the conversation that owns the turn.
-func (r *Engine) peerPublication(ctx context.Context, t pa.Turn, e ProtocolEvent) (handled bool, err error) {
+func peerPublication(r *Engine, ctx context.Context, t pa.Turn, e ProtocolEvent) (handled bool, err error) {
 	if !pa.IsPeerRequest(t.Origin) || e.Message == "" && e.Output == nil {
 		return false, nil
 	}
@@ -528,7 +528,7 @@ func (r *Engine) peerPublication(ctx context.Context, t pa.Turn, e ProtocolEvent
 		return true, runtimeFailure(pa.ScopeDenied, "bot_request_tools")
 	}
 	if e.Output == nil {
-		return true, r.postPeerNote(ctx, t, e)
+		return true, postPeerNote(r, ctx, t, e)
 	}
 	if err := pa.CheckPeerPicture(t, *e.Output); err != nil {
 		return true, err
@@ -541,7 +541,7 @@ func (r *Engine) peerPublication(ctx context.Context, t pa.Turn, e ProtocolEvent
 
 // postPeerNote records send_message in the request thread and notify_person
 // in the receiving Bot's main chat, with the exchange that prompted the note.
-func (r *Engine) postPeerNote(ctx context.Context, t pa.Turn, e ProtocolEvent) error {
+func postPeerNote(r *Engine, ctx context.Context, t pa.Turn, e ProtocolEvent) error {
 	if err := pa.ValidateMessage(e.Message); err != nil {
 		return err
 	}
@@ -552,7 +552,7 @@ func (r *Engine) postPeerNote(ctx context.Context, t pa.Turn, e ProtocolEvent) e
 	if !ok || t.ExchangeID == "" {
 		return runtimeFailure(pa.ScopeDenied, "bot_request_tools")
 	}
-	p, err := r.collaboration()
+	p, err := collaboration(r)
 	if err != nil {
 		return err
 	}

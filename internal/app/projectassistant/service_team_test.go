@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/sainteye/clawdline/internal/app/projectassistant/teampolicy"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -61,7 +62,7 @@ func (r *teamTestRepository) CommitManaged(_ context.Context, e ManagerExecution
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	b := r.bots[e.Fence.Key]
-	if err := ConfirmManagerPlan(e.Under, ManagerContext{Caller: b, Grant: GrantFor(b), Project: b.Project}); err != nil {
+	if err := teampolicy.ConfirmManagerPlan(e.Under, teampolicy.ManagerContext{Caller: b, Grant: teampolicy.GrantFor(b), Project: b.Project}); err != nil {
 		return pa.Receipt{}, err
 	}
 	r.writes++
@@ -86,19 +87,19 @@ func newTeamFixture(t *testing.T) *teamFixture {
 	r := &teamTestRepository{bots: map[pa.BotKey]pa.Bot{key: b}, receipts: map[string]pa.Receipt{}, manager: key}
 	f := &teamFixture{repo: r, fence: pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "binding", Generation: 1}, now: time.Unix(1800000000, 0)}
 	ids := 0
-	coordinator, err := NewTeamCoordinator(TeamCoordinatorOptions{Repository: r, Check: func(ctx context.Context, fence pa.Fence, turn string) (ManagerContext, error) {
+	coordinator, err := NewTeamCoordinator(TeamCoordinatorOptions{Repository: r, Check: func(ctx context.Context, fence pa.Fence, turn string) (teampolicy.ManagerContext, error) {
 		if ctx.Err() != nil {
-			return ManagerContext{}, ctx.Err()
+			return teampolicy.ManagerContext{}, ctx.Err()
 		}
 		if fence != f.fence || turn != "turn" {
-			return ManagerContext{}, serviceFailure(pa.StaleGeneration, "turn")
+			return teampolicy.ManagerContext{}, serviceFailure(pa.StaleGeneration, "turn")
 		}
 		b, e := r.Bot(ctx, fence.Key)
 		if e != nil {
-			return ManagerContext{}, e
+			return teampolicy.ManagerContext{}, e
 		}
-		m := ManagerContext{Caller: b, Grant: GrantFor(b), Project: b.Project}
-		return m, m.check()
+		m := teampolicy.ManagerContext{Caller: b, Grant: teampolicy.GrantFor(b), Project: b.Project}
+		return m, m.Check()
 	}, Clock: func() time.Time { f.clockMu.Lock(); defer f.clockMu.Unlock(); return f.now }, ID: func() string { ids++; return fmt.Sprint("team-id-", ids) }})
 	if err != nil {
 		t.Fatal(err)

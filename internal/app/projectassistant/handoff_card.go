@@ -67,7 +67,7 @@ func (s *Service) ReadHandoff(ctx context.Context, key pa.BotKey, conversation s
 	if err != nil {
 		return HandoffView{}, err
 	}
-	if _, err = s.authorizeEffect(ctx, key, true, authority); err != nil {
+	if _, err = authorizeEffect(s, ctx, key, true, authority); err != nil {
 		return HandoffView{}, err
 	}
 	return view, nil
@@ -130,14 +130,14 @@ func (s *Service) WriteHandoff(ctx context.Context, request HandoffRequest) (Han
 			return HandoffView{}, err
 		}
 	}
-	if _, err = s.authorizeEffect(ctx, key, true, authority); err != nil {
+	if _, err = authorizeEffect(s, ctx, key, true, authority); err != nil {
 		return HandoffView{}, err
 	}
 	view, err := repository.WriteHandoff(ctx, write)
 	if err != nil {
 		return HandoffView{}, err
 	}
-	if _, err = s.authorizeEffect(ctx, key, true, authority); err != nil {
+	if _, err = authorizeEffect(s, ctx, key, true, authority); err != nil {
 		return HandoffView{}, err
 	}
 	return view, nil
@@ -197,7 +197,7 @@ func afterRequest(request context.Context, check func(context.Context) error) fu
 	}
 }
 
-func (r *Engine) commitHandoffAwareInput(ctx context.Context, bot pa.Bot, submission Submission, m Mutation) (pa.Receipt, error) {
+func commitHandoffAwareInput(r *Engine, ctx context.Context, bot pa.Bot, submission Submission, m Mutation) (pa.Receipt, error) {
 	repository, ok := resolveHandoffs(r.o.Handoffs, r.o.Repository)
 	if !ok && submission.Message.Handoff != nil {
 		return pa.Receipt{}, runtimeFailure(pa.Unsupported, "handoff_card")
@@ -205,14 +205,14 @@ func (r *Engine) commitHandoffAwareInput(ctx context.Context, bot pa.Bot, submis
 	if !ok || submission.Notice {
 		return r.mutate(ctx, bot, m)
 	}
-	prepared, err := r.prepareMutation(ctx, bot, m)
+	prepared, err := prepareMutation(r, ctx, bot, m)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
 	return repository.CommitHandoffInput(ctx, prepared, submission.Message.Fence, submission.Message.Handoff)
 }
 
-func (r *Engine) handoffForTurn(ctx context.Context, turn pa.Turn) (*pa.HandoffCard, error) {
+func handoffForTurn(r *Engine, ctx context.Context, turn pa.Turn) (*pa.HandoffCard, error) {
 	repository, ok := resolveHandoffs(r.o.Handoffs, r.o.Repository)
 	if !ok || !mainChatTurn(turn) || turn.Room != nil {
 		return nil, nil

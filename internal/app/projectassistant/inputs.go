@@ -36,7 +36,7 @@ func (s *Service) InputUpload(ctx context.Context, fence pa.Fence, id string) (I
 	}
 	owner := InputOwner{Revision: initial.Bot.Instructions.Revision, Authority: readViewBinding(a), Lifecycle: inputLifecycle(initial)}
 	check := func(ctx context.Context) error {
-		if _, err := s.authorizeEffect(ctx, fence.Key, true, a); err != nil {
+		if _, err := authorizeEffect(s, ctx, fence.Key, true, a); err != nil {
 			return err
 		}
 		x, err := s.opts.Repository.Export(ctx, fence.Key)
@@ -75,7 +75,7 @@ type InputRead struct {
 }
 
 func (s *Service) Input(ctx context.Context, key pa.BotKey, conversation, message, id string) (InputRead, error) {
-	a, err := s.readViewAuthority(ctx, key)
+	a, err := readViewAuthority(s, ctx, key)
 	if err != nil {
 		return InputRead{}, err
 	}
@@ -119,7 +119,7 @@ func (s *Service) Input(ctx context.Context, key pa.BotKey, conversation, messag
 		return InputRead{}, err
 	}
 	check := func(ctx context.Context) error {
-		current, e := s.readViewAuthority(ctx, key)
+		current, e := readViewAuthority(s, ctx, key)
 		if e != nil {
 			return e
 		}
@@ -154,7 +154,7 @@ func inputLifecycle(x Export) string {
 
 // A failed cleanup leaves the durable Stop receipt intact. Retrying that same
 // command replays the cancellation and retries only this idempotent cleanup.
-func (r *Engine) discardTakenBackInputs(ctx context.Context, q StopRequest, receipt pa.Receipt) error {
+func discardTakenBackInputs(r *Engine, ctx context.Context, q StopRequest, receipt pa.Receipt) error {
 	remover, ok := r.o.Inputs.(InputRemover)
 	if !ok || q.TurnID == "" || receipt.State != pa.EffectDelivered || receipt.ResourceID != q.TurnID {
 		return nil

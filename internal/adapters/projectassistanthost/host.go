@@ -18,6 +18,7 @@ import (
 	network "github.com/sainteye/clawdline/internal/app/botnetwork"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/app/projectassistant/teampolicy"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -265,12 +266,12 @@ func (h *Host) makeService() error {
 		return err
 	}
 	rooms.Attach(runtimeFacade{h})
-	team, err := app.NewTeamCoordinator(app.TeamCoordinatorOptions{Repository: h.store, Projects: h.o.Projects, Clock: h.o.Clock, ID: h.o.ID, Check: func(ctx context.Context, fence pa.Fence, turn string) (app.ManagerContext, error) {
+	team, err := app.NewTeamCoordinator(app.TeamCoordinatorOptions{Repository: h.store, Projects: h.o.Projects, Clock: h.o.Clock, ID: h.o.ID, Check: func(ctx context.Context, fence pa.Fence, turn string) (teampolicy.ManagerContext, error) {
 		h.mu.Lock()
 		r := h.engine
 		h.mu.Unlock()
 		if r == nil {
-			return app.ManagerContext{}, failure(pa.Revoked, "manager_execution")
+			return teampolicy.ManagerContext{}, failure(pa.Revoked, "manager_execution")
 		}
 		return r.ManagerContext(ctx, fence, turn)
 	}, Review: func(ctx context.Context, plan app.TeamPlan, execution app.ManagerExecution, decide func(context.Context, bool, pa.SourceStatus) error) error {

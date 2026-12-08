@@ -27,14 +27,14 @@ func expiredRestartPermission(t pa.Turn, offers []pa.PermissionOffer, now time.T
 
 // Park the original turn in the queue before starting another native process.
 // The snapshot, input, exchange and admission receipt keep their original IDs.
-func (r *Engine) requeueInterruptedTurnLocked(ctx context.Context, a *runtimeActor, t pa.Turn) (bool, error) {
+func requeueInterruptedTurnLocked(r *Engine, ctx context.Context, a *runtimeActor, t pa.Turn) (bool, error) {
 	if !interruptedChatTurn(t) || t.RestartAttempts >= pa.MaxTurnRestartAttempts {
 		return false, nil
 	}
-	if card, err := r.handoffForTurn(ctx, t); err != nil || card != nil {
+	if card, err := handoffForTurn(r, ctx, t); err != nil || card != nil {
 		return false, err
 	}
-	if allowed, err := r.restartExchangeCurrent(ctx, t); err != nil || !allowed {
+	if allowed, err := restartExchangeCurrent(r, ctx, t); err != nil || !allowed {
 		return false, err
 	}
 	for {
@@ -52,7 +52,7 @@ func (r *Engine) requeueInterruptedTurnLocked(ctx context.Context, a *runtimeAct
 			return false, nil
 		}
 		for _, binding := range x.Bindings {
-			if binding.Fence == t.Fence && r.checkNativeHistory(ctx, binding) != nil {
+			if binding.Fence == t.Fence && checkNativeHistory(r, ctx, binding) != nil {
 				return false, nil
 			}
 		}
@@ -79,11 +79,11 @@ func (r *Engine) requeueInterruptedTurnLocked(ctx context.Context, a *runtimeAct
 	}
 }
 
-func (r *Engine) restartExchangeCurrent(ctx context.Context, t pa.Turn) (bool, error) {
+func restartExchangeCurrent(r *Engine, ctx context.Context, t pa.Turn) (bool, error) {
 	if t.ExchangeID == "" || t.ExchangeSupplement {
 		return true, nil
 	}
-	p, err := r.collaboration()
+	p, err := collaboration(r)
 	if err != nil {
 		return false, err
 	}
@@ -122,7 +122,7 @@ func restartStep(bot pa.Bot, t pa.Turn) selectedFallbackStep {
 // reconcileLostWorkerLocked handles active rows with no current worker.
 // A row from a previous runtime gets the startup decision; an abandoned row
 // from this runtime keeps the worker-lost outcome.
-func (r *Engine) reconcileLostWorkerLocked(ctx context.Context, a *runtimeActor) ([]pa.Turn, error) {
+func reconcileLostWorkerLocked(r *Engine, ctx context.Context, a *runtimeActor) ([]pa.Turn, error) {
 	pending, err := r.o.Repository.PendingTurns(ctx, a.key)
 	if err != nil {
 		return nil, err
@@ -147,7 +147,7 @@ func (r *Engine) reconcileLostWorkerLocked(ctx context.Context, a *runtimeActor)
 		field := WorkerLostField
 		if interruptedChatTurn(t) && t.StartedAt.Before(r.startedAt) {
 			field = RestartField
-			recovered, err := r.requeueInterruptedTurnLocked(ctx, a, t)
+			recovered, err := requeueInterruptedTurnLocked(r, ctx, a, t)
 			if err != nil {
 				return lost, err
 			}
@@ -166,8 +166,8 @@ func (r *Engine) reconcileLostWorkerLocked(ctx context.Context, a *runtimeActor)
 
 // preserveDuringRestartLocked hands durable pending work to the next runtime
 // after closure of the current native owner.
-func (r *Engine) preserveDuringRestartLocked(a *runtimeActor, t pa.Turn) bool {
-	if a.lifetime.Err() == nil || r.unknownField() != RestartField {
+func preserveDuringRestartLocked(r *Engine, a *runtimeActor, t pa.Turn) bool {
+	if a.lifetime.Err() == nil || unknownField(r) != RestartField {
 		return false
 	}
 	if interruptedChatTurn(t) {
@@ -195,7 +195,7 @@ func restartRejectOption(options []pa.PermissionOption) string {
 // rejectRestartPermissionLocked denies a native permission request during a
 // read-only restart continuation without aborting the turn, so the model can
 // finish inspecting and reporting instead of landing in held_unknown.
-func (r *Engine) rejectRestartPermissionLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, t pa.Turn, e ProtocolEvent, locked *bool) error {
+func rejectRestartPermissionLocked(r *Engine, ctx context.Context, a *runtimeActor, bot pa.Bot, t pa.Turn, e ProtocolEvent, locked *bool) error {
 	if e.Trace != nil || e.Message != "" {
 		return runtimeFailure(pa.Invalid, "incoming_payload")
 	}

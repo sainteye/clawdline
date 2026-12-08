@@ -43,7 +43,7 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 			continue
 		}
 		if turn.Origin == pa.BotRequestOrigin {
-			return r.delegatedRoutine(ctx, f, turn, q, x)
+			return delegatedRoutine(r, ctx, f, turn, q, x)
 		}
 		if turn.Origin == pa.NetworkRequestOrigin && q.Action != "list" {
 			return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_delegation")
@@ -51,7 +51,7 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 		break
 	}
 	if q.Action == "hook" {
-		return r.routineHookResult(ctx, f, q.ID)
+		return routineHookResult(r, ctx, f, q.ID)
 	}
 	if q.Action == "list" {
 		return listRoutines(x), nil
@@ -91,7 +91,7 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 		return RoutineResult{}, e
 	} else if prior != nil {
 		if q.Action == "rotate_hook" {
-			return r.routineHookResult(ctx, f, prior.ResourceID)
+			return routineHookResult(r, ctx, f, prior.ResourceID)
 		}
 		return routineWriteResult(q, prior.ResourceID), nil
 	}
@@ -111,7 +111,7 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 	}
 	var m Mutation
 	if q.Action == "follow_up" {
-		m, err = r.prepareFollowUp(f, turnID, q, cmd, x)
+		m, err = prepareFollowUp(r, f, turnID, q, cmd, x)
 	} else {
 		m, err = prepareRoutineMutation(f, q, cmd, x.Routines, x.RoutineRuns, r.o.Clock(), r.o.ID, r.newRoutineRun)
 	}
@@ -127,7 +127,7 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 	}
 	rec, err := r.mutate(ctx, bot, m)
 	if err == nil && q.Action == "rotate_hook" {
-		return r.routineHookResult(ctx, f, rec.ResourceID)
+		return routineHookResult(r, ctx, f, rec.ResourceID)
 	}
 	return routineWriteResult(q, rec.ResourceID), err
 }
@@ -147,7 +147,7 @@ func listRoutines(x Export) RoutineResult {
 	return out
 }
 
-func (r *Engine) routineHookResult(ctx context.Context, f pa.Fence, id string) (RoutineResult, error) {
+func routineHookResult(r *Engine, ctx context.Context, f pa.Fence, id string) (RoutineResult, error) {
 	repo, ok := r.o.Repository.(RoutineHookRepository)
 	if !ok {
 		return RoutineResult{}, runtimeFailure(pa.Unsupported, "routine_hook")
@@ -180,7 +180,7 @@ func (r *Engine) newRoutineRun(d pa.Routine) pa.RoutineRun {
 	return pa.RoutineRun{Source: source, MemoryRevision: d.MemoryRevision, ID: r.o.ID(), RoutineID: d.ID, Key: d.Key, Project: d.Project, ConversationID: d.ConversationID, State: pa.TurnQueued, CreatedAt: r.o.Clock(), TimeoutSeconds: d.TimeoutSeconds}
 }
 
-func (r *Engine) prepareFollowUp(f pa.Fence, turnID string, q RoutineRequest, cmd pa.Command, x Export) (Mutation, error) {
+func prepareFollowUp(r *Engine, f pa.Fence, turnID string, q RoutineRequest, cmd pa.Command, x Export) (Mutation, error) {
 	for _, binding := range x.Bindings {
 		if binding.Fence == f && binding.SessionSlot != "" {
 			return Mutation{}, runtimeFailure(pa.ScopeDenied, "follow_up_own_chat")
@@ -338,7 +338,7 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 				}
 			}
 			if t.State == pa.TurnQueued && !a.working {
-				r.setProject(a, bot.Project)
+				setProject(r, a, bot.Project)
 				a.working = true
 				r.mu.Lock()
 				a.owner.acquireUser()
@@ -388,7 +388,7 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 		if err != nil {
 			return err
 		}
-		r.setProject(a, bot.Project)
+		setProject(r, a, bot.Project)
 		if !a.working {
 			a.working = true
 			r.mu.Lock()
@@ -466,7 +466,7 @@ func (e *routineNotStarted) Unwrap() error { return e.cause }
 
 // A qualified provider refusal must agree with the durable effect ledger.
 // An ordinary OpenNotStarted only proves cleanup ownership, not no effects.
-func (r *Engine) routineRefusedBeforeSend(ctx context.Context, key pa.BotKey, t pa.Turn, cause error) bool {
+func routineRefusedBeforeSend(r *Engine, ctx context.Context, key pa.BotKey, t pa.Turn, cause error) bool {
 	var refusal *PreSendRefusal
 	if t.RoutineRunID == "" || len(t.Attempts) != 0 || !errors.As(cause, &refusal) || refusal.Failure == nil || pa.Code(cause) == pa.ExecutionEffectUnknown || pa.Code(cause) == pa.OutcomeUnknown {
 		return false
@@ -500,7 +500,7 @@ func (r *Engine) routineRefusedBeforeSend(ctx context.Context, key pa.BotKey, t 
 
 // Only a qualified refusal followed by confirmed cleanup permits retry. Keep its
 // run, turn and send idempotency key; a timeout or missing handle proves nothing.
-func (r *Engine) retryRoutineNotStartedLocked(ctx context.Context, a *runtimeActor, t pa.Turn, cause error) (bool, error) {
+func retryRoutineNotStartedLocked(r *Engine, ctx context.Context, a *runtimeActor, t pa.Turn, cause error) (bool, error) {
 	var proof *routineNotStarted
 	if t.RoutineRunID == "" || !errors.As(cause, &proof) || errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled) || a.lifetime.Err() != nil {
 		return false, nil
