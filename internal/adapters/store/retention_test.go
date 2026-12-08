@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
 func seedEffect(t *testing.T, s *Store, kind, subject, state string, finished time.Time) int64 {
@@ -54,15 +56,15 @@ func TestPruneDoneEffectsKeepsWhatIsStillRead(t *testing.T) {
 	recent := now.Add(-2 * 24 * time.Hour)
 	const push, pause = "capacity.push", "session.pause.delivery"
 
-	msgOld := seedEffect(t, s, "session.message", "m1", EffectDone, old)
-	msgRecent := seedEffect(t, s, "session.message", "m2", EffectDone, recent)
-	msgFailed := seedEffect(t, s, "session.message", "m3", EffectFailed, old)
-	pushOlder := seedEffect(t, s, push, "row", EffectDone, old.Add(-time.Hour))
-	pushNewest := seedEffect(t, s, push, "row", EffectDone, old)
-	pushSuperseded := seedEffect(t, s, push, "other", EffectDone, old)
-	pushOpen := seedEffect(t, s, push, "other", EffectPending, time.Time{})
-	pauseUnknown := seedEffect(t, s, pause, "p1", EffectUnknown, old.Add(-time.Hour))
-	pauseNewest := seedEffect(t, s, pause, "p1", EffectDone, old)
+	msgOld := seedEffect(t, s, "session.message", "m1", ledger.EffectDone, old)
+	msgRecent := seedEffect(t, s, "session.message", "m2", ledger.EffectDone, recent)
+	msgFailed := seedEffect(t, s, "session.message", "m3", ledger.EffectFailed, old)
+	pushOlder := seedEffect(t, s, push, "row", ledger.EffectDone, old.Add(-time.Hour))
+	pushNewest := seedEffect(t, s, push, "row", ledger.EffectDone, old)
+	pushSuperseded := seedEffect(t, s, push, "other", ledger.EffectDone, old)
+	pushOpen := seedEffect(t, s, push, "other", ledger.EffectPending, time.Time{})
+	pauseUnknown := seedEffect(t, s, pause, "p1", ledger.EffectUnknown, old.Add(-time.Hour))
+	pauseNewest := seedEffect(t, s, pause, "p1", ledger.EffectDone, old)
 
 	n, err := s.PruneDoneEffects(ctx, now, []string{push, pause})
 	if err != nil {
@@ -86,7 +88,7 @@ func TestPruneDoneEffectsKeepsWhatIsStillRead(t *testing.T) {
 		t.Fatalf("latest capacity pushes after a prune: %v %v", latest, err)
 	}
 	history, err := s.Tasks.Outbox.Effects(ctx, pause, "p1")
-	if err != nil || len(history) != 2 || history[1].State != EffectDone {
+	if err != nil || len(history) != 2 || history[1].State != ledger.EffectDone {
 		t.Fatalf("pause history after a prune: %+v %v", history, err)
 	}
 }
@@ -102,7 +104,7 @@ func TestPruneDoneEffectsIsBatched(t *testing.T) {
 	now := time.Now()
 	total := RetentionPruneBatchLimit + 120
 	for i := 0; i < total; i++ {
-		seedEffect(t, s, "session.message", fmt.Sprint("m", i), EffectDone, now.Add(-30*24*time.Hour))
+		seedEffect(t, s, "session.message", fmt.Sprint("m", i), ledger.EffectDone, now.Add(-30*24*time.Hour))
 	}
 	first, err := s.PruneDoneEffects(ctx, now, nil)
 	if err != nil || first != RetentionPruneBatchLimit {
@@ -161,8 +163,8 @@ func TestPruneReceiptTombstonesNeverTouchesContentDerivedKeys(t *testing.T) {
 	if got := fmt.Sprint(keys); got != "[complete-old gate-evidence-0123 gate-result-4567 random-recent task-cancel-89ab]" {
 		t.Fatalf("receipts left: %s", got)
 	}
-	c, err := s.Tasks.Receipts.ClaimReceipt(ctx, ReceiptKey{Scope: "t", Actor: "a", Key: "gate-result-4567"}, "d", ReceiptPolicy{}, now)
-	if err != nil || c.Outcome != ReceiptExpired {
+	c, err := s.Tasks.Receipts.ClaimReceipt(ctx, receipt.Key{Scope: "t", Actor: "a", Key: "gate-result-4567"}, "d", receipt.Policy{}, now)
+	if err != nil || c.Outcome != receipt.Expired {
 		t.Fatalf("a kept content-derived tombstone answered %+v %v", c, err)
 	}
 }

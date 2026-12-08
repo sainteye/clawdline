@@ -13,7 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/squadpackages"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -110,9 +110,9 @@ func (s *Service) packageCheckScopes(w http.ResponseWriter, ctx context.Context,
 
 func packageFailure(w http.ResponseWriter, err error) {
 	var refusal *squadpack.Refusal
-	var conflict store.SquadVersionConflict
+	var conflict squadstore.SquadVersionConflict
 	switch {
-	case errors.Is(err, store.ErrSquadSkillFolderExport):
+	case errors.Is(err, squadstore.ErrSquadSkillFolderExport):
 		httptransport.WriteRefusal(w, http.StatusConflict, "skill_folder_export_unsupported", "The catalog contains a skill folder; exporting it would omit its files.")
 	case errors.As(err, &refusal):
 		status := http.StatusBadRequest
@@ -125,8 +125,8 @@ func packageFailure(w http.ResponseWriter, err error) {
 			status = http.StatusConflict
 		}
 		httptransport.WriteRefusal(w, status, refusal.Code, "The offline package could not be accepted.")
-	case errors.As(err, &conflict), errors.Is(err, store.ErrSquadReceiptConflict),
-		errors.Is(err, store.ErrSquadVersionContent), errors.Is(err, store.ErrSquadCapacityFull):
+	case errors.As(err, &conflict), errors.Is(err, squadstore.ErrSquadReceiptConflict),
+		errors.Is(err, squadstore.ErrSquadVersionContent), errors.Is(err, squadstore.ErrSquadCapacityFull):
 		daemonports.WriteSquadFailure(w, err, false)
 	default:
 		daemonports.WriteSquadFailure(w, err, false)

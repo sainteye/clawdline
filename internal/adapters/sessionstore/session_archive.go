@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // The Sessions a person archived (docs/session-archive.md).
@@ -61,24 +62,9 @@ func EnsureSchema(db *sql.DB) error {
 	return err
 }
 
-// ArchiveRow is one archived conversation.
-type ArchiveRow struct {
-	ConversationID string
-	Assistant      string
-	CWD            string
-	Place          string
-	// Title is the label the Session row showed when it was archived.
-	Title string
-	// Persona is the built-in persona the Session was launched with; empty
-	// for none.
-	Persona    string
-	Backend    string
-	ArchivedAt time.Time
-}
-
 // ArchiveSession writes row, replacing any row the conversation had, keeps
 // only the keep most recently archived rows, and answers how many it dropped.
-func (s *Store) ArchiveSession(ctx context.Context, row ArchiveRow, keep int) (int64, error) {
+func (s *Store) ArchiveSession(ctx context.Context, row ledger.ArchiveRow, keep int) (int64, error) {
 	if row.ConversationID == "" {
 		return 0, errors.New("a conversation with no id is not archived")
 	}
@@ -114,7 +100,7 @@ func (s *Store) ArchiveSession(ctx context.Context, row ArchiveRow, keep int) (i
 
 // ArchivedSessions is every archived conversation, most recently archived
 // first.
-func (s *Store) ArchivedSessions(ctx context.Context) ([]ArchiveRow, error) {
+func (s *Store) ArchivedSessions(ctx context.Context) ([]ledger.ArchiveRow, error) {
 	if err := sqlitedb.Reading(); err != nil {
 		return nil, err
 	}
@@ -125,9 +111,9 @@ func (s *Store) ArchivedSessions(ctx context.Context) ([]ArchiveRow, error) {
 		return nil, sqlitedb.Classify(err)
 	}
 	defer rows.Close()
-	out := []ArchiveRow{}
+	out := []ledger.ArchiveRow{}
 	for rows.Next() {
-		var r ArchiveRow
+		var r ledger.ArchiveRow
 		var at int64
 		if err := rows.Scan(&r.ConversationID, &r.Assistant, &r.CWD, &r.Place, &r.Title, &r.Persona,
 			&r.Backend, &at); err != nil {

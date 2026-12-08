@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 func TestMachineReclaimSummaryGroupsWithoutDisclosingPrivateRows(t *testing.T) {
@@ -18,7 +19,7 @@ func TestMachineReclaimSummaryGroupsWithoutDisclosingPrivateRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	for _, row := range []store.Reclaim{
+	for _, row := range []ledger.Reclaim{
 		{Task: "fictional-task-a", Subject: "worktree", Outcome: "kept", Reason: "preserve_failed", Detail: []byte(`{"path":"/fictional/private/task-a"}`)},
 		{Task: "fictional-task-f", Subject: "worktree", Outcome: "kept", Reason: "preserve_failed"},
 		{Task: "fictional-task-b", Subject: "task_dir", Outcome: "kept", Reason: "within_grace"},

@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -46,7 +47,7 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 			Title: "child " + id, ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 			Root: &orchestrator.RootRef{SessionID: "root-conv", Assistant: "claude"}}
 		body, _ := json.Marshal(r)
-		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
+		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
 			State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: orchestrator.HashSecret("s"),
 			Record: body}, nil); err != nil {
 			t.Fatal(err)

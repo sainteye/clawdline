@@ -7,10 +7,12 @@ import (
 	"strings"
 
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -329,10 +331,10 @@ func (s *workCore) agentFinishItem(w http.ResponseWriter, r *http.Request, id st
 		SessionID: body.SessionID, Verification: body.Verification, Landing: landing,
 		NoLandingReason: body.NoLandingReason, Deployment: body.Deployment,
 		NoDeploymentReason: body.NoDeploymentReason, Actor: body.SessionID,
-		Effects: []store.Effect{workV2CompletionEffect(item, body.SessionID, s.runtime.ProductLanguage())}},
-		func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		Effects: []ledger.Effect{workV2CompletionEffect(item, body.SessionID, s.runtime.ProductLanguage())}},
+		func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 			answer = workV2Answer(s.ItemWire(catalog, v))
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
 		refuse(withDetections(err, detections))

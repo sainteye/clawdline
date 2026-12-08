@@ -15,7 +15,9 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/repository"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
@@ -90,10 +92,10 @@ type WorkRuntime struct {
 	IssueRun                  func(context.Context, *http.Request, session.Session, string)
 	IssueSyncTarget           func(http.ResponseWriter, *http.Request, string, *workv2.IssueSyncRequest) (*work.IssueTarget, bool)
 	WakeIssueSync             func()
-	Receipted                 func(http.ResponseWriter, *http.Request, store.ReceiptKey, string, func(int) bool, func(http.ResponseWriter))
+	Receipted                 func(http.ResponseWriter, *http.Request, receipt.Key, string, func(int) bool, func(http.ResponseWriter))
 	RunIntent                 func(func()) bool
 	SuggestPersona            func(context.Context, planner.PersonaRequest, string) (planner.PersonaSuggestion, error)
-	ReplaceMachineItemReceipt func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error
+	ReplaceMachineItemReceipt func(context.Context, receipt.Key, receipt.Answer) error
 	WorkflowSettingsChanged   func(map[string]any, nextconfig.Values)
 	Close                     WorkCloseRuntime
 }
@@ -146,20 +148,20 @@ type WorkV2Hooks struct {
 	RefreshWorkViewer            func(context.Context, session.Session)
 	WorkAutoCloseViewer          func(context.Context, session.Session) string
 	RootCloseReport              func(context.Context, orchestrator.RootAssignment, session.Session, int64, bool) (WorkRootCloseReport, time.Time, string)
-	ChildCloseProof              func(context.Context, orchestrator.Record, session.Session, store.Event) string
+	ChildCloseProof              func(context.Context, orchestrator.Record, session.Session, ledger.Event) string
 }
 
 // TaskSecret reads the credential for a child task's request.
 func TaskSecret(r *http.Request) string { return taskSecret(r) }
 
 // ClaimOnce claims a write or returns its previously filed answer.
-func ClaimOnce(st *store.Store, w http.ResponseWriter, r *http.Request, key store.ReceiptKey, digest string,
-	policy store.ReceiptPolicy, mismatch string) (*store.ReceiptAnswer, bool) {
+func ClaimOnce(st *store.Store, w http.ResponseWriter, r *http.Request, key receipt.Key, digest string,
+	policy receipt.Policy, mismatch string) (*receipt.Answer, bool) {
 	return ClaimReceipt(st.Tasks.Receipts, w, r, key, digest, policy, mismatch)
 }
 
 // BeginWorkV2Write claims the work-system receipt or answers a replay.
-func BeginWorkV2Write(st *store.Store, w http.ResponseWriter, r *http.Request, actor string, body []byte) (store.ReceiptKey, bool) {
+func BeginWorkV2Write(st *store.Store, w http.ResponseWriter, r *http.Request, actor string, body []byte) (receipt.Key, bool) {
 	return beginWorkV2Write(st, w, r, actor, body)
 }
 

@@ -13,8 +13,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
@@ -31,9 +33,9 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 	r := orchestrator.Record{ID: id, Title: "Completed task", Assistant: "claude",
 		State: orchestrator.StateSuccess, CreatedAt: end.Add(-time.Minute), FinishedAt: end,
 		ChildTerminalID: "%1", ChildBackend: "tmux", Result: &taskdir.Result{Summary: "Retained after closing"}}
-	_, err := s.broker.Store.(*store.BrokerStore).Store.Tasks.Broker.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, State: string(r.State),
-		Assistant: r.Assistant, CreatedAt: r.CreatedAt, Record: r.Encode()}, nil, nil, func(tx *store.Tx) error {
-		return tx.PutLinger(store.Linger{Task: id, Pane: r.ChildTerminalID, Backend: r.ChildBackend,
+	_, err := s.broker.Store.(*store.BrokerStore).Store.Tasks.Broker.CreateBrokerTaskTx(ctx, ledger.BrokerRow{ID: id, State: string(r.State),
+		Assistant: r.Assistant, CreatedAt: r.CreatedAt, Record: r.Encode()}, nil, nil, func(tx *taskstore.Tx) error {
+		return tx.PutLinger(ledger.Linger{Task: id, Pane: r.ChildTerminalID, Backend: r.ChildBackend,
 			Deadline: deadline, CreatedAt: end})
 	})
 	if err != nil {

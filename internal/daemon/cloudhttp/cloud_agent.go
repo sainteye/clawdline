@@ -40,9 +40,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -83,7 +84,7 @@ func (s *Service) cloudPairingAgentRoute(w http.ResponseWriter, r *http.Request)
 		if actor == "" {
 			actor = "local"
 		}
-		daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, store.ReceiptKey{Scope: scopePairingAgent, Actor: actor, Key: key},
+		daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, receipt.Key{Scope: scopePairingAgent, Actor: actor, Key: key},
 			httptransport.RequestDigest(raw), func(status int) bool { return status < 500 && status != http.StatusTooManyRequests },
 			func(w http.ResponseWriter) { s.startPairingAgent(w, r, raw) })
 		return

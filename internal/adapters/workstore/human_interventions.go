@@ -8,12 +8,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
-)
-
-var (
-	ErrHumanInterventionsFull    = errors.New("human interventions full")
-	ErrHumanInterventionNotFound = errors.New("human intervention not found")
 )
 
 const humanInterventionSchema = `
@@ -95,7 +91,7 @@ func (t *InterventionTx) AddHumanIntervention(v work.HumanIntervention, at time.
 		return err
 	}
 	if open >= t.s.policy.OpenInterventions {
-		return ErrHumanInterventionsFull
+		return ledger.ErrHumanInterventionsFull
 	}
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM human_interventions`).Scan(&total); err != nil {
 		return err
@@ -110,7 +106,7 @@ func (t *InterventionTx) AddHumanIntervention(v work.HumanIntervention, at time.
 			return err
 		}
 		if n == 0 {
-			return ErrHumanInterventionsFull
+			return ledger.ErrHumanInterventionsFull
 		}
 		if _, err = t.tx.ExecContext(t.ctx, `UPDATE human_interventions_retention SET pruned_resolved=pruned_resolved+1,last_pruned_at=? WHERE singleton=1`, at.Unix()); err != nil {
 			return err
@@ -132,7 +128,7 @@ func (t *InterventionTx) AddHumanIntervention(v work.HumanIntervention, at time.
 func (t *InterventionTx) HumanIntervention(id string) (work.HumanIntervention, error) {
 	v, err := scanHumanIntervention(t.tx.QueryRowContext(t.ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return v, ErrHumanInterventionNotFound
+		return v, ledger.ErrHumanInterventionNotFound
 	}
 	return v, err
 }
@@ -142,7 +138,7 @@ func (t *InterventionTx) HumanIntervention(id string) (work.HumanIntervention, e
 func (s *WorkflowStore) HumanIntervention(ctx context.Context, id string) (work.HumanIntervention, error) {
 	v, err := scanHumanIntervention(s.base.Reader().QueryRowContext(ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return v, ErrHumanInterventionNotFound
+		return v, ledger.ErrHumanInterventionNotFound
 	}
 	return v, err
 }
@@ -154,7 +150,7 @@ func (t *InterventionTx) PutHumanIntervention(prev, next work.HumanIntervention)
 			return err
 		}
 		if open >= t.s.policy.OpenInterventions {
-			return ErrHumanInterventionsFull
+			return ledger.ErrHumanInterventionsFull
 		}
 	}
 	var read, resolved any

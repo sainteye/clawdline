@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -119,7 +121,7 @@ type DiscoveryDecision struct {
 }
 
 func (d *DiscoveryService) JudgeDiscovery(ctx context.Context, machine, bot, id, actor string, c DiscoveryDecision,
-	receipt func(WorkV2View) (store.ReceiptKey, store.ReceiptAnswer)) (int64, error) {
+	receipt func(WorkV2View) (domainreceipt.Key, domainreceipt.Answer)) (int64, error) {
 	var effect int64
 	err := d.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		view, err := d.judgeDiscovery(tx, machine, bot, id, actor, c)
@@ -153,7 +155,7 @@ func (d *DiscoveryService) judgeDiscovery(tx *store.WorkV2Tx, machine, bot, id, 
 			return err
 		}
 		if p.Version != c.Version {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		now := time.Now().UTC()
 		if c.Decision == "undo" {

@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -134,7 +134,7 @@ func TestAnAgentCloseWaitsForItsChildrenAndTheirNotices(t *testing.T) {
 		Title: "a child", ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 		Root: &orchestrator.RootRef{SessionID: s.row.ConversationID, Assistant: "claude"}}
 	body, _ := json.Marshal(r)
-	if _, err := s.store.Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
 		State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: orchestrator.HashSecret("s"),
 		Record: body}, nil); err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestAnAgentCloseWaitsForItsChildrenAndTheirNotices(t *testing.T) {
 func TestAnAgentCloseWithUnreadableChildrenIsUnknown(t *testing.T) {
 	s := newCloseFixture(t)
 	const id = "c6f30000-0000-4000-8000-0000000000c2"
-	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: id, Project: "/p",
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: id, Project: "/p",
 		Assistant: "claude", State: "briefed", CreatedAt: time.Now(), SecretHash: orchestrator.HashSecret("s"),
 		Record: []byte(`{"not a record"`)}, nil); err != nil {
 		t.Fatal(err)

@@ -19,6 +19,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -55,8 +56,8 @@ func TestSecretHandoffReceiptCannotVerifyASecretGuess(t *testing.T) {
 	if submitted.Code != http.StatusOK {
 		t.Fatalf("submit: %d %s", submitted.Code, submitted.Body)
 	}
-	k := store.ReceiptKey{Scope: "work", Actor: s.actor, Key: key}
-	if claim, err := s.runtime.Store.Tasks.Receipts.LookupReceipt(t.Context(), k); err != nil || claim.Outcome != store.ReceiptReplay {
+	k := receipt.Key{Scope: "work", Actor: s.actor, Key: key}
+	if claim, err := s.runtime.Store.Tasks.Receipts.LookupReceipt(t.Context(), k); err != nil || claim.Outcome != receipt.Replay {
 		t.Fatalf("submission receipt missing: %s %v", claim.Outcome, err)
 	}
 	for name, digest := range map[string]string{
@@ -67,8 +68,8 @@ func TestSecretHandoffReceiptCannotVerifyASecretGuess(t *testing.T) {
 		"value hash":                     fmt.Sprintf("%x", sha256.Sum256([]byte(value))),
 	} {
 		t.Run(name, func(t *testing.T) {
-			claim, err := s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, time.Now())
-			if err != nil || claim.Outcome != store.ReceiptMismatch {
+			claim, err := s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, receipt.Policy{}, time.Now())
+			if err != nil || claim.Outcome != receipt.Mismatch {
 				t.Fatalf("durable receipt verifies a secret guess: outcome=%s error=%v", claim.Outcome, err)
 			}
 		})
@@ -133,14 +134,14 @@ func TestSecretHandoffLegacyReceiptFailsClosedWithoutRewritingIt(t *testing.T) {
 			s, source, target := newHandoffFixture(t)
 			id, path := secretHandoffReceiptNote(t, s, source, target, "create")
 			const body = `{"value":"legacy fixture"}`
-			k := store.ReceiptKey{Scope: "work", Actor: s.actor, Key: "legacy"}
+			k := receipt.Key{Scope: "work", Actor: s.actor, Key: "legacy"}
 			digest := httptransport.RequestDigest([]byte(http.MethodPost), []byte(path), []byte(body))
 			now := time.Now()
-			claim, err := s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, now)
-			if err != nil || claim.Outcome != store.ReceiptNew {
+			claim, err := s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, receipt.Policy{}, now)
+			if err != nil || claim.Outcome != receipt.New {
 				t.Fatalf("seed legacy receipt: %s %v", claim.Outcome, err)
 			}
-			wantOutcome := store.ReceiptPending
+			wantOutcome := receipt.Pending
 			if state != "pending" {
 				note, err := s.runtime.Store.Work.Workflow.HumanIntervention(t.Context(), id)
 				if err != nil {
@@ -151,10 +152,10 @@ func TestSecretHandoffLegacyReceiptFailsClosedWithoutRewritingIt(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				wantOutcome = store.ReceiptReplay
+				wantOutcome = receipt.Replay
 				if state == "expired" {
-					wantOutcome = store.ReceiptExpired
-					claim, err = s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, now.Add(25*time.Hour))
+					wantOutcome = receipt.Expired
+					claim, err = s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, receipt.Policy{}, now.Add(25*time.Hour))
 					if err != nil || claim.Outcome != wantOutcome {
 						t.Fatalf("expire fixture: %s %v", claim.Outcome, err)
 					}
@@ -165,7 +166,7 @@ func TestSecretHandoffLegacyReceiptFailsClosedWithoutRewritingIt(t *testing.T) {
 				t.Fatalf("legacy retry was not refused: %d %s", retry.Code, retry.Body)
 			}
 			// Compatibility is fail-closed, not an automatic data migration.
-			claim, err = s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, now)
+			claim, err = s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, receipt.Policy{}, now)
 			if err != nil || claim.Outcome != wantOutcome {
 				t.Fatalf("legacy receipt was rewritten: %s %v", claim.Outcome, err)
 			}

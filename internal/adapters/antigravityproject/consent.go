@@ -34,8 +34,8 @@ const (
 )
 
 type consentStore interface {
-	AntigravityProjectConsent(context.Context, string) (store.AntigravityProjectConsent, error)
-	ApplyAntigravityProjectConsent(context.Context, store.AntigravityConsentCommand) (store.AntigravityProjectConsent, error)
+	AntigravityProjectConsent(context.Context, string) (usagestore.AntigravityProjectConsent, error)
+	ApplyAntigravityProjectConsent(context.Context, usagestore.AntigravityConsentCommand) (usagestore.AntigravityProjectConsent, error)
 }
 
 // Resolve must prove canonical catalog membership, including linked-worktree
@@ -78,13 +78,13 @@ type Plan struct {
 }
 
 type Outcome struct {
-	Consent store.AntigravityProjectConsent
+	Consent usagestore.AntigravityProjectConsent
 	// unknown includes an unreadable or uncertain filesystem effect.
 	Hooks string
 }
 
 type Policy struct {
-	Consent                                  store.AntigravityProjectConsent
+	Consent                                  usagestore.AntigravityProjectConsent
 	RevisionDigest, HookDigest, HelperDigest string
 }
 
@@ -94,7 +94,7 @@ func digest(value any) string {
 	return hex.EncodeToString(sum[:])
 }
 func identity(v string) bool {
-	if len(v) == 0 || len(v) > store.AntigravityConsentIdentityBytesLimit {
+	if len(v) == 0 || len(v) > usagestore.AntigravityConsentIdentityBytesLimit {
 		return false
 	}
 	for _, c := range v {
@@ -124,7 +124,7 @@ func (m *Manager) helperImage(ctx context.Context) (antigravity.ImageFingerprint
 	}
 	return image, nil
 }
-func (m *Manager) stable(ctx context.Context, root, workspace string, want store.AntigravityProjectConsent, helper bool) error {
+func (m *Manager) stable(ctx context.Context, root, workspace string, want usagestore.AntigravityProjectConsent, helper bool) error {
 	currentRoot, err := m.root(ctx, workspace)
 	if err != nil {
 		return err
@@ -183,7 +183,7 @@ func (m *Manager) Check(ctx context.Context, workspace string) (Policy, error) {
 	if err != nil {
 		return Policy{}, err
 	}
-	if cur.Phase != store.AntigravityConsentActive {
+	if cur.Phase != usagestore.AntigravityConsentActive {
 		return Policy{}, NotActive
 	}
 	image, err := m.helperImage(ctx)
@@ -202,7 +202,7 @@ func (m *Manager) Check(ctx context.Context, workspace string) (Policy, error) {
 	}
 	return Policy{Consent: cur, RevisionDigest: digest(struct {
 		Root    string
-		Consent store.AntigravityProjectConsent
+		Consent usagestore.AntigravityProjectConsent
 	}{root, cur}), HookDigest: installed.Digest, HelperDigest: image.Digest}, nil
 }
 
@@ -251,7 +251,7 @@ func (m *Manager) Enable(ctx context.Context, plan Plan, actor, key, operation s
 	}{Scope, plan, operation})
 	startKey := digest([]string{"start", key})
 	finishKey := digest([]string{"activate", key})
-	cmd := store.AntigravityConsentCommand{ProjectRoot: root, Action: store.AntigravityConsentPrepare, ExpectedRevision: plan.Revision, OperationID: op, HelperSHA256: plan.HelperDigest, PlanSHA256: plan.ManagedDigest, Actor: actor, Key: startKey}
+	cmd := usagestore.AntigravityConsentCommand{ProjectRoot: root, Action: usagestore.AntigravityConsentPrepare, ExpectedRevision: plan.Revision, OperationID: op, HelperSHA256: plan.HelperDigest, PlanSHA256: plan.ManagedDigest, Actor: actor, Key: startKey}
 	prepared, err := m.store.ApplyAntigravityProjectConsent(ctx, cmd)
 	if err != nil {
 		return Outcome{}, err
@@ -261,7 +261,7 @@ func (m *Manager) Enable(ctx context.Context, plan Plan, actor, key, operation s
 		return Outcome{}, err
 	}
 	// A completed retry is status-only, never another install or activation.
-	if cur.Phase == store.AntigravityConsentActive && cur.OperationID == prepared.OperationID && cur.Revision == prepared.Revision+1 && cur.HelperSHA256 == prepared.HelperSHA256 && cur.PlanSHA256 == prepared.PlanSHA256 {
+	if cur.Phase == usagestore.AntigravityConsentActive && cur.OperationID == prepared.OperationID && cur.Revision == prepared.Revision+1 && cur.HelperSHA256 == prepared.HelperSHA256 && cur.PlanSHA256 == prepared.PlanSHA256 {
 		checked, err := m.Check(ctx, plan.Workspace)
 		if err != nil {
 			return Outcome{Consent: cur, Hooks: "unknown"}, err
@@ -303,7 +303,7 @@ func (m *Manager) Enable(ctx context.Context, plan Plan, actor, key, operation s
 	if err := m.stable(ctx, root, plan.Workspace, prepared, true); err != nil {
 		return Outcome{Consent: prepared, Hooks: "installed"}, err
 	}
-	cmd.Action = store.AntigravityConsentActivate
+	cmd.Action = usagestore.AntigravityConsentActivate
 	cmd.ExpectedRevision = prepared.Revision
 	cmd.Key = finishKey
 	active, err := m.store.ApplyAntigravityProjectConsent(ctx, cmd)
@@ -333,7 +333,7 @@ func (m *Manager) EnsureWorkspace(ctx context.Context, workspace string) (Policy
 	if err != nil {
 		return Policy{}, err
 	}
-	if cur.Phase != store.AntigravityConsentActive {
+	if cur.Phase != usagestore.AntigravityConsentActive {
 		return Policy{}, NotActive
 	}
 	image, err := m.helperImage(ctx)
@@ -381,7 +381,7 @@ func (m *Manager) Disable(ctx context.Context, workspace string, revision int64,
 		Scope, Root, Workspace, Operation string
 		Revision                          int64
 	}{Scope, root, workspace, operation, revision})
-	cmd := store.AntigravityConsentCommand{ProjectRoot: root, Action: store.AntigravityConsentDisable, ExpectedRevision: revision, OperationID: op, Actor: actor, Key: digest([]string{"start", key})}
+	cmd := usagestore.AntigravityConsentCommand{ProjectRoot: root, Action: usagestore.AntigravityConsentDisable, ExpectedRevision: revision, OperationID: op, Actor: actor, Key: digest([]string{"start", key})}
 	disabled, err := m.store.ApplyAntigravityProjectConsent(ctx, cmd)
 	if err != nil {
 		return Outcome{}, err
@@ -421,7 +421,7 @@ func (m *Manager) Disable(ctx context.Context, workspace string, revision int64,
 // preview or file inspection remains explicit while durable revocation stays
 // available. No path or private operation identity crosses the HTTP boundary.
 type Snapshot struct {
-	Consent       store.AntigravityProjectConsent
+	Consent       usagestore.AntigravityProjectConsent
 	Preview       *Plan
 	Hooks, Reason string
 }
@@ -447,7 +447,7 @@ func (m *Manager) Status(ctx context.Context, workspace string) (Snapshot, error
 			out.Reason = string(HooksUnverified)
 		}
 	}
-	if cur.Phase == store.AntigravityConsentActive {
+	if cur.Phase == usagestore.AntigravityConsentActive {
 		checked, e := m.Check(ctx, workspace)
 		if e == nil && checked.Consent == cur {
 			out.Hooks = "installed"

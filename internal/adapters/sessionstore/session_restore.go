@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // Which assistant sessions were open, per boot of the machine
@@ -112,68 +113,6 @@ func EnsureRestoreSchema(db *sql.DB) error {
 	return nil
 }
 
-// The two answers a person can give about a row. A row with neither is still
-// on offer.
-const (
-	RestoreRestored  = "restored"
-	RestoreDismissed = "dismissed"
-)
-
-// RestoreRow is one conversation that was open in one boot.
-type RestoreRow struct {
-	ConversationID string
-	Assistant      string
-	CWD            string
-	Place          string
-	Title          string
-	Backend        string
-	// Persona is the built-in persona the session's command line was
-	// launched with, as the reading saw it; empty for none. Restoring the
-	// conversation launches it with the same one.
-	Persona   string
-	FirstSeen time.Time
-	LastSeen  time.Time
-	// Resolution is empty, RestoreRestored or RestoreDismissed.
-	Resolution string
-	ResolvedAt time.Time
-	// GoneAt is when the first complete reading that no longer showed the
-	// conversation was taken; zero while it is open.
-	GoneAt time.Time
-	// ClosedAt is when the person closed it through this daemon; zero when
-	// they did not, or when it was open again afterwards.
-	ClosedAt time.Time
-}
-
-// RestoreBoot is one boot this store has rows, or had a reading, for.
-type RestoreBoot struct {
-	ID        string
-	FirstSeen time.Time
-	LastSeen  time.Time
-}
-
-// RecordBoot makes boot's rows exactly rows, as of now, and keeps only the
-// keep most recently seen boots, boot among them.
-//
-// A row already there keeps its first_seen and its resolution; a row no longer
-// in rows is removed. The boot itself is stamped seen now whatever rows holds,
-// including none.
-// BootReading is one complete reading of the machine, as RecordBoot keeps it.
-type BootReading struct {
-	Boot string
-	// Rows is every conversation the reading showed.
-	Rows []RestoreRow
-	// At is when the reading is recorded. ScannedAt is when the scan behind
-	// it began; zero is At.
-	At, ScannedAt time.Time
-	// KeepBoots is how many of the most recently seen boots are kept, Boot
-	// among them; KeepRows how many rows one boot keeps.
-	KeepBoots, KeepRows int
-	// Unread are the backends the reading did not look at (a terminal the
-	// person turned off). A row of one of them that the reading does not
-	// show is left as it is: not shown is not gone when nobody looked.
-	Unread []string
-}
-
 // RecordBoot brings the boot's rows up to date with one complete reading, and
 // answers how many rows went past KeepRows.
 //
@@ -186,7 +125,7 @@ type BootReading struct {
 //
 // A row closed through this daemon stays closed while the reading's scan began
 // no later than the close: that scan saw the terminal before it was taken.
-func (s *Store) RecordBoot(ctx context.Context, rd BootReading) (int64, error) {
+func (s *Store) RecordBoot(ctx context.Context, rd ledger.BootReading) (int64, error) {
 	if rd.Boot == "" {
 		return 0, errors.New("a boot with no id is not recorded")
 	}
@@ -312,20 +251,20 @@ func (s *Store) CloseRestore(ctx context.Context, boot, conversation string, now
 }
 
 // PreviousBoot is the most recently seen boot that is not current.
-func (s *Store) PreviousBoot(ctx context.Context, current string) (RestoreBoot, bool, error) {
+func (s *Store) PreviousBoot(ctx context.Context, current string) (ledger.RestoreBoot, bool, error) {
 	if err := sqlitedb.Reading(); err != nil {
-		return RestoreBoot{}, false, err
+		return ledger.RestoreBoot{}, false, err
 	}
-	var b RestoreBoot
+	var b ledger.RestoreBoot
 	var first, last int64
 	err := s.base.Reader().QueryRowContext(ctx,
 		`SELECT boot_id, first_seen, last_seen FROM restore_boots WHERE boot_id != ?
 		 ORDER BY last_seen DESC, boot_id DESC LIMIT 1`, current).Scan(&b.ID, &first, &last)
 	if err == sql.ErrNoRows {
-		return RestoreBoot{}, false, nil
+		return ledger.RestoreBoot{}, false, nil
 	}
 	if err != nil {
-		return RestoreBoot{}, false, sqlitedb.Classify(err)
+		return ledger.RestoreBoot{}, false, sqlitedb.Classify(err)
 	}
 	b.FirstSeen, b.LastSeen = time.Unix(first, 0), time.Unix(last, 0)
 	return b, true, nil
@@ -333,7 +272,7 @@ func (s *Store) PreviousBoot(ctx context.Context, current string) (RestoreBoot, 
 
 // RestoreRows is every row of one boot, resolved or not, most recently seen
 // first.
-func (s *Store) RestoreRows(ctx context.Context, boot string) ([]RestoreRow, error) {
+func (s *Store) RestoreRows(ctx context.Context, boot string) ([]ledger.RestoreRow, error) {
 	if err := sqlitedb.Reading(); err != nil {
 		return nil, err
 	}
@@ -346,9 +285,9 @@ func (s *Store) RestoreRows(ctx context.Context, boot string) ([]RestoreRow, err
 		return nil, sqlitedb.Classify(err)
 	}
 	defer rows.Close()
-	out := []RestoreRow{}
+	out := []ledger.RestoreRow{}
 	for rows.Next() {
-		var r RestoreRow
+		var r ledger.RestoreRow
 		var first, last int64
 		var resolution sql.NullString
 		var resolved, gone, closed sql.NullInt64
@@ -376,7 +315,7 @@ func (s *Store) RestoreRows(ctx context.Context, boot string) ([]RestoreRow, err
 // one of them when ids is nil — the resolution, and answers how many it
 // changed. A row already resolved keeps its first answer.
 func (s *Store) ResolveRestore(ctx context.Context, boot string, ids []string, resolution string, now time.Time) (int64, error) {
-	if resolution != RestoreRestored && resolution != RestoreDismissed {
+	if resolution != ledger.RestoreRestored && resolution != ledger.RestoreDismissed {
 		return 0, errors.New("unknown resolution " + resolution)
 	}
 	if ids != nil && len(ids) == 0 {

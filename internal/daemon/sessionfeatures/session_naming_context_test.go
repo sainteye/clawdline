@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -39,7 +40,7 @@ func TestNamingReadsTheAssignmentNotItsLaunchLine(t *testing.T) {
 		Assignment: orchestrator.Assignment{Objective: "Smart naming does not work", Scope: "The error in the picture",
 			Constraints: "Own only this item", RelevantReferences: "none", Acceptance: "Land and deploy"}}
 	body, _ := json.Marshal(a)
-	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: id, State: a.State,
+	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{ID: id, State: a.State,
 		Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}

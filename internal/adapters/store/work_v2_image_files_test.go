@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -95,10 +97,10 @@ func TestAMissingOrDifferentFileIsANamedRefusal(t *testing.T) {
 		bytes []byte
 		want  error
 	}{
-		{"other bytes, same length", bytes.Repeat([]byte{'x'}, len(data)), ErrReferenceImageMismatch},
-		{"shorter", data[:4], ErrReferenceImageMismatch},
-		{"longer", append(append([]byte{}, data...), 'x'), ErrReferenceImageMismatch},
-		{"gone", nil, ErrReferenceImageMissing},
+		{"other bytes, same length", bytes.Repeat([]byte{'x'}, len(data)), workstore.ErrReferenceImageMismatch},
+		{"shorter", data[:4], workstore.ErrReferenceImageMismatch},
+		{"longer", append(append([]byte{}, data...), 'x'), workstore.ErrReferenceImageMismatch},
+		{"gone", nil, workstore.ErrReferenceImageMissing},
 	} {
 		if c.bytes == nil {
 			if err := os.Remove(path); err != nil {
@@ -161,7 +163,7 @@ func TestATodoIsTypedWithItsPicturesFromFiles(t *testing.T) {
 	if err := os.Remove(filepath.Join(workstore.ReferenceImagesDir(dir), b+".jpg")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Work.Media.DirectTodoV2ImagePayloads(ctx, "todo-files"); !errors.Is(err, ErrReferenceImageMissing) {
+	if _, err := s.Work.Media.DirectTodoV2ImagePayloads(ctx, "todo-files"); !errors.Is(err, workstore.ErrReferenceImageMissing) {
 		t.Fatalf("a missing picture answered %v", err)
 	}
 }
@@ -350,8 +352,8 @@ func TestBoardWriteSettlesNestedWorkV2Changes(t *testing.T) {
 	next := prev
 	next.Title = "Updated title"
 	next.Version++
-	var changes []WorkV2Change
-	s.Work.Items.ObserveWorkV2(func(batch []WorkV2Change) { changes = append(changes, batch...) })
+	var changes []ledger.WorkV2Change
+	s.Work.Items.ObserveWorkV2(func(batch []ledger.WorkV2Change) { changes = append(changes, batch...) })
 
 	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error {
 		if err := tx.WorkV2(func(v *WorkV2Tx) error {
@@ -393,7 +395,7 @@ func legacyImageStore(t *testing.T, n int) (string, map[string][]byte) {
 		t.Fatal(err)
 	}
 	s.Close()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile)+"?_foreign_keys=1")
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile)+"?_foreign_keys=1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +441,7 @@ func legacyImageStore(t *testing.T, n int) (string, map[string][]byte) {
 func TestTheMoveToFilesResumesAfterAFailureAndIsIdempotent(t *testing.T) {
 	dir, blobs := legacyImageStore(t, 5)
 	const firstUncommitted = "48000000-0000-4000-8000-000000000002"
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +548,7 @@ func countFiles(t *testing.T, dir string) int {
 // cleared, and says which row.
 func TestAnIDThatCannotNameAFileStopsTheMove(t *testing.T) {
 	dir, _ := legacyImageStore(t, 1)
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}

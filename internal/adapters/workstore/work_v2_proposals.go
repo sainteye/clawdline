@@ -3,6 +3,7 @@ package workstore
 import (
 	"context"
 	"database/sql"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -34,7 +35,7 @@ func (t *ProposalTx) CreateProposal(p work.ProposalV2) error {
 		return err
 	}
 	if n >= t.s.policy.Proposals {
-		return ErrWorkV2ProposalsFull
+		return ledger.ErrWorkV2ProposalsFull
 	}
 	return t.insertProposal(p)
 }

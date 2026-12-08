@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -21,9 +22,9 @@ func TestDirectSessionLandingClosesAndRemainsInRecentHistory(t *testing.T) {
 	}
 	advance := func(next work.Phase, verification string, landing *VerifiedLandingV2, deployment string) {
 		t.Helper()
-		var effects []store.Effect
+		var effects []ledger.Effect
 		if next == work.PhaseDone {
-			effects = []store.Effect{{Kind: "work.item.completed.push", Subject: v.Item.ID,
+			effects = []ledger.Effect{{Kind: "work.item.completed.push", Subject: v.Item.ID,
 				Payload: []byte(`{"work_id":"` + v.Item.ID + `","title":"Board item completed","body":"Owned work","tag":"work-item-` + v.Item.ID + `"}`)}}
 		}
 		owned, err = w.Advance(context.Background(), v.Item.ID, AdvanceWorkV2{ExpectedVersion: owned.Item.Version,
@@ -47,7 +48,7 @@ func TestDirectSessionLandingClosesAndRemainsInRecentHistory(t *testing.T) {
 		t.Fatalf("completion time/effect: %+v", owned)
 	}
 	effects, err := workV2Store(t, w).Tasks.Outbox.Effects(context.Background(), "work.item.completed.push", v.Item.ID)
-	if err != nil || len(effects) != 1 || effects[0].State != store.EffectPending {
+	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectPending {
 		t.Fatalf("completion push was not recorded with the item: %+v %v", effects, err)
 	}
 	recent, truncated, err := w.RecentlyCompleted(context.Background(), "session-a")
@@ -105,7 +106,7 @@ func TestTheCompletingAgentCanRetractAMistakenCompletion(t *testing.T) {
 		}
 	}
 	advance(work.PhaseImplementing, "", nil, "")
-	var due store.WorkGateDue
+	var due ledger.WorkGateDue
 	owned, due = enterVerificationForTest(t, w, owned)
 	owned = passVerificationForTest(t, w, due)
 	advance(work.PhaseMerging, "tests passed", nil, "")

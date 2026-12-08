@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -113,15 +113,15 @@ func TestRouteSessionSendStageTimingCoversBodyReceiptAndFinish(t *testing.T) {
 	t.Run("receipt wait then replay attributes time to receipt", func(t *testing.T) {
 		s, rt, handler, id, token := newSendHarness(t)
 		raw := []byte(`{"text":"hello"}`)
-		key := store.ReceiptKey{Scope: "sessions", Actor: id, Key: "slow-replay-key"}
+		key := receipt.Key{Scope: "sessions", Actor: id, Key: "slow-replay-key"}
 		digest := httptransport.RequestDigest([]byte(http.MethodPost), []byte("/v1/sessions/%251/send"), raw)
-		claim, err := s.store.Tasks.Receipts.ClaimReceipt(context.Background(), key, digest, store.ReceiptPolicy{Window: 2 * time.Hour}, time.Now())
-		if err != nil || claim.Outcome != store.ReceiptNew {
+		claim, err := s.store.Tasks.Receipts.ClaimReceipt(context.Background(), key, digest, receipt.Policy{Window: 2 * time.Hour}, time.Now())
+		if err != nil || claim.Outcome != receipt.New {
 			t.Fatalf("seed ClaimReceipt: %+v %v", claim, err)
 		}
 		go func() {
 			time.Sleep(550 * time.Millisecond)
-			_ = s.store.Tasks.Receipts.CompleteReceipt(context.Background(), key, store.ReceiptAnswer{
+			_ = s.store.Tasks.Receipts.CompleteReceipt(context.Background(), key, receipt.Answer{
 				Status: http.StatusOK,
 				Body:   []byte(`{"ok":true,"id":"%1","action":"typed"}`),
 			})
@@ -155,10 +155,10 @@ func TestRouteSessionSendStageTimingCoversBodyReceiptAndFinish(t *testing.T) {
 	t.Run("receipt wait then cancel attributes time to receipt", func(t *testing.T) {
 		s, rt, handler, id, token := newSendHarness(t)
 		raw := []byte(`{"text":"hello"}`)
-		key := store.ReceiptKey{Scope: "sessions", Actor: id, Key: "slow-cancel-key"}
+		key := receipt.Key{Scope: "sessions", Actor: id, Key: "slow-cancel-key"}
 		digest := httptransport.RequestDigest([]byte(http.MethodPost), []byte("/v1/sessions/%251/send"), raw)
-		claim, err := s.store.Tasks.Receipts.ClaimReceipt(context.Background(), key, digest, store.ReceiptPolicy{Window: 2 * time.Hour}, time.Now())
-		if err != nil || claim.Outcome != store.ReceiptNew {
+		claim, err := s.store.Tasks.Receipts.ClaimReceipt(context.Background(), key, digest, receipt.Policy{Window: 2 * time.Hour}, time.Now())
+		if err != nil || claim.Outcome != receipt.New {
 			t.Fatalf("seed ClaimReceipt: %+v %v", claim, err)
 		}
 

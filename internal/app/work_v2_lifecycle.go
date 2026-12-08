@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -28,7 +29,7 @@ type AdvanceWorkV2 struct {
 	Deployment         string
 	NoDeploymentReason string
 	Actor              string
-	Effects            []store.Effect
+	Effects            []ledger.Effect
 	// Candidate is required only for implementing -> verifying on a cycle
 	// whose verify snapshot is on. The HTTP adapter constructs it from a
 	// registered, exact, tracked-clean same-Project worktree.
@@ -68,7 +69,7 @@ func (w *WorkSystemV2) Advance(ctx context.Context, id string, c AdvanceWorkV2, 
 			return err
 		}
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		next, effectIDs, err := w.advanceTx(tx, id, prev, c)
 		if err != nil {
@@ -117,7 +118,7 @@ func collectAdvanceLandingEvidence(tx *store.WorkV2Tx, id string, c AdvanceWorkV
 
 func (w *WorkSystemV2) verifyAdvanceGates(tx *store.WorkV2Tx, id string, prev work.ItemV2, c AdvanceWorkV2, hasLanding bool) error {
 	hasVerification := strings.TrimSpace(c.Verification) != ""
-	var authorization store.WorkGateAuthorization
+	var authorization ledger.WorkGateAuthorization
 	var err error
 	if prev.Phase == work.PhaseVerifying && c.Next == work.PhaseMerging && prev.VerifyGate {
 		authorization, err = w.authorizeVerification(tx, prev)
@@ -277,7 +278,7 @@ func (w *WorkSystemV2) advanceTx(tx *store.WorkV2Tx, id string, prev work.ItemV2
 		if repo == "" {
 			repo = prev.ProjectPath
 		}
-		recorded, err := tx.Landings().RecordRootLanding(store.RootLanding{WorkID: id, SessionID: c.SessionID, Repository: repo,
+		recorded, err := tx.Landings().RecordRootLanding(ledger.RootLanding{WorkID: id, SessionID: c.SessionID, Repository: repo,
 			Target: c.Landing.Target, Commit: c.Landing.Commit, TargetCommit: c.Landing.TargetCommit,
 			Remote: c.Landing.Remote, RemoteCommit: c.Landing.RemoteCommit, RecordedAt: now})
 		if err != nil {
@@ -325,7 +326,7 @@ type FinishWorkV2 struct {
 	Deployment         string
 	NoDeploymentReason string
 	Actor              string
-	Effects            []store.Effect
+	Effects            []ledger.Effect
 }
 
 // finishNext is the phase each step of Finish moves to, keyed by the phases
@@ -365,7 +366,7 @@ func (w *WorkSystemV2) Finish(ctx context.Context, id string, c FinishWorkV2, fi
 			return nil
 		}
 		if !VersionHolds(c.ExpectedVersion, cur.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if _, ok := finishNext[cur.Phase]; !ok {
 			if cur.Phase.Terminal() {
@@ -510,7 +511,7 @@ func (w *WorkSystemV2) Cancel(ctx context.Context, id string, expected int64, ac
 			return err
 		}
 		if prev.Version != expected {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if prev.Phase.Terminal() {
 			return work.RefuseV2("item_terminal", "This item is already terminal.")
@@ -563,7 +564,7 @@ func (w *WorkSystemV2) Complete(ctx context.Context, id string, expected int64, 
 			return err
 		}
 		if prev.Version != expected {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if prev.Phase.Terminal() {
 			return work.RefuseV2("item_terminal", "This item is already terminal.")
@@ -614,7 +615,7 @@ func (w *WorkSystemV2) Reopen(ctx context.Context, id string, expected int64, ac
 			return err
 		}
 		if prev.Version != expected {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if !prev.Phase.Terminal() {
 			return work.RefuseV2("item_not_terminal", "Only completed or cancelled work is reopened.")
@@ -667,7 +668,7 @@ func (w *WorkSystemV2) ReopenIncomplete(ctx context.Context, id string, c AgentR
 			return err
 		}
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if prev.Phase != work.PhaseDone {
 			return work.RefuseV2("item_not_done", "Only completed work can have its completion retracted by an Agent.")
@@ -751,7 +752,7 @@ func (w *WorkSystemV2) AddStep(ctx context.Context, id string, c AddStepV2, file
 			return err
 		}
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if err := agentItemWrite(prev, c.SessionID, "add steps to"); err != nil {
 			return err
@@ -811,7 +812,7 @@ func (w *WorkSystemV2) ChangeStep(ctx context.Context, id, stepID, session strin
 			return err
 		}
 		if !VersionHolds(expected, prev.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if err := agentItemWrite(prev, session, "change steps of"); err != nil {
 			return err

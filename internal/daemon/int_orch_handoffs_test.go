@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"encoding/json"
@@ -12,9 +10,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -54,7 +53,7 @@ func TestPersonCloseRecordsOnlyTheBoundRootExecutor(t *testing.T) {
 	withExecutor := intOrchAsJSON(t, a)
 	withExecutor["executor"] = intOrchOrchestratorOpened{TerminalID: "%4", Backend: "tmux", OpenedAt: start.Unix()}
 	body, _ := json.Marshal(withExecutor)
-	if err := proposalstore.NewHandover(s.store.DB()).CreateOpened(context.Background(), store.TableRootAssignments, store.Opened{ID: a.ID,
+	if err := proposalstore.NewHandover(s.store.DB()).CreateOpened(context.Background(), ledger.TableRootAssignments, ledger.Opened{ID: a.ID,
 		State: a.State, Record: body, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil); err != nil {
 		t.Fatal(err)
 	}

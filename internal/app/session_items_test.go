@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -211,8 +212,8 @@ func TestAPlanningItemFromASessionStaysUnassignedInPlanning(t *testing.T) {
 func TestASessionCreatedItemIsWrittenWholeOrNotAtAll(t *testing.T) {
 	w := newWorkV2Test(t)
 	run := sessionItemRun(t, w, "conv-a")
-	unclaimed := func(WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-		return store.ReceiptKey{Scope: "work", Actor: "conv-a", Key: "never-claimed"}, store.ReceiptAnswer{Status: 201}, true
+	unclaimed := func(WorkV2View) (receipt.Key, receipt.Answer, bool) {
+		return receipt.Key{Scope: "work", Actor: "conv-a", Key: "never-claimed"}, receipt.Answer{Status: 201}, true
 	}
 	_, err := w.CreateFromSession(context.Background(), newSessionItem(run, work.KindFeature, "- a\n- b"), unclaimed)
 	if err == nil {

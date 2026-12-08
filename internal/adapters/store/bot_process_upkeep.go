@@ -13,7 +13,7 @@ import (
 )
 
 // botProcessVacuumFree is BotProcessVacuumFreeLimit, which a test raises.
-var botProcessVacuumFree int64 = BotProcessVacuumFreeLimit
+var botProcessVacuumFree int64 = usagestore.BotProcessVacuumFreeLimit
 
 // openBotProcessBacklog never stops Open: a failed cleanup leaves rows that
 // nothing reads and is tried again at the next Open.

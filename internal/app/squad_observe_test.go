@@ -9,6 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -83,8 +84,8 @@ func TestSquadObservationReachesLaunchAfterFullRecoveryPage(t *testing.T) {
 	}
 	defer st.Close()
 	document := json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test"}`)
-	var last store.SquadLaunch
-	for i := 0; i < store.MaxSquadRecoveryRows; i++ {
+	var last ledger.SquadLaunch
+	for i := 0; i < ledger.MaxSquadRecoveryRows; i++ {
 		last, err = squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, document)
 		if err != nil {
 			t.Fatalf("launch %d: %v", i, err)

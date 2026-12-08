@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -91,7 +92,7 @@ const (
 	maxScheduledCloseWait                = 15 * time.Minute
 	LaunchHoldSecondsLimit               = 20
 	MaxLaunchHoldRows                    = 64
-	ExecutionMemoLimit                   = store.ExecutionRecordsLimit
+	ExecutionMemoLimit                   = sessionstore.ExecutionRecordsLimit
 	sessionDeliveryRequestBodyBytesLimit = 1 << 20
 )
 

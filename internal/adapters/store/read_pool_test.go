@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A write that holds the one write connection — here a callback parked on a
@@ -66,7 +67,7 @@ func TestAReadAfterACommittedWriteSeesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Append(ctx, Event{Kind: "read_pool_probe", Subject: "x"}); err != nil {
+	if err := s.Append(ctx, ledger.Event{Kind: "read_pool_probe", Subject: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	after, err := s.EventCount(ctx, "read_pool_probe")

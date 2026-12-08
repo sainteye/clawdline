@@ -14355,8 +14355,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/proposalstore.DecisionOpenLimit",
-      "internal/adapters/store.DecisionOpenLimit"
+      "internal/domain/ledger.DecisionOpenLimit"
     ]
   },
   {
@@ -17801,8 +17800,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/proposalstore.ProposalOpenLimit",
-      "internal/adapters/store.ProposalOpenLimit",
+      "internal/domain/ledger.ProposalOpenLimit",
       "internal/adapters/store.WorkV2ProposalLimit"
     ]
   },
@@ -19203,8 +19201,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/sessionstore.ExecutionRecordsLimit",
-      "internal/adapters/store.ExecutionRecordsLimit"
+      "internal/adapters/sessionstore.ExecutionRecordsLimit"
     ]
   },
   {
@@ -20796,8 +20793,7 @@
     "Projects": true,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.SnippetScopeLimit",
-      "internal/adapters/store.SnippetScopeLimit"
+      "internal/adapters/usagestore.SnippetScopeLimit"
     ]
   },
   {
@@ -20818,8 +20814,7 @@
     "Projects": true,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.SnippetTotalLimit",
-      "internal/adapters/store.SnippetTotalLimit"
+      "internal/adapters/usagestore.SnippetTotalLimit"
     ]
   },
   {
@@ -20939,8 +20934,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/squadstore.MaxSquadEventConversations",
-      "internal/adapters/store.MaxSquadEventConversations"
+      "internal/adapters/squadstore.MaxSquadEventConversations"
     ]
   },
   {
@@ -20960,8 +20954,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/squadstore.MaxSquadEventConversationsBytes",
-      "internal/adapters/store.MaxSquadEventConversationsBytes"
+      "internal/adapters/squadstore.MaxSquadEventConversationsBytes"
     ]
   },
   {
@@ -20981,8 +20974,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/squadstore.MaxSquadEventIDBytes",
-      "internal/adapters/store.MaxSquadEventIDBytes"
+      "internal/adapters/squadstore.MaxSquadEventIDBytes"
     ]
   },
   {
@@ -21002,8 +20994,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/squadstore.MaxSquadEventPageRows",
-      "internal/adapters/store.MaxSquadEventPageRows"
+      "internal/adapters/squadstore.MaxSquadEventPageRows"
     ]
   },
   {
@@ -21082,8 +21073,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/squadstore.MaxSquadRecoveryRows",
-      "internal/adapters/store.MaxSquadRecoveryRows"
+      "internal/domain/ledger.MaxSquadRecoveryRows"
     ]
   },
   {
@@ -21165,8 +21155,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/squadstore.MaxSquadSnapshotBytes",
-      "internal/adapters/store.MaxSquadSnapshotBytes"
+      "internal/adapters/squadstore.MaxSquadSnapshotBytes"
     ]
   },
   {
@@ -21186,8 +21175,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/squadstore.MaxSquadSnapshotConversations",
-      "internal/adapters/store.MaxSquadSnapshotConversations"
+      "internal/adapters/squadstore.MaxSquadSnapshotConversations"
     ]
   },
   {
@@ -21207,8 +21195,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/squadstore.MaxSquadSnapshotConversationsBytes",
-      "internal/adapters/store.MaxSquadSnapshotConversationsBytes"
+      "internal/adapters/squadstore.MaxSquadSnapshotConversationsBytes"
     ]
   },
   {
@@ -21425,8 +21412,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.AntigravityConsentIdentityBytesLimit",
-      "internal/adapters/store.AntigravityConsentIdentityBytesLimit"
+      "internal/adapters/usagestore.AntigravityConsentIdentityBytesLimit"
     ]
   },
   {
@@ -21445,8 +21431,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.AntigravityConsentRootBytesLimit",
-      "internal/adapters/store.AntigravityConsentRootBytesLimit"
+      "internal/adapters/usagestore.AntigravityConsentRootBytesLimit"
     ]
   },
   {
@@ -21467,8 +21452,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.AntigravityProjectConsentLimit",
-      "internal/adapters/store.AntigravityProjectConsentLimit"
+      "internal/adapters/usagestore.AntigravityProjectConsentLimit"
     ]
   },
   {
@@ -21487,8 +21471,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.BotProcessOpenBudgetLimit",
-      "internal/adapters/store.BotProcessOpenBudgetLimit"
+      "internal/adapters/usagestore.BotProcessOpenBudgetLimit"
     ]
   },
   {
@@ -21507,8 +21490,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.BotProcessPruneBatchLimit",
-      "internal/adapters/store.BotProcessPruneBatchLimit"
+      "internal/adapters/usagestore.BotProcessPruneBatchLimit"
     ]
   },
   {
@@ -21527,8 +21509,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.BotProcessVacuumFreeLimit",
-      "internal/adapters/store.BotProcessVacuumFreeLimit"
+      "internal/adapters/usagestore.BotProcessVacuumFreeLimit"
     ]
   },
   {
@@ -21626,7 +21607,6 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.ReadConnectionsLimit",
       "internal/adapters/sqlitedb.ReadConnections"
     ]
   },
@@ -21666,8 +21646,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store/ledger.ReceiptLimit",
-      "internal/adapters/store.ReceiptLimit"
+      "internal/adapters/store/ledger.ReceiptLimit"
     ]
   },
   {
@@ -22176,8 +22155,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.UsageDailyRowLimit",
-      "internal/adapters/store.UsageDailyRowLimit"
+      "internal/adapters/usagestore.UsageDailyRowLimit"
     ]
   },
   {
@@ -22197,8 +22175,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/usagestore.UsageOverviewTaskLimit",
-      "internal/adapters/store.UsageOverviewTaskLimit"
+      "internal/domain/ledger.UsageOverviewTaskLimit"
     ]
   },
   {
@@ -23445,8 +23422,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/proposalstore.DigestKeepLimit",
-      "internal/adapters/store.DigestKeepLimit"
+      "internal/domain/ledger.DigestKeepLimit"
     ]
   },
   {
@@ -23941,8 +23917,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/domain/ledger.WorkV2RootLandingLimit",
-      "internal/adapters/store.WorkV2RootLandingLimit"
+      "internal/domain/ledger.WorkV2RootLandingLimit"
     ]
   },
   {

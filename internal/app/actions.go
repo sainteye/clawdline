@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
@@ -1048,20 +1049,7 @@ func (a Actions) record(ctx context.Context, kind, subject string, payload map[s
 	if payload != nil {
 		raw, _ = json.Marshal(payload)
 	}
-	_ = a.Store.Append(ctx, store.Event{Kind: kind, Subject: subject, Payload: raw})
-}
-
-// PendingTodoOwner pins an unrecorded Session to the kernel process, never
-// merely to a reusable terminal id. Missing process evidence cannot bind work.
-func PendingTodoOwner(s session.Session) string {
-	return TodoProcessOwner(s, ownrecords.ProcessStart(s.PID))
-}
-
-func TodoProcessOwner(s session.Session, started time.Time) string {
-	if !s.IsAssistant() || s.PID <= 0 || started.IsZero() || s.ID == "" {
-		return ""
-	}
-	return fmt.Sprintf("pending:%s:%s:%s:%d:%d", s.Assistant, s.Backend, s.ID, s.PID, started.Unix())
+	_ = a.Store.Append(ctx, ledger.Event{Kind: kind, Subject: subject, Payload: raw})
 }
 
 func (a Actions) checkTodoProcess(s session.Session) error {

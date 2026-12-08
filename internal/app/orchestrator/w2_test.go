@@ -14,10 +14,13 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	storeledger "github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	termadapter "github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -51,7 +54,7 @@ func w2Broker(t *testing.T, dir string) (*Broker, *store.Store) {
 					{ID: w2Target, Assistant: session.AssistantClaude, ConversationID: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"},
 				}
 			},
-			Processes: &ProcessPortFuncs{OnGone: store.ProcessGone},
+			Processes: &ProcessPortFuncs{OnGone: sqlitedb.ProcessGone},
 			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped,
 				OnType: func(_ context.Context, terminal, text string) error {
 					f, err := os.OpenFile(filepath.Join(dir, "typed.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -107,7 +110,7 @@ func TestW2HelperProcess(t *testing.T) {
 		return
 	}
 	b, _ := w2Broker(t, dir)
-	b.Outbox.EffectFault = func(p string, _ store.Effect) {
+	b.Outbox.EffectFault = func(p string, _ ledger.Effect) {
 		if p == point {
 			self, _ := os.FindProcess(os.Getpid())
 			_ = self.Kill()
@@ -229,7 +232,7 @@ func TestAResentMessageGetsTheSameReceipt(t *testing.T) {
 	if _, err := b.Relay(ctx, Message{From: w2Source, To: w2Target, Text: "different"}, "k"); refusalCode(err) != "idempotency_key_reused" {
 		t.Fatalf("the key with another body answered %v", err)
 	}
-	now = now.Add(store.ReceiptWindow + time.Minute)
+	now = now.Add(storeledger.ReceiptWindow + time.Minute)
 	if _, err := b.Relay(ctx, msg, "k"); refusalCode(err) != "receipt_expired" {
 		t.Fatalf("resend past the window answered %v, want receipt_expired", err)
 	}
@@ -347,7 +350,7 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 		t.Fatal("planning made the checkout")
 	}
 	r.Worktree = w
-	ids, err := b.Create(ctx, r, HashSecret("s"), store.Effect{Kind: EffectWorktree, Subject: id,
+	ids, err := b.Create(ctx, r, HashSecret("s"), ledger.Effect{Kind: EffectWorktree, Subject: id,
 		Payload: []byte(`{"repository":"` + w.Repository + `","path":"` + w.Path + `","branch":"` + w.Branch + `","base":"` + w.Base + `"}`)})
 	if err != nil {
 		t.Fatal(err)
@@ -356,14 +359,14 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 		t.Fatal("the checkout exists before its effect ran")
 	}
 	res := b.RunRecorded(ctx, ids)
-	if len(res) != 1 || res[0].State != store.EffectDone || !dirExists(w.Path) {
+	if len(res) != 1 || res[0].State != ledger.EffectDone || !dirExists(w.Path) {
 		t.Fatalf("the effect ran as %+v and the checkout is there: %v", res, dirExists(w.Path))
 	}
 	// A second attempt — a recovery after a crash between the checkout and
 	// its record — finds it made and does not fail or make another.
-	again := runWorktree(ctx, b, store.Effect{Subject: id, Payload: []byte(`{"repository":"` + w.Repository +
+	again := runWorktree(ctx, b, ledger.Effect{Subject: id, Payload: []byte(`{"repository":"` + w.Repository +
 		`","path":"` + w.Path + `","branch":"` + w.Branch + `","base":"` + w.Base + `"}`)})
-	if again.State != store.EffectDone || again.Outcome != "already there" {
+	if again.State != ledger.EffectDone || again.Outcome != "already there" {
 		t.Fatalf("a second attempt answered %+v", again)
 	}
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"strings"
 	"testing"
 	"time"
@@ -23,8 +24,8 @@ func TestTheBoardTablesRefuseWhatTheRulesDoNotHave(t *testing.T) {
 	at := time.Unix(1_789_700_000, 0)
 	it := work.Item{ID: "0b0a0000-0000-4000-8000-000000000001", Project: "/p", Title: "t", CreatedAt: at,
 		CreatedBy: "user", Place: work.PlaceBacklog, State: work.ItemPlanned, PlacedAt: at}
-	move := func(trigger string) WorkMove {
-		return MoveOf(it.ID, work.Change{From: work.PlaceNone, To: work.PlaceBacklog, State: work.ItemPlanned,
+	move := func(trigger string) ledger.WorkMove {
+		return ledger.MoveOf(it.ID, work.Change{From: work.PlaceNone, To: work.PlaceBacklog, State: work.ItemPlanned,
 			Trigger: trigger, Actor: "user"}, at)
 	}
 	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error { return tx.Create(it, move("created"), 0) }); err != nil {
@@ -75,7 +76,7 @@ func TestTheBoardTablesRefuseWhatTheRulesDoNotHave(t *testing.T) {
 	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error { return tx.Put(held, next, move("ranked")) }); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error { return tx.Put(held, next, move("ranked")) }); !errors.Is(err, ErrConflict) {
+	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error { return tx.Put(held, next, move("ranked")) }); !errors.Is(err, ledger.ErrConflict) {
 		t.Fatalf("a stale write answered %v", err)
 	}
 	now, _ := s.Work.Board.WorkItem(ctx, it.ID)
@@ -101,7 +102,7 @@ func TestBoundTasksAreFoundByTheirWorkID(t *testing.T) {
 	w := "0b0a0000-0000-4000-8000-000000000002"
 	for i, rec := range []string{`{"task_id":"a","work_id":"` + w + `"}`, `{"task_id":"b"}`, `not json`} {
 		id := string(rune('a' + i))
-		if _, err := s.Tasks.Broker.CreateBrokerTask(ctx, BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "briefed",
+		if _, err := s.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "briefed",
 			CreatedAt: at, SecretHash: "h", Record: []byte(rec)}, nil); err != nil {
 			t.Fatal(err)
 		}

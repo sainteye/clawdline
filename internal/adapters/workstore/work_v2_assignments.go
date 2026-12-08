@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -208,53 +209,20 @@ func (s *AssignmentStore) WorkV2ActiveClaim(ctx context.Context, workID string) 
 	return a.ClaimedVia, err
 }
 
-// WorkV2Relations reads the bounded relation sets shown on a page of
-// Board cards. Each table is read once for the whole page; callers do not
-// multiply store round trips by the number of cards.
-type WorkV2Relations struct {
-	Documents  map[string][]work.DocumentV2
-	Images     map[string][]work.ImageV2
-	Steps      map[string][]work.StepV2
-	StepCounts map[string]WorkV2StepCounts
-	Claims     map[string]*work.CreatedViaV2
-	Progress   map[string]WorkV2CardProgress
-}
-
-// WorkV2StepCounts summarizes an item's to-do steps for Board cards without
-// loading every step row into list responses.
-type WorkV2StepCounts struct {
-	Total     int
-	Done      int
-	Open      int
-	Cancelled int
-}
-
-// WorkV2CardProgress is the latest phase transition's card-sized evidence.
-// It is read from append-only events rather than the item's edit timestamp.
-type WorkV2CardProgress struct {
-	PhaseEnteredAt     int64
-	DeploymentEvidence string
-	NoDeploymentReason string
-	// NoLandingReason is why the item's latest entry into deploying rested on
-	// no landing (`--no-landing-reason`); empty when it rested on one. It is
-	// read from that entry, not the latest event, so it outlives done.
-	NoLandingReason string
-}
-
-func (s *AssignmentStore) WorkV2Relations(ctx context.Context, workIDs []string) (WorkV2Relations, error) {
+func (s *AssignmentStore) WorkV2Relations(ctx context.Context, workIDs []string) (domainledger.WorkV2Relations, error) {
 	return s.workV2Relations(ctx, workIDs, true)
 }
 
 // WorkV2CardRelations withholds detail tables until a card is opened.
-func (s *AssignmentStore) WorkV2CardRelations(ctx context.Context, workIDs []string) (WorkV2Relations, error) {
+func (s *AssignmentStore) WorkV2CardRelations(ctx context.Context, workIDs []string) (domainledger.WorkV2Relations, error) {
 	return s.workV2Relations(ctx, workIDs, false)
 }
 
-func (s *AssignmentStore) workV2Relations(ctx context.Context, workIDs []string, details bool) (WorkV2Relations, error) {
-	out := WorkV2Relations{
+func (s *AssignmentStore) workV2Relations(ctx context.Context, workIDs []string, details bool) (domainledger.WorkV2Relations, error) {
+	out := domainledger.WorkV2Relations{
 		Documents: map[string][]work.DocumentV2{}, Images: map[string][]work.ImageV2{},
-		Steps: map[string][]work.StepV2{}, StepCounts: map[string]WorkV2StepCounts{},
-		Claims: map[string]*work.CreatedViaV2{}, Progress: map[string]WorkV2CardProgress{},
+		Steps: map[string][]work.StepV2{}, StepCounts: map[string]domainledger.WorkV2StepCounts{},
+		Claims: map[string]*work.CreatedViaV2{}, Progress: map[string]domainledger.WorkV2CardProgress{},
 	}
 	if err := reading(); err != nil {
 		return out, err
@@ -375,8 +343,8 @@ func (s *AssignmentStore) workV2Relations(ctx context.Context, workIDs []string,
 }
 
 // WorkV2CardProgress reads one latest phase event per item in a bounded page.
-func (s *AssignmentStore) WorkV2CardProgress(ctx context.Context, workIDs []string) (map[string]WorkV2CardProgress, error) {
-	out := map[string]WorkV2CardProgress{}
+func (s *AssignmentStore) WorkV2CardProgress(ctx context.Context, workIDs []string) (map[string]domainledger.WorkV2CardProgress, error) {
+	out := map[string]domainledger.WorkV2CardProgress{}
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -418,7 +386,7 @@ func (s *AssignmentStore) WorkV2CardProgress(ctx context.Context, workIDs []stri
 		if err := json.Unmarshal([]byte(raw), &change); err != nil {
 			return nil, err
 		}
-		out[id] = WorkV2CardProgress{PhaseEnteredAt: at, DeploymentEvidence: change.Deployment,
+		out[id] = domainledger.WorkV2CardProgress{PhaseEnteredAt: at, DeploymentEvidence: change.Deployment,
 			NoDeploymentReason: change.NoDeploymentReason, NoLandingReason: noLanding}
 	}
 	return out, rows.Err()

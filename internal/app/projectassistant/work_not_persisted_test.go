@@ -20,6 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -865,7 +866,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := proposalstore.NewHandover(f.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{
+	if err := proposalstore.NewHandover(f.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
 		ID: rootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawRoot,
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -876,7 +877,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 		"summary":      "Later ordinary report B body",
 		"at":           deliveredAt + 60,
 	})
-	if _, err := f.broker.Store.AppendWithEffects(ctx, store.Event{
+	if _, err := f.broker.Store.AppendWithEffects(ctx, ledger.Event{
 		Kind: "session.delivered", Subject: termID, Payload: laterEvent,
 	}); err != nil {
 		t.Fatal(err)
@@ -917,7 +918,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 			"delivery_id":  "rep-legacy",
 		},
 	})
-	if err := proposalstore.NewHandover(f.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{
+	if err := proposalstore.NewHandover(f.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
 		ID: legacyRootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawLegacy,
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -928,7 +929,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 		"summary":      "Reused terminal foreign summary",
 		"at":           deliveredAt,
 	})
-	if _, err := f.broker.Store.AppendWithEffects(ctx, store.Event{
+	if _, err := f.broker.Store.AppendWithEffects(ctx, ledger.Event{
 		Kind: "session.delivered", Subject: "%99", Payload: reusedEvent,
 	}); err != nil {
 		t.Fatal(err)

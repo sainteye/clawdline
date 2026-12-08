@@ -8,11 +8,13 @@ import (
 	"time"
 
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -72,7 +74,7 @@ func (s *workCore) agentProposeItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer, _ := json.Marshal(map[string]any{"ok": true, "proposal": proposalV2Of(p)})
-	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}); err != nil {
+	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, receipt.Answer{Status: http.StatusCreated, Body: answer}); err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -99,9 +101,9 @@ func (s *workCore) agentReopenItem(w http.ResponseWriter, r *http.Request, id st
 	var answer []byte
 	_, err := s.workV2().ReopenIncomplete(r.Context(), id, app.AgentReopenWorkV2{
 		ExpectedVersion: body.ExpectedVersion, SessionID: body.SessionID, Reason: body.Reason,
-	}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	}, func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer = workV2Answer(itemOf(v))
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 	})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -182,9 +184,9 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 		daemonports.WriteWorkV2Error(w, landingErr)
 		return
 	}
-	var effects []store.Effect
+	var effects []ledger.Effect
 	if work.Phase(body.Next) == work.PhaseDone {
-		effects = []store.Effect{workV2CompletionEffect(item, body.SessionID, s.runtime.ProductLanguage())}
+		effects = []ledger.Effect{workV2CompletionEffect(item, body.SessionID, s.runtime.ProductLanguage())}
 	}
 	var answer []byte
 	changed, err := s.workV2().Advance(r.Context(), id, app.AdvanceWorkV2{
@@ -201,9 +203,9 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 		Candidate:          candidate,
 		RoundID:            roundID,
 		AttemptID:          attemptID,
-	}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	}, func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer = workV2Answer(s.ItemWire(catalog, v))
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 	})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -235,9 +237,9 @@ func (s *workCore) agentAddDocumentOrStep(w http.ResponseWriter, r *http.Request
 	}
 	itemOf := s.ItemProjector(r.Context())
 	var answer []byte
-	file := func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	file := func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer = workV2Answer(itemOf(v))
-		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusCreated, Body: answer}, true
 	}
 	var err error
 	if kind == "documents" {
@@ -284,9 +286,9 @@ func (s *workCore) agentDeleteDocument(w http.ResponseWriter, r *http.Request, i
 	itemOf := s.ItemProjector(r.Context())
 	var answer []byte
 	_, err := s.workV2().DeleteDocument(r.Context(), id, docID, body.SessionID, app.AgentExpectedVersion(body.ExpectedVersion),
-		func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 			answer = workV2Answer(itemOf(v))
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -314,9 +316,9 @@ func (s *workCore) agentChangeStep(w http.ResponseWriter, r *http.Request, id, s
 	itemOf := s.ItemProjector(r.Context())
 	var answer []byte
 	_, err := s.workV2().ChangeStep(r.Context(), id, stepID, body.SessionID, app.AgentExpectedVersion(body.ExpectedVersion), action, body.Reason,
-		func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 			answer = workV2Answer(itemOf(v))
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -408,9 +410,9 @@ func (s *workCore) agentCompleteSessionTodo(w http.ResponseWriter, r *http.Reque
 	}
 	var answer []byte
 	_, err := s.workV2().CompleteDirectTodo(r.Context(), todoID, sessionID, sessionID, false,
-		func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(td work.DirectTodoV2) (receipt.Key, receipt.Answer, bool) {
 			answer = directTodoAnswer(td, nil)
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)

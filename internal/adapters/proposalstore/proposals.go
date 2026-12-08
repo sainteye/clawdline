@@ -4,44 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
+
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
-)
-
-// The last index is on the board's move log and is the digest's: a day's
-// moves are read by their time, and without it that read is every move ever
-// made.
-
-// ProposalOpenLimit is the most proposals that may wait for a person at once:
-// the register's `proposals.open`. At it a new proposal is refused, and the
-// work it was about stays with its to-dos — the answer a person who never
-// saw it would have got anyway.
-const ProposalOpenLimit = 500
-
-// DecisionOpenLimit is the most decisions that may wait for a person at
-// once: the register's `decisions.open`. At it a new decision is refused in
-// the answer to the session that asked; none already asked is let go.
-const DecisionOpenLimit = 256
-
-// DigestKeepLimit is how many digests are kept: about two years of daily and
-// weekly ones. Past it the oldest is let go in the transaction that writes
-// the newest; every fact a digest summarised is still in `moves`, the
-// proposals and the decisions.
-const DigestKeepLimit = 800
-
-// ErrNoProposal and ErrNoDecision are "no row has that id", distinct from a
-// read that failed.
-var (
-	ErrNoProposal = errors.New("no such proposal")
-	ErrNoDecision = errors.New("no such decision")
-	// ErrProposalsFull and ErrDecisionsFull are a new row refused at its
-	// register row's limit.
-	ErrProposalsFull = errors.New("proposals full")
-	ErrDecisionsFull = errors.New("decisions full")
 )
 
 // ——— Proposals ———
@@ -62,7 +31,7 @@ func ScanProposal(sc ledger.Scanner) (work.Proposal, error) {
 		&asked, &p.WithdrawnReason, &withdrawn, &p.Resolution, &p.ResolutionEvidence, &p.ResolvedBy, &resolved,
 		&p.Version)
 	if err == sql.ErrNoRows {
-		return work.Proposal{}, ErrNoProposal
+		return work.Proposal{}, domainledger.ErrNoProposal
 	}
 	if err != nil {
 		return work.Proposal{}, err
@@ -96,20 +65,8 @@ func NonNilEffects(v []work.Effect) []work.Effect {
 	return v
 }
 
-// ProposalQuery is one page of proposals, newest first.
-type ProposalQuery struct {
-	// State narrows the page; empty is every state.
-	State   work.ProposalState
-	Project string
-	Session string
-	// AfterCreated and AfterID are the last row of the page before.
-	AfterCreated int64
-	AfterID      string
-	Limit        int
-}
-
 // Proposals reads one page of proposals, newest first.
-func (s *ProposalStore) Proposals(ctx context.Context, q ProposalQuery) ([]work.Proposal, error) {
+func (s *ProposalStore) Proposals(ctx context.Context, q domainledger.ProposalQuery) ([]work.Proposal, error) {
 	if err := sqlitedb.Reading(); err != nil {
 		return nil, err
 	}
@@ -157,30 +114,12 @@ func (s *ProposalStore) ProposalRow(ctx context.Context, id string) (work.Propos
 	return ScanProposal(s.base.Reader().QueryRowContext(ctx, `SELECT `+ProposalColumns+` FROM proposals WHERE id = ?`, id))
 }
 
-// ProposalTally is what /v1/diagnostics says about proposals, counted from
-// the rows — durable, and the same numbers after a restart.
-type ProposalTally struct {
-	// AskTrue is the proposals the server let be asked in the conversation;
-	// AskFalse the ones it put in the "to confirm" area.
-	AskTrue  int64
-	AskFalse int64
-	// AskedInline is the proposals a session reported asking in the
-	// conversation, and Unprompted those of them the server had said not to
-	// ask: a briefing not followed.
-	AskedInline int64
-	Unprompted  int64
-	// ByState is every proposal by its state.
-	ByState map[work.ProposalState]int64
-	// OldestPending is when the proposal waiting longest was made.
-	OldestPending time.Time
-}
-
 // ProposalTally counts every proposal.
-func (s *ProposalStore) ProposalTally(ctx context.Context) (ProposalTally, error) {
+func (s *ProposalStore) ProposalTally(ctx context.Context) (domainledger.ProposalTally, error) {
 	if err := sqlitedb.Reading(); err != nil {
-		return ProposalTally{}, err
+		return domainledger.ProposalTally{}, err
 	}
-	out := ProposalTally{ByState: map[work.ProposalState]int64{}}
+	out := domainledger.ProposalTally{ByState: map[work.ProposalState]int64{}}
 	var oldest sql.NullInt64
 	if err := s.base.Reader().QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(ask = 1), 0), COALESCE(SUM(ask = 0), 0),
@@ -188,36 +127,25 @@ func (s *ProposalStore) ProposalTally(ctx context.Context) (ProposalTally, error
 		COALESCE(SUM(asked_inline_at IS NOT NULL AND ask = 0), 0),
 		(SELECT MIN(created_at) FROM proposals WHERE state = 'pending')
 		FROM proposals`).Scan(&out.AskTrue, &out.AskFalse, &out.AskedInline, &out.Unprompted, &oldest); err != nil {
-		return ProposalTally{}, err
+		return domainledger.ProposalTally{}, err
 	}
 	if oldest.Valid {
 		out.OldestPending = time.Unix(oldest.Int64, 0)
 	}
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT state, COUNT(*) FROM proposals GROUP BY state`)
 	if err != nil {
-		return ProposalTally{}, err
+		return domainledger.ProposalTally{}, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var state string
 		var n int64
 		if err := rows.Scan(&state, &n); err != nil {
-			return ProposalTally{}, err
+			return domainledger.ProposalTally{}, err
 		}
 		out.ByState[work.ProposalState(state)] = n
 	}
 	return out, rows.Err()
-}
-
-// UnproposedLine is a named line of work the rules may propose: a work id an
-// owed to-do carries, with no work item and no proposal yet, and one of its
-// to-dos to speak for it.
-type UnproposedLine struct {
-	WorkID  string
-	Task    string
-	Owner   string
-	Title   string
-	Project string
 }
 
 // UnproposedLines reads every named line of work with an owed to-do, no work
@@ -229,7 +157,7 @@ type UnproposedLine struct {
 // not a lapse (work.WithdrawProposal, GateProposal) — a line withdrawn today
 // because a dispatch alone is not worth asking about is asked about once it
 // has been owed for a day, which is the signal that made it worth asking.
-func (s *ProposalStore) UnproposedLines(ctx context.Context, limit int) ([]UnproposedLine, error) {
+func (s *ProposalStore) UnproposedLines(ctx context.Context, limit int) ([]domainledger.UnproposedLine, error) {
 	if err := sqlitedb.Reading(); err != nil {
 		return nil, err
 	}
@@ -243,9 +171,9 @@ func (s *ProposalStore) UnproposedLines(ctx context.Context, limit int) ([]Unpro
 		return nil, err
 	}
 	defer rows.Close()
-	out := []UnproposedLine{}
+	out := []domainledger.UnproposedLine{}
 	for rows.Next() {
-		var l UnproposedLine
+		var l domainledger.UnproposedLine
 		if err := rows.Scan(&l.WorkID, &l.Task, &l.Owner, &l.Title, &l.Project); err != nil {
 			return nil, err
 		}

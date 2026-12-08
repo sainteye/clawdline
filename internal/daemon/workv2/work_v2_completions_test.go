@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -67,7 +68,7 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 		Title: "the relay reconnects", ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 		Root: &orchestrator.RootRef{SessionID: conversation, Assistant: "claude"}}
 	body, _ := json.Marshal(r)
-	if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
+	if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
 		State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: orchestrator.HashSecret("s"),
 		Record: body}, nil); err != nil {
 		t.Fatal(err)

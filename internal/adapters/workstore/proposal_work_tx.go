@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -69,7 +70,7 @@ func (t *WorkTx) PutProposal(next work.Proposal, prev *work.Proposal, limit int6
 			return err
 		}
 		if limit > 0 && pending >= limit {
-			return ErrProposalsFull
+			return domainledger.ErrProposalsFull
 		}
 		res, err = t.tx.ExecContext(t.ctx, `INSERT INTO proposals (id, work_id, task_id, session, source, project,
 			title, signals, effects, ask, ask_reason, channel, question, state, answer, answered_by, answered_at,
@@ -186,7 +187,7 @@ func (t *WorkTx) PutDecision(next work.Decision, prev *work.Decision, limit int6
 			return err
 		}
 		if limit > 0 && open >= limit {
-			return ErrDecisionsFull
+			return domainledger.ErrDecisionsFull
 		}
 		options, _ := json.Marshal(next.Options)
 		blocking := 0
@@ -220,7 +221,7 @@ func (t *WorkTx) PutDecision(next work.Decision, prev *work.Decision, limit int6
 
 // PutDigest writes a digest once: false when its key is already written.
 // Past limit digests the oldest are let go in the same transaction.
-func (t *WorkTx) PutDigest(d DigestRow, limit int64) (bool, error) {
+func (t *WorkTx) PutDigest(d domainledger.DigestRow, limit int64) (bool, error) {
 	res, err := t.tx.ExecContext(t.ctx, `INSERT INTO digests (key, kind, from_at, to_at, body, created_at)
 		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO NOTHING`,
 		d.Key, string(d.Kind), d.From.Unix(), d.To.Unix(), string(d.Body), d.CreatedAt.Unix())

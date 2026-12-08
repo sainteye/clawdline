@@ -75,7 +75,7 @@ func TestSquadEventHTTPRequiresBoundLocalActorAndReadsCursor(t *testing.T) {
 	if first.Code != http.StatusOK {
 		t.Fatalf("bound actor status = %d: %s", first.Code, first.Body.String())
 	}
-	var receipt store.SquadSkillReceipt
+	var receipt squadstore.SquadSkillReceipt
 	if err := json.Unmarshal(first.Body.Bytes(), &receipt); err != nil || receipt.Seq != 1 {
 		t.Fatalf("receipt = %+v, %v", receipt, err)
 	}
@@ -141,22 +141,22 @@ func TestSquadEventsHTTPFiltersByConversationWithinTheBound(t *testing.T) {
 		capabilities[name] = launch.ActorCapability
 	}
 	for i, name := range []string{"noise", "a", "noise", "b", "noise", "a"} {
-		event := store.SquadSkillEvent{SkillID: "skill.a", SkillVersion: "1", ClientEventID: "event-" + string(rune('0'+i)), Status: "read"}
+		event := squadstore.SquadSkillEvent{SkillID: "skill.a", SkillVersion: "1", ClientEventID: "event-" + string(rune('0'+i)), Status: "read"}
 		if _, err := squadstore.New(st.DB()).RecordSquadSkillEvent(ctx, capabilities[name], event); err != nil {
 			t.Fatal(err)
 		}
 	}
 	s := New(Options{Core: &Core{Store: st}})
-	read := func(query string) (int, string, []store.SquadSkillReceipt) {
+	read := func(query string) (int, string, []squadstore.SquadSkillReceipt) {
 		w := httptest.NewRecorder()
 		s.squadEvents(w, httptest.NewRequest(http.MethodGet, "/v1/squad/events?"+query, nil))
 		var page struct {
-			Events []store.SquadSkillReceipt `json:"events"`
+			Events []squadstore.SquadSkillReceipt `json:"events"`
 		}
 		_ = json.Unmarshal(w.Body.Bytes(), &page)
 		return w.Code, w.Body.String(), page.Events
 	}
-	conversations := func(events []store.SquadSkillReceipt) string {
+	conversations := func(events []squadstore.SquadSkillReceipt) string {
 		var out []string
 		for _, e := range events {
 			out = append(out, strings.TrimPrefix(e.ConversationID, "conversation-"))
@@ -175,18 +175,18 @@ func TestSquadEventsHTTPFiltersByConversationWithinTheBound(t *testing.T) {
 	if code, body, events := read("after=0"); code != http.StatusOK || len(events) != 6 {
 		t.Fatalf("unfiltered = %d %s", code, body)
 	}
-	many := make([]string, store.MaxSquadEventConversations+1)
+	many := make([]string, squadstore.MaxSquadEventConversations+1)
 	for i := range many {
 		many[i] = "c" + string(rune('A'+i%26)) + string(rune('A'+i/26))
 	}
-	if code, body, _ := read("conversation=" + strings.Join(many[:store.MaxSquadEventConversations], ",")); code != http.StatusOK {
+	if code, body, _ := read("conversation=" + strings.Join(many[:squadstore.MaxSquadEventConversations], ",")); code != http.StatusOK {
 		t.Fatalf("at the bound = %d %s", code, body)
 	}
 	for _, bad := range []string{
 		"conversation=" + strings.Join(many, ","),
 		"conversation=a,,b",
 		"conversation=",
-		"conversation=" + strings.Repeat("x", store.MaxSquadEventIDBytes+1),
+		"conversation=" + strings.Repeat("x", squadstore.MaxSquadEventIDBytes+1),
 		"conversation=a%20b",
 	} {
 		if code, body, _ := read(bad); code != http.StatusBadRequest || !strings.Contains(body, `"bad_request"`) {
@@ -248,11 +248,11 @@ func TestSquadSessionSnapshotsAnswerSeveralRowsInOneRead(t *testing.T) {
 	if strings.Contains(body, "Use this skill") || strings.Contains(body, "skill.off") {
 		t.Fatalf("a row read carries content or a disabled Skill: %s", body)
 	}
-	many := make([]string, store.MaxSquadSnapshotConversations+1)
+	many := make([]string, squadstore.MaxSquadSnapshotConversations+1)
 	for i := range many {
 		many[i] = "c" + string(rune('A'+i%26)) + string(rune('A'+i/26))
 	}
-	if code, body := read("conversation=" + strings.Join(many[:store.MaxSquadSnapshotConversations], ",")); code != http.StatusOK {
+	if code, body := read("conversation=" + strings.Join(many[:squadstore.MaxSquadSnapshotConversations], ",")); code != http.StatusOK {
 		t.Fatalf("at the bound = %d %s", code, body)
 	}
 	for _, bad := range []string{"", "conversation=", "conversation=a,,b", "conversation=a%20b", "conversation=" + strings.Join(many, ",")} {

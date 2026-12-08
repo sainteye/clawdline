@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -106,7 +106,7 @@ func (s *Service) WorkCloseAmendment(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	raw, _ := json.Marshal(body)
-	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, store.ReceiptKey{Scope: "task-close-amendment", Actor: id, Key: key}, httptransport.RequestDigest(raw),
+	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, receipt.Key{Scope: "task-close-amendment", Actor: id, Key: key}, httptransport.RequestDigest(raw),
 		func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
 			if err := s.runtime.Broker.AmendWorkerClose(r.Context(), id, secret, close, *body.InputRevision); err != nil {
 				daemonports.WriteWorkCommunicationRefusal(w, err, "close")
@@ -159,7 +159,7 @@ func (s *Service) SessionDelivery(w http.ResponseWriter, r *http.Request, id str
 	}
 	if key := r.Header.Get("Idempotency-Key"); key != "" {
 		payload, _ := json.Marshal(body)
-		daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, store.ReceiptKey{Scope: "session-delivery", Actor: id, Key: key}, httptransport.RequestDigest(payload),
+		daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, receipt.Key{Scope: "session-delivery", Actor: id, Key: key}, httptransport.RequestDigest(payload),
 			func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
 				s.RecordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
 			})

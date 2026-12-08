@@ -15,6 +15,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/workv2"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -68,12 +70,12 @@ func (w *WorkSystemV2) now() time.Time {
 
 type WorkV2View struct {
 	Item         work.ItemV2
-	CardProgress store.WorkV2CardProgress
+	CardProgress ledger.WorkV2CardProgress
 	Assignments  []work.AssignmentV2
 	Documents    []work.DocumentV2
 	Images       []work.ImageV2
 	Steps        []work.StepV2
-	StepCounts   store.WorkV2StepCounts
+	StepCounts   ledger.WorkV2StepCounts
 	Events       []work.EventV2
 	Gate         *contract.WorkGateDetailRead
 	GateCompact  *contract.WorkGateCompactRead
@@ -85,15 +87,15 @@ type WorkV2View struct {
 	// only for one item; nil on a page of items and on a write's answer.
 	Landings []ItemLandingV2
 	// IssueLink is the item's issue sync, when it has one (docs/issue-sync.md).
-	IssueLink *store.IssueLink
+	IssueLink *ledger.IssueLink
 	// EffectIDs are durable side effects recorded by this write. They are not
 	// part of the work-system response; the transport hands them to the shared
 	// outbox runner after the transaction commits.
 	EffectIDs []int64
 }
 
-type WorkV2Filer func(WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool)
-type TodoV2Filer func(work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool)
+type WorkV2Filer func(WorkV2View) (receipt.Key, receipt.Answer, bool)
+type TodoV2Filer func(work.DirectTodoV2) (receipt.Key, receipt.Answer, bool)
 
 // agentItemWrite is the state rule every agent write to an item passes: the
 // write names the Session it comes from, which the item's history records as
@@ -164,7 +166,7 @@ func evidenceUnknown(taskID string) error {
 
 // unreadableTask is the id of the first bound task whose record does not
 // decode, for the refusal that names it.
-func unreadableTask(rows []store.BrokerRow) string {
+func unreadableTask(rows []ledger.BrokerRow) string {
 	for _, row := range rows {
 		if _, err := orchestrator.Decode(row.Record); err != nil {
 			return row.ID
@@ -216,7 +218,7 @@ func mapWorkV2Error(err error) error {
 		}
 	}
 	var refusal work.RefusalV2
-	if errors.Is(err, store.ErrIssueLinkMoved) {
+	if errors.Is(err, ledger.ErrIssueLinkMoved) {
 		return workV2Error(http.StatusConflict, "issue_sync_already_linked", "This item's issue already exists in another tracker.")
 	}
 	switch {
@@ -227,38 +229,38 @@ func mapWorkV2Error(err error) error {
 			return workV2ErrorRaw(http.StatusConflict, refusal.Code, refusal.Message)
 		}
 		return workV2Error(http.StatusConflict, refusal.Code, refusal.Message)
-	case errors.Is(err, store.ErrNoWorkV2):
+	case errors.Is(err, ledger.ErrNoWorkV2):
 		return workV2Error(http.StatusNotFound, "work_not_found", "No work item has that id.")
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, ledger.ErrConflict):
 		return workV2Error(http.StatusConflict, "version_conflict", "The item changed; reread it before writing.")
-	case errors.Is(err, store.ErrWorkV2Full), errors.Is(err, store.ErrPlanningV2Full):
+	case errors.Is(err, ledger.ErrWorkV2Full), errors.Is(err, ledger.ErrPlanningV2Full):
 		return workV2Error(http.StatusInsufficientStorage, "work_full", "The work-system capacity is full; nothing was evicted.")
-	case errors.Is(err, store.ErrDirectTodoFull):
+	case errors.Is(err, ledger.ErrDirectTodoFull):
 		return workV2Error(http.StatusInsufficientStorage, "direct_todos_full", "This Session holds as many direct to-dos as it keeps.")
-	case errors.Is(err, store.ErrDirectTodoImagesFull):
+	case errors.Is(err, ledger.ErrDirectTodoImagesFull):
 		return workV2Error(http.StatusInsufficientStorage, "images_full", "This Session to-do already has six reference images.")
-	case errors.Is(err, store.ErrDirectTodoImageBytesFull):
+	case errors.Is(err, ledger.ErrDirectTodoImageBytesFull):
 		return workV2Error(http.StatusInsufficientStorage, "image_bytes_full", "Session-to-do reference-image storage is full; nothing was evicted.")
-	case errors.Is(err, store.ErrWorkV2DocsFull):
+	case errors.Is(err, ledger.ErrWorkV2DocsFull):
 		return documentsFull("<item id>", "<role>")
-	case errors.Is(err, store.ErrWorkV2ImagesFull):
+	case errors.Is(err, ledger.ErrWorkV2ImagesFull):
 		return workV2Error(http.StatusInsufficientStorage, "images_full", "This item already has six reference images.")
-	case errors.Is(err, store.ErrWorkV2ImageBytesFull):
+	case errors.Is(err, ledger.ErrWorkV2ImageBytesFull):
 		return workV2Error(http.StatusInsufficientStorage, "image_bytes_full", "Reference-image storage is full; nothing was evicted.")
-	case errors.Is(err, store.ErrRootLandingsFull):
+	case errors.Is(err, ledger.ErrRootLandingsFull):
 		return workV2Error(http.StatusInsufficientStorage, "landings_full", "This item holds as many root landings as it keeps; nothing was evicted.")
-	case errors.Is(err, store.ErrWorkV2StepsFull):
+	case errors.Is(err, ledger.ErrWorkV2StepsFull):
 		return workV2Error(http.StatusInsufficientStorage, "steps_full", "This item holds as many subtasks as it keeps.")
-	case errors.Is(err, store.ErrWorkV2ProposalsFull):
+	case errors.Is(err, ledger.ErrWorkV2ProposalsFull):
 		return workV2Error(http.StatusTooManyRequests, "proposals_full", "The proposal inbox is full; no proposal was dropped.")
-	case errors.Is(err, store.ErrWorkGateRoundsFull):
+	case errors.Is(err, ledger.ErrWorkGateRoundsFull):
 		return workV2Error(http.StatusInsufficientStorage, "verification_rounds_full",
 			"Verification round detail is full; export eligible closed evidence and confirm its manifest before purging it.")
-	case errors.Is(err, store.ErrWorkGateActive):
+	case errors.Is(err, ledger.ErrWorkGateActive):
 		return workV2Error(http.StatusConflict, "verification_round_active", "This item already has a queued or running verification round.")
-	case errors.Is(err, store.ErrWorkGateEscalated):
+	case errors.Is(err, ledger.ErrWorkGateEscalated):
 		return workV2Error(http.StatusConflict, "verification_escalated", "Resolve the current verification escalation before starting another round.")
-	case errors.Is(err, store.ErrBusy):
+	case errors.Is(err, receipt.ErrBusy):
 		return workV2Error(http.StatusServiceUnavailable, "store_busy", "The store is busy; nothing was changed.")
 	}
 	return workV2ErrorRaw(http.StatusServiceUnavailable, "store_unavailable", err.Error())
@@ -320,9 +322,9 @@ func (w *WorkSystemV2) InvalidateVerificationAuthorization(tx *store.WorkV2Tx, p
 	return nil
 }
 
-func (w *WorkSystemV2) authorizeVerification(tx *store.WorkV2Tx, item work.ItemV2) (store.WorkGateAuthorization, error) {
+func (w *WorkSystemV2) authorizeVerification(tx *store.WorkV2Tx, item work.ItemV2) (ledger.WorkGateAuthorization, error) {
 	if !item.VerifyGate {
-		return store.WorkGateAuthorization{}, nil
+		return ledger.WorkGateAuthorization{}, nil
 	}
 	if w.VerificationAuthorizer == nil {
 		a, err := tx.Gates().WorkGateAuthorization(item)
@@ -330,13 +332,13 @@ func (w *WorkSystemV2) authorizeVerification(tx *store.WorkV2Tx, item work.ItemV
 			return a, nil
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			return store.WorkGateAuthorization{}, work.RefuseV2("verification_authorization_required",
+			return ledger.WorkGateAuthorization{}, work.RefuseV2("verification_authorization_required",
 				"This cycle requires an independent PASS or reasoned override for its exact candidate and acceptance criteria before merging.")
 		}
-		return store.WorkGateAuthorization{}, err
+		return ledger.WorkGateAuthorization{}, err
 	}
 	if err := w.VerificationAuthorizer(tx, item); err != nil {
-		return store.WorkGateAuthorization{}, err
+		return ledger.WorkGateAuthorization{}, err
 	}
 	return tx.Gates().WorkGateAuthorization(item)
 }
@@ -400,7 +402,7 @@ func (w *WorkSystemV2) Create(ctx context.Context, n NewWorkV2, file WorkV2Filer
 				if err := tx.Issues().LinkIssue(existing, *n.IssueTarget, n.Actor, now); err != nil {
 					return err
 				}
-				v.IssueLink = &store.IssueLink{WorkID: existing.ID, Target: *n.IssueTarget}
+				v.IssueLink = &ledger.IssueLink{WorkID: existing.ID, Target: *n.IssueTarget}
 			}
 			if file != nil {
 				if k, a, complete := file(v); complete {
@@ -417,7 +419,7 @@ func (w *WorkSystemV2) Create(ctx context.Context, n NewWorkV2, file WorkV2Filer
 			if err := tx.Issues().LinkIssue(i, *n.IssueTarget, n.Actor, now); err != nil {
 				return err
 			}
-			v.IssueLink = &store.IssueLink{WorkID: i.ID, Target: *n.IssueTarget}
+			v.IssueLink = &ledger.IssueLink{WorkID: i.ID, Target: *n.IssueTarget}
 		}
 		if file != nil {
 			if k, a, ok := file(v); ok {
@@ -638,7 +640,7 @@ func (w *WorkSystemV2) AddImage(ctx context.Context, id string, c AddImageV2, fi
 			return err
 		}
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if prev.Phase.Terminal() {
 			return work.RefuseV2("item_terminal", "Reopen terminal work before changing its reference images.")
@@ -687,7 +689,7 @@ func (w *WorkSystemV2) DeleteImage(ctx context.Context, id, imageID string, expe
 			return err
 		}
 		if prev.Version != expected {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if prev.Phase.Terminal() {
 			return work.RefuseV2("item_terminal", "Reopen terminal work before changing its reference images.")

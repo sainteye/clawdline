@@ -11,12 +11,13 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	personas "github.com/sainteye/clawdline/internal/domain/persona"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -144,7 +145,7 @@ func (s *sessionCore) writing(w http.ResponseWriter, r *http.Request, body func(
 	//
 	// The answer is filed in the store's receipts, not in this process: a
 	// retry after a restart must not open a second tab (G15).
-	k := store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
+	k := receipt.Key{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
 	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r))),
 		// A full queue is a fact about this moment, not about the request,
 		// and filing it would refuse the same key's retry.

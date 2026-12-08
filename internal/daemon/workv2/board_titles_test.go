@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -34,7 +35,7 @@ func boardTitleFixture(t *testing.T, mode string) (*Service, context.Context) {
 	_ = json.Unmarshal(body, &rec)
 	rec["executor"] = map[string]any{"terminal_id": "OLD-TERMINAL", "backend": "iterm", "opened_at": at.Unix()}
 	body, _ = json.Marshal(rec)
-	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID, State: a.State,
+	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{ID: a.ID, State: a.State,
 		Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}

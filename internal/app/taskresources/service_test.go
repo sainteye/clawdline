@@ -521,8 +521,8 @@ func TestPendingResourceIntentSurvivesActualStoreRestart(t *testing.T) {
 			ctx := context.Background()
 			plan := f.seal(t)
 			execution := uuid.NewString()
-			key := store.ReceiptKey{Scope: "resources.cleanup", Actor: f.scope.Actor, Key: execution}
-			if _, err := f.s.Store.ClaimReceipt(ctx, key, plan.Digest, store.ReceiptPolicy{}, f.now); err != nil {
+			key := receipt.Key{Scope: "resources.cleanup", Actor: f.scope.Actor, Key: execution}
+			if _, err := f.s.Store.ClaimReceipt(ctx, key, plan.Digest, receipt.Policy{}, f.now); err != nil {
 				t.Fatal(err)
 			}
 			r := plan.Items[0].Resource

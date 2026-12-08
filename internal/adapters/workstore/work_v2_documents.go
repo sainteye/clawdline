@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -20,13 +21,13 @@ func (t *DocumentTx) AddDocument(d work.DocumentV2) error {
 			d.WorkID, work.DocumentCompletionReport).Scan(&n); err != nil {
 			return err
 		} else if n >= 1 {
-			return ErrWorkV2DocsFull
+			return domainledger.ErrWorkV2DocsFull
 		}
 	} else if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_documents WHERE work_id=? AND role<>?`,
 		d.WorkID, work.DocumentCompletionReport).Scan(&n); err != nil {
 		return err
 	} else if n >= t.s.policy.Documents {
-		return ErrWorkV2DocsFull
+		return domainledger.ErrWorkV2DocsFull
 	}
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_documents
     (id,work_id,role,title,body,reference,position,version,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
@@ -200,10 +201,10 @@ func (t *DocumentTx) AddImage(i work.ImageV2, data []byte) error {
 		return err
 	}
 	if count >= t.s.policy.Images {
-		return ErrWorkV2ImagesFull
+		return domainledger.ErrWorkV2ImagesFull
 	}
 	if int64(len(data)) > t.s.policy.ImageItemBytes-itemBytes {
-		return ErrWorkV2ImageBytesFull
+		return domainledger.ErrWorkV2ImageBytesFull
 	}
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT
     COALESCE((SELECT SUM(byte_count) FROM work_v2_images),0) +
@@ -211,7 +212,7 @@ func (t *DocumentTx) AddImage(i work.ImageV2, data []byte) error {
 		return err
 	}
 	if int64(len(data)) > t.s.policy.ImageStoreBytes-totalBytes {
-		return ErrWorkV2ImageBytesFull
+		return domainledger.ErrWorkV2ImageBytesFull
 	}
 	sum, err := (&WorkV2Tx{t.workV2State}).addImageFile(imageRef{i.ID, i.MediaType}, data)
 	if err != nil {
@@ -317,7 +318,7 @@ func (t *ItemTx) AddStep(s work.StepV2) error {
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_steps WHERE work_id=?`, s.WorkID).Scan(&n); err != nil {
 		return err
 	} else if n >= t.s.policy.Steps {
-		return ErrWorkV2StepsFull
+		return domainledger.ErrWorkV2StepsFull
 	}
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_steps
     (id,work_id,title,done,position,created_by,completed_by,created_at,completed_at,version,cancelled_at,cancelled_by,cancel_reason)
@@ -370,7 +371,7 @@ func (t *ItemTx) PutStep(prev, next work.StepV2) error {
 		return ErrConflict
 	}
 	t.wrote++
-	t.changes = append(t.changes, WorkV2Change{Step: true, PrevStep: prev, NextStep: next})
+	t.changes = append(t.changes, domainledger.WorkV2Change{Step: true, PrevStep: prev, NextStep: next})
 	return nil
 }
 

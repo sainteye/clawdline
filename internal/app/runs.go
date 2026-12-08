@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -92,7 +93,7 @@ func (r *Runs) Issue(ctx context.Context, sess session.Session, principal, text 
 		Assistant: string(sess.Assistant), Principal: principal, At: r.now(), Excerpt: RunExcerptOf(text)}
 	raw, _ := json.Marshal(runPayload{Run: run.ID, Session: run.Session, Terminal: run.Terminal,
 		Assistant: run.Assistant, Principal: run.Principal, At: run.At.Unix(), Excerpt: run.Excerpt})
-	if err := r.Store.Append(ctx, store.Event{Kind: EventRunIssued, Subject: run.ID, Payload: raw}); err != nil {
+	if err := r.Store.Append(ctx, ledger.Event{Kind: EventRunIssued, Subject: run.ID, Payload: raw}); err != nil {
 		return work.Run{}, err
 	}
 	// Found by the session under either name it knows itself by. Written
@@ -103,14 +104,14 @@ func (r *Runs) Issue(ctx context.Context, sess session.Session, principal, text 
 		if subject == "" {
 			continue
 		}
-		if err := r.Store.Append(ctx, store.Event{Kind: EventRunLatest, Subject: subject, Payload: raw}); err != nil {
+		if err := r.Store.Append(ctx, ledger.Event{Kind: EventRunLatest, Subject: subject, Payload: raw}); err != nil {
 			return run, err
 		}
 	}
 	return run, nil
 }
 
-func runOf(e store.Event) (work.Run, bool) {
+func runOf(e ledger.Event) (work.Run, bool) {
 	var p runPayload
 	if json.Unmarshal(e.Payload, &p) != nil || p.Run == "" {
 		return work.Run{}, false

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // BenchmarkTaskListWithHistory is the list producer's two-second build — the
@@ -33,16 +34,16 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 		r := orchestrator.Record{Protocol: orchestrator.Protocol, Assistant: "claude", CreatedAt: at,
 			Claims: []string{"internal/app"}, ProjectDir: "/repo", Repository: "/repo",
 			Root: &orchestrator.RootRef{SessionID: "11111111-1111-4111-8111-111111111111", Assistant: "claude"}}
-		var n *store.BrokerNotice
+		var n *ledger.BrokerNotice
 		if i < 3000 {
 			r.ID = fmt.Sprintf("e0000000-0000-4000-8000-%012d", i)
 			r.Title, r.State, r.FinishedAt = fmt.Sprint("finished ", i), orchestrator.StateSuccess, at.Add(time.Minute)
-			n = &store.BrokerNotice{ID: "n-" + r.ID, TaskID: r.ID, State: "acknowledged", CreatedAt: at}
+			n = &ledger.BrokerNotice{ID: "n-" + r.ID, TaskID: r.ID, State: "acknowledged", CreatedAt: at}
 		} else {
 			r.ID = fmt.Sprintf("e1111111-1111-4111-8111-%012d", i)
 			r.Title, r.State = "live", orchestrator.StateBriefed
 		}
-		row := store.BrokerRow{ID: r.ID, Project: r.ProjectDir, Repository: r.Repository, Assistant: r.Assistant,
+		row := ledger.BrokerRow{ID: r.ID, Project: r.ProjectDir, Repository: r.Repository, Assistant: r.Assistant,
 			State: string(r.State), CreatedAt: at, UpdatedAt: at, SecretHash: "h", Record: r.Encode()}
 		if err := broker.Store.(*store.BrokerStore).Store.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, n, nil); err != nil {
 			bm.Fatal(err)

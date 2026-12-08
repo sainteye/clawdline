@@ -8,27 +8,29 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
-func restoreRow(id, title string) sessionstore.RestoreRow {
-	return sessionstore.RestoreRow{ConversationID: id, Assistant: "claude", CWD: "/work/" + id, Place: "p-" + id,
+func restoreRow(id, title string) ledger.RestoreRow {
+	return ledger.RestoreRow{ConversationID: id, Assistant: "claude", CWD: "/work/" + id, Place: "p-" + id,
 		Title: title, Backend: "tmux"}
 }
 
 // recordAt records one complete reading of boot taken at at.
-func recordAt(s *store.Store, boot string, rows []sessionstore.RestoreRow, at time.Time) error {
-	_, err := sessionstore.New(s.DB()).RecordBoot(context.Background(), sessionstore.BootReading{Boot: boot, Rows: rows, At: at, KeepBoots: 2, KeepRows: 200})
+func recordAt(s *store.Store, boot string, rows []ledger.RestoreRow, at time.Time) error {
+	_, err := sessionstore.New(s.DB()).RecordBoot(context.Background(), ledger.BootReading{Boot: boot, Rows: rows, At: at, KeepBoots: 2, KeepRows: 200})
 	return err
 }
 
-func byConversation(t *testing.T, s *store.Store, boot string) map[string]sessionstore.RestoreRow {
+func byConversation(t *testing.T, s *store.Store, boot string) map[string]ledger.RestoreRow {
 	t.Helper()
 	rows, err := sessionstore.New(s.DB()).RestoreRows(context.Background(), boot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]sessionstore.RestoreRow{}
+	out := map[string]ledger.RestoreRow{}
 	for _, r := range rows {
 		out[r.ConversationID] = r
 	}
@@ -44,12 +46,12 @@ func TestRestoreRowsRoundTripAndKeepWhatWentAway(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Unix(1_000_000, 0)
 
-	if err := recordAt(s, "boot-a", []sessionstore.RestoreRow{restoreRow("c1", "one"), restoreRow("c2", "two")}, t0); err != nil {
+	if err := recordAt(s, "boot-a", []ledger.RestoreRow{restoreRow("c1", "one"), restoreRow("c2", "two")}, t0); err != nil {
 		t.Fatal(err)
 	}
 	// The same conversation seen later keeps when it was first seen; one that
 	// is no longer in the set keeps its row and says when it went.
-	if err := recordAt(s, "boot-a", []sessionstore.RestoreRow{restoreRow("c1", "renamed")}, t0.Add(time.Minute)); err != nil {
+	if err := recordAt(s, "boot-a", []ledger.RestoreRow{restoreRow("c1", "renamed")}, t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	got := byConversation(t, s, "boot-a")
@@ -79,7 +81,7 @@ func TestRestoreRowsRoundTripAndKeepWhatWentAway(t *testing.T) {
 	}
 
 	// Back in the same boot, the row is open again.
-	if err := recordAt(s, "boot-a", []sessionstore.RestoreRow{restoreRow("c2", "two")}, t0.Add(3*time.Minute)); err != nil {
+	if err := recordAt(s, "boot-a", []ledger.RestoreRow{restoreRow("c2", "two")}, t0.Add(3*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	got = byConversation(t, s, "boot-a")
@@ -96,9 +98,9 @@ func TestRecordBootDropsTheOldestGoneRowsFirstPastTheLimit(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	t0 := time.Unix(1_500_000, 0)
-	record := func(at time.Time, rows ...sessionstore.RestoreRow) int64 {
+	record := func(at time.Time, rows ...ledger.RestoreRow) int64 {
 		t.Helper()
-		n, err := sessionstore.New(s.DB()).RecordBoot(ctx, sessionstore.BootReading{Boot: "b", Rows: rows, At: at, KeepBoots: 2, KeepRows: 3})
+		n, err := sessionstore.New(s.DB()).RecordBoot(ctx, ledger.BootReading{Boot: "b", Rows: rows, At: at, KeepBoots: 2, KeepRows: 3})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +126,7 @@ func TestTouchBootMovesOnlyTheBootsLastSeen(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	t0 := time.Unix(1_600_000, 0)
-	if err := recordAt(s, "boot-a", []sessionstore.RestoreRow{restoreRow("c1", "")}, t0); err != nil {
+	if err := recordAt(s, "boot-a", []ledger.RestoreRow{restoreRow("c1", "")}, t0); err != nil {
 		t.Fatal(err)
 	}
 	if err := sessionstore.New(s.DB()).TouchBoot(ctx, "boot-a", t0.Add(90*time.Second)); err != nil {
@@ -151,7 +153,7 @@ func TestACloseThroughClawdlineOutlivesAScanThatBeganBeforeIt(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	t0 := time.Unix(1_700_000, 0)
-	if err := recordAt(s, "b", []sessionstore.RestoreRow{restoreRow("c1", "")}, t0); err != nil {
+	if err := recordAt(s, "b", []ledger.RestoreRow{restoreRow("c1", "")}, t0); err != nil {
 		t.Fatal(err)
 	}
 	closedAt := t0.Add(10 * time.Second)
@@ -164,7 +166,7 @@ func TestACloseThroughClawdlineOutlivesAScanThatBeganBeforeIt(t *testing.T) {
 	}
 	// A scan that began before the close still shows it; that is not the
 	// conversation coming back.
-	if _, err := sessionstore.New(s.DB()).RecordBoot(ctx, sessionstore.BootReading{Boot: "b", Rows: []sessionstore.RestoreRow{restoreRow("c1", "")},
+	if _, err := sessionstore.New(s.DB()).RecordBoot(ctx, ledger.BootReading{Boot: "b", Rows: []ledger.RestoreRow{restoreRow("c1", "")},
 		At: closedAt.Add(time.Second), ScannedAt: closedAt.Add(-2 * time.Second), KeepBoots: 2, KeepRows: 200}); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +174,7 @@ func TestACloseThroughClawdlineOutlivesAScanThatBeganBeforeIt(t *testing.T) {
 		t.Fatalf("an older scan reopened the closed row: %+v", row)
 	}
 	// A scan that began after it does: the person resumed it.
-	if err := recordAt(s, "b", []sessionstore.RestoreRow{restoreRow("c1", "")}, closedAt.Add(time.Minute)); err != nil {
+	if err := recordAt(s, "b", []ledger.RestoreRow{restoreRow("c1", "")}, closedAt.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if row := byConversation(t, s, "b")["c1"]; !row.ClosedAt.IsZero() || !row.GoneAt.IsZero() {
@@ -208,7 +210,7 @@ INSERT INTO restore_sessions (boot_id, conversation_id, assistant, cwd, place, t
 
 func TestTheRestoreTablesGainGoneAndClosedWithoutLosingRows(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, store.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +253,7 @@ func TestRecordBootKeepsOnlyTheCurrentAndThePreviousBoot(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Unix(2_000_000, 0)
 	for i, boot := range []string{"boot-1", "boot-2", "boot-3"} {
-		if err := recordAt(s, boot, []sessionstore.RestoreRow{restoreRow(boot+"-c", "")}, t0.Add(time.Duration(i)*time.Hour)); err != nil {
+		if err := recordAt(s, boot, []ledger.RestoreRow{restoreRow(boot+"-c", "")}, t0.Add(time.Duration(i)*time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -278,14 +280,14 @@ func TestResolveRestoreAnswersOnceAndAllMeansTheUnresolved(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	t0 := time.Unix(3_000_000, 0)
-	if err := recordAt(s, "b", []sessionstore.RestoreRow{restoreRow("c1", ""), restoreRow("c2", ""), restoreRow("c3", "")}, t0); err != nil {
+	if err := recordAt(s, "b", []ledger.RestoreRow{restoreRow("c1", ""), restoreRow("c2", ""), restoreRow("c3", "")}, t0); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := sessionstore.New(s.DB()).ResolveRestore(ctx, "b", []string{"c1"}, sessionstore.RestoreRestored, t0); err != nil || n != 1 {
+	if n, err := sessionstore.New(s.DB()).ResolveRestore(ctx, "b", []string{"c1"}, ledger.RestoreRestored, t0); err != nil || n != 1 {
 		t.Fatalf("restore c1 = %d, %v", n, err)
 	}
 	// All: the two still open, and not c1's first answer.
-	if n, err := sessionstore.New(s.DB()).ResolveRestore(ctx, "b", nil, sessionstore.RestoreDismissed, t0.Add(time.Second)); err != nil || n != 2 {
+	if n, err := sessionstore.New(s.DB()).ResolveRestore(ctx, "b", nil, ledger.RestoreDismissed, t0.Add(time.Second)); err != nil || n != 2 {
 		t.Fatalf("dismiss all = %d, %v", n, err)
 	}
 	rows, _ := sessionstore.New(s.DB()).RestoreRows(ctx, "b")
@@ -293,14 +295,14 @@ func TestResolveRestoreAnswersOnceAndAllMeansTheUnresolved(t *testing.T) {
 	for _, r := range rows {
 		got[r.ConversationID] = r.Resolution
 	}
-	if got["c1"] != sessionstore.RestoreRestored || got["c2"] != sessionstore.RestoreDismissed || got["c3"] != sessionstore.RestoreDismissed {
+	if got["c1"] != ledger.RestoreRestored || got["c2"] != ledger.RestoreDismissed || got["c3"] != ledger.RestoreDismissed {
 		t.Fatalf("resolutions = %v", got)
 	}
 	// A later reading of the same boot does not reopen an answered row.
-	if err := recordAt(s, "b", []sessionstore.RestoreRow{restoreRow("c1", "x")}, t0.Add(time.Minute)); err != nil {
+	if err := recordAt(s, "b", []ledger.RestoreRow{restoreRow("c1", "x")}, t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got := byConversation(t, s, "b"); got["c1"].Resolution != sessionstore.RestoreRestored || got["c2"].Resolution != sessionstore.RestoreDismissed {
+	if got := byConversation(t, s, "b"); got["c1"].Resolution != ledger.RestoreRestored || got["c2"].Resolution != ledger.RestoreDismissed {
 		t.Fatalf("rows = %+v", got)
 	}
 	if _, err := sessionstore.New(s.DB()).ResolveRestore(ctx, "b", nil, "maybe", t0); err == nil {
@@ -312,7 +314,7 @@ func TestResolveRestoreAnswersOnceAndAllMeansTheUnresolved(t *testing.T) {
 // change it, and a table from before the column gains it empty.
 func TestARestoreRowKeepsItsPersona(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, store.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +333,7 @@ func TestARestoreRowKeepsItsPersona(t *testing.T) {
 
 	as := restoreRow("c-1", "one")
 	as.Persona = "architect"
-	if err := recordAt(s, "boot-new", []sessionstore.RestoreRow{as, restoreRow("c-2", "two")}, time.Unix(400, 0)); err != nil {
+	if err := recordAt(s, "boot-new", []ledger.RestoreRow{as, restoreRow("c-2", "two")}, time.Unix(400, 0)); err != nil {
 		t.Fatal(err)
 	}
 	rows := byConversation(t, s, "boot-new")
@@ -339,7 +341,7 @@ func TestARestoreRowKeepsItsPersona(t *testing.T) {
 		t.Fatalf("recorded %+v / %+v", rows["c-1"], rows["c-2"])
 	}
 	as.Persona = "security"
-	if err := recordAt(s, "boot-new", []sessionstore.RestoreRow{as}, time.Unix(500, 0)); err != nil {
+	if err := recordAt(s, "boot-new", []ledger.RestoreRow{as}, time.Unix(500, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if row := byConversation(t, s, "boot-new")["c-1"]; row.Persona != "security" {

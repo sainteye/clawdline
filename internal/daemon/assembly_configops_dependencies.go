@@ -13,11 +13,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/devices"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/daemon/cloudwiring"
 	"github.com/sainteye/clawdline/internal/daemon/configops"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -38,7 +39,7 @@ func audit(s *Server, event string, fields map[string]string) {
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			err = s.store.Append(ctx, store.Event{Kind: event, Subject: fields["schedule"], Payload: payload})
+			err = s.store.Append(ctx, ledger.Event{Kind: event, Subject: fields["schedule"], Payload: payload})
 		}
 		if err != nil {
 			log.Printf("journal: could not record %s: %v", event, err)

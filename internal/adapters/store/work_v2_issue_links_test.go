@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"testing"
 	"time"
 
@@ -137,7 +138,7 @@ func TestALinkedIssueCannotMoveToAnotherTracker(t *testing.T) {
 	if err := link(jira); err != nil {
 		t.Fatalf("the same target again: %v", err)
 	}
-	if err := link(gh); !errors.Is(err, ErrIssueLinkMoved) {
+	if err := link(gh); !errors.Is(err, ledger.ErrIssueLinkMoved) {
 		t.Fatalf("moving a created issue: %v", err)
 	}
 	if r, ok := work.AsRefusalV2(link(work.IssueTarget{Provider: work.IssueProviderGitHub, Repo: "nope"})); !ok || r.Code != "issue_sync_target_invalid" {

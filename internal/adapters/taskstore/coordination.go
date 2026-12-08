@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
+
 	"fmt"
 	"time"
 
@@ -156,9 +156,6 @@ const (
 	CoordinatorUnsupported = domainledger.CoordinatorUnsupported
 )
 
-// ErrCoordinatorExists is an insert that found a role already stored.
-var ErrCoordinatorExists = errors.New("a coordinator is already stored")
-
 // Coordinator reads the machine role.
 //
 // A missing row, a row that cannot be decoded and a row an older version
@@ -203,19 +200,12 @@ func scanCoordinator(row *sql.Row) (*coordinator.Record, CoordinatorStatus, erro
 	return &r, CoordinatorReady, nil
 }
 
-// CoordinatorExpect is the compare-and-set a role write is made against: the
-// role id and the generation the writer read. Nil means "there is no role".
-type CoordinatorExpect struct {
-	ID         string
-	Generation int64
-}
-
 // CommitCoordinator writes the role, only if it is still what the writer
 // read, with the events that explain it, in one transaction (broker-design
 // #7: `UPDATE coordinator SET … WHERE generation = ?`). A role that moved in
 // between is ErrConflict and nothing is written; an insert over a stored row
 // is ErrCoordinatorExists.
-func (s *CoordStore) CommitCoordinator(ctx context.Context, expect *CoordinatorExpect, next coordinator.Record, events []Event) error {
+func (s *CoordStore) CommitCoordinator(ctx context.Context, expect *domainledger.CoordinatorExpect, next coordinator.Record, events []Event) error {
 	aliases, err := json.Marshal(next.Aliases)
 	if err != nil {
 		return err
@@ -253,7 +243,7 @@ func (s *CoordStore) CommitCoordinator(ctx context.Context, expect *CoordinatorE
 		if n != 1 {
 			outcome = ErrConflict
 			if expect == nil {
-				outcome = ErrCoordinatorExists
+				outcome = domainledger.ErrCoordinatorExists
 			}
 			return 0, nil
 		}

@@ -3,13 +3,12 @@
 package antigravity
 
 import (
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
 func TestAntigravityConsentReadAfterCleanupFailureRemainsRevoked(t *testing.T) {
@@ -36,7 +35,7 @@ func TestAntigravityConsentReadAfterCleanupFailureRemainsRevoked(t *testing.T) {
 		t.Fatal("malformed cleanup accepted")
 	}
 	status, err := owner.Status(t.Context(), project)
-	if err != nil || status.Consent.Phase != store.AntigravityConsentDisabled || status.Hooks != "unknown" || status.Preview != nil {
+	if err != nil || status.Consent.Phase != usagestore.AntigravityConsentDisabled || status.Hooks != "unknown" || status.Preview != nil {
 		t.Fatal(status, err)
 	}
 	stop()

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/workv2"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -17,7 +18,7 @@ import (
 // Agent can tell "ask again" from "ask about this item".
 func linkableDecision(tx *store.WorkV2Tx, item work.ItemV2, id string) error {
 	d, err := tx.Items().Decision(id)
-	if errors.Is(err, store.ErrNoDecision) {
+	if errors.Is(err, ledger.ErrNoDecision) {
 		return workV2Error(http.StatusNotFound, "decision_not_found",
 			"No decision has that decision_id; open one with POST /v1/orchestrator/decisions first.")
 	}
@@ -97,7 +98,7 @@ func rebaseWorkV2Edit(prev work.ItemV2, c EditWorkV2) (EditWorkV2, error) {
 		return c, nil
 	}
 	if c.Condition != nil || c.UserAction != nil || c.DecisionID != nil || c.AcceptanceCriteria != nil && c.RevisionRun != nil {
-		return c, store.ErrConflict
+		return c, ledger.ErrConflict
 	}
 	merged, err := workv2.RebaseFields(prev, workv2.RebaseBase{
 		Title:              c.Base.Title,
@@ -230,7 +231,7 @@ func (w *WorkSystemV2) Edit(ctx context.Context, id string, c EditWorkV2, file W
 			}
 		}
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if err := agentEdit(prev, c); err != nil {
 			return err
@@ -309,7 +310,7 @@ func (w *WorkSystemV2) ConvertKind(ctx context.Context, id string, c ConvertKind
 			return err
 		}
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if prev.Phase.Terminal() {
 			return work.RefuseV2("item_terminal", "A completed or cancelled item cannot be converted.")

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"time"
 )
 
@@ -27,16 +28,16 @@ func openLatestEvents(db *sql.DB) error {
 // LatestEvents answers, for each subject that has one, the newest event of
 // kind about it. A subject with none is absent from the map, which is a known
 // answer: the table was read.
-func (s *Store) LatestEvents(ctx context.Context, kind string, subjects []string) (map[string]Event, error) {
+func (s *Store) LatestEvents(ctx context.Context, kind string, subjects []string) (map[string]ledger.Event, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	out := make(map[string]Event, len(subjects))
+	out := make(map[string]ledger.Event, len(subjects))
 	for _, subject := range subjects {
 		if _, done := out[subject]; done || subject == "" {
 			continue
 		}
-		var e Event
+		var e ledger.Event
 		var at int64
 		var payload string
 		err := s.base.Reader().QueryRowContext(ctx,

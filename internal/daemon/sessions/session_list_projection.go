@@ -8,11 +8,13 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
@@ -82,7 +84,7 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 	// crown is drawn from it and from nothing else — one role, one source.
 	// An unreadable role draws no crown.
 	role, roleStatus, _ := s.runtime.Store.Tasks.Coord.Coordinator(records)
-	ownRole := roleStatus == store.CoordinatorReady
+	ownRole := roleStatus == ledger.CoordinatorReady
 
 	// Only assistant sessions are rows. A terminal running an ordinary shell is
 	// not a session in this contract — the Swift app carries shells as an
@@ -122,7 +124,7 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 
 	// One Board reading of what each conversation delivered and the person has
 	// not opened. Unreadable is carried to every row as unknown, never as none.
-	var pending map[string]store.PendingAcceptance
+	var pending map[string]workstore.PendingAcceptance
 	pendingErr := errBoardUnreadable
 	if s.runtime.Store != nil {
 		ids := make([]string, 0, len(items))
@@ -157,7 +159,7 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 	runs, runsErr := s.runtime.Store.LatestEvents(records, app.EventRunLatest, runSubjects)
 	deliveries, deliveriesErr := s.runtime.Store.LatestEvents(records, daemonports.SessionDeliveredEvent, deliverySubjects)
 	responsibilities, responsibilityErr := sessionstore.New(s.runtime.Store.DB()).OpenSessionResponsibilities(records)
-	openBySession := make(map[string][]store.SessionResponsibility)
+	openBySession := make(map[string][]sessionstore.SessionResponsibility)
 	for _, item := range responsibilities {
 		openBySession[item.Session] = append(openBySession[item.Session], item)
 	}
@@ -327,10 +329,10 @@ func (s *sessionCore) projectSessionLabels(records context.Context, items []sess
 	return labels, botDispatches
 }
 
-func (s *sessionCore) epicParents(records context.Context, items []session.Session) map[string]store.EpicRootParent {
+func (s *sessionCore) epicParents(records context.Context, items []session.Session) map[string]workstore.EpicRootParent {
 	// The assignment actor is the stable source of Epic ancestry. A missing
 	// Board reading leaves a Root independent instead of inventing a parent.
-	epicParents := map[string]store.EpicRootParent{}
+	epicParents := map[string]workstore.EpicRootParent{}
 	if s.runtime.Store != nil {
 		byAssistant := map[string][]string{}
 		for _, item := range items {

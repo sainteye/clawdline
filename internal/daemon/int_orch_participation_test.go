@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"encoding/json"
@@ -11,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -102,7 +100,7 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 			Title: "child", WorkID: l, State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 			Root: &orchestrator.RootRef{SessionID: "root-conv", Assistant: "claude"}}
 		body, _ := json.Marshal(r)
-		if _, err := st.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: r.ID, Project: "/p", Assistant: "claude",
+		if _, err := st.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: r.ID, Project: "/p", Assistant: "claude",
 			State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: "h", Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}

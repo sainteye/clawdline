@@ -12,7 +12,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -173,7 +174,7 @@ func TestConcurrentPauseRequestsLeaveOneActiveReceipt(t *testing.T) {
 		t.Fatalf("accepted %d, conflict %d", accepted, conflict)
 	}
 	rows, err := sessionstore.New(testSQLite(b.Store).DB()).Pauses(ctx)
-	if err != nil || len(rows) != 1 || rows[0].SafeAt != (store.PauseRow{}).SafeAt {
+	if err != nil || len(rows) != 1 || rows[0].SafeAt != (ledger.PauseRow{}).SafeAt {
 		t.Fatalf("rows = %+v, %v", rows, err)
 	}
 }
@@ -246,10 +247,10 @@ func TestUnstartedPauseNotificationRecoversWithoutAnotherModelTurn(t *testing.T)
 	started := time.Now().UTC()
 	b.Clock = func() time.Time { return started }
 	req := pauseRequest()
-	_, ids, err := sessionstore.New(testSQLite(b.Store).DB()).DecidePause(ctx, req.Target, func(*store.PauseRow) (*store.PauseRow, []store.Effect, error) {
-		p := store.PauseRow{Target: req.Target, ID: req.ID, Requester: req.Requester,
+	_, ids, err := sessionstore.New(testSQLite(b.Store).DB()).DecidePause(ctx, req.Target, func(*ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
+		p := ledger.PauseRow{Target: req.Target, ID: req.ID, Requester: req.Requester,
 			Reason: req.Reason, WakeCondition: req.WakeCondition, AcceptedAt: started}
-		return &p, []store.Effect{pauseDelivery(p, "pause")}, nil
+		return &p, []ledger.Effect{pauseDelivery(p, "pause")}, nil
 	})
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("recorded: %v, %v", ids, err)
@@ -272,7 +273,7 @@ func TestUnstartedPauseNotificationRecoversWithoutAnotherModelTurn(t *testing.T)
 
 func TestPauseWireCarriesCardFieldsWithoutChangingReceiptInstructions(t *testing.T) {
 	req := pauseRequest()
-	row := store.PauseRow{ID: req.ID, Requester: req.Requester, Reason: req.Reason, WakeCondition: req.WakeCondition}
+	row := ledger.PauseRow{ID: req.ID, Requester: req.Requester, Reason: req.Reason, WakeCondition: req.WakeCondition}
 	for _, kind := range []string{"pause", "wake"} {
 		wire := pauseWire(row, kind)
 		raw := strings.TrimSuffix(strings.TrimPrefix(wire, "<clawdline-notice>"), "</clawdline-notice>")

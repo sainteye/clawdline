@@ -11,10 +11,12 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -156,9 +158,9 @@ func (s *workCore) workV2SessionTodosCreate(w http.ResponseWriter, r *http.Reque
 	}
 	var answer []byte
 	_, err := s.workV2().CreateDirectTodo(r.Context(), app.NewDirectTodoV2{SessionID: conversation, Text: body.Text, Actor: actor},
-		func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(td work.DirectTodoV2) (receipt.Key, receipt.Answer, bool) {
 			answer = directTodoAnswer(td, nil)
-			return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusCreated, Body: answer}, true
 		})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -211,9 +213,9 @@ func (s *workCore) workV2SessionTodoAddImage(w http.ResponseWriter, r *http.Requ
 		ExpectedVersion: body.ExpectedVersion, SessionID: conversation, Title: body.Title,
 		Data: normalized.Data, MediaType: normalized.MediaType, Width: normalized.Width, Height: normalized.Height,
 		Position: body.Position, Actor: actor,
-	}, func(td work.DirectTodoV2, image work.DirectTodoImageV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	}, func(td work.DirectTodoV2, image work.DirectTodoImageV2) (receipt.Key, receipt.Answer, bool) {
 		answer = directTodoAnswer(td, []work.DirectTodoImageV2{image})
-		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusCreated, Body: answer}, true
 	})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -240,9 +242,9 @@ func (s *workCore) workV2SessionTodoEdit(w http.ResponseWriter, r *http.Request,
 	}
 	var answer []byte
 	_, err := s.workV2().EditDirectTodo(r.Context(), todoID, conversation, actor, body.Text, body.ExpectedVersion,
-		func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(td work.DirectTodoV2) (receipt.Key, receipt.Answer, bool) {
 			answer = directTodoAnswer(td, nil)
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -270,20 +272,20 @@ func (s *workCore) workV2SessionTodoAction(w http.ResponseWriter, r *http.Reques
 		answer, err = s.workV2SessionTodoSend(r, terminalID, conversation, id, k)
 	case "complete":
 		_, err = s.workV2().CompleteDirectTodo(r.Context(), id, conversation, actor, true,
-			func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+			func(td work.DirectTodoV2) (receipt.Key, receipt.Answer, bool) {
 				answer = directTodoAnswer(td, nil)
-				return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+				return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 			})
 	case "reopen":
 		_, err = s.workV2().ReopenDirectTodo(r.Context(), id, conversation,
-			func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+			func(td work.DirectTodoV2) (receipt.Key, receipt.Answer, bool) {
 				answer = directTodoAnswer(td, nil)
-				return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+				return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 			})
 	case "delete":
 		answer, _ = json.Marshal(map[string]any{"ok": true, "deleted": id})
-		err = s.workV2().DeleteDirectTodo(r.Context(), id, conversation, func() (store.ReceiptKey, store.ReceiptAnswer, bool) {
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+		err = s.workV2().DeleteDirectTodo(r.Context(), id, conversation, func() (receipt.Key, receipt.Answer, bool) {
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	default:
 		err = &app.WorkError{Status: http.StatusNotFound, Code: "action_not_found", Message: "No such to-do action."}
@@ -297,7 +299,7 @@ func (s *workCore) workV2SessionTodoAction(w http.ResponseWriter, r *http.Reques
 	_, _ = w.Write(answer)
 }
 
-func (s *workCore) workV2SessionTodoSend(r *http.Request, terminalID, conversation, id string, k store.ReceiptKey) ([]byte, error) {
+func (s *workCore) workV2SessionTodoSend(r *http.Request, terminalID, conversation, id string, k receipt.Key) ([]byte, error) {
 	rows, _, err := s.workV2().DirectTodos(r.Context(), conversation, true, false)
 	if err != nil {
 		return nil, err
@@ -355,7 +357,7 @@ func (s *workCore) workV2SessionTodoSend(r *http.Request, terminalID, conversati
 		return nil, err
 	}
 	answer := directTodoAnswer(td, nil)
-	_ = s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
+	_ = s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, receipt.Answer{Status: http.StatusOK, Body: answer})
 	return answer, nil
 }
 
@@ -365,13 +367,13 @@ const sessionTodoDecisionReadMillisecondsLimit = 300
 // Decision context is optional. A stalled or failed lookup must leave the
 // already projected todo list available with a typed missing-context hint.
 func readSessionTodoDecisions(ctx context.Context, assignedIDs map[string]bool, conversation string,
-	read func(context.Context, store.DecisionQuery) ([]work.Decision, error)) ([]daemonports.DecisionWire, *string) {
+	read func(context.Context, ledger.DecisionQuery) ([]work.Decision, error)) ([]daemonports.DecisionWire, *string) {
 	if len(assignedIDs) == 0 {
 		return []daemonports.DecisionWire{}, nil
 	}
 	decisionContext, cancel := context.WithTimeout(ctx, time.Duration(sessionTodoDecisionReadMillisecondsLimit)*time.Millisecond)
 	defer cancel()
-	rows, err := read(decisionContext, store.DecisionQuery{
+	rows, err := read(decisionContext, ledger.DecisionQuery{
 		State: work.DecisionOpen, Session: conversation, Limit: app.WorkPageSize,
 	})
 	if err != nil {

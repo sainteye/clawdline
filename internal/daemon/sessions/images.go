@@ -15,13 +15,13 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/sessionfiles"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	projectassistant "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -329,7 +329,7 @@ const unshownNote = "Stored, and shown nowhere yet: no terminal was named, so th
 func (s *artifactRoutes) recordPictures(ctx context.Context, n int) {
 	raw, _ := json.Marshal(map[string]any{"images": n})
 	if s.runtime.Store != nil {
-		_ = s.runtime.Store.Append(ctx, store.Event{Kind: "artifact.images", Payload: raw})
+		_ = s.runtime.Store.Append(ctx, ledger.Event{Kind: "artifact.images", Payload: raw})
 	}
 }
 

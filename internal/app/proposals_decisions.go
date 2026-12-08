@@ -10,6 +10,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -32,7 +34,7 @@ type DecisionRequest struct {
 }
 
 // DecisionFiler files a route's answer inside the change's transaction.
-type DecisionFiler func(work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool)
+type DecisionFiler func(work.Decision) (receipt.Key, receipt.Answer, bool)
 
 // OpenDecision records a session's question. A blocking one is pushed after
 // the row is written, once, and the push's outcome is recorded apart: the
@@ -65,7 +67,7 @@ func (p *Participation) OpenDecision(ctx context.Context, req DecisionRequest, f
 		if err != nil {
 			return err
 		}
-		if err := tx.PutDecision(d, nil, limitOr(p.DecisionLimit, store.DecisionOpenLimit)); err != nil {
+		if err := tx.PutDecision(d, nil, limitOr(p.DecisionLimit, ledger.DecisionOpenLimit)); err != nil {
 			return err
 		}
 		if file != nil {
@@ -98,11 +100,11 @@ func decisionSource(tx *store.WorkTx, id, session string) (string, error) {
 			return "", workRefusal(409, "decision_source_invalid", "The decision's Board item is not owned by this Session.")
 		}
 		return item.ProjectPath, nil
-	case !errors.Is(err, store.ErrNoWorkV2):
+	case !errors.Is(err, ledger.ErrNoWorkV2):
 		return "", err
 	}
 	legacy, err := tx.Item(id)
-	if errors.Is(err, store.ErrNoWork) {
+	if errors.Is(err, ledger.ErrNoWork) {
 		return "", workRefusal(404, "decision_source_not_found", "No Board item has that work_id.")
 	}
 	if err != nil {
@@ -330,7 +332,7 @@ func (p *Participation) decisionMove(tx *store.WorkTx, d work.Decision, principa
 	var closed *DecisionClosure
 	err := tx.WorkV2(func(v *store.WorkV2Tx) error {
 		it, err := v.Items().Item(d.WorkID)
-		if errors.Is(err, store.ErrNoWorkV2) {
+		if errors.Is(err, ledger.ErrNoWorkV2) {
 			return nil
 		}
 		if err != nil {
@@ -363,7 +365,7 @@ func (p *Participation) decisionMove(tx *store.WorkTx, d work.Decision, principa
 		return closed, err
 	}
 	it, err := tx.Item(d.WorkID)
-	if errors.Is(err, store.ErrNoWork) {
+	if errors.Is(err, ledger.ErrNoWork) {
 		return nil, nil
 	}
 	if err != nil {
@@ -379,7 +381,7 @@ func (p *Participation) decisionMove(tx *store.WorkTx, d work.Decision, principa
 	if via != nil {
 		c.Evidence["run"] = via.Evidence()
 	}
-	return nil, tx.Put(it, c.Apply(it, now), store.MoveOf(it.ID, c, now))
+	return nil, tx.Put(it, c.Apply(it, now), ledger.MoveOf(it.ID, c, now))
 }
 
 // DecisionPage is one read of the decisions.
@@ -391,7 +393,7 @@ type DecisionPage struct {
 
 // DecisionList reads one page of decisions, newest first.
 func (p *Participation) DecisionList(ctx context.Context, state work.DecisionState, session, cursor string) (DecisionPage, error) {
-	q := store.DecisionQuery{State: state, Session: session, Limit: WorkPageSize + 1}
+	q := ledger.DecisionQuery{State: state, Session: session, Limit: WorkPageSize + 1}
 	if cursor != "" {
 		at, id, err := parseCreatedCursor(cursor)
 		if err != nil {

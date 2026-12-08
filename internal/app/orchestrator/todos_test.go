@@ -16,6 +16,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -70,7 +72,7 @@ func admit(t *testing.T, b *Broker, ctx context.Context, r Record) {
 	}
 }
 
-func todoOf(t *testing.T, b *Broker, ctx context.Context, taskID string) store.TodoRow {
+func todoOf(t *testing.T, b *Broker, ctx context.Context, taskID string) ledger.TodoRow {
 	t.Helper()
 	row, err := testSQLite(b.Store).Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, taskID))
 	if err != nil {
@@ -79,7 +81,7 @@ func todoOf(t *testing.T, b *Broker, ctx context.Context, taskID string) store.T
 	return row
 }
 
-func expectTodo(t *testing.T, b *Broker, ctx context.Context, taskID string, state work.TodoState, reason string) store.TodoRow {
+func expectTodo(t *testing.T, b *Broker, ctx context.Context, taskID string, state work.TodoState, reason string) ledger.TodoRow {
 	t.Helper()
 	row := todoOf(t, b, ctx, taskID)
 	if row.State != state || row.Reason != reason {
@@ -149,7 +151,7 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 	detached := t2Task("70d00002-0000-4000-8000-000000000002", nil, clock.now())
 	detached.Root = nil
 	admit(t, b, ctx, detached)
-	if _, err := testSQLite(b.Store).Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, detached.ID)); !errors.Is(err, store.ErrNoTodo) {
+	if _, err := testSQLite(b.Store).Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, detached.ID)); !errors.Is(err, ledger.ErrNoTodo) {
 		t.Fatalf("a detached task has a to-do: %v", err)
 	}
 
@@ -478,8 +480,8 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	admit(t, b, ctx, behind)
 	settled := behind
 	settled.State, settled.Landing = StateFailure, &Landing{State: LandingAbandoned}
-	if _, _, err := testSQLite(b.Store).Tasks.Broker.UpdateBrokerTask(ctx, behind.ID, func(_ *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
-		return &store.BrokerWrite{Row: b.StoredRow(settled)}, nil
+	if _, _, err := testSQLite(b.Store).Tasks.Broker.UpdateBrokerTask(ctx, behind.ID, func(_ *taskstore.Tx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
+		return &ledger.BrokerWrite{Row: b.StoredRow(settled)}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +537,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 		after.WorkID != kept.ID {
 		t.Fatalf("the kept to-do was rewritten beyond its binding: %+v -> %+v", before, after)
 	}
-	if _, err := st.Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, "70d20001-0000-4000-8000-000000000000")); !errors.Is(err, store.ErrNoTodo) {
+	if _, err := st.Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, "70d20001-0000-4000-8000-000000000000")); !errors.Is(err, ledger.ErrNoTodo) {
 		t.Fatalf("a task with no root was given a to-do: %v", err)
 	}
 	// Again, and on another start: nothing moves, and the start reads only

@@ -21,13 +21,14 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -442,7 +443,7 @@ func (s *Service) scheduleWriting(w http.ResponseWriter, r *http.Request, needKe
 	if machine {
 		who = "orchestrator"
 	}
-	k := store.ReceiptKey{Scope: scopeSchedules, Actor: who, Key: key}
+	k := receipt.Key{Scope: scopeSchedules, Actor: who, Key: key}
 	daemonports.WriteReceipted(s.rt().Store.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
 		scheduleWriteFiled, run)
 }

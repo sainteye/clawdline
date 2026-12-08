@@ -13,8 +13,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -46,10 +48,10 @@ func TestAPersonReadsASessionsTodosFromItsRow(t *testing.T) {
 	todo := work.Todo{ID: work.TodoID(work.OriginDispatch, id), Origin: work.OriginDispatch, Task: id,
 		Title: "t", Owner: conv, OwnerAssistant: "claude", State: work.TodoStateOpen,
 		Reason: work.ReasonDispatched, CreatedAt: at, UpdatedAt: at}
-	if _, err := st.Tasks.Broker.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
+	if _, err := st.Tasks.Broker.CreateBrokerTaskTx(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
 		State: "briefed", CreatedAt: at, SecretHash: "h",
 		Record: []byte(`{"task_id":"` + id + `","kind":"custom","state":"briefed"}`)}, nil, nil,
-		func(tx *store.Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {
+		func(tx *taskstore.Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	reading := session.Inventory{Provenance: "ps", Complete: true, Sessions: []session.Session{
@@ -123,10 +125,10 @@ func TestASessionsTodosAreReadWithTheMachineToken(t *testing.T) {
 	todo := work.Todo{ID: work.TodoID(work.OriginDispatch, id), Origin: work.OriginDispatch, Task: id,
 		Title: "t", Owner: conv, OwnerAssistant: "claude", State: work.TodoStateOpen,
 		Reason: work.ReasonDispatched, CreatedAt: at, UpdatedAt: at}
-	if _, err := st.Tasks.Broker.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
+	if _, err := st.Tasks.Broker.CreateBrokerTaskTx(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
 		State: "briefed", CreatedAt: at, SecretHash: "h",
 		Record: []byte(`{"task_id":"` + id + `","kind":"custom","state":"briefed"}`)}, nil, nil,
-		func(tx *store.Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {
+		func(tx *taskstore.Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	s := New(dir)

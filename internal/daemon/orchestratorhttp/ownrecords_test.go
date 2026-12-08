@@ -9,6 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -107,12 +108,12 @@ func TestOwnWaitsAreNamedByTheirTerminal(t *testing.T) {
 		{TerminalID: "%3", ConversationID: "twice"},
 		{TerminalID: "%4", ConversationID: "twice"},
 	}
-	w := store.WaitRow{ID: "w", Owner: "owner", CreatedAt: time.Unix(100, 0), Waiters: []store.WaiterRow{
+	w := ledger.WaitRow{ID: "w", Owner: "owner", CreatedAt: time.Unix(100, 0), Waiters: []ledger.WaiterRow{
 		{Waiter: "waiter", CreatedAt: time.Unix(100, 0)},
 		{Waiter: "twice", CreatedAt: time.Unix(100, 0)},
 		{Waiter: "gone", CreatedAt: time.Unix(100, 0), CancelledAt: time.Unix(200, 0)},
 	}}
-	got := ownWaits([]store.WaitRow{w}, conversationTerminals(lives))[0]
+	got := ownWaits([]ledger.WaitRow{w}, conversationTerminals(lives))[0]
 	if got.OwnerSessionID != "%1" || got.Waiters[0].SessionID != "%2" || got.Waiters[1].SessionID != "twice" {
 		t.Fatalf("names: owner %s, waiters %s %s", got.OwnerSessionID, got.Waiters[0].SessionID, got.Waiters[1].SessionID)
 	}

@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"encoding/json"
@@ -20,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/antigravity"
 	"github.com/sainteye/clawdline/internal/daemon/observability"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -221,7 +220,7 @@ func TestClosedDocumentLimitDoesNotKeepMachineHealthRed(t *testing.T) {
 		return tx.Documents().AddDocument(work.DocumentV2{ID: "20000000-0000-4000-8000-000000000099", WorkID: item.ID,
 			Role: "other", Title: "One too many", Body: "must be refused", Position: 33,
 			Version: 1, CreatedAt: at, UpdatedAt: at})
-	}); !errors.Is(err, store.ErrWorkV2DocsFull) {
+	}); !errors.Is(err, ledger.ErrWorkV2DocsFull) {
 		t.Fatalf("new document at the limit = %v", err)
 	}
 	if err := s.store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
@@ -342,7 +341,7 @@ func TestAntigravityConsentCapacityReading(t *testing.T) {
 	if r := measure(); !r.Known || r.Used != 0 {
 		t.Fatal(r)
 	}
-	cmd := store.AntigravityConsentCommand{ProjectRoot: filepath.Join(t.TempDir(), "project"), Action: store.AntigravityConsentDisable, Actor: "person", Key: "request", OperationID: "revoke"}
+	cmd := usagestore.AntigravityConsentCommand{ProjectRoot: filepath.Join(t.TempDir(), "project"), Action: usagestore.AntigravityConsentDisable, Actor: "person", Key: "request", OperationID: "revoke"}
 	if _, err := usagestore.NewLibrary(s.store.DB()).ApplyAntigravityProjectConsent(context.Background(), cmd); err != nil {
 		t.Fatal(err)
 	}

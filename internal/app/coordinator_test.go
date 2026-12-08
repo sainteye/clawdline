@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -87,7 +88,7 @@ func TestTheRoleIsRegisteredOnceAndNeverTakenOver(t *testing.T) {
 	}
 	// The record is in the broker's store, and only one row of it.
 	rec, status, err := c.Store.Tasks.Coord.Coordinator(ctx)
-	if err != nil || status != store.CoordinatorReady || rec.ID != st.Record.ID {
+	if err != nil || status != ledger.CoordinatorReady || rec.ID != st.Record.ID {
 		t.Fatalf("stored: %v %v %+v", err, status, rec)
 	}
 }
@@ -134,7 +135,7 @@ func TestFirstBindingRequiresTheMachineWorkspace(t *testing.T) {
 		t.Fatalf("a Project Session registered as Clawdfather: %v", err)
 	}
 	rec, status, err := c.Store.Tasks.Coord.Coordinator(context.Background())
-	if err != nil || status != store.CoordinatorAbsent || rec != nil {
+	if err != nil || status != ledger.CoordinatorAbsent || rec != nil {
 		t.Fatalf("rejected binding changed storage: status=%v record=%+v err=%v", status, rec, err)
 	}
 	project.CWD = projects.MachineWorkspace(state)
@@ -188,7 +189,7 @@ func TestTheRoleMovesOnlyWhenTheBoundSessionIsProvablyGone(t *testing.T) {
 	// against the generation that has passed is refused by the file.
 	stale := *next.Record
 	stale.Generation = 3
-	if err := c.Store.Tasks.Coord.CommitCoordinator(ctx, &store.CoordinatorExpect{ID: id, Generation: 1}, stale, nil); !errors.Is(err, store.ErrConflict) {
+	if err := c.Store.Tasks.Coord.CommitCoordinator(ctx, &ledger.CoordinatorExpect{ID: id, Generation: 1}, stale, nil); !errors.Is(err, ledger.ErrConflict) {
 		t.Fatalf("a stale write reached the row: %v", err)
 	}
 }
@@ -259,7 +260,7 @@ func TestAnOldRowIsNeitherReadAsARoleNorOverwritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := c.State(ctx)
-	if err != nil || st.Status != store.CoordinatorUnsupported || st.Record != nil {
+	if err != nil || st.Status != ledger.CoordinatorUnsupported || st.Record != nil {
 		t.Fatalf("an old row read as %v %+v %v", st.Status, st.Record, err)
 	}
 	if _, _, err := c.Register(ctx, convA); code(err) != "coordinator_store_invalid" {

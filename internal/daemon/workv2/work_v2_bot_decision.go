@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -71,7 +71,7 @@ type decisionItemRequest struct {
 	assigned                             bool
 }
 
-func (s *workCore) agentCreateDecisionItem(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, refuse func(error),
+func (s *workCore) agentCreateDecisionItem(w http.ResponseWriter, r *http.Request, k receipt.Key, refuse func(error),
 	req decisionItemRequest, n app.NewSessionItemV2) {
 	if strings.TrimSpace(req.run) != "" {
 		refuse(&app.WorkError{Status: http.StatusUnprocessableEntity, Code: "via_ambiguous",
@@ -129,10 +129,10 @@ func (s *workCore) agentCreateDecisionItem(w http.ResponseWriter, r *http.Reques
 	n.Decision, n.BotID, n.LeadBotDecision = auth.OfferID, auth.BotID, auth.Lead
 	n.ProjectID, n.ProjectPath = project.ID, project.Path
 	var answer []byte
-	_, err = s.workV2().CreateFromSession(r.Context(), n, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	_, err = s.workV2().CreateFromSession(r.Context(), n, func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer, _ = json.Marshal(map[string]any{"ok": true, "assigned": false,
 			"assignment_state": "not_requested", "item": s.ItemWire(catalog, v)})
-		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusCreated, Body: answer}, true
 	})
 	if err != nil {
 		refuse(err)

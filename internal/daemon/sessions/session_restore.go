@@ -15,12 +15,14 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	personas "github.com/sainteye/clawdline/internal/domain/persona"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -147,7 +149,7 @@ func (s *Service) restoreWriting(w http.ResponseWriter, r *http.Request, body fu
 		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "That request is larger than this route reads.")
 		return
 	}
-	k := store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
+	k := receipt.Key{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
 	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
 		// A full store is a fact about this moment, not about the request.
 		func(status int) bool { return status != http.StatusServiceUnavailable },
@@ -206,7 +208,7 @@ func (s *Service) restoreSessions(w http.ResponseWriter, raw []byte) {
 	defer cancel()
 	inv := s.runtime.FreshReading(ctx)
 	starterFor := s.runtime.PrepareStarter(inv)
-	results, err := s.restore.Restore(ctx, ids, inv, func(ctx context.Context, row store.RestoreRow) (app.Started, error) {
+	results, err := s.restore.Restore(ctx, ids, inv, func(ctx context.Context, row ledger.RestoreRow) (app.Started, error) {
 		return s.resumeRestorable(ctx, starterFor, row)
 	})
 	if errors.Is(err, app.ErrRestoreBatch) {
@@ -233,7 +235,7 @@ func (s *Service) restoreSessions(w http.ResponseWriter, raw []byte) {
 }
 
 // resumeRestorable is one row through the shared resume path.
-func (s *Service) resumeRestorable(ctx context.Context, starterFor func(string) app.Starter, row store.RestoreRow) (app.Started, error) {
+func (s *Service) resumeRestorable(ctx context.Context, starterFor func(string) app.Starter, row ledger.RestoreRow) (app.Started, error) {
 	return s.resumeConversation(ctx, starterFor, resumeTarget{verb: "restore", cwd: row.CWD, place: row.Place,
 		conversation: row.ConversationID, assistant: row.Assistant, persona: row.Persona})
 }

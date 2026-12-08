@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"path/filepath"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 // opened a Session as.
 func TestOpeningAStoreFromBeforePersonasAddsTheAssignmentsPersona(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -200,7 +200,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 					t.Fatalf("pending report prematurely settled: closure=%+v, deliveries=%d, closes=%d, err=%v", stored.Closure, deliveries, closures, err)
 				}
 				effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectAssistantRootDelivered, a.ID)
-				if err != nil || len(effects) != 1 || (effects[0].State != store.EffectPending && effects[0].State != store.EffectStarted) {
+				if err != nil || len(effects) != 1 || (effects[0].State != ledger.EffectPending && effects[0].State != ledger.EffectStarted) {
 					t.Fatalf("report effects = %+v, %v", effects, err)
 				}
 				b.RunRecorded(ctx, []int64{effects[0].ID})

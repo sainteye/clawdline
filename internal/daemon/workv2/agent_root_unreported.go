@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/release"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -181,7 +182,7 @@ func (s *automaticClose) proveRootReminderLanding(ctx context.Context, c rootRem
 		return ""
 	}
 	if id := a.BotOwner.BoardItemID; id != "" && probe.version == "" {
-		rows, err := s.ports.Store.Tasks.Broker.RootLandings(ctx, id, store.WorkV2RootLandingLimit)
+		rows, err := s.ports.Store.Tasks.Broker.RootLandings(ctx, id, ledger.WorkV2RootLandingLimit)
 		if err == nil {
 			for _, landed := range rows {
 				if landed.SessionID == c.row.ConversationID && landed.Repository == repo &&

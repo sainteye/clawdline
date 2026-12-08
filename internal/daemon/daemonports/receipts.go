@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -19,14 +18,14 @@ import (
 const receiptWait = 90 * time.Second
 
 // WriteReceipted applies the default receipt policy to a feature module operation.
-func WriteReceipted(st receipt.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+func WriteReceipted(st receipt.Store, w http.ResponseWriter, r *http.Request, k receipt.Key, digest string,
 	file func(status int) bool, body func(http.ResponseWriter)) {
-	WriteReceiptWithPolicy(st, w, r, k, digest, store.ReceiptPolicy{}, file, nil, body)
+	WriteReceiptWithPolicy(st, w, r, k, digest, receipt.Policy{}, file, nil, body)
 }
 
 // WriteReceiptWithPolicy runs a feature operation once under a durable receipt.
-func WriteReceiptWithPolicy(st receipt.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
-	policy store.ReceiptPolicy, file func(status int) bool, wt *httptransport.SessionWriteTiming, body func(http.ResponseWriter)) {
+func WriteReceiptWithPolicy(st receipt.Store, w http.ResponseWriter, r *http.Request, k receipt.Key, digest string,
+	policy receipt.Policy, file func(status int) bool, wt *httptransport.SessionWriteTiming, body func(http.ResponseWriter)) {
 	ctx := r.Context()
 	claimStart := time.Now()
 	claimRecorded := false
@@ -43,7 +42,7 @@ func WriteReceiptWithPolicy(st receipt.Store, w http.ResponseWriter, r *http.Req
 	for {
 		claim, err := st.ClaimReceipt(ctx, k, digest, policy, time.Now())
 		if err != nil {
-			if errors.Is(err, store.ErrBusy) {
+			if errors.Is(err, receipt.ErrBusy) {
 				w.Header().Set("Retry-After", "1")
 				httptransport.WriteAuthRefusal(w, http.StatusServiceUnavailable, "store_busy",
 					"The store was held by another writer; nothing was done. Retry.")
@@ -54,8 +53,8 @@ func WriteReceiptWithPolicy(st receipt.Store, w http.ResponseWriter, r *http.Req
 			return
 		}
 		switch claim.Outcome {
-		case store.ReceiptNew:
-		case store.ReceiptReplay:
+		case receipt.New:
+		case receipt.Replay:
 			if claim.Answer.Status >= 400 {
 				httptransport.MarkRefusalCode(w, httptransport.ExtractRefusalCode(claim.Answer.Body))
 				httptransport.MarkRefusalRule(w, "receipt_replay")
@@ -65,32 +64,32 @@ func WriteReceiptWithPolicy(st receipt.Store, w http.ResponseWriter, r *http.Req
 			w.WriteHeader(claim.Answer.Status)
 			_, _ = w.Write(claim.Answer.Body)
 			return
-		case store.ReceiptMismatch:
+		case receipt.Mismatch:
 			httptransport.WriteAuthRefusal(w, http.StatusConflict, "idempotency_key_reused",
 				"This Idempotency-Key was already used for a different request; nothing was done. Use a new key.")
 			return
-		case store.ReceiptExpired:
+		case receipt.Expired:
 			httptransport.WriteAuthRefusal(w, http.StatusConflict, "receipt_expired",
 				"This Idempotency-Key's window has passed. The request was answered once and is not carried out again.")
 			return
-		case store.ReceiptFull:
+		case receipt.Full:
 			w.Header().Set("Retry-After", strconv.Itoa(int(claim.RetryAfter/time.Second)+1))
 			httptransport.WriteAuthRefusal(w, http.StatusTooManyRequests, "receipts_full",
 				"This route holds as many answered requests as it keeps inside their window; nothing was done.")
 			return
-		case store.ReceiptOrphaned:
+		case receipt.Orphaned:
 			rec := &recorder{header: http.Header{}}
 			httptransport.WriteAuthRefusal(rec, http.StatusConflict, "request_outcome_unknown",
 				"The daemon stopped while this request was being carried out, so whether it took effect is unknown. "+
 					"It was not repeated; look before asking again under a new key.")
-			_ = st.CompleteReceipt(context.WithoutCancel(ctx), k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()})
+			_ = st.CompleteReceipt(context.WithoutCancel(ctx), k, receipt.Answer{Status: rec.status, Body: rec.body.Bytes()})
 			httptransport.MarkRefusalCode(w, rec.refusalCode)
 			httptransport.MarkRefusalRule(w, rec.refusalRule)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(rec.status)
 			_, _ = w.Write(rec.body.Bytes())
 			return
-		case store.ReceiptPending:
+		case receipt.Pending:
 			if time.Now().After(deadline) {
 				w.Header().Set("Retry-After", "1")
 				httptransport.WriteAuthRefusal(w, http.StatusConflict, "request_in_progress",
@@ -124,7 +123,7 @@ func WriteReceiptWithPolicy(st receipt.Store, w http.ResponseWriter, r *http.Req
 			return
 		}
 	} else {
-		if err := st.CompleteReceipt(keep, k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()}); err != nil {
+		if err := st.CompleteReceipt(keep, k, receipt.Answer{Status: rec.status, Body: rec.body.Bytes()}); err != nil {
 			// The effect happened and its answer could not be filed; the caller
 			// still gets it, and a retry finds the reservation this process holds.
 			rec.header.Set("Idempotent-Unfiled", "true")
@@ -142,7 +141,7 @@ func WriteReceiptWithPolicy(st receipt.Store, w http.ResponseWriter, r *http.Req
 	_, _ = w.Write(rec.body.Bytes())
 }
 
-func WriteReceiptReplay(w http.ResponseWriter, a *store.ReceiptAnswer) {
+func WriteReceiptReplay(w http.ResponseWriter, a *receipt.Answer) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Idempotent-Replayed", "true")
 	w.WriteHeader(a.Status)
@@ -186,9 +185,9 @@ func (r *recorder) ClawdlineRefusalRule(rule string) {
 }
 
 // ReceiptedOver binds the default receipt policy to one store.
-func ReceiptedOver(st receipt.Store) func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+func ReceiptedOver(st receipt.Store) func(w http.ResponseWriter, r *http.Request, k receipt.Key, digest string,
 	file func(status int) bool, body func(http.ResponseWriter)) {
-	return func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string, file func(int) bool, body func(http.ResponseWriter)) {
+	return func(w http.ResponseWriter, r *http.Request, k receipt.Key, digest string, file func(int) bool, body func(http.ResponseWriter)) {
 		WriteReceipted(st, w, r, k, digest, file, body)
 	}
 }
@@ -196,8 +195,8 @@ func ReceiptedOver(st receipt.Store) func(w http.ResponseWriter, r *http.Request
 // workReceiptWait bounds the wait for a claimed work write to finish.
 const workReceiptWait = 10 * time.Second
 
-func ClaimReceipt(st receipt.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
-	p store.ReceiptPolicy, mismatch string) (replay *store.ReceiptAnswer, proceed bool) {
+func ClaimReceipt(st receipt.Store, w http.ResponseWriter, r *http.Request, k receipt.Key, digest string,
+	p receipt.Policy, mismatch string) (replay *receipt.Answer, proceed bool) {
 	ctx := r.Context()
 	deadline := time.Now().Add(workReceiptWait)
 	for {
@@ -209,30 +208,30 @@ func ClaimReceipt(st receipt.Store, w http.ResponseWriter, r *http.Request, k st
 			return nil, false
 		}
 		switch claim.Outcome {
-		case store.ReceiptNew:
+		case receipt.New:
 			return nil, true
-		case store.ReceiptReplay:
+		case receipt.Replay:
 			return &claim.Answer, false
-		case store.ReceiptMismatch:
+		case receipt.Mismatch:
 			httptransport.WriteRefusal(w, http.StatusConflict, mismatch,
 				"This key was already used for a different request; nothing was done. Use a new key.")
-		case store.ReceiptExpired:
+		case receipt.Expired:
 			httptransport.WriteRefusal(w, http.StatusConflict, "receipt_expired",
 				"This key's window has passed. The request was answered once and is not carried out again.")
-		case store.ReceiptFull:
+		case receipt.Full:
 			w.Header().Set("Retry-After", strconv.Itoa(int(claim.RetryAfter/time.Second)+1))
 			httptransport.WriteRefusal(w, http.StatusTooManyRequests, "receipts_full",
 				"This route holds as many answered requests as it keeps inside their window; nothing was done.")
-		case store.ReceiptOrphaned:
+		case receipt.Orphaned:
 			rec := &recorder{header: http.Header{}}
 			httptransport.WriteRefusal(rec, http.StatusConflict, "request_outcome_unknown",
 				"The daemon stopped while this request was being carried out, so whether it took effect is unknown. "+
 					"It was not repeated; read what it changed before asking again under a new key.")
-			_ = st.CompleteReceipt(context.WithoutCancel(ctx), k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()})
+			_ = st.CompleteReceipt(context.WithoutCancel(ctx), k, receipt.Answer{Status: rec.status, Body: rec.body.Bytes()})
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(rec.status)
 			_, _ = w.Write(rec.body.Bytes())
-		case store.ReceiptPending:
+		case receipt.Pending:
 			if time.Now().After(deadline) {
 				w.Header().Set("Retry-After", "1")
 				httptransport.WriteRefusal(w, http.StatusConflict, "request_in_progress",

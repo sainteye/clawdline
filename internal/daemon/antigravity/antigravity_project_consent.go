@@ -10,7 +10,8 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravityproject"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
@@ -38,7 +39,7 @@ func (s *Service) ProjectConsent(w http.ResponseWriter, r *http.Request, project
 	}
 
 	key := r.Header.Get("Idempotency-Key")
-	if len(key) == 0 || len(key) > store.AntigravityConsentIdentityBytesLimit || strings.ContainsFunc(key, func(c rune) bool { return c < 33 || c > 126 }) {
+	if len(key) == 0 || len(key) > usagestore.AntigravityConsentIdentityBytesLimit || strings.ContainsFunc(key, func(c rune) bool { return c < 33 || c > 126 }) {
 		writeRefusal(w, 400, "bad_request", "Antigravity consent needs an Idempotency-Key of at most 128 visible ASCII bytes.")
 		return empty, false
 	}
@@ -113,7 +114,7 @@ func antigravityConsentWire(s antigravityproject.Snapshot) contract.AntigravityC
 func writeAntigravityConsentRefusal(w http.ResponseWriter, err error, writeRefusal func(http.ResponseWriter, int, string, string)) {
 	code, status := "antigravity_project_unavailable", 503
 	var project antigravityproject.Error
-	var consent store.AntigravityConsentError
+	var consent usagestore.AntigravityConsentError
 	if errors.As(err, &project) {
 		code = string(project)
 		status = 409
@@ -122,9 +123,9 @@ func writeAntigravityConsentRefusal(w http.ResponseWriter, err error, writeRefus
 		code = string(consent)
 		status = 409
 		switch consent {
-		case store.AntigravityConsentBusy, store.AntigravityConsentUnreadable, store.AntigravityConsentWriteFailed:
+		case usagestore.AntigravityConsentBusy, usagestore.AntigravityConsentUnreadable, usagestore.AntigravityConsentWriteFailed:
 			status = 503
-		case store.AntigravityConsentCapacity:
+		case usagestore.AntigravityConsentCapacity:
 			status = 429
 		}
 	}

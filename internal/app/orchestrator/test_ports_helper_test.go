@@ -4,10 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
-
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
 )
@@ -57,7 +56,7 @@ func testSettingsFromDir(dir string) *SettingsPolicyPortFuncs {
 
 func testProcessPort() *ProcessPortFuncs {
 	return &ProcessPortFuncs{
-		OnGone:  store.ProcessGone,
+		OnGone:  sqlitedb.ProcessGone,
 		OnStart: func(pid int) time.Time { return ownrecords.ProcessStart(pid) },
 	}
 }

@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -43,7 +43,7 @@ const (
 // ever shown as a zero.
 const (
 	// WorkNotYetRead is a session the ledger had no row of at a cursor.
-	WorkNotYetRead = store.UsageNotYetRead
+	WorkNotYetRead = ledger.UsageNotYetRead
 	// WorkMissing is a session a closed unit counts that has no reading at
 	// one of its edges.
 	WorkMissing = "missing"
@@ -68,7 +68,7 @@ const (
 	WorkMixedModels = "mixed_models"
 	WorkUnpriced    = "unpriced"
 	// WorkCursorMissing is an edge whose cursor could not be taken.
-	WorkCursorMissing = store.WorkCursorMissing
+	WorkCursorMissing = ledger.WorkCursorMissing
 	// WorkOpen is a unit that has not ended.
 	WorkOpen = "open"
 	// WorkNoSession is a unit that ended with no session counted for it: a
@@ -112,7 +112,7 @@ type WorkCursorFile struct {
 
 // behind says the ledger had not read this file as it is.
 func (f WorkCursorFile) behind() bool {
-	if f.More || f.Reason == store.UsageTranscriptUnreadable {
+	if f.More || f.Reason == ledger.UsageTranscriptUnreadable {
 		return true
 	}
 	return f.Seen && (f.FileSize != f.LedgerSize || !f.FileModifiedAt.Equal(f.LedgerModifiedAt))
@@ -286,9 +286,9 @@ func (r *WorkUnitRecorder) markMissing(ctx context.Context, e WorkUnitEvent, cau
 		// An edge that failed before it was stamped is still found by time.
 		e.At = now
 	}
-	marker := store.WorkCursor{UnitKind: e.Kind, UnitID: e.ID, Cycle: e.Cycle, Edge: e.Edge, Session: e.Session,
-		At: e.At, TakenAt: now, Outcome: e.Outcome, State: store.WorkCursorMissing}
-	if _, err := r.Ledger.Work.Cursors.AddWorkCursors(ctx, nil, []store.WorkCursor{marker}); err != nil {
+	marker := ledger.WorkCursor{UnitKind: e.Kind, UnitID: e.ID, Cycle: e.Cycle, Edge: e.Edge, Session: e.Session,
+		At: e.At, TakenAt: now, Outcome: e.Outcome, State: ledger.WorkCursorMissing}
+	if _, err := r.Ledger.Work.Cursors.AddWorkCursors(ctx, nil, []ledger.WorkCursor{marker}); err != nil {
 		r.sayOnce("missing:"+e.key(), "usage: the %s cursor of %s %s is missing (%v), and that could not be recorded: %v",
 			e.Edge, e.Kind, e.ID, cause, err)
 	}
@@ -339,19 +339,19 @@ func (r *WorkUnitRecorder) record(ctx context.Context, e WorkUnitEvent) error {
 	if e.At.IsZero() {
 		e.At = now
 	}
-	var rows []store.WorkCursor
+	var rows []ledger.WorkCursor
 	for _, s := range sessions {
 		reading := readings[s]
 		body, err := json.Marshal(reading)
 		if err != nil {
 			return err
 		}
-		rows = append(rows, store.WorkCursor{UnitKind: e.Kind, UnitID: e.ID, Cycle: e.Cycle, Edge: e.Edge,
+		rows = append(rows, ledger.WorkCursor{UnitKind: e.Kind, UnitID: e.ID, Cycle: e.Cycle, Edge: e.Edge,
 			Session: s, At: e.At, TakenAt: now, Outcome: e.Outcome, State: readingState(reading), Reading: body})
 	}
-	var marker *store.WorkCursor
+	var marker *ledger.WorkCursor
 	if e.Session == "" {
-		marker = &store.WorkCursor{UnitKind: e.Kind, UnitID: e.ID, Cycle: e.Cycle, Edge: e.Edge,
+		marker = &ledger.WorkCursor{UnitKind: e.Kind, UnitID: e.ID, Cycle: e.Cycle, Edge: e.Edge,
 			At: e.At, TakenAt: now, Outcome: e.Outcome}
 	}
 	_, err = u.Work.Cursors.AddWorkCursors(ctx, marker, rows)
@@ -442,7 +442,7 @@ func (u *UsageLedger) cursorReadings(ctx context.Context, sessions []string) (ma
 	if err != nil {
 		return nil, err
 	}
-	own := map[string]store.UsageRow{}
+	own := map[string]ledger.UsageRow{}
 	for _, r := range ownRows(rows) {
 		own[r.Conversation] = r
 	}
@@ -452,7 +452,7 @@ func (u *UsageLedger) cursorReadings(ctx context.Context, sessions []string) (ma
 			out[s] = WorkCursorReading{}
 			continue
 		}
-		var mine []store.UsageRow
+		var mine []ledger.UsageRow
 		for _, sub := range subs {
 			if sub.Parent == s {
 				mine = append(mine, sub)
@@ -464,13 +464,13 @@ func (u *UsageLedger) cursorReadings(ctx context.Context, sessions []string) (ma
 }
 
 // cursorReading is one session's reading from its rows.
-func cursorReading(row store.UsageRow, subagents []store.UsageRow) WorkCursorReading {
-	folded := FoldSession(row.Conversation, []store.UsageRow{row}, subagents)
+func cursorReading(row ledger.UsageRow, subagents []ledger.UsageRow) WorkCursorReading {
+	folded := FoldSession(row.Conversation, []ledger.UsageRow{row}, subagents)
 	out := WorkCursorReading{Assistant: row.Assistant, Present: !row.ReadAt.IsZero(), Reason: row.Reason,
 		ReadAt: row.ReadAt, More: row.More, Tokens: folded.Totals.Measured, Calls: folded.Calls,
 		Compactions: folded.Compactions, PeakContext: folded.PeakContext}
 	models := map[string]bool{}
-	for _, r := range append([]store.UsageRow{row}, subagents...) {
+	for _, r := range append([]ledger.UsageRow{row}, subagents...) {
 		state, _, _ := usageLedgerOf(r)
 		if state.Model != "" {
 			models[state.Model] = true
@@ -511,7 +511,7 @@ func activePhase(p work.Phase) bool {
 // implementing (and its first open step starting), an item that was in
 // progress closing, its owner changing while it is in progress, and a step
 // marked done (and the next open one starting).
-func (r *WorkUnitRecorder) ObserveBoard(changes []store.WorkV2Change) {
+func (r *WorkUnitRecorder) ObserveBoard(changes []ledger.WorkV2Change) {
 	for _, c := range changes {
 		if c.Step {
 			if c.PrevStep.Open() && !c.NextStep.Open() {
@@ -520,8 +520,8 @@ func (r *WorkUnitRecorder) ObserveBoard(changes []store.WorkV2Change) {
 					at, outcome = c.NextStep.CancelledAt, "step-cancelled"
 				}
 				r.Post(WorkUnitEvent{Kind: WorkUnitStep, ID: c.NextStep.ID, Item: c.NextStep.WorkID,
-					Edge: store.WorkCursorEnd, Outcome: outcome, At: at})
-				r.Post(WorkUnitEvent{Kind: WorkUnitStep, Item: c.NextStep.WorkID, Edge: store.WorkCursorStart, At: at})
+					Edge: ledger.WorkCursorEnd, Outcome: outcome, At: at})
+				r.Post(WorkUnitEvent{Kind: WorkUnitStep, Item: c.NextStep.WorkID, Edge: ledger.WorkCursorStart, At: at})
 			}
 			continue
 		}
@@ -529,22 +529,22 @@ func (r *WorkUnitRecorder) ObserveBoard(changes []store.WorkV2Change) {
 		cycle := strconv.FormatInt(next.Cycle, 10)
 		at := next.UpdatedAt
 		if prev.Phase != work.PhaseImplementing && next.Phase == work.PhaseImplementing {
-			r.Post(WorkUnitEvent{Kind: WorkUnitItem, ID: next.ID, Cycle: cycle, Edge: store.WorkCursorStart, At: at})
-			r.Post(WorkUnitEvent{Kind: WorkUnitStep, Item: next.ID, Edge: store.WorkCursorStart, At: at})
+			r.Post(WorkUnitEvent{Kind: WorkUnitItem, ID: next.ID, Cycle: cycle, Edge: ledger.WorkCursorStart, At: at})
+			r.Post(WorkUnitEvent{Kind: WorkUnitStep, Item: next.ID, Edge: ledger.WorkCursorStart, At: at})
 		}
 		if prev.OwnerSession != next.OwnerSession && (activePhase(prev.Phase) || activePhase(next.Phase)) &&
 			prev.Cycle == next.Cycle {
 			if prev.OwnerSession != "" {
-				r.Post(WorkUnitEvent{Kind: WorkUnitItem, ID: next.ID, Cycle: cycle, Edge: store.WorkCursorRelease,
+				r.Post(WorkUnitEvent{Kind: WorkUnitItem, ID: next.ID, Cycle: cycle, Edge: ledger.WorkCursorRelease,
 					Session: prev.OwnerSession, At: at})
 			}
 			if next.OwnerSession != "" && activePhase(next.Phase) {
-				r.Post(WorkUnitEvent{Kind: WorkUnitItem, ID: next.ID, Cycle: cycle, Edge: store.WorkCursorAcquire,
+				r.Post(WorkUnitEvent{Kind: WorkUnitItem, ID: next.ID, Cycle: cycle, Edge: ledger.WorkCursorAcquire,
 					Session: next.OwnerSession, At: at})
 			}
 		}
 		if !prev.Phase.Terminal() && next.Phase.Terminal() && activePhase(prev.Phase) {
-			r.Post(WorkUnitEvent{Kind: WorkUnitItem, ID: next.ID, Cycle: cycle, Edge: store.WorkCursorEnd,
+			r.Post(WorkUnitEvent{Kind: WorkUnitItem, ID: next.ID, Cycle: cycle, Edge: ledger.WorkCursorEnd,
 				Outcome: string(next.Phase), At: at})
 		}
 	}
@@ -578,7 +578,7 @@ func (u *UsageLedger) SettleWorkCursors(ctx context.Context) error {
 		return err
 	}
 	now := u.now()
-	var rows []store.WorkCursor
+	var rows []ledger.WorkCursor
 	for _, c := range waiting {
 		now := readings[c.Session]
 		if !now.Present || now.Behind {
@@ -594,8 +594,8 @@ func (u *UsageLedger) SettleWorkCursors(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		rows = append(rows, store.WorkCursor{UnitKind: c.UnitKind, UnitID: c.UnitID, Cycle: c.Cycle,
-			Edge: store.WorkCursorSettled + ":" + c.Edge, Session: c.Session, At: c.At, Outcome: c.Outcome,
+		rows = append(rows, ledger.WorkCursor{UnitKind: c.UnitKind, UnitID: c.UnitID, Cycle: c.Cycle,
+			Edge: ledger.WorkCursorSettled + ":" + c.Edge, Session: c.Session, At: c.At, Outcome: c.Outcome,
 			State: state, Reading: body})
 	}
 	for i := range rows {
@@ -615,7 +615,7 @@ func (u *UsageLedger) settleLateTasks(ctx context.Context) error {
 		return err
 	}
 	now := u.now()
-	var rows []store.WorkCursor
+	var rows []ledger.WorkCursor
 	for _, c := range ends {
 		sessions, err := u.taskSessions(ctx, c.UnitID)
 		if err != nil || len(sessions) == 0 {
@@ -634,8 +634,8 @@ func (u *UsageLedger) settleLateTasks(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			rows = append(rows, store.WorkCursor{UnitKind: c.UnitKind, UnitID: c.UnitID, Cycle: c.Cycle,
-				Edge: store.WorkCursorSettled + ":" + store.WorkCursorEnd, Session: s, At: c.At, TakenAt: now,
+			rows = append(rows, ledger.WorkCursor{UnitKind: c.UnitKind, UnitID: c.UnitID, Cycle: c.Cycle,
+				Edge: ledger.WorkCursorSettled + ":" + ledger.WorkCursorEnd, Session: s, At: c.At, TakenAt: now,
 				Outcome: c.Outcome, State: WorkSettledAfterGrowth, Reading: body})
 		}
 	}
@@ -695,14 +695,14 @@ type WorkUnitDelta struct {
 	States    []string  `json:"states"`
 	// Tokens is the counted sessions' deltas summed, by part. Cost is only
 	// set when CostKnown: one priced model and every session counted.
-	Tokens      transcript.Tokens  `json:"tokens"`
-	CostKnown   bool               `json:"cost_known"`
-	Cost        *float64           `json:"cost"`
-	Calls       int64              `json:"calls"`
-	Compactions int64              `json:"compactions"`
-	Models      []WorkCursorModel  `json:"models"`
-	Sessions    []WorkUnitSession  `json:"sessions"`
-	Cursors     []store.WorkCursor `json:"cursors"`
+	Tokens      transcript.Tokens   `json:"tokens"`
+	CostKnown   bool                `json:"cost_known"`
+	Cost        *float64            `json:"cost"`
+	Calls       int64               `json:"calls"`
+	Compactions int64               `json:"compactions"`
+	Models      []WorkCursorModel   `json:"models"`
+	Sessions    []WorkUnitSession   `json:"sessions"`
+	Cursors     []ledger.WorkCursor `json:"cursors"`
 }
 
 // WorkUnitReport is every unit with a cursor in [Since, Until].
@@ -726,10 +726,10 @@ func (u *UsageLedger) WorkUnits(ctx context.Context, since, until time.Time) (Wo
 		return WorkUnitReport{}, err
 	}
 	out := WorkUnitReport{Since: since, Until: until, Truncated: more, Units: []WorkUnitDelta{}}
-	var order []store.WorkCursorUnit
-	byUnit := map[store.WorkCursorUnit][]store.WorkCursor{}
+	var order []ledger.WorkCursorUnit
+	byUnit := map[ledger.WorkCursorUnit][]ledger.WorkCursor{}
 	for _, c := range rows {
-		k := store.WorkCursorUnit{Kind: c.UnitKind, ID: c.UnitID, Cycle: c.Cycle}
+		k := ledger.WorkCursorUnit{Kind: c.UnitKind, ID: c.UnitID, Cycle: c.Cycle}
 		if _, ok := byUnit[k]; !ok {
 			order = append(order, k)
 		}
@@ -755,34 +755,34 @@ func (u *UsageLedger) WorkUnitsSince(ctx context.Context, raw string) (WorkUnitR
 // segment is one stretch of a session inside a unit: from its start or
 // acquisition to its release or the unit's end.
 type segment struct {
-	from, to, settled *store.WorkCursor
+	from, to, settled *ledger.WorkCursor
 	// late is a session the end cursor did not see at all, found by a
 	// settling pass: its settled reading is its only end.
 	late bool
 }
 
 // FoldWorkUnit is one unit cycle's delta from its cursors.
-func FoldWorkUnit(k store.WorkCursorUnit, cursors []store.WorkCursor) WorkUnitDelta {
+func FoldWorkUnit(k ledger.WorkCursorUnit, cursors []ledger.WorkCursor) WorkUnitDelta {
 	out := WorkUnitDelta{Kind: k.Kind, ID: k.ID, Cycle: k.Cycle, Cursors: cursors, States: []string{},
 		Sessions: []WorkUnitSession{}, Models: []WorkCursorModel{}}
 	states := map[string]bool{}
-	var startMarker, endMarker *store.WorkCursor
-	bySession := map[string][]store.WorkCursor{}
-	settled := map[string]*store.WorkCursor{}
+	var startMarker, endMarker *ledger.WorkCursor
+	bySession := map[string][]ledger.WorkCursor{}
+	settled := map[string]*ledger.WorkCursor{}
 	var sessions []string
 	for i := range cursors {
 		c := &cursors[i]
 		if c.Session == "" {
 			switch c.Edge {
-			case store.WorkCursorStart:
+			case ledger.WorkCursorStart:
 				startMarker = c
-			case store.WorkCursorEnd:
+			case ledger.WorkCursorEnd:
 				endMarker = c
 			}
 			continue
 		}
-		if len(c.Edge) > len(store.WorkCursorSettled) && c.Edge[:len(store.WorkCursorSettled)+1] == store.WorkCursorSettled+":" {
-			settled[c.Session+"\x00"+c.Edge[len(store.WorkCursorSettled)+1:]] = c
+		if len(c.Edge) > len(ledger.WorkCursorSettled) && c.Edge[:len(ledger.WorkCursorSettled)+1] == ledger.WorkCursorSettled+":" {
+			settled[c.Session+"\x00"+c.Edge[len(ledger.WorkCursorSettled)+1:]] = c
 			continue
 		}
 		if _, ok := bySession[c.Session]; !ok {
@@ -794,7 +794,7 @@ func FoldWorkUnit(k store.WorkCursorUnit, cursors []store.WorkCursor) WorkUnitDe
 	var late []string
 	for key := range settled {
 		session, edge, _ := strings.Cut(key, "\x00")
-		if _, ok := bySession[session]; !ok && edge == store.WorkCursorEnd {
+		if _, ok := bySession[session]; !ok && edge == ledger.WorkCursorEnd {
 			late = append(late, session)
 		}
 	}
@@ -829,24 +829,24 @@ func FoldWorkUnit(k store.WorkCursorUnit, cursors []store.WorkCursor) WorkUnitDe
 		ws := WorkUnitSession{Conversation: s, States: []string{}, Models: []WorkCursorModel{}}
 		sstates := map[string]bool{}
 		var segs []segment
-		var open *store.WorkCursor
+		var open *ledger.WorkCursor
 		had := false
 		if len(rows) == 0 {
-			segs = append(segs, segment{to: settled[s+"\x00"+store.WorkCursorEnd], late: true})
+			segs = append(segs, segment{to: settled[s+"\x00"+ledger.WorkCursorEnd], late: true})
 			had = true
 		}
 		for i := range rows {
 			c := &rows[i]
 			switch c.Edge {
-			case store.WorkCursorStart, store.WorkCursorAcquire:
+			case ledger.WorkCursorStart, ledger.WorkCursorAcquire:
 				if open == nil {
 					open = c
 				}
-				if c.Edge == store.WorkCursorAcquire {
+				if c.Edge == ledger.WorkCursorAcquire {
 					sstates[WorkSessionHandoff] = true
 				}
-			case store.WorkCursorRelease, store.WorkCursorEnd:
-				if c.Edge == store.WorkCursorRelease {
+			case ledger.WorkCursorRelease, ledger.WorkCursorEnd:
+				if c.Edge == ledger.WorkCursorRelease {
 					sstates[WorkSessionHandoff] = true
 				}
 				if open == nil && had {
@@ -910,8 +910,8 @@ func FoldWorkUnit(k store.WorkCursorUnit, cursors []store.WorkCursor) WorkUnitDe
 				sstates[WorkNotYetRead] = true
 				measured = false
 			}
-			if from.Reason == store.UsageTranscriptMissing || end.Reason == store.UsageTranscriptMissing {
-				sstates[store.UsageTranscriptMissing] = true
+			if from.Reason == ledger.UsageTranscriptMissing || end.Reason == ledger.UsageTranscriptMissing {
+				sstates[ledger.UsageTranscriptMissing] = true
 			}
 			ws.Delta = addTokens(ws.Delta, subTokens(end.Tokens, from.Tokens))
 			ws.Calls += end.Calls - from.Calls

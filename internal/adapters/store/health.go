@@ -6,11 +6,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 )
 
-// WriteStats is the store's account of its own writes since it opened.
-type WriteStats = sqlitedb.WriteStats
-
 // Stats reads the write account.
-func (s *Store) Stats() WriteStats { return s.base.Stats() }
+func (s *Store) Stats() sqlitedb.WriteStats { return s.base.Stats() }
 
 // ObserveFailing hands f each change of the store's failing state. f runs on
 // the writer's goroutine and must not block.

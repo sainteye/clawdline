@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -20,14 +21,14 @@ import (
 const workScope = "work"
 
 // workKey reads the request's Idempotency-Key.
-func workKey(w http.ResponseWriter, r *http.Request, principal string) (store.ReceiptKey, bool) {
+func workKey(w http.ResponseWriter, r *http.Request, principal string) (receipt.Key, bool) {
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if key == "" || len(key) > 200 {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "idempotency_key_required",
 			"Every board write carries an Idempotency-Key header (at most 200 characters), so a retry is answered, not repeated.")
-		return store.ReceiptKey{}, false
+		return receipt.Key{}, false
 	}
-	return store.ReceiptKey{Scope: workScope, Actor: principal, Key: key}, true
+	return receipt.Key{Scope: workScope, Actor: principal, Key: key}, true
 }
 
 func writeWorkV2Error(w http.ResponseWriter, err error) {
@@ -79,16 +80,16 @@ func ReadWorkV2BodyAtMost(w http.ResponseWriter, r *http.Request, into any, limi
 	return workV2BodyCodec.ReadBodyAtMost(w, r, into, limit, message)
 }
 
-func beginWorkV2Write(st *store.Store, w http.ResponseWriter, r *http.Request, actor string, raw []byte) (store.ReceiptKey, bool) {
+func beginWorkV2Write(st *store.Store, w http.ResponseWriter, r *http.Request, actor string, raw []byte) (receipt.Key, bool) {
 	k, ok := workKey(w, r, actor)
 	if !ok {
-		return store.ReceiptKey{}, false
+		return receipt.Key{}, false
 	}
 	replay, proceed := ClaimReceipt(st.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
-		store.ReceiptPolicy{}, "idempotency_key_reused")
+		receipt.Policy{}, "idempotency_key_reused")
 	if replay != nil {
 		WriteReceiptReplay(w, replay)
-		return store.ReceiptKey{}, false
+		return receipt.Key{}, false
 	}
 	return k, proceed
 }

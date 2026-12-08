@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	domain "github.com/sainteye/clawdline/internal/domain/opsdocs"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -47,11 +48,11 @@ func mapOpsError(err error) error {
 		return nil
 	case errors.As(err, &typed):
 		return typed
-	case errors.Is(err, store.ErrNoOps):
+	case errors.Is(err, ledger.ErrNoOps):
 		return opsError(http.StatusNotFound, "ops_not_found", "No Ops document or collection has that id in this Project.")
-	case errors.Is(err, store.ErrOpsFull):
+	case errors.Is(err, ledger.ErrOpsFull):
 		return opsError(http.StatusInsufficientStorage, "ops_full", "This Project's Ops list holds as many documents or collections as it keeps.")
-	case errors.Is(err, store.ErrDirectTodoFull):
+	case errors.Is(err, ledger.ErrDirectTodoFull):
 		return opsError(http.StatusInsufficientStorage, "direct_todos_full", "This Session holds as many direct to-dos as it keeps.")
 	case errors.Is(err, projectfiles.ErrNameTaken):
 		return opsError(http.StatusConflict, "ops_name_taken", "A file with that name already exists. Choose another name.")
@@ -131,7 +132,7 @@ func (o *OpsDocuments) Entry(ctx context.Context, key, id string) (domain.Entry,
 	}
 	e, err := o.Documents.OpsEntry(ctx, id)
 	if err == nil && key != "" && e.ProjectKey != key {
-		err = store.ErrNoOps
+		err = ledger.ErrNoOps
 	}
 	return e, mapOpsError(err)
 }
@@ -280,7 +281,7 @@ func (o *OpsDocuments) precheck(ctx context.Context, key, collection string) err
 		return mapOpsError(err)
 	}
 	if len(entries) >= domain.EntriesPerProjectLimit {
-		return mapOpsError(store.ErrOpsFull)
+		return mapOpsError(ledger.ErrOpsFull)
 	}
 	if collection == "" {
 		return nil
@@ -331,7 +332,7 @@ func (o *OpsDocuments) UpdateCollection(ctx context.Context, key, id string, p O
 	err := o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		c, err := tx.Ops().OpsCollection(id)
 		if err != nil || c.ProjectKey != key {
-			return store.ErrNoOps
+			return ledger.ErrNoOps
 		}
 		if p.Name != nil {
 			clean, ok := domain.CleanText(*p.Name, domain.CollectionNameBytesLimit)
@@ -535,7 +536,7 @@ func (o *OpsDocuments) Delete(ctx context.Context, key, id string) error {
 		case domain.ValidEntryID(id):
 			e, err := tx.Ops().OpsEntry(id)
 			if err != nil || e.ProjectKey != key {
-				return store.ErrNoOps
+				return ledger.ErrNoOps
 			}
 			if err := tx.Ops().DeleteOpsEntry(id); err != nil {
 				return err
@@ -543,13 +544,13 @@ func (o *OpsDocuments) Delete(ctx context.Context, key, id string) error {
 		case domain.ValidCollectionID(id):
 			c, err := tx.Ops().OpsCollection(id)
 			if err != nil || c.ProjectKey != key {
-				return store.ErrNoOps
+				return ledger.ErrNoOps
 			}
 			if err := tx.Ops().DeleteOpsCollection(c, o.now().Unix()); err != nil {
 				return err
 			}
 		default:
-			return store.ErrNoOps
+			return ledger.ErrNoOps
 		}
 		return nil
 	})

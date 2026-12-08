@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -25,7 +26,7 @@ func ScanDecision(sc ledger.Scanner) (work.Decision, error) {
 	err := sc.Scan(&d.ID, &d.Session, &d.WorkID, &d.TaskID, &d.Project, &d.Question, &options, &d.Default,
 		&blocking, &state, &d.Answer, &d.AnsweredBy, &answered, &created, &due, &push, &pushed, &d.Version)
 	if err == sql.ErrNoRows {
-		return work.Decision{}, ErrNoDecision
+		return work.Decision{}, domainledger.ErrNoDecision
 	}
 	if err != nil {
 		return work.Decision{}, err
@@ -39,17 +40,8 @@ func ScanDecision(sc ledger.Scanner) (work.Decision, error) {
 	return d, nil
 }
 
-// DecisionQuery is one page of decisions, newest first.
-type DecisionQuery struct {
-	State        work.DecisionState
-	Session      string
-	AfterCreated int64
-	AfterID      string
-	Limit        int
-}
-
 // Decisions reads one page of decisions, newest first.
-func (s *ProposalStore) Decisions(ctx context.Context, q DecisionQuery) ([]work.Decision, error) {
+func (s *ProposalStore) Decisions(ctx context.Context, q domainledger.DecisionQuery) ([]work.Decision, error) {
 	if err := sqlitedb.Reading(); err != nil {
 		return nil, err
 	}

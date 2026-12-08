@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -36,7 +37,7 @@ func scanWorkV2(sc scanner) (work.ItemV2, error) {
 		&i.Cycle, &i.GateSnapshotCycle, &gateAt, &i.PlanningGate, &i.VerifyGate, &i.CycleBaseCommit,
 		&i.Version, &via, &i.ParentID, &i.ReviewRequired, &i.DecisionID)
 	if err == sql.ErrNoRows {
-		return work.ItemV2{}, ErrNoWorkV2
+		return work.ItemV2{}, domainledger.ErrNoWorkV2
 	}
 	if err != nil {
 		return work.ItemV2{}, err
@@ -147,9 +148,9 @@ func (t *ItemTx) CreateItem(i work.ItemV2, actor, payload string) error {
 		work.SetAcceptance(&i, i.AcceptanceCriteria)
 	}
 	where := `phase NOT IN ('done','cancelled') AND kind IN ('feature','issue','epic','refactor')`
-	limit, full := int64(t.s.policy.OpenItems), ErrWorkV2Full
+	limit, full := int64(t.s.policy.OpenItems), domainledger.ErrWorkV2Full
 	if i.Planning() {
-		where, limit, full = `kind = 'plan' AND phase NOT IN ('done','cancelled')`, t.s.policy.PlanningItems, ErrPlanningV2Full
+		where, limit, full = `kind = 'plan' AND phase NOT IN ('done','cancelled')`, t.s.policy.PlanningItems, domainledger.ErrPlanningV2Full
 	}
 	if n, err := t.count(where); err != nil {
 		return err
@@ -200,7 +201,7 @@ func (t *ItemTx) PristineEquivalentItem(i work.ItemV2) (work.ItemV2, bool, error
         AND created_via='' AND cycle=1 AND version=1
       ORDER BY created_at, id LIMIT 1`,
 		i.ProjectID, i.ProjectPath, i.Kind, i.Title, i.Description, i.AcceptanceCriteria, i.DeploymentPolicy, i.ReviewRequired))
-	if errors.Is(err, ErrNoWorkV2) {
+	if errors.Is(err, domainledger.ErrNoWorkV2) {
 		return work.ItemV2{}, false, nil
 	}
 	return found, err == nil, err
@@ -266,7 +267,7 @@ func (t *ItemTx) putItem(prev, next work.ItemV2, kind, actor, payload string, le
 	}
 	t.wrote++
 	next.Version = prev.Version + 1
-	t.changes = append(t.changes, WorkV2Change{Prev: prev, Next: next})
+	t.changes = append(t.changes, domainledger.WorkV2Change{Prev: prev, Next: next})
 	if prev.Phase != next.Phase {
 		if err := t.enterPhase(prev.ID, next.Phase, next.UpdatedAt); err != nil {
 			return err
@@ -289,7 +290,7 @@ func (t *ItemTx) putItem(prev, next work.ItemV2, kind, actor, payload string, le
 func (t *ItemTx) withdrawDecision(id string, item work.ItemV2, actor string) error {
 	p := t.participation()
 	prev, err := p.Decision(id)
-	if errors.Is(err, ErrNoDecision) {
+	if errors.Is(err, domainledger.ErrNoDecision) {
 		return nil
 	}
 	if err != nil {

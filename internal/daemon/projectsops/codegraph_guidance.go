@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/lane"
@@ -26,19 +26,19 @@ func guidanceConversation(item session.Session) string {
 	}
 	return string(item.Assistant) + ":" + item.ConversationID
 }
-func guidanceWire(item session.Session, g store.CodegraphGuidance) *contract.CodegraphGuidance {
+func guidanceWire(item session.Session, g sessionstore.CodegraphGuidance) *contract.CodegraphGuidance {
 	return &contract.CodegraphGuidance{Conversation: item.ConversationID, Enabled: g.Enabled, Revision: g.Revision, Version: g.Version, State: g.State, Source: g.Source}
 }
-func (s *Service) guidanceDefault(ctx context.Context, item session.Session) store.CodegraphGuidance {
+func (s *Service) guidanceDefault(ctx context.Context, item session.Session) sessionstore.CodegraphGuidance {
 	var info contract.SessionInfo
 	s.runtime.FillWorkflowInfo(ctx, item, &info)
 	if info.Workflow != nil && info.Workflow.State == "unavailable" {
-		return store.CodegraphGuidance{State: "unavailable"}
+		return sessionstore.CodegraphGuidance{State: "unavailable"}
 	}
 	if info.Workflow != nil && info.Workflow.CodegraphEnabled != nil && *info.Workflow.CodegraphEnabled {
-		return store.CodegraphGuidance{Enabled: true, Version: codegraphguidance.Version(), Language: "en", State: "launch", Source: "launch"}
+		return sessionstore.CodegraphGuidance{Enabled: true, Version: codegraphguidance.Version(), Language: "en", State: "launch", Source: "launch"}
 	}
-	return store.CodegraphGuidance{Version: codegraphguidance.Version(), Language: "en", State: "off", Source: "session"}
+	return sessionstore.CodegraphGuidance{Version: codegraphguidance.Version(), Language: "en", State: "off", Source: "session"}
 }
 func (s *Service) FillCodegraphGuidance(ctx context.Context, item session.Session, info *contract.SessionInfo) {
 	if s.runtime.Store == nil || guidanceConversation(item) == "" {
@@ -91,7 +91,7 @@ func (s *Service) ConfigureCodegraphGuidance(ctx context.Context, w http.Respons
 		httptransport.WriteRefusal(w, 403, "codegraph_disabled", "Enable CodeGraph in this machine's integration settings to use the guidance.")
 		return
 	}
-	previous := store.CodegraphGuidance{}
+	previous := sessionstore.CodegraphGuidance{}
 	if body.Revision == 0 {
 		previous = s.guidanceDefault(ctx, item)
 		if previous.State == "unavailable" {
@@ -100,7 +100,7 @@ func (s *Service) ConfigureCodegraphGuidance(ctx context.Context, w http.Respons
 		}
 	}
 	g, err := sessionstore.New(s.runtime.Store.DB()).ConfigureCodegraphGuidance(ctx, guidanceConversation(item), body.Revision, body.Enabled, body.Again || previous.Enabled, codegraphguidance.Version(), body.Language, false)
-	if errors.Is(err, store.ErrCodegraphGuidanceChanged) {
+	if errors.Is(err, sessionstore.ErrCodegraphGuidanceChanged) {
 		httptransport.WriteRefusal(w, 409, "codegraph_guidance_changed", "Another browser changed this preference; refresh before choosing again.")
 		return
 	}

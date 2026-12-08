@@ -6,7 +6,8 @@ import (
 	"os"
 
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -67,7 +68,7 @@ func ReconcileSquadLaunches(ctx context.Context, st SquadObservationRepository, 
 		}
 		last := pending[len(pending)-1]
 		cursorAt, cursorID = last.CreatedAt, last.ID
-		if len(pending) < store.MaxSquadRecoveryRows {
+		if len(pending) < ledger.MaxSquadRecoveryRows {
 			break
 		}
 	}
@@ -75,7 +76,7 @@ func ReconcileSquadLaunches(ctx context.Context, st SquadObservationRepository, 
 		if item.ID == "" || item.ConversationID == "" {
 			continue
 		}
-		if err := st.RebindSquadConversation(ctx, launchID, item.ID, item.ConversationID); errors.Is(err, store.ErrSquadLaunchUnknown) {
+		if err := st.RebindSquadConversation(ctx, launchID, item.ID, item.ConversationID); errors.Is(err, ledger.ErrSquadLaunchUnknown) {
 			continue
 		} else if err != nil {
 			return err

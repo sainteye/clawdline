@@ -14,10 +14,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -53,7 +54,7 @@ func (s *Service) intentRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
-	k := store.ReceiptKey{Scope: "intent", Actor: httptransport.ActorOf(r), Key: key}
+	k := receipt.Key{Scope: "intent", Actor: httptransport.ActorOf(r), Key: key}
 	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, k, httptransport.RequestDigest(raw), func(status int) bool {
 		return status < 500 && status != http.StatusTooManyRequests
 	}, func(w http.ResponseWriter) { s.planSentence(w, r) })

@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -20,7 +20,7 @@ func intSessSeedBotChildTask(t *testing.T, s *Server, r orchestrator.Record) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := store.BrokerRow{
+	row := ledger.BrokerRow{
 		ID: r.ID, Project: r.ProjectDir, Repository: r.Repository,
 		Assistant: r.Assistant, State: string(r.State),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.CreatedAt,

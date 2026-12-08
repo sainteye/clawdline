@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"encoding/json"
@@ -14,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -148,7 +146,7 @@ func TestDaemonSecretHandoffLeavesOnlyAReceiptInTheNoteList(t *testing.T) {
 		TargetConversation: target, TargetSession: "%2", Kind: "secret",
 		Title: "Synthetic credential", Summary: "A fixture needs a value.",
 		Action: "Paste the fixture value.", Reason: "The test needs it.",
-	}, store.ReceiptKey{}, nil)
+	}, receipt.Key{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

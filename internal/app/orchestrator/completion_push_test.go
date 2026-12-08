@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -27,12 +28,12 @@ func TestCompletionPushUsesSessionAndPreference(t *testing.T) {
 		},
 	})
 	ctx := context.Background()
-	e := store.Effect{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: []byte(`{"terminal":"%1","tag":"delivery","summary":"The work is ready.","language":"en"}`)}
-	if got := runCompletionPush(ctx, b, e); got.State != store.EffectDone || len(pushes) != 1 || !strings.HasPrefix(pushes[0], "%1:") || strings.Contains(pushes[0], "The work is ready") {
+	e := ledger.Effect{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: []byte(`{"terminal":"%1","tag":"delivery","summary":"The work is ready.","language":"en"}`)}
+	if got := runCompletionPush(ctx, b, e); got.State != ledger.EffectDone || len(pushes) != 1 || !strings.HasPrefix(pushes[0], "%1:") || strings.Contains(pushes[0], "The work is ready") {
 		t.Fatalf("generic delivery push = %+v, %v", got, pushes)
 	}
 	b.testNotifications().OnPushEnabled = func(string) bool { return true }
-	if got := runCompletionPush(ctx, b, e); got.State != store.EffectDone || !strings.Contains(pushes[1], "The work is ready") {
+	if got := runCompletionPush(ctx, b, e); got.State != ledger.EffectDone || !strings.Contains(pushes[1], "The work is ready") {
 		t.Fatalf("detailed delivery push = %+v, %v", got, pushes)
 	}
 	b.testNotifications().OnPushEnabled = func(key string) bool { return key != "push_on_delivery" }
@@ -112,7 +113,7 @@ func TestSessionDeliveryWaitsForFreshIdleAfterReport(t *testing.T) {
 		t.Fatalf("finished answer pushed %d times, want once", pushes)
 	}
 	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
-	if err != nil || len(effects) != 1 || effects[0].Attempts != 1 || effects[0].State != store.EffectDone {
+	if err != nil || len(effects) != 1 || effects[0].Attempts != 1 || effects[0].State != ledger.EffectDone {
 		t.Fatalf("outbox = %+v, %v", effects, err)
 	}
 }
@@ -162,7 +163,7 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 			}
 			at := time.Now().UTC()
 			payload, _ := json.Marshal(completionPush{Terminal: "%1", Conversation: rootConversation, After: at, Tag: "delivery"})
-			ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: payload}})
+			ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, nil, []ledger.Effect{{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: payload}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -200,9 +201,9 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 			row.State = session.StateIdle
 			b.RecoverEffects(ctx)
 			b.RecoverEffects(ctx)
-			want, state := 1, store.EffectDone
+			want, state := 1, ledger.EffectDone
 			if started {
-				want, state = 0, store.EffectUnknown
+				want, state = 0, ledger.EffectUnknown
 			}
 			if pushes != want {
 				t.Fatalf("pushes=%d, want %d", pushes, want)
@@ -245,7 +246,7 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			case "legacy":
 				inv.Sessions[0].ConversationID = ""
 				payload := []byte(`{"terminal":"%1","tag":"legacy"}`)
-				if _, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectSessionDeliveryPush, Subject: "legacy", Payload: payload}}); err != nil {
+				if _, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil, []ledger.Effect{{Kind: EffectSessionDeliveryPush, Subject: "legacy", Payload: payload}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -254,7 +255,7 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 				// Incomplete absence held it. A complete reading of the owning source
 				// proves it is gone, even if another source is unavailable.
 				effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
-				if len(effects) != 1 || effects[0].State != store.EffectPending {
+				if len(effects) != 1 || effects[0].State != ledger.EffectPending {
 					t.Fatalf("incomplete absence = %+v", effects)
 				}
 				inv.Sources = map[string]bool{"tmux": true}

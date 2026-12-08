@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"strings"
 	"sync"
 	"testing"
@@ -39,7 +41,7 @@ func TestWorkflowLaunchPersistsAndBindsOnlyRecordedTerminal(t *testing.T) {
 	if first.ID == second.ID || first.SnapshotID == second.SnapshotID {
 		t.Fatal("launch and snapshot identities were not independent")
 	}
-	if err := s.Work.Workflow.BindWorkflowConversation(ctx, first.ID, "terminal-1", "conversation-1"); !errors.Is(err, ErrWorkflowLaunchConflict) {
+	if err := s.Work.Workflow.BindWorkflowConversation(ctx, first.ID, "terminal-1", "conversation-1"); !errors.Is(err, workstore.ErrWorkflowLaunchConflict) {
 		t.Fatalf("unrecorded terminal: %v", err)
 	}
 	if err := s.Work.Workflow.RecordWorkflowTerminal(ctx, first.ID, "terminal-1"); err != nil {
@@ -48,10 +50,10 @@ func TestWorkflowLaunchPersistsAndBindsOnlyRecordedTerminal(t *testing.T) {
 	if err := s.Work.Workflow.RecordWorkflowTerminal(ctx, first.ID, "terminal-1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Work.Workflow.RecordWorkflowTerminal(ctx, first.ID, "terminal-2"); !errors.Is(err, ErrWorkflowLaunchConflict) {
+	if err := s.Work.Workflow.RecordWorkflowTerminal(ctx, first.ID, "terminal-2"); !errors.Is(err, workstore.ErrWorkflowLaunchConflict) {
 		t.Fatalf("terminal overwrite: %v", err)
 	}
-	if err := s.Work.Workflow.BindWorkflowConversation(ctx, first.ID, "terminal-2", "conversation-1"); !errors.Is(err, ErrWorkflowLaunchConflict) {
+	if err := s.Work.Workflow.BindWorkflowConversation(ctx, first.ID, "terminal-2", "conversation-1"); !errors.Is(err, workstore.ErrWorkflowLaunchConflict) {
 		t.Fatalf("wrong terminal: %v", err)
 	}
 	for range 2 {
@@ -59,16 +61,16 @@ func TestWorkflowLaunchPersistsAndBindsOnlyRecordedTerminal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Work.Workflow.BindWorkflowConversation(ctx, first.ID, "terminal-1", "conversation-2"); !errors.Is(err, ErrWorkflowLaunchConflict) {
+	if err := s.Work.Workflow.BindWorkflowConversation(ctx, first.ID, "terminal-1", "conversation-2"); !errors.Is(err, workstore.ErrWorkflowLaunchConflict) {
 		t.Fatalf("conversation overwrite: %v", err)
 	}
-	if err := s.Work.Workflow.FailWorkflowLaunch(ctx, first.ID); !errors.Is(err, ErrWorkflowLaunchConflict) {
+	if err := s.Work.Workflow.FailWorkflowLaunch(ctx, first.ID); !errors.Is(err, workstore.ErrWorkflowLaunchConflict) {
 		t.Fatalf("bound launch failed: %v", err)
 	}
 	if err := s.Work.Workflow.RecordWorkflowTerminal(ctx, second.ID, "terminal-2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Work.Workflow.BindWorkflowConversation(ctx, second.ID, "terminal-2", "conversation-1"); !errors.Is(err, ErrWorkflowConversationTaken) {
+	if err := s.Work.Workflow.BindWorkflowConversation(ctx, second.ID, "terminal-2", "conversation-1"); !errors.Is(err, workstore.ErrWorkflowConversationTaken) {
 		t.Fatalf("conversation taken: %v", err)
 	}
 	if err := s.Close(); err != nil {
@@ -113,7 +115,7 @@ func TestWorkflowFailedLaunchAndInvalidSnapshotCannotBind(t *testing.T) {
 		t.Fatal("accepted bad digest")
 	}
 	large := sealedWorkflow(t, strings.Repeat("x", MaxWorkflowSnapshotBytes))
-	if _, err := s.Work.Workflow.PrepareWorkflowLaunch(ctx, large); !errors.Is(err, ErrWorkflowSnapshotTooLarge) {
+	if _, err := s.Work.Workflow.PrepareWorkflowLaunch(ctx, large); !errors.Is(err, workstore.ErrWorkflowSnapshotTooLarge) {
 		t.Fatalf("size: %v", err)
 	}
 	launch, err := s.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
@@ -125,13 +127,13 @@ func TestWorkflowFailedLaunchAndInvalidSnapshotCannotBind(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Work.Workflow.RecordWorkflowTerminal(ctx, launch.ID, "terminal"); !errors.Is(err, ErrWorkflowLaunchConflict) {
+	if err := s.Work.Workflow.RecordWorkflowTerminal(ctx, launch.ID, "terminal"); !errors.Is(err, workstore.ErrWorkflowLaunchConflict) {
 		t.Fatalf("failed terminal: %v", err)
 	}
-	if err := s.Work.Workflow.BindWorkflowConversation(ctx, launch.ID, "terminal", "conversation"); !errors.Is(err, ErrWorkflowLaunchConflict) {
+	if err := s.Work.Workflow.BindWorkflowConversation(ctx, launch.ID, "terminal", "conversation"); !errors.Is(err, workstore.ErrWorkflowLaunchConflict) {
 		t.Fatalf("failed bind: %v", err)
 	}
-	if err := s.Work.Workflow.RecordWorkflowTerminal(ctx, "unknown", "terminal"); !errors.Is(err, ErrWorkflowLaunchUnknown) {
+	if err := s.Work.Workflow.RecordWorkflowTerminal(ctx, "unknown", "terminal"); !errors.Is(err, workstore.ErrWorkflowLaunchUnknown) {
 		t.Fatalf("unknown: %v", err)
 	}
 	if _, ok, err := s.Work.Workflow.WorkflowLaunchByID(ctx, "unknown"); err != nil || ok {
@@ -162,9 +164,9 @@ func TestWorkflowConcurrentConversationBindingHasOneOwner(t *testing.T) {
 	}
 	results := make(chan error, 2)
 	var wg sync.WaitGroup
-	for _, l := range []WorkflowLaunch{first, second} {
+	for _, l := range []ledger.WorkflowLaunch{first, second} {
 		wg.Add(1)
-		go func(l WorkflowLaunch) {
+		go func(l ledger.WorkflowLaunch) {
 			defer wg.Done()
 			terminal := "one"
 			if l.ID == second.ID {
@@ -179,7 +181,7 @@ func TestWorkflowConcurrentConversationBindingHasOneOwner(t *testing.T) {
 	for err := range results {
 		if err == nil {
 			success++
-		} else if errors.Is(err, ErrWorkflowConversationTaken) {
+		} else if errors.Is(err, workstore.ErrWorkflowConversationTaken) {
 			conflicts++
 		} else {
 			t.Fatal(err)

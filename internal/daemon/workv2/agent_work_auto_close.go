@@ -9,12 +9,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -431,7 +431,7 @@ func (s *automaticClose) workAutoCloseProof(ctx context.Context, c workAutoClose
 }
 
 // ChildCloseProof checks a child delivery against its current execution and latest run.
-func (s *automaticClose) ChildCloseProof(ctx context.Context, r orchestrator.Record, row session.Session, run store.Event) string {
+func (s *automaticClose) ChildCloseProof(ctx context.Context, r orchestrator.Record, row session.Session, run ledger.Event) string {
 	reported := r.WorkCloseReportAt()
 	if reported.IsZero() || row.ExpectedStart.After(reported) || string(row.Backend) != r.ChildBackend ||
 		string(row.Assistant) != r.Assistant {

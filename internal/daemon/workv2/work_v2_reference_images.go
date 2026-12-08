@@ -6,18 +6,20 @@ import (
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func referenceImageFileRefusal(err error) (*app.WorkError, bool) {
 	switch {
-	case errors.Is(err, store.ErrReferenceImageMissing):
+	case errors.Is(err, workstore.ErrReferenceImageMissing):
 		return &app.WorkError{Status: http.StatusGone, Code: "image_file_missing",
 			Message: "That reference image's file is gone from this machine."}, true
-	case errors.Is(err, store.ErrReferenceImageMismatch):
+	case errors.Is(err, workstore.ErrReferenceImageMismatch):
 		return &app.WorkError{Status: http.StatusGone, Code: "image_file_mismatch",
 			Message: "That reference image's file is not the picture that was stored."}, true
 	}
@@ -117,9 +119,9 @@ func (s *workCore) workV2AddImage(w http.ResponseWriter, r *http.Request, id str
 	var answer []byte
 	_, err = s.workV2().AddImage(r.Context(), id, app.AddImageV2{ExpectedVersion: body.ExpectedVersion,
 		Title: body.Title, Data: normalized.Data, MediaType: normalized.MediaType, Width: normalized.Width, Height: normalized.Height,
-		Position: body.Position, Actor: actor}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		Position: body.Position, Actor: actor}, func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer = workV2Answer(itemOf(v))
-		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusCreated, Body: answer}, true
 	})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -154,9 +156,9 @@ func (s *workCore) workV2DeleteImage(w http.ResponseWriter, r *http.Request, id,
 	itemOf := s.ItemProjector(r.Context())
 	var answer []byte
 	_, err := s.workV2().DeleteImage(r.Context(), id, imageID, body.ExpectedVersion, actor,
-		func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 			answer = workV2Answer(itemOf(v))
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)

@@ -19,6 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -57,7 +58,7 @@ func useLedger(s *Service, ledger *app.UsageLedger) {
 
 // row stores one transcript's reading: spent is cost by category (every
 // category a token count of ten times its cost), state the reader's.
-func (u *usageFixture) row(r store.UsageRow, spent map[string]float64, state string) {
+func (u *usageFixture) row(r domainledger.UsageRow, spent map[string]float64, state string) {
 	u.t.Helper()
 	cats := map[string]map[string]float64{}
 	var measured float64
@@ -94,14 +95,14 @@ func (u *usageFixture) get(path string, headers map[string]string) (int, []byte)
 // item the first session owns.
 func (u *usageFixture) seed() {
 	u.t.Helper()
-	u.row(store.UsageRow{Assistant: "claude", Conversation: "sess-read", TaskID: "task-1", ReadAt: u.at, OpeningRead: true},
+	u.row(domainledger.UsageRow{Assistant: "claude", Conversation: "sess-read", TaskID: "task-1", ReadAt: u.at, OpeningRead: true},
 		map[string]float64{"impl": 6, "rules": 2, "protocol": 1},
 		`{"calls":12,"peak_context":150000,"compactions":1,"calls_above":2,"above":{"input":10,"cost":0.5}}`)
-	u.row(store.UsageRow{Assistant: "claude", Conversation: "agent-1", Parent: "sess-read", ReadAt: u.at},
+	u.row(domainledger.UsageRow{Assistant: "claude", Conversation: "agent-1", Parent: "sess-read", ReadAt: u.at},
 		map[string]float64{"impl": 1}, `{"calls":3,"peak_context":9000}`)
-	u.row(store.UsageRow{Assistant: "claude", Conversation: "sess-gone", ReadAt: u.at, Reason: store.UsageTranscriptMissing},
+	u.row(domainledger.UsageRow{Assistant: "claude", Conversation: "sess-gone", ReadAt: u.at, Reason: domainledger.UsageTranscriptMissing},
 		map[string]float64{"talk": 4}, `{"calls":5,"peak_context":20000}`)
-	task := store.BrokerRow{ID: "task-2", Project: "/p", Assistant: "claude", State: "running", CreatedAt: u.at,
+	task := domainledger.BrokerRow{ID: "task-2", Project: "/p", Assistant: "claude", State: "running", CreatedAt: u.at,
 		UpdatedAt: u.at, SecretHash: "h", Record: json.RawMessage(`{"id":"task-2","root":{"session_id":"sess-read"}}`)}
 	if err := u.st.Tasks.Broker.SaveBrokerTask(context.Background(), task, nil); err != nil {
 		u.t.Fatal(err)
@@ -351,7 +352,7 @@ func TestDiagnosticsSayWhetherTheLedgerIsStalled(t *testing.T) {
 func TestUsageCompareCompactionAnswersTheGroups(t *testing.T) {
 	u := newUsageFixture(t)
 	u.seed()
-	task := store.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "success", CreatedAt: u.at,
+	task := domainledger.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "success", CreatedAt: u.at,
 		UpdatedAt: u.at, SecretHash: "h", Record: json.RawMessage(`{"task_id":"task-1","assistant":"claude","state":"success",` +
 			`"auto_compact_window":300000,"spawned_at":"2026-09-21T00:00:00Z"}`)}
 	if err := u.st.Tasks.Broker.SaveBrokerTask(context.Background(), task, nil); err != nil {
@@ -421,17 +422,17 @@ func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
 	u.s.runtime.Broker = func() *orchestrator.Broker { return broker }
 	ctx := context.Background()
 	record, _ := json.Marshal(orchestrator.Record{ID: "task-1", Assistant: "claude", AutoCompactWindow: ptr(int64(60000))})
-	if err := st.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "running",
+	if err := st.Tasks.Broker.SaveBrokerTask(ctx, domainledger.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "running",
 		CreatedAt: u.at, UpdatedAt: u.at, SecretHash: "h", Record: record}, nil); err != nil {
 		t.Fatal(err)
 	}
 	assignment, _ := json.Marshal(map[string]any{"id": "ra-1", "assistant": "claude",
 		"executor": map[string]any{"terminal_id": "%5", "backend": "tmux", "opened_at": 1, "auto_compact_window": 0}})
-	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: "ra-1", State: "briefed",
+	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, domainledger.TableRootAssignments, domainledger.Opened{ID: "ra-1", State: "briefed",
 		Record: assignment, CreatedAt: u.at, UpdatedAt: u.at}, nil); err != nil {
 		t.Fatal(err)
 	}
-	u.row(store.UsageRow{Assistant: "claude", Conversation: "sess-root", RootAssignment: "ra-1", ReadAt: u.at, OpeningRead: true},
+	u.row(domainledger.UsageRow{Assistant: "claude", Conversation: "sess-root", RootAssignment: "ra-1", ReadAt: u.at, OpeningRead: true},
 		map[string]float64{"impl": 1}, `{"calls":2,"peak_context":1000}`)
 
 	window := func(path string) *int64 {

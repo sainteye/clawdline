@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
@@ -20,7 +21,7 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 	payload, _ := json.Marshal(WorkItemCompletedPush{WorkID: "item-a", Terminal: "terminal-a",
 		Title: "看板項目已完成", Body: "有完成時間", Tag: "work-item-item-a"})
 	ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, nil,
-		[]store.Effect{{Kind: EffectWorkItemCompletedPush, Subject: "item-a", Payload: payload}})
+		[]ledger.Effect{{Kind: EffectWorkItemCompletedPush, Subject: "item-a", Payload: payload}})
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("record: %v %v", ids, err)
 	}
@@ -52,7 +53,7 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 		t.Fatalf("push: %+v", got)
 	}
 	effects, _ := later.Tasks.Outbox.Effects(ctx, EffectWorkItemCompletedPush, "item-a")
-	if len(effects) != 1 || effects[0].State != store.EffectDone || effects[0].Outcome != "pushed" {
+	if len(effects) != 1 || effects[0].State != ledger.EffectDone || effects[0].Outcome != "pushed" {
 		t.Fatalf("effect: %+v", effects)
 	}
 }
@@ -60,15 +61,15 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 func TestACompletedWorkItemPushRecordsThePushServiceAnswer(t *testing.T) {
 	ctx := context.Background()
 	payload, _ := json.Marshal(WorkItemCompletedPush{WorkID: "item-a", Title: "done", Body: "title", Tag: "work-item-item-a"})
-	e := store.Effect{ID: 9, Kind: EffectWorkItemCompletedPush, Subject: "item-a", Payload: payload}
+	e := ledger.Effect{ID: 9, Kind: EffectWorkItemCompletedPush, Subject: "item-a", Payload: payload}
 	for _, c := range []struct {
 		sent, failed int
 		state        string
 		outcome      string
 	}{
-		{0, 0, store.EffectDone, "not_subscribed"},
-		{0, 1, store.EffectFailed, "no push service accepted it"},
-		{1, 1, store.EffectDone, "pushed"},
+		{0, 0, ledger.EffectDone, "not_subscribed"},
+		{0, 1, ledger.EffectFailed, "no push service accepted it"},
+		{1, 1, ledger.EffectDone, "pushed"},
 	} {
 		b := New(Config{
 			Ledger: &TaskLedger{
@@ -83,10 +84,10 @@ func TestACompletedWorkItemPushRecordsThePushServiceAnswer(t *testing.T) {
 			t.Fatalf("sent %d failed %d: %+v", c.sent, c.failed, got)
 		}
 	}
-	if got := runWorkItemCompletedPush(ctx, New(Config{}), e); got.State != store.EffectFailed {
+	if got := runWorkItemCompletedPush(ctx, New(Config{}), e); got.State != ledger.EffectFailed {
 		t.Fatalf("no push seam: %+v", got)
 	}
-	if got := runWorkItemCompletedPush(ctx, New(Config{}), store.Effect{Payload: []byte(`{}`)}); got.State != store.EffectFailed {
+	if got := runWorkItemCompletedPush(ctx, New(Config{}), ledger.Effect{Payload: []byte(`{}`)}); got.State != ledger.EffectFailed {
 		t.Fatalf("empty effect: %+v", got)
 	}
 }

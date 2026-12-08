@@ -9,8 +9,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 var ErrUsageOverviewProject = errors.New("unknown overview project")
@@ -61,7 +61,7 @@ func (u *UsageLedger) Overview(ctx context.Context, days int, project string) (c
 		return out, err
 	}
 	out.Coverage.Truncated = evicted > 0
-	out.Coverage.TasksTruncated = len(tasks) >= store.UsageOverviewTaskLimit
+	out.Coverage.TasksTruncated = len(tasks) >= ledger.UsageOverviewTaskLimit
 	options := map[string]contract.UsageOverviewProjectOption{"unattributed": overviewProject("")}
 	for _, r := range rows {
 		p := overviewProject(r.Project)

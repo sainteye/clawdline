@@ -5,7 +5,8 @@ import (
 	"sync"
 
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
+
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/squad"
@@ -15,10 +16,10 @@ import (
 // (capacity.AreaOf), one reading per row.
 func (s *Service) squadCapacityMeasures() map[string]func() capacity.Reading {
 	// The three squad rows are one query's three counts.
-	squadUsage := sync.OnceValues(func() (store.SquadCounts, error) {
+	squadUsage := sync.OnceValues(func() (squadstore.SquadCounts, error) {
 		return squadstore.New(s.core().Store.DB()).SquadUsage(context.Background())
 	})
-	workflowUsage := sync.OnceValues(func() (store.WorkflowCounts, error) {
+	workflowUsage := sync.OnceValues(func() (workstore.WorkflowCounts, error) {
 		return s.core().Store.Work.Workflow.WorkflowUsage(context.Background())
 	})
 	return map[string]func() capacity.Reading{

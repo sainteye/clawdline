@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -37,7 +37,7 @@ var machineReclaimFailures = map[string]bool{
 }
 
 // machineReclaimCounts accepts grouped SQL counts, never individual rows.
-func machineReclaimCounts(rows []store.ReclaimCount, at int64) contract.MachineReclaimSummary {
+func machineReclaimCounts(rows []proposalstore.ReclaimCount, at int64) contract.MachineReclaimSummary {
 	out := contract.MachineReclaimSummary{Known: true, At: at, Reasons: []contract.MachineReclaimReason{}}
 	for _, row := range rows {
 		switch row.Outcome {

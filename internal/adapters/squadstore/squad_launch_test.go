@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 func TestSquadLaunchPersistsOriginalSnapshotAndBindsOnce(t *testing.T) {
@@ -91,7 +92,7 @@ func TestSquadLaunchPersistsOriginalSnapshotAndBindsOnce(t *testing.T) {
 	if _, _, ok, err := squadstore.NewLaunch(s.DB()).SquadSnapshotForConversation(ctx, "legacy-conversation"); err != nil || ok {
 		t.Fatalf("legacy lookup = %t, %v", ok, err)
 	}
-	if _, err := squadstore.NewLaunch(s.DB()).PrepareSquadResume(ctx, "legacy-conversation"); !errors.Is(err, squadstore.ErrSquadLaunchUnknown) {
+	if _, err := squadstore.NewLaunch(s.DB()).PrepareSquadResume(ctx, "legacy-conversation"); !errors.Is(err, ledger.ErrSquadLaunchUnknown) {
 		t.Fatalf("legacy resume = %v", err)
 	}
 	if _, err := squadstore.NewLaunch(s.DB()).PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"community.example.persona.editor","scope_id":"project-test","handbook":"changed"}`)); err != nil {
@@ -175,7 +176,7 @@ func TestSquadLaunchPrepareIsAtomicAndBounded(t *testing.T) {
 	}
 	tooLarge := append([]byte(`{"x":"`), bytes.Repeat([]byte("x"), squadstore.MaxSquadSnapshotBytes)...)
 	tooLarge = append(tooLarge, []byte(`"}`)...)
-	if _, err := squadstore.NewLaunch(s.DB()).PrepareSquadLaunch(ctx, tooLarge); !errors.Is(err, squadstore.ErrSquadSnapshotTooLarge) {
+	if _, err := squadstore.NewLaunch(s.DB()).PrepareSquadLaunch(ctx, tooLarge); !errors.Is(err, ledger.ErrSquadSnapshotTooLarge) {
 		t.Fatalf("large snapshot = %v", err)
 	}
 	if _, err := s.DB().Writer().Exec(`CREATE TRIGGER refuse_squad_intent BEFORE INSERT ON squad_launches

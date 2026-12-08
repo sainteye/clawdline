@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -50,7 +51,7 @@ func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T)
 		Title: "Wait for tool approval", State: orchestrator.StateSpawning, Claims: []string{},
 		ProjectDir: t.TempDir(), CreatedAt: now, SpawnedAt: now, TimeoutMinutes: 60,
 		ChildTerminalID: pane.ID, ChildBackend: "tmux"}
-	if _, err := st.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: id, Project: r.ProjectDir,
+	if _, err := st.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: id, Project: r.ProjectDir,
 		Assistant: r.Assistant, State: string(r.State), CreatedAt: now, UpdatedAt: now,
 		SecretHash: orchestrator.HashSecret("fixture-secret"), Record: r.Encode()}, nil); err != nil {
 		t.Fatal(err)

@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/toollibrary"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -29,7 +29,7 @@ func (s *Service) toolLibraryRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		httptransport.WriteJSON(w, struct {
-			store.ToolLibrary
+			usagestore.ToolLibrary
 			Catalog toollibrary.Catalog `json:"catalog"`
 		}{state, toollibrary.Recommendations()})
 		return
@@ -60,7 +60,7 @@ func (s *Service) toolLibraryRoute(w http.ResponseWriter, r *http.Request) {
 	if httptransport.MachineAuthed(r) {
 		principal = "orchestrator"
 	}
-	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, store.ReceiptKey{Scope: "tool-library", Actor: principal, Key: key}, httptransport.RequestDigest([]byte(httptransport.RoutePath(r)), raw), func(status int) bool { return status < 500 && status != 429 }, func(out http.ResponseWriter) {
+	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, receipt.Key{Scope: "tool-library", Actor: principal, Key: key}, httptransport.RequestDigest([]byte(httptransport.RoutePath(r)), raw), func(status int) bool { return status < 500 && status != 429 }, func(out http.ResponseWriter) {
 		ctx := context.WithoutCancel(r.Context())
 		if httptransport.RoutePath(r) == "/v1/tool-library/prepare" {
 			s.toolLibraryPrepare(ctx, out, r, raw)
@@ -91,11 +91,11 @@ func (s *Service) toolLibraryRoute(w http.ResponseWriter, r *http.Request) {
 			in.Project = &normalized
 		}
 		state, err := usagestore.NewLibrary(s.runtime.Store.DB()).ChangeToolProject(ctx, in.Expected, in.Remove, in.Project, httptransport.CapacityLimit(capacity.ToolLibraryProjects))
-		if errors.Is(err, store.ErrToolLibraryVersion) {
+		if errors.Is(err, usagestore.ErrToolLibraryVersion) {
 			httptransport.WriteRefusal(out, 409, "version_conflict", "The tool library changed. Read it again before saving.")
 			return
 		}
-		if errors.Is(err, store.ErrToolLibraryFull) {
+		if errors.Is(err, usagestore.ErrToolLibraryFull) {
 			httptransport.WriteRefusal(out, 429, "capacity_full", "The saved project library is full.")
 			return
 		}

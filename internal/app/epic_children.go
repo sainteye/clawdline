@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -72,7 +73,7 @@ func (w *WorkSystemV2) CreateEpicChild(ctx context.Context, n NewEpicChildV2) (W
 			return err
 		}
 		if !VersionHolds(n.ExpectedVersion, epic.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if err := work.EpicChildParent(epic, n.SessionID); err != nil {
 			return err

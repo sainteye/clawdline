@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -159,15 +161,15 @@ func validateHumanIntervention(c CreateHumanIntervention) error {
 	return ValidateHumanDocumentURL(c.DocumentURL, c.TargetMachine, c.TargetSession)
 }
 
-func (h *HumanInterventions) Create(ctx context.Context, c CreateHumanIntervention, k store.ReceiptKey, answer func(work.HumanIntervention) []byte) (work.HumanIntervention, []byte, error) {
+func (h *HumanInterventions) Create(ctx context.Context, c CreateHumanIntervention, k receipt.Key, answer func(work.HumanIntervention) []byte) (work.HumanIntervention, []byte, error) {
 	out, body, _, err := h.CreateWithEffect(ctx, c, k, answer, nil)
 	return out, body, err
 }
 
 // CreateWithEffect commits the note, its receipt, and any push intent together.
 // The returned effect is run only after the transaction has committed.
-func (h *HumanInterventions) CreateWithEffect(ctx context.Context, c CreateHumanIntervention, k store.ReceiptKey,
-	answer func(work.HumanIntervention) []byte, effect func(work.HumanIntervention) store.Effect) (work.HumanIntervention, []byte, int64, error) {
+func (h *HumanInterventions) CreateWithEffect(ctx context.Context, c CreateHumanIntervention, k receipt.Key,
+	answer func(work.HumanIntervention) []byte, effect func(work.HumanIntervention) ledger.Effect) (work.HumanIntervention, []byte, int64, error) {
 	var out work.HumanIntervention
 	var body []byte
 	var effectID int64
@@ -192,7 +194,7 @@ func (h *HumanInterventions) CreateWithEffect(ctx context.Context, c CreateHuman
 		}
 		if answer != nil {
 			body = answer(out)
-			return tx.CompleteReceipt(k, store.ReceiptAnswer{Status: http.StatusCreated, Body: body})
+			return tx.CompleteReceipt(k, receipt.Answer{Status: http.StatusCreated, Body: body})
 		}
 		return nil
 	})
@@ -203,21 +205,21 @@ func (h *HumanInterventions) List(ctx context.Context, conversation string) ([]w
 	return h.Reader.HumanInterventions(ctx, conversation)
 }
 
-func (h *HumanInterventions) Update(ctx context.Context, id, conversation, action, resolution string, version int64, k store.ReceiptKey, answer func(work.HumanIntervention) []byte) (work.HumanIntervention, []byte, error) {
+func (h *HumanInterventions) Update(ctx context.Context, id, conversation, action, resolution string, version int64, k receipt.Key, answer func(work.HumanIntervention) []byte) (work.HumanIntervention, []byte, error) {
 	if action != "read" && action != "resolve" && action != "reopen" {
 		return work.HumanIntervention{}, nil, humanInterventionError("intervention_action_invalid", "Choose read, resolve or reopen.")
 	}
 	return h.update(ctx, id, conversation, "", action, resolution, version, k, answer)
 }
 
-func (h *HumanInterventions) Withdraw(ctx context.Context, id, source, reason string, version int64, k store.ReceiptKey, answer func(work.HumanIntervention) []byte) (work.HumanIntervention, []byte, error) {
+func (h *HumanInterventions) Withdraw(ctx context.Context, id, source, reason string, version int64, k receipt.Key, answer func(work.HumanIntervention) []byte) (work.HumanIntervention, []byte, error) {
 	if source == "" || !humanText(reason, humanInterventionTextLimit) {
 		return work.HumanIntervention{}, nil, humanInterventionError("intervention_reason_invalid", "A withdrawal reason is required within the note text limit.")
 	}
 	return h.update(ctx, id, "", source, "withdraw", reason, version, k, answer)
 }
 
-func (h *HumanInterventions) update(ctx context.Context, id, conversation, source, action, resolution string, version int64, k store.ReceiptKey, answer func(work.HumanIntervention) []byte) (work.HumanIntervention, []byte, error) {
+func (h *HumanInterventions) update(ctx context.Context, id, conversation, source, action, resolution string, version int64, k receipt.Key, answer func(work.HumanIntervention) []byte) (work.HumanIntervention, []byte, error) {
 	var out work.HumanIntervention
 	var body []byte
 	if action != "read" && action != "resolve" && action != "reopen" && action != "withdraw" {
@@ -233,7 +235,7 @@ func (h *HumanInterventions) update(ctx context.Context, id, conversation, sourc
 			return err
 		}
 		if (source == "" && prev.TargetConversation != conversation) || (source != "" && prev.SourceConversation != source) {
-			return store.ErrHumanInterventionNotFound
+			return ledger.ErrHumanInterventionNotFound
 		}
 		if action == "reopen" && prev.Kind == "secret" && prev.Resolution == "Secret Handoff used" {
 			return humanInterventionError("secret_handoff_used", "A used Secret Handoff cannot be reopened. Create a new request.")
@@ -250,12 +252,12 @@ func (h *HumanInterventions) update(ctx context.Context, id, conversation, sourc
 			}
 			if answer != nil {
 				body = answer(out)
-				return tx.CompleteReceipt(k, store.ReceiptAnswer{Status: http.StatusOK, Body: body})
+				return tx.CompleteReceipt(k, receipt.Answer{Status: http.StatusOK, Body: body})
 			}
 			return nil
 		}
 		if prev.Version != version {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if action == "withdraw" && prev.ResolvedAt != nil {
 			return humanInterventionError("intervention_already_closed", "This note is already closed; its existing outcome is preserved.")
@@ -284,7 +286,7 @@ func (h *HumanInterventions) update(ctx context.Context, id, conversation, sourc
 		out.Version++
 		if answer != nil {
 			body = answer(out)
-			return tx.CompleteReceipt(k, store.ReceiptAnswer{Status: http.StatusOK, Body: body})
+			return tx.CompleteReceipt(k, receipt.Answer{Status: http.StatusOK, Body: body})
 		}
 		return nil
 	})
@@ -300,11 +302,11 @@ func mapHumanInterventionError(err error) error {
 		return err
 	}
 	switch {
-	case errors.Is(err, store.ErrHumanInterventionsFull):
+	case errors.Is(err, ledger.ErrHumanInterventionsFull):
 		return &WorkError{Status: http.StatusInsufficientStorage, Code: "interventions_full", Message: "The intervention capacity is full; resolve an open request first."}
-	case errors.Is(err, store.ErrHumanInterventionNotFound):
+	case errors.Is(err, ledger.ErrHumanInterventionNotFound):
 		return &WorkError{Status: http.StatusNotFound, Code: "intervention_not_found", Message: "No intervention belongs to that Session."}
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, ledger.ErrConflict):
 		return &WorkError{Status: http.StatusConflict, Code: "version_conflict", Message: "The intervention changed; reread it before writing."}
 	default:
 		return &WorkError{Status: http.StatusServiceUnavailable, Code: "store_unavailable", Message: "The intervention could not be saved."}

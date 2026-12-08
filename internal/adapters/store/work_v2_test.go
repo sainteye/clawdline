@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"path/filepath"
 	"testing"
 	"time"
@@ -14,7 +17,7 @@ import (
 
 func TestOpeningAnOlderWorkStoreAddsTheRequestedUserAction(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +46,7 @@ func TestOpeningAnOlderWorkStoreAddsTheRequestedUserAction(t *testing.T) {
 
 func TestOpeningAnOlderWorkStoreSnapshotsOnlyInflightAssignments(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +130,7 @@ VALUES
 // column, and its items read as created by a person.
 func TestOpeningAnOlderWorkStoreAddsCreatedViaWithoutLosingItems(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +175,7 @@ VALUES ('item-a','p','/p','issue','Existing','Existing','created','','','agent_d
 
 func TestOpeningAnOlderWorkStoreAddsCompletionReportsWithoutLosingDocuments(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +224,7 @@ VALUES ('doc-a','item-a','test','Existing test','green','',0,1,1,1)`)
 // document, takes the two new roles, and opening it again changes nothing.
 func TestOpeningAStoreFromBeforePlanDocumentsTakesThemAndStaysPut(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +309,7 @@ VALUES ('doc-a','item-e','completion_report','Report','why','',0,1,1,1),
 // in beside it.
 func TestOpeningAPNGOnlyImageStoreKeepsItsPicturesAndTakesAJPEG(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +427,7 @@ func TestWorkV2StoresVersionedItemsAndAppendOnlyEvents(t *testing.T) {
 	}
 	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 		return tx.Items().PutItem(held, next, "item.edited", "session-a", `{}`)
-	}); !errors.Is(err, ErrConflict) {
+	}); !errors.Is(err, ledger.ErrConflict) {
 		t.Fatalf("stale write answered %v", err)
 	}
 	events, err := s.Work.Assignments.WorkV2Events(ctx, i.ID, 0, 10)
@@ -539,10 +542,10 @@ func TestWorkV2ProjectCountsMatchTheBoardsOpenFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := counts["/project-a"]; got != (WorkV2ProjectCount{Items: 2, Open: 1}) {
+	if got := counts["/project-a"]; got != (workstore.WorkV2ProjectCount{Items: 2, Open: 1}) {
 		t.Errorf("/project-a = %+v", got)
 	}
-	if got := counts["/project-b"]; got != (WorkV2ProjectCount{Items: 2, Open: 1}) {
+	if got := counts["/project-b"]; got != (workstore.WorkV2ProjectCount{Items: 2, Open: 1}) {
 		t.Errorf("/project-b = %+v", got)
 	}
 }
@@ -658,7 +661,7 @@ func TestEpicRootParentComesFromTheAssigningOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got["child-session"] != (EpicRootParent{OwnerSession: "original-owner", EpicID: epic.ID}) {
+	if len(got) != 1 || got["child-session"] != (workstore.EpicRootParent{OwnerSession: "original-owner", EpicID: epic.ID}) {
 		t.Fatalf("Epic ancestry = %+v", got)
 	}
 	if other, err := s.Work.Assignments.WorkV2EpicRootParentsForSessions(ctx, "claude", []string{"child-session"}); err != nil || len(other) != 0 {
@@ -901,7 +904,7 @@ func TestWorkV2ReferenceImageCountRefusesWithoutEvicting(t *testing.T) {
 		return tx.Documents().AddImage(work.ImageV2{ID: "31000000-0000-4000-8000-000000000099", WorkID: item.ID,
 			Title: "too many", MediaType: "image/png", Width: 1, Height: 1, CreatedBy: "local", CreatedAt: at}, []byte{9})
 	})
-	if !errors.Is(err, ErrWorkV2ImagesFull) {
+	if !errors.Is(err, ledger.ErrWorkV2ImagesFull) {
 		t.Fatalf("seventh image answered %v", err)
 	}
 	images, _ := s.Work.Media.WorkV2Images(ctx, item.ID)
@@ -921,7 +924,7 @@ func TestTheExplicitV1ResetDoesNotTouchV2OrBrokerHistory(t *testing.T) {
 	old := work.Item{ID: "20000000-0000-4000-8000-000000000001", Project: "/old", Title: "old",
 		CreatedAt: at, CreatedBy: "user", Place: work.PlaceBacklog, State: work.ItemPlanned, PlacedAt: at}
 	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error {
-		return tx.Create(old, MoveOf(old.ID, work.Change{From: work.PlaceNone, To: work.PlaceBacklog,
+		return tx.Create(old, ledger.MoveOf(old.ID, work.Change{From: work.PlaceNone, To: work.PlaceBacklog,
 			State: work.ItemPlanned, Trigger: "created", Actor: "user"}, at), 0)
 	}); err != nil {
 		t.Fatal(err)
@@ -993,7 +996,7 @@ func TestPendingAcceptanceFollowsPhaseOccurrenceAndSeenReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pending := func() map[string]PendingAcceptance {
+	pending := func() map[string]workstore.PendingAcceptance {
 		t.Helper()
 		got, err := s.Work.Items.WorkV2PendingAcceptanceForSessions(ctx, []string{"session-a", "session-b"})
 		if err != nil {
@@ -1158,7 +1161,7 @@ func TestFirstTodoReservationAndBindingSurviveStoreReopen(t *testing.T) {
 
 func TestOlderStepsGainCancellationWithoutChangingCompletionFacts(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}

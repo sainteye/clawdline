@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -48,7 +49,7 @@ func (w *WorkSystemV2) DecideWorkGate(ctx context.Context, itemID string,
 			return err
 		}
 		if item.Version != request.ExpectedVersion {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		escalation, err := tx.Gates().OpenWorkGateEscalation(itemID)
 		if err != nil {
@@ -103,7 +104,7 @@ func candidateMatchesItem(candidate *contract.WorkGateCandidateReceipt, item wor
 		candidate.CriteriaDigest == item.AcceptanceDigest
 }
 
-func queueWorkGateRetryRound(tx *store.WorkV2Tx, item work.ItemV2, escalation store.WorkGateEscalationRecord,
+func queueWorkGateRetryRound(tx *store.WorkV2Tx, item work.ItemV2, escalation ledger.WorkGateEscalationRecord,
 	request contract.WorkGateDecisionRequest, now time.Time) error {
 	if !candidateMatchesItem(escalation.Candidate, item) {
 		return work.RefuseV2("verification_candidate_stale", "Retry needs the escalation's still-current frozen candidate.")
@@ -135,7 +136,7 @@ func queueWorkGateRetryRound(tx *store.WorkV2Tx, item work.ItemV2, escalation st
 		payload(map[string]any{"action": contract.WorkGateDecisionActionRetry, "reason": request.Reason}))
 }
 
-func applyWorkGateDecisionAction(tx *store.WorkV2Tx, item work.ItemV2, escalation store.WorkGateEscalationRecord,
+func applyWorkGateDecisionAction(tx *store.WorkV2Tx, item work.ItemV2, escalation ledger.WorkGateEscalationRecord,
 	request contract.WorkGateDecisionRequest, action contract.WorkGateDecisionAction, person bool, now time.Time) (work.ItemV2, error) {
 	next := item
 	next.UpdatedAt = now
@@ -146,7 +147,7 @@ func applyWorkGateDecisionAction(tx *store.WorkV2Tx, item work.ItemV2, escalatio
 		}
 		next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseImplementing, work.ConditionBlocked, "", ""
 		if escalation.Candidate != nil {
-			if err := tx.Gates().AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(escalation.ID + ":direction"),
+			if err := tx.Gates().AddWorkGateFeedback(ledger.WorkGateFeedback{ID: gateDeterministicID(escalation.ID + ":direction"),
 				ItemID: item.ID, RoundID: escalation.RoundID, SessionID: escalation.Candidate.OwnerSessionID,
 				Body: request.Direction, CreatedAt: now, UpdatedAt: now}); err != nil {
 				return work.ItemV2{}, err
@@ -180,7 +181,7 @@ func applyWorkGateDecisionAction(tx *store.WorkV2Tx, item work.ItemV2, escalatio
 			return work.ItemV2{}, work.RefuseV2("verification_candidate_stale", "Override may authorize only the escalation's current frozen candidate.")
 		}
 		kind := workGateOverrideKind(escalation.Kind, person)
-		if err := tx.Gates().AddWorkGateAuthorization(store.WorkGateAuthorization{ItemID: item.ID,
+		if err := tx.Gates().AddWorkGateAuthorization(ledger.WorkGateAuthorization{ItemID: item.ID,
 			RoundID: escalation.RoundID, Cycle: item.Cycle, CriteriaVersion: item.AcceptanceVersion,
 			CriteriaDigest: item.AcceptanceDigest, CandidateCommit: escalation.Candidate.Commit,
 			CandidateTree: escalation.Candidate.Tree, Kind: kind, Actor: request.SessionID,
@@ -287,13 +288,13 @@ func (c *WorkGateCoordinator) Pass(ctx context.Context) (WorkGatePass, error) {
 	}
 	for _, row := range feedback {
 		if row.State == "executed" {
-			if err := c.Store.SetWorkGateFeedbackState(ctx, row.ID, "executed", "unknown", c.now()); err != nil && !errors.Is(err, store.ErrConflict) {
+			if err := c.Store.SetWorkGateFeedbackState(ctx, row.ID, "executed", "unknown", c.now()); err != nil && !errors.Is(err, ledger.ErrConflict) {
 				return out, err
 			}
 			continue
 		}
 		if err := c.Store.SetWorkGateFeedbackState(ctx, row.ID, "accepted", "executed", c.now()); err != nil {
-			if errors.Is(err, store.ErrConflict) {
+			if errors.Is(err, ledger.ErrConflict) {
 				continue
 			}
 			return out, err
@@ -329,14 +330,14 @@ func (c *WorkGateCoordinator) Pass(ctx context.Context) (WorkGatePass, error) {
 		if purge == nil || purge(taskID) != nil {
 			continue
 		}
-		if err := c.Store.CompleteWorkGateCleanup(ctx, taskID, c.now()); err != nil && !errors.Is(err, store.ErrConflict) {
+		if err := c.Store.CompleteWorkGateCleanup(ctx, taskID, c.now()); err != nil && !errors.Is(err, ledger.ErrConflict) {
 			return out, err
 		}
 	}
 	return out, nil
 }
 
-func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due store.WorkGateDue) (WorkGatePass, error) {
+func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due ledger.WorkGateDue) (WorkGatePass, error) {
 	var out WorkGatePass
 	a, round, now := due.Attempt, due.Round, c.now()
 	if a.State == contract.WorkGateAttemptStateQueued {
@@ -449,7 +450,7 @@ func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due store.Work
 	return out, nil
 }
 
-func (c *WorkGateCoordinator) technicalFailure(ctx context.Context, due store.WorkGateDue, code string) (WorkGatePass, error) {
+func (c *WorkGateCoordinator) technicalFailure(ctx context.Context, due ledger.WorkGateDue, code string) (WorkGatePass, error) {
 	var out WorkGatePass
 	now := c.now()
 	if due.Attempt.Attempt == 0 {
@@ -497,7 +498,7 @@ func gateTupleMatches(round contract.WorkGateRound, result contract.WorkGateResu
 		result.CandidateTree == round.Candidate.Tree
 }
 
-func (c *WorkGateCoordinator) applyResult(ctx context.Context, due store.WorkGateDue, result contract.WorkGateResult) error {
+func (c *WorkGateCoordinator) applyResult(ctx context.Context, due ledger.WorkGateDue, result contract.WorkGateResult) error {
 	if err := contract.ValidateWorkGateResult(result); err != nil {
 		return c.secondOrRetryMalformed(ctx, due, "malformed_result")
 	}
@@ -520,9 +521,9 @@ func (c *WorkGateCoordinator) applyResult(ctx context.Context, due store.WorkGat
 			due.Attempt.TaskID, due.Attempt.RespawnOf, "", time.Time{}, now); err != nil {
 			return err
 		}
-		var auth *store.WorkGateAuthorization
+		var auth *ledger.WorkGateAuthorization
 		if result.Verdict == contract.WorkGateVerdictPASS {
-			auth = &store.WorkGateAuthorization{ItemID: item.ID, RoundID: due.Round.ID, Cycle: item.Cycle,
+			auth = &ledger.WorkGateAuthorization{ItemID: item.ID, RoundID: due.Round.ID, Cycle: item.Cycle,
 				CriteriaVersion: item.AcceptanceVersion, CriteriaDigest: item.AcceptanceDigest,
 				CandidateCommit: due.Round.Candidate.Commit, CandidateTree: due.Round.Candidate.Tree,
 				Kind: "pass", Actor: due.Attempt.TaskID}
@@ -575,7 +576,7 @@ func (c *WorkGateCoordinator) applyResult(ctx context.Context, due store.WorkGat
 		if body == "" {
 			body = "Independent verification returned " + string(result.Verdict) + "."
 		}
-		if err := tx.Gates().AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(due.Round.ID + ":feedback"),
+		if err := tx.Gates().AddWorkGateFeedback(ledger.WorkGateFeedback{ID: gateDeterministicID(due.Round.ID + ":feedback"),
 			ItemID: item.ID, RoundID: due.Round.ID, SessionID: due.Round.Candidate.OwnerSessionID,
 			Body: body, CreatedAt: now, UpdatedAt: now}); err != nil {
 			return err
@@ -585,7 +586,7 @@ func (c *WorkGateCoordinator) applyResult(ctx context.Context, due store.WorkGat
 	})
 }
 
-func (c *WorkGateCoordinator) secondOrRetryMalformed(ctx context.Context, due store.WorkGateDue, code string) error {
+func (c *WorkGateCoordinator) secondOrRetryMalformed(ctx context.Context, due ledger.WorkGateDue, code string) error {
 	_, err := c.technicalFailure(ctx, due, code)
 	return err
 }
@@ -609,7 +610,7 @@ func (c *WorkGateCoordinator) escalate(tx *store.WorkV2Tx, round contract.WorkGa
 	if owner != "" && live {
 		state = contract.WorkGateEscalationStateWaitingParentOwner
 	}
-	if err := tx.Gates().CreateWorkGateEscalation(store.WorkGateEscalationRecord{WorkGateEscalation: contract.WorkGateEscalation{
+	if err := tx.Gates().CreateWorkGateEscalation(ledger.WorkGateEscalationRecord{WorkGateEscalation: contract.WorkGateEscalation{
 		ID: gateDeterministicID(round.ID + ":escalation"), ItemID: round.ItemID, RoundID: round.ID,
 		Kind: kind, State: state, Reason: reason, Candidate: &round.Candidate,
 		ConsecutiveFailures: failures, WaitingSince: now.Unix(), CreatedAt: now.Unix(), UpdatedAt: now.Unix()},
@@ -617,7 +618,7 @@ func (c *WorkGateCoordinator) escalate(tx *store.WorkV2Tx, round contract.WorkGa
 		return err
 	}
 	if owner != "" && live {
-		return tx.Gates().AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(round.ID + ":parent-courtesy"),
+		return tx.Gates().AddWorkGateFeedback(ledger.WorkGateFeedback{ID: gateDeterministicID(round.ID + ":parent-courtesy"),
 			ItemID: round.ItemID, RoundID: round.ID, SessionID: owner, Body: reason,
 			CreatedAt: now, UpdatedAt: now})
 	}

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -66,7 +66,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 		// originating turn remains in the worker's dispatch receipt.
 		a.BotOwner.Fence.Key, a.BotOwner.Fence.ConversationID = opener.Key, opener.ConversationID
 		a.BotOwner.TurnID = app.PeerDispatchNoticePrefix + a.RequestID
-		if _, err = b.Store.UpdateOpened(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+		if _, err = b.Store.UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			o.Record, err = json.Marshal(a)
 			return &o, nil, err
 		}); err != nil {

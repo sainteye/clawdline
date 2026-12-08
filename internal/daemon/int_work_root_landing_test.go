@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"bytes"
 	"context"
@@ -17,10 +15,11 @@ import (
 
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -213,16 +212,16 @@ func (b *intWorkLandingBoard) intWorkChildTask(t *testing.T, repo, id string) st
 		Root:     &orchestrator.RootRef{SessionID: b.p.s.ConversationID, Assistant: "codex"},
 		Worktree: &orchestrator.Worktree{Repository: repo, Path: checkout, Branch: branch, Base: base, Head: head},
 		Landing:  &orchestrator.Landing{State: orchestrator.LandingPending}})
-	if _, err := b.s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: id, Project: repo,
+	if _, err := b.s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: id, Project: repo,
 		Repository: repo, Assistant: "claude", State: "success", CreatedAt: at, SecretHash: "h", Record: record}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return branch
 }
 
-func intWorkRootLandingRows(t *testing.T, s *intWorkFixture, workID string) []store.RootLanding {
+func intWorkRootLandingRows(t *testing.T, s *intWorkFixture, workID string) []ledger.RootLanding {
 	t.Helper()
-	rows, err := s.store.Tasks.Broker.RootLandings(context.Background(), workID, store.WorkV2RootLandingLimit)
+	rows, err := s.store.Tasks.Broker.RootLandings(context.Background(), workID, ledger.WorkV2RootLandingLimit)
 	if err != nil {
 		t.Fatal(err)
 	}

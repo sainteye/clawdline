@@ -17,7 +17,9 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -60,7 +62,7 @@ type SessionRuntime struct {
 	TryOpening             func(context.Context) (func(), bool)
 	PrepareStarter         func(session.Inventory) func(string) app.Starter
 	Import                 func(context.Context, string, string, string) (session.Session, error)
-	CloseAndArchive        func(http.ResponseWriter, *http.Request, string, contract.ArchiveRequest) (store.ArchiveRow, bool)
+	CloseAndArchive        func(http.ResponseWriter, *http.Request, string, contract.ArchiveRequest) (ledger.ArchiveRow, bool)
 	Media                  SessionMediaRuntime
 }
 
@@ -95,7 +97,7 @@ type SessionMediaRuntime struct {
 	LiveTasks          func(context.Context) ([]orchestrator.Record, error)
 	TaskPath           func(string) string
 	BotImageOutputs    func(string) (projectassistant.OutputTools, bool)
-	Receipted          func(http.ResponseWriter, *http.Request, store.ReceiptKey, string, func(int) bool, func(http.ResponseWriter))
+	Receipted          func(http.ResponseWriter, *http.Request, receipt.Key, string, func(int) bool, func(http.ResponseWriter))
 	Audit              func(string, map[string]string)
 	ProjectScope       func(string, func(string) string) (string, string, bool)
 	SavedIcons         func() int64

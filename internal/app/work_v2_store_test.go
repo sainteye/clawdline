@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/workv2"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -24,17 +25,17 @@ type fakeWorkV2Repository struct {
 	steps         map[string][]work.StepV2
 	events        map[string][]work.EventV2
 	awaited       []work.AssignmentV2
-	relations     store.WorkV2Relations
-	cardRelations store.WorkV2Relations
+	relations     ledger.WorkV2Relations
+	cardRelations ledger.WorkV2Relations
 	usedCardRel   bool
 	usedDetailRel bool
 	itemErr       error
 	gateDetail    contract.WorkGateDetailRead
 	gateCompacts  map[string]contract.WorkGateCompactRead
-	issueLinks    map[string]store.IssueLink
-	cardProgress  map[string]store.WorkV2CardProgress
-	tasks         map[string][]store.BrokerRow
-	rootLandings  map[string][]store.RootLanding
+	issueLinks    map[string]ledger.IssueLink
+	cardProgress  map[string]ledger.WorkV2CardProgress
+	tasks         map[string][]ledger.BrokerRow
+	rootLandings  map[string][]ledger.RootLanding
 }
 
 func (f *fakeWorkV2Repository) WriteWorkV2(context.Context, func(*store.WorkV2Tx) error) error {
@@ -47,7 +48,7 @@ func (f *fakeWorkV2Repository) WorkV2Item(_ context.Context, id string) (work.It
 	}
 	item, ok := f.items[id]
 	if !ok {
-		return work.ItemV2{}, store.ErrNoWorkV2
+		return work.ItemV2{}, ledger.ErrNoWorkV2
 	}
 	return item, nil
 }
@@ -92,21 +93,21 @@ func (f *fakeWorkV2Repository) WorkV2AwaitedAssignments(context.Context) ([]work
 	return f.awaited, nil
 }
 
-func (f *fakeWorkV2Repository) WorkV2CardProgress(context.Context, []string) (map[string]store.WorkV2CardProgress, error) {
+func (f *fakeWorkV2Repository) WorkV2CardProgress(context.Context, []string) (map[string]ledger.WorkV2CardProgress, error) {
 	return f.cardProgress, nil
 }
 
-func (f *fakeWorkV2Repository) WorkV2CardRelations(context.Context, []string) (store.WorkV2Relations, error) {
+func (f *fakeWorkV2Repository) WorkV2CardRelations(context.Context, []string) (ledger.WorkV2Relations, error) {
 	f.usedCardRel = true
 	return f.cardRelations, nil
 }
 
-func (f *fakeWorkV2Repository) WorkV2Relations(context.Context, []string) (store.WorkV2Relations, error) {
+func (f *fakeWorkV2Repository) WorkV2Relations(context.Context, []string) (ledger.WorkV2Relations, error) {
 	f.usedDetailRel = true
 	return f.relations, nil
 }
 
-func (f *fakeWorkV2Repository) WorkV2Tasks(_ context.Context, workID string) ([]store.BrokerRow, error) {
+func (f *fakeWorkV2Repository) WorkV2Tasks(_ context.Context, workID string) ([]ledger.BrokerRow, error) {
 	return f.tasks[workID], nil
 }
 
@@ -114,11 +115,11 @@ func (f *fakeWorkV2Repository) CompletedWorkV2ForSession(context.Context, string
 	return f.pageItems, f.pageTruncated, nil
 }
 
-func (f *fakeWorkV2Repository) IssueLinks(context.Context, []string) (map[string]store.IssueLink, error) {
+func (f *fakeWorkV2Repository) IssueLinks(context.Context, []string) (map[string]ledger.IssueLink, error) {
 	return f.issueLinks, nil
 }
 
-func (f *fakeWorkV2Repository) RootLandings(_ context.Context, workID string, _ int) ([]store.RootLanding, error) {
+func (f *fakeWorkV2Repository) RootLandings(_ context.Context, workID string, _ int) ([]ledger.RootLanding, error) {
 	return f.rootLandings[workID], nil
 }
 
@@ -171,11 +172,11 @@ func TestWorkSystemV2WorksWithPureRepositoryFake(t *testing.T) {
 			},
 		},
 		awaited: []work.AssignmentV2{{ID: "a1", WorkID: itemID, State: "assigning"}},
-		issueLinks: map[string]store.IssueLink{
+		issueLinks: map[string]ledger.IssueLink{
 			itemID: {WorkID: itemID, Target: work.IssueTarget{Provider: "github", Repo: "owner/repo"}},
 		},
-		cardRelations: store.WorkV2Relations{
-			StepCounts: map[string]store.WorkV2StepCounts{itemID: {Total: 2, Done: 1}},
+		cardRelations: ledger.WorkV2Relations{
+			StepCounts: map[string]ledger.WorkV2StepCounts{itemID: {Total: 2, Done: 1}},
 		},
 	}
 

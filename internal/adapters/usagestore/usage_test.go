@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 func TestAUsageRowRoundTripsAndIsFoundByWhatItNames(t *testing.T) {
@@ -18,13 +19,13 @@ func TestAUsageRowRoundTripsAndIsFoundByWhatItNames(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	read := time.Unix(1_790_000_000, 123)
-	row := usagestore.UsageRow{Assistant: "claude", Conversation: "c1", Path: "/example/c1.jsonl", TaskID: "task-1",
+	row := ledger.UsageRow{Assistant: "claude", Conversation: "c1", Path: "/example/c1.jsonl", TaskID: "task-1",
 		OpeningRead: true, State: json.RawMessage(`{"offset":10}`), Spent: json.RawMessage(`{"impl":{"input":1}}`),
 		Measured: json.RawMessage(`{"input":1}`), Size: 10, ModifiedAt: read, More: true, ReadAt: read}
-	sub := usagestore.UsageRow{Assistant: "claude", Conversation: "agent-a", Path: "/example/c1/subagents/agent-a.jsonl",
-		Parent: "c1", Reason: usagestore.UsageTranscriptUnreadable}
-	opened := usagestore.UsageRow{Assistant: "codex", Conversation: "c2", Path: "/example/c2.jsonl", RootAssignment: "ra-1"}
-	for _, r := range []usagestore.UsageRow{row, sub, opened} {
+	sub := ledger.UsageRow{Assistant: "claude", Conversation: "agent-a", Path: "/example/c1/subagents/agent-a.jsonl",
+		Parent: "c1", Reason: ledger.UsageTranscriptUnreadable}
+	opened := ledger.UsageRow{Assistant: "codex", Conversation: "c2", Path: "/example/c2.jsonl", RootAssignment: "ra-1"}
+	for _, r := range []ledger.UsageRow{row, sub, opened} {
 		if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, r); err != nil {
 			t.Fatal(err)
 		}
@@ -38,11 +39,11 @@ func TestAUsageRowRoundTripsAndIsFoundByWhatItNames(t *testing.T) {
 		t.Fatalf("round trip: %+v", got)
 	}
 	// A second save replaces the row rather than adding one.
-	row.Reason = usagestore.UsageTranscriptMissing
+	row.Reason = ledger.UsageTranscriptMissing
 	if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, row); err != nil {
 		t.Fatal(err)
 	}
-	if rows, _ := usagestore.NewUsage(s.DB()).UsageRowsForConversations(ctx, []string{"c1"}); len(rows) != 1 || rows[0].Reason != usagestore.UsageTranscriptMissing {
+	if rows, _ := usagestore.NewUsage(s.DB()).UsageRowsForConversations(ctx, []string{"c1"}); len(rows) != 1 || rows[0].Reason != ledger.UsageTranscriptMissing {
 		t.Fatalf("replaced row: %+v", rows)
 	}
 	if rows, _ := usagestore.NewUsage(s.DB()).UsageRowsWithParents(ctx, []string{"c1"}); len(rows) != 1 || rows[0].Conversation != "agent-a" {
@@ -62,7 +63,7 @@ func TestAUsageRowRoundTripsAndIsFoundByWhatItNames(t *testing.T) {
 	if rows, _ := usagestore.NewUsage(s.DB()).UsageRowsReadSince(ctx, read.Add(-time.Second)); len(rows) != 1 || rows[0].Conversation != "c1" {
 		t.Fatalf("read since: %+v", rows)
 	}
-	if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, usagestore.UsageRow{Conversation: "x"}); err == nil {
+	if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, ledger.UsageRow{Conversation: "x"}); err == nil {
 		t.Fatal("a row with no assistant was saved")
 	}
 }
@@ -78,7 +79,7 @@ func TestBrokerTasksDispatchedByAnswersTheRootsTasksInTheWindow(t *testing.T) {
 		id, root string
 		at       int64
 	}{{"early", "root-1", 100}, {"inside", "root-1", 200}, {"late", "root-1", 300}, {"other", "root-2", 200}} {
-		row := store.BrokerRow{ID: task.id, Project: "/p", Assistant: "claude", State: "running",
+		row := ledger.BrokerRow{ID: task.id, Project: "/p", Assistant: "claude", State: "running",
 			CreatedAt: time.Unix(task.at, 0), UpdatedAt: time.Unix(task.at, 0), SecretHash: "h",
 			Record: json.RawMessage(`{"id":"` + task.id + `","root":{"session_id":"` + task.root + `"}}`)}
 		if err := s.Tasks.Broker.SaveBrokerTask(ctx, row, nil); err != nil {

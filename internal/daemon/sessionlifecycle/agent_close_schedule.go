@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -213,7 +213,7 @@ func (s *Service) RecordCloseEvent(ctx context.Context, kind, terminal string, p
 	if s.runtime.Store == nil {
 		return
 	}
-	if err := s.runtime.Store.Append(ctx, store.Event{Kind: kind, Subject: terminal, Payload: raw}); err != nil {
+	if err := s.runtime.Store.Append(ctx, ledger.Event{Kind: kind, Subject: terminal, Payload: raw}); err != nil {
 		log.Printf("session close: %s for %s could not be recorded: %v", kind, terminal, err)
 	}
 }

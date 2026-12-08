@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 func TestPruneBrokerNoticesDeletesOldAcknowledgedOnly(t *testing.T) {
@@ -44,7 +45,7 @@ func TestPruneBrokerNoticesDeletesOldAcknowledgedOnly(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("expected 1 pruned broker notice, got %d", n)
 	}
-	if _, err := st.Tasks.Notices.BrokerNotice(ctx, "t-1"); err != ErrNoNotice {
+	if _, err := st.Tasks.Notices.BrokerNotice(ctx, "t-1"); err != domainledger.ErrNoNotice {
 		t.Fatalf("old acknowledged notice should be gone: %v", err)
 	}
 	for _, keep := range []string{"t-2", "t-3", "t-4", "t-5"} {
@@ -92,21 +93,21 @@ func TestCompactMissingUsageTranscriptsPreservesUsageDailyAndCoverage(t *testing
 	}
 
 	// Seed parent (missing >30d), child (missing >30d), recent missing (<30d), and active row.
-	rowsToSave := []UsageRow{
+	rowsToSave := []domainledger.UsageRow{
 		{
 			Assistant: "claude", Conversation: "conv-parent", Path: "/tmp/parent.jsonl",
 			TaskID: "task-1", State: bigState, Spent: json.RawMessage(`{"dollars":1.5}`),
-			Measured: json.RawMessage(`{"turns":3}`), ReadAt: oldRead, Reason: UsageTranscriptMissing,
+			Measured: json.RawMessage(`{"turns":3}`), ReadAt: oldRead, Reason: domainledger.UsageTranscriptMissing,
 		},
 		{
 			Assistant: "claude", Conversation: "conv-child", Path: "/tmp/child.jsonl",
 			Parent: "conv-parent", State: childState, Spent: json.RawMessage(`{"dollars":0.4}`),
-			Measured: json.RawMessage(`{"turns":1}`), ReadAt: oldRead, Reason: UsageTranscriptMissing,
+			Measured: json.RawMessage(`{"turns":1}`), ReadAt: oldRead, Reason: domainledger.UsageTranscriptMissing,
 		},
 		{
 			Assistant: "claude", Conversation: "conv-recent-missing", Path: "/tmp/recent.jsonl",
 			State: bigState, Spent: json.RawMessage(`{"dollars":0.2}`),
-			Measured: json.RawMessage(`{"turns":1}`), ReadAt: recentRead, Reason: UsageTranscriptMissing,
+			Measured: json.RawMessage(`{"turns":1}`), ReadAt: recentRead, Reason: domainledger.UsageTranscriptMissing,
 		},
 		{
 			Assistant: "claude", Conversation: "conv-active", Path: "/tmp/active.jsonl",

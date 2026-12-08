@@ -79,12 +79,12 @@ func enable(t *testing.T, f *fixture, p Plan, key string) Outcome {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Consent.Phase != store.AntigravityConsentActive || out.Hooks != "installed" {
+	if out.Consent.Phase != usagestore.AntigravityConsentActive || out.Hooks != "installed" {
 		t.Fatal(out)
 	}
 	return out
 }
-func state(t *testing.T, f *fixture) store.AntigravityProjectConsent {
+func state(t *testing.T, f *fixture) usagestore.AntigravityProjectConsent {
 	t.Helper()
 	c, err := usagestore.NewLibrary(f.st.DB()).AntigravityProjectConsent(context.Background(), f.workspace)
 	if err != nil {
@@ -112,18 +112,18 @@ func reopen(t *testing.T, f *fixture) {
 
 type failingAnswerStore struct {
 	*usagestore.LibraryStore
-	action store.AntigravityConsentAction
+	action usagestore.AntigravityConsentAction
 	failed bool
 	calls  int
 }
 
-func (s *failingAnswerStore) ApplyAntigravityProjectConsent(ctx context.Context, c store.AntigravityConsentCommand) (store.AntigravityProjectConsent, error) {
+func (s *failingAnswerStore) ApplyAntigravityProjectConsent(ctx context.Context, c usagestore.AntigravityConsentCommand) (usagestore.AntigravityProjectConsent, error) {
 	out, err := s.LibraryStore.ApplyAntigravityProjectConsent(ctx, c)
 	if c.Action == s.action {
 		s.calls++
 		if err == nil && !s.failed {
 			s.failed = true
-			return store.AntigravityProjectConsent{}, store.AntigravityConsentWriteFailed
+			return usagestore.AntigravityProjectConsent{}, usagestore.AntigravityConsentWriteFailed
 		}
 	}
 	return out, err
@@ -137,7 +137,7 @@ func TestConsentEnableReplaysCannotReauthorizeOrRemoveANewerGrant(t *testing.T) 
 		t.Fatal(err)
 	}
 	active := enable(t, f, p, "enable-first")
-	if _, err := f.m.Disable(ctx, f.workspace, active.Consent.Revision, "person-device", "enable-first", "enable-first"); err != store.AntigravityConsentKeyConflict {
+	if _, err := f.m.Disable(ctx, f.workspace, active.Consent.Revision, "person-device", "enable-first", "enable-first"); err != usagestore.AntigravityConsentKeyConflict {
 		t.Fatal("changed action reused enable key", err)
 	}
 	original, err := f.m.Check(ctx, f.workspace)
@@ -152,11 +152,11 @@ func TestConsentEnableReplaysCannotReauthorizeOrRemoveANewerGrant(t *testing.T) 
 	}
 	changed := p
 	changed.BeforeDigest = "changed-preview"
-	if _, err := f.m.Enable(ctx, changed, "person-device", "enable-first", "enable-first"); err != store.AntigravityConsentKeyConflict {
+	if _, err := f.m.Enable(ctx, changed, "person-device", "enable-first", "enable-first"); err != usagestore.AntigravityConsentKeyConflict {
 		t.Fatal(err)
 	}
 	disabled, err := f.m.Disable(ctx, f.workspace, active.Consent.Revision, "person-device", "disable-first", "disable-first")
-	if err != nil || disabled.Consent.Phase != store.AntigravityConsentDisabled || disabled.Hooks != "removed" {
+	if err != nil || disabled.Consent.Phase != usagestore.AntigravityConsentDisabled || disabled.Hooks != "removed" {
 		t.Fatal(disabled, err)
 	}
 	beforeCalls := calls
@@ -197,9 +197,9 @@ func TestConsentRecoversCommittedPhasesAndUncertainFileEffects(t *testing.T) {
 				}
 			}
 			if kind == "prepare-answer" || kind == "activate-answer" {
-				action := store.AntigravityConsentPrepare
+				action := usagestore.AntigravityConsentPrepare
 				if kind == "activate-answer" {
-					action = store.AntigravityConsentActivate
+					action = usagestore.AntigravityConsentActivate
 				}
 				f.m.store = &failingAnswerStore{LibraryStore: usagestore.NewLibrary(f.st.DB()), action: action}
 			}
@@ -207,9 +207,9 @@ func TestConsentRecoversCommittedPhasesAndUncertainFileEffects(t *testing.T) {
 				t.Fatal("injected lost answer succeeded")
 			}
 			before := state(t, f)
-			want := store.AntigravityConsentPreparing
+			want := usagestore.AntigravityConsentPreparing
 			if kind == "activate-answer" {
-				want = store.AntigravityConsentActive
+				want = usagestore.AntigravityConsentActive
 			}
 			if before.Phase != want {
 				t.Fatal(before)
@@ -240,10 +240,10 @@ func TestConsentRevocationWinsAuthorityDuringInstallation(t *testing.T) {
 	real := f.m.apply
 	f.m.apply = func(p antigravity.InstallPreview) error {
 		current := state(t, f)
-		if current.Phase != store.AntigravityConsentPreparing {
+		if current.Phase != usagestore.AntigravityConsentPreparing {
 			t.Fatal("files preceded durable preparation", current)
 		}
-		if _, err := usagestore.NewLibrary(f.st.DB()).ApplyAntigravityProjectConsent(ctx, store.AntigravityConsentCommand{ProjectRoot: f.workspace, Action: store.AntigravityConsentDisable, ExpectedRevision: current.Revision, Actor: "other-device", Key: "revoke-during-install", OperationID: "revoke-during-install"}); err != nil {
+		if _, err := usagestore.NewLibrary(f.st.DB()).ApplyAntigravityProjectConsent(ctx, usagestore.AntigravityConsentCommand{ProjectRoot: f.workspace, Action: usagestore.AntigravityConsentDisable, ExpectedRevision: current.Revision, Actor: "other-device", Key: "revoke-during-install", OperationID: "revoke-during-install"}); err != nil {
 			t.Fatal(err)
 		}
 		return real(p)
@@ -251,7 +251,7 @@ func TestConsentRevocationWinsAuthorityDuringInstallation(t *testing.T) {
 	if _, err := f.m.Enable(ctx, p, "person-device", "race", "race"); err != Changed {
 		t.Fatal(err)
 	}
-	if state(t, f).Phase != store.AntigravityConsentDisabled {
+	if state(t, f).Phase != usagestore.AntigravityConsentDisabled {
 		t.Fatal("file effect restored authority")
 	}
 	if _, err := f.m.Check(ctx, f.workspace); err != NotActive {
@@ -301,7 +301,7 @@ func TestConsentDisablesWithoutAUsableHelperAndKeepsFailedCleanupDisabled(t *tes
 				}
 			}
 			out, err := f.m.Disable(ctx, f.workspace, active.Consent.Revision, "person-device", "disable", "disable")
-			if out.Consent.Phase != store.AntigravityConsentDisabled || state(t, f).Phase != store.AntigravityConsentDisabled {
+			if out.Consent.Phase != usagestore.AntigravityConsentDisabled || state(t, f).Phase != usagestore.AntigravityConsentDisabled {
 				t.Fatal(out, err)
 			}
 			failed := kind == "cleanup-failure" || kind == "uncertain-cleanup"
@@ -364,10 +364,10 @@ func TestConsentPreparesLinkedWorkspacesWithoutChangingOtherGrants(t *testing.T)
 
 type afterReadStore struct {
 	*usagestore.LibraryStore
-	after func(store.AntigravityProjectConsent)
+	after func(usagestore.AntigravityProjectConsent)
 }
 
-func (s *afterReadStore) AntigravityProjectConsent(ctx context.Context, root string) (store.AntigravityProjectConsent, error) {
+func (s *afterReadStore) AntigravityProjectConsent(ctx context.Context, root string) (usagestore.AntigravityProjectConsent, error) {
 	current, err := s.LibraryStore.AntigravityProjectConsent(ctx, root)
 	if err == nil && s.after != nil {
 		after := s.after
@@ -381,13 +381,13 @@ func TestConsentCheckRechecksRevocationAfterItsFirstRead(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	enable(t, f, preview(t, f), "enable")
-	f.m.store = &afterReadStore{LibraryStore: usagestore.NewLibrary(f.st.DB()), after: func(current store.AntigravityProjectConsent) {
-		if _, err := usagestore.NewLibrary(f.st.DB()).ApplyAntigravityProjectConsent(ctx, store.AntigravityConsentCommand{ProjectRoot: f.workspace, Action: store.AntigravityConsentDisable, ExpectedRevision: current.Revision, Actor: "other-device", Key: "revoke-after-read", OperationID: "revoke-after-read"}); err != nil {
+	f.m.store = &afterReadStore{LibraryStore: usagestore.NewLibrary(f.st.DB()), after: func(current usagestore.AntigravityProjectConsent) {
+		if _, err := usagestore.NewLibrary(f.st.DB()).ApplyAntigravityProjectConsent(ctx, usagestore.AntigravityConsentCommand{ProjectRoot: f.workspace, Action: usagestore.AntigravityConsentDisable, ExpectedRevision: current.Revision, Actor: "other-device", Key: "revoke-after-read", OperationID: "revoke-after-read"}); err != nil {
 			t.Fatal(err)
 		}
 	}}
 	_, err := f.m.Check(ctx, f.workspace)
-	if state(t, f).Phase != store.AntigravityConsentDisabled {
+	if state(t, f).Phase != usagestore.AntigravityConsentDisabled {
 		t.Fatal("revocation did not actually commit")
 	}
 	if err != Changed {
@@ -417,7 +417,7 @@ func TestConsentPlanCannotBeRedirectedOrUsedAfterFileChanges(t *testing.T) {
 	if _, err := f.m.Enable(ctx, p, "person-device", "key", "op"); err != Changed {
 		t.Fatal(err)
 	}
-	if state(t, f).Phase != store.AntigravityConsentAbsent {
+	if state(t, f).Phase != usagestore.AntigravityConsentAbsent {
 		t.Fatal("stale preview changed consent")
 	}
 	cancelCtx, cancel := context.WithCancel(ctx)
@@ -437,22 +437,22 @@ func TestConsentStatusRejectsARevokedSnapshotAndAllowsMissingHelperRevocation(t 
 	enable(t, f, preview(t, f), "enable")
 	f.m.image = nil
 	out, err := f.m.Status(ctx, f.workspace)
-	if err != nil || out.Consent.Phase != store.AntigravityConsentActive || out.Preview != nil || out.Hooks != "unknown" {
+	if err != nil || out.Consent.Phase != usagestore.AntigravityConsentActive || out.Preview != nil || out.Hooks != "unknown" {
 		t.Fatal(out, err)
 	}
-	f.m.store = &afterReadStore{LibraryStore: usagestore.NewLibrary(f.st.DB()), after: func(cur store.AntigravityProjectConsent) {
-		if _, err := usagestore.NewLibrary(f.st.DB()).ApplyAntigravityProjectConsent(ctx, store.AntigravityConsentCommand{ProjectRoot: f.workspace, Action: store.AntigravityConsentDisable, ExpectedRevision: cur.Revision, Actor: "device", Key: "status-race", OperationID: "status-race"}); err != nil {
+	f.m.store = &afterReadStore{LibraryStore: usagestore.NewLibrary(f.st.DB()), after: func(cur usagestore.AntigravityProjectConsent) {
+		if _, err := usagestore.NewLibrary(f.st.DB()).ApplyAntigravityProjectConsent(ctx, usagestore.AntigravityConsentCommand{ProjectRoot: f.workspace, Action: usagestore.AntigravityConsentDisable, ExpectedRevision: cur.Revision, Actor: "device", Key: "status-race", OperationID: "status-race"}); err != nil {
 			t.Fatal(err)
 		}
 	}}
 	if _, err := f.m.Status(ctx, f.workspace); err != Changed {
 		t.Fatal("stale display snapshot", err)
 	}
-	if state(t, f).Phase != store.AntigravityConsentDisabled {
+	if state(t, f).Phase != usagestore.AntigravityConsentDisabled {
 		t.Fatal("revocation did not commit")
 	}
 	out, err = f.m.Status(ctx, f.workspace)
-	if err != nil || out.Consent.Phase != store.AntigravityConsentDisabled || out.Preview != nil {
+	if err != nil || out.Consent.Phase != usagestore.AntigravityConsentDisabled || out.Preview != nil {
 		t.Fatal(out, err)
 	}
 }

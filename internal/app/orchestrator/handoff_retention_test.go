@@ -1,12 +1,11 @@
 package orchestrator
 
 import (
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
 // seedPackage stores a handoff record and writes its package directory with
@@ -24,7 +23,7 @@ func seedPackage(t *testing.T, b *Broker, h Handoff, size int) string {
 	if h.CreatedAt == 0 {
 		h.CreatedAt = b.Now().Unix()
 	}
-	if err := b.CreateOpened(t.Context(), store.TableHandoffs, h.ID, h.State, h, "handoff.opening", b.Now()); err != nil {
+	if err := b.CreateOpened(t.Context(), ledger.TableHandoffs, h.ID, h.State, h, "handoff.opening", b.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -94,7 +93,7 @@ func TestAPackageNothingProvesEndedIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := Handoff{ID: idEnded, State: HandoffDelivered, Dir: outside, CreatedAt: b.Now().Unix()}
-	if err := b.CreateOpened(ctx, store.TableHandoffs, idEnded, h.State, h, "handoff.opening", b.Now()); err != nil {
+	if err := b.CreateOpened(ctx, ledger.TableHandoffs, idEnded, h.State, h, "handoff.opening", b.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {

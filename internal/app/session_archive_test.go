@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
@@ -26,7 +27,7 @@ type archiveStore struct {
 	callsAtWrite []int
 }
 
-func (a *archiveStore) ArchiveSession(ctx context.Context, row store.ArchiveRow, keep int) (int64, error) {
+func (a *archiveStore) ArchiveSession(ctx context.Context, row ledger.ArchiveRow, keep int) (int64, error) {
 	a.callsAtWrite = append(a.callsAtWrite, len(a.host.calls))
 	return a.Store.ArchiveSession(ctx, row, keep)
 }
@@ -45,7 +46,7 @@ func archiveUnder(t *testing.T, h *closeHost, clock *time.Time) (Actions, *archi
 	return a, as
 }
 
-func archivedRows(t *testing.T, st ArchiveStore) []store.ArchiveRow {
+func archivedRows(t *testing.T, st ArchiveStore) []ledger.ArchiveRow {
 	t.Helper()
 	rows, err := st.ArchivedSessions(context.Background())
 	if err != nil {
@@ -71,7 +72,7 @@ func TestArchiveClosesTheSessionThenRecordsIt(t *testing.T) {
 	if len(rows) != 1 || rows[0] != row {
 		t.Fatalf("rows %+v, answered %+v", rows, row)
 	}
-	want := store.ArchiveRow{ConversationID: "conv-1", Assistant: "claude", CWD: "/work",
+	want := ledger.ArchiveRow{ConversationID: "conv-1", Assistant: "claude", CWD: "/work",
 		Place: projects.PlaceID("/work"), Title: "the row's label", Backend: "tmux", ArchivedAt: clock}
 	if row != want {
 		t.Fatalf("row %+v, want %+v", row, want)
@@ -177,7 +178,7 @@ func TestRestoringArchivedRemovesOnlyTheRowsThatOpened(t *testing.T) {
 	defer st.Close()
 	ctx := context.Background()
 	for i, id := range []string{"opens", "gone-dir", "open-now", "refused"} {
-		row := store.ArchiveRow{ConversationID: id, Assistant: "claude", CWD: "/work/" + id, Place: "p-" + id,
+		row := ledger.ArchiveRow{ConversationID: id, Assistant: "claude", CWD: "/work/" + id, Place: "p-" + id,
 			ArchivedAt: time.Unix(int64(100+i), 0)}
 		if _, err := sessionstore.New(st.DB()).ArchiveSession(ctx, row, 10); err != nil {
 			t.Fatal(err)
@@ -187,7 +188,7 @@ func TestRestoringArchivedRemovesOnlyTheRowsThatOpened(t *testing.T) {
 	live := session.Inventory{Complete: true, Sessions: []session.Session{{ID: "%9", ConversationID: "open-now"}}}
 	var asked []string
 	results, err := arch.RestoreArchived(ctx, []string{"opens", "gone-dir", "open-now", "refused", "never", "opens"}, live,
-		func(_ context.Context, row store.ArchiveRow) (Started, error) {
+		func(_ context.Context, row ledger.ArchiveRow) (Started, error) {
 			asked = append(asked, row.ConversationID)
 			switch row.ConversationID {
 			case "gone-dir":

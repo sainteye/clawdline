@@ -22,6 +22,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -68,7 +69,7 @@ func (p brokerProgress) RecentProgress(ctx context.Context) ([]contract.BrokerPr
 	return events, nil
 }
 
-func progressEvent(note store.BrokerNote) contract.BrokerProgressEvent {
+func progressEvent(note ledger.BrokerNote) contract.BrokerProgressEvent {
 	return contract.BrokerProgressEvent{Seq: note.Seq, TaskID: note.TaskID, Note: note.Note, At: note.At.Unix()}
 }
 

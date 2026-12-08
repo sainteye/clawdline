@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/logs"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -56,15 +57,15 @@ type capacityBeat struct {
 	// measure builds one pass's readers, so a reading several rows share is
 	// taken once per pass and never carried into the next.
 	measure func() map[string]func() capacity.Reading
-	record  func(context.Context, store.Event) error
+	record  func(context.Context, ledger.Event) error
 	since   time.Time
 
 	// intent records a notice's event with the push it owes, in one
 	// transaction; run sends pushes so recorded; latest reads the last push
 	// each row owed. With no intent or run a notice is only an event.
-	intent func(context.Context, []store.Event, []store.Effect) ([]int64, error)
+	intent func(context.Context, []ledger.Event, []ledger.Effect) ([]int64, error)
 	run    func(context.Context, []int64)
-	latest func(context.Context) ([]store.Effect, error)
+	latest func(context.Context) ([]ledger.Effect, error)
 	// loc is where a notice writes the day a row will be full.
 	loc *time.Location
 	// language is read when a push intent is recorded, then its text is fixed.
@@ -108,7 +109,7 @@ func (s *capacityState) capacity() *capacityBeat {
 		}
 		if st := s.store(); st != nil {
 			b.record = st.Append
-			b.latest = func(ctx context.Context) ([]store.Effect, error) {
+			b.latest = func(ctx context.Context) ([]ledger.Effect, error) {
 				return usagestore.NewResource(st.DB()).LatestEffects(ctx, orchestrator.EffectCapacityPush)
 			}
 			if broker := s.owner.broker(); broker != nil {
@@ -241,7 +242,7 @@ func (b *capacityBeat) pass(ctx context.Context) {
 	for _, e := range events {
 		payload, err := json.Marshal(e.Payload)
 		if err == nil && b.record != nil {
-			err = b.record(ctx, store.Event{Kind: e.Kind, Subject: e.Subject, Payload: payload})
+			err = b.record(ctx, ledger.Event{Kind: e.Kind, Subject: e.Subject, Payload: payload})
 		}
 		if err != nil {
 			failed++
@@ -320,8 +321,8 @@ func (b *capacityBeat) recordNotice(ctx context.Context, n owedNotice) (int64, e
 		return 0, err
 	}
 	ids, err := b.intent(ctx,
-		[]store.Event{{Kind: e.Kind, Subject: e.Subject, Payload: payload}},
-		[]store.Effect{{Kind: orchestrator.EffectCapacityPush, Subject: e.Subject, Payload: push}})
+		[]ledger.Event{{Kind: e.Kind, Subject: e.Subject, Payload: payload}},
+		[]ledger.Effect{{Kind: orchestrator.EffectCapacityPush, Subject: e.Subject, Payload: push}})
 	if err != nil {
 		return 0, err
 	}
@@ -381,20 +382,20 @@ func (b *capacityBeat) readPushes(ctx context.Context) {
 }
 
 // lastPush is one outbox row as the wire says it.
-func lastPush(e store.Effect, p orchestrator.CapacityPush) *contract.CapacityLastPush {
+func lastPush(e ledger.Effect, p orchestrator.CapacityPush) *contract.CapacityLastPush {
 	out := &contract.CapacityLastPush{At: unix(e.CreatedAt), State: contract.CapacityState(p.State),
 		FinishedAt: unix(e.FinishedAt)}
 	switch e.State {
-	case store.EffectPending:
+	case ledger.EffectPending:
 		out.Push = contract.CapacityPushStatePending
-	case store.EffectStarted:
+	case ledger.EffectStarted:
 		out.Push = contract.CapacityPushStateSending
-	case store.EffectDone:
+	case ledger.EffectDone:
 		out.Push = contract.CapacityPushStatePushed
 		if e.Outcome == "not_subscribed" {
 			out.Push = contract.CapacityPushStateNotSubscribed
 		}
-	case store.EffectUnknown:
+	case ledger.EffectUnknown:
 		out.Push, out.Detail = contract.CapacityPushStateUnknown, e.Outcome
 	default:
 		out.Push, out.Detail = contract.CapacityPushStateFailed, e.Outcome

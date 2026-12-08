@@ -92,6 +92,9 @@ type RootLanding struct {
 	RecordedAt   time.Time
 }
 
+// ErrRootLandingsFull reports that an item has reached its root landing capacity.
+var ErrRootLandingsFull = errors.New("root landings full")
+
 // TodoRow is a to-do as stored: the rules' own value, and the compare-and-set
 // counter a write must still find.
 type TodoRow struct {

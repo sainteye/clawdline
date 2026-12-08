@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	workwire "github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -32,7 +33,7 @@ func TestChildCanManageItsNotesThroughTheCredentialGate(t *testing.T) {
 			task := orchestrator.Record{ID: "7a5c0000-0000-4000-8000-000000000001", Kind: "custom", Title: "child",
 				Assistant: "codex", State: orchestrator.StateBriefed, CreatedAt: time.Now(), ChildTerminalID: terminal}
 			raw, _ := json.Marshal(task)
-			if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: task.ID, Project: "/p",
+			if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: task.ID, Project: "/p",
 				Assistant: task.Assistant, State: string(task.State), CreatedAt: task.CreatedAt, SecretHash: "h", Record: raw}, nil); err != nil {
 				t.Fatal(err)
 			}

@@ -10,13 +10,14 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app/tmuxview"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 type preparedSquadLaunch struct {
-	launch store.SquadLaunch
+	launch ledger.SquadLaunch
 	files  squadfiles.Files
 }
 
@@ -25,7 +26,7 @@ func (s Starter) prepareSquadLaunch(ctx context.Context, projectPath, personaID,
 		return preparedSquadLaunch{}, nil
 	}
 	var document json.RawMessage
-	var launch store.SquadLaunch
+	var launch ledger.SquadLaunch
 	var err error
 	if resume != "" {
 		var found bool
@@ -61,7 +62,7 @@ func (s Starter) prepareSquadLaunch(ctx context.Context, projectPath, personaID,
 		}
 	}
 	if err != nil {
-		if errors.Is(err, store.ErrSquadSnapshotTooLarge) {
+		if errors.Is(err, ledger.ErrSquadSnapshotTooLarge) {
 			return preparedSquadLaunch{}, StartRefusal{Status: http.StatusRequestEntityTooLarge,
 				Code: "squad_snapshot_too_large", Message: "The role, handbook, and skill snapshot exceeds this machine's limit."}
 		}

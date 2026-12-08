@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -123,7 +123,7 @@ func (s *Service) ClaimSecretHandoff(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	if note, err := s.runtime.Store.Work.Workflow.HumanIntervention(r.Context(), id); err == nil {
-		if _, _, err = app.NewHumanInterventions(&s.runtime.Store.Work.Items, &s.runtime.Store.Work.Workflow).Update(r.Context(), id, target, "resolve", "Secret Handoff used", note.Version, store.ReceiptKey{}, nil); err == nil {
+		if _, _, err = app.NewHumanInterventions(&s.runtime.Store.Work.Items, &s.runtime.Store.Work.Workflow).Update(r.Context(), id, target, "resolve", "Secret Handoff used", note.Version, receipt.Key{}, nil); err == nil {
 			s.secretHandoffs.ForgetClaim(id)
 		}
 	}

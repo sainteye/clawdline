@@ -19,6 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -33,11 +34,11 @@ func restoreServer(t *testing.T, boot func(context.Context) (string, error)) *re
 	}
 	t.Cleanup(func() { st.Close() })
 	then := time.Now().Add(-time.Hour)
-	rows := []store.RestoreRow{
+	rows := []ledger.RestoreRow{
 		{ConversationID: "conv-a", Assistant: "claude", CWD: "/nowhere/a", Place: "place-a", Title: "first", Backend: "tmux"},
 		{ConversationID: "conv-b", Assistant: "codex", CWD: "/nowhere/b", Place: "place-b", Backend: "iterm"},
 	}
-	if _, err := sessionstore.New(st.DB()).RecordBoot(context.Background(), store.BootReading{Boot: "boot-before", Rows: rows, At: then,
+	if _, err := sessionstore.New(st.DB()).RecordBoot(context.Background(), ledger.BootReading{Boot: "boot-before", Rows: rows, At: then,
 		KeepBoots: 2, KeepRows: 200}); err != nil {
 		t.Fatal(err)
 	}

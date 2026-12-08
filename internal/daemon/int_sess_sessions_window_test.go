@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"bytes"
 	"context"
@@ -15,11 +13,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -55,12 +54,12 @@ func intSessSessionHistory(tb testing.TB, raws ...string) (*Server, session.Inve
 	}
 	commit := "0123456789abcdef0123456789abcdef01234567"
 	target := "89abcdef0123456789abcdef0123456789abcdef"
-	put := func(r orchestrator.Record, notice *store.BrokerNotice, raw []byte) {
+	put := func(r orchestrator.Record, notice *ledger.BrokerNotice, raw []byte) {
 		tb.Helper()
 		if raw == nil {
 			raw = r.Encode()
 		}
-		row := store.BrokerRow{ID: r.ID, Project: r.ProjectDir, Repository: r.Repository, Assistant: r.Assistant,
+		row := ledger.BrokerRow{ID: r.ID, Project: r.ProjectDir, Repository: r.Repository, Assistant: r.Assistant,
 			State: string(r.State), CreatedAt: r.CreatedAt, UpdatedAt: r.CreatedAt, SecretHash: "h", Record: raw}
 		if err := st.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, notice, nil); err != nil {
 			tb.Fatal(err)
@@ -96,9 +95,9 @@ func intSessSessionHistory(tb testing.TB, raws ...string) (*Server, session.Inve
 			// The child terminal is on screen again, held by another process.
 			r.ChildTerminalID, r.ChildBackend, r.ChildConversationID = "pane-child", "tmux", fmt.Sprintf("c-%d", i)
 		}
-		var n *store.BrokerNotice
+		var n *ledger.BrokerNotice
 		if i%2 == 0 {
-			n = &store.BrokerNotice{ID: "n-" + r.ID, TaskID: r.ID, State: "acknowledged", CreatedAt: at}
+			n = &ledger.BrokerNotice{ID: "n-" + r.ID, TaskID: r.ID, State: "acknowledged", CreatedAt: at}
 		}
 		put(r, n, nil)
 	}
@@ -119,7 +118,7 @@ func intSessSessionHistory(tb testing.TB, raws ...string) (*Server, session.Inve
 		Assistant: "claude", Title: "finished, notice pending", State: orchestrator.StateSuccess,
 		CreatedAt: procStart.Add(-2 * time.Minute), FinishedAt: time.Now(), Claims: []string{},
 		ProjectDir: "/repo", Repository: "/repo", Root: &orchestrator.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"}},
-		&store.BrokerNotice{ID: "n-pending", TaskID: "e3333333-3333-4333-8333-000000000000", State: "pending", CreatedAt: time.Now()}, nil)
+		&ledger.BrokerNotice{ID: "n-pending", TaskID: "e3333333-3333-4333-8333-000000000000", State: "pending", CreatedAt: time.Now()}, nil)
 	// Three live: a child in pane-live, a callback the root waits on, and a
 	// task of a root not on screen.
 	put(orchestrator.Record{Protocol: orchestrator.Protocol, ID: "e1111111-1111-4111-8111-000000000000",

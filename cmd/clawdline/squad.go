@@ -6,13 +6,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
-
-	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
 const squadCapabilityEnv = "CLAWDLINE_SQUAD_CAPABILITY_FILE"
@@ -71,7 +70,7 @@ func squadCommand(args []string) {
 	if err != nil {
 		fail(err)
 	}
-	event := store.SquadSkillEvent{SkillID: *skillID, SkillVersion: *version,
+	event := squadstore.SquadSkillEvent{SkillID: *skillID, SkillVersion: *version,
 		ClientEventID: *eventID, Status: *status, FailureCode: *failure}
 	req, err := daemonRequest(http.MethodPost, "/v1/squad/session-events", event)
 	if err != nil {

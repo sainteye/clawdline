@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // GET /v1/usage/work-samples answers one raw sample per child task created in
@@ -17,7 +17,7 @@ import (
 func TestUsageWorkSamplesAnswersRawSamples(t *testing.T) {
 	u := newUsageFixture(t)
 	u.seed()
-	task := store.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "success", CreatedAt: u.at,
+	task := ledger.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "success", CreatedAt: u.at,
 		UpdatedAt: u.at, SecretHash: "h", Record: json.RawMessage(`{"task_id":"task-1","kind":"feature","assistant":"claude",` +
 			`"state":"success","claims":["web/console/src/a.ts","internal/app/a.go"],"created_at":"2026-09-21T00:00:00Z",` +
 			`"finished_at":"2026-09-21T00:10:00Z"}`)}

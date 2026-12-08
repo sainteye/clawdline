@@ -13,6 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -447,14 +448,14 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 		t.Fatal(err)
 	}
 	if _, err := b.Store.AppendWithEffects(ctx,
-		store.Event{Kind: "test.seed", Subject: r1.ID, Payload: []byte(`{}`)},
-		store.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
+		ledger.Event{Kind: "test.seed", Subject: r1.ID, Payload: []byte(`{}`)},
+		ledger.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
 	); err != nil {
 		t.Fatal(err)
 	}
 	compID, err := b.Store.AppendWithEffects(ctx,
-		store.Event{Kind: "test.seed", Subject: r2.ID, Payload: []byte(`{}`)},
-		store.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
+		ledger.Event{Kind: "test.seed", Subject: r2.ID, Payload: []byte(`{}`)},
+		ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -475,8 +476,8 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	// BEFORE the earlier reminder once both are eligible.
 	order = nil
 	if _, err := b.Store.AppendWithEffects(ctx,
-		store.Event{Kind: "test.seed2", Subject: r2.ID, Payload: []byte(`{}`)},
-		store.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
+		ledger.Event{Kind: "test.seed2", Subject: r2.ID, Payload: []byte(`{}`)},
+		ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -674,14 +675,14 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 
 	remPayload, _ := json.Marshal(WorkerReminder{TaskID: r1.ID, Round: 1, Conditions: WorkerUnreportedEarlyIdle, At: now})
 	if _, err := b.Store.AppendWithEffects(ctx,
-		store.Event{Kind: "test.restart", Subject: r1.ID, Payload: []byte(`{}`)},
-		store.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
+		ledger.Event{Kind: "test.restart", Subject: r1.ID, Payload: []byte(`{}`)},
+		ledger.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
 	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Store.AppendWithEffects(ctx,
-		store.Event{Kind: "test.restart", Subject: r2.ID, Payload: []byte(`{}`)},
-		store.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
+		ledger.Event{Kind: "test.restart", Subject: r2.ID, Payload: []byte(`{}`)},
+		ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
 	); err != nil {
 		t.Fatal(err)
 	}

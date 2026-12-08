@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/workflow"
 )
 
@@ -38,38 +39,26 @@ CREATE TABLE IF NOT EXISTS workflow_conversations (
 );
 `
 
-// WorkflowLaunch is a durable intent. A failed intent cannot later bind, and a
-// bound intent cannot change its terminal, conversation, or snapshot.
-type WorkflowLaunch struct {
-	ID             string            `json:"id"`
-	SnapshotID     string            `json:"snapshot_id"`
-	Snapshot       workflow.Snapshot `json:"snapshot"`
-	TerminalID     string            `json:"terminal_id"`
-	ConversationID string            `json:"conversation_id"`
-	State          string            `json:"state"`
-	CreatedAt      int64             `json:"created_at"`
-}
-
 // PrepareWorkflowLaunch atomically stores an immutable snapshot and a unique
 // pending intent before a process is launched. Snapshot identity is its digest.
-func (s *WorkflowStore) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Snapshot) (WorkflowLaunch, error) {
+func (s *WorkflowStore) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Snapshot) (ledger.WorkflowLaunch, error) {
 	if err := snapshot.Validate(); err != nil {
-		return WorkflowLaunch{}, err
+		return ledger.WorkflowLaunch{}, err
 	}
 	snapshot, err := workflow.Seal(snapshot)
 	if err != nil {
-		return WorkflowLaunch{}, err
+		return ledger.WorkflowLaunch{}, err
 	}
 	document, err := json.Marshal(snapshot)
 	if err != nil {
-		return WorkflowLaunch{}, err
+		return ledger.WorkflowLaunch{}, err
 	}
 	if len(document) > s.policy.WorkflowSnapshotBytes {
-		return WorkflowLaunch{}, ErrWorkflowSnapshotTooLarge
+		return ledger.WorkflowLaunch{}, ErrWorkflowSnapshotTooLarge
 	}
 	id, err := squadstore.RandomLaunchValue(16)
 	if err != nil {
-		return WorkflowLaunch{}, err
+		return ledger.WorkflowLaunch{}, err
 	}
 	now := time.Now().Unix()
 	err = s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
@@ -92,14 +81,14 @@ func (s *WorkflowStore) PrepareWorkflowLaunch(ctx context.Context, snapshot work
 		return inserted + 1, err
 	})
 	if err != nil {
-		return WorkflowLaunch{}, err
+		return ledger.WorkflowLaunch{}, err
 	}
 	// Decode the persisted document so returned slices never alias caller data.
 	var independent workflow.Snapshot
 	if err := json.Unmarshal(document, &independent); err != nil {
-		return WorkflowLaunch{}, err
+		return ledger.WorkflowLaunch{}, err
 	}
-	return WorkflowLaunch{ID: id, SnapshotID: snapshot.Digest, Snapshot: independent, State: "pending", CreatedAt: now}, nil
+	return ledger.WorkflowLaunch{ID: id, SnapshotID: snapshot.Digest, Snapshot: independent, State: "pending", CreatedAt: now}, nil
 }
 
 // RecordWorkflowTerminal records the first terminal and accepts identical retries.
@@ -224,21 +213,21 @@ func (s *WorkflowStore) WorkflowSnapshotForConversation(ctx context.Context, con
 }
 
 // WorkflowLaunchByID returns one bounded snapshot, never a historical scan.
-func (s *WorkflowStore) WorkflowLaunchByID(ctx context.Context, id string) (WorkflowLaunch, bool, error) {
+func (s *WorkflowStore) WorkflowLaunchByID(ctx context.Context, id string) (ledger.WorkflowLaunch, bool, error) {
 	if id == "" {
-		return WorkflowLaunch{}, false, nil
+		return ledger.WorkflowLaunch{}, false, nil
 	}
 	if err := reading(); err != nil {
-		return WorkflowLaunch{}, false, err
+		return ledger.WorkflowLaunch{}, false, err
 	}
-	var l WorkflowLaunch
+	var l ledger.WorkflowLaunch
 	var document []byte
 	err := s.base.Reader().QueryRowContext(ctx, `SELECT l.id,l.snapshot_id,l.terminal_id,l.conversation_id,l.state,l.created_at,substr(s.document,1,?) FROM workflow_launches l JOIN workflow_snapshots s ON l.snapshot_id=s.id WHERE l.id=?`, s.policy.WorkflowSnapshotBytes+1, id).Scan(&l.ID, &l.SnapshotID, &l.TerminalID, &l.ConversationID, &l.State, &l.CreatedAt, &document)
 	if errors.Is(err, sql.ErrNoRows) {
-		return WorkflowLaunch{}, false, nil
+		return ledger.WorkflowLaunch{}, false, nil
 	}
 	if err != nil {
-		return WorkflowLaunch{}, false, classify(err)
+		return ledger.WorkflowLaunch{}, false, classify(err)
 	}
 	l.Snapshot, err = s.decodeWorkflowSnapshot(document, l.SnapshotID)
 	return l, err == nil, err

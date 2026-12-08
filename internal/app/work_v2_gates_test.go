@@ -10,10 +10,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func enterVerificationForTest(t *testing.T, w *WorkSystemV2, owned WorkV2View) (WorkV2View, store.WorkGateDue) {
+func enterVerificationForTest(t *testing.T, w *WorkSystemV2, owned WorkV2View) (WorkV2View, ledger.WorkGateDue) {
 	t.Helper()
 	full, err := w.Item(context.Background(), owned.Item.ID)
 	if err != nil {
@@ -44,10 +45,10 @@ func enterVerificationForTest(t *testing.T, w *WorkSystemV2, owned WorkV2View) (
 		t.Fatal(err)
 	}
 	round.Attempts[0].TaskID = attemptID
-	return verifying, store.WorkGateDue{Round: round, Attempt: round.Attempts[0], BaseCommit: owned.Item.CycleBaseCommit}
+	return verifying, ledger.WorkGateDue{Round: round, Attempt: round.Attempts[0], BaseCommit: owned.Item.CycleBaseCommit}
 }
 
-func passVerificationForTest(t *testing.T, w *WorkSystemV2, due store.WorkGateDue) WorkV2View {
+func passVerificationForTest(t *testing.T, w *WorkSystemV2, due ledger.WorkGateDue) WorkV2View {
 	t.Helper()
 	result := contract.WorkGateResult{RoundID: due.Round.ID, TaskID: due.Attempt.TaskID,
 		CandidateCommit: due.Round.Candidate.Commit, CandidateTree: due.Round.Candidate.Tree,

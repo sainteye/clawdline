@@ -10,13 +10,15 @@ import (
 	"time"
 
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -356,7 +358,7 @@ func (s *workCore) workV2GatePurge(w http.ResponseWriter, r *http.Request, id st
 		return
 	}
 	answer, _ := json.Marshal(map[string]any{"ok": true, "purged_rounds": purged, "sha256": body.SHA256})
-	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}); err != nil {
+	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, receipt.Answer{Status: http.StatusOK, Body: answer}); err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -366,10 +368,10 @@ func (s *workCore) workV2GatePurge(w http.ResponseWriter, r *http.Request, id st
 
 func workV2GateStoreError(err error) error {
 	switch {
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, ledger.ErrConflict):
 		return &app.WorkError{Status: http.StatusConflict, Code: "version_or_manifest_conflict",
 			Message: "The item or eligible verification export changed; export it again before purging."}
-	case errors.Is(err, store.ErrNoWorkV2):
+	case errors.Is(err, ledger.ErrNoWorkV2):
 		return &app.WorkError{Status: http.StatusNotFound, Code: "item_not_found", Message: "No such work item."}
 	default:
 		return err
@@ -408,7 +410,7 @@ func (s *workCore) workV2GateDecision(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	answer := workV2Answer(s.ItemProjector(r.Context())(view))
-	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}); err != nil {
+	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, receipt.Answer{Status: http.StatusOK, Body: answer}); err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -464,12 +466,12 @@ func (s *workCore) workV2ResolveProposal(w http.ResponseWriter, r *http.Request,
 	itemOf := s.ItemProjector(r.Context())
 	var answer []byte
 	v, err := s.workV2().ResolveProposal(r.Context(), id, actor, app.ProposalDecisionV2{Decision: decision,
-		Title: body.Title, Description: body.Description, SuggestedAcceptance: body.SuggestedAcceptance}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		Title: body.Title, Description: body.Description, SuggestedAcceptance: body.SuggestedAcceptance}, func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer = workV2Answer(itemOf(v))
 		if decision == "reject" {
 			answer, _ = json.Marshal(map[string]any{"ok": true, "rejected": id})
 		}
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 	})
 	_ = v
 	if err != nil {
@@ -479,7 +481,7 @@ func (s *workCore) workV2ResolveProposal(w http.ResponseWriter, r *http.Request,
 	}
 	if decision == "reject" && len(answer) == 0 {
 		answer, _ = json.Marshal(map[string]any{"ok": true, "rejected": id})
-		_ = s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
+		_ = s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, receipt.Answer{Status: http.StatusOK, Body: answer})
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(answer)
@@ -581,7 +583,7 @@ const (
 
 func workV2Answer(v workV2ItemWire) []byte { return workv2.EncodeAnswer(v) }
 
-func workV2CompletionEffect(v app.WorkV2View, session, language string) store.Effect {
+func workV2CompletionEffect(v app.WorkV2View, session, language string) ledger.Effect {
 	terminal := ""
 	for _, assignment := range v.Assignments {
 		if assignment.State == "active" && assignment.SessionID == session {
@@ -593,14 +595,14 @@ func workV2CompletionEffect(v app.WorkV2View, session, language string) store.Ef
 	body := productcopy.Format(language, "board.body", map[string]string{"title": v.Item.Title})
 	payload, _ := json.Marshal(orchestrator.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal,
 		Title: title, Body: body, Tag: "work-item-" + v.Item.ID})
-	return store.Effect{Kind: orchestrator.EffectWorkItemCompletedPush, Subject: v.Item.ID, Payload: payload}
+	return ledger.Effect{Kind: orchestrator.EffectWorkItemCompletedPush, Subject: v.Item.ID, Payload: payload}
 }
 
 // issueSyncWire is what a card shows. State is waiting (no issue yet),
 // open, closed, or failed (the last call failed; it is tried again).
 type issueSyncWire = workv2.IssueSyncWire
 
-func issueSyncWireOf(l *store.IssueLink) *issueSyncWire {
+func issueSyncWireOf(l *ledger.IssueLink) *issueSyncWire {
 	if l == nil {
 		return nil
 	}

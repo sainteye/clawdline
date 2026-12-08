@@ -7,10 +7,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
-func archiveRow(id string, at int64) sessionstore.ArchiveRow {
-	return sessionstore.ArchiveRow{ConversationID: id, Assistant: "claude", CWD: "/work/" + id, Place: "place-" + id,
+func archiveRow(id string, at int64) ledger.ArchiveRow {
+	return ledger.ArchiveRow{ConversationID: id, Assistant: "claude", CWD: "/work/" + id, Place: "place-" + id,
 		Title: "title " + id, Backend: "tmux", ArchivedAt: time.Unix(at, 0)}
 }
 
@@ -23,7 +24,7 @@ func TestArchivedSessionsAreOneRowPerConversationNewestFirst(t *testing.T) {
 	}
 	defer st.Close()
 	ctx := context.Background()
-	for _, row := range []sessionstore.ArchiveRow{archiveRow("a", 100), archiveRow("b", 200), archiveRow("c", 150)} {
+	for _, row := range []ledger.ArchiveRow{archiveRow("a", 100), archiveRow("b", 200), archiveRow("c", 150)} {
 		if _, err := sessionstore.New(st.DB()).ArchiveSession(ctx, row, 10); err != nil {
 			t.Fatal(err)
 		}

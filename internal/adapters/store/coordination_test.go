@@ -3,17 +3,20 @@ package store
 import (
 	"context"
 	"database/sql"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"path/filepath"
 	"testing"
+
+	// A store made before W5 has a `coordinator` table whose `session_id` column
+	// held a terminal id (#36). Opening it renames the column to what it held and
+	// adds the identity columns; the row it had is kept, and read as a record this
+	// daemon cannot vouch for rather than as "no role" or as a role.
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
-// A store made before W5 has a `coordinator` table whose `session_id` column
-// held a terminal id (#36). Opening it renames the column to what it held and
-// adds the identity columns; the row it had is kept, and read as a record this
-// daemon cannot vouch for rather than as "no role" or as a role.
 func TestAnOlderCoordinatorTableIsRenamedNotCopied(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +48,7 @@ func TestAnOlderCoordinatorTableIsRenamedNotCopied(t *testing.T) {
 		t.Fatalf("the old value moved to %q: %v", terminal, err)
 	}
 	rec, status, err := st.Tasks.Coord.Coordinator(context.Background())
-	if err != nil || rec != nil || status != CoordinatorUnsupported {
+	if err != nil || rec != nil || status != ledger.CoordinatorUnsupported {
 		t.Fatalf("the old row reads as %v %+v %v", status, rec, err)
 	}
 	// Opening again is a no-op.

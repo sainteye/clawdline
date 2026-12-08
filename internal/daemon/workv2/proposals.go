@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -365,9 +365,9 @@ func (s *Service) sessionProposalsRoute(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		k.Scope = participationScope
-		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
+		s.participationWrite(w, r, k, raw, func(file func(any) (receipt.Key, receipt.Answer, bool)) error {
 			_, err := s.participation.ResolveProposal(r.Context(), id, body.Resolution, body.Evidence,
-				"root:"+session, session, func(v app.ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+				"root:"+session, session, func(v app.ProposalView) (receipt.Key, receipt.Answer, bool) {
 					return file(proposalAnswerOf(v, false))
 				})
 			return err
@@ -440,8 +440,8 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k.Scope = participationScope
-	s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
-		_, err := s.participation.Propose(r.Context(), req, func(v app.ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	s.participationWrite(w, r, k, raw, func(file func(any) (receipt.Key, receipt.Answer, bool)) error {
+		_, err := s.participation.Propose(r.Context(), req, func(v app.ProposalView) (receipt.Key, receipt.Answer, bool) {
 			return file(proposalAnswerOf(v, true))
 		})
 		if err == nil && seenTask != "" {
@@ -489,8 +489,8 @@ func (s *Service) sessionDecisionsRoute(w http.ResponseWriter, r *http.Request) 
 			TaskID: strings.TrimSpace(body.TaskID), Project: body.Project, Question: body.Question,
 			Options: body.Options, Default: strings.TrimSpace(body.Default), Blocking: body.Blocking,
 			Due: time.Duration(body.DueInMinutes) * time.Minute}
-		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
-			_, err := s.participation.OpenDecision(r.Context(), req, func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		s.participationWrite(w, r, k, raw, func(file func(any) (receipt.Key, receipt.Answer, bool)) error {
+			_, err := s.participation.OpenDecision(r.Context(), req, func(d work.Decision) (receipt.Key, receipt.Answer, bool) {
 				return file(decisionOneWire{OK: true, Decision: daemonports.DecisionOf(d)})
 			})
 			return err
@@ -520,10 +520,10 @@ func (s *Service) decisionRead(w http.ResponseWriter, r *http.Request, id string
 // participationWrite runs one write under its receipt, as the board's routes
 // do (workWrite): the answer is filed inside the change's transaction, and a
 // refusal gives the key back.
-func (s *Service) participationWrite(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, raw []byte,
-	run func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error) {
+func (s *Service) participationWrite(w http.ResponseWriter, r *http.Request, k receipt.Key, raw []byte,
+	run func(file func(any) (receipt.Key, receipt.Answer, bool)) error) {
 	replay, proceed := daemonports.ClaimOnce(s.runtime.Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
-		store.ReceiptPolicy{}, "idempotency_key_reused")
+		receipt.Policy{}, "idempotency_key_reused")
 	if replay != nil {
 		if replay.Status >= 400 {
 			httptransport.MarkRefusalCode(w, httptransport.ExtractRefusalCode(replay.Body))
@@ -543,9 +543,9 @@ func (s *Service) participationWrite(w http.ResponseWriter, r *http.Request, k s
 		status = http.StatusCreated
 	}
 	var answer []byte
-	err := run(func(v any) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	err := run(func(v any) (receipt.Key, receipt.Answer, bool) {
 		answer, _ = json.Marshal(v)
-		return k, store.ReceiptAnswer{Status: status, Body: answer}, true
+		return k, receipt.Answer{Status: status, Body: answer}, true
 	})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -625,9 +625,9 @@ func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		k.Scope = participationScope
-		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
+		s.participationWrite(w, r, k, raw, func(file func(any) (receipt.Key, receipt.Answer, bool)) error {
 			_, err := s.participation.ResolveProposal(r.Context(), id, body.Resolution, body.Evidence,
-				actor, "", func(v app.ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+				actor, "", func(v app.ProposalView) (receipt.Key, receipt.Answer, bool) {
 					return file(proposalAnswerOf(v, false))
 				})
 			return err
@@ -658,13 +658,13 @@ func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		k.Scope = participationScope
-		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
+		s.participationWrite(w, r, k, raw, func(file func(any) (receipt.Key, receipt.Answer, bool)) error {
 			run, err := s.runtime.RelayRun(r.Context(), relay)
 			if err != nil {
 				return err
 			}
 			_, err = s.participation.Answer(r.Context(), id, answer, actor, principal, run,
-				func(v app.ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+				func(v app.ProposalView) (receipt.Key, receipt.Answer, bool) {
 					return file(proposalAnswerOf(v, false))
 				})
 			return err
@@ -738,13 +738,13 @@ func (s *Service) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		k.Scope = participationScope
 		option := strings.TrimSpace(body.Answer)
-		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
+		s.participationWrite(w, r, k, raw, func(file func(any) (receipt.Key, receipt.Answer, bool)) error {
 			run, err := s.runtime.RelayRun(r.Context(), relay)
 			if err != nil {
 				return err
 			}
 			_, err = s.participation.AnswerDecision(r.Context(), id, option, actor, principal, run,
-				func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+				func(d work.Decision) (receipt.Key, receipt.Answer, bool) {
 					return file(decisionOneWire{OK: true, Decision: daemonports.DecisionOf(d)})
 				})
 			return err
@@ -790,13 +790,13 @@ func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	k.Scope = participationScope
-	s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
+	s.participationWrite(w, r, k, raw, func(file func(any) (receipt.Key, receipt.Answer, bool)) error {
 		run, err := s.runtime.RelayRun(r.Context(), relay)
 		if err != nil {
 			return err
 		}
 		_, err = s.participation.DismissDecision(r.Context(), id, actor, principal, run,
-			func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+			func(d work.Decision) (receipt.Key, receipt.Answer, bool) {
 				return file(decisionOneWire{OK: true, Decision: daemonports.DecisionOf(d)})
 			})
 		return err

@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -35,7 +36,7 @@ func (s *Service) codegraphAdmission(w http.ResponseWriter, r *http.Request) boo
 			return false
 		}
 		key := r.Header.Get("Idempotency-Key")
-		if key == "" || len(key) > store.AntigravityConsentIdentityBytesLimit || strings.ContainsFunc(key, func(c rune) bool { return c < 33 || c > 126 }) {
+		if key == "" || len(key) > usagestore.AntigravityConsentIdentityBytesLimit || strings.ContainsFunc(key, func(c rune) bool { return c < 33 || c > 126 }) {
 			httptransport.WriteRefusal(w, 400, "bad_request", "An index build needs a visible ASCII Idempotency-Key of at most 128 bytes.")
 			return false
 		}
@@ -135,7 +136,7 @@ func (s *Service) codegraphResponse(w http.ResponseWriter, r *http.Request, root
 	// Durable HTTP acceptance receipts prevent a lost answer or daemon restart
 	// from running the same command again. Current progress is always a GET.
 	key := httptransport.RequestDigest([]byte(httptransport.RoutePath(r)), []byte(r.Header.Get("Idempotency-Key")))
-	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), []byte("{}")),
+	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, receipt.Key{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), []byte("{}")),
 		func(status int) bool { return status != 429 && status != 503 }, func(w http.ResponseWriter) {
 			out, err := cg.Start(root, key)
 			if err != nil {

@@ -7,7 +7,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
@@ -17,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	http2 "github.com/sainteye/clawdline/internal/transport/http"
@@ -103,7 +103,7 @@ func SessionRuntimeFor(s *Server) daemonports.SessionRuntime {
 		Import: func(ctx context.Context, assistant string, cwd string, conversation string) (session.Session, error) {
 			return importSession(s, ctx, assistant, cwd, conversation)
 		},
-		CloseAndArchive: func(w http.ResponseWriter, r *http.Request, id string, body contract.ArchiveRequest) (store.ArchiveRow, bool) {
+		CloseAndArchive: func(w http.ResponseWriter, r *http.Request, id string, body contract.ArchiveRequest) (ledger.ArchiveRow, bool) {
 			return closeAndArchive(s, w, r, id, body)
 		},
 		Media: sessionMediaRuntime(s),

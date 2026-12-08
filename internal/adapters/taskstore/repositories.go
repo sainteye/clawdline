@@ -5,6 +5,7 @@ package taskstore
 import (
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 type BrokerRow = ledger.BrokerRow
@@ -12,7 +13,7 @@ type Event = ledger.Event
 type Effect = ledger.Effect
 type ReceiptKey = ledger.ReceiptKey
 type ReceiptAnswer = ledger.ReceiptAnswer
-type RootLanding = ledger.RootLanding
+type RootLanding = domainledger.RootLanding
 
 const (
 	EffectPending = ledger.EffectPending

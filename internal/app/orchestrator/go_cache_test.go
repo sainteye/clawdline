@@ -10,9 +10,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -106,7 +107,7 @@ func TestGateGoCacheRegistrationRejectsSharedAndEscapedPaths(t *testing.T) {
 	if err := b.RegisterGateGoCache(ctx, r); err != nil {
 		t.Fatalf("idempotent registration: %v", err)
 	}
-	if err := usagestore.NewResource(testSQLite(b.Store).DB()).RegisterGoCache(ctx, store.GoCache{Path: cache, OwnerKind: "task",
+	if err := usagestore.NewResource(testSQLite(b.Store).DB()).RegisterGoCache(ctx, ledger.GoCache{Path: cache, OwnerKind: "task",
 		OwnerID: "b7310000-0000-4000-8000-000000000002", Purpose: "verification_gate_build_cache",
 		Rebuildable: true, CreatedAt: time.Now()}); err == nil {
 		t.Fatal("a second owner claimed the same cache path")

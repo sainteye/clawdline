@@ -7,20 +7,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
-
-// ——— Digests ———
-
-// DigestRow is one digest as stored.
-type DigestRow struct {
-	Key       string
-	Kind      work.DigestKind
-	From      time.Time
-	To        time.Time
-	Body      json.RawMessage
-	CreatedAt time.Time
-}
 
 // HasDigest says a digest's key is already written.
 func (s *ProposalStore) HasDigest(ctx context.Context, key string) (bool, error) {
@@ -34,7 +23,7 @@ func (s *ProposalStore) HasDigest(ctx context.Context, key string) (bool, error)
 
 // Digests reads one page of digests of a kind (every kind when empty), newest
 // first, whose window began before beforeFrom (every one when it is zero).
-func (s *ProposalStore) Digests(ctx context.Context, kind work.DigestKind, beforeFrom int64, limit int) ([]DigestRow, error) {
+func (s *ProposalStore) Digests(ctx context.Context, kind work.DigestKind, beforeFrom int64, limit int) ([]domainledger.DigestRow, error) {
 	if err := sqlitedb.Reading(); err != nil {
 		return nil, err
 	}
@@ -55,9 +44,9 @@ func (s *ProposalStore) Digests(ctx context.Context, kind work.DigestKind, befor
 		return nil, err
 	}
 	defer rows.Close()
-	out := []DigestRow{}
+	out := []domainledger.DigestRow{}
 	for rows.Next() {
-		var d DigestRow
+		var d domainledger.DigestRow
 		var kind, body string
 		var from, to, created int64
 		if err := rows.Scan(&d.Key, &kind, &from, &to, &body, &created); err != nil {
@@ -81,15 +70,9 @@ func (s *ProposalStore) DigestCount(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-// DigestMove is one move in a digest's window, with the item's title.
-type DigestMove struct {
-	ledger.WorkMove
-	Title string
-}
-
 // MovesBetween reads the moves made in [from, to), oldest first, at most
 // limit; the second answer is how many there were in all.
-func (s *ProposalStore) MovesBetween(ctx context.Context, from, to time.Time, limit int) ([]DigestMove, int, error) {
+func (s *ProposalStore) MovesBetween(ctx context.Context, from, to time.Time, limit int) ([]domainledger.DigestMove, int, error) {
 	if err := sqlitedb.Reading(); err != nil {
 		return nil, 0, err
 	}
@@ -105,9 +88,9 @@ func (s *ProposalStore) MovesBetween(ctx context.Context, from, to time.Time, li
 		return nil, 0, err
 	}
 	defer rows.Close()
-	out := []DigestMove{}
+	out := []domainledger.DigestMove{}
 	for rows.Next() {
-		var m DigestMove
+		var m domainledger.DigestMove
 		var fromS, toS, state, evidence string
 		var at int64
 		if err := rows.Scan(&m.Seq, &m.WorkID, &fromS, &toS, &state, &m.Trigger, &m.Actor, &evidence, &at,

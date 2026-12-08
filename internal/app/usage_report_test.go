@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // unit is a successful, wholly read synthetic unit in one stratum.
@@ -202,7 +202,7 @@ func TestWorkSamplesReadStrataBillAndEnding(t *testing.T) {
 		at := h.now.Add(-age)
 		rec["task_id"], rec["state"], rec["created_at"], rec["assistant"] = id, state, at, "claude"
 		body, _ := json.Marshal(rec)
-		row := store.BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: state, CreatedAt: at, UpdatedAt: at,
+		row := ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: state, CreatedAt: at, UpdatedAt: at,
 			SecretHash: "h", Record: body}
 		if err := h.st.Tasks.Broker.SaveBrokerTask(ctx, row, nil); err != nil {
 			t.Fatal(err)
@@ -213,7 +213,7 @@ func TestWorkSamplesReadStrataBillAndEnding(t *testing.T) {
 		"finished_at": h.now.Add(-time.Hour)}, 2*time.Hour)
 	save("old", "success", map[string]any{}, 30*24*time.Hour)
 	row := func(conv, task, model string, readAt time.Time) {
-		r := store.UsageRow{Assistant: "claude", Conversation: conv, TaskID: task, Path: "/nowhere/" + conv + ".jsonl",
+		r := ledger.UsageRow{Assistant: "claude", Conversation: conv, TaskID: task, Path: "/nowhere/" + conv + ".jsonl",
 			ReadAt: readAt, OpeningRead: true}
 		r.Spent, _ = json.Marshal(map[string]map[string]float64{"impl": {"cache_read": 5000, "output": 20, "cost": 2}})
 		r.Measured, _ = json.Marshal(map[string]float64{"cache_read": 5000, "output": 20})

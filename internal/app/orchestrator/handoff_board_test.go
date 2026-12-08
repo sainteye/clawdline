@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -63,7 +64,7 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 	h := Handoff{ID: id, State: HandoffDelivered, ProjectDir: project, FromSession: rootConversation,
 		Assistant: "claude", BoardItems: []string{owned, other, closed, verifying, pending},
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.CreateOpened(ctx, store.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
+	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
 		t.Fatal(err)
 	}
 	to := "7bd00000-0000-4000-8000-000000000020"
@@ -117,7 +118,7 @@ func TestFailedHandoffCannotTransferBoardWork(t *testing.T) {
 	id := "7bd00000-0000-4000-8000-000000000030"
 	h := Handoff{ID: id, State: HandoffSpawnFailed, BoardItems: []string{"7bd00000-0000-4000-8000-000000000031"},
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.CreateOpened(ctx, store.TableHandoffs, id, HandoffSpawnFailed, h, "handoff.spawn_failed", time.Now()); err != nil {
+	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, HandoffSpawnFailed, h, "handoff.spawn_failed", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	to := "7bd00000-0000-4000-8000-000000000020"

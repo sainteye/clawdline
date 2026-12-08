@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // Did a change make one unit of work cheaper (docs/token-ledger.md, the
@@ -301,7 +301,7 @@ func (u *UsageLedger) workBill(ctx context.Context, taskID string) (workBill, er
 }
 
 // rowModels is every model the rows' readings name, sorted.
-func rowModels(rows []store.UsageRow) []string {
+func rowModels(rows []ledger.UsageRow) []string {
 	seen := map[string]bool{}
 	for _, r := range rows {
 		state, _, _ := usageLedgerOf(r)
@@ -751,4 +751,17 @@ func medianInterval(v []float64) *WorkInterval {
 		return nil
 	}
 	return &WorkInterval{Low: s[k-1], High: s[n-k], Coverage: coverage}
+}
+
+func dedupe(ids []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, id := range ids {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

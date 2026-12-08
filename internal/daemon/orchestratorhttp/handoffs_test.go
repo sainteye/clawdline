@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -135,7 +136,7 @@ func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(a)
-	if err := proposalstore.NewHandover(broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID, State: a.State,
+	if err := proposalstore.NewHandover(broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{ID: a.ID, State: a.State,
 		Record: body, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil); err != nil {
 		t.Fatal(err)
 	}

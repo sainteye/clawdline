@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -56,8 +57,8 @@ var ErrArchiveBatch = errors.New("too many conversations in one archive restore"
 
 // ArchiveStore is the part of the store this needs.
 type ArchiveStore interface {
-	ArchiveSession(ctx context.Context, row store.ArchiveRow, keep int) (int64, error)
-	ArchivedSessions(ctx context.Context) ([]store.ArchiveRow, error)
+	ArchiveSession(ctx context.Context, row ledger.ArchiveRow, keep int) (int64, error)
+	ArchivedSessions(ctx context.Context) ([]ledger.ArchiveRow, error)
 	RemoveArchived(ctx context.Context, conversation string) error
 }
 
@@ -94,7 +95,7 @@ func (a *SessionArchive) Dropped() int64 {
 }
 
 // row is what the record keeps of s, as of now.
-func (a *SessionArchive) row(ctx context.Context, s session.Session) store.ArchiveRow {
+func (a *SessionArchive) row(ctx context.Context, s session.Session) ledger.ArchiveRow {
 	title := s.CustomTitle
 	if title == "" {
 		title = s.Label
@@ -104,12 +105,12 @@ func (a *SessionArchive) row(ctx context.Context, s session.Session) store.Archi
 			title = t
 		}
 	}
-	return store.ArchiveRow{ConversationID: s.ConversationID, Assistant: string(s.Assistant), CWD: s.CWD,
+	return ledger.ArchiveRow{ConversationID: s.ConversationID, Assistant: string(s.Assistant), CWD: s.CWD,
 		Place: projects.PlaceID(s.CWD), Title: title, Persona: s.Persona, Backend: string(s.Backend),
 		ArchivedAt: a.now()}
 }
 
-func (a *SessionArchive) record(ctx context.Context, row store.ArchiveRow) error {
+func (a *SessionArchive) record(ctx context.Context, row ledger.ArchiveRow) error {
 	dropped, err := a.Store.ArchiveSession(ctx, row, a.rowsLimit())
 	if err != nil {
 		return err
@@ -124,27 +125,27 @@ func (a *SessionArchive) record(ctx context.Context, row store.ArchiveRow) error
 // check, the same refusals, `force` over `close_blocked` and never over
 // `closeability_unknown` — and then records its conversation. A Session with
 // no conversation to resume is refused before anything is closed.
-func (a Actions) Archive(ctx context.Context, id string, force bool) (session.Session, store.ArchiveRow, error) {
+func (a Actions) Archive(ctx context.Context, id string, force bool) (session.Session, ledger.ArchiveRow, error) {
 	if a.Archives == nil || a.Archives.Store == nil {
-		return session.Session{}, store.ArchiveRow{}, Refusal{Code: ArchiveUnavailable,
+		return session.Session{}, ledger.ArchiveRow{}, Refusal{Code: ArchiveUnavailable,
 			Detail: "this machine keeps no archive record"}
 	}
 	s, err := a.Find(ctx, id)
 	if err != nil {
-		return session.Session{}, store.ArchiveRow{}, err
+		return session.Session{}, ledger.ArchiveRow{}, err
 	}
 	if !restorable(s) {
-		return s, store.ArchiveRow{}, Refusal{Code: ArchiveNoConversation,
+		return s, ledger.ArchiveRow{}, Refusal{Code: ArchiveNoConversation,
 			Detail: "this session has no conversation this machine could resume, so archiving it would only close it"}
 	}
 	// The label is read while the row is still on the machine's list.
 	row := a.Archives.row(ctx, s)
 	closed, err := a.Close(ctx, id, force)
 	if err != nil {
-		return closed, store.ArchiveRow{}, err
+		return closed, ledger.ArchiveRow{}, err
 	}
 	if err := a.Archives.record(ctx, row); err != nil {
-		return closed, store.ArchiveRow{}, Refusal{Code: ArchiveNotRecorded,
+		return closed, ledger.ArchiveRow{}, Refusal{Code: ArchiveNotRecorded,
 			Detail: "the session was closed and its archive record could not be written; " +
 				"its conversation is still in the assistant's own history", Cause: err}
 	}
@@ -152,7 +153,7 @@ func (a Actions) Archive(ctx context.Context, id string, force bool) (session.Se
 }
 
 // Archived is every archived conversation, most recently archived first.
-func (a *SessionArchive) Archived(ctx context.Context) ([]store.ArchiveRow, error) {
+func (a *SessionArchive) Archived(ctx context.Context) ([]ledger.ArchiveRow, error) {
 	return a.Store.ArchivedSessions(ctx)
 }
 
@@ -161,7 +162,7 @@ func (a *SessionArchive) Archived(ctx context.Context) ([]store.ArchiveRow, erro
 // row is answered not_archived, and one open in a terminal now (live)
 // already_open; nothing is opened for either.
 func (a *SessionArchive) RestoreArchived(ctx context.Context, ids []string, live session.Inventory,
-	resume func(context.Context, store.ArchiveRow) (Started, error)) ([]RestoreResult, error) {
+	resume func(context.Context, ledger.ArchiveRow) (Started, error)) ([]RestoreResult, error) {
 	ids = uniqueIDs(ids)
 	if len(ids) > a.batchLimit() {
 		return nil, ErrArchiveBatch
@@ -170,7 +171,7 @@ func (a *SessionArchive) RestoreArchived(ctx context.Context, ids []string, live
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]store.ArchiveRow{}
+	byID := map[string]ledger.ArchiveRow{}
 	for _, row := range rows {
 		byID[row.ConversationID] = row
 	}

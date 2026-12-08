@@ -21,6 +21,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/workv2"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
@@ -51,8 +52,8 @@ func botRootFor(t *testing.T, s *closeFixture, terminal, id string) orchestrator
 	record["executor"] = map[string]any{"terminal_id": terminal, "backend": string(s.row.Backend), "opened_at": start.Unix() - 5}
 	raw, _ = json.Marshal(record)
 	now := time.Now()
-	if err := proposalstore.NewHandover(s.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(t.Context(), store.TableRootAssignments,
-		store.Opened{ID: id, State: a.State, Record: raw, CreatedAt: now, UpdatedAt: now}, nil); err != nil {
+	if err := proposalstore.NewHandover(s.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(t.Context(), ledger.TableRootAssignments,
+		ledger.Opened{ID: id, State: a.State, Record: raw, CreatedAt: now, UpdatedAt: now}, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.broker.RootAssignmentByID(t.Context(), id)
@@ -87,7 +88,7 @@ func explicitCloseActor(t *testing.T, s *closeFixture, repo string, fence pa.Fen
 
 func reportBotRootReady(t *testing.T, s *closeFixture, repo string, a orchestrator.RootAssignment) orchestrator.RootAssignment {
 	t.Helper()
-	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		a.ProjectDir, a.BriefedAt = repo, ownrecords.ProcessStart(s.row.PID).Unix()
 		o.Record, _ = json.Marshal(a)
 		return &o, nil, nil
@@ -106,7 +107,7 @@ func reportBotRootReady(t *testing.T, s *closeFixture, repo string, a orchestrat
 	if err := json.Unmarshal(events[s.row.ID].Payload, &report); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		var current orchestrator.RootAssignment
 		if err := json.Unmarshal(o.Record, &current); err != nil {
 			return nil, nil, err
@@ -248,7 +249,7 @@ func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 			}
 		}},
 		{name: "following run invalidates request", change: func(t *testing.T, f *closeFixture, _ orchestrator.RootAssignment) {
-			if err := f.store.Append(t.Context(), store.Event{Kind: app.EventRunLatest, Subject: f.row.ConversationID, Payload: []byte(`{}`)}); err != nil {
+			if err := f.store.Append(t.Context(), ledger.Event{Kind: app.EventRunLatest, Subject: f.row.ConversationID, Payload: []byte(`{}`)}); err != nil {
 				t.Fatal(err)
 			}
 		}},

@@ -9,19 +9,20 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 type fakeProposalRepository struct {
 	proposals      []work.Proposal
 	proposalByID   map[string]work.Proposal
-	tally          store.ProposalTally
+	tally          ledger.ProposalTally
 	decisions      []work.Decision
 	decisionByID   map[string]work.Decision
 	decisionCounts map[work.DecisionState]int64
 	todosByWork    map[string][]work.Todo
-	digests        []store.DigestRow
-	moves          []store.DigestMove
+	digests        []ledger.DigestRow
+	moves          []ledger.DigestMove
 	movesTotal     int
 	closedProps    map[work.ProposalState][]work.Proposal
 	closedDecs     map[work.DecisionState][]work.Decision
@@ -33,19 +34,19 @@ func (f *fakeProposalRepository) WriteWork(context.Context, func(*store.WorkTx) 
 	return errors.New("unexpected write in read-only fake")
 }
 
-func (f *fakeProposalRepository) Proposals(context.Context, store.ProposalQuery) ([]work.Proposal, error) {
+func (f *fakeProposalRepository) Proposals(context.Context, ledger.ProposalQuery) ([]work.Proposal, error) {
 	return f.proposals, nil
 }
 
 func (f *fakeProposalRepository) ProposalRow(_ context.Context, id string) (work.Proposal, error) {
 	row, ok := f.proposalByID[id]
 	if !ok {
-		return work.Proposal{}, store.ErrNoProposal
+		return work.Proposal{}, ledger.ErrNoProposal
 	}
 	return row, nil
 }
 
-func (f *fakeProposalRepository) ProposalTally(context.Context) (store.ProposalTally, error) {
+func (f *fakeProposalRepository) ProposalTally(context.Context) (ledger.ProposalTally, error) {
 	return f.tally, nil
 }
 
@@ -57,18 +58,18 @@ func (f *fakeProposalRepository) DueProposals(context.Context, time.Time) ([]str
 	return nil, nil
 }
 
-func (f *fakeProposalRepository) UnproposedLines(context.Context, int) ([]store.UnproposedLine, error) {
+func (f *fakeProposalRepository) UnproposedLines(context.Context, int) ([]ledger.UnproposedLine, error) {
 	return nil, nil
 }
 
-func (f *fakeProposalRepository) Decisions(context.Context, store.DecisionQuery) ([]work.Decision, error) {
+func (f *fakeProposalRepository) Decisions(context.Context, ledger.DecisionQuery) ([]work.Decision, error) {
 	return f.decisions, nil
 }
 
 func (f *fakeProposalRepository) DecisionRow(_ context.Context, id string) (work.Decision, error) {
 	row, ok := f.decisionByID[id]
 	if !ok {
-		return work.Decision{}, store.ErrNoDecision
+		return work.Decision{}, ledger.ErrNoDecision
 	}
 	return row, nil
 }
@@ -93,11 +94,11 @@ func (f *fakeProposalRepository) HasDigest(context.Context, string) (bool, error
 	return false, nil
 }
 
-func (f *fakeProposalRepository) Digests(context.Context, work.DigestKind, int64, int) ([]store.DigestRow, error) {
+func (f *fakeProposalRepository) Digests(context.Context, work.DigestKind, int64, int) ([]ledger.DigestRow, error) {
 	return f.digests, nil
 }
 
-func (f *fakeProposalRepository) MovesBetween(context.Context, time.Time, time.Time, int) ([]store.DigestMove, int, error) {
+func (f *fakeProposalRepository) MovesBetween(context.Context, time.Time, time.Time, int) ([]ledger.DigestMove, int, error) {
 	return f.moves, f.movesTotal, nil
 }
 
@@ -121,7 +122,7 @@ func (f *fakeProposalRepository) WorkBoard(context.Context, string, time.Time, i
 	return nil, false, nil
 }
 
-func (f *fakeProposalRepository) WorkTasks(context.Context, []string) (map[string][]store.BrokerRow, error) {
+func (f *fakeProposalRepository) WorkTasks(context.Context, []string) (map[string][]ledger.BrokerRow, error) {
 	return nil, nil
 }
 
@@ -144,7 +145,7 @@ func TestParticipationReadsThroughPureProposalRepositoryFake(t *testing.T) {
 	fake := &fakeProposalRepository{
 		proposals:    []work.Proposal{prop},
 		proposalByID: map[string]work.Proposal{prop.ID: prop},
-		tally: store.ProposalTally{
+		tally: ledger.ProposalTally{
 			AskTrue:     2,
 			AskFalse:    1,
 			AskedInline: 2,
@@ -156,7 +157,7 @@ func TestParticipationReadsThroughPureProposalRepositoryFake(t *testing.T) {
 		todosByWork: map[string][]work.Todo{
 			"work-1": {{ID: "t1", State: work.TodoStateOpen}},
 		},
-		digests: []store.DigestRow{
+		digests: []ledger.DigestRow{
 			{Kind: work.DigestDaily, Key: "2026-12-06", From: now, To: now.Add(time.Hour), CreatedAt: now, Body: json.RawMessage(`{"period":"2026-12-06"}`)},
 		},
 	}
@@ -212,8 +213,8 @@ func TestParticipationReadsThroughPureProposalRepositoryFake(t *testing.T) {
 	if p.now().IsZero() {
 		t.Fatal("expected non-zero now() with nil board")
 	}
-	fake.moves = []store.DigestMove{{
-		WorkMove: store.WorkMove{
+	fake.moves = []ledger.DigestMove{{
+		WorkMove: ledger.WorkMove{
 			WorkID:  "work-1",
 			From:    work.PlaceBacklog,
 			To:      work.PlaceBoard,

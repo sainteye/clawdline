@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"encoding/json"
@@ -16,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -45,7 +44,7 @@ func intSessBoardTitleFixture(t *testing.T, mode string) (*Server, context.Conte
 	_ = json.Unmarshal(body, &rec)
 	rec["executor"] = map[string]any{"terminal_id": "OLD-TERMINAL", "backend": "iterm", "opened_at": at.Unix()}
 	body, _ = json.Marshal(rec)
-	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID, State: a.State,
+	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{ID: a.ID, State: a.State,
 		Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +260,7 @@ func TestIntSessRootNamingRejectsInvalidNamesAndExistingSessionAssignments(t *te
 
 func TestIntSessRootNamingRejectsAMismatchedRootRecord(t *testing.T) {
 	s, ctx, _ := intSessBoardTitleFixture(t, "new_session")
-	_, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(ctx, store.TableRootAssignments, "root-a", func(o store.Opened) (*store.Opened, []store.Event, error) {
+	_, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(ctx, ledger.TableRootAssignments, "root-a", func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		var root orchestrator.RootAssignment
 		if err := json.Unmarshal(o.Record, &root); err != nil {
 			return nil, nil, err
@@ -276,7 +275,7 @@ func TestIntSessRootNamingRejectsAMismatchedRootRecord(t *testing.T) {
 	if rec := intSessNameBoardRoot(s, "Wrong Root", "wrong-root"); rec.Code != http.StatusConflict || intSessCodeOf(t, rec) != "root_assignment_mismatch" {
 		t.Fatalf("mismatched Root: %d %s", rec.Code, rec.Body)
 	}
-	_, err = proposalstore.NewHandover(s.store.DB()).UpdateOpened(ctx, store.TableRootAssignments, "root-a", func(o store.Opened) (*store.Opened, []store.Event, error) {
+	_, err = proposalstore.NewHandover(s.store.DB()).UpdateOpened(ctx, ledger.TableRootAssignments, "root-a", func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		var root orchestrator.RootAssignment
 		if err := json.Unmarshal(o.Record, &root); err != nil {
 			return nil, nil, err

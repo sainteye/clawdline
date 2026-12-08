@@ -11,9 +11,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -116,7 +117,7 @@ func intSessRootReminderFixture(t *testing.T, s *Server, p *intSessPane, repo st
 	p.s.Observation.Freshness = session.FreshnessCurrent
 	// Match the real inventory, which has a PID but no expected start.
 	a.BriefedAt = ownrecords.ProcessStart(p.s.PID).Unix()
-	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		o.Record, _ = json.Marshal(a)
 		return &o, nil, nil
 	}); err != nil {

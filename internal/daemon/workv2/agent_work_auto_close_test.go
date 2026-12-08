@@ -12,13 +12,14 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
@@ -105,7 +106,7 @@ func seedSweepTask(t *testing.T, f *routeFixture, p *closeSweepTerminal, repo, w
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.Tasks.Broker.CreateBrokerTask(t.Context(), store.BrokerRow{ID: r.ID, Project: repo, Repository: repo,
+	if _, err := f.store.Tasks.Broker.CreateBrokerTask(t.Context(), ledger.BrokerRow{ID: r.ID, Project: repo, Repository: repo,
 		Assistant: r.Assistant, State: string(r.State), Record: raw, CreatedAt: now, UpdatedAt: now,
 		SecretHash: orchestrator.HashSecret("fixture")}, nil); err != nil {
 		t.Fatal(err)
