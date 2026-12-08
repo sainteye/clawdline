@@ -1,6 +1,5 @@
 # Production Go types exceeding 20 pure forwarding-shell methods.
 # Format: pkg<TAB>type<TAB>forwarding_ceiling
 # Lower or remove entries with CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 go test ./internal/config
-internal/adapters/store	BrokerStore	29
-internal/app/orchestrator	Broker	65
-internal/daemon/observability	Service	25
+internal/adapters/store	BrokerStore	26
+internal/app/orchestrator	Broker	36
