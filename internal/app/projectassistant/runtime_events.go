@@ -7,9 +7,9 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func incoming(r *Engine, ctx context.Context, a *runtimeActor, e ProtocolEvent) error {
+func incoming(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEvent) error {
 	for {
-		err := incomingOnce(r, ctx, a, e)
+		err := incomingOnce(ctx, r, a, e)
 		if !collaborationAggregateConflict(err) {
 			return err
 		}
@@ -21,7 +21,7 @@ func incoming(r *Engine, ctx context.Context, a *runtimeActor, e ProtocolEvent) 
 	}
 }
 
-func incomingOnce(r *Engine, ctx context.Context, a *runtimeActor, e ProtocolEvent) error {
+func incomingOnce(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEvent) error {
 	a.mu.Lock()
 	locked := true
 	defer func() {
@@ -61,7 +61,7 @@ func incomingOnce(r *Engine, ctx context.Context, a *runtimeActor, e ProtocolEve
 			return runtimeFailure(pa.ReadOnly, "restart_continuation")
 		}
 		if e.Permission != nil {
-			return rejectRestartPermissionLocked(r, ctx, a, bot, t, e, &locked)
+			return rejectRestartPermissionLocked(ctx, r, a, bot, t, e, &locked)
 		}
 	}
 	pictures, err := roomOutputAttachment(t, e)
@@ -72,7 +72,7 @@ func incomingOnce(r *Engine, ctx context.Context, a *runtimeActor, e ProtocolEve
 		// A room or a hidden background worker has no chat the person reads.
 		return runtimeFailure(pa.ScopeDenied, "notify_person_scope")
 	}
-	if handled, err := peerPublication(r, ctx, t, e); handled {
+	if handled, err := peerPublication(ctx, r, t, e); handled {
 		return err
 	}
 	cmd := r.command(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
@@ -166,7 +166,7 @@ func (r *Engine) Publish(ctx context.Context, e ProtocolEvent) error {
 		return runtimeFailure(pa.StaleGeneration, "chat_tool")
 	}
 	defer r.release(a)
-	return incoming(r, ctx, a, e)
+	return incoming(ctx, r, a, e)
 }
 
 // DispatchWork delegates mutations to the existing claims/worktree broker.
@@ -212,7 +212,7 @@ func (r *Engine) DispatchWork(ctx context.Context, q pa.WorkRequest) (pa.WorkLin
 		// task from broker facts and refuses an unknown broker admission, so
 		// only a dispatch that never reached the broker runs now.
 		a.mu.Unlock()
-		return finishDispatch(r, ctx, a, q, fence)
+		return finishDispatch(ctx, r, a, q, fence)
 	}
 	workMutation := Mutation{Command: q.Command, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: q.TurnID}}
 	turn, readErr := r.o.Repository.Turn(ctx, a.key, q.TurnID)
@@ -229,13 +229,13 @@ func (r *Engine) DispatchWork(ctx context.Context, q pa.WorkRequest) (pa.WorkLin
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
-	return finishDispatch(r, ctx, a, q, fence)
+	return finishDispatch(ctx, r, a, q, fence)
 }
 
 // finishDispatch asks the bridge for the task and reads the persisted link
 // back. A task the broker accepted but whose link was not persisted carries
 // its task_id in the outcome-unknown failure.
-func finishDispatch(r *Engine, ctx context.Context, a *runtimeActor, q pa.WorkRequest, fence pa.Fence) (pa.WorkLink, error) {
+func finishDispatch(ctx context.Context, r *Engine, a *runtimeActor, q pa.WorkRequest, fence pa.Fence) (pa.WorkLink, error) {
 	link, err := r.o.WorkBridge.Dispatch(ctx, q)
 	if err != nil {
 		return pa.WorkLink{}, err
@@ -317,7 +317,7 @@ func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error
 	// A card raised in a member's room turn is the member's own (its fence,
 	// checked above), and is answerable only while that room still wants
 	// the turn.
-	if err = recheckRoomCard(r, ctx, p); err != nil {
+	if err = recheckRoomCard(ctx, r, p); err != nil {
 		return pa.Receipt{}, err
 	}
 	session := a.sessionState.handle()
@@ -325,7 +325,7 @@ func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error
 		return pa.Receipt{}, runtimeFailure(pa.StaleGeneration, "permission_session")
 	}
 	if strings.HasPrefix(p.NativeRequestID, sourcePermissionPrefix) {
-		return answerSourcePermission(r, ctx, a, bot, p, q)
+		return answerSourcePermission(ctx, r, a, bot, p, q)
 	}
 	// Persist unknown before the external write. A crash here is inspectable,
 	// never an automatic repeat of a native permission response.

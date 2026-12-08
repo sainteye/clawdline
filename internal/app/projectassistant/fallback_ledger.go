@@ -35,14 +35,14 @@ func observeAttempt(t *pa.Turn, tool bool) bool {
 // id is its stable call identity; retrying the journal never invokes the tool.
 // This method conveys no authority to execute or to replay an unknown effect.
 func (r *Engine) RecordToolActivity(ctx context.Context, fence pa.Fence, turnID, id string) error {
-	return recordToolActivity(r, ctx, fence, turnID, id, false)
+	return recordToolActivity(ctx, r, fence, turnID, id, false)
 }
 
 func (r *Engine) RecordToolDiscovery(ctx context.Context, fence pa.Fence, turnID, id string) error {
-	return recordToolActivity(r, ctx, fence, turnID, id, true)
+	return recordToolActivity(ctx, r, fence, turnID, id, true)
 }
 
-func recordToolActivity(r *Engine, ctx context.Context, fence pa.Fence, turnID, id string, discovery bool) error {
+func recordToolActivity(ctx context.Context, r *Engine, fence pa.Fence, turnID, id string, discovery bool) error {
 	if id == "" {
 		return runtimeFailure(pa.Invalid, "tool_activity_id")
 	}

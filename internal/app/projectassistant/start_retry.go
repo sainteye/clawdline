@@ -55,7 +55,7 @@ func keptForRetryLocked(r *Engine, a *runtimeActor, latest pa.Turn, err error) b
 	if retryUnrecordedStartLocked(r, a, latest, err) {
 		return true
 	}
-	retried, _ := retryRoutineNotStartedLocked(r, context.Background(), a, latest, err)
+	retried, _ := retryRoutineNotStartedLocked(context.Background(), r, a, latest, err)
 	return retried
 }
 

@@ -25,14 +25,14 @@ func unavailableNetworkCapabilities() pa.NetworkCapabilities {
 	return pa.NetworkCapabilities{Peer: c, Assistants: c}
 }
 
-func networkAccount(s *Service, ctx context.Context, machine string) (string, error) {
+func networkAccount(ctx context.Context, s *Service, machine string) (string, error) {
 	if s.opts.NetworkAccount != nil {
 		return s.opts.NetworkAccount(ctx)
 	}
 	return "unconfigured:" + machine, nil
 }
 
-func networkCapabilities(s *Service, ctx context.Context, account, machine string) pa.NetworkCapabilities {
+func networkCapabilities(ctx context.Context, s *Service, account, machine string) pa.NetworkCapabilities {
 	if s.opts.NetworkCapabilities == nil {
 		return unavailableNetworkCapabilities()
 	}
@@ -42,7 +42,7 @@ func networkCapabilities(s *Service, ctx context.Context, account, machine strin
 // NetworkSettings derives account and Project from current authenticated source
 // authority. The wire cannot choose an account or create network authorization.
 func (s *Service) NetworkSettings(ctx context.Context, q MemoryReadRequest) (pa.NetworkSettingsView, func(context.Context) error, error) {
-	b, a, _, _, err := memoryOwner(s, ctx, q)
+	b, a, _, _, err := memoryOwner(ctx, s, q)
 	if err != nil {
 		return pa.NetworkSettingsView{}, nil, err
 	}
@@ -50,7 +50,7 @@ func (s *Service) NetworkSettings(ctx context.Context, q MemoryReadRequest) (pa.
 	if p == nil {
 		return pa.NetworkSettingsView{}, nil, serviceFailure(pa.Unsupported, "network_settings")
 	}
-	account, err := networkAccount(s, ctx, b.Key.MachineID)
+	account, err := networkAccount(ctx, s, b.Key.MachineID)
 	if err != nil || account == "" {
 		if err == nil {
 			err = serviceFailure(pa.Unsupported, "network_account")
@@ -66,9 +66,9 @@ func (s *Service) NetworkSettings(ctx context.Context, q MemoryReadRequest) (pa.
 	if err != nil {
 		return pa.NetworkSettingsView{}, nil, err
 	}
-	out := pa.NetworkSettingsView{Fence: pa.Fence{Key: b.Key, Project: b.Project, ConversationID: c.ID, BindingID: c.BindingID, Generation: c.Generation}, BotVersion: b.Version, Settings: settings, Capabilities: networkCapabilities(s, ctx, account, b.Key.MachineID)}
+	out := pa.NetworkSettingsView{Fence: pa.Fence{Key: b.Key, Project: b.Project, ConversationID: c.ID, BindingID: c.BindingID, Generation: c.Generation}, BotVersion: b.Version, Settings: settings, Capabilities: networkCapabilities(ctx, s, account, b.Key.MachineID)}
 	check := func(ctx context.Context) error {
-		_, e := authorizeEffect(s, ctx, b.Key, false, a)
+		_, e := authorizeEffect(ctx, s, b.Key, false, a)
 		if e != nil {
 			return e
 		}
@@ -79,11 +79,11 @@ func (s *Service) NetworkSettings(ctx context.Context, q MemoryReadRequest) (pa.
 		if now.Project != b.Project || now.ConversationID != b.ConversationID {
 			return serviceFailure(pa.Revoked, "network_scope")
 		}
-		accountNow, e := networkAccount(s, ctx, b.Key.MachineID)
+		accountNow, e := networkAccount(ctx, s, b.Key.MachineID)
 		if e != nil {
 			return e
 		}
-		if accountNow != scope.AccountID || networkCapabilities(s, ctx, accountNow, b.Key.MachineID) != out.Capabilities {
+		if accountNow != scope.AccountID || networkCapabilities(ctx, s, accountNow, b.Key.MachineID) != out.Capabilities {
 			return serviceFailure(pa.Revoked, "network_source_changed")
 		}
 		settingsNow, e := p.NetworkSettings(ctx, scope)
@@ -113,14 +113,14 @@ func (s *Service) SaveNetworkSettings(ctx context.Context, q NetworkSettingsRequ
 	if b.Project != q.Fence.Project || b.ConversationID != q.Fence.ConversationID {
 		return pa.NetworkSettingsView{}, nil, serviceFailure(pa.ScopeDenied, "network_scope")
 	}
-	if _, err = authorizeEffect(s, ctx, b.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, b.Key, true, a); err != nil {
 		return pa.NetworkSettingsView{}, nil, err
 	}
 	p := s.opts.NetworkSettings
 	if p == nil {
 		return pa.NetworkSettingsView{}, nil, serviceFailure(pa.Unsupported, "network_settings")
 	}
-	account, err := networkAccount(s, ctx, b.Key.MachineID)
+	account, err := networkAccount(ctx, s, b.Key.MachineID)
 	if err != nil || account == "" {
 		if err == nil {
 			err = serviceFailure(pa.Unsupported, "network_account")
@@ -128,7 +128,7 @@ func (s *Service) SaveNetworkSettings(ctx context.Context, q NetworkSettingsRequ
 		return pa.NetworkSettingsView{}, nil, err
 	}
 	scope := pa.NetworkScope{AccountID: account, Key: b.Key, Project: b.Project}
-	caps := networkCapabilities(s, ctx, account, b.Key.MachineID)
+	caps := networkCapabilities(ctx, s, account, b.Key.MachineID)
 	_, err = p.SaveNetworkSettings(ctx, pa.NetworkSettingsWrite{Scope: scope, Fence: q.Fence, ExpectedBotVersion: q.ExpectedVersion, ExpectedRevision: q.ExpectedRevision, Patch: q.Patch}, caps)
 	if err != nil {
 		return pa.NetworkSettingsView{}, nil, err
@@ -138,7 +138,7 @@ func (s *Service) SaveNetworkSettings(ctx context.Context, q NetworkSettingsRequ
 		return out, nil, err
 	}
 	return out, func(ctx context.Context) error {
-		if _, e := authorizeEffect(s, ctx, b.Key, true, a); e != nil {
+		if _, e := authorizeEffect(ctx, s, b.Key, true, a); e != nil {
 			return e
 		}
 		return check(ctx)

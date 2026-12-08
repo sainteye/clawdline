@@ -33,8 +33,8 @@ type MemoryReadResult struct {
 
 func (r MemoryReadResult) Revalidate(ctx context.Context) error { return r.check(ctx) }
 
-func memoryOwner(s *Service, ctx context.Context, q MemoryReadRequest) (pa.Bot, Authority, pa.ProjectResolution, string, error) {
-	a, err := readViewAuthority(s, ctx, q.Key)
+func memoryOwner(ctx context.Context, s *Service, q MemoryReadRequest) (pa.Bot, Authority, pa.ProjectResolution, string, error) {
+	a, err := readViewAuthority(ctx, s, q.Key)
 	if err != nil {
 		return pa.Bot{}, a, pa.ProjectResolution{}, "", err
 	}
@@ -83,7 +83,7 @@ func (s *Service) ReadMemory(ctx context.Context, q MemoryReadRequest) (MemoryRe
 	if q.EntryID == "" && (q.Revision != "" || !projectPage && (q.Layer != "" || q.SourceEpoch != "")) {
 		return MemoryReadResult{}, serviceFailure(pa.Invalid, "memory_list")
 	}
-	b, _, resolved, epoch, err := memoryOwner(s, ctx, q)
+	b, _, resolved, epoch, err := memoryOwner(ctx, s, q)
 	if err != nil {
 		return MemoryReadResult{}, err
 	}
@@ -155,7 +155,7 @@ func (s *Service) ReadMemory(ctx context.Context, q MemoryReadRequest) (MemoryRe
 		out.View.Layers = []pa.MemoryLayer{} // detail does not repeat previews
 	}
 	out.check = func(ctx context.Context) error {
-		current, _, _, e, err := memoryOwner(s, ctx, q)
+		current, _, _, e, err := memoryOwner(ctx, s, q)
 		if err != nil {
 			return err
 		}

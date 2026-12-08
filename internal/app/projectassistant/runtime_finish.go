@@ -142,15 +142,15 @@ func promptQuoteText(export Export, message pa.Message, fence pa.Fence) (*Prompt
 	return &PromptQuote{MessageID: message.ID, Text: text}, nil
 }
 
-func finishLocked(r *Engine, ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text string, cause error) error {
-	return finishWithContextLocked(r, ctx, a, t, state, text, text, cause, pa.ContextSample{})
+func finishLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, state pa.TurnState, text string, cause error) error {
+	return finishWithContextLocked(ctx, r, a, t, state, text, text, cause, pa.ContextSample{})
 }
 
 // text is the chat's fallback reply; answer is what a correlated Bot reply
 // or a forwarded decision carries to the requester.
-func finishWithContextLocked(r *Engine, ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
+func finishWithContextLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
 	for {
-		err := finishOnceLocked(r, ctx, a, t, state, text, answer, cause, usage)
+		err := finishOnceLocked(ctx, r, a, t, state, text, answer, cause, usage)
 		if !collaborationAggregateConflict(err) {
 			return err
 		}
@@ -229,7 +229,7 @@ func hasNativeTurnReaction(export Export, bot pa.Bot, t pa.Turn) bool {
 	return false
 }
 
-func resolveFinishRoutine(r *Engine, ctx context.Context, key pa.BotKey, export *Export, t pa.Turn, state pa.TurnState) (*pa.RoutineRun, *pa.Routine, error) {
+func resolveFinishRoutine(ctx context.Context, r *Engine, key pa.BotKey, export *Export, t pa.Turn, state pa.TurnState) (*pa.RoutineRun, *pa.Routine, error) {
 	if t.RoutineRunID == "" {
 		return nil, nil, nil
 	}
@@ -270,7 +270,7 @@ func resolveFinishRoutine(r *Engine, ctx context.Context, key pa.BotKey, export 
 	return run, routine, nil
 }
 
-func finishOnceLocked(r *Engine, ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
+func finishOnceLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
 	bot, err := r.o.Repository.Bot(ctx, a.key)
 	if err != nil {
 		return err
@@ -321,7 +321,7 @@ func finishOnceLocked(r *Engine, ctx context.Context, a *runtimeActor, t pa.Turn
 		trace := pa.Trace{TurnID: t.ID, Category: "no_visible_reply", Complete: true}
 		events = append(events, pa.Event{Fence: t.Fence, Kind: pa.TraceUpdated, Trace: &trace})
 	}
-	run, routine, err := resolveFinishRoutine(r, ctx, a.key, &export, t, state)
+	run, routine, err := resolveFinishRoutine(ctx, r, a.key, &export, t, state)
 	if err != nil {
 		return err
 	}
@@ -351,7 +351,7 @@ func finishOnceLocked(r *Engine, ctx context.Context, a *runtimeActor, t pa.Turn
 		if err != nil {
 			return err
 		}
-		if m, err = prepareMutation(r, ctx, bot, m); err != nil {
+		if m, err = prepareMutation(ctx, r, bot, m); err != nil {
 			return err
 		}
 		_, err = p.FinishExchange(ctx, m, answer)
@@ -359,14 +359,14 @@ func finishOnceLocked(r *Engine, ctx context.Context, a *runtimeActor, t pa.Turn
 			return err
 		}
 	} else if t.Room != nil {
-		if err = finishRoomTurn(r, ctx, bot, m, text); err != nil {
+		if err = finishRoomTurn(ctx, r, bot, m, text); err != nil {
 			return err
 		}
 	} else if _, err = r.mutate(ctx, bot, m); err != nil {
 		return err
 	}
 	if t.DecisionExchangeID != "" {
-		return forwardDecision(r, ctx, bot.Key, t, answer)
+		return forwardDecision(ctx, r, bot.Key, t, answer)
 	}
 	return nil
 }

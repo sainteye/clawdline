@@ -178,12 +178,12 @@ func closeSession(r *Engine, a *runtimeActor, session ProviderSession) error {
 	return nil
 }
 
-func stopPendingLocked(r *Engine, ctx context.Context, a *runtimeActor) error {
+func stopPendingLocked(ctx context.Context, r *Engine, a *runtimeActor) error {
 	a.stopped.Store(true)
 	if a.cancel != nil {
 		a.cancel()
 	}
-	if err := retrySteeringLocked(r, ctx, a); err != nil {
+	if err := retrySteeringLocked(ctx, r, a); err != nil {
 		return err
 	}
 	if err := QuiesceHistoryFor(ctx, r.o.Repository, r.o.Clock, r.o.ID, a.key, unknownField(r)); err != nil {
@@ -192,10 +192,10 @@ func stopPendingLocked(r *Engine, ctx context.Context, a *runtimeActor) error {
 	if unknownField(r) == RestartField {
 		return nil
 	}
-	return cancelDueFollowUpsLocked(r, ctx, a)
+	return cancelDueFollowUpsLocked(ctx, r, a)
 }
 
-func cancelDueFollowUpsLocked(r *Engine, ctx context.Context, a *runtimeActor) error {
+func cancelDueFollowUpsLocked(ctx context.Context, r *Engine, a *runtimeActor) error {
 	x, err := r.o.Repository.Export(ctx, a.key)
 	if err != nil {
 		return err
@@ -411,7 +411,7 @@ func terminalPermissionState(offer pa.PermissionOffer, turnState pa.TurnState, n
 
 // Close seals admission before cancellation. It is bounded by the existing
 // cleanup policy and never detaches an outstanding Open/Close owner.
-func (r *Engine) Close(ctx context.Context) error { return shutdown(r, ctx, nil) }
+func (r *Engine) Close(ctx context.Context) error { return shutdown(ctx, r, nil) }
 
 // SealForRestart closes admission before the Host starts withdrawing its
 // dependencies. Existing workers see restart cancellation during that window.
@@ -429,7 +429,7 @@ func (r *Engine) SealForRestart() {
 // CloseForRestart waits for owned cleanup during the daemon's own shutdown.
 func (r *Engine) CloseForRestart(ctx context.Context) error {
 	r.SealForRestart()
-	return shutdown(r, ctx, nil)
+	return shutdown(ctx, r, nil)
 }
 
 func unknownField(r *Engine) string {
@@ -441,7 +441,7 @@ func unknownField(r *Engine) string {
 	return "execution"
 }
 
-func shutdown(r *Engine, ctx context.Context, project *pa.ProjectSelection) error {
+func shutdown(ctx context.Context, r *Engine, project *pa.ProjectSelection) error {
 	ctx, cancel := context.WithTimeout(ctx, r.o.Limits.CleanupTimeout)
 	defer cancel()
 	matches := func(a *runtimeActor) bool {
@@ -488,7 +488,7 @@ func shutdown(r *Engine, ctx context.Context, project *pa.ProjectSelection) erro
 		changed := r.changed
 		r.mu.Unlock()
 		if !remaining {
-			return settleParkedSteeringForShutdown(r, ctx, project)
+			return settleParkedSteeringForShutdown(ctx, r, project)
 		}
 		if unresolved {
 			return runtimeFailure(pa.ExecutionEffectUnknown, "owned_cleanup")
@@ -503,7 +503,7 @@ func shutdown(r *Engine, ctx context.Context, project *pa.ProjectSelection) erro
 
 // A released actor can still have a confirmed native answer awaiting storage.
 // Once the runtime is sealed, flush those answers before quiescing their queues.
-func settleParkedSteeringForShutdown(r *Engine, ctx context.Context, project *pa.ProjectSelection) error {
+func settleParkedSteeringForShutdown(ctx context.Context, r *Engine, project *pa.ProjectSelection) error {
 	r.mu.Lock()
 	var parked []*steeringSettlement
 	for _, pending := range r.steeringSettlements {
@@ -524,7 +524,7 @@ func settleParkedSteeringForShutdown(r *Engine, ctx context.Context, project *pa
 	for _, pending := range parked {
 		a := &runtimeActor{key: pending.command.Key, steeringSettlement: pending}
 		a.mu.Lock()
-		err = errors.Join(err, stopPendingLocked(r, ctx, a))
+		err = errors.Join(err, stopPendingLocked(ctx, r, a))
 		a.mu.Unlock()
 		if ctx.Err() != nil {
 			break
@@ -676,12 +676,12 @@ func retryCleanupWith(r *Engine, a *runtimeActor, force bool) {
 	a.mu.Lock()
 	var err error
 	if a.completion != nil {
-		err = finishWithContextLocked(r, ctx, a, a.completion.turn, pa.TurnSucceeded, a.completion.text, a.completion.answer, nil, pa.ContextSample{})
+		err = finishWithContextLocked(ctx, r, a, a.completion.turn, pa.TurnSucceeded, a.completion.text, a.completion.answer, nil, pa.ContextSample{})
 		if err == nil {
 			a.completion = nil
 		}
 	} else if !a.maintenance {
-		err = stopPendingLocked(r, ctx, a)
+		err = stopPendingLocked(ctx, r, a)
 	}
 	a.mu.Unlock()
 	cancel()

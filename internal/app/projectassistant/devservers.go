@@ -95,10 +95,10 @@ func (s *Service) ControlDevServer(ctx context.Context, q DevServerControl) (Dev
 	if err != nil {
 		return DevServerResult{}, err
 	}
-	if _, err := authorizeEffect(s, ctx, q.Key, true, a); err != nil {
+	if _, err := authorizeEffect(ctx, s, q.Key, true, a); err != nil {
 		return DevServerResult{}, err
 	}
-	return s.opts.DevServers.Control(ctx, q.Key, bot.Project, HumanServerAuthority{Principal: a.PrincipalID, Check: func(ctx context.Context) error { _, err := authorizeEffect(s, ctx, q.Key, true, a); return err }}, q)
+	return s.opts.DevServers.Control(ctx, q.Key, bot.Project, HumanServerAuthority{Principal: a.PrincipalID, Check: func(ctx context.Context) error { _, err := authorizeEffect(ctx, s, q.Key, true, a); return err }}, q)
 }
 
 type DevServerLog struct {

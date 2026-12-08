@@ -67,7 +67,7 @@ func heldAutomaticWork(x Export, turnID string) int {
 // queued: a review admitted after the restart waits behind the interrupted
 // turn exactly like work already queued when the restart was decided, and
 // is released the same way instead of waiting for the person's next message.
-func releaseLateReview(r *Engine, ctx context.Context, key pa.BotKey) error {
+func releaseLateReview(ctx context.Context, r *Engine, key pa.BotKey) error {
 	if err := r.ResumeInterrupted(ctx, key); err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func (r *Engine) ResumeInterrupted(ctx context.Context, key pa.BotKey) error {
 	}
 	t, ok := restartSource(pending)
 	if !ok {
-		return declined(r, ctx, key, pending)
+		return declined(ctx, r, key, pending)
 	}
 	command := r.command(key, pa.SendOperation, pa.RestartContinuationPrefix+t.ID, t.ID)
 	if receipt, err := r.o.Repository.Receipt(ctx, command); err != nil || receipt != nil {
@@ -125,9 +125,9 @@ func (r *Engine) ResumeInterrupted(ctx context.Context, key pa.BotKey) error {
 	task := pa.WorkCompletionTask(t)
 	if !restartOrigin(t) || t.StartedAt == nil || len(t.Attempts) > 0 || pa.RestartSessionMode(x.Bot.Agent) == "" ||
 		interruptedPermission(t, x.Permissions) || openRestartTool(x, t) {
-		return declined(r, ctx, key, pending)
+		return declined(ctx, r, key, pending)
 	}
-	if card, e := handoffForTurn(r, ctx, t); e != nil || card != nil {
+	if card, e := handoffForTurn(ctx, r, t); e != nil || card != nil {
 		return e
 	}
 	binding, err := r.o.Repository.Binding(ctx, key, t.Fence.BindingID)
@@ -135,13 +135,13 @@ func (r *Engine) ResumeInterrupted(ctx context.Context, key pa.BotKey) error {
 		return nil
 	}
 	if !matchesRestartBinding(x, t.ID, binding) {
-		return declined(r, ctx, key, pending)
+		return declined(ctx, r, key, pending)
 	}
 	feature, source, err := r.o.Authorize(ctx, key)
 	if err != nil {
 		return err
 	}
-	if err = checkNativeHistory(r, ctx, binding); err != nil {
+	if err = checkNativeHistory(ctx, r, binding); err != nil {
 		return err
 	}
 	for _, message := range x.Messages {
@@ -151,7 +151,7 @@ func (r *Engine) ResumeInterrupted(ctx context.Context, key pa.BotKey) error {
 		quote := ""
 		if task != "" {
 			if err = checkWorkCompletion(x, task, message.QuoteMessageID, true); err != nil {
-				return declined(r, ctx, key, pending)
+				return declined(ctx, r, key, pending)
 			}
 			quote = message.QuoteMessageID
 		}
@@ -159,7 +159,7 @@ func (r *Engine) ResumeInterrupted(ctx context.Context, key pa.BotKey) error {
 			Message: pa.SendMessage{Fence: currentFence(x.Bot, x.Conversation), Text: resumePrompt, QuoteMessageID: quote}})
 		return err
 	}
-	return declined(r, ctx, key, pending)
+	return declined(ctx, r, key, pending)
 }
 
 // restartNotRepeatedPrefix names the chat notice that an interrupted turn
@@ -173,7 +173,7 @@ const restartNotRepeatedPrefix = "restart-not-repeated-"
 // unknown turn does; nothing runs meanwhile and something waits behind them.
 // The old execution receipt stays unknown, a visible notice says the turn was
 // not repeated, and the next prompt starts with restartNotRepeatedPrompt.
-func releaseDeclinedRestart(r *Engine, ctx context.Context, key pa.BotKey, pending []pa.Turn) (bool, error) {
+func releaseDeclinedRestart(ctx context.Context, r *Engine, key pa.BotKey, pending []pa.Turn) (bool, error) {
 	var unknown []pa.Turn
 	queued := false
 	for _, t := range pending {
@@ -227,8 +227,8 @@ func releaseDeclinedRestart(r *Engine, ctx context.Context, key pa.BotKey, pendi
 	return true, nil
 }
 
-func declined(r *Engine, ctx context.Context, key pa.BotKey, pending []pa.Turn) error {
-	_, err := releaseDeclinedRestart(r, ctx, key, pending)
+func declined(ctx context.Context, r *Engine, key pa.BotKey, pending []pa.Turn) error {
+	_, err := releaseDeclinedRestart(ctx, r, key, pending)
 	return err
 }
 
@@ -291,7 +291,7 @@ func openRestartTool(x Export, t pa.Turn) bool {
 
 // The durable admission receipt identifies the queue entry across restarts.
 // An interrupted recovery itself is left for inspection, never replayed.
-func restartQueueHead(r *Engine, ctx context.Context, key pa.BotKey, pending []pa.Turn) (*pa.Turn, bool, error) {
+func restartQueueHead(ctx context.Context, r *Engine, key pa.BotKey, pending []pa.Turn) (*pa.Turn, bool, error) {
 	old, ok := restartSource(pending)
 	if !ok {
 		return nil, false, nil
@@ -311,7 +311,7 @@ func restartQueueHead(r *Engine, ctx context.Context, key pa.BotKey, pending []p
 	if resume.State == pa.TurnFailed || resume.State == pa.TurnCancelled {
 		// The continuation ended without settling its source; nothing will
 		// resume it, so the queue behind it is released without a repeat.
-		released, err := releaseDeclinedRestart(r, ctx, key, pending)
+		released, err := releaseDeclinedRestart(ctx, r, key, pending)
 		return nil, released, err
 	}
 	if resume.State != pa.TurnSucceeded {

@@ -28,7 +28,7 @@ type LoginNative interface {
 }
 
 func (s *Service) LoginProfiles(ctx context.Context, q MemoryReadRequest, agent pa.Agent) ([]pa.LoginProfile, func(context.Context) error, error) {
-	_, _, _, epoch, err := memoryOwner(s, ctx, q)
+	_, _, _, epoch, err := memoryOwner(ctx, s, q)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -37,7 +37,7 @@ func (s *Service) LoginProfiles(ctx context.Context, q MemoryReadRequest, agent 
 	}
 	out, err := s.opts.LoginProfiles.List(ctx, agent)
 	check := func(ctx context.Context) error {
-		_, _, _, now, e := memoryOwner(s, ctx, q)
+		_, _, _, now, e := memoryOwner(ctx, s, q)
 		if e != nil {
 			return e
 		}
@@ -53,20 +53,20 @@ func (s *Service) LoginProfiles(ctx context.Context, q MemoryReadRequest, agent 
 }
 
 func (s *Service) LoginProfileAction(ctx context.Context, q pa.LoginProfileAction) (pa.LoginProfile, func(context.Context) error, error) {
-	return loginProfileAction(s, ctx, q, nil, false)
+	return loginProfileAction(ctx, s, q, nil, false)
 }
 
 // SubmitLoginSecret is a dedicated person-to-source input. The value is never
 // part of a canonical command, receipt, model context or ordinary edit shape.
 func (s *Service) SubmitLoginSecret(ctx context.Context, q pa.LoginProfileAction, value []byte) (pa.LoginProfile, func(context.Context) error, error) {
-	return loginProfileAction(s, ctx, q, value, true)
+	return loginProfileAction(ctx, s, q, value, true)
 }
-func loginProfileAction(s *Service, ctx context.Context, q pa.LoginProfileAction, value []byte, secret bool) (pa.LoginProfile, func(context.Context) error, error) {
-	b, a, resolved, epoch, err := memoryOwner(s, ctx, MemoryReadRequest{Key: q.Command.Key, ConversationID: q.Fence.ConversationID})
+func loginProfileAction(ctx context.Context, s *Service, q pa.LoginProfileAction, value []byte, secret bool) (pa.LoginProfile, func(context.Context) error, error) {
+	b, a, resolved, epoch, err := memoryOwner(ctx, s, MemoryReadRequest{Key: q.Command.Key, ConversationID: q.Fence.ConversationID})
 	if err != nil {
 		return pa.LoginProfile{}, nil, err
 	}
-	if _, err = authorizeEffect(s, ctx, b.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, b.Key, true, a); err != nil {
 		return pa.LoginProfile{}, nil, err
 	}
 	if s.opts.LoginProfiles == nil {
@@ -85,14 +85,14 @@ func loginProfileAction(s *Service, ctx context.Context, q pa.LoginProfileAction
 		return pa.LoginProfile{}, nil, err
 	}
 	check := func(ctx context.Context) error {
-		current, _, _, now, e := memoryOwner(s, ctx, MemoryReadRequest{Key: b.Key, ConversationID: b.ConversationID})
+		current, _, _, now, e := memoryOwner(ctx, s, MemoryReadRequest{Key: b.Key, ConversationID: b.ConversationID})
 		if e != nil {
 			return e
 		}
 		if now != epoch || current.Project != b.Project {
 			return serviceFailure(pa.Revoked, "login_profiles_source")
 		}
-		_, e = authorizeEffect(s, ctx, b.Key, true, a)
+		_, e = authorizeEffect(ctx, s, b.Key, true, a)
 		return e
 	}
 	admit := func(ctx context.Context) error {
@@ -133,7 +133,7 @@ func loginProfileAction(s *Service, ctx context.Context, q pa.LoginProfileAction
 	return out, check, err
 }
 
-func validateLoginSelection(s *Service, ctx context.Context, b pa.Bot) error {
+func validateLoginSelection(ctx context.Context, s *Service, b pa.Bot) error {
 	if (b.Agent == pa.Grok || b.Agent == pa.Gemini) && b.LoginProfile != "" {
 		return serviceFailure(pa.Unsupported, "login_profile_agent")
 	}

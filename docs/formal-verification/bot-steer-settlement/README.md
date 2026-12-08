@@ -16,7 +16,7 @@ Code correspondence checked at `70da3f090`.
 
 | Model step | Code |
 | --- | --- |
-| `StartSteer` | [`commitSteerStartLocked`](../../../internal/app/projectassistant/send_now_start.go) commits `Turn.StartSteer` with the `runtime-steer-start` receipt before any native call. A failed commit writes nothing, which the model leaves as no step. |
+| `StartSteer` | [`commitSteerStartLocked`](../../../internal/app/projectassistant/send_now.go) commits `Turn.StartSteer` with the `runtime-steer-start` receipt before any native call. A failed commit writes nothing, which the model leaves as no step. |
 | `Native` | [`steerWhileUnlocked`](../../../internal/app/projectassistant/send_now.go) makes the one native call; `applyOutcome` maps `injected` to joined, `promptRequired` and `later` to next, `SteerNotSent` to refused. An ambiguous error is `lost`: the agent may have consumed the input. |
 | `Settle` | [`settleSteeringOnceLocked`](../../../internal/app/projectassistant/send_now.go) writes the answer in one mutation through `Turn.SettleSteer`: joined → succeeded with `JoinedTurnID`; next or refused → queued with a fallback reason; lost → unknown/`steer_unknown` through `Turn.Finish` (since `c5bfabf0e`). `TurnMoveAllowed` admits queued → unknown only from a steering turn. |
 | `SettleReplyLost`, `ClearSettled` | The same write lands but its reply is lost; the next pass finds the turn no longer queued with `Steering` and replays the receipt or drops the settlement. |

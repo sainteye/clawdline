@@ -43,7 +43,7 @@ func (r *Engine) NativeContext(ctx context.Context, fence pa.Fence, readCheck fu
 	if err := readCheck(); err != nil {
 		return unknown, err
 	}
-	before, live, err := nativeContextBinding(r, ctx, a, fence, readFacts)
+	before, live, err := nativeContextBinding(ctx, r, a, fence, readFacts)
 	if err != nil || !live {
 		return unknown, err
 	}
@@ -64,7 +64,7 @@ func (r *Engine) NativeContext(ctx context.Context, fence pa.Fence, readCheck fu
 	if err := readCheck(); err != nil {
 		return unknown, err
 	}
-	after, live, err := nativeContextBinding(r, ctx, a, fence, readFacts)
+	after, live, err := nativeContextBinding(ctx, r, a, fence, readFacts)
 	if err != nil || !live {
 		return unknown, err
 	}
@@ -82,7 +82,7 @@ func (r *Engine) NativeContext(ctx context.Context, fence pa.Fence, readCheck fu
 
 // The caller holds actor.mu. Recheck persisted authority on both sides of the
 // optional native read; an old process handle is not current binding authority.
-func nativeContextBinding(r *Engine, ctx context.Context, a *runtimeActor, fence pa.Fence, readFacts NativeContextRead) (pa.ExecutionBinding, bool, error) {
+func nativeContextBinding(ctx context.Context, r *Engine, a *runtimeActor, fence pa.Fence, readFacts NativeContextRead) (pa.ExecutionBinding, bool, error) {
 	var empty pa.ExecutionBinding
 	if err := ctx.Err(); err != nil {
 		return empty, false, err

@@ -29,7 +29,7 @@ const (
 // admitCompaction runs under the actor lock after receipt replay, so a
 // repeated idempotency key has already returned the first receipt. Every
 // refusal here is typed and writes nothing.
-func admitCompaction(r *Engine, ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, pending []pa.Turn, s Submission) error {
+func admitCompaction(ctx context.Context, r *Engine, a *runtimeActor, bot pa.Bot, c pa.Conversation, pending []pa.Turn, s Submission) error {
 	m := s.Message
 	if s.Notice || s.LeadCall || s.Network != nil || s.Room != nil || m.Handoff != nil || m.QuoteMessageID != "" ||
 		len(m.Attachments) > 0 || len(m.UploadIDs) > 0 || m.Text != compactRequestText {

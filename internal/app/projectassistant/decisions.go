@@ -125,7 +125,7 @@ func (r *Engine) ProposeMemory(ctx context.Context, fence pa.Fence, turnID, text
 
 // forwardDecision sends the result of the person's answer turn back to the
 // Bot that was waiting for it.
-func forwardDecision(r *Engine, ctx context.Context, key pa.BotKey, t pa.Turn, text string) error {
+func forwardDecision(ctx context.Context, r *Engine, key pa.BotKey, t pa.Turn, text string) error {
 	p, err := decisions(r)
 	if err != nil {
 		return err
@@ -145,9 +145,9 @@ func forwardDecision(r *Engine, ctx context.Context, key pa.BotKey, t pa.Turn, t
 // A press whose reply was lost replays its receipt before any state check,
 // so the same answer never turns into "already answered". Every refusal
 // before Submit has written nothing and stays a typed, retryable one.
-func answerDecision(s *Service, ctx context.Context, c pa.Command, answer pa.PermissionAnswer, offer pa.PermissionOffer, a Authority) (pa.Receipt, error) {
+func answerDecision(ctx context.Context, s *Service, c pa.Command, answer pa.PermissionAnswer, offer pa.PermissionOffer, a Authority) (pa.Receipt, error) {
 	if offer.Kind == pa.DecisionOfferKind && offer.Decision != nil && offer.Decision.Memory != "" {
-		return answerMemoryProposal(s, ctx, c, answer, offer, a)
+		return answerMemoryProposal(ctx, s, c, answer, offer, a)
 	}
 	text, err := pa.DecisionAnswerText(offer, answer)
 	if err != nil {
@@ -194,7 +194,7 @@ func answerDecision(s *Service, ctx context.Context, c pa.Command, answer pa.Per
 		return pa.Receipt{}, err
 	}
 	authorityCheck := func(ctx context.Context) error {
-		_, e := authorizeEffect(s, ctx, c.Key, true, a)
+		_, e := authorizeEffect(ctx, s, c.Key, true, a)
 		return e
 	}
 	return s.opts.Runtime.Submit(ctx, Submission{Command: cmd, Message: message, CallerReaderID: a.ReaderID, Decision: &resolved, InputOwner: InputOwner{Authority: readViewBinding(a)}, AuthorityCheck: authorityCheck, Feature: a.Feature, Source: a.Source})
@@ -213,7 +213,7 @@ type decisionAnswerPayload struct {
 // As for any decision, a repeated press replays its receipt before any state
 // check; the entry is written before the card resolves, and a retried press
 // finds the entry already there, so a failed resolve never loses it.
-func answerMemoryProposal(s *Service, ctx context.Context, c pa.Command, answer pa.PermissionAnswer, offer pa.PermissionOffer, a Authority) (pa.Receipt, error) {
+func answerMemoryProposal(ctx context.Context, s *Service, c pa.Command, answer pa.PermissionAnswer, offer pa.PermissionOffer, a Authority) (pa.Receipt, error) {
 	if answer.Text != "" || answer.OptionID != pa.MemorySaveOptionID && answer.OptionID != pa.MemorySkipOptionID {
 		return pa.Receipt{}, serviceFailure(pa.Invalid, "memory_answer")
 	}
@@ -241,7 +241,7 @@ func answerMemoryProposal(s *Service, ctx context.Context, c pa.Command, answer 
 		return pa.Receipt{}, err
 	}
 	if answer.OptionID == pa.MemorySaveOptionID {
-		if err = saveProposedMemory(s, ctx, c, offer, bot, a); err != nil {
+		if err = saveProposedMemory(ctx, s, c, offer, bot, a); err != nil {
 			return pa.Receipt{}, err
 		}
 		// Saving advanced the Bot's version; resolve against the current one.
@@ -249,7 +249,7 @@ func answerMemoryProposal(s *Service, ctx context.Context, c pa.Command, answer 
 			return pa.Receipt{}, err
 		}
 	}
-	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	resolved := offer
@@ -265,7 +265,7 @@ func answerMemoryProposal(s *Service, ctx context.Context, c pa.Command, answer 
 	return s.opts.Repository.Commit(ctx, m)
 }
 
-func saveProposedMemory(s *Service, ctx context.Context, c pa.Command, offer pa.PermissionOffer, bot pa.Bot, a Authority) error {
+func saveProposedMemory(ctx context.Context, s *Service, c pa.Command, offer pa.PermissionOffer, bot pa.Bot, a Authority) error {
 	id := pa.MemoryProposalEntryID(offer.ID)
 	x, err := s.opts.Repository.Export(ctx, bot.Key)
 	if err != nil {
@@ -291,7 +291,7 @@ func saveProposedMemory(s *Service, ctx context.Context, c pa.Command, offer pa.
 	if err != nil {
 		return err
 	}
-	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return err
 	}
 	_, err = s.opts.Memory.Save(ctx, MemoryWrite{Command: cmd, Entry: entry, ExpectedRevision: current.Revision})

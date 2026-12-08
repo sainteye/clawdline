@@ -91,7 +91,7 @@ func NewTeamCoordinator(o TeamCoordinatorOptions) (*TeamCoordinator, error) {
 	return &TeamCoordinator{o: o, pending: map[string]*teamPending{}}, nil
 }
 
-// teampolicy.ManagerContext validates the real running turn and its binding. Neither a
+// ManagerContext validates the real running turn and its binding. Neither a
 // peer Bot's review request nor a stale native session may manage the team.
 func (r *Engine) ManagerContext(ctx context.Context, fence pa.Fence, turnID string) (teampolicy.ManagerContext, error) {
 	bot, err := r.o.Repository.Bot(ctx, fence.Key)
@@ -123,7 +123,7 @@ func (r *Engine) ManagerContext(ctx context.Context, fence pa.Fence, turnID stri
 		return teampolicy.ManagerContext{}, serviceFailure(pa.ScopeDenied, "bot_request_tools")
 	}
 	if t.Room != nil {
-		if err = admitRoomTurn(r, ctx, *t.Room); err != nil {
+		if err = admitRoomTurn(ctx, r, *t.Room); err != nil {
 			return teampolicy.ManagerContext{}, err
 		}
 	}
@@ -367,5 +367,5 @@ func (s *Service) AnswerTeamPlan(ctx context.Context, cmd pa.Command, id string,
 		_, err = s.Answer(ctx, cmd, pa.PermissionAnswer{Fence: card.Fence, TurnID: card.TurnID, OfferID: id, OptionID: option})
 		return state, err
 	}
-	return t.Decide(ctx, cmd.Key, id, allow, a.Source, func(ctx context.Context) error { _, err := authorizeEffect(s, ctx, cmd.Key, true, a); return err })
+	return t.Decide(ctx, cmd.Key, id, allow, a.Source, func(ctx context.Context) error { _, err := authorizeEffect(ctx, s, cmd.Key, true, a); return err })
 }

@@ -66,7 +66,7 @@ func attemptPrompt(s *attemptStart, filtered pa.ContextSnapshot) (string, *Sessi
 	return text, handoff, nil
 }
 
-func claimAttemptHandoff(r *Engine, ctx context.Context, s *attemptStart, handoff *SessionHandoff) error {
+func claimAttemptHandoff(ctx context.Context, r *Engine, s *attemptStart, handoff *SessionHandoff) error {
 	if handoff == nil {
 		return runtimeFailure(pa.ContextStale, "handoff_native_opening")
 	}

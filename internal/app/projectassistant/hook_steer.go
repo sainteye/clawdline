@@ -13,7 +13,7 @@ import (
 // turn, and returns their formatted prompt inputs. Any picture-bearing or
 // ineligible turn stops claiming so FIFO order is preserved and pictures stay
 // queued.
-func pullHookSteer(r *Engine, ctx context.Context, a *runtimeActor) ([]PromptRequest, error) {
+func pullHookSteer(ctx context.Context, r *Engine, a *runtimeActor) ([]PromptRequest, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	running := a.turnID
@@ -68,11 +68,11 @@ func pullHookSteer(r *Engine, ctx context.Context, a *runtimeActor) ([]PromptReq
 			// stop here to preserve FIFO ordering and leave them queued.
 			break
 		}
-		input, err := steeringInput(r, ctx, t, active, msg)
+		input, err := steeringInput(ctx, r, t, active, msg)
 		if err != nil || len(input.Images) > 0 {
 			break
 		}
-		joined, err := settleHookSteerTurnLocked(r, ctx, a, t, running)
+		joined, err := settleHookSteerTurnLocked(ctx, r, a, t, running)
 		if err != nil {
 			break
 		}
@@ -109,7 +109,7 @@ func hookSteerTurnEligible(t, active pa.Turn, explicitSendNow bool) bool {
 	return t.Origin == pa.HostNoticeOrigin && strings.HasPrefix(t.IdempotencyKey, pa.WorkCompletionPrefix)
 }
 
-func settleHookSteerTurnLocked(r *Engine, ctx context.Context, a *runtimeActor, t pa.Turn, running string) (pa.Turn, error) {
+func settleHookSteerTurnLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, running string) (pa.Turn, error) {
 	cmd := r.command(a.key, pa.SendNowOperation, "runtime-hook-steer-"+t.ID, pa.Command{
 		Key:            a.key,
 		IdempotencyKey: t.IdempotencyKey,

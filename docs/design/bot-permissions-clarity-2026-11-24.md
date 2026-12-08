@@ -94,7 +94,7 @@ This is the complete list. The combined effect must account for all of it.
 | P8 | Dispatch into another Project | other Bots | a human-only card that `approve` cannot answer; "Always" saves a visible, revocable Bot-to-Project rule, after which no card is shown | `host.go:387-397`; `dispatch_rules.go:15-17`, `:178-238`; `runtime_source_permissions.go:106-113` |
 | P9 | Lead `manage_bots` | Lead, on a direct person turn | can create, edit (including another Bot's `permission_policy` and `mode`), stop and delete Bots with no second card | `project_assistants_lead_control.go:21-25`, `:183-208`; `docs/project-assistants-owned-mcp.md:233-251` |
 | P10 | Team plans by a non-Lead manager | Bots with team management | always a human-only card | `runtime_source_permissions.go:115-132`; `host.go:230-244` |
-| P11 | Inherited ceiling for managed Bots | Bots created by a manager | inherit the creator's policy and mode; cannot be raised | `team_management_policy.go:128-167` |
+| P11 | Inherited ceiling for managed Bots | Bots created by a manager | inherit the creator's policy and mode; cannot be raised | `internal/app/projectassistant/teampolicy/policy.go` |
 
 Not a Bot path but often confused with it: a root's `clawdline dispatch` uses the dispatch
 permission setting. There, Codex `full` means workspace-write with network and the `auto_review`

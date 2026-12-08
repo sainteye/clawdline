@@ -28,7 +28,7 @@ type queueEditor interface {
 
 func (s *Service) EditQueue(ctx context.Context, q QueueEditRequest) (pa.Receipt, error) {
 	// Queue editing is scoped to the human's own chat, not a hidden worker.
-	if _, background, err := backgroundChannel(s, ctx, q.Command.Key); err != nil {
+	if _, background, err := backgroundChannel(ctx, s, q.Command.Key); err != nil {
 		return pa.Receipt{}, err
 	} else if background {
 		return pa.Receipt{}, serviceFailure(pa.ScopeDenied, "queue_edit")
@@ -64,7 +64,7 @@ func (s *Service) EditQueue(ctx context.Context, q QueueEditRequest) (pa.Receipt
 		return pa.Receipt{}, serviceFailure(pa.Unsupported, "queue_edit")
 	}
 	check := func(ctx context.Context) error {
-		_, err := authorizeEffect(s, ctx, q.Command.Key, true, a)
+		_, err := authorizeEffect(ctx, s, q.Command.Key, true, a)
 		return err
 	}
 	return editor.EditQueue(ctx, q, check)
@@ -121,7 +121,7 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 	var edited *pa.Message
 	switch q.Action {
 	case "begin", "save":
-		m, err := queueEditMessage(r, ctx, turn)
+		m, err := queueEditMessage(ctx, r, turn)
 		if err != nil {
 			return pa.Receipt{}, err
 		}
@@ -160,7 +160,7 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 	return receipt, err
 }
 
-func queueEditMessage(r *Engine, ctx context.Context, turn pa.Turn) (pa.Message, error) {
+func queueEditMessage(ctx context.Context, r *Engine, turn pa.Turn) (pa.Message, error) {
 	export, err := r.o.Repository.Export(ctx, turn.Fence.Key)
 	if err != nil {
 		return pa.Message{}, err

@@ -41,7 +41,7 @@ func PeerDispatchRequesterName(name string) string {
 // PeerDispatchFence resolves the main chat before admission without writing
 // a notice. A replay retains the fence of its already admitted dispatch.
 func (r *Engine) PeerDispatchFence(ctx context.Context, owner pa.Fence, turnID string) (pa.Fence, error) {
-	x, err := peerDispatchChat(r, ctx, owner)
+	x, err := peerDispatchChat(ctx, r, owner)
 	if err != nil {
 		return pa.Fence{}, err
 	}
@@ -53,7 +53,7 @@ func (r *Engine) PeerDispatchFence(ctx context.Context, owner pa.Fence, turnID s
 	return currentFence(x.Bot, x.Conversation), nil
 }
 
-func peerDispatchChat(r *Engine, ctx context.Context, owner pa.Fence) (Export, error) {
+func peerDispatchChat(ctx context.Context, r *Engine, owner pa.Fence) (Export, error) {
 	x, err := r.o.Repository.Export(ctx, owner.Key)
 	if err != nil {
 		return Export{}, err
@@ -74,7 +74,7 @@ func (r *Engine) RecordPeerDispatchFailure(ctx context.Context, q pa.WorkRequest
 	defer r.release(a)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	x, err := peerDispatchChat(r, ctx, q.OwnerFence)
+	x, err := peerDispatchChat(ctx, r, q.OwnerFence)
 	if err != nil {
 		return err
 	}

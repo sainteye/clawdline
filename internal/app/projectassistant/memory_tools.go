@@ -103,7 +103,7 @@ func (r *Engine) EditMemory(ctx context.Context, key pa.BotKey, turnID, callID s
 		if edit.Append != "" || edit.Old != "" || edit.New != "" || edit.Delete {
 			return pa.MemoryRevision{}, runtimeFailure(pa.Invalid, "memory_edit")
 		}
-		return editTopicMemory(r, ctx, key, turnID, callID, *edit.Note)
+		return editTopicMemory(ctx, r, key, turnID, callID, *edit.Note)
 	}
 	bot, err := r.o.Repository.Bot(ctx, key)
 	if err != nil {
@@ -125,7 +125,7 @@ func (r *Engine) EditMemory(ctx context.Context, key pa.BotKey, turnID, callID s
 		text := strings.TrimSpace(edit.Append)
 		sum := sha256.Sum256([]byte(id))
 		entry := pa.MemoryEntry{ID: "bot-" + hex.EncodeToString(sum[:8]), Key: key, Project: bot.Project, Text: text}
-		return saveBotMemory(r, ctx, id, entry, nil, current)
+		return saveBotMemory(ctx, r, id, entry, nil, current)
 	}
 	if edit.Old == "" {
 		return pa.MemoryRevision{}, runtimeFailure(pa.Invalid, "memory_edit")
@@ -157,7 +157,7 @@ func (r *Engine) EditMemory(ctx context.Context, key pa.BotKey, turnID, callID s
 	}
 	entry := *target
 	entry.Text = text
-	return saveBotMemory(r, ctx, id, entry, target.Sources, current)
+	return saveBotMemory(ctx, r, id, entry, target.Sources, current)
 }
 
 // MemoryDetail reads one stored body under the current Bot and full Project.
@@ -198,7 +198,7 @@ func (r *Engine) MemoryDetail(ctx context.Context, key pa.BotKey, id string) (pa
 	return pa.MemoryDetail{Layer: "bot", ID: id, Revision: layer.Revision, Kind: row.Kind, Title: row.Title, Summary: row.Text, Text: body, MemoryGroup: group}, ctx.Err()
 }
 
-func saveBotMemory(r *Engine, ctx context.Context, id string, entry pa.MemoryEntry, sources []pa.MemorySource, current pa.MemoryRevision) (pa.MemoryRevision, error) {
+func saveBotMemory(ctx context.Context, r *Engine, id string, entry pa.MemoryEntry, sources []pa.MemorySource, current pa.MemoryRevision) (pa.MemoryRevision, error) {
 	if err := pa.ValidateMessage(entry.Text); err != nil {
 		return pa.MemoryRevision{}, err
 	}

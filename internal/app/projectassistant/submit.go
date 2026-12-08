@@ -32,13 +32,13 @@ type submitState struct {
 }
 
 func (r *Engine) Submit(ctx context.Context, s Submission) (pa.Receipt, error) {
-	if err := checkSubmission(r, ctx, s); err != nil {
+	if err := checkSubmission(ctx, r, s); err != nil {
 		return pa.Receipt{}, err
 	}
 	// Resolve and hash outside the actor. Receipt replay precedes file IO so an
 	// uncertain durable acknowledgement never submits another native effect.
 	st := &submitState{s: s, owner: s.InputOwner}
-	if replayed, err := resolveSubmissionFiles(r, ctx, st); err != nil || replayed != nil {
+	if replayed, err := resolveSubmissionFiles(ctx, r, st); err != nil || replayed != nil {
 		if err != nil {
 			return pa.Receipt{}, err
 		}
@@ -59,14 +59,14 @@ func (r *Engine) Submit(ctx context.Context, s Submission) (pa.Receipt, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	admitting := time.Now()
-	receipt, err := submitLocked(r, ctx, a, st)
+	receipt, err := submitLocked(ctx, r, a, st)
 	logSlowSubmit(s.Command.IdempotencyKey, admitting.Sub(waiting), st.capabilities, time.Since(admitting))
 	return receipt, err
 }
 
 // checkSubmission refuses a submission whose shape or sender cannot be
 // admitted, before any state is read.
-func checkSubmission(r *Engine, ctx context.Context, s Submission) error {
+func checkSubmission(ctx context.Context, r *Engine, s Submission) error {
 	if err := s.Feature.CheckWrite(); err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func checkSubmission(r *Engine, ctx context.Context, s Submission) error {
 		return runtimeFailure(pa.ScopeDenied, "network_submission")
 	}
 	if s.Room != nil {
-		if err := admitRoomSubmission(r, ctx, s); err != nil {
+		if err := admitRoomSubmission(ctx, r, s); err != nil {
 			return err
 		}
 	}
@@ -101,7 +101,7 @@ func checkSubmission(r *Engine, ctx context.Context, s Submission) error {
 // resolveSubmissionFiles resolves uploaded files against the Bot's current
 // configuration. A replayed receipt means the submission was already
 // accepted and nothing else is done.
-func resolveSubmissionFiles(r *Engine, ctx context.Context, st *submitState) (*pa.Receipt, error) {
+func resolveSubmissionFiles(ctx context.Context, r *Engine, st *submitState) (*pa.Receipt, error) {
 	s := st.s
 	if len(s.Message.UploadIDs) == 0 {
 		return nil, nil
@@ -131,32 +131,32 @@ func resolveSubmissionFiles(r *Engine, ctx context.Context, st *submitState) (*p
 	return nil, nil
 }
 
-func submitLocked(r *Engine, ctx context.Context, a *runtimeActor, st *submitState) (pa.Receipt, error) {
-	if replayed, err := readSubmissionTargetLocked(r, ctx, a, st); err != nil || replayed != nil {
+func submitLocked(ctx context.Context, r *Engine, a *runtimeActor, st *submitState) (pa.Receipt, error) {
+	if replayed, err := readSubmissionTargetLocked(ctx, r, a, st); err != nil || replayed != nil {
 		if err != nil {
 			return pa.Receipt{}, err
 		}
 		return *replayed, nil
 	}
-	if err := checkSubmissionInputsLocked(r, ctx, a, st); err != nil {
+	if err := checkSubmissionInputsLocked(ctx, r, a, st); err != nil {
 		return pa.Receipt{}, err
 	}
-	if err := reconcileLostWorkerForSubmitLocked(r, ctx, a, st); err != nil {
+	if err := reconcileLostWorkerForSubmitLocked(ctx, r, a, st); err != nil {
 		return pa.Receipt{}, err
 	}
-	if err := queueSubmissionLocked(r, ctx, a, st); err != nil {
+	if err := queueSubmissionLocked(ctx, r, a, st); err != nil {
 		return pa.Receipt{}, err
 	}
-	if err := admitSubmissionLocked(r, ctx, a, st); err != nil {
+	if err := admitSubmissionLocked(ctx, r, a, st); err != nil {
 		return pa.Receipt{}, err
 	}
-	return commitSubmissionLocked(r, ctx, a, st)
+	return commitSubmissionLocked(ctx, r, a, st)
 }
 
 // readSubmissionTargetLocked reads the Bot and conversation the submission
 // is for and binds it to the live fence. A replayed receipt means the
 // submission was already accepted.
-func readSubmissionTargetLocked(r *Engine, ctx context.Context, a *runtimeActor, st *submitState) (*pa.Receipt, error) {
+func readSubmissionTargetLocked(ctx context.Context, r *Engine, a *runtimeActor, st *submitState) (*pa.Receipt, error) {
 	bot, err := r.o.Repository.Bot(ctx, a.key)
 	if err != nil {
 		return nil, err
@@ -177,7 +177,7 @@ func readSubmissionTargetLocked(r *Engine, ctx context.Context, a *runtimeActor,
 		// Typed text targets the conversation, which survives a native
 		// process rebind. Inputs carrying permissions or files still need
 		// the exact current execution generation.
-		if e := checkPlainMessageFence(r, ctx, st.s, liveFence); e != nil {
+		if e := checkPlainMessageFence(ctx, r, st.s, liveFence); e != nil {
 			return nil, e
 		}
 		st.s.Message.Fence = liveFence
@@ -188,7 +188,7 @@ func readSubmissionTargetLocked(r *Engine, ctx context.Context, a *runtimeActor,
 
 // checkSubmissionInputsLocked checks uploaded files are still owned by this
 // configuration and unbound, and that a quoted message can be quoted.
-func checkSubmissionInputsLocked(r *Engine, ctx context.Context, a *runtimeActor, st *submitState) error {
+func checkSubmissionInputsLocked(ctx context.Context, r *Engine, a *runtimeActor, st *submitState) error {
 	s, bot, c := st.s, st.bot, st.c
 	if len(st.files) > 0 {
 		if e := s.InputCheck(ctx); e != nil {
@@ -233,11 +233,11 @@ func checkSubmissionInputsLocked(r *Engine, ctx context.Context, a *runtimeActor
 // reconcileLostWorkerForSubmitLocked records a running row with no worker as
 // unknown. The worker ended on an error, or this start has not recovered it
 // yet; it is never replayed, and new messages are not refused behind it.
-func reconcileLostWorkerForSubmitLocked(r *Engine, ctx context.Context, a *runtimeActor, st *submitState) error {
+func reconcileLostWorkerForSubmitLocked(ctx context.Context, r *Engine, a *runtimeActor, st *submitState) error {
 	if a.working {
 		return nil
 	}
-	lost, err := reconcileLostWorkerLocked(r, ctx, a)
+	lost, err := reconcileLostWorkerLocked(ctx, r, a)
 	st.lost = lost
 	if err != nil {
 		return err
@@ -254,7 +254,7 @@ func reconcileLostWorkerForSubmitLocked(r *Engine, ctx context.Context, a *runti
 
 // queueSubmissionLocked decides where the submission stands against the
 // queue: which unknown turns it acknowledges, or why it is not admitted.
-func queueSubmissionLocked(r *Engine, ctx context.Context, a *runtimeActor, st *submitState) error {
+func queueSubmissionLocked(ctx context.Context, r *Engine, a *runtimeActor, st *submitState) error {
 	s := st.s
 	pending, err := r.o.Repository.PendingTurns(ctx, a.key)
 	if err != nil {
@@ -332,10 +332,10 @@ func (st *submitState) acknowledgeUnknown(waiting int) error {
 
 // admitSubmissionLocked checks the Bot can run the submission now and that
 // the sender's grant still holds after the capability read.
-func admitSubmissionLocked(r *Engine, ctx context.Context, a *runtimeActor, st *submitState) error {
+func admitSubmissionLocked(ctx context.Context, r *Engine, a *runtimeActor, st *submitState) error {
 	s := st.s
 	if s.Compact {
-		if err := admitCompaction(r, ctx, a, st.bot, st.c, st.pending, s); err != nil {
+		if err := admitCompaction(ctx, r, a, st.bot, st.c, st.pending, s); err != nil {
 			return err
 		}
 	}
@@ -354,7 +354,7 @@ func admitSubmissionLocked(r *Engine, ctx context.Context, a *runtimeActor, st *
 	}
 	// The capability read can take seconds; admit against the current Bot
 	// when only its version moved, as a turn's start does.
-	if st.bot, st.c, err = currentForStart(r, ctx, a.key, st.bot, st.c); err != nil {
+	if st.bot, st.c, err = currentForStart(ctx, r, a.key, st.bot, st.c); err != nil {
 		return err
 	}
 	// The sender's grant can change while capabilities are read; nothing,
@@ -376,7 +376,7 @@ func admitSubmissionLocked(r *Engine, ctx context.Context, a *runtimeActor, st *
 
 // commitSubmissionLocked writes the message and its queued turn, with any
 // acknowledgements and the decision it answers, and starts the queue.
-func commitSubmissionLocked(r *Engine, ctx context.Context, a *runtimeActor, st *submitState) (pa.Receipt, error) {
+func commitSubmissionLocked(ctx context.Context, r *Engine, a *runtimeActor, st *submitState) (pa.Receipt, error) {
 	s, bot := st.s, st.bot
 	var binding *pa.ExecutionBinding
 	if st.c.BindingID == "" {
@@ -406,7 +406,7 @@ func commitSubmissionLocked(r *Engine, ctx context.Context, a *runtimeActor, st 
 		}
 	}
 	fence := currentFence(bot, st.c)
-	turn, kind, err := submissionTurn(r, st, fence)
+	turn, kind, err := submissionTurn(r.o.ID, st, fence)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
@@ -427,7 +427,7 @@ func commitSubmissionLocked(r *Engine, ctx context.Context, a *runtimeActor, st 
 		message.Notice = &pa.NoticeRef{Key: pa.NoticeWorkReview, Cause: pa.WorkCompletionTask(turn)}
 	}
 	events = append(events, pa.Event{Fence: fence, Kind: pa.MessageCreated, Message: &message}, pa.Event{Fence: fence, Kind: pa.TurnUpdated, Turn: &turn})
-	receipt, err := commitHandoffAwareInput(r, ctx, bot, s, Mutation{
+	receipt, err := commitHandoffAwareInput(ctx, r, bot, s, Mutation{
 		Command: s.Command, Conversation: &st.c, Binding: binding, Turn: &turn, AcknowledgeUnknown: acknowledged,
 		Messages: []pa.Message{message}, Permissions: decisions, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: turn.ID},
 		Events: append(events, decisionEvents...),
@@ -440,7 +440,7 @@ func commitSubmissionLocked(r *Engine, ctx context.Context, a *runtimeActor, st 
 	}
 	setProject(r, a, bot.Project)
 	if receipt.ResourceID == turn.ID {
-		trySteerFollowUpLocked(r, ctx, a, bot, st.c, turn, message, s)
+		trySteerFollowUpLocked(ctx, r, a, bot, st.c, turn, message, s)
 	}
 	kickLocked(r, a)
 	return receipt, nil
@@ -448,9 +448,9 @@ func commitSubmissionLocked(r *Engine, ctx context.Context, a *runtimeActor, st 
 
 // submissionTurn is the queued turn for a submission and the kind of the
 // message it carries.
-func submissionTurn(r *Engine, st *submitState, fence pa.Fence) (pa.Turn, pa.MessageKind, error) {
+func submissionTurn(id func() string, st *submitState, fence pa.Fence) (pa.Turn, pa.MessageKind, error) {
 	s, bot := st.s, st.bot
-	turn := pa.Turn{ID: r.o.ID(), Fence: fence, MessageID: r.o.ID(), State: pa.TurnQueued, IdempotencyKey: s.Command.IdempotencyKey,
+	turn := pa.Turn{ID: id(), Fence: fence, MessageID: id(), State: pa.TurnQueued, IdempotencyKey: s.Command.IdempotencyKey,
 		ReleasedRestart: st.person && releasesRestart(st.acknowledge, st.recoverySource)}
 	turn.Origin = pa.UserOrigin
 	kind := pa.UserMessage

@@ -8,7 +8,7 @@ import (
 
 // The recipient's worker lock fences the caller. The owner's aggregate and
 // routine versions serialize writes with its main chat and scheduler.
-func delegatedRoutine(r *Engine, ctx context.Context, f pa.Fence, turn pa.Turn, q RoutineRequest, current Export) (RoutineResult, error) {
+func delegatedRoutine(ctx context.Context, r *Engine, f pa.Fence, turn pa.Turn, q RoutineRequest, current Export) (RoutineResult, error) {
 	p, err := collaboration(r)
 	if err != nil {
 		return RoutineResult{}, err
@@ -37,15 +37,15 @@ func delegatedRoutine(r *Engine, ctx context.Context, f pa.Fence, turn pa.Turn, 
 	}
 	switch q.Action {
 	case "save":
-		return saveDelegatedRoutine(r, ctx, owner, x, q)
+		return saveDelegatedRoutine(ctx, r, owner, x, q)
 	case "list":
-		return listDelegatedRoutines(r, ctx, owner, current)
+		return listDelegatedRoutines(ctx, r, owner, current)
 	default:
-		return pauseDelegatedRoutine(r, ctx, owner, x, q)
+		return pauseDelegatedRoutine(ctx, r, owner, x, q)
 	}
 }
 
-func listDelegatedRoutines(r *Engine, ctx context.Context, owner pa.Bot, current Export) (RoutineResult, error) {
+func listDelegatedRoutines(ctx context.Context, r *Engine, owner pa.Bot, current Export) (RoutineResult, error) {
 	if current.Bot.Key != owner.Key {
 		var err error
 		current, err = r.o.Repository.Export(ctx, owner.Key)
@@ -63,7 +63,7 @@ func listDelegatedRoutines(r *Engine, ctx context.Context, owner pa.Bot, current
 	return out, r.authorized(ctx, owner.Key, owner.Project)
 }
 
-func pauseDelegatedRoutine(r *Engine, ctx context.Context, owner pa.Bot, x pa.Exchange, q RoutineRequest) (RoutineResult, error) {
+func pauseDelegatedRoutine(ctx context.Context, r *Engine, owner pa.Bot, x pa.Exchange, q RoutineRequest) (RoutineResult, error) {
 	if q.ID == "" || q.IdempotencyKey == "" || len(q.IdempotencyKey) > pa.MaxNameRunes {
 		return RoutineResult{}, runtimeFailure(pa.Invalid, "routine_command")
 	}
@@ -96,7 +96,7 @@ func pauseDelegatedRoutine(r *Engine, ctx context.Context, owner pa.Bot, x pa.Ex
 	return routineWriteResult(q, rec.ResourceID), err
 }
 
-func saveDelegatedRoutine(r *Engine, ctx context.Context, owner pa.Bot, x pa.Exchange, q RoutineRequest) (RoutineResult, error) {
+func saveDelegatedRoutine(ctx context.Context, r *Engine, owner pa.Bot, x pa.Exchange, q RoutineRequest) (RoutineResult, error) {
 	if q.ID != "" {
 		return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_delegation_create")
 	}
