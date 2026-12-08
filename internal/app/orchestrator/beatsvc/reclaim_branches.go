@@ -63,13 +63,17 @@ func (b *Maintenance) ReclaimMergedBranches(ctx context.Context, records []broke
 			continue
 		}
 		targetRef := qualifyBranchRef(r.Landing.Target)
-		isAnc, err := b.tasks.Resources.Git.IsAncestor(ctx, repo, expectedSHA, targetRef)
+		targetSHA, err := b.tasks.Resources.Git.RefCommit(ctx, repo, targetRef)
+		if err != nil || len(targetSHA) != 40 {
+			continue
+		}
+		isAnc, err := b.tasks.Resources.Git.IsAncestor(ctx, repo, expectedSHA, targetSHA)
 		if err != nil {
 			continue
 		}
 		if !isAnc {
 			b.decide(ctx, rep, brokerstate.Kept(r, ReclaimTaskBranch, ref, WhyBranchNotAncestor, map[string]any{
-				"sha": expectedSHA, "target": targetRef,
+				"sha": expectedSHA, "target": targetRef, "target_sha": targetSHA,
 			}), dryRun)
 			continue
 		}
@@ -106,9 +110,9 @@ func (b *Maintenance) ReclaimMergedBranches(ctx context.Context, records []broke
 			b.decide(ctx, rep, brokerstate.Kept(r, ReclaimTaskBranch, ref, WhyBranchCheckedOut, map[string]any{"sha": expectedSHA}), false)
 			continue
 		}
-		if err := b.tasks.Resources.Git.DeleteRefCAS(ctx, repo, ref, expectedSHA); err != nil {
+		if err := b.tasks.Resources.Git.DeleteRefCAS(ctx, repo, ref, expectedSHA, targetRef, targetSHA); err != nil {
 			b.decide(ctx, rep, brokerstate.Kept(r, ReclaimTaskBranch, ref, WhyBranchChanged, map[string]any{
-				"sha": expectedSHA, "error": err.Error(),
+				"sha": expectedSHA, "target": targetRef, "target_sha": targetSHA, "error": err.Error(),
 			}), false)
 			continue
 		}

@@ -147,6 +147,28 @@ type Result struct {
 	Err error
 }
 
+type pendingEffectStarter interface {
+	StartPendingEffect(context.Context, int64) (ledger.Effect, bool, error)
+}
+
+const defaultUnknownAttemptOutcome = "This effect was already started before this attempt, and this kind cannot find out whether it happened; it is not repeated."
+
+func unknownEffectResult(e ledger.Effect, why string) Result {
+	if why == "" {
+		why = defaultUnknownAttemptOutcome
+	}
+	res := Result{State: ledger.EffectUnknown, Outcome: why, Stage: StageUnknown}
+	if e.Receipt != nil {
+		res.Answer = RefusalAnswer(model.Refuse(http.StatusConflict, "request_outcome_unknown",
+			"The request was being carried out when whoever was carrying it out stopped, so whether it took "+
+				"effect is unknown. It was not repeated; look before asking again under a new key."))
+	}
+	payload, _ := json.Marshal(map[string]any{"effect": e.ID, "kind": e.Kind, "subject": e.Subject,
+		"stage": string(StageUnknown)})
+	res.Events = []ledger.Event{{Kind: "effect.unknown", Subject: e.Subject, Payload: payload}}
+	return res
+}
+
 // runEffect starts one of this broker's effects, attempts it and records how
 // it ended. The answer is how it ended, or the store's refusal to let it
 // start — which means somebody else has it, or it is over.
@@ -156,6 +178,10 @@ type Result struct {
 // stop waiting for the answer, never whether the effect happens. While it runs
 // the row is held, so the beat can tell it from one nobody is attending.
 func (s *Service[R]) Run(ctx context.Context, store EffectStore, hooks EffectHooks, id int64) (res Result, err error) {
+	return s.run(ctx, store, hooks, id, false, "")
+}
+
+func (s *Service[R]) run(ctx context.Context, store EffectStore, hooks EffectHooks, id int64, pendingOnly bool, unknownWhy string) (res Result, err error) {
 	if err := Outside(); err != nil {
 		return Result{Err: err}, err
 	}
@@ -168,7 +194,17 @@ func (s *Service[R]) Run(ctx context.Context, store EffectStore, hooks EffectHoo
 	if store == nil {
 		return Result{Err: ErrOutboxStoreUnavailable}, ErrOutboxStoreUnavailable
 	}
-	e, err := store.StartEffect(run, id)
+	var e ledger.Effect
+	startedNow := true
+	if pendingOnly {
+		if ps, ok := store.(pendingEffectStarter); ok {
+			e, startedNow, err = ps.StartPendingEffect(run, id)
+		} else {
+			e, err = store.StartEffect(run, id)
+		}
+	} else {
+		e, err = store.StartEffect(run, id)
+	}
 	if err != nil {
 		return Result{Err: err}, err
 	}
@@ -178,6 +214,11 @@ func (s *Service[R]) Run(ctx context.Context, store EffectStore, hooks EffectHoo
 		defer cancelRun()
 	}
 	h, ok := hooks.Handler(e.Kind)
+	alreadyStarted := !startedNow || e.State == ledger.EffectStarted || e.Attempts > 0
+	if (!ok || !h.Idempotent) && alreadyStarted {
+		res := unknownEffectResult(e, unknownWhy)
+		return res, s.Finish(run, store, hooks, e, res)
+	}
 	if !ok {
 		res := Result{State: ledger.EffectFailed, Outcome: "no handler for effect kind " + e.Kind}
 		return res, s.Finish(run, store, hooks, e, res)
@@ -251,6 +292,19 @@ func (s *Service[R]) CollectRecoverable(ctx context.Context, store EffectStore, 
 		log.Printf("orchestrator: unfinished effects could not be read: %v", err)
 	}
 	unattended = s.unattended(ctx, store, clock)
+	if len(adopted) > 0 && len(unattended) > 0 {
+		seen := make(map[int64]bool, len(adopted))
+		for _, e := range adopted {
+			seen[e.ID] = true
+		}
+		filtered := unattended[:0]
+		for _, e := range unattended {
+			if !seen[e.ID] {
+				filtered = append(filtered, e)
+			}
+		}
+		unattended = filtered
+	}
 	return adopted, unattended
 }
 
@@ -293,21 +347,17 @@ func (s *Service[R]) unattended(ctx context.Context, store EffectStore, clock fu
 func (s *Service[R]) Settle(ctx context.Context, store EffectStore, hooks EffectHooks, e ledger.Effect, why string) int {
 	h, known := hooks.Handler(e.Kind)
 	if e.State == ledger.EffectStarted && (!known || !h.Idempotent) {
-		res := Result{State: ledger.EffectUnknown, Outcome: why, Stage: StageUnknown}
-		if e.Receipt != nil {
-			res.Answer = RefusalAnswer(model.Refuse(http.StatusConflict, "request_outcome_unknown",
-				"The request was being carried out when whoever was carrying it out stopped, so whether it took "+
-					"effect is unknown. It was not repeated; look before asking again under a new key."))
+		if !s.Hold(e.ID) {
+			return 0
 		}
-		payload, _ := json.Marshal(map[string]any{"effect": e.ID, "kind": e.Kind, "subject": e.Subject,
-			"stage": string(StageUnknown)})
-		res.Events = []ledger.Event{{Kind: "effect.unknown", Subject: e.Subject, Payload: payload}}
-		if err := s.Finish(ctx, store, hooks, e, res); err == nil {
+		defer s.Release(e.ID)
+		if err := s.Finish(ctx, store, hooks, e, unknownEffectResult(e, why)); err == nil {
 			return 1
 		}
 		return 0
 	}
-	if _, err := s.Run(ctx, store, hooks, e.ID); err == nil {
+	pendingOnly := !known || !h.Idempotent
+	if _, err := s.run(ctx, store, hooks, e.ID, pendingOnly, why); err == nil {
 		return 1
 	}
 	return 0

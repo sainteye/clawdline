@@ -111,16 +111,16 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := g.DeleteRefCAS(ctx, repo, "refs/heads/clawdline/task/"+idSym, mainSHA); err == nil {
+	if err := g.DeleteRefCAS(ctx, repo, "refs/heads/clawdline/task/"+idSym, mainSHA, "refs/heads/main", mainSHA); err == nil {
 		t.Fatal("DeleteRefCAS must refuse symbolic ref")
 	}
 	if _, err := g.RefCommit(ctx, repo, "refs/heads/main"); err != nil {
 		t.Fatalf("main was harmed by symbolic ref DeleteRefCAS: %v", err)
 	}
-	if err := g.DeleteRefCAS(ctx, repo, "refs/heads/clawdline/task/not-a-uuid", mainSHA); err == nil {
+	if err := g.DeleteRefCAS(ctx, repo, "refs/heads/clawdline/task/not-a-uuid", mainSHA, "refs/heads/main", mainSHA); err == nil {
 		t.Fatal("DeleteRefCAS must refuse non-UUID ref")
 	}
-	if err := g.DeleteRefCAS(ctx, repo, "refs/heads/clawdline/task/"+idRecent, "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"); err == nil {
+	if err := g.DeleteRefCAS(ctx, repo, "refs/heads/clawdline/task/"+idRecent, "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "refs/heads/main", mainSHA); err == nil {
 		t.Fatal("DeleteRefCAS must refuse non-hex OID")
 	}
 
@@ -155,6 +155,88 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 		if _, err := g.RefCommit(ctx, repo, keepRef); err != nil {
 			t.Fatalf("expected %s to remain, err=%v", keepRef, err)
 		}
+	}
+}
+
+type rewindBeforeDeleteGit struct {
+	resourcesvc.GitPort
+	onBeforeDelete func()
+	rewound        bool
+}
+
+func (g *rewindBeforeDeleteGit) DeleteRefCAS(ctx context.Context, repo, ref, expectedCommit, targetRef, expectedTargetCommit string) error {
+	if !g.rewound && g.onBeforeDelete != nil {
+		g.rewound = true
+		g.onBeforeDelete()
+	}
+	return g.GitPort.DeleteRefCAS(ctx, repo, ref, expectedCommit, targetRef, expectedTargetCommit)
+}
+
+// PRE-03 end-to-end regression: if the landing target ref rewinds between
+// ancestry verification (and MarkReclaim) and DeleteRefCAS, the atomic ref
+// transaction aborts and preserves the task branch.
+func TestReclaimMergedTaskBranchesPreservesBranchWhenTargetRewindsBeforeDelete(t *testing.T) {
+	ctx := context.Background()
+	state := t.TempDir()
+	st, err := store.Open(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	repo := initTestRepo(t)
+	g := git.New()
+
+	baseSHA, err := g.RefCommit(ctx, repo, "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskID := "77777777-7777-4777-8777-777777777777"
+	branch := "clawdline/task/" + taskID
+	runGitCmd(t, repo, "checkout", "-b", branch)
+	if err := os.WriteFile(filepath.Join(repo, "work.txt"), []byte("important\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitCmd(t, repo, "add", "work.txt")
+	runGitCmd(t, repo, "commit", "-m", "task work")
+	taskSHA, err := g.RefCommit(ctx, repo, "refs/heads/"+branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runGitCmd(t, repo, "checkout", "main")
+	runGitCmd(t, repo, "merge", "--no-ff", branch, "-m", "merge task")
+
+	now := time.Now().UTC()
+	oldLanded := now.Add(-time.Duration(beatsvc.MergedBranchRetentionSecondsLimit+3600) * time.Second)
+	records := []brokerstate.Record{{
+		ID:         taskID,
+		State:      model.StateSuccess,
+		FinishedAt: oldLanded,
+		Worktree:   &brokerstate.Worktree{Repository: repo, Branch: branch},
+		Landing:    &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: oldLanded},
+	}}
+
+	hookedGit := &rewindBeforeDeleteGit{
+		GitPort: g,
+		onBeforeDelete: func() {
+			runGitCmd(t, repo, "reset", "--hard", baseSHA)
+		},
+	}
+	b := New(Config{
+		Ledger: &brokerstate.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: hookedGit},
+			Clock:     func() time.Time { return now },
+		},
+	})
+	rep := resourcesvc.ReclaimReport{At: now}
+	b.ReclaimMergedBranches(ctx, records, &rep, false)
+
+	gotSHA, err := g.RefCommit(ctx, repo, "refs/heads/"+branch)
+	if err != nil || gotSHA != taskSHA {
+		t.Fatalf("task branch must be preserved when target rewinds before delete: sha=%q err=%v", gotSHA, err)
+	}
+	if rep.Removed != 0 || rep.Kept != 1 || len(rep.Decisions) != 1 || rep.Decisions[0].Reason != beatsvc.WhyBranchChanged {
+		t.Fatalf("unexpected reclaim report: %+v", rep)
 	}
 }
 

@@ -5,21 +5,16 @@ import (
 	"encoding/json"
 	"path/filepath"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/repository"
 )
 
-type worktreeEffectPayload struct {
-	Repository string `json:"repository"`
-	Path       string `json:"path"`
-	Branch     string `json:"branch"`
-	Base       string `json:"base"`
-	Detached   bool   `json:"detached,omitempty"`
-}
-
 // RunWorktreeEffect makes the checkout, or finds it already made — the branch
-// at that path is the answer to "did the first attempt happen".
+// at that path in the repository's own worktree list is the answer to "did the
+// first attempt happen".
 func (s *Service) RunWorktreeEffect(ctx context.Context, e ledger.Effect) (state, outcome string, events []ledger.Event) {
-	var w worktreeEffectPayload
+	var w model.WorktreeEffect
 	if err := json.Unmarshal(e.Payload, &w); err != nil {
 		return ledger.EffectFailed, "unreadable effect: " + err.Error(), nil
 	}
@@ -31,20 +26,26 @@ func (s *Service) RunWorktreeEffect(ctx context.Context, e ledger.Effect) (state
 		out, _ := json.Marshal(body)
 		return out
 	}
+	if s.Git == nil {
+		return ledger.EffectFailed, "this daemon has no git port",
+			[]ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(nil)}}
+	}
 	if DirExists(w.Path) {
+		entries, err := s.Git.Worktrees(ctx, w.Repository)
+		if err != nil {
+			return ledger.EffectFailed, "could not verify existing checkout: " + err.Error(),
+				[]ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(map[string]any{"error": err.Error()})}}
+		}
+		entry, ok := findWorktreeEntry(entries, w.Path)
 		if w.Detached {
-			if entries, err := s.Git.Worktrees(ctx, w.Repository); err == nil {
-				for _, entry := range entries {
-					if filepath.Clean(entry.Path) == filepath.Clean(w.Path) && entry.Detached && entry.Head == w.Base {
-						return ledger.EffectDone, "already there",
-							[]ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(map[string]any{"already": true})}}
-					}
-				}
+			if ok && !entry.Prunable && entry.Detached && entry.Head == w.Base {
+				return ledger.EffectDone, "already there",
+					[]ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(map[string]any{"already": true})}}
 			}
 			return ledger.EffectFailed, "the detached checkout path is taken by something else",
 				[]ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(nil)}}
 		}
-		if exists, known := s.Git.BranchExists(ctx, w.Repository, w.Branch); known && exists {
+		if ok && !entry.Prunable && !entry.Detached && w.Branch != "" && entry.Branch == "refs/heads/"+w.Branch {
 			return ledger.EffectDone, "already there",
 				[]ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(map[string]any{"already": true})}}
 		}
@@ -65,4 +66,25 @@ func (s *Service) RunWorktreeEffect(ctx context.Context, e ledger.Effect) (state
 	}
 	return ledger.EffectDone, "added",
 		[]ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(nil)}}
+}
+
+func findWorktreeEntry(entries []repository.WorktreeEntry, path string) (repository.WorktreeEntry, bool) {
+	wantClean := filepath.Clean(path)
+	wantReal := ""
+	if resolved, err := filepath.EvalSymlinks(wantClean); err == nil {
+		wantReal = filepath.Clean(resolved)
+	}
+	for _, entry := range entries {
+		entryClean := filepath.Clean(entry.Path)
+		if entryClean == wantClean || (wantReal != "" && entryClean == wantReal) {
+			return entry, true
+		}
+		if resolved, err := filepath.EvalSymlinks(entryClean); err == nil {
+			entryReal := filepath.Clean(resolved)
+			if entryReal == wantClean || (wantReal != "" && entryReal == wantReal) {
+				return entry, true
+			}
+		}
+	}
+	return repository.WorktreeEntry{}, false
 }

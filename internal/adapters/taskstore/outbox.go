@@ -97,6 +97,43 @@ func (s *OutboxStore) StartEffect(ctx context.Context, id int64) (Effect, error)
 	return before, err
 }
 
+// StartPendingEffect marks one of this handle's pending effects `started`,
+// committed, before a non-idempotent caller attempts it. Unlike StartEffect,
+// it never transitions an already-started row or bumps its attempts counter:
+// when the authoritative row is already `started` under this owner, it returns
+// (before, false, nil) so the caller settles it as unknown without running it
+// a second time.
+func (s *OutboxStore) StartPendingEffect(ctx context.Context, id int64) (Effect, bool, error) {
+	var before Effect
+	var startedNow bool
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		e, err := ledger.ScanEffect(tx.QueryRowContext(ctx, `SELECT `+ledger.EffectColumns+` FROM outbox WHERE id = ?`, id))
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrEffectTaken
+		}
+		if err != nil {
+			return 0, err
+		}
+		if e.Owner != s.Owner() || (e.State != EffectPending && e.State != EffectStarted) {
+			return 0, ErrEffectTaken
+		}
+		before = e
+		if e.State != EffectPending {
+			return 0, nil
+		}
+		res, err := tx.ExecContext(ctx,
+			`UPDATE outbox SET state = 'started', attempts = attempts + 1, started_at = ? WHERE id = ? AND state = 'pending'`,
+			time.Now().Unix(), id)
+		if err != nil {
+			return 0, err
+		}
+		n, _ := res.RowsAffected()
+		startedNow = n == 1
+		return n, nil
+	})
+	return before, startedNow, err
+}
+
 // FinishEffect records how one of this handle's started effects ended, with
 // the events that say so and — when the effect answers a request — the
 // request's receipt, all in one transaction.
