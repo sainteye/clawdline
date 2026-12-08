@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	acpmcp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp/mcp"
 	"github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -20,7 +21,7 @@ func TestEveryBotFrameSaysToSendFilesNotPaths(t *testing.T) {
 			}
 		}
 	}
-	for _, tool := range mcpTools() {
+	for _, tool := range acpmcp.Tools() {
 		m := tool.(map[string]any)
 		if m["name"] == "send_file" {
 			d := m["description"].(string)

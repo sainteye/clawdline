@@ -92,6 +92,8 @@ type Process struct {
 }
 
 // A completed receipt wins over a simultaneously expired deadline.
+func (p *Process) Stdout() io.Reader { return p.stdout }
+
 func waitOwnedDone(ctx context.Context, done <-chan struct{}) bool {
 	select {
 	case <-done:

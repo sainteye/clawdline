@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/acprpc"
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/grok"
+	acpmcp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp/mcp"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -168,9 +169,47 @@ type initializeReply struct {
 	} `json:"_meta"`
 }
 
+func (c *Client) mcpHost() acpmcp.Host {
+	return newMCPHost(c.l, c.rpcSlots)
+}
+
+func newMCPHost(l Limits, slots chan struct{}) acpmcp.Host {
+	return acpmcp.Host{
+		Limits: acpmcp.Limits{
+			RPCPending:     l.RPCPending,
+			Notifications:  l.Notifications,
+			FrameBytes:     l.FrameBytes,
+			WriteTimeout:   l.WriteTimeout,
+			CleanupTimeout: l.CleanupTimeout,
+			RPCTimeout:     l.RPCTimeout,
+		},
+		Slots: slots,
+		StartConnector: func(ctx context.Context, executable string, args, env []string, dir string) (acpmcp.ConnectorProcess, error) {
+			return StartProcess(ctx, ProcessOptions{
+				Configuration: Configuration{Executable: executable, Arguments: args, Environment: env},
+				Directory:     dir,
+				Limits:        l,
+			})
+		},
+		ReserveExtension: reserveExtension,
+		OnToolRefusal:    notifyToolRefusalObservers,
+	}
+}
+
+func (c *Client) openMCP(parent context.Context, q app.OpenRequest) (OwnedMCP, error) {
+	owned, err := acpmcp.Open(parent, q, c.mcpHost())
+	return OwnedMCP{
+		Extensions:  owned.Extensions,
+		Fence:       owned.Fence,
+		URL:         owned.URL,
+		BearerToken: owned.BearerToken,
+		Revoke:      owned.Revoke,
+	}, err
+}
+
 func (c *Client) initialize(ctx context.Context, q app.OpenRequest) error {
 	c.setRestartReadOnly(q.RestartReadOnly)
-	c.discoveryGuidance = discoveryTurnGuidance(q.Tools)
+	c.discoveryGuidance = acpmcp.DiscoveryTurnGuidance(q.Tools)
 	err := c.initializeSession(ctx, q, false)
 	if err == nil && q.Bot.Agent == pa.Grok && !c.discovery {
 		c.refreshGrokContext(ctx)
