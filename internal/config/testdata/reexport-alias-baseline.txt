@@ -1,0 +1,12 @@
+# Production Go packages exceeding 15 type-alias or imported-symbol re-exports.
+# Format: pkg<TAB>reexports_ceiling
+# Lower or remove entries with CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 go test ./internal/config
+internal/adapters/projects	32
+internal/adapters/store	214
+internal/adapters/store/ledger	16
+internal/adapters/taskstore	47
+internal/adapters/workstore	18
+internal/app	16
+internal/app/orchestrator	390
+internal/app/orchestrator/brokerstate	192
+internal/daemon/workv2	16

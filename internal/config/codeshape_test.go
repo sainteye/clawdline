@@ -367,27 +367,32 @@ func measureFile(rel string, f *ast.File, into map[string]functionSize) {
 }
 
 type codeShape struct {
-	edges     map[string]bool // "from to", forbidden-layer edges only
-	functions map[string]functionSize
-	lines     map[string]int        // production file -> its line count
-	structs   map[string]structSize // "pkg<TAB>type" -> fields and distinct methods
-	pkgFiles  map[string]int        // pkg -> production Go file count
-	files     int
+	edges      map[string]bool // "from to", forbidden-layer edges only
+	functions  map[string]functionSize
+	lines      map[string]int        // production file -> its line count
+	structs    map[string]structSize // "pkg<TAB>type" -> fields and distinct methods
+	pkgFiles   map[string]int        // pkg -> production Go file count
+	forwarding map[string]int        // "pkg<TAB>type" -> pure forwarding-shell methods
+	reexports  map[string]int        // pkg -> type-alias & imported-symbol re-exports
+	files      int
 }
 
 func scanCodeShape(t *testing.T, root string) codeShape {
 	t.Helper()
 	module := modulePath(t, root)
 	shape := codeShape{
-		edges:     map[string]bool{},
-		functions: map[string]functionSize{},
-		lines:     map[string]int{},
-		structs:   map[string]structSize{},
-		pkgFiles:  map[string]int{},
+		edges:      map[string]bool{},
+		functions:  map[string]functionSize{},
+		lines:      map[string]int{},
+		structs:    map[string]structSize{},
+		pkgFiles:   map[string]int{},
+		forwarding: map[string]int{},
+		reexports:  map[string]int{},
 	}
 	structs := map[string]structDeclaration{}
 	typeMethods := map[string]map[string]bool{}
 	typeAliases := map[string]string{}
+	forwardingMethods := map[string]map[string]bool{}
 	fset := token.NewFileSet()
 	for _, top := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d os.DirEntry, err error) error {
@@ -437,6 +442,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 			}
 			measureFile(rel, f, shape.functions)
 			measureTypes(pkg, f, structs, typeMethods, typeAliases)
+			measureAntiFakeShape(pkg, f, forwardingMethods, shape.reexports)
 			return nil
 		})
 		if err != nil {
@@ -444,6 +450,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 		}
 	}
 	shape.structs = collectStructSizes(structs, typeMethods, typeAliases)
+	shape.forwarding = collectForwardingCounts(forwardingMethods, typeAliases)
 	return shape
 }
 
