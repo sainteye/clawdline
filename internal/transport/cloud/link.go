@@ -1,297 +1,126 @@
 package cloud
 
-// The Cloud line, as the daemon owns it.
-//
-// Three waves built the halves: `internal/domain/cloud` knows what an envelope
-// is, `internal/adapters/cloud` knows how to hold a socket open, and
-// `internal/app/cloudops` knows what each of the 27 operation words is allowed
-// to mean. None of them was reachable from `clawdline serve`: the line only
-// existed while somebody typed `clawdline cloud connect`. This file is the
-// wiring, and it is the whole of it.
-//
-// **Off is the default and off is checked first.** `Open` reads the settings
-// file before it reads a key, a credential or a hostname, and a link whose
-// switch is off holds no key material at all — it answers the status route
-// `enabled: false` and starts nothing. `docs/remote.md` design principle 1:
-// the free product does not depend on Cloud, so a machine that was never
-// enrolled must behave exactly as it did before this file existed.
-//
-// The machine rechecks the Cloud connection setting for each effect.
-// Device authentication, revocation and local operation grants apply separately.
-
 import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"net/http"
-	"runtime"
-	"strings"
 	"sync"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/terminals"
-	"github.com/sainteye/clawdline/internal/domain/botroutinehooks"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
-	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
-	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 )
-
-// Status is what the status route answers: enough to tell "the switch is off"
-// from "the relay refused us" from "it is up and nothing has arrived".
-type Status struct {
-	// Enabled is the settings switch. It is first because it is the answer to
-	// "why is nothing happening" nine times out of ten.
-	Enabled bool `json:"enabled"`
-	// Commands reports connection-level operation access to older consoles.
-	Commands bool `json:"commands"`
-	// TerminalDirect controls both Terminal and Session-read direct carriers.
-	TerminalDirect bool `json:"terminal_direct"`
-	// DirectLocalNetwork lets those carriers use private IPv4 addresses on
-	// the same network; off by default.
-	DirectLocalNetwork bool `json:"direct_local_network"`
-	// Configured is whether this machine has an identity and keys — that is,
-	// whether `clawdline cloud login` has ever completed here.
-	Configured bool `json:"configured"`
-	// State is idle | connected | reconnecting | stopped, or "off" when the
-	// switch is off. The four are the transport's own vocabulary.
-	State string `json:"state"`
-
-	RelayURL string `json:"relay_url,omitempty"`
-	APIBase  string `json:"api_base,omitempty"`
-
-	Account     string `json:"account,omitempty"`
-	MachineID   string `json:"machine_id,omitempty"`
-	MachineName string `json:"machine_name,omitempty"`
-	// Fingerprint is this machine's device key as a person can read it back to
-	// somebody: the grouped base32 of `CloudKeys.fingerprint`.
-	Fingerprint string `json:"fingerprint,omitempty"`
-
-	// LastError is the most recent thing that went wrong, in words, with the
-	// moment it happened. A status route that can only say "not connected" is
-	// the one that sends a person to the logs.
-	LastError   string `json:"last_error,omitempty"`
-	LastErrorAt int64  `json:"last_error_at,omitempty"`
-	// LastErrorKind is what to do about LastError, as one of the seven words
-	// of `adapters/cloud`'s FailureKind: not_signed_in, device_not_approved,
-	// entitlement, version_mismatch, relay_refused, unavailable, unknown.
-	// docs/cloud-cutover.md §6 has a row for each.
-	LastErrorKind string `json:"last_error_kind,omitempty"`
-	// LastClose is the transport's code for whatever ended the last socket.
-	LastClose string `json:"last_close,omitempty"`
-	// LastCloseKind is LastClose's kind, read through the same mapping.
-	LastCloseKind string `json:"last_close_kind,omitempty"`
-
-	ConnectedSince int64 `json:"connected_since,omitempty"`
-	TokenExpiresAt int64 `json:"token_expires_at,omitempty"`
-
-	Connects       int            `json:"connects"`
-	Reconnects     int            `json:"reconnects"`
-	Published      int            `json:"published"`
-	Acked          int            `json:"acked"`
-	PublishErrors  int            `json:"publish_errors"`
-	InboundTotal   int            `json:"inbound_total"`
-	InboundDropped map[string]int `json:"inbound_dropped,omitempty"`
-	// Answered counts requests this machine answered, and Refused those it
-	// answered with a refusal code. Both are process-lifetime.
-	Answered int `json:"answered"`
-	Refused  int `json:"refused"`
-	// QueueRefused counts requests the bridge never saw because the queue was
-	// full; each sender was answered `cloud_ingress_busy`. QueueUnanswered is
-	// those of them whose refusal could not be sent, the only requests that
-	// reached nobody. Both are separate from the transport's own drop
-	// counters, which are about envelopes that never authenticated.
-	QueueRefused    int `json:"queue_refused"`
-	QueueUnanswered int `json:"queue_unanswered"`
-
-	// Devices is the account's enrolled viewers as this machine last read them.
-	Devices []Viewer `json:"devices,omitempty"`
-	// RosterReadable is false when the last roster fetch failed. An unreadable
-	// roster is not an empty one.
-	RosterReadable bool `json:"roster_readable"`
-
-	// Commandset is what this machine would advertise it can answer.
-	Commandset []string `json:"commandset,omitempty"`
-
-	// Pairing is the handover in progress, if there is one. Link.Status leaves
-	// it idle; cloudhttp's status route overlays the live enrollment state.
-	Pairing enrollment.PairingState `json:"pairing"`
-	// PinnedReadable is false when the local paired-device file could not be
-	// read. An unreadable pin file is not an empty one: see `pinned.go`.
-	PinnedReadable bool `json:"pinned_readable"`
-	// PinnedError says why the pin file could not be read.
-	PinnedError string `json:"pinned_error,omitempty"`
-}
-
-// Viewer is one enrolled device, as the status route shows it. It carries no
-// key material: a fingerprint is what a person compares, a public key is not.
-type Viewer struct {
-	Scope       string   `json:"scope,omitempty"`
-	ID          string   `json:"id"`
-	Kind        string   `json:"kind,omitempty"`
-	Name        string   `json:"name,omitempty"`
-	Caps        []string `json:"caps,omitempty"`
-	Fingerprint string   `json:"fingerprint,omitempty"`
-	// Pinned is whether this machine itself handed that device the account
-	// key. A row that is only in the account's roster is listed too, because
-	// it is still admitted — but the two are different amounts of evidence and
-	// the settings page says which is which.
-	Pinned bool `json:"pinned"`
-	// PairedAt is when this machine pinned it, Unix seconds.
-	PairedAt int64 `json:"paired_at,omitempty"`
-	// Revoked is a device this machine threw out. It stays on the list so that
-	// "I revoked it" is visible rather than a row quietly disappearing.
-	Revoked   bool  `json:"revoked,omitempty"`
-	RevokedAt int64 `json:"revoked_at,omitempty"`
-	// Invited is a browser a browser invitation admitted; ExpiresAt is when
-	// that admission ends, Unix seconds, and 0 for never.
-	Invited   bool  `json:"invited,omitempty"`
-	ExpiresAt int64 `json:"expires_at,omitempty"`
-}
-
-// StateOff is the state of a link whose switch is off. It is deliberately not
-// one of the transport's four: `idle` means a line that is trying, and a line
-// nobody asked for is not trying.
-const StateOff = "off"
 
 // LinkOptions is everything the wiring needs from the daemon.
 type LinkOptions struct {
-	// ContentKeyRuntime enables the integrated protocol only after relay/viewer acceptance.
-	// Production callers intentionally leave this false.
 	ContentKeyRuntime bool
-	// Dir is this daemon's own state directory. Keys, the identity record and
-	// the sequence fence live under it.
-	Dir string
-	// ForeignDirs are directories this link must never read or write — the
-	// Swift app's, by every name it goes by.
-	ForeignDirs []string
-	// Handler is the daemon's own routes, gate and all. A Cloud request is
-	// answered by exactly the handler a paired browser on this machine's own
-	// network reaches.
-	Handler        http.Handler
-	Receipts       receipt.Store
-	AdmitExecution func(context.Context, string, string, string) error
-	// Sessions is the daemon's shared session list, encoded as
-	// `GET /v1/sessions` answers it; the publisher reads it instead of building
-	// its own through Handler. Nil reads the route.
-	Sessions func(context.Context) ([]byte, bool)
-	// SessionsFresh is Sessions built now, for the passes right after a press
-	// (Publisher.Fresh). Nil reads Sessions.
-	SessionsFresh func(context.Context) ([]byte, bool)
-	PromptChanges <-chan struct{}
-	// SessionLook makes one Session's next screen reading a capture rather
-	// than the held screen (Publisher.Look). Nil leaves every screen held.
-	SessionLook func(id string)
-	// TerminalService is the only ingress to the local terminal service from
-	// signed Cloud envelopes. The regular Router remains forbidden.
-	TerminalService func() (*terminals.Service, error)
-	TerminalProject func(context.Context, string) (string, bool)
-	// OpenSettings and OpenKeys inject adapter-backed config and key stores.
-	OpenSettings cloudport.SettingsOpener
-	OpenKeys     cloudport.KeyStoreOpener
-	// OnContentEpoch wires external rekey and revocation recovery when ContentKeyRuntime is enabled.
-	OnContentEpoch func(cloudport.RekeyHost) (rawRekey func([]byte) error, resume func(domaincloud.RevocationIntent) error, authorityMu *sync.Mutex)
-	// Authorize stamps the credential the gate judges an in-process request by.
-	Authorize func(*http.Request)
-	// Version is this build, for the machine registration record.
-	Version string
-	// APILevel is the route level this daemon answers (httptransport.APILevel),
-	// for the descriptor's `app.api_level`. Zero leaves it out.
-	APILevel int
-	// Log is one line per material event. Nil is silence.
-	Log func(format string, args ...any)
-	// Now exists so a test can drive the clock.
-	Now func() time.Time
-	// QueueDepth is how many decrypted requests may wait for the bridge: the
-	// capacity register's `cloud.relay_queue` limit. Zero is its default.
-	QueueDepth int
-	// ReadQueueDepth may lower the read waiting queue independently of ingress.
-	// Zero uses CloudReadQueueLimit; it cannot raise that bound.
-	ReadQueueDepth int
-	// RefusalQueueDepth may lower the queue for busy replies. A stalled reply
-	// never holds the dispatcher, and cannot grow an unbounded set of senders.
+	Dir               string
+	ForeignDirs       []string
+	Handler           http.Handler
+	Receipts          receipt.Store
+	AdmitExecution    func(context.Context, string, string, string) error
+	Sessions          func(context.Context) ([]byte, bool)
+	SessionsFresh     func(context.Context) ([]byte, bool)
+	PromptChanges     <-chan struct{}
+	SessionLook       func(id string)
+	TerminalService   func() (*terminals.Service, error)
+	TerminalProject   func(context.Context, string) (string, bool)
+	OpenSettings      cloudport.SettingsOpener
+	OpenKeys          cloudport.KeyStoreOpener
+	Backend           cloudport.LinkBackend
+	OnContentEpoch    func(cloudport.RekeyHost) (rawRekey func([]byte) error, resume func(domaincloud.RevocationIntent) error, authorityMu *sync.Mutex)
+	Authorize         func(*http.Request)
+	Version           string
+	APILevel          int
+	Log               func(format string, args ...any)
+	Now               func() time.Time
+	QueueDepth        int
+	ReadQueueDepth    int
 	RefusalQueueDepth int
-	// SpoolRows and SpoolBytes are the outbound spool's two global caps: the
-	// register's `cloud.spool` and `cloud.spool_bytes` limits. Zero, or a
-	// number above the default, is the default.
-	SpoolRows  int
-	SpoolBytes int
-	// SpoolChannelBytes and SpoolReceipts are the same spool's other two
-	// registered rows: `cloud.spool_channel_bytes`, what one wire channel may
-	// have owed to it, and `cloud.spool_receipts`, the tombstone table. Zero,
-	// or a number above the default, is the default — an override may only
-	// lower a bound, as it may for the two above.
+	SpoolRows         int
+	SpoolBytes        int
 	SpoolChannelBytes int
 	SpoolReceipts     int
 	Health            *connectionhealth.Tracker
 	OnRefusal         func(status int, code, operation, layer, field string)
 }
 
-// Link is one machine's Cloud line.
-type Link struct {
+type linkGeneration struct {
 	contentEpoch *domaincloud.KeyEpoch
 	authorityMu  *sync.Mutex
-	opts         LinkOptions
-	readSettings cloudport.SettingsReader
-	settings     cloudport.Settings
+	transport    cloudport.WireTransport
+	relay        *Relay
+	status       cloudport.StatusRecorder
+	fingerprint  string
+	peerGen      uint64
+}
 
-	identity adaptercloud.Identity
-	keys     cloudport.KeyStore
-	deviceID string
-	pinned   *adaptercloud.PinnedStore
-
-	transport *adaptercloud.Transport
-	relay     *Relay
-	roster    *adaptercloud.Roster
-	status    *adaptercloud.StatusRecorder
-	service   Service
-
-	mu        sync.Mutex
+type linkLifecycle struct {
 	state     string
 	lastErr   string
 	lastErrAt time.Time
-	lastKind  adaptercloud.FailureKind
-	// openErr is why Open could not finish an enabled line, kept as the
-	// error itself so OpenFailure can tell a refusal from a transient fault.
-	openErr     error
-	answered    int
-	refused     int
-	fingerprint string
-	// readLane owns the read queue, Bot-chat follow slots, active-flight
-	// pressure snapshots, and refusal queue metrics under its own lock.
-	readLane readLaneLimiter
+	lastKind  string
+	openErr   error
+	answered  int
+	refused   int
+	stopRun   context.CancelFunc
+	rotated   bool
+}
 
-	// stopRun cancels the socket currently up, and rotated says the next
-	// `Run` iteration should rebuild rather than return. They are one pair:
-	// a cancel with no flag is a shutdown, a cancel with it is a rotation.
-	stopRun context.CancelFunc
-	rotated bool
+type linkIngress struct {
+	peer     cloudport.PeerIngress
+	publish  cloudport.PublishIngress
+	terminal cloudport.TerminalIngress
+}
 
-	// rosterReads singleflights the active roster refresh shared by terminal
-	// authority and Session content reads behind its own lock.
-	rosterReads rosterCache
+func (g *linkIngress) peerOf(mu *sync.Mutex) cloudport.PeerIngress {
+	mu.Lock()
+	defer mu.Unlock()
+	return g.peer
+}
 
-	peerGen         uint64
-	peerIngress     cloudport.PeerIngress
-	publishIngress  cloudport.PublishIngress
-	terminalIngress cloudport.TerminalIngress
+func (g *linkIngress) publishOf(mu *sync.Mutex) cloudport.PublishIngress {
+	mu.Lock()
+	defer mu.Unlock()
+	return g.publish
+}
+
+func (g *linkIngress) terminalOf(mu *sync.Mutex) cloudport.TerminalIngress {
+	mu.Lock()
+	defer mu.Unlock()
+	return g.terminal
+}
+
+// Link is one machine's Cloud line.
+type Link struct {
+	opts         LinkOptions
+	readSettings cloudport.SettingsReader
+	settings     cloudport.Settings
+	identity     cloudport.Identity
+	keys         cloudport.KeyStore
+	deviceID     string
+	pinned       cloudport.LinkPinnedStore
+	roster       cloudport.Roster
+	service      Service
+	readLane     readLaneLimiter
+	rosterReads  rosterCache
+
+	mu        sync.Mutex
+	gen       linkGeneration
+	lifecycle linkLifecycle
+	ingress   linkIngress
 }
 
 const (
-	CloudTerminalRosterRefreshLimit  = 2
-	CloudTerminalRosterDeadlineLimit = 2
-	// CloudTerminalRosterRetrySecondsLimit is how soon after a failed terminal
-	// roster read the next check reads again. Only a success is trusted for
-	// CloudTerminalRosterRefreshLimit; a failure is not held against the
-	// machine for that long, and this gap keeps a control plane that answers
-	// instantly with an error from being asked on every frame.
+	CloudTerminalRosterRefreshLimit      = 2
+	CloudTerminalRosterDeadlineLimit     = 2
 	CloudTerminalRosterRetrySecondsLimit = 1
 )
 
@@ -299,114 +128,18 @@ const (
 type TerminalVerdict int
 
 const (
-	// TerminalUnverified means this machine cannot tell right now: the
-	// account's roster could not be read in time, or a local file that holds
-	// the answer could not be read. Terminal rights fail closed, but the
-	// answer is retryable (terminal_busy), never a revocation.
 	TerminalUnverified TerminalVerdict = iota
-	// TerminalAllowed means a roster read fresh within
-	// CloudTerminalRosterRefreshLimit names the viewer, unrevoked, with
-	// the same key this machine verifies its envelopes with.
 	TerminalAllowed
-	// TerminalDenied means a fact this machine holds says no: Cloud is off,
-	// this machine revoked the device, or a fresh
-	// roster lacks the device, marks it revoked or names a
-	// different key than the pin.
 	TerminalDenied
 )
 
-// errRosterReadWait is the answer of a check that waited the whole
-// deadline for another check's roster read.
-var errRosterReadWait = errors.New("the device roster read did not finish within its deadline")
+var errRosterReadWait = errors.New("the device roster did not answer in time")
 
-func (l *Link) accessPolicy() accessPolicy {
-	var pinned pinnedDeviceStore
-	if l.pinned != nil {
-		pinned = l.pinned
-	}
-	var roster deviceRoster
-	if l.roster != nil {
-		roster = l.roster
-	}
-	return accessPolicy{
-		enabledOnBoot:    l.settings.Enabled,
-		readSettings:     l.readSettings,
-		pinned:           pinned,
-		roster:           roster,
-		authenticatedKey: l.authenticatedTerminalKey,
-		rosterFresh:      l.rosterRead,
-		logf:             l.logf,
-	}
-}
-
-// TerminalViewerAccess is what the terminal service asks before each effect,
-// frame and beat: nil, a terminal_forbidden refusal when a fact this machine
-// holds says no, or a retryable terminal_busy refusal when it cannot tell.
-func (l *Link) TerminalViewerAccess(device string) error {
-	return l.accessPolicy().terminalViewerAccess(device)
-}
-
-// terminalAuthority is the three-way terminal answer. With withKey false it
-// is only the Cloud-side prerequisite for a relay connection registration:
-// the grant is checked again after that registration, so a locally refused
-// viewer can receive a keyed refusal. With withKey it uses the same locally
-// revoked, pin-first sender key as Cloud commands, plus a fresh roster. A
-// viewer without a local pin must have reached this point through an
-// authenticated, decrypted terminal envelope carrying this machine's content key.
-func (l *Link) terminalAuthority(device string, withKey bool) (TerminalVerdict, string) {
-	return l.accessPolicy().terminalAuthority(device, withKey)
-}
-
-// rosterFresh is rosterRead as a yes or no.
-func (l *Link) rosterFresh() bool { return l.rosterRead() == nil }
-
-// rosterRead singleflights the active roster read and says whether a read
-// that succeeded within CloudTerminalRosterRefreshLimit stands behind the
-// answer. Terminal authority and Session content reads both ask it, so two
-// lanes a frame apart cost one GET /v1/devices and a revocation reaches both
-// within that window. A failed or timed-out read expires only what asked for
-// it; the ordinary Cloud command path keeps its own roster policy (the 60 s
-// adaptercloud.RosterRefresh and the background ticker) and never waits for
-// this one.
-//
-// Why there are two refresh paths and not one (checked 2026-10-17). Both
-// end in roster.Refresh, so the fetch itself is one copy; what differs is
-// the policy around it, and each policy is load-bearing:
-//
-//   - Folding the ticker into this read (a 60 s caller of rosterRead) puts
-//     the command path's sender keys and roster_unreadable answer behind a
-//     CloudTerminalRosterDeadlineLimit (2 s) deadline instead of the fetch's
-//     own 10 s one, so a control plane answering in 3 s would turn every
-//     Cloud command into command_roster_unreadable where it is answered today.
-//   - Running the ticker at this read's 2 s freshness instead keeps
-//     revocation latency but costs one GET /v1/devices every 2 s on every
-//     idle connected machine, thirty times today's traffic, for answers
-//     nobody asked for.
-//   - Dropping the ticker and leaving only this lazy read lengthens nothing
-//     for terminals but makes the first command after a quiet minute wait on
-//     a roster fetch inside PublicKeyFor, and leaves the status route's
-//     Readable() as old as the last terminal frame.
-//
-// So the ticker keeps sender keys warm for commands and this read proves the
-// 2 s freshness terminal and Session-content authority need; neither can
-// stand in for the other without changing revocation latency, timeouts or
-// traffic.
-func (l *Link) rosterRead() error {
-	return l.rosterReads.read(l.opts.Now, l.roster.Refresh, l.logf)
-}
-
-// ErrDisabledLink is Run's answer for a link whose switch is off. It is not a
-// failure: it is the daemon reporting that it did what the settings said.
+// ErrDisabledLink is Run's answer for a link whose switch is off.
 var ErrDisabledLink = errors.New("the cloud line is off in this app's settings")
 
 // Open reads the settings and, when the switch is on, everything the line
 // needs. It connects nothing; Run does that.
-//
-// A link is returned even when the switch is off or the machine was never
-// enrolled, because the status route has to be able to say which of those it
-// is. The error return is for a settings file that cannot be read or is
-// malformed — a relay URL with a typo stops the line and says so rather than
-// falling back to the production relay.
 func Open(opts LinkOptions) (*Link, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -419,64 +152,104 @@ func Open(opts LinkOptions) (*Link, error) {
 	if err != nil {
 		return nil, err
 	}
-	link := &Link{opts: opts, readSettings: readSettings, settings: settings, state: StateOff}
+	link := &Link{
+		opts:         opts,
+		readSettings: readSettings,
+		settings:     settings,
+		lifecycle:    linkLifecycle{state: StateOff},
+	}
 	if !settings.Enabled {
 		return link, nil
 	}
 	if opts.OpenKeys == nil {
 		return link.failOpen(errors.New("cloud key store opener is not configured")), nil
 	}
+	if opts.Backend == nil {
+		return link.failOpen(errors.New("cloud link backend is not configured")), nil
+	}
 	keys, err := opts.OpenKeys(opts.Dir, opts.ForeignDirs...)
 	if err != nil {
 		return link.failOpen(err), nil
 	}
 	link.keys = keys
-	identity, found, err := adaptercloud.NewIdentityStore(keys.Dir()).Load()
+	identity, found, err := opts.Backend.LoadIdentity(keys.Dir())
 	switch {
 	case err != nil:
 		return link.failOpen(err), nil
 	case !found:
-		return link.failOpen(adaptercloud.ErrNoIdentity), nil
+		return link.failOpen(cloudport.ErrNoIdentity), nil
 	}
-	if err := adaptercloud.CheckEnvironment(identity, adaptercloud.Settings{
-		APIBase: settings.APIBase, RelayURL: settings.RelayURL, AppOrigin: settings.AppOrigin,
-	}); err != nil {
+	if err := opts.Backend.CheckEnvironment(identity, settings); err != nil {
 		return link.failOpen(err), nil
 	}
 	link.identity = identity
-	link.pinned = adaptercloud.NewPinnedStore(keys.Dir())
+	link.pinned = opts.Backend.OpenPinned(keys.Dir())
 	if err := link.wire(); err != nil {
 		return link.failOpen(err), nil
 	}
-	link.state = adaptercloud.StateIdle
+	link.mu.Lock()
+	link.lifecycle.state = cloudport.StateIdle
+	link.mu.Unlock()
 	return link, nil
 }
 
-// wire builds everything downstream of the keys: the spool, the transport, the
-// relay, the bridge and the publisher.
-//
-// It is a method rather than the rest of `Open` because it is called twice: at
-// startup, and again after a key rotation. A rotated signing key cannot be
-// swapped into a live transport — the relay judges every envelope's signature
-// against the `pk` in the device token, and a socket that changed keys halfway
-// would sign the second half with a key the relay has stopped accepting — so
-// rotating means building this again and reconnecting.
-//
-// The spool is rebuilt with it, and that is the deliberate part: envelopes
-// queued under the old key are dropped rather than sent, because they would be
-// refused on arrival and would spend a sequence number doing it.
+func (l *Link) backend() cloudport.LinkBackend { return l.opts.Backend }
+
+func (l *Link) currentGeneration() linkGeneration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.gen
+}
+
+func (l *Link) accessPolicy() accessPolicy {
+	return accessPolicy{
+		enabledOnBoot: l.settings.Enabled,
+		accountID:     l.identity.AccountID,
+		readSettings:  l.readSettings,
+		pinned:        l.pinned,
+		roster:        l.roster,
+		authenticatedKey: func(viewer string) ed25519.PublicKey {
+			if t := l.ingress.terminalOf(&l.mu); t != nil {
+				return t.AuthenticatedKey(viewer)
+			}
+			return nil
+		},
+		rosterFresh: func() error {
+			return l.rosterReads.read(l.opts.Now, l.roster.Refresh, l.logf)
+		},
+		logf: l.logf,
+	}
+}
+
+// TerminalViewerAccess checks whether device may currently use Cloud terminals.
+func (l *Link) TerminalViewerAccess(device string) error {
+	return l.accessPolicy().terminalViewerAccess(device)
+}
+
+// TerminalViewerOperate rechecks operate scope and terminal authority before each effect.
+func (l *Link) TerminalViewerOperate(device string) error {
+	return l.accessPolicy().terminalViewerOperate(device)
+}
+
+// wire builds everything downstream of the keys: the spool, transport, relay,
+// and service callbacks, publishing one consistent generation under l.mu.
 func (l *Link) wire() error {
 	keys, identity, settings, opts := l.keys, l.identity, l.settings, l.opts
-
+	backend := l.backend()
+	if backend == nil {
+		return errors.New("cloud link backend is not configured")
+	}
 	key, err := domaincloud.LoadOrCreateDeviceKey(keys, rand.Reader)
 	if err != nil {
 		return err
 	}
-	var secret domaincloud.ContentKey
-	var epoch *domaincloud.KeyEpoch
-	var rawRekey func([]byte) error
-	var resumeRevocation func(domaincloud.RevocationIntent) error
-	var authorityMu *sync.Mutex
+	var (
+		secret           domaincloud.ContentKey
+		epoch            *domaincloud.KeyEpoch
+		rawRekey         func([]byte) error
+		resumeRevocation func(domaincloud.RevocationIntent) error
+		authorityMu      *sync.Mutex
+	)
 	keyID := domaincloud.MasterKeyID
 	if opts.ContentKeyRuntime {
 		state, loadErr := keys.LoadOrCreateContentKey(rand.Reader)
@@ -501,31 +274,18 @@ func (l *Link) wire() error {
 		}
 	}
 
-	fence := adaptercloud.NewFileFence(keys.Dir(), identity.MachineID)
-	limits := adaptercloud.DefaultSpoolLimits()
-	if opts.SpoolRows > 0 && opts.SpoolRows < limits.GlobalRowCap {
-		limits.GlobalRowCap = opts.SpoolRows
-	}
-	if opts.SpoolBytes > 0 && opts.SpoolBytes < limits.GlobalByteCap {
-		limits.GlobalByteCap = opts.SpoolBytes
-	}
-	if opts.SpoolChannelBytes > 0 && opts.SpoolChannelBytes < limits.RecipientByteCap {
-		limits.RecipientByteCap = opts.SpoolChannelBytes
-	}
-	if opts.SpoolReceipts > 0 && opts.SpoolReceipts < limits.ReceiptCap {
-		limits.ReceiptCap = opts.SpoolReceipts
-	}
-	spool, err := adaptercloud.NewSpool(limits, fence, opts.Now)
+	spool, err := backend.NewSpool(keys.Dir(), identity.MachineID, cloudport.SpoolLimits{
+		GlobalRowCap:     opts.SpoolRows,
+		GlobalByteCap:    opts.SpoolBytes,
+		RecipientByteCap: opts.SpoolChannelBytes,
+		ReceiptCap:       opts.SpoolReceipts,
+	}, opts.Now)
 	if err != nil {
 		return err
 	}
-
-	status := adaptercloud.NewStatusRecorder(opts.Now())
-	status.SetEnabled(true)
-	status.SetIdentity(identity.AccountID, identity.MachineID, settings.RelayURL)
-
+	status := backend.NewStatusRecorder(opts.Now(), identity, settings.RelayURL)
 	if l.roster == nil {
-		l.roster = adaptercloud.NewRoster(settings.APIBase, identity.MachineCredential, opts.Now)
+		l.roster = backend.NewRoster(settings.APIBase, identity.MachineCredential, opts.Now)
 	}
 	relay := &Relay{
 		Spool:     spool,
@@ -538,49 +298,78 @@ func (l *Link) wire() error {
 		Log:       opts.Log,
 		Depth:     opts.QueueDepth,
 	}
-
-	transport, err := adaptercloud.New(adaptercloud.Options{
-		RelayURL: settings.RelayURL,
-		Role:     "machine",
-		Token: &adaptercloud.TokenSource{
-			Client:     adaptercloud.NewAccountClient(settings.APIBase),
-			Credential: identity.MachineCredential,
+	transport, err := backend.NewTransport(cloudport.TransportOptions{
+		RelayURL:      settings.RelayURL,
+		APIBase:       settings.APIBase,
+		Identity:      identity,
+		Signer:        key,
+		Spool:         spool,
+		Status:        status,
+		Replay:        domaincloud.NewReplayWindow(0),
+		Inbound:       relay.Deliver,
+		DirectInbound: relay.DeliverDirect,
+		InboundTraced: relay.DeliverTraced,
+		PeerFrame: func(frame []byte) {
+			if p := l.ingress.peerOf(&l.mu); p != nil {
+				p.Enqueue(frame)
+			}
 		},
-		Identity:               identity,
-		Signer:                 key,
-		Spool:                  spool,
-		Status:                 status,
-		Replay:                 domaincloud.NewReplayWindow(0),
-		Inbound:                relay.Deliver,
-		DirectInbound:          relay.DeliverDirect,
-		InboundTraced:          relay.DeliverTraced,
-		PeerInbound:            l.enqueuePeerFrame,
-		PeerAck:                l.enqueuePeerAckFrame,
-		PeerTaskStartInbound:   l.enqueuePeerFrame,
-		PeerTaskStartAck:       l.enqueuePeerAckFrame,
-		PeerTaskProbeInbound:   l.enqueuePeerFrame,
-		PeerTaskProbeAck:       l.enqueuePeerAckFrame,
-		PeerTaskEventInbound:   l.enqueuePeerFrame,
-		PeerDiscoveryInbound:   l.enqueuePeerFrame,
-		PeerDiscoveryStatus:    l.enqueuePeerAckFrame,
-		PeerTaskEventAck:       l.enqueuePeerAckFrame,
-		OnDisconnect:           l.onTerminalDisconnect,
-		TerminalConnectionGone: l.onTerminalConnectionGone,
-		OnSettled:              l.onTerminalSettled,
-		OnAck:                  l.publicationAcked,
-		PublicKeyFor:           l.publicKeyFor,
-		ContentKey:             secret,
-		KeyEpoch:               epoch,
-		RawRekeyOffer:          rawRekey,
-		Log:                    func(line string) { l.logf("%s", line) },
-		Now:                    opts.Now,
-		Health:                 opts.Health,
+		PeerAck: func(frame []byte) {
+			if p := l.ingress.peerOf(&l.mu); p != nil {
+				p.EnqueueAck(frame)
+			}
+		},
+		OnDisconnect: func() {
+			if t := l.ingress.terminalOf(&l.mu); t != nil {
+				t.OnDisconnect()
+			}
+		},
+		TerminalConnectionGone: func(viewer, connection string) {
+			if t := l.ingress.terminalOf(&l.mu); t != nil {
+				t.ConnectionGone(viewer, connection)
+			}
+		},
+		OnSettled: func(channel string, seq uint64, kind cloudport.SettleKind) {
+			if t := l.ingress.terminalOf(&l.mu); t != nil {
+				t.ReceiptSettled(channel, seq, kind)
+			}
+		},
+		OnAck: func(frame cloudport.AckFrame) {
+			if frame.Status != cloudport.AckDelivered {
+				return
+			}
+			if pub := l.ingress.publishOf(&l.mu); pub != nil {
+				pub.Acked(frame.Ch, frame.Fanout)
+				if mirroredStatusChannel(frame.Ch) {
+					pub.RichRowAcked(frame.Ch, frame.Seq, frame.Fanout)
+				}
+			}
+		},
+		PublicKeyFor:  func(sender string) (ed25519.PublicKey, bool) { return l.accessPolicy().publicKeyFor(sender) },
+		ContentKey:    secret,
+		KeyEpoch:      epoch,
+		RawRekeyOffer: rawRekey,
+		Log:           func(line string) { l.logf("%s", line) },
+		Now:           opts.Now,
+		Health:        opts.Health,
 	})
 	if err != nil {
 		return err
 	}
 	relay.Transport = transport
-	l.publishGeneration(key.Fingerprint(), transport, relay, status, epoch, authorityMu)
+
+	l.mu.Lock()
+	l.gen = linkGeneration{
+		contentEpoch: epoch,
+		authorityMu:  authorityMu,
+		transport:    transport,
+		relay:        relay,
+		status:       status,
+		fingerprint:  key.Fingerprint(),
+		peerGen:      l.gen.peerGen + 1,
+	}
+	l.mu.Unlock()
+
 	if epoch != nil && resumeRevocation != nil {
 		if r, pending, err := keys.PendingRevocation(); err != nil {
 			return err
@@ -590,6 +379,41 @@ func (l *Link) wire() error {
 			}
 		}
 	}
+
+	bindRelayAndService(l, relay)
+	return nil
+}
+
+func bindRelayAndService(l *Link, relay *Relay) {
+	opts, identity, settings := l.opts, l.identity, l.settings
+	relay.Audience = func(sender string) {
+		if pub := l.ingress.publishOf(&l.mu); pub != nil {
+			pub.Seen(sender)
+		}
+	}
+	relay.Terminal = func(in Inbound) {
+		if t := l.ingress.terminalOf(&l.mu); t != nil {
+			t.Deliver(cloudport.TerminalInbound{
+				Channel: in.Channel, Class: in.Class, Sender: in.Sender,
+				Sequence: in.Sequence, VerifiedKey: in.VerifiedKey, Plaintext: in.Plaintext,
+			})
+		}
+	}
+	relay.Direct = func(viewer, channel string, class domaincloud.Class, payload []byte) error {
+		if t := l.ingress.terminalOf(&l.mu); t != nil {
+			return t.SendCarrierEnvelope(viewer, channel, class, payload)
+		}
+		return cloudport.ErrNoDirectCarrier
+	}
+	relay.MirrorStatus = func(channel string, sealed []byte) {
+		if t := l.ingress.terminalOf(&l.mu); t != nil {
+			t.MirrorStatusRow(channel, sealed)
+		}
+	}
+	starting := func() (cloudops.SessionsStated, *cloudops.Refusal) {
+		return cloudops.SessionsStated{}, &cloudops.Refusal{Status: 503, Code: "cloud_starting",
+			Message: "This machine has not started publishing its Sessions yet; try again shortly."}
+	}
 	l.service = Service{
 		MachineID: identity.MachineID,
 		Bridge: cloudops.Bridge{
@@ -597,174 +421,134 @@ func (l *Link) wire() error {
 			Receipts:               opts.Receipts,
 			EnforceSessionReceipts: true,
 			AdmitExecution:         opts.AdmitExecution,
-			Router: Router{Handler: opts.Handler, Authorize: opts.Authorize,
-				AppOrigin: settings.AppOrigin, ViewerGrant: l.viewerGrant},
-			AllowCommands:       l.allowCommands,
-			Authority:           l.authority,
-			TranscriptAuthority: l.transcriptAuthority,
-			ViewerEvents:        &cloudops.ViewerEventLog{Log: l.logf, Now: opts.Now},
+			Router: Router{
+				Handler:   opts.Handler,
+				Authorize: opts.Authorize,
+				AppOrigin: settings.AppOrigin,
+				ViewerGrant: func(ctx context.Context, account, sender string, key ed25519.PublicKey) (cloudport.AssistantViewerGrant, error) {
+					return l.accessPolicy().viewerGrant(ctx, account, sender, key)
+				},
+			},
+			AllowCommands: func() bool { return l.accessPolicy().allowCommands() },
+			Authority: func(ctx context.Context, sender string, key ed25519.PublicKey, requiresWriteGate bool) cloudops.Authority {
+				return l.accessPolicy().authority(ctx, sender, key, requiresWriteGate)
+			},
+			TranscriptAuthority: func(ctx context.Context, sender string, key ed25519.PublicKey) cloudops.Authority {
+				return l.accessPolicy().transcriptAuthority(ctx, sender, key)
+			},
+			ViewerEvents: &cloudops.ViewerEventLog{Log: l.logf, Now: opts.Now},
+			Sessions: func(ctx context.Context) (cloudops.SessionsStated, *cloudops.Refusal) {
+				if pub := l.ingress.publishOf(&l.mu); pub != nil {
+					return pub.Snapshot(ctx)
+				}
+				return starting()
+			},
+			SessionsFor: func(ctx context.Context, sender string, first bool) (cloudops.SessionsStated, *cloudops.Refusal) {
+				if pub := l.ingress.publishOf(&l.mu); pub != nil {
+					return pub.SnapshotFrom(ctx, sender, first)
+				}
+				return starting()
+			},
+			SessionRow: func(ctx context.Context, sender, id string) (cloudops.SessionsStated, *cloudops.Refusal) {
+				if pub := l.ingress.publishOf(&l.mu); pub != nil {
+					return pub.StateRow(ctx, sender, id)
+				}
+				return starting()
+			},
 		},
-		Transport: l.relay,
+		Transport: relay,
 		Log:       opts.Log,
 		OnRefusal: opts.OnRefusal,
+		Acted: func() {
+			if pub := l.ingress.publishOf(&l.mu); pub != nil {
+				pub.Settle()
+			}
+		},
 	}
-	l.bindServiceCallbacks()
+}
+
+// Enabled reports whether the link's switch is on.
+func (l *Link) Enabled() bool { return l.settings.Enabled }
+
+// MachineCredentials returns this machine's enrolled identity and API base when
+// Cloud is enabled and enrolled, for daemon-side control-plane clients.
+func (l *Link) MachineCredentials() (cloudport.Identity, bool) {
+	if !l.settings.Enabled || !l.identity.Valid() {
+		return cloudport.Identity{}, false
+	}
+	return linkPortIdentity(l.identity, l.settings), true
+}
+
+// RawTransport returns the active underlying wire transport object for
+// daemon-side wiring (such as the Bot network rail), or nil when unwired.
+func (l *Link) RawTransport() any {
+	if tr := l.currentGeneration().transport; tr != nil {
+		return tr.Raw()
+	}
 	return nil
 }
 
-func (l *Link) bindServiceCallbacks() {
-	l.relay.Audience = func(device string) {
-		if pub := l.currentPublishIngress(); pub != nil {
-			pub.Seen(device)
-		}
-	}
-	l.relay.Terminal = l.deliverTerminalIngress
-	l.relay.Direct = l.sendCarrierIngress
-	l.relay.MirrorStatus = l.mirrorStatusIngress
-	starting := func() (cloudops.SessionsStated, *cloudops.Refusal) {
-		return cloudops.SessionsStated{}, &cloudops.Refusal{Status: 503, Code: "cloud_starting",
-			Message: "This machine has not started publishing its Sessions yet; try again shortly."}
-	}
-	l.service.Bridge.Sessions = func(ctx context.Context) (cloudops.SessionsStated, *cloudops.Refusal) {
-		if pub := l.currentPublishIngress(); pub != nil {
-			return pub.Snapshot(ctx)
-		}
-		return starting()
-	}
-	l.service.Bridge.SessionsFor = func(ctx context.Context, sender string, first bool) (cloudops.SessionsStated, *cloudops.Refusal) {
-		if pub := l.currentPublishIngress(); pub != nil {
-			return pub.SnapshotFrom(ctx, sender, first)
-		}
-		return starting()
-	}
-	l.service.Bridge.SessionRow = func(ctx context.Context, sender, id string) (cloudops.SessionsStated, *cloudops.Refusal) {
-		if pub := l.currentPublishIngress(); pub != nil {
-			return pub.StateRow(ctx, sender, id)
-		}
-		return starting()
-	}
-	l.service.Acted = func() {
-		if pub := l.currentPublishIngress(); pub != nil {
-			pub.Settle()
-		}
-	}
-}
-
-func (l *Link) publicationAcked(frame adaptercloud.AckFrame) {
-	if pub := l.currentPublishIngress(); pub != nil && frame.Status == adaptercloud.AckDelivered {
-		pub.Acked(frame.Ch, frame.Fanout)
-		if mirroredStatusChannel(frame.Ch) {
-			pub.RichRowAcked(frame.Ch, frame.Seq, frame.Fanout)
-		}
-	}
-}
-
-func machineName(identity adaptercloud.Identity, settings cloudport.Settings, host, goos string) string {
-	return MachineName(host, goos, settings.MachineName, identity.Name)
-}
-
-// Enabled reports whether the switch was on when this link was opened.
-func (l *Link) Enabled() bool { return l.settings.Enabled }
-
-// ScheduleWebhooks returns the machine-authenticated control-plane seam when
-// this link has a usable enrolled identity. The credential remains captured
-// by the adapter and is never exposed to HTTP handlers or logs.
-func (l *Link) ScheduleWebhooks() (schedulewebhook.Identity, schedulewebhook.Cloud, bool) {
-	if !l.settings.Enabled || !l.identity.Valid() || l.settings.APIBase == "" {
-		return schedulewebhook.Identity{}, nil, false
-	}
-	return schedulewebhook.Identity{AccountID: l.identity.AccountID, MachineID: l.identity.MachineID},
-		adaptercloud.NewScheduleWebhookClient(l.settings.APIBase, l.identity.MachineCredential), true
-}
-
-// BotNetworkTransport returns the existing machine socket for the independent Bot rail.
-// Its lifecycle belongs to the Cloud line; callers must retire the Bot worker
-// before opening a replacement link. No viewer or Session authority is added.
-func (l *Link) BotNetworkTransport() *adaptercloud.Transport { return l.transport }
-
-// BotRoutineHooks is separate from the opaque Relay and ordinary command lanes.
-// The machine credential is captured only by the control-plane adapter.
-func (l *Link) BotRoutineHooks() (botroutinehooks.Identity, botroutinehooks.Cloud, bool) {
-	if !l.settings.Enabled || !l.identity.Valid() || l.settings.APIBase == "" {
-		return botroutinehooks.Identity{}, nil, false
-	}
-	return botroutinehooks.Identity{AccountID: l.identity.AccountID, MachineID: l.identity.MachineID},
-		adaptercloud.NewBotRoutineHookClient(l.settings.APIBase, l.identity.MachineCredential), true
-}
-
-// PushClient is the machine-credential client for `POST /v1/push/send`, when
-// this link has a usable enrolled identity. A subscription the browser made
-// against Cloud's VAPID key can only be delivered through it (docs/push.md).
-func (l *Link) PushClient() (adaptercloud.PushClient, bool) {
-	if !l.settings.Enabled || !l.identity.Valid() || l.settings.APIBase == "" {
-		return adaptercloud.PushClient{}, false
-	}
-	return adaptercloud.NewPushClient(l.settings.APIBase, l.identity.MachineCredential), true
-}
-
-// Run holds the line up until ctx is done.
-//
-// Two goroutines and no more: the transport owns the socket and the service
-// owns the answers. The service stops when the transport's request channel
-// closes, which is what makes a cancelled context end both.
+// Run opens the line and answers requests until ctx is cancelled.
 func (l *Link) Run(ctx context.Context) error {
 	if !l.settings.Enabled {
 		return ErrDisabledLink
 	}
 	defer func() {
-		if t := l.currentTerminalIngress(); t != nil {
+		if t := l.ingress.terminalOf(&l.mu); t != nil {
 			t.CloseMux()
 		}
 	}()
-	for {
-		if l.transport == nil {
-			return errors.New("the cloud line could not be opened: " + l.lastError())
+	if l.currentGeneration().transport == nil {
+		l.mu.Lock()
+		msg := l.lifecycle.lastErr
+		l.mu.Unlock()
+		if msg == "" {
+			msg = "no reason was recorded"
 		}
-		inner, stop := context.WithCancel(ctx)
+		return errors.New("the cloud line could not be opened: " + msg)
+	}
+	for {
+		runCtx, stop := context.WithCancel(ctx)
 		l.mu.Lock()
-		l.stopRun = stop
+		l.lifecycle.stopRun = stop
+		l.lifecycle.rotated = false
 		l.mu.Unlock()
-		err := l.runOnce(inner)
+
+		err := l.runOnce(runCtx)
 		stop()
+
 		l.mu.Lock()
-		l.stopRun = nil
-		rotated := l.rotated
-		l.rotated = false
+		l.lifecycle.stopRun = nil
+		rotated := l.lifecycle.rotated
+		l.lifecycle.rotated = false
 		l.mu.Unlock()
-		if ctx.Err() != nil || !rotated {
+
+		if !rotated || ctx.Err() != nil {
 			return err
 		}
-		// A rotation took the socket down on purpose. Rebuild on the key the
-		// store now holds and go back up; anything else would leave a machine
-		// signing with a key the relay has stopped accepting.
 		if err := l.wire(); err != nil {
 			l.fail(err)
 			return err
 		}
-		l.setState(adaptercloud.StateIdle)
 		l.logf("cloud: the line is coming back on the rotated key %s", l.Fingerprint())
 	}
 }
 
-// runOnce holds one socket up until its context is done.
 func (l *Link) runOnce(ctx context.Context) error {
-	tr, relay := l.currentGeneration()
-	if tr == nil || relay == nil {
+	gen := l.currentGeneration()
+	if gen.transport == nil || gen.relay == nil {
 		return errors.New("cloud link generation is not wired")
 	}
-	if peer := l.currentPeerIngress(); peer != nil {
+	if peer := l.ingress.peerOf(&l.mu); peer != nil {
 		peerCtx, stopPeer := context.WithCancel(ctx)
 		waitPeer := peer.Start(peerCtx)
 		defer func() { stopPeer(); waitPeer() }()
 	}
-	if term := l.currentTerminalIngress(); term != nil {
+	if term := l.ingress.terminalOf(&l.mu); term != nil {
 		termCtx, stopTerm := context.WithCancel(ctx)
 		waitTerm := term.Start(termCtx)
 		defer func() { stopTerm(); waitTerm() }()
 	}
-	// The roster is fetched once before the socket opens, so that a viewer's
-	// first envelope is not dropped as `unknown_sender` while the first lookup
-	// is still in flight.
 	if err := l.roster.Refresh(ctx); err != nil {
 		l.logf("cloud: the device roster could not be read: %v", err)
 		l.fail(err)
@@ -775,20 +559,25 @@ func (l *Link) runOnce(ctx context.Context) error {
 		defer close(answers)
 		_ = l.runService(ctx)
 	}()
-	// The roster on a clock as well as on demand. `PublicKeyFor` refreshes a
-	// stale roster when an envelope arrives, which is enough to admit a new
-	// viewer — but a machine that has received nothing all morning would then
-	// report a roster from this morning, and the status route is read by a
-	// person asking "does this machine know about my phone yet".
-	go l.refreshRoster(ctx)
-	stopPub := l.startPublishGeneration(ctx, tr)
+	go func() {
+		ticker := time.NewTicker(cloudport.RosterRefresh)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := l.roster.Refresh(ctx); err != nil {
+					l.logf("cloud: the device roster could not be read: %v", err)
+				}
+			}
+		}
+	}()
+	stopPub := startPublishGeneration(ctx, l, gen.transport)
 	defer stopPub()
 
-	err := tr.Run(ctx)
-	// Closing the queue ends Service.Run. It is closed here rather than by the
-	// transport because this is the only place that knows the transport will
-	// deliver nothing more.
-	relay.Close()
+	err := gen.transport.Run(ctx)
+	gen.relay.Close()
 	<-answers
 	if err != nil && !errors.Is(err, context.Canceled) {
 		l.fail(err)
@@ -796,532 +585,97 @@ func (l *Link) runOnce(ctx context.Context) error {
 	return err
 }
 
-// refreshRoster re-reads the account's viewer devices until ctx is done. It is
-// the command path's refresh; rosterRead says why it is not merged with the
-// terminal path's.
-func (l *Link) refreshRoster(ctx context.Context) {
-	ticker := time.NewTicker(adaptercloud.RosterRefresh)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := l.roster.Refresh(ctx); err != nil {
-				l.logf("cloud: the device roster could not be read: %v", err)
-			}
-		}
-	}
-}
-
-func (l *Link) newIngressScheduler() *ingressScheduler {
-	s := &ingressScheduler{
-		readLane:          &l.readLane,
-		readQueueDepth:    l.opts.ReadQueueDepth,
-		refusalQueueDepth: l.opts.RefusalQueueDepth,
-		currentService:    func() Service { return l.service },
-		health:            l.opts.Health,
-		answer:            l.answer,
-		refuseBusy:        l.refuseBusy,
-		logf:              l.logf,
-	}
-	if l.relay != nil {
-		s.queueDepth = l.relay.QueueDepth()
-		s.requests = l.relay.Requests()
-		s.ingressRefusals = l.relay.Refused()
-		s.ingressUnanswered = l.relay.Unanswered
-	}
-	return s
-}
-
-// runService answers requests, counting what it answered.
-// See ingress_scheduler.go for the lane separation and backpressure rules.
 func (l *Link) runService(ctx context.Context) error {
-	return l.newIngressScheduler().run(ctx)
+	return newLinkIngressScheduler(l).run(ctx)
 }
 
-// ReadLaneReadings exposes execution and waiting separately; a busy worker
-// pool must not be reported as a full ingress queue.
 func (l *Link) ReadLaneReadings() (active, waiting capacity.Reading) {
 	return l.readLane.readings()
 }
 
-func (l *Link) BotFollowReading() capacity.Reading {
-	return l.readLane.followReading()
-}
+func (l *Link) BotFollowReading() capacity.Reading   { return l.readLane.followReading() }
+func (l *Link) LaneRefusalReading() capacity.Reading { return l.readLane.refusalReading() }
 
-func (l *Link) LaneRefusalReading() capacity.Reading {
-	return l.readLane.refusalReading()
-}
-
-// refuseBusy tells a request a lane had no room for that it was not taken,
-// and counts it as an answered refusal.
-func (l *Link) refuseBusy(ctx context.Context, service Service, request Inbound, lane string, limit int) bool {
-	why := service.Busy(ctx, request, limit)
-	l.mu.Lock()
-	l.answered++
-	l.refused++
-	l.mu.Unlock()
-	if why != "" {
-		l.logf("cloud: a request from %s seq=%d was refused at a full %s (%d) and its sender could not be told: %s",
-			request.Sender, request.Sequence, lane, limit, why)
-		return false
-	}
-	l.logf("cloud: the %s is full (%d); refused a request from %s seq=%d, and its sender is told to retry",
-		lane, limit, request.Sender, request.Sequence)
-	return true
-}
-
-// lanePhase begins the finite phase of one request as it is put on a lane.
-func (l *Link) lanePhase(request Inbound, class connectionhealth.Class, location string) connectionhealth.Handle {
-	return l.newIngressScheduler().lanePhase(request, class, location)
-}
-
-// answerTraced is answer, moving h to the handler as it starts and ending
-// it with the answer's outcome.
-func (l *Link) answerTraced(ctx context.Context, service Service, request Inbound, h connectionhealth.Handle, location string) {
-	l.newIngressScheduler().answerTraced(ctx, service, request, h, location)
-}
-
-// answer handles one request, counting what it answered, and reports
-// whether the answer was OK.
-func (l *Link) answer(ctx context.Context, service Service, request Inbound) bool {
-	// Read routes recheck authority before returning content; publication owns
-	// the epoch fence. Holding the mutation lock during a read serializes all
-	// eight read slots, including slow local routes and roster I/O.
-	if l.authorityMu != nil && !cloudops.IsRead(request.Plaintext) && !cloudops.AsksForSessions(request.Plaintext) {
-		l.authorityMu.Lock()
-		defer l.authorityMu.Unlock()
-	}
-	answer := service.Answer(ctx, request)
-	l.mu.Lock()
-	l.answered++
-	if !answer.OK() {
-		l.refused++
-	}
-	l.mu.Unlock()
-	return answer.OK()
-}
-
-// allowCommands rechecks the connection setting before admitting an effect.
-// A failing read or a disconnected machine denies in-flight requests.
-func (l *Link) allowCommands() bool {
-	return l.accessPolicy().allowCommands()
-}
-
-// operationAccess retains the distinction between an explicit off and a
-// settings file that could not be checked, for the browser's status card.
-func (l *Link) operationAccess() (bool, bool) {
-	return l.accessPolicy().operationAccess()
-}
-
-// publicKeyFor is who this machine will verify an envelope against.
-func (l *Link) publicKeyFor(sender string) (ed25519.PublicKey, bool) {
-	return l.accessPolicy().publicKeyFor(sender)
-}
-
-// authority is cloudops' re-read at the point of no return.
-func (l *Link) authority(ctx context.Context, sender string, verifiedKey ed25519.PublicKey, requiresWriteGate bool) cloudops.Authority {
-	return l.accessPolicy().authority(ctx, sender, verifiedKey, requiresWriteGate)
-}
-
-// transcriptAuthority never relies on the relay's earlier capability check.
-func (l *Link) transcriptAuthority(ctx context.Context, sender string, verifiedKey ed25519.PublicKey) cloudops.Authority {
-	return l.accessPolicy().transcriptAuthority(ctx, sender, verifiedKey)
-}
-
-// RelayQueue is the request queue's reading for the capacity register. ok is
-// false when this link has no queue: its line has never been built, because
-// the switch is off or the machine is not enrolled.
 func (l *Link) RelayQueue() (waiting, depth int, counters capacity.Counters, ok bool) {
-	if l.relay == nil {
+	relay := l.currentGeneration().relay
+	if relay == nil {
 		return 0, 0, capacity.Counters{}, false
 	}
-	waiting, depth, counters = l.relay.Queue()
+	waiting, depth, counters = relay.Queue()
 	return waiting, depth, counters, true
 }
 
-// SpoolReadings are the outbound spool's two global capacity rows. ok is
-// false when this link has no spool: its line has never been built.
 func (l *Link) SpoolReadings() (rows, bytes capacity.Reading, ok bool) {
-	if l.relay == nil || l.relay.Spool == nil {
-		return capacity.Reading{}, capacity.Reading{}, false
+	if s := linkSpool(l); s != nil {
+		rows, bytes = s.Readings()
+		return rows, bytes, true
 	}
-	rows, bytes = l.relay.Spool.Readings()
-	return rows, bytes, true
+	return capacity.Reading{}, capacity.Reading{}, false
 }
 
-// SpoolChannelReadings are the same spool's per-channel bound and its receipt
-// table, `cloud.spool_channel_bytes` and `cloud.spool_receipts`.
 func (l *Link) SpoolChannelReadings() (channelBytes, receipts capacity.Reading, ok bool) {
-	if l.relay == nil || l.relay.Spool == nil {
-		return capacity.Reading{}, capacity.Reading{}, false
+	if s := linkSpool(l); s != nil {
+		channelBytes, receipts = s.ChannelReadings()
+		return channelBytes, receipts, true
 	}
-	channelBytes, receipts = l.relay.Spool.ChannelReadings()
-	return channelBytes, receipts, true
+	return capacity.Reading{}, capacity.Reading{}, false
 }
 
-// SpoolRefusalReading is the same spool's `cloud.spool_refusals`.
 func (l *Link) SpoolRefusalReading() (capacity.Reading, bool) {
-	if l.relay == nil || l.relay.Spool == nil {
-		return capacity.Reading{}, false
+	if s := linkSpool(l); s != nil {
+		return s.RefusalReading(), true
 	}
-	return l.relay.Spool.RefusalReading(), true
+	return capacity.Reading{}, false
 }
 
-// Status is what the status route answers.
-func (l *Link) Status() Status {
-	directLocal := l.directLocalNetwork()
-	l.mu.Lock()
-	out := Status{
-		Enabled:            l.settings.Enabled,
-		TerminalDirect:     l.settings.TerminalDirect,
-		DirectLocalNetwork: directLocal,
-		State:              l.state,
-		RelayURL:           l.settings.RelayURL,
-		APIBase:            l.settings.APIBase,
-		Account:            l.identity.AccountID,
-		MachineID:          l.identity.MachineID,
-		MachineName:        machineName(l.identity, l.settings, HostName(), runtime.GOOS),
-		Fingerprint:        l.fingerprint,
-		LastError:          l.lastErr,
-		Answered:           l.answered,
-		Refused:            l.refused,
+func linkSpool(l *Link) cloudport.Spool {
+	if r := l.currentGeneration().relay; r != nil {
+		return r.Spool
 	}
-	out.LastErrorKind = string(l.lastKind)
-	if !l.lastErrAt.IsZero() {
-		out.LastErrorAt = l.lastErrAt.Unix()
-	}
-	l.mu.Unlock()
-
-	out.Configured = l.identity.Valid()
-	out.Commands = l.allowCommands()
-	out.Commandset = cloudops.Implemented()
-	if l.relay != nil {
-		out.QueueRefused, out.QueueUnanswered = l.relay.Refusals()
-	}
-	viewers := l.accessPolicy().viewerSummary()
-	out.Devices = viewers.Devices
-	out.PinnedReadable = viewers.PinnedReadable
-	out.PinnedError = viewers.PinnedError
-	out.RosterReadable = viewers.RosterReadable
-	out.Pairing = enrollment.PairingState{Phase: enrollment.PairingIdle}
-	if l.transport != nil {
-		out.State = l.transport.State()
-		snapshot := l.transport.Status()
-		out.LastClose = snapshot.LastClose
-		out.LastCloseKind = string(adaptercloud.KindOfCode(snapshot.LastClose))
-		out.Connects, out.Reconnects = snapshot.Connects, snapshot.Reconnects
-		out.Published, out.Acked, out.PublishErrors = snapshot.Published, snapshot.Acked, snapshot.PublishErrors
-		out.InboundTotal, out.InboundDropped = snapshot.InboundTotal, snapshot.InboundDropped
-		if !snapshot.ConnectedSince.IsZero() {
-			out.ConnectedSince = snapshot.ConnectedSince.Unix()
-		}
-		if !snapshot.TokenExpiresAt.IsZero() {
-			out.TokenExpiresAt = snapshot.TokenExpiresAt.Unix()
-		}
-	}
-	return out
+	return nil
 }
 
-// fail records the most recent thing that went wrong, named.
-//
-// The kind leads the sentence because the settings page shows this string as
-// it is: "entitlement (relay_over_capacity): …" says what to do before it says
-// what happened.
 func (l *Link) fail(err error) {
 	if err == nil {
 		return
 	}
-	failure := adaptercloud.DescribeFailure(err)
-	text := failure.String()
+	var text, kind string
+	if backend := l.backend(); backend != nil {
+		f := backend.DescribeFailure(err)
+		text, kind = f.Message, f.Kind
+	}
 	if text == "" {
 		text = err.Error()
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.lastErr, l.lastErrAt, l.lastKind = text, l.opts.Now(), failure.Kind
+	l.lifecycle.lastErr, l.lifecycle.lastErrAt, l.lifecycle.lastKind = text, l.opts.Now(), kind
+	l.mu.Unlock()
 }
 
-// failOpen records why Open stopped short and hands the link back, so the
-// status route can still say so.
 func (l *Link) failOpen(err error) *Link {
 	l.fail(err)
 	l.mu.Lock()
-	l.openErr = err
+	l.lifecycle.openErr = err
 	l.mu.Unlock()
 	return l
 }
 
-// OpenFailure is why Open returned a line that is switched on but has nothing
-// to run, or nil when the line opened or is switched off. Open answers such a
-// line without an error so the status route can explain it; the caller that
-// starts the line uses this to keep retrying instead of treating it as up.
+// OpenFailure returns why Open could not finish an enabled line, or nil.
 func (l *Link) OpenFailure() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.openErr
-}
-
-func (l *Link) lastError() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.lastErr == "" {
-		return "no reason was recorded"
-	}
-	return l.lastErr
-}
-
-func (l *Link) logf(format string, args ...any) {
-	if l.opts.Log != nil {
-		l.opts.Log(format, args...)
-	}
-}
-
-// LocalAuthorizer stamps a request with this machine's own credentials.
-//
-// **One permission model, not two.** The router dispatches in-process, so the
-// request reaches the same gate, the same capability checks and the same
-// refusal words a paired browser on this machine's own network would. What a
-// Cloud viewer may ask for is decided before this point — by `cloudops`'
-// closed vocabulary, by the account's roster, and by the Cloud connection setting — so the
-// credential here only has to be one the gate accepts for the routes that
-// vocabulary names. Minting a narrower device credential of its own would be a
-// second permission model, and the second one is the one that goes wrong.
-//
-// The orchestrator header is carried too, because `/v1/orchestrator/*` and
-// `/v1/board` are machine-scoped and a device token is not accepted there. It
-// is a different credential for a different door, which is why it is a
-// different header rather than the same bearer.
-func LocalAuthorizer(localToken, machineToken string) func(*http.Request) {
-	return func(r *http.Request) {
-		if localToken != "" {
-			r.Header.Set("Authorization", "Bearer "+localToken)
-		}
-		if machineToken != "" && machineScoped(r.URL.Path) {
-			r.Header.Set("X-Clawdline-Orchestrator", machineToken)
-		}
-		// A change must say where it came from, and an in-process request
-		// truthfully comes from this daemon itself.
-		r.Header.Set("Origin", "http://127.0.0.1")
-		r.Header.Set("Sec-Fetch-Site", "same-origin")
-	}
-}
-
-// appOriginKey carries the hosted console a request was dispatched on behalf
-// of. See WithAppOrigin.
-type appOriginKey struct{}
-
-// WithAppOrigin marks a request as this daemon answering a viewer of the
-// hosted console at `origin`, and names that console.
-//
-// **It is the second question the Origin header was answering, asked
-// separately.** `LocalAuthorizer` sets `Origin: http://127.0.0.1` because for
-// "where did this change come from", which is what CSRF asks, the answer
-// genuinely is this daemon itself. But a route that stores an origin to open a
-// page at later — `/v1/push/subscribe` writes one into every subscription, and
-// an iOS declarative notification resolves its address against exactly that —
-// is asking "which web app is this person looking at", and to that question
-// `http://127.0.0.1` is a wrong answer that only shows up on a phone, where
-// the address opens nothing. One header cannot be honest about both, so the
-// second answer travels on its own.
-//
-// **In the context and not in a header, because only this can put it there.**
-// A header naming where a stored subscription will later open would be a
-// header that *grants*, and the gate would then have to strip it from
-// everything arriving over a socket to keep a tunnelled browser from choosing
-// its own. `net/http`'s server builds a request's context itself and has no
-// way to carry a caller's value into it, so a value this package sets on a
-// request it constructed in process cannot be forged from outside. Contrast
-// `X-Clawdline-Actor`, which the gate honours from anybody precisely because
-// it can only ever take authority away.
-func WithAppOrigin(ctx context.Context, origin string) context.Context {
-	if origin == "" {
-		return ctx
-	}
-	return context.WithValue(ctx, appOriginKey{}, origin)
-}
-
-// AppOriginOf is the hosted console this request is being answered on behalf
-// of, or "" for a request that did not come in through the Cloud line — which
-// is every request that arrived over a socket, and is the answer that leaves a
-// route reading the browser's own Origin header as before.
-func AppOriginOf(ctx context.Context) string {
-	origin, _ := ctx.Value(appOriginKey{}).(string)
-	return origin
-}
-
-// machineScoped is the gate's own list of paths where the orchestrator
-// credential is accepted, narrowed to what cloudops can ask for. It is spelled
-// here rather than imported because the gate's copy is unexported, and it is
-// deliberately the smaller list: a path this does not name simply goes out with
-// the device credential, which is the one the route wants.
-func machineScoped(path string) bool {
-	if strings.HasPrefix(path, "/v1/orchestrator/") {
-		return true
-	}
-	return path == "/v1/board"
-}
-
-// MARK: rotation
-
-// RotationOutcome is what a key rotation did, and what it cost.
-type RotationOutcome struct {
-	// Fingerprint is the new key, as a person reads it aloud.
-	Fingerprint string `json:"fingerprint"`
-	// Previous is the key that was replaced.
-	Previous string `json:"previous_fingerprint"`
-	// KeyEpoch is what the control plane now judges tokens by.
-	KeyEpoch      int `json:"key_epoch"`
-	IdentityEpoch int `json:"identity_epoch"`
-	// Repair names the viewers that pinned the old key and must be paired
-	// again. It is the whole reason this operation asks before it acts.
-	Repair []string `json:"repair,omitempty"`
-	// Reconnected is whether the live line was taken down and brought back on
-	// the new key. False means the line was not running, so nothing had to be.
-	Reconnected bool `json:"reconnected"`
-}
-
-// ErrRotationUnconfirmed is a rotation nobody agreed to the cost of.
-var ErrRotationUnconfirmed = errors.New("rotating this machine's signing key makes every paired browser re-pair")
-
-// RotationCost answers what a rotation would break, without doing it.
-//
-// It exists so that "are you sure" is a sentence with names in it rather than a
-// generic warning: the person is being asked to make *these* browsers stop
-// working until they pair again.
-func (l *Link) RotationCost() []string {
-	if l.pinned == nil {
-		return nil
-	}
-	devices, err := l.pinned.Devices()
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, device := range devices {
-		if !device.Active() {
-			continue
-		}
-		name := device.Fingerprint
-		if device.DeviceID != "" {
-			name = device.DeviceID + " (" + device.Fingerprint + ")"
-		}
-		out = append(out, name)
-	}
-	return out
-}
-
-// RotateSigningKey replaces this machine's Ed25519 identity.
-//
-// **Every browser that pinned the old key stops being able to verify this
-// machine.** They pinned it during their own handover, from bytes the cloud
-// never saw; that is the property the whole pairing exists for, and its price
-// is that a new key means a new pairing. So this refuses unless `confirm` is
-// true, and it answers the list of viewers that will need repairing either way.
-//
-// The order is: read the epoch the control plane holds, mint, compare-and-swap,
-// and only then write the new key to the store. A store written first would,
-// on a refused swap, leave a machine holding a key the account has never heard
-// of — which looks exactly like a machine that was revoked.
-func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutcome, error) {
-	if l.keys == nil || !l.identity.Valid() {
-		return RotationOutcome{}, domaincloud.ErrPairingUnavailable
-	}
-	cost := l.RotationCost()
-	if !confirm {
-		return RotationOutcome{Repair: cost}, ErrRotationUnconfirmed
-	}
-	client := adaptercloud.NewAccountClient(l.settings.APIBase)
-	machines, err := client.Machines(ctx, l.identity.MachineCredential)
-	if err != nil {
-		return RotationOutcome{Repair: cost}, err
-	}
-	epoch := 0
-	for _, machine := range machines {
-		if machine.ID == l.identity.MachineID {
-			epoch = machine.KeyEpoch
-		}
-	}
-	if epoch < 1 {
-		// Not a detail to paper over with a 1: the swap is compare-and-swap,
-		// and guessing the value it compares against is how two daemons
-		// overwrite each other's identity.
-		return RotationOutcome{Repair: cost}, fmt.Errorf(
-			"the control plane does not list %s, so there is no key epoch to rotate from", l.identity.MachineID)
-	}
-	previous := l.Fingerprint()
-
-	fresh, err := domaincloud.NewDeviceKey(rand.Reader)
-	if err != nil {
-		return RotationOutcome{Repair: cost}, err
-	}
-	rotated, err := client.RotateMachineKey(ctx, l.identity.MachineCredential,
-		l.identity.MachineID, fresh.PublicKey(), fresh.Fingerprint(), epoch)
-	if err != nil {
-		return RotationOutcome{Repair: cost}, err
-	}
-	if err := l.keys.SaveDeviceKey(fresh); err != nil {
-		// The account already moved. Saying so is the only useful thing left:
-		// this machine now holds a key the control plane has replaced, and the
-		// person has to be told rather than left to read it as a revocation.
-		return RotationOutcome{Repair: cost}, fmt.Errorf(
-			"the control plane accepted the new key but this machine could not store it, "+
-				"so it is now signing with a key the account has replaced: %w", err)
-	}
-	l.logf("cloud: this machine's signing key is now %s (was %s)", fresh.Fingerprint(), previous)
-
-	outcome := RotationOutcome{
-		Fingerprint:   fresh.Fingerprint(),
-		Previous:      previous,
-		KeyEpoch:      rotated.KeyEpoch,
-		IdentityEpoch: rotated.IdentityEpoch,
-		Repair:        cost,
-	}
-	l.mu.Lock()
-	l.peerGen++
-	l.transport = nil
-	stop := l.stopRun
-	if stop != nil {
-		l.rotated = true
-	}
-	l.mu.Unlock()
-	if stop != nil {
-		outcome.Reconnected = true
-		stop()
-	}
-	return outcome, nil
-}
-
-// setState records the line's own word for what it is doing.
-func (l *Link) setState(state string) {
-	l.mu.Lock()
-	l.state = state
-	l.mu.Unlock()
+	return l.lifecycle.openErr
 }
 
 // Fingerprint is this machine's signing key, as a person reads it aloud.
 func (l *Link) Fingerprint() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.fingerprint
+	return l.gen.fingerprint
 }
 
-// TerminalViewerOperate is distinct from read access and is rechecked by the
-// terminal service after lane waits and immediately before each effect.
-func (l *Link) TerminalViewerOperate(device string) error {
-	return l.accessPolicy().terminalViewerOperate(device)
-}
-
-func (l *Link) viewerScopeChanged(_ string) error {
-	if l.opts.TerminalService != nil {
-		svc, err := l.opts.TerminalService()
-		if err != nil {
-			return err
-		}
-		if svc != nil {
-			svc.Revalidate()
-		}
+func (l *Link) logf(format string, args ...any) {
+	if l.opts.Log != nil {
+		l.opts.Log(format, args...)
 	}
-	return nil
 }

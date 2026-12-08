@@ -421,7 +421,7 @@ func TestWireEfficiencyBaseline(t *testing.T) {
 				t.Fatal("handshake")
 			}
 			result := wireBenchResult{Scenario: s.name, Sessions: s.sessions, Viewers: s.viewers, Operations: s.ops, InitNS: time.Since(initStart).Nanoseconds()}
-			relay := &Relay{Transport: tr, Spool: spool, MachineID: "mac-01", Signer: signer, Secret: key}
+			relay := &Relay{Transport: wrapTestTransport(tr), Spool: wrapTestSpool(spool), MachineID: "mac-01", Signer: signer, Secret: key}
 			idleStart, cpuStart := time.Now(), wireBenchCPU(t)
 			time.Sleep(200 * time.Millisecond)
 			result.IdleNS = time.Since(idleStart).Nanoseconds()
@@ -891,7 +891,7 @@ func TestWireEfficiencyWorker(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("handshake timeout")
 				}
-				relay = &Relay{Transport: tr, Spool: spool, MachineID: "mac-01", Signer: signer, Secret: key}
+				relay = &Relay{Transport: wrapTestTransport(tr), Spool: wrapTestSpool(spool), MachineID: "mac-01", Signer: signer, Secret: key}
 				if c.Publisher {
 					pub = publisherCPUInit(t, c.Payload, relay)
 				}

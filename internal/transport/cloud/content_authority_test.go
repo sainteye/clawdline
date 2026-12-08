@@ -37,10 +37,10 @@ func TestContentAuthorityRefreshesCapabilityKeyAndRevocation(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"devices": []adaptercloud.RosterDevice{row}})
 	}))
 	defer server.Close()
-	l := &Link{opts: LinkOptions{Now: clock}, roster: adaptercloud.NewRoster(server.URL, "credential", clock)}
+	l := &Link{opts: LinkOptions{Now: clock}, roster: wrapTestRoster(adaptercloud.NewRoster(server.URL, "credential", clock))}
 	check := func(wantSender, wantCap bool) {
 		t.Helper()
-		a := l.transcriptAuthority(context.Background(), "viewer", public)
+		a := l.accessPolicy().transcriptAuthority(context.Background(), "viewer", public)
 		if a.RosterAllowsSender != wantSender || a.ReadTranscriptAllows != wantCap || !a.RosterReadable {
 			t.Fatalf("roster result: %+v", a)
 		}
@@ -90,10 +90,10 @@ func TestASessionReadInsideTheRosterWindowCostsNoDeviceRead(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"devices": []adaptercloud.RosterDevice{row}})
 	}))
 	defer server.Close()
-	l := &Link{opts: LinkOptions{Now: clock}, roster: adaptercloud.NewRoster(server.URL, "credential", clock)}
+	l := &Link{opts: LinkOptions{Now: clock}, roster: wrapTestRoster(adaptercloud.NewRoster(server.URL, "credential", clock))}
 	read := func() {
 		t.Helper()
-		a := l.transcriptAuthority(context.Background(), "viewer", public)
+		a := l.accessPolicy().transcriptAuthority(context.Background(), "viewer", public)
 		if !a.RosterAllowsSender || !a.ReadTranscriptAllows {
 			t.Fatalf("roster result: %+v", a)
 		}
@@ -121,7 +121,7 @@ func TestASessionReadInsideTheRosterWindowCostsNoDeviceRead(t *testing.T) {
 	}
 	// And a terminal frame in the same window reuses that read rather than
 	// starting one of its own.
-	if !l.rosterFresh() {
+	if !(l.rosterReads.read(l.opts.Now, l.roster.Refresh, l.logf) == nil) {
 		t.Fatal("the terminal lane did not trust the read a Session read had just made")
 	}
 	mu.Lock()

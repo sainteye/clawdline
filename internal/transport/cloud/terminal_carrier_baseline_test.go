@@ -166,11 +166,11 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 	svc := terminals.New(hostTerms, func(terminals.Principal) error { return nil })
 
 	l := &Link{
-		identity: adaptercloud.Identity{MachineID: "machine"},
+		identity: cloudport.Identity{MachineID: "machine"},
 		opts:     LinkOptions{Now: nowFn, TerminalService: func() (*terminals.Service, error) { return svc, nil }},
 		settings: cloudport.Settings{TerminalDirect: mode != "relay"},
 	}
-	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: domaincloud.MasterKeyID}
+	l.gen.relay = &Relay{Transport: wrapTestTransport(&adaptercloud.Transport{}), Spool: wrapTestSpool(spool), MachineID: "machine", Signer: signer, Secret: master, KeyID: domaincloud.MasterKeyID}
 	retired := make(chan string, 8)
 	bh := baselineTerminalHost{TerminalHost: l.TerminalHost(), onRetire: retired}
 	termSvc := cloudterminal.NewLoopback(bh, nil)
@@ -185,7 +185,7 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.transport = tr
+	l.gen.transport = wrapTestTransport(tr)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	waitTerm := termSvc.Start(ctx)
@@ -356,7 +356,7 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		l.relay.Transport = rtr
+		l.gen.relay.Transport = wrapTestTransport(rtr)
 		rctx, rcancel := context.WithCancel(context.Background())
 		rdone := make(chan struct{})
 		go func() { defer close(rdone); _ = rtr.Run(rctx) }()

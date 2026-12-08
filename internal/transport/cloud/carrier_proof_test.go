@@ -34,20 +34,20 @@ func TestTerminalAuthorityConsultsWiredTerminalIngressProof(t *testing.T) {
 	}))
 	defer server.Close()
 	l := &Link{
-		identity:     adaptercloud.Identity{MachineID: "machine"},
+		identity:     cloudport.Identity{MachineID: "machine"},
 		opts:         LinkOptions{Now: time.Now},
 		readSettings: testReadSettingsFile(file),
 		settings:     cloudport.Settings{Enabled: true},
-		roster:       adaptercloud.NewRoster(server.URL, "credential", time.Now),
+		roster:       wrapTestRoster(adaptercloud.NewRoster(server.URL, "credential", time.Now)),
 	}
 	termSvc := cloudterminal.New(l.TerminalHost())
 	l.SetTerminalIngress(termSvc)
 
-	if verdict, _ := l.terminalAuthority("viewer", true); verdict != TerminalDenied {
+	if verdict, _ := l.accessPolicy().terminalAuthority("viewer", true); verdict != TerminalDenied {
 		t.Fatalf("unauthenticated viewer verdict = %v, want TerminalDenied", verdict)
 	}
 	termSvc.Deliver(cloudport.TerminalInbound{Sender: "viewer", VerifiedKey: viewer.PublicKey()})
-	if verdict, why := l.terminalAuthority("viewer", true); verdict != TerminalAllowed {
+	if verdict, why := l.accessPolicy().terminalAuthority("viewer", true); verdict != TerminalAllowed {
 		t.Fatalf("authenticated viewer verdict = %v (%s), want TerminalAllowed", verdict, why)
 	}
 }

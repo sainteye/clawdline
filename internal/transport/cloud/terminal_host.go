@@ -2,10 +2,8 @@ package cloud
 
 import (
 	"context"
-	"crypto/ed25519"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/terminals"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
@@ -15,79 +13,31 @@ import (
 // subsystem to this Link.
 func (l *Link) SetTerminalIngress(t cloudport.TerminalIngress) {
 	l.mu.Lock()
-	l.terminalIngress = t
+	l.ingress.terminal = t
 	l.mu.Unlock()
-}
-
-func (l *Link) currentTerminalIngress() cloudport.TerminalIngress {
-	l.mu.Lock()
-	t := l.terminalIngress
-	l.mu.Unlock()
-	return t
-}
-
-func (l *Link) authenticatedTerminalKey(viewer string) ed25519.PublicKey {
-	if t := l.currentTerminalIngress(); t != nil {
-		return t.AuthenticatedKey(viewer)
-	}
-	return nil
-}
-
-func (l *Link) onTerminalDisconnect() {
-	if t := l.currentTerminalIngress(); t != nil {
-		t.OnDisconnect()
-	}
-}
-
-func (l *Link) onTerminalConnectionGone(viewer, connection string) {
-	if t := l.currentTerminalIngress(); t != nil {
-		t.ConnectionGone(viewer, connection)
-	}
-}
-
-func (l *Link) onTerminalSettled(channel string, seq uint64, kind adaptercloud.SettleKind) {
-	if t := l.currentTerminalIngress(); t != nil {
-		t.ReceiptSettled(channel, seq, cloudport.SettleKind(kind))
-	}
-}
-
-func (l *Link) deliverTerminalIngress(in Inbound) {
-	if t := l.currentTerminalIngress(); t != nil {
-		t.Deliver(cloudport.TerminalInbound{
-			Channel:     in.Channel,
-			Class:       in.Class,
-			Sender:      in.Sender,
-			Sequence:    in.Sequence,
-			VerifiedKey: in.VerifiedKey,
-			Plaintext:   in.Plaintext,
-		})
-	}
-}
-
-func (l *Link) sendCarrierIngress(viewer, channel string, class domaincloud.Class, payload []byte) error {
-	if t := l.currentTerminalIngress(); t != nil {
-		return t.SendCarrierEnvelope(viewer, channel, class, payload)
-	}
-	return cloudport.ErrNoDirectCarrier
-}
-
-func (l *Link) mirrorStatusIngress(channel string, sealed []byte) {
-	if t := l.currentTerminalIngress(); t != nil {
-		t.MirrorStatusRow(channel, sealed)
-	}
 }
 
 // TerminalHost returns a live cloudport.TerminalHost view backed by this Link,
 // remaining current across signing-key rotations.
 func (l *Link) TerminalHost() cloudport.TerminalHost { return linkTerminalHost{link: l} }
 
+func linkDirectLocalNetwork(l *Link) bool {
+	if l.readSettings != nil {
+		if settings, err := l.readSettings(); err == nil {
+			return settings.DirectLocalNetwork
+		}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.settings.DirectLocalNetwork
+}
+
 type linkTerminalHost struct{ link *Link }
 
 func (h linkTerminalHost) MachineID() string {
 	h.link.mu.Lock()
-	id := h.link.identity.MachineID
-	h.link.mu.Unlock()
-	return id
+	defer h.link.mu.Unlock()
+	return h.link.identity.MachineID
 }
 
 func (h linkTerminalHost) DirectSettings() cloudport.DirectSettings {
@@ -102,53 +52,30 @@ func (h linkTerminalHost) DirectSettings() cloudport.DirectSettings {
 	}
 }
 
-func (l *Link) directLocalNetwork() bool {
-	if l.readSettings == nil {
-		l.mu.Lock()
-		v := l.settings.DirectLocalNetwork
-		l.mu.Unlock()
-		return v
-	}
-	settings, err := l.readSettings()
-	return err == nil && settings.DirectLocalNetwork
-}
-
 func (h linkTerminalHost) DirectLocalNetworkEnabled() bool {
-	return h.link.directLocalNetwork()
+	return linkDirectLocalNetwork(h.link)
 }
 
 func (h linkTerminalHost) HasTransport() bool {
-	h.link.mu.Lock()
-	ok := h.link.transport != nil
-	h.link.mu.Unlock()
-	return ok
+	return h.link.currentGeneration().transport != nil
 }
 
 func (h linkTerminalHost) HasRelay() bool {
-	h.link.mu.Lock()
-	ok := h.link.relay != nil
-	h.link.mu.Unlock()
-	return ok
+	return h.link.currentGeneration().relay != nil
 }
 
 func (h linkTerminalHost) LockAuthority() func() {
-	if h.link.authorityMu == nil {
+	mu := h.link.currentGeneration().authorityMu
+	if mu == nil {
 		return nil
 	}
-	h.link.authorityMu.Lock()
-	return h.link.authorityMu.Unlock
+	mu.Lock()
+	return mu.Unlock
 }
 
 func (h linkTerminalHost) TerminalAuthority(viewer string, withKey bool) (cloudport.TerminalVerdict, string) {
-	v, why := h.link.terminalAuthority(viewer, withKey)
-	switch v {
-	case TerminalAllowed:
-		return cloudport.TerminalAllowed, why
-	case TerminalDenied:
-		return cloudport.TerminalDenied, why
-	default:
-		return cloudport.TerminalUnverified, why
-	}
+	v, why := h.link.accessPolicy().terminalAuthority(viewer, withKey)
+	return cloudport.TerminalVerdict(v), why
 }
 
 func (h linkTerminalHost) TerminalViewerAccess(viewer string) error {
@@ -168,32 +95,30 @@ func (h linkTerminalHost) ViewerScope(viewer string) (string, bool, error) {
 }
 
 func (h linkTerminalHost) CarrierPairingRequired(viewer string) bool {
-	h.link.mu.Lock()
-	epoch := h.link.contentEpoch
-	h.link.mu.Unlock()
+	epoch := h.link.currentGeneration().contentEpoch
 	if epoch == nil {
 		return false
 	}
-	refused, pinErr := h.link.pinned.Refused(viewer)
-	_, pinned, keyErr := h.link.pinned.PublicKeyFor(viewer)
-	_, admitted := h.link.publicKeyFor(viewer)
-	return pinErr == nil && keyErr == nil && !refused && !pinned && !admitted
+	if refused, err := h.link.pinned.Refused(viewer); err != nil || refused {
+		return false
+	}
+	if _, pinned, err := h.link.pinned.PublicKeyFor(viewer); err != nil || pinned {
+		return false
+	}
+	if _, ok := h.link.accessPolicy().publicKeyFor(viewer); !ok {
+		return false
+	}
+	return true
 }
 
 func (h linkTerminalHost) DirectContentAdmitted(viewer string) error {
-	h.link.mu.Lock()
-	epoch := h.link.contentEpoch
-	h.link.mu.Unlock()
-	if epoch == nil {
+	if h.link.currentGeneration().contentEpoch == nil {
 		return nil
 	}
 	if refused, err := h.link.pinned.Refused(viewer); err != nil || refused {
 		return domaincloud.ErrRekey
 	}
-	// A legacy viewer already authenticated with the current content key
-	// may use the roster fallback, just as it does on the relay. Local
-	// revocations and unreadable pins still take precedence.
-	if _, ok := h.link.publicKeyFor(viewer); !ok {
+	if _, ok := h.link.accessPolicy().publicKeyFor(viewer); !ok {
 		return domaincloud.ErrRekey
 	}
 	return nil
@@ -205,9 +130,7 @@ func (h linkTerminalHost) Publish(ctx context.Context, out cloudport.TerminalOut
 }
 
 func (h linkTerminalHost) PublishTracked(ctx context.Context, out cloudport.TerminalOutbound) (uint64, error) {
-	h.link.mu.Lock()
-	relay := h.link.relay
-	h.link.mu.Unlock()
+	relay := h.link.currentGeneration().relay
 	if relay == nil {
 		return 0, cloudport.ErrRelayNotReady
 	}
@@ -223,9 +146,7 @@ func (h linkTerminalHost) PublishTracked(ctx context.Context, out cloudport.Term
 }
 
 func (h linkTerminalHost) SealSigner() (domaincloud.DeviceKey, bool) {
-	h.link.mu.Lock()
-	relay := h.link.relay
-	h.link.mu.Unlock()
+	relay := h.link.currentGeneration().relay
 	if relay == nil {
 		return domaincloud.DeviceKey{}, false
 	}
@@ -233,9 +154,7 @@ func (h linkTerminalHost) SealSigner() (domaincloud.DeviceKey, bool) {
 }
 
 func (h linkTerminalHost) SealCarrierMaterial() (domaincloud.DeviceKey, domaincloud.ContentKey, string, bool) {
-	h.link.mu.Lock()
-	relay := h.link.relay
-	h.link.mu.Unlock()
+	relay := h.link.currentGeneration().relay
 	if relay == nil {
 		return domaincloud.DeviceKey{}, domaincloud.ContentKey{}, "", false
 	}
@@ -243,9 +162,7 @@ func (h linkTerminalHost) SealCarrierMaterial() (domaincloud.DeviceKey, domaincl
 }
 
 func (h linkTerminalHost) UseContentKey(fn func(domaincloud.ContentKeyState) error) (bool, error) {
-	h.link.mu.Lock()
-	epoch := h.link.contentEpoch
-	h.link.mu.Unlock()
+	epoch := h.link.currentGeneration().contentEpoch
 	if epoch == nil {
 		return false, nil
 	}
@@ -253,9 +170,7 @@ func (h linkTerminalHost) UseContentKey(fn func(domaincloud.ContentKeyState) err
 }
 
 func (h linkTerminalHost) TerminalConnection(ctx context.Context, action, viewer, connection string, expires time.Time) error {
-	h.link.mu.Lock()
-	tr := h.link.transport
-	h.link.mu.Unlock()
+	tr := h.link.currentGeneration().transport
 	if tr == nil {
 		return cloudport.ErrRelayNotReady
 	}
@@ -263,9 +178,7 @@ func (h linkTerminalHost) TerminalConnection(ctx context.Context, action, viewer
 }
 
 func (h linkTerminalHost) AcceptDirect(viewer string, raw []byte) bool {
-	h.link.mu.Lock()
-	tr := h.link.transport
-	h.link.mu.Unlock()
+	tr := h.link.currentGeneration().transport
 	if tr == nil {
 		return false
 	}
@@ -292,7 +205,6 @@ func (h linkTerminalHost) Now() time.Time {
 	}
 	return time.Now()
 }
-
 func (h linkTerminalHost) Logf(format string, args ...any) {
 	h.link.logf(format, args...)
 }

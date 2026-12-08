@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/daemon/cloudwiring"
 	"github.com/sainteye/clawdline/internal/daemon/configops"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -70,20 +71,10 @@ func BotPushMachine(s *Server) string {
 	return executionMachine(s)
 }
 
-// cloudPushLine is the half of a Cloud link that forwards pushes. It is its
-// own interface, beside CloudLine, so a test line that answers only a status
-// still registers.
-type cloudPushLine interface {
-	PushClient() (adaptercloud.PushClient, bool)
-}
-
 // CloudPushClient returns the optional push capability of the registered Cloud link.
 func CloudPushClient(s *Server) (adaptercloud.PushClient, bool) {
 	held, _ := httptransport.RegisteredCloudLine(s.cfg.Dir)
-	if line, ok := held.(cloudPushLine); ok {
-		return line.PushClient()
-	}
-	return adaptercloud.PushClient{}, false
+	return cloudwiring.PushClientFor(held)
 }
 
 // SessionGenerationForPush resolves the same row and generation the console displays.

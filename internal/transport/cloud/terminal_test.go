@@ -56,8 +56,8 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	}))
 	defer server.Close()
 	l := &Link{opts: LinkOptions{Now: time.Now}, readSettings: testReadSettingsFile(file),
-		settings: cloudport.Settings{Enabled: true}, pinned: pinned,
-		roster: adaptercloud.NewRoster(server.URL, "credential", time.Now)}
+		settings: cloudport.Settings{Enabled: true}, pinned: wrapTestPinned(pinned),
+		roster: wrapTestRoster(adaptercloud.NewRoster(server.URL, "credential", time.Now))}
 	if err := l.TerminalViewerAccess("viewer"); err != nil {
 		t.Fatalf("exact pin was refused: %v", err)
 	}
@@ -73,14 +73,14 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	if code, _ := terminal.CodeOf(l.TerminalViewerOperate("viewer")); code != "viewer_read_only" {
 		t.Fatalf("readonly effects: %v", code)
 	}
-	l.pinned = adaptercloud.NewPinnedStore(filepath.Join(dir, "pins"))
+	l.pinned = wrapTestPinned(adaptercloud.NewPinnedStore(filepath.Join(dir, "pins")))
 	if code, _ := terminal.CodeOf(l.TerminalViewerOperate("viewer")); code != "viewer_read_only" {
 		t.Fatalf("restart elevated viewer: %v", code)
 	}
-	if a := l.authority(context.Background(), "viewer", pub, true); !a.ViewerReadOnly || !a.RosterAllowsSender || !a.WriteGateAllows {
+	if a := l.accessPolicy().authority(context.Background(), "viewer", pub, true); !a.ViewerReadOnly || !a.RosterAllowsSender || !a.WriteGateAllows {
 		t.Fatalf("readonly authority: %+v", a)
 	}
-	if a := l.authority(context.Background(), "viewer", pub, false); a.ViewerReadOnly || !a.RosterAllowsSender {
+	if a := l.accessPolicy().authority(context.Background(), "viewer", pub, false); a.ViewerReadOnly || !a.RosterAllowsSender {
 		t.Fatalf("readonly read authority: %+v", a)
 	}
 	if err := l.pinned.SetScope("viewer", domaincloud.ScopeOperate); err != nil {
@@ -102,7 +102,7 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	if err := l.pinned.SetScope("viewer", domaincloud.ScopeReadOnly); err != nil {
 		t.Fatal(err)
 	}
-	if a := l.transcriptAuthority(context.Background(), "viewer", pub); !a.RosterAllowsSender || !a.ReadTranscriptAllows {
+	if a := l.accessPolicy().transcriptAuthority(context.Background(), "viewer", pub); !a.RosterAllowsSender || !a.ReadTranscriptAllows {
 		t.Fatalf("readonly Session/image/document content: %+v", a)
 	}
 	if err := l.pinned.SetScope("viewer", domaincloud.ScopeOperate); err != nil {
@@ -130,8 +130,8 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	mu.Unlock()
 	legacy := &Link{opts: LinkOptions{Now: time.Now}, readSettings: testReadSettingsFile(file),
 		settings: cloudport.Settings{Enabled: true},
-		pinned:   adaptercloud.NewPinnedStore(filepath.Join(dir, "legacy-pins")),
-		roster:   adaptercloud.NewRoster(server.URL, "credential", time.Now)}
+		pinned:   wrapTestPinned(adaptercloud.NewPinnedStore(filepath.Join(dir, "legacy-pins"))),
+		roster:   wrapTestRoster(adaptercloud.NewRoster(server.URL, "credential", time.Now))}
 	if err := legacy.TerminalViewerAccess("viewer"); err == nil {
 		t.Fatal("a roster-only viewer gained terminal access without a decrypted envelope")
 	}
@@ -161,7 +161,7 @@ func TestTerminalReceiptUsesOnlyViewerConnectionKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer,
+	r := &Relay{Transport: wrapTestTransport(&adaptercloud.Transport{}), Spool: wrapTestSpool(spool), MachineID: "machine", Signer: signer,
 		Secret: master, KeyID: domaincloud.MasterKeyID}
 	payload := []byte(`{"v":1,"type":"terminal_receipt","status":"ok"}`)
 	if err := r.Publish(context.Background(), Outbound{Channel: "termr/machine/viewer/" + testConnection,
@@ -214,14 +214,14 @@ func TestTerminalRosterReadIsDatedFromItsStart(t *testing.T) {
 			PublicKey: base64.StdEncoding.EncodeToString(pub), Caps: []string{"send_prompt"}}}})
 	}))
 	defer server.Close()
-	l := &Link{opts: LinkOptions{Now: clock}, roster: adaptercloud.NewRoster(server.URL, "credential", clock)}
-	if !l.rosterFresh() {
+	l := &Link{opts: LinkOptions{Now: clock}, roster: wrapTestRoster(adaptercloud.NewRoster(server.URL, "credential", clock))}
+	if !(l.rosterReads.read(l.opts.Now, l.roster.Refresh, l.logf) == nil) {
 		t.Fatal("first read failed")
 	}
 	mu.Lock()
 	now = now.Add(600 * time.Millisecond)
 	mu.Unlock()
-	l.rosterFresh()
+	_ = l.rosterReads.read(l.opts.Now, l.roster.Refresh, l.logf)
 	if reads.Load() != 2 {
 		t.Fatalf("a read that began %v ago was still trusted", CloudTerminalRosterRefreshLimit*time.Second+100*time.Millisecond)
 	}
@@ -263,8 +263,8 @@ func TestRelayMirrorStatusChannelFilter(t *testing.T) {
 	}
 	var mirrored []string
 	r := &Relay{
-		Transport:    &adaptercloud.Transport{},
-		Spool:        spool,
+		Transport:    wrapTestTransport(&adaptercloud.Transport{}),
+		Spool:        wrapTestSpool(spool),
 		MachineID:    "machine",
 		Signer:       signer,
 		Secret:       master,

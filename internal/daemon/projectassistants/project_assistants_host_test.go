@@ -29,6 +29,7 @@ import (
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
@@ -537,16 +538,23 @@ func (f *paServerFixture) cloudRouter() cloudtransport.Router {
 	pins := adaptercloud.NewPinnedStore(filepath.Join(f.s.cfg.Dir, cloudkeys.DirName))
 	return cloudtransport.Router{
 		Handler: f.h, Authorize: cloudtransport.LocalAuthorizer(f.local, f.machine),
-		ViewerGrant: func(_ context.Context, account, viewer string, key ed25519.PublicKey) (adaptercloud.AssistantViewerGrant, error) {
+		ViewerGrant: func(_ context.Context, account, viewer string, key ed25519.PublicKey) (cloudport.AssistantViewerGrant, error) {
 			// HTTP fixtures that start at the route supply the verified pin's key.
 			if len(key) == 0 {
 				var err error
 				key, _, err = pins.PublicKeyFor(viewer)
 				if err != nil {
-					return adaptercloud.AssistantViewerGrant{}, err
+					return cloudport.AssistantViewerGrant{}, err
 				}
 			}
-			return pins.VerifiedProjectAssistantGrant(account, viewer, key)
+			g, err := pins.VerifiedProjectAssistantGrant(account, viewer, key)
+			if err != nil {
+				return cloudport.AssistantViewerGrant{}, err
+			}
+			return cloudport.AssistantViewerGrant{
+				PrincipalID: g.PrincipalID, ReaderID: g.ReaderID,
+				AuthorizationRevision: g.AuthorizationRevision, Writable: g.Writable, Invited: g.Invited,
+			}, nil
 		},
 	}
 }

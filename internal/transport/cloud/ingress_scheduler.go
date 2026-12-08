@@ -257,3 +257,51 @@ func (s *ingressScheduler) answerTraced(ctx context.Context, service Service, re
 	ok = s.answer(ctx, service, request)
 	_ = h.Progress(connectionhealth.StageHandlerCompleted)
 }
+
+func newLinkIngressScheduler(l *Link) *ingressScheduler {
+	s := &ingressScheduler{
+		readLane:          &l.readLane,
+		queueDepth:        int(capacity.Default(capacity.CloudRelayQueue)),
+		readQueueDepth:    l.opts.ReadQueueDepth,
+		refusalQueueDepth: l.opts.RefusalQueueDepth,
+		currentService:    func() Service { return l.service },
+		health:            l.opts.Health,
+		logf:              l.logf,
+		answer: func(ctx context.Context, service Service, request Inbound) bool {
+			if mu := l.currentGeneration().authorityMu; mu != nil && !cloudops.IsRead(request.Plaintext) && !cloudops.AsksForSessions(request.Plaintext) {
+				mu.Lock()
+				defer mu.Unlock()
+			}
+			answer := service.Answer(ctx, request)
+			l.mu.Lock()
+			l.lifecycle.answered++
+			if !answer.OK() {
+				l.lifecycle.refused++
+			}
+			l.mu.Unlock()
+			return answer.OK()
+		},
+		refuseBusy: func(ctx context.Context, service Service, request Inbound, lane string, limit int) bool {
+			why := service.Busy(ctx, request, limit)
+			l.mu.Lock()
+			l.lifecycle.answered++
+			l.lifecycle.refused++
+			l.mu.Unlock()
+			if why != "" {
+				l.logf("cloud: a request from %s seq=%d was refused at a full %s (%d) and its sender could not be told: %s",
+					request.Sender, request.Sequence, lane, limit, why)
+				return false
+			}
+			l.logf("cloud: the %s is full (%d); refused a request from %s seq=%d, and its sender is told to retry",
+				lane, limit, request.Sender, request.Sequence)
+			return true
+		},
+	}
+	if relay := l.currentGeneration().relay; relay != nil {
+		s.queueDepth = relay.QueueDepth()
+		s.requests = relay.Requests()
+		s.ingressRefusals = relay.Refused()
+		s.ingressUnanswered = relay.Unanswered
+	}
+	return s
+}

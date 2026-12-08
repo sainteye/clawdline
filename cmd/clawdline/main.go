@@ -507,13 +507,13 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		lineCtx, cancel := context.WithCancel(ctx)
 		stop = cancel
 		done = make(chan struct{})
-		if identity, webhooks, ok := link.ScheduleWebhooks(); ok {
+		if identity, webhooks, ok := cloudwiring.ScheduleWebhooks(link); ok {
 			webhooksDone = srv.StartScheduleWebhooks(lineCtx, identity, webhooks, version)
 		}
-		if identity, hooks, ok := link.BotRoutineHooks(); ok {
+		if identity, hooks, ok := cloudwiring.BotRoutineHooks(link); ok {
 			botHooksDone = srv.StartBotRoutineHooks(lineCtx, identity, hooks)
 		}
-		botNetworkDone = srv.StartBotNetwork(lineCtx, link.BotNetworkTransport())
+		botNetworkDone = srv.StartBotNetwork(lineCtx, cloudwiring.BotNetworkTransport(link))
 		finished := done
 		go func() {
 			defer close(finished)
@@ -524,7 +524,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		return nil
 	}
 	gate := &cloudUpdateGate{ctx: ctx, ready: admit, open: reload,
-		final: cloudtransport.OpenRefusedForGood, logf: log.Printf}
+		final: cloudwiring.OpenRefusedForGood, logf: log.Printf}
 	cloud.SetCloudReload(gate.reload)
 	if err := gate.reload(); err != nil {
 		// A malformed setting is loud, but never takes the local daemon down.

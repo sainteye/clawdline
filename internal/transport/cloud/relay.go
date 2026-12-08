@@ -1,29 +1,7 @@
+// Relay adapts cloudport.WireTransport and cloudport.Spool to Transport:
+// inbound callbacks stay non-blocking (full queues route to a dedicated refusal
+// lane) and every outbound sequence is sealed once on the spool.
 package cloud
-
-// The relay, behind the seam.
-//
-// `Service` (cloud.go) was written against an interface so that the operation
-// half could be built before a socket existed, and `Fake` is the other
-// implementation. This is the real one: requests arrive as decrypted envelopes
-// from `internal/adapters/cloud`'s transport, and an answer is reserved on the
-// spool, sealed once, and handed to the drain worker that owns the socket.
-//
-// Two rules are carried over from the connection half and are the reason this
-// file is not three lines:
-//
-//   - **The inbound callback must not block.** It is called on the socket's
-//     read loop, so a slow bridge would stop the line reading acks and
-//     keepalives. Requests go into a buffered channel, and a full channel
-//     refuses the new request and keeps every one it already took (limits
-//     N20). It used to drop the oldest instead, and the person who sent that
-//     one was never told: a request is somebody's instruction, and the only
-//     honest answer to one that cannot be taken is "busy, try again", sent to
-//     the person who asked. The refusal is answered by Service, off this
-//     loop, through a small lane of its own; a refusal that cannot get even
-//     into that lane is the one case nobody hears about, and it is counted.
-//   - **A sequence is spent when it is sealed.** The spool hands one out, the
-//     envelope is sealed against it, and a re-send re-sends those exact bytes.
-//     Nothing here re-seals.
 
 import (
 	"context"
@@ -34,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/domain/botreadtrace"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
@@ -42,83 +19,33 @@ import (
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
-// How many decrypted requests may wait for the bridge is the capacity
-// register's `cloud.relay_queue` row: 64 unless an override lowers it.
-//
-// It is small on purpose. A Cloud request is a person tapping something, and a
-// hundred of them behind a bridge that has stopped answering is not a backlog
-// worth keeping — it is a minute of stale taps that will all fire at once.
-
-// Relay is the Transport implementation backed by a real relay connection.
+// Relay is the Transport implementation backed by a live relay connection and spool.
 type Relay struct {
-	// Transport is the live line. Publish writes through it.
-	Transport *adaptercloud.Transport
-	// Spool hands out sequences and owns the re-send window.
-	Spool *adaptercloud.Spool
-	// MachineID is the `sender` every answer is signed as.
-	MachineID string
-	// Signer and Secret seal the answer: the device key signs, the account
-	// master secret encrypts. The two roles are separate and must not be
-	// conflated (`domain/cloud/keys.go`).
-	Signer domaincloud.DeviceKey
-	Secret domaincloud.ContentKey
-	// KeyID is the content key's id on the wire, `ms-1`.
-	KeyID string
-	// Keys, when set, is the content-key authority and replaces Secret and
-	// KeyID: every master-key seal reads one state from it and holds its
-	// fence from reservation to the mirror, so a cutover can neither tear a
-	// key from its id nor overtake a row it has not retired. Nil keeps the
-	// trusted legacy pair above. A terminal answer's rk-* key is never
-	// Keys' (docs/security/content-key-runtime.md).
-	Keys *domaincloud.KeyEpoch
-	// Now exists so a test can drive the clock.
-	Now func() time.Time
-	// Log is one line per refused request. Nil is silence.
-	Log func(format string, args ...any)
-	// Depth is how many requests may wait; zero is the register's default.
-	Depth int
-	// Audience is told the sender of every envelope this machine receives,
-	// before anything is decided about the request itself. It is how the
-	// publisher learns that a viewer is out there holding nothing
-	// (`Publisher.Seen`); a refused request proves that just as well as an
-	// answered one, so it is called on the way in rather than on the way out.
-	// Nil is nobody listening.
-	Audience func(sender string)
-	// Terminal receives signed, decrypted termi envelopes on its own lane.
-	// Terminal traffic never consumes the ordinary Cloud request queue.
-	Terminal func(Inbound)
-	// Direct writes one sealed answer to a viewer's direct carrier. It is set
-	// when this machine has carriers at all; a nil one, or one that answers an
-	// error, sends the answer nowhere, which is the honest outcome — a direct
-	// read's page is not subscribed to the relay channel, so an answer put
-	// there would spend a spool row and reach nobody. The page asks again on
-	// the relay when its carrier goes (docs/cloud-terminal-wire.md).
-	Direct func(viewer, channel string, class domaincloud.Class, payload []byte) error
-
-	// MirrorStatus puts one sealed Session row on every open carrier as well.
-	// It is set by the link, and it is not a route: the row goes to the relay
-	// exactly as it always did, and this is a second road for the same
-	// envelope. A nil hook means this machine has no carriers.
+	Transport    cloudport.WireTransport
+	Spool        cloudport.Spool
+	MachineID    string
+	Signer       domaincloud.DeviceKey
+	Secret       domaincloud.ContentKey
+	KeyID        string
+	Keys         *domaincloud.KeyEpoch // when set, holds content-key fence from reserve through mirror
+	Now          func() time.Time
+	Log          func(format string, args ...any)
+	Depth        int
+	Audience     func(sender string)
+	Terminal     func(Inbound)
+	Direct       func(viewer, channel string, class domaincloud.Class, payload []byte) error
 	MirrorStatus func(channel string, sealed []byte)
 
 	once     sync.Once
 	requests chan Inbound
-	// refusals is the requests the queue turned away, waiting to be told so.
 	refusals chan Inbound
 
-	mu sync.Mutex
-	// refused is requests turned away at a full queue; unanswered is those
-	// of them that could not be told, which are the only ones that reached
-	// nobody.
+	mu         sync.Mutex
 	refused    int
 	unanswered int
 	lastAt     time.Time
 }
 
-// refusalLane is how many turned-away requests may wait for their refusal to
-// be sealed and sent. A refusal is quick to answer — no route is asked — so
-// this fills only when the relay is sending nothing at all, and then one more
-// busy answer would not leave either.
 const refusalLane = 16
 
 func (r *Relay) start() {
@@ -206,20 +133,13 @@ func (r *Relay) deliverCorrelated(envelope domaincloud.Envelope, plaintext []byt
 	}
 }
 
-// Refused is the requests the queue turned away, for Service to answer.
-func (r *Relay) Refused() <-chan Inbound {
-	r.start()
-	return r.refusals
-}
+// Refused returns the channel of overflow requests for Service to refuse.
+func (r *Relay) Refused() <-chan Inbound { r.start(); return r.refusals }
 
-// QueueDepth is how many requests may wait, which a refusal's detail says.
-func (r *Relay) QueueDepth() int {
-	r.start()
-	return cap(r.requests)
-}
+// QueueDepth is the request queue capacity reported in busy refusals.
+func (r *Relay) QueueDepth() int { r.start(); return cap(r.requests) }
 
-// Unanswered counts a refused request whose sender could not be told, and
-// says why: the one way a request here still reaches nobody.
+// Unanswered counts a refused request whose sender could not be told.
 func (r *Relay) Unanswered(in Inbound, why string) {
 	r.mu.Lock()
 	r.unanswered++
@@ -230,24 +150,16 @@ func (r *Relay) Unanswered(in Inbound, why string) {
 }
 
 // Close ends Service.Run.
-func (r *Relay) Close() {
-	r.start()
-	close(r.requests)
-	close(r.refusals)
-}
+func (r *Relay) Close() { r.start(); close(r.requests); close(r.refusals) }
 
-// Refusals is how many requests the queue turned away, and how many of those
-// senders were never told, for the status route.
+// Refusals reports queue refusal and drop counts for Link.Status.
 func (r *Relay) Refusals() (refused, unanswered int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.refused, r.unanswered
 }
 
-// Queue is the `cloud.relay_queue` row: requests waiting now, how many may,
-// and what the queue did at its limit — refused, and dropped for the refusals
-// nobody heard. A length is a moment's reading of a queue another goroutine
-// drains; it is what a gauge is.
+// Queue reports the `cloud.relay_queue` capacity reading.
 func (r *Relay) Queue() (waiting, depth int, counters capacity.Counters) {
 	r.start()
 	r.mu.Lock()
@@ -257,13 +169,7 @@ func (r *Relay) Queue() (waiting, depth int, counters capacity.Counters) {
 	}
 }
 
-// Publish seals one answer and queues it on the spool.
-//
-// It does not write to the socket: the spool's drain worker does, and it is the
-// one writer so that a reconnect re-sends what was never answered in sequence
-// order. What this returns is whether the answer was *accepted for delivery*,
-// which is a different fact from whether it arrived — the relay's ack is, and
-// the status counters carry it.
+// Publish seals one answer and queues it on the spool for ordered delivery.
 func (r *Relay) Publish(ctx context.Context, out Outbound) error {
 	_, err := r.PublishTracked(ctx, out)
 	return err
@@ -286,13 +192,7 @@ func (r *Relay) PublishTracked(ctx context.Context, out Outbound) (uint64, error
 	if out.Class == "" {
 		class = classes[0]
 	}
-	// An answer to a request that arrived on a carrier is sealed by the
-	// carrier, against the carrier's own envelope sequence, and never enters
-	// the spool: the spool exists to re-send what the relay did not
-	// acknowledge, and a data channel either delivers an answer or is gone.
-	//
-	// Its phase stops at the carrier's write: what the carrier does after is
-	// the carrier's, and no relay receipt stands for a direct answer.
+	// Direct-carrier answers use the carrier's own sequence and never enter the spool.
 	if out.Direct {
 		if r.Direct == nil || out.Reply.Sender == "" {
 			return 0, cloudport.ErrNoDirectCarrier
@@ -324,12 +224,9 @@ func (r *Relay) publishSealed(ctx context.Context, out Outbound, class domainclo
 		key, keyID = out.Key, out.KeyID
 	}
 
-	kind := adaptercloud.SpoolChannel(strings.SplitN(out.Channel, "/", 2)[0])
-	// The answer's own phase, under the handler's correlation when its
-	// context carries one (connectionhealth.WithCorrelation). It begins
-	// before the spool's lock, so a reservation that never gets it is seen at
-	// cloud.relay.reserve, and it ends once the row is queued: the drain's
-	// writes are later phases of the same correlation, kept on the row.
+	kind := strings.SplitN(out.Channel, "/", 2)[0]
+	// Track the reservation phase under the handler's correlation; the drain
+	// continues the same correlation on the spooled row.
 	h := connectionhealth.StartCarried(ctx, connectionhealth.StageHandlerCompleted, connectionhealth.LocRelayReserve)
 	queued := false
 	defer func() { h.End(queued) }()
@@ -337,19 +234,12 @@ func (r *Relay) publishSealed(ctx context.Context, out Outbound, class domainclo
 		seq uint64
 		err error
 	)
-	// A `t/` answer is a command's reply, not a snapshot: two answers to two
-	// different reads on one session are two facts, and coalescing them would
-	// settle one waiter with the other's payload. Only `s/` and `orch/` carry
-	// a whole current value, and only those are reserved as latest-value.
+	// Only latest-value channels (`s/`, `orch/`) coalesce; `t/` answers and refusals never do.
 	reserved := botreadtrace.Measure(ctx, "response_reserve")
 	switch {
 	case out.Refusal:
-		// The sentence that says this channel is full, admitted under the
-		// reserve. It is never coalesced: a snapshot may be replaced by a
-		// newer snapshot, and a refusal is not a value, it is the only thing
-		// the waiter is going to get.
 		seq, err = r.Spool.ReserveRefusal(kind, out.Channel, out.Channel, len(out.Payload))
-	case kind.IsLatestValue():
+	case r.Spool.IsLatestValue(kind):
 		seq, err = r.Spool.ReserveLatestValue(kind, out.Channel, out.Channel, len(out.Payload))
 	default:
 		seq, err = r.Spool.ReserveAnswer(kind, out.Channel, out.Channel, len(out.Payload), out.Headroom)
@@ -398,23 +288,13 @@ func (r *Relay) publishSealed(ctx context.Context, out Outbound, class domainclo
 	_ = h.Progress(connectionhealth.StageSpoolQueued)
 	queued = true
 	h.End(true)
-	// A Session row the relay is about to deliver also goes straight to every
-	// viewer whose carrier is open. It is the same envelope under the same
-	// number, so a page may read it from either road and the row is ordered
-	// against this machine's others either way (`mirrorStatusRow`).
+	// Mirror per-session `s/<machine>/<session>` rows (excluding inventory and `ss/`) onto open carriers.
 	if r.MirrorStatus != nil && mirroredStatusChannel(out.Channel) {
 		r.MirrorStatus(out.Channel, sealed)
 	}
 	return seq, nil
 }
 
-// mirroredStatusChannel is one Session's row, the only channel a carrier
-// carries besides a read's answer.
-//
-// The content-free `ss/` feed is deliberately not one: it reaches every device
-// of the account without a subscription, so a copy on the carrier would
-// duplicate every row to save one relay hop. Neither is the `s/` inventory,
-// which drives the older whole-list recovery the hosted list does not use.
 func mirroredStatusChannel(channel string) bool {
 	rest, ok := strings.CutPrefix(channel, "s/")
 	if !ok {
@@ -424,15 +304,9 @@ func mirroredStatusChannel(channel string) bool {
 	return ok && session != "" && session != domaincloud.InventorySessionID && !strings.Contains(session, "/")
 }
 
-// ChannelFull reports whether this error is one channel at its cap.
-//
-// The fairness reserve counts too: past 90% of the spool a loud recipient is
-// held to a smaller allowance, and from the waiter's side that is the same
-// fact — this channel may not have any more right now. What is deliberately
-// **not** here is a line that is down, an envelope that would not seal or a
-// sequence past the safe-integer domain: those are not "try again shortly".
+// ChannelFull reports whether err is a per-channel spool capacity or fairness refusal.
 func (r *Relay) ChannelFull(err error) bool {
-	return errors.Is(err, adaptercloud.ErrSpoolCapacity) || errors.Is(err, adaptercloud.ErrSpoolFairness)
+	return r.Spool != nil && r.Spool.IsChannelFull(err)
 }
 
 // ChannelByteLimit is what one wire channel may have owed to it, the

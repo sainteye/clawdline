@@ -18,7 +18,7 @@ import (
 // package in this build, read from the function itself.
 func TestTheLinkLocationsNameThisPackagesRealFunctions(t *testing.T) {
 	name := func(f any) string { return runtime.FuncForPC(reflect.ValueOf(f).Pointer()).Name() }
-	real := map[string]bool{name((*Link).lanePhase): true, name((*Link).answerTraced): true}
+	real := map[string]bool{name((*ingressScheduler).lanePhase): true, name((*ingressScheduler).answerTraced): true}
 	n := 0
 	for _, e := range connectionhealth.Locations() {
 		if !strings.HasPrefix(e.Code, "cloud.link.") {
@@ -38,13 +38,13 @@ func TestTheLinkLocationsNameThisPackagesRealFunctions(t *testing.T) {
 // the lane's class; a link without a tracker records nothing.
 func TestALanePhaseIsOpaqueAndOptional(t *testing.T) {
 	off := &Link{}
-	if h := off.lanePhase(Inbound{}, connectionhealth.ClassRead, connectionhealth.LocReadLane); h.Recorded() {
+	if h := newLinkIngressScheduler(off).lanePhase(Inbound{}, connectionhealth.ClassRead, connectionhealth.LocReadLane); h.Recorded() {
 		t.Fatal("a link without a tracker recorded a phase")
 	}
 	tr := connectionhealth.NewTracker(connectionhealth.NewSystemClock())
 	l := &Link{opts: LinkOptions{Health: tr}}
-	a := l.lanePhase(Inbound{}, connectionhealth.ClassControl, connectionhealth.LocCommandLane)
-	b := l.lanePhase(Inbound{}, connectionhealth.ClassRead, connectionhealth.LocReadLane)
+	a := newLinkIngressScheduler(l).lanePhase(Inbound{}, connectionhealth.ClassControl, connectionhealth.LocCommandLane)
+	b := newLinkIngressScheduler(l).lanePhase(Inbound{}, connectionhealth.ClassRead, connectionhealth.LocReadLane)
 	phases, _ := tr.Snapshot()
 	if len(phases) != 2 {
 		t.Fatalf("phases: %+v", phases)
@@ -111,7 +111,7 @@ func TestOneCorrelationRunsFromTheFrameThroughTheRelayToTheLane(t *testing.T) {
 		t.Fatalf("the request carries %q (direct %t), want the frame phase's op-1", in.Correlation, in.Direct)
 	}
 	l := &Link{opts: LinkOptions{Health: tracker}}
-	h := l.lanePhase(in, connectionhealth.ClassRead, connectionhealth.LocReadLane)
+	h := newLinkIngressScheduler(l).lanePhase(in, connectionhealth.ClassRead, connectionhealth.LocReadLane)
 	phases, _ := tracker.Snapshot()
 	if len(phases) != 1 || phases[0].Spec.Correlation != "op-1" || h.Correlation() != "op-1" {
 		t.Fatalf("the lane phase: %+v", phases)

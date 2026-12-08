@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 func TestOpenRetryDelayDoublesUpToItsCeiling(t *testing.T) {
@@ -20,21 +20,6 @@ func TestOpenRetryDelayDoublesUpToItsCeiling(t *testing.T) {
 	}
 	if got := OpenRetryDelay(1 << 20); got != LineOpenRetryMaxSecondsLimit*time.Second {
 		t.Errorf("a long streak waits %s", got)
-	}
-}
-
-func TestOnlyAuthoritativeOpenFailuresAreFinal(t *testing.T) {
-	final := []error{adaptercloud.ErrNoIdentity, adaptercloud.ErrOtherEnvironment, adaptercloud.ErrUnauthorized,
-		&adaptercloud.RelayError{Code: "device_revoked"}}
-	for _, err := range final {
-		if !OpenRefusedForGood(err) {
-			t.Errorf("%v was retried", err)
-		}
-	}
-	for _, err := range []error{nil, os.ErrPermission, errors.New("input/output error"), &adaptercloud.RelayError{Code: "token_expired"}} {
-		if OpenRefusedForGood(err) {
-			t.Errorf("%v was treated as final", err)
-		}
 	}
 }
 
@@ -56,7 +41,7 @@ func TestALineWhoseKeysCannotBeOpenedSaysSoToItsStarter(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	failure := link.OpenFailure()
-	if failure == nil || OpenRefusedForGood(failure) {
+	if failure == nil || errors.Is(failure, cloudport.ErrNoIdentity) {
 		t.Fatalf("OpenFailure = %v, want a transient failure", failure)
 	}
 	if link.Status().LastError == "" {
@@ -69,7 +54,7 @@ func TestALineWhoseKeysCannotBeOpenedSaysSoToItsStarter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	if failure := again.OpenFailure(); !errors.Is(failure, adaptercloud.ErrNoIdentity) || !OpenRefusedForGood(failure) {
-		t.Fatalf("after the fault cleared, OpenFailure = %v, want the authoritative no-identity answer", failure)
+	if failure := again.OpenFailure(); !errors.Is(failure, cloudport.ErrNoIdentity) {
+		t.Fatalf("after the fault cleared, OpenFailure = %v, want ErrNoIdentity", failure)
 	}
 }

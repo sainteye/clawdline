@@ -930,7 +930,7 @@ func TestBrowserEfficiencyFixtureSmoke(t *testing.T) {
 		ctrlReceipt.Connection != directConn || ctrlReceipt.Operation != "control" || ctrlReceipt.Status != "ok" {
 		t.Fatalf("unexpected direct control receipt: %+v (%s)", ctrlReceipt, ctrlPlain)
 	}
-	if d.l.transport.AcceptDirect(id, inboundRaw) {
+	if d.l.gen.transport.AcceptDirect(id, inboundRaw) {
 		t.Fatal("production direct admission accepted duplicate sequence")
 	}
 	f.mu.Lock()
@@ -1129,14 +1129,14 @@ func (f *browserFixture) newDirect(id string, v *browserFixtureViewer) *browserF
 		},
 	}, func(terminals.Principal) error { return nil })
 	d.l = &Link{
-		identity: adaptercloud.Identity{MachineID: "synthetic-machine"},
+		identity: cloudport.Identity{MachineID: "synthetic-machine"},
 		opts: LinkOptions{
 			Now:             time.Now,
 			TerminalService: func() (*terminals.Service, error) { return svc, nil },
 		},
 		settings: cloudport.Settings{TerminalDirect: true},
 	}
-	d.l.relay = &Relay{Signer: f.signer, Secret: f.key, MachineID: "synthetic-machine"}
+	d.l.gen.relay = &Relay{Signer: f.signer, Secret: f.key, MachineID: "synthetic-machine"}
 	se := webrtc.SettingEngine{}
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetIncludeLoopbackCandidate(true)
@@ -1158,7 +1158,7 @@ func (f *browserFixture) newDirect(id string, v *browserFixtureViewer) *browserF
 	if e != nil {
 		f.t.Fatal(e)
 	}
-	d.l.transport = tr
+	d.l.gen.transport = wrapTestTransport(tr)
 	ctx, cancel := context.WithCancel(context.Background())
 	d.stop = cancel
 	d.wait = d.term.Start(ctx)

@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 // The same authenticated browser is checked through the Session bridge and
@@ -60,8 +61,13 @@ func TestSessionAndTerminalShareViewerAuthorization(t *testing.T) {
 			}
 			public := ed25519.PublicKey(rawKey)
 			local := &fixedRouter{body: `{"ok":true,"sessions":[]}`}
-			bridge := cloudops.Bridge{MachineID: "machine", Router: local, AllowCommands: f.l.allowCommands,
-				Authority: f.l.authority, TranscriptAuthority: f.l.transcriptAuthority}
+			bridge := cloudops.Bridge{MachineID: "machine", Router: local, AllowCommands: func() bool { return f.l.accessPolicy().allowCommands() },
+				Authority: func(ctx context.Context, s string, k ed25519.PublicKey, w bool) cloudops.Authority {
+					return f.l.accessPolicy().authority(ctx, s, k, w)
+				},
+				TranscriptAuthority: func(ctx context.Context, s string, k ed25519.PublicKey) cloudops.Authority {
+					return f.l.accessPolicy().transcriptAuthority(ctx, s, k)
+				}}
 			read := func() cloudops.Answer {
 				return bridge.Handle(context.Background(), cloudops.Command{Channel: "r/machine", Class: cloudops.ClassCtl,
 					Sender: "viewer", VerifiedKey: public, Sequence: 1,
@@ -123,7 +129,7 @@ func TestSessionsAndBotsShareLegacyViewerAuthorization(t *testing.T) {
 	f := newUnverifiedFixture(t)
 	f.l.identity.AccountID = "account"
 	f.set(func(f *unverifiedFixture) { f.row.Caps = []string{"read_transcript", "send_prompt"} })
-	if err := f.l.pinned.Forget(); err != nil {
+	if err := rawTestPinned(f.l.pinned).Forget(); err != nil {
 		t.Fatal(err)
 	}
 	rawKey, err := base64.StdEncoding.DecodeString(f.row.PublicKey)
@@ -131,8 +137,10 @@ func TestSessionsAndBotsShareLegacyViewerAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := ed25519.PublicKey(rawKey)
-	var grant adaptercloud.AssistantViewerGrant
-	router := Router{ViewerGrant: f.l.viewerGrant, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var grant cloudport.AssistantViewerGrant
+	router := Router{ViewerGrant: func(ctx context.Context, a, s string, k ed25519.PublicKey) (cloudport.AssistantViewerGrant, error) {
+		return f.l.accessPolicy().viewerGrant(ctx, a, s, k)
+	}, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/project-assistants" {
 			var err error
 			grant, err = CloudViewerGrant(r.Context(), "account")
@@ -145,8 +153,13 @@ func TestSessionsAndBotsShareLegacyViewerAuthorization(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"ok":true,"sessions":[]}`))
 	})}
-	b := cloudops.Bridge{MachineID: "machine", Router: router, AllowCommands: f.l.allowCommands,
-		Authority: f.l.authority, TranscriptAuthority: f.l.transcriptAuthority}
+	b := cloudops.Bridge{MachineID: "machine", Router: router, AllowCommands: func() bool { return f.l.accessPolicy().allowCommands() },
+		Authority: func(ctx context.Context, s string, k ed25519.PublicKey, w bool) cloudops.Authority {
+			return f.l.accessPolicy().authority(ctx, s, k, w)
+		},
+		TranscriptAuthority: func(ctx context.Context, s string, k ed25519.PublicKey) cloudops.Authority {
+			return f.l.accessPolicy().transcriptAuthority(ctx, s, k)
+		}}
 	request := func(channel, body string, verified ed25519.PublicKey) cloudops.Answer {
 		t.Helper()
 		return b.Handle(t.Context(), cloudops.Command{Channel: channel + "/machine", Class: cloudops.ClassCtl,
@@ -160,7 +173,7 @@ func TestSessionsAndBotsShareLegacyViewerAuthorization(t *testing.T) {
 			t.Fatalf("Session list status %d, code %s, want readable=%t", a.Status, a.Code, readable)
 		}
 		for _, channel := range []string{"r", "ctl"} {
-			grant = adaptercloud.AssistantViewerGrant{}
+			grant = cloudport.AssistantViewerGrant{}
 			if a := request(channel, bots, verified); a.OK() != readable {
 				t.Fatalf("Bot list on %s: status %d, code %s, want readable=%t: %s", channel, a.Status, a.Code, readable, a.Payload)
 			}
@@ -201,7 +214,7 @@ func TestSessionsAndBotsShareLegacyViewerAuthorization(t *testing.T) {
 	if !grant.Invited || grant.PrincipalID == owner || grant.ReaderID == reader {
 		t.Fatalf("invited viewer inherited the account reader: %+v", grant)
 	}
-	if err := f.l.pinned.Forget(); err != nil {
+	if err := rawTestPinned(f.l.pinned).Forget(); err != nil {
 		t.Fatal(err)
 	}
 	check(key, false, false)

@@ -21,6 +21,7 @@ func TestCloudSubpackagesDoNotImportAdaptersOrRoot(t *testing.T) {
 		pkg          string
 		includeTests bool
 	}{
+		{pkg: "internal/transport/cloud", includeTests: false},
 		{pkg: "internal/transport/cloud/cloudport", includeTests: true},
 		{pkg: "internal/transport/cloud/publish", includeTests: true},
 		{pkg: "internal/transport/cloud/terminal", includeTests: true},

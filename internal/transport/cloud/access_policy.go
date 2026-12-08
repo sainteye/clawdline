@@ -5,33 +5,21 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"sync"
+	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
-type pinnedDeviceStore interface {
-	Refused(sender string) (bool, error)
-	PublicKeyFor(sender string) (ed25519.PublicKey, bool, error)
-	Devices() ([]domaincloud.PinnedDevice, error)
-	IsInvited(sender string) bool
-	ViewerScope(sender string) (string, error)
-}
-
-type deviceRoster interface {
-	Readable() (bool, error)
-	Devices() []adaptercloud.RosterDevice
-	PublicKeyFor(sender string) (ed25519.PublicKey, bool)
-}
-
 type accessPolicy struct {
 	enabledOnBoot    bool
+	accountID        string
 	readSettings     cloudport.SettingsReader
-	pinned           pinnedDeviceStore
-	roster           deviceRoster
+	pinned           cloudport.LinkPinnedStore
+	roster           cloudport.Roster
 	authenticatedKey func(device string) ed25519.PublicKey
 	rosterFresh      func() error
 	logf             func(format string, args ...any)
@@ -222,7 +210,7 @@ func (p accessPolicy) rosterInvited(sender string) bool {
 	}
 	for _, device := range p.roster.Devices() {
 		if device.ID == sender {
-			return device.Kind == adaptercloud.RosterKindInvitedBrowser
+			return device.Kind == cloudport.RosterKindInvitedBrowser
 		}
 	}
 	return false
@@ -272,7 +260,7 @@ func (p accessPolicy) authority(_ context.Context, sender string, verifiedKey ed
 		if device.RevokedAt != nil && *device.RevokedAt != "" {
 			return a
 		}
-		if device.Kind == adaptercloud.RosterKindInvitedBrowser {
+		if device.Kind == cloudport.RosterKindInvitedBrowser {
 			a.Invited = true
 			if pairedKey == nil {
 				return a // Invitations always require a live local pin.
@@ -401,4 +389,108 @@ func (p accessPolicy) viewerSummary() viewerStatusSummary {
 		}
 	}
 	return out
+}
+
+// viewerGrant uses the Session content and command gates for Cloud Bots.
+// The pin store supplies the principal and reader only after transport proof.
+func (p accessPolicy) viewerGrant(ctx context.Context, account, sender string, verifiedKey ed25519.PublicKey) (cloudport.AssistantViewerGrant, error) {
+	if account == "" || account != p.accountID || p.pinned == nil {
+		return cloudport.AssistantViewerGrant{}, domaincloud.ErrViewerNotPinned
+	}
+	read := p.transcriptAuthority(ctx, sender, verifiedKey)
+	if !read.AllowsContentRead() {
+		return cloudport.AssistantViewerGrant{}, domaincloud.ErrViewerNotPinned
+	}
+	grant, err := p.pinned.VerifiedProjectAssistantGrant(account, sender, verifiedKey)
+	if err != nil {
+		return cloudport.AssistantViewerGrant{}, err
+	}
+	if grant.Invited != read.Invited {
+		return cloudport.AssistantViewerGrant{}, domaincloud.ErrViewerNotPinned
+	}
+	write := p.authority(ctx, sender, verifiedKey, true)
+	grant.Writable = grant.Writable && write.AllowsOperation()
+	return grant, nil
+}
+
+// rosterCache singleflights the active device-roster refresh used by terminal
+// authority and Session content reads behind its own mutex.
+type rosterCache struct {
+	mu       sync.Mutex
+	readAt   time.Time
+	readErr  error
+	wait     chan struct{}
+	failures int
+}
+
+func (c *rosterCache) reset() {
+	c.mu.Lock()
+	c.readAt = time.Time{}
+	c.mu.Unlock()
+}
+
+func (c *rosterCache) read(
+	nowFn func() time.Time,
+	refresh func(context.Context) error,
+	logf func(string, ...any),
+) error {
+	now := nowFn()
+	c.mu.Lock()
+	if !c.readAt.IsZero() {
+		age := now.Sub(c.readAt)
+		if c.readErr == nil && age < CloudTerminalRosterRefreshLimit*time.Second {
+			c.mu.Unlock()
+			return nil
+		}
+		if err := c.readErr; err != nil && age < CloudTerminalRosterRetrySecondsLimit*time.Second {
+			c.mu.Unlock()
+			return err
+		}
+	}
+	if wait := c.wait; wait != nil {
+		c.mu.Unlock()
+		select {
+		case <-wait:
+		case <-time.After(CloudTerminalRosterDeadlineLimit * time.Second):
+			return errRosterReadWait
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.readErr != nil {
+			return c.readErr
+		}
+		if nowFn().Sub(c.readAt) >= CloudTerminalRosterRefreshLimit*time.Second {
+			return errRosterReadWait
+		}
+		return nil
+	}
+	wait := make(chan struct{})
+	c.wait = wait
+	c.mu.Unlock()
+	started := nowFn()
+	ctx, cancel := context.WithTimeout(context.Background(), CloudTerminalRosterDeadlineLimit*time.Second)
+	err := refresh(ctx)
+	cancel()
+	c.mu.Lock()
+	c.readAt, c.readErr = started, err
+	if err != nil {
+		c.readAt = nowFn()
+	}
+	startedFailing := err != nil && c.failures == 0
+	recovered := err == nil && c.failures > 0
+	failures := c.failures
+	if err != nil {
+		c.failures++
+	} else {
+		c.failures = 0
+	}
+	c.wait = nil
+	close(wait)
+	c.mu.Unlock()
+	if startedFailing && logf != nil {
+		logf("cloud: the device roster could not be read, so Cloud terminals pause (refused as terminal_busy, not revoked) and Session reads are refused until it can: %v", err)
+	} else if recovered && logf != nil {
+		logf("cloud: the device roster is readable again after %d failed reads", failures)
+	}
+	return err
 }

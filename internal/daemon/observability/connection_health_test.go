@@ -161,7 +161,7 @@ func TestConnectionHealthShowsAStuckHandlerWithItsLocation(t *testing.T) {
 	}
 	found := false
 	for _, e := range ev.Locations.Entries {
-		if e.Code == connectionhealth.LocReadHandler && strings.HasSuffix(e.Function, ".(*Link).answerTraced") {
+		if e.Code == connectionhealth.LocReadHandler && strings.HasSuffix(e.Function, ".(*ingressScheduler).answerTraced") {
 			found = true
 		}
 	}

@@ -101,7 +101,7 @@ func TestCloudReadBurstEvidence(t *testing.T) {
 	defer stop()
 	defer releaseReads()
 	ask := func(i int, name string) {
-		l.relay.Deliver(domaincloud.Envelope{Ch: "ctl/mac-01", Class: "ctl", Sender: fmt.Sprintf("viewer-%d", i%3), Seq: uint64(i + 1)},
+		l.gen.relay.Deliver(domaincloud.Envelope{Ch: "ctl/mac-01", Class: "ctl", Sender: fmt.Sprintf("viewer-%d", i%3), Seq: uint64(i + 1)},
 			plaintext(t, placesRead(name)), nil)
 	}
 	for i := 0; i < CloudReadConcurrencyLimit; i++ {
@@ -116,7 +116,7 @@ func TestCloudReadBurstEvidence(t *testing.T) {
 		ask(100+i, fmt.Sprintf("burst-%d", i))
 	}
 	waitFor(t, "the entire burst to be sorted", func() bool {
-		waiting, _, _ := l.relay.Queue()
+		waiting, _, _ := l.gen.relay.Queue()
 		return waiting == 0
 	})
 	time.Sleep(20 * time.Millisecond)
@@ -238,12 +238,12 @@ func TestCloudBusyPublicationIsBoundedAndDoesNotHoldCommands(t *testing.T) {
 
 func TestCloudIngressRefusalIsAnsweredAndNormalCloseDrainsIt(t *testing.T) {
 	l, fake := laneLink(t, newGatedRouter())
-	l.relay.Depth = 1
+	l.gen.relay.Depth = 1
 	// Fill ingress before the service starts, so the second request is put on
 	// Relay.Refused rather than on any worker lane.
 	deliver(t, l, 1, placesRead("taken"))
 	deliver(t, l, 2, placesRead("ingress-overflow"))
-	l.relay.Close()
+	l.gen.relay.Close()
 	_, done := serve(t, l)
 	select {
 	case <-done:
@@ -257,7 +257,7 @@ func TestCloudIngressRefusalIsAnsweredAndNormalCloseDrainsIt(t *testing.T) {
 	if _, ok := publishedNamed(fake, "read:taken"); !ok {
 		t.Fatal("the accepted ingress read was lost")
 	}
-	if refused, unanswered := l.relay.Refusals(); refused != 1 || unanswered != 0 {
+	if refused, unanswered := l.gen.relay.Refusals(); refused != 1 || unanswered != 0 {
 		t.Fatalf("ingress counters refused=%d unanswered=%d", refused, unanswered)
 	}
 }
@@ -330,7 +330,7 @@ func TestCloudReadQueueDrainsOnNormalClose(t *testing.T) {
 		deliver(t, l, uint64(100+i), placesRead(fmt.Sprintf("queued-%d", i)))
 	}
 	waitFor(t, "four waiting reads", func() bool { _, q := l.ReadLaneReadings(); return q.Used == 4 })
-	l.relay.Close()
+	l.gen.relay.Close()
 	release()
 	select {
 	case <-done:
@@ -366,7 +366,7 @@ func TestCloudReadFailuresReleaseWorkerSlots(t *testing.T) {
 			}
 			waitFor(t, "all failed reads to finish and release", func() bool {
 				l.mu.Lock()
-				answered := l.answered
+				answered := l.lifecycle.answered
 				l.mu.Unlock()
 				return answered == 12 && l.readLane.activeCount() == 0
 			})
@@ -496,12 +496,14 @@ func TestCloudReadBurstAcrossSharedRosterWait(t *testing.T) {
 			router := newGatedRouter()
 			l, fake := laneLink(t, router)
 			l.opts.Now = time.Now
-			l.roster = adaptercloud.NewRoster(server.URL, "test-credential", time.Now)
-			l.service.Bridge.TranscriptAuthority = l.transcriptAuthority
+			l.roster = wrapTestRoster(adaptercloud.NewRoster(server.URL, "test-credential", time.Now))
+			l.service.Bridge.TranscriptAuthority = func(ctx context.Context, sender string, key ed25519.PublicKey) cloudops.Authority {
+				return l.accessPolicy().transcriptAuthority(ctx, sender, key)
+			}
 			l.service.Bridge.AdmitExecution = func(context.Context, string, string, string) error { return nil }
 			serve(t, l)
 			ask := func(i int) {
-				l.relay.Deliver(domaincloud.Envelope{Ch: "r/mac-01", Class: "ctl", Sender: "viewer-01", Seq: uint64(i + 1)},
+				l.gen.relay.Deliver(domaincloud.Envelope{Ch: "r/mac-01", Class: "ctl", Sender: "viewer-01", Seq: uint64(i + 1)},
 					plaintext(t, map[string]any{"type": "info", "session": fmt.Sprintf("%%%d", i), "parts": "full",
 						"machine_id": "mac-01", "expected_generation": "0123456789abcdef0123456789abcdef"}), public)
 			}
