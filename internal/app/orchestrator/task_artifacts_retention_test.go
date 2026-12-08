@@ -11,17 +11,20 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 
 	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 // artifactTask is a finished child whose artifacts/ holds one file.
-func artifactTask(t *testing.T, change func(*Record)) (*Broker, Record, string) {
+func artifactTask(t *testing.T, change func(*brokerstate.Record)) (*Broker, brokerstate.Record, string) {
 	t.Helper()
 	b, ctx, r, _ := cacheTask(t, "%child", false)
 	r.Gate = nil
 	if change != nil {
 		change(&r)
 	}
-	if _, err := b.Mutate(ctx, r.ID, "test.fixture", func(x *Record) error { *x = r; return nil }); err != nil {
+	if _, err := b.Mutate(ctx, r.ID, "test.fixture", func(x *brokerstate.Record) error { *x = r; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(r.Dir, "artifacts", "evidence.txt")
@@ -31,7 +34,7 @@ func artifactTask(t *testing.T, change func(*Record)) (*Broker, Record, string) 
 	return b, r, file
 }
 
-func sweepArtifactsAt(t *testing.T, b *Broker, at time.Time) ReclaimDecision {
+func sweepArtifactsAt(t *testing.T, b *Broker, at time.Time) resourcesvc.ReclaimDecision {
 	t.Helper()
 	b.Clock = func() time.Time { return at }
 	rep, err := b.Reclaim(t.Context(), false)
@@ -39,28 +42,28 @@ func sweepArtifactsAt(t *testing.T, b *Broker, at time.Time) ReclaimDecision {
 		t.Fatal(err)
 	}
 	for _, d := range rep.Decisions {
-		if d.Subject == ReclaimTaskArtifacts {
+		if d.Subject == resourcesvc.ReclaimTaskArtifacts {
 			return d
 		}
 	}
-	return ReclaimDecision{}
+	return resourcesvc.ReclaimDecision{}
 }
 
 func TestSettledTaskArtifactsGoAfterThirtyDaysAndTheRecordSaysSo(t *testing.T) {
-	for _, state := range []State{StateSuccess, StateFailure, StateCancelled, StateSpawnFailed} {
+	for _, state := range []model.State{model.StateSuccess, model.StateFailure, model.StateCancelled, model.StateSpawnFailed} {
 		t.Run(string(state), func(t *testing.T) {
-			b, r, file := artifactTask(t, func(r *Record) { r.State = state })
+			b, r, file := artifactTask(t, func(r *brokerstate.Record) { r.State = state })
 			if d := sweepArtifactsAt(t, b, r.FinishedAt.Add(29*24*time.Hour)); d.Subject != "" {
 				t.Fatalf("29 days: a decision was made about young artifacts: %+v", d)
 			}
 			if _, err := os.Stat(file); err != nil {
 				t.Fatal("artifacts removed at 29 days", err)
 			}
-			if _, ok := b.ArtifactsExpired(t.Context(), r.ID); ok {
+			if _, ok := b.ResourceService().ArtifactsExpired(t.Context(), r.ID); ok {
 				t.Fatal("29 days: recorded as expired")
 			}
 			d := sweepArtifactsAt(t, b, r.FinishedAt.Add(31*24*time.Hour))
-			if d.Outcome != ReclaimRemoved || d.Reason != WhyArtifactRetention || d.Bytes <= 0 {
+			if d.Outcome != resourcesvc.ReclaimRemoved || d.Reason != resourcesvc.WhyArtifactRetention || d.Bytes <= 0 {
 				t.Fatalf("31 days: %+v", d)
 			}
 			if _, err := os.Stat(filepath.Join(r.Dir, "artifacts")); !os.IsNotExist(err) {
@@ -71,8 +74,8 @@ func TestSettledTaskArtifactsGoAfterThirtyDaysAndTheRecordSaysSo(t *testing.T) {
 					t.Fatalf("%s went with the artifacts: %v", kept, err)
 				}
 			}
-			row, ok := b.ArtifactsExpired(t.Context(), r.ID)
-			if !ok || row.Outcome != ReclaimRemoved || row.Reason != WhyArtifactRetention {
+			row, ok := b.ResourceService().ArtifactsExpired(t.Context(), r.ID)
+			if !ok || row.Outcome != resourcesvc.ReclaimRemoved || row.Reason != resourcesvc.WhyArtifactRetention {
 				t.Fatalf("the removal is not recorded as an expiry: %+v %v", row, ok)
 			}
 			current, _, err := b.Record(t.Context(), r.ID)
@@ -83,7 +86,7 @@ func TestSettledTaskArtifactsGoAfterThirtyDaysAndTheRecordSaysSo(t *testing.T) {
 			if d := sweepArtifactsAt(t, b, r.FinishedAt.Add(40*24*time.Hour)); d.Subject != "" {
 				t.Fatalf("a removed directory was decided about again: %+v", d)
 			}
-			if _, ok := b.ArtifactsExpired(t.Context(), r.ID); !ok {
+			if _, ok := b.ResourceService().ArtifactsExpired(t.Context(), r.ID); !ok {
 				t.Fatal("expiry record lost by a later sweep")
 			}
 		})
@@ -92,38 +95,38 @@ func TestSettledTaskArtifactsGoAfterThirtyDaysAndTheRecordSaysSo(t *testing.T) {
 
 func TestTaskArtifactsStayWhenAnyAnswerIsMissing(t *testing.T) {
 	cases := map[string]struct {
-		change func(*Record)
-		setup  func(*testing.T, *Broker, Record)
+		change func(*brokerstate.Record)
+		setup  func(*testing.T, *Broker, brokerstate.Record)
 		why    string
 	}{
-		"landing pending": {change: func(r *Record) {
-			r.Worktree = &Worktree{Path: filepath.Join(t.TempDir(), "gone")}
-			r.Landing = &Landing{State: LandingPending}
-		}, why: WhyLandingUnsettled},
-		"branch without a landing record": {change: func(r *Record) {
-			r.Worktree = &Worktree{Path: filepath.Join(t.TempDir(), "gone")}
-		}, why: WhyLandingUnsettled},
-		"end time unknown": {change: func(r *Record) { r.FinishedAt = time.Time{} }, why: WhyEndUnknown},
-		"timeout":          {change: func(r *Record) { r.State = StateTimeout }, why: WhyLive},
-		"pinned": {setup: func(t *testing.T, b *Broker, r Record) {
+		"landing pending": {change: func(r *brokerstate.Record) {
+			r.Worktree = &brokerstate.Worktree{Path: filepath.Join(t.TempDir(), "gone")}
+			r.Landing = &brokerstate.Landing{State: model.LandingPending}
+		}, why: resourcesvc.WhyLandingUnsettled},
+		"branch without a landing record": {change: func(r *brokerstate.Record) {
+			r.Worktree = &brokerstate.Worktree{Path: filepath.Join(t.TempDir(), "gone")}
+		}, why: resourcesvc.WhyLandingUnsettled},
+		"end time unknown": {change: func(r *brokerstate.Record) { r.FinishedAt = time.Time{} }, why: resourcesvc.WhyEndUnknown},
+		"timeout":          {change: func(r *brokerstate.Record) { r.State = model.StateTimeout }, why: resourcesvc.WhyLive},
+		"pinned": {setup: func(t *testing.T, b *Broker, r brokerstate.Record) {
 			id := uuid.NewString()
 			if err := usagestore.NewResource(testSQLite(b.Store).DB()).RegisterTaskResource(t.Context(), taskresource.Resource{ID: id, Generation: uuid.NewString(),
 				Owner: taskresource.Owner{Kind: "task", ID: r.ID, Project: t.TempDir()}, Class: taskresource.Artifact,
 				RelativePath: id, Identity: "synthetic:pinned", CreatedAt: time.Now().Unix(), Pinned: true}); err != nil {
 				t.Fatal(err)
 			}
-		}, why: WhyPinned},
-		"being read": {setup: func(t *testing.T, b *Broker, r Record) {
+		}, why: resourcesvc.WhyPinned},
+		"being read": {setup: func(t *testing.T, b *Broker, r brokerstate.Record) {
 			b.testProcesses().OnUses = func(_ context.Context, path string) string {
 				if filepath.Base(path) == "artifacts" {
 					return "present"
 				}
 				return "absent"
 			}
-		}, why: WhyOwnerPresent},
-		"readers unknown": {setup: func(t *testing.T, b *Broker, r Record) {
+		}, why: resourcesvc.WhyOwnerPresent},
+		"readers unknown": {setup: func(t *testing.T, b *Broker, r brokerstate.Record) {
 			b.testProcesses().OnUses = func(context.Context, string) string { return "unknown" }
-		}, why: WhyOwnerUnknown},
+		}, why: resourcesvc.WhyOwnerUnknown},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -133,17 +136,17 @@ func TestTaskArtifactsStayWhenAnyAnswerIsMissing(t *testing.T) {
 			}
 			at := time.Now().Add(60 * 24 * time.Hour)
 			d := sweepArtifactsAt(t, b, at)
-			if c.why == WhyLive {
-				if d.Outcome != ReclaimKept || d.Reason != WhyLive {
+			if c.why == resourcesvc.WhyLive {
+				if d.Outcome != resourcesvc.ReclaimKept || d.Reason != resourcesvc.WhyLive {
 					t.Fatalf("decision %+v, want kept %s", d, c.why)
 				}
-			} else if d.Outcome != ReclaimKept || d.Reason != c.why {
+			} else if d.Outcome != resourcesvc.ReclaimKept || d.Reason != c.why {
 				t.Fatalf("decision %+v, want kept %s", d, c.why)
 			}
 			if _, err := os.Stat(file); err != nil {
 				t.Fatal("artifacts removed without every answer", err)
 			}
-			if _, ok := b.ArtifactsExpired(t.Context(), r.ID); ok {
+			if _, ok := b.ResourceService().ArtifactsExpired(t.Context(), r.ID); ok {
 				t.Fatal("recorded as expired while kept")
 			}
 		})

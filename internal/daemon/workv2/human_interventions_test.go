@@ -16,6 +16,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -30,8 +34,8 @@ func TestChildCanManageItsNotesThroughTheCredentialGate(t *testing.T) {
 			if ownTarget {
 				child, terminal, label = target, "pane-target", "Delivery"
 			}
-			task := orchestrator.Record{ID: "7a5c0000-0000-4000-8000-000000000001", Kind: "custom", Title: "child",
-				Assistant: "codex", State: orchestrator.StateBriefed, CreatedAt: time.Now(), ChildTerminalID: terminal}
+			task := brokerstate.Record{ID: "7a5c0000-0000-4000-8000-000000000001", Kind: "custom", Title: "child",
+				Assistant: "codex", State: model.StateBriefed, CreatedAt: time.Now(), ChildTerminalID: terminal}
 			raw, _ := json.Marshal(task)
 			if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: task.ID, Project: "/p",
 				Assistant: task.Assistant, State: string(task.State), CreatedAt: task.CreatedAt, SecretHash: "h", Record: raw}, nil); err != nil {
@@ -156,12 +160,12 @@ func humanInterventionTestServer(t *testing.T) (*noteFixture, string, string) {
 	target := session.Session{ID: "pane-target", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000002", State: session.StateWorking, Label: "Delivery"}
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
-		Host: orchestrator.SessionHost{
+		Host: brokerstate.SessionHost{
 			Live: func(context.Context) []session.Session { return []session.Session{source, target} },
 		},
 	})
@@ -299,7 +303,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	type sentPush struct{ title, body, terminal, tag string }
 	pushes := make(chan sentPush, 2)
-	s.broker.Outbox.Notifications = orchestrator.NotificationPortFuncs{
+	s.broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 			pushes <- sentPush{title, body, terminal, tag}
 			return 1, 0, nil
@@ -331,7 +335,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 	if replay.Code != http.StatusCreated || replay.Body.String() != created.Body.String() {
 		t.Fatalf("replay: %d %s", replay.Code, replay.Body)
 	}
-	effects, err := s.store.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectHumanInterventionPush, answer.Note.ID)
+	effects, err := s.store.Tasks.Outbox.Effects(context.Background(), outboxsvc.EffectHumanInterventionPush, answer.Note.ID)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("effects after replay: %d %v", len(effects), err)
 	}
@@ -349,7 +353,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 	if err := json.Unmarshal(quiet.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
 	}
-	effects, err = s.store.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectHumanInterventionPush, answer.Note.ID)
+	effects, err = s.store.Tasks.Outbox.Effects(context.Background(), outboxsvc.EffectHumanInterventionPush, answer.Note.ID)
 	if err != nil || len(effects) != 0 || len(pushes) != 0 {
 		t.Fatalf("requested note notified: effects=%d pushes=%d err=%v", len(effects), len(pushes), err)
 	}
@@ -366,7 +370,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 func TestAgentNoteRemainsReadableWhenPushFails(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	attempted := make(chan struct{}, 1)
-	s.broker.Outbox.Notifications = orchestrator.NotificationPortFuncs{
+	s.broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPush: func(context.Context, string, string, string, string) (int, int, error) {
 			attempted <- struct{}{}
 			return 0, 1, errors.New("push service unavailable")

@@ -69,7 +69,7 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 		}
 		defer sweeping.Store(false)
 		for range 3 {
-			if _, _, err := s.broker.SweepTaskResources(c, ""); err != nil {
+			if _, _, err := s.broker.ResourceService().Sweep(c, ""); err != nil {
 				return taskresource.Usage{}, err
 			}
 			sweeps.Add(1)
@@ -125,7 +125,7 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 		time.Sleep(time.Millisecond)
 	}
 	sweeping.Store(true)
-	if _, _, err := s.broker.SweepTaskResources(ctx, ""); err != nil {
+	if _, _, err := s.broker.ResourceService().Sweep(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	sweeping.Store(false)

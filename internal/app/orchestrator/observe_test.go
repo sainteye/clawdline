@@ -16,6 +16,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	termadapter "github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -137,21 +141,21 @@ func TestABeatThatExitsIsRestarted(t *testing.T) {
 // fiveBriefed stores five children that are running, with no result, no
 // progress and a far deadline: a pass has nothing to decide about them, only
 // things to observe.
-func fiveBriefed(t *testing.T, b *Broker, ctx context.Context) []Record {
+func fiveBriefed(t *testing.T, b *Broker, ctx context.Context) []brokerstate.Record {
 	t.Helper()
-	out := []Record{}
+	out := []brokerstate.Record{}
 	for i, id := range []string{
 		"a1111111-1111-4111-8111-111111111111", "a2222222-2222-4222-8222-222222222222",
 		"a3333333-3333-4333-8333-333333333333", "a4444444-4444-4444-8444-444444444444",
 		"a5555555-5555-4555-8555-555555555555",
 	} {
-		r := Record{
-			Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
+		r := brokerstate.Record{
+			Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 			CreatedAt: b.Now(), Claims: []string{}, TimeoutMinutes: 240,
 			ChildTerminalID: "%" + string(rune('a'+i)),
-			Root:            &RootRef{SessionID: rootConversation, Assistant: "claude"},
+			Root:            &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 		}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, r)
@@ -224,7 +228,7 @@ func TestObservationsAreNotWritten(t *testing.T) {
 	}
 	for _, r := range tasks {
 		e, ok := seen.Executors[r.ID]
-		if !ok || e.Status != ExecutorObserved || !e.ObservedAt.Equal(now) || e.Generation != seen.Generation {
+		if !ok || e.Status != beatsvc.ExecutorObserved || !e.ObservedAt.Equal(now) || e.Generation != seen.Generation {
 			t.Errorf("task %s executor = %+v, want observed at the last reading", r.ID[:8], e)
 		}
 	}
@@ -257,32 +261,32 @@ func TestAMissingExecutorIsOneEventAndNoRecordWrite(t *testing.T) {
 	complete = false
 	now = now.Add(2 * time.Minute)
 	b.Pass(ctx)
-	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != ExecutorObserved {
+	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != beatsvc.ExecutorObserved {
 		t.Fatalf("an incomplete reading decided %q", e.Status)
 	}
 	complete = true
 	b.Pass(ctx)
-	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != ExecutorNotSeen {
+	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != beatsvc.ExecutorNotSeen {
 		t.Fatalf("one complete reading without it gave %q, want not_seen", e.Status)
 	}
 	writes := testSQLite(b.Store).Stats().Writes
 	now = now.Add(61 * time.Second)
 	b.Pass(ctx)
-	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != ExecutorMissing {
+	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != beatsvc.ExecutorMissing {
 		t.Fatalf("two complete readings a minute apart gave %q", e.Status)
 	}
 	for i := 0; i < 10; i++ {
 		now = now.Add(5 * time.Second)
 		b.Pass(ctx)
 	}
-	if n, _ := testSQLite(b.Store).EventCount(ctx, "task.executor."+ExecutorMissing); n != 1 {
+	if n, _ := testSQLite(b.Store).EventCount(ctx, "task.executor."+beatsvc.ExecutorMissing); n != 1 {
 		t.Errorf("executor_missing events = %d, want 1", n)
 	}
 	if got := testSQLite(b.Store).Stats().Writes - writes; got != 1 {
 		t.Errorf("reaching and holding executor_missing cost %d writes, want the one event", got)
 	}
 	after, _, _ := b.Record(ctx, tasks[0].ID)
-	if after.State != StateBriefed {
+	if after.State != model.StateBriefed {
 		t.Errorf("an observation settled the task: %q", after.State)
 	}
 }
@@ -310,26 +314,26 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	typed := map[string]int{}
 	typer := func(_ context.Context, terminal, _ string) error { typed[terminal]++; return nil }
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
 			Dir:       dir,
 			Clock:     clock,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live:       live,
-			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer},
+			TerminalIO: &brokerstate.TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer},
 		},
 	})
 	id := "b1111111-1111-4111-8111-111111111111"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
-		CreatedAt: now, Claims: []string{}, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(context.Background(), r, HashSecret("s"), "task.queued"); err != nil {
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
+		CreatedAt: now, Claims: []string{}, Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
+	if err := b.Save(context.Background(), r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
 	rootHere = false
-	settled, err := b.Settle(ctx, id, StateSuccess, "done", nil)
+	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil || settled.Notice == nil {
 		t.Fatalf("settle: %v %+v", err, settled.Notice)
 	}
@@ -353,15 +357,15 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	}
 	defer st.Close()
 	b = New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
 			Dir:       dir,
 			Clock:     clock,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live:       live,
-			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer},
+			TerminalIO: &brokerstate.TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer},
 		},
 	})
 
@@ -375,7 +379,7 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 		t.Fatalf("typed %v after the root came back, want exactly once into %%7", typed)
 	}
 	delivered, _, _ := b.Record(ctx, id)
-	if delivered.Notice.State != NoticeDelivered || delivered.Notice.Recipient != "%7" ||
+	if delivered.Notice.State != model.NoticeDelivered || delivered.Notice.Recipient != "%7" ||
 		delivered.Notice.ID != settled.Notice.ID {
 		t.Fatalf("after delivery the notice is %+v", delivered.Notice)
 	}
@@ -408,13 +412,13 @@ func TestTheLastFailedAttemptDeadLetters(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	b.Live = func(context.Context) []session.Session { return nil }
 	r := finished(t, b, ctx, "c1111111-1111-4111-8111-111111111111")
-	for i := 0; i < AttemptLimit; i++ {
+	for i := 0; i < brokerstate.AttemptLimit; i++ {
 		b.PumpNotices(ctx)
 		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
 	after, _, _ := b.Record(ctx, r.ID)
-	if after.Notice.State != NoticeDeadLetter || after.Notice.Attempts != AttemptLimit {
-		t.Fatalf("after %d failures the notice is %+v", AttemptLimit, after.Notice)
+	if after.Notice.State != model.NoticeDeadLetter || after.Notice.Attempts != brokerstate.AttemptLimit {
+		t.Fatalf("after %d failures the notice is %+v", brokerstate.AttemptLimit, after.Notice)
 	}
 }
 
@@ -424,15 +428,15 @@ func TestTheLastFailedAttemptDeadLetters(t *testing.T) {
 func TestARecordRewriteCannotMoveANotice(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	r := finished(t, b, ctx, "d1111111-1111-4111-8111-111111111111")
-	_, err := b.Mutate(ctx, r.ID, "task.test", func(now *Record) error {
-		now.Notice.State = NoticeAcknowledged
+	_, err := b.Mutate(ctx, r.ID, "task.test", func(now *brokerstate.Record) error {
+		now.Notice.State = model.NoticeAcknowledged
 		return nil
 	})
 	if !errors.Is(err, errNoticeOutsideLedger) {
 		t.Fatalf("a rewrite that moved a notice was accepted (err=%v)", err)
 	}
 	after, _, _ := b.Record(ctx, r.ID)
-	if after.Notice.State != NoticePending {
+	if after.Notice.State != model.NoticePending {
 		t.Errorf("notice is %q", after.Notice.State)
 	}
 }
@@ -461,7 +465,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 	raw, _ := json.Marshal(legacy)
 	if err := st.Tasks.Broker.SaveBrokerTask(context.Background(), ledger.BrokerRow{
 		ID: id, Project: "/p", Assistant: "claude", State: "success", CreatedAt: time.Now(),
-		SecretHash: HashSecret("s"), Record: raw,
+		SecretHash: brokerstate.HashSecret("s"), Record: raw,
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -472,9 +476,9 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 	}
 	defer st.Close()
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
 			Dir:       dir,
 		},
 	})
@@ -484,7 +488,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r.Notice == nil || r.Notice.ID != "0a1b2c3d-0000-4000-a000-000000000001" ||
-		r.Notice.State != NoticeDelivered || r.Notice.Attempts != 2 || r.Notice.Recipient != "%3" {
+		r.Notice.State != model.NoticeDelivered || r.Notice.Attempts != 2 || r.Notice.Recipient != "%3" {
 		t.Fatalf("migrated notice = %+v", r.Notice)
 	}
 	row, _ := st.Tasks.Broker.BrokerTask(ctx, id)
@@ -503,9 +507,9 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 func TestAnAcceptedNoteReachesTheStream(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "f1111111-1111-4111-8111-111111111111"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateBriefed,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	notes, cancel := b.SubscribeProgress()

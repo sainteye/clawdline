@@ -4,7 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -29,10 +30,10 @@ func SessionLifecycleRuntime(s *Server) daemonports.SessionLifecycleRuntime {
 		AddUnacknowledgedCompletions: func(ctx context.Context, answer map[string]any, conversation string) {
 			addUnacknowledgedCompletions(s, ctx, answer, conversation)
 		},
-		RootCloseReport: func(ctx context.Context, a orchestrator.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
+		RootCloseReport: func(ctx context.Context, a model.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
 			return rootCloseReport(s, ctx, a, row, run, legacy)
 		},
-		ChildCloseProof: func(ctx context.Context, r orchestrator.Record, row session.Session, run ledger.Event) string {
+		ChildCloseProof: func(ctx context.Context, r brokerstate.Record, row session.Session, run ledger.Event) string {
 			return childCloseProof(s, ctx, r, row, run)
 		},
 		RefreshWorkViewer: func(ctx context.Context, row session.Session) {

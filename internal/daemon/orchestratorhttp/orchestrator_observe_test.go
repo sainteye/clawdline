@@ -13,6 +13,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -31,12 +34,12 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 	defer st.Close()
 	entered, release := make(chan struct{}), make(chan struct{})
 	b := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
-		Beat: orchestrator.BeatOptions{
+		Beat: beatsvc.Options{
 			Fault: func(pass int64) {
 				if pass == 2 {
 					close(entered)

@@ -17,14 +17,17 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/skills"
 )
 
-func ownedFixture(cwd string) OwnedChild {
-	return OwnedChild{Row: session.Session{ID: "owned:acp:synthetic", Backend: session.BackendOwned,
+func ownedFixture(cwd string) brokerstate.OwnedChild {
+	return brokerstate.OwnedChild{Row: session.Session{ID: "owned:acp:synthetic", Backend: session.BackendOwned,
 		Assistant: session.AssistantAntigravity, Binding: session.BindingProtocol,
 		ConversationID: "synthetic-native", CWD: cwd, State: session.StateIdle},
 		Model: "synthetic-model", ReasoningEffort: "high"}
@@ -60,7 +63,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 		return json.RawMessage(`{"definition_id":"clawdline.persona.backend","scope_id":"global","definition":{"version":"1","body":"Synthetic role"}}`), nil
 	}
 	var row session.Session
-	ownedIO(b).OnOpenChild = func(_ context.Context, r Record, cwd, launch string, files squadfiles.Files, workflow workflowlaunch.Prepared) (OwnedChild, error) {
+	ownedIO(b).OnOpenChild = func(_ context.Context, r brokerstate.Record, cwd, launch string, files squadfiles.Files, workflow workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
 		opens++
 		if workflow.ID == "" || !strings.Contains(workflow.Text, "clawdline codegraph query") {
 			t.Fatal("Gemini child lost parent consent")
@@ -84,7 +87,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	termIO(b).OnType = func(ctx context.Context, terminal, line string) error {
 		sends++
 		r, _, err := b.Record(ctx, id)
-		if err != nil || r.State != StateSpawning || r.ChildConversationID != row.ConversationID || r.ChildTerminalID != terminal || r.SpawnedAt.IsZero() || r.Model != "synthetic-model" || r.ReasoningEffort != "high" {
+		if err != nil || r.State != model.StateSpawning || r.ChildConversationID != row.ConversationID || r.ChildTerminalID != terminal || r.SpawnedAt.IsZero() || r.Model != "synthetic-model" || r.ReasoningEffort != "high" {
 			t.Fatal("binding/facts not durable before send")
 		}
 		_, _, ok, err := squadstore.NewLaunch(testSQLite(b.Store).DB()).SquadSnapshotForConversation(ctx, row.ConversationID)
@@ -95,7 +98,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 		if err != nil || !found || !workflow.CodeGraphEnabled {
 			t.Fatal("workflow not bound before first Gemini input", err)
 		}
-		if !strings.Contains(line, FirstLine(r, b.Language)) {
+		if !strings.Contains(line, dispatchsvc.FirstLine(r, b.Language)) {
 			t.Fatal("wrong first input")
 		}
 		if strings.Contains(line, w1Secret) {
@@ -115,14 +118,14 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true, Generation: inv.Generation})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true, Generation: inv.Generation})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Record.State != StateBriefed || out.Record.ChildConversationID != row.ConversationID || opens != 1 || sends != 1 || resolved != 1 {
+	if out.Record.State != model.StateBriefed || out.Record.ChildConversationID != row.ConversationID || opens != 1 || sends != 1 || resolved != 1 {
 		t.Fatal("dispatch lost concurrent accept or duplicated launch")
 	}
-	result := taskdir.Result{Protocol: Protocol, TaskID: id, Secret: w1Secret, Status: "success", Summary: "Synthetic completion"}
+	result := taskdir.Result{Protocol: brokerstate.Protocol, TaskID: id, Secret: w1Secret, Status: "success", Summary: "Synthetic completion"}
 	body, _ := json.Marshal(result)
 	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), body, 0600); err != nil {
 		t.Fatal(err)
@@ -131,7 +134,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 		t.Fatal("existing result collector", err)
 	}
 	r, _, _ := b.Record(ctx, id)
-	if r.State != StateSuccess || r.Notice == nil {
+	if r.State != model.StateSuccess || r.Notice == nil {
 		t.Fatal("existing settlement not used")
 	}
 	pushed := 0
@@ -142,7 +145,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	if _, err := b.AgentNotify(ctx, id, w1Secret, "Finished", "Synthetic late notification."); err != nil || pushed != 1 {
 		t.Fatalf("late notification inside the grace period: %v, pushes %d", err, pushed)
 	}
-	if _, err := b.Land(ctx, id, LandingRequest{State: string(LandingLanded), Secret: w1Secret}); refusalCode(err) != "forbidden" {
+	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: string(model.LandingLanded), Secret: w1Secret}); refusalCode(err) != "forbidden" {
 		t.Fatalf("child credential gained formal landing authority: %v", err)
 	}
 	if err := os.Remove(filepath.Join(b.Resources.Tasks.Path(id), "credential")); err != nil {
@@ -161,10 +164,10 @@ func TestOwnedChildFailureAndUncertainSend(t *testing.T) {
 			ownedIO(b).OnAvailable = func(context.Context) bool { return true }
 			opens, sends, closes := 0, 0, 0
 			owned := ownedFixture(b.Dir)
-			ownedIO(b).OnOpenChild = func(context.Context, Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (OwnedChild, error) {
+			ownedIO(b).OnOpenChild = func(context.Context, brokerstate.Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
 				opens++
 				if mode == "open" {
-					return OwnedChild{}, errors.New("open failed")
+					return brokerstate.OwnedChild{}, errors.New("open failed")
 				}
 				if mode == "config" {
 					return owned, errors.New("config failed")
@@ -189,13 +192,13 @@ func TestOwnedChildFailureAndUncertainSend(t *testing.T) {
 				return errors.New("unknown send outcome")
 			}
 			writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "antigravity"})
-			req := DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}
+			req := dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}
 			out, err := b.Dispatch(ctx, req)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if mode == "uncertain" {
-				if out.Record.State != StateSpawning || out.Record.Unbriefed || sends != 1 {
+				if out.Record.State != model.StateSpawning || out.Record.Unbriefed || sends != 1 {
 					t.Fatal("uncertain send misclassified")
 				}
 				if _, err := b.Dispatch(ctx, req); err != nil {
@@ -206,7 +209,7 @@ func TestOwnedChildFailureAndUncertainSend(t *testing.T) {
 					t.Fatal("uncertain send replayed or nudged")
 				}
 			} else {
-				if out.Record.State != StateSpawnFailed {
+				if out.Record.State != model.StateSpawnFailed {
 					t.Fatal("failure not settled")
 				}
 				if (mode == "open" || mode == "config") && sends != 0 {
@@ -225,7 +228,7 @@ func TestOwnedChildCloseRequiresExactBinding(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			owned := ownedFixture(b.Dir)
-			r := Record{ID: "d8300003-0000-4000-8000-000000000003", ChildBackend: "owned", ChildTerminalID: owned.Row.ID, ChildConversationID: owned.Row.ConversationID, ProjectDir: b.Dir}
+			r := brokerstate.Record{ID: "d8300003-0000-4000-8000-000000000003", ChildBackend: "owned", ChildTerminalID: owned.Row.ID, ChildConversationID: owned.Row.ConversationID, ProjectDir: b.Dir}
 			b.Reading = func(context.Context) session.Inventory {
 				t.Fatal("owned stop must not scan terminals")
 				return session.Inventory{}
@@ -245,7 +248,7 @@ func TestOwnedChildCloseRequiresExactBinding(t *testing.T) {
 			if len(effects) != 1 {
 				t.Fatal("no launcher must still close owned")
 			}
-			got := runCloseChild(ctx, b, effects[0])
+			got := b.runCloseChild(ctx, effects[0])
 			wantDone := mode == "exact" || mode == "gone" || mode == "unknown"
 			if (got.State == ledger.EffectDone) != wantDone {
 				t.Fatalf("state %s", got.State)
@@ -261,7 +264,7 @@ func TestOwnedChildUnavailablePreservesTypedRefusal(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	const id = "d8300004-0000-4000-8000-000000000004"
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "antigravity"})
-	_, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	_, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if refusalCode(err) != "provider_permission_unsupported" {
 		t.Fatal(err)
 	}
@@ -275,7 +278,7 @@ func TestOwnedChildUnavailablePreservesTypedRefusal(t *testing.T) {
 }
 
 func TestOwnedChildLifecycleClosesWithoutLauncher(t *testing.T) {
-	for _, end := range []State{StateCancelled, StateTimeout, StateSuccess} {
+	for _, end := range []model.State{model.StateCancelled, model.StateTimeout, model.StateSuccess} {
 		t.Run(string(end), func(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			now := time.Now()
@@ -283,10 +286,10 @@ func TestOwnedChildLifecycleClosesWithoutLauncher(t *testing.T) {
 			b.testSettings().OnChildLinger = func() time.Duration { return 0 }
 			b.LingerStarted = now.Add(-time.Minute)
 			owned := ownedFixture(b.Dir)
-			r := Record{Protocol: Protocol, ID: "d8300005-0000-4000-8000-000000000005", Assistant: "antigravity", State: StateBriefed,
+			r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: "d8300005-0000-4000-8000-000000000005", Assistant: "antigravity", State: model.StateBriefed,
 				ChildBackend: "owned", ChildTerminalID: owned.Row.ID, ChildConversationID: owned.Row.ConversationID,
 				ProjectDir: b.Dir, Claims: []string{}, CreatedAt: now}
-			if err := b.Save(ctx, r, HashSecret("synthetic-secret"), "task.briefed"); err != nil {
+			if err := b.Save(ctx, r, brokerstate.HashSecret("synthetic-secret"), "task.briefed"); err != nil {
 				t.Fatal(err)
 			}
 			b.Reading = func(context.Context) session.Inventory {
@@ -300,15 +303,15 @@ func TestOwnedChildLifecycleClosesWithoutLauncher(t *testing.T) {
 				}
 				return nil
 			}
-			if end == StateCancelled {
-				if _, err := b.CancelTask(ctx, r.ID, "Synthetic cancellation", "synthetic-key", CancelCaller{Person: true}); err != nil {
+			if end == model.StateCancelled {
+				if _, err := b.CancelTask(ctx, r.ID, "Synthetic cancellation", "synthetic-key", dispatchsvc.CancelCaller{Person: true}); err != nil {
 					t.Fatal(err)
 				}
 			} else {
 				if _, err := b.Settle(ctx, r.ID, end, "Synthetic completion", nil); err != nil {
 					t.Fatal(err)
 				}
-				if end == StateSuccess {
+				if end == model.StateSuccess {
 					b.CloseLingers(ctx, b.Read(ctx))
 				}
 			}
@@ -325,16 +328,16 @@ func TestOwnedChildCancelledWhileOpeningNeverReceivesInput(t *testing.T) {
 	ownedIO(b).OnAvailable = func(context.Context) bool { return true }
 	closed := 0
 	ownedIO(b).OnCloseChild = func(context.Context, string, string, string) error { closed++; return nil }
-	ownedIO(b).OnOpenChild = func(ctx context.Context, _ Record, cwd, _ string, _ squadfiles.Files, _ workflowlaunch.Prepared) (OwnedChild, error) {
-		if _, err := b.CancelTask(ctx, id, "Synthetic cancellation while opening", "synthetic-key", CancelCaller{Person: true}); err != nil {
+	ownedIO(b).OnOpenChild = func(ctx context.Context, _ brokerstate.Record, cwd, _ string, _ squadfiles.Files, _ workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
+		if _, err := b.CancelTask(ctx, id, "Synthetic cancellation while opening", "synthetic-key", dispatchsvc.CancelCaller{Person: true}); err != nil {
 			t.Fatal(err)
 		}
 		return ownedFixture(cwd), nil
 	}
 	termIO(b).OnType = func(context.Context, string, string) error { t.Fatal("cancelled child received input"); return nil }
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "antigravity"})
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
-	if err != nil || out.Record.State != StateCancelled || closed != 1 || out.Record.ChildConversationID == "" {
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	if err != nil || out.Record.State != model.StateCancelled || closed != 1 || out.Record.ChildConversationID == "" {
 		t.Fatal("concurrent cancellation lost binding or cleanup", err)
 	}
 }

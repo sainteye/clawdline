@@ -11,6 +11,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -18,8 +21,8 @@ import (
 func TestCompletionPushUsesSessionAndPreference(t *testing.T) {
 	var pushes []string
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Outbox: OutboxService{Notifications: &NotificationPortFuncs{
+		Ledger: &brokerstate.TaskLedger{
+			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{
 				OnPushEnabled: func(key string) bool { return key != "smart_notifications" },
 				OnPush: func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
 					pushes = append(pushes, terminal+":"+body)
@@ -29,16 +32,16 @@ func TestCompletionPushUsesSessionAndPreference(t *testing.T) {
 		},
 	})
 	ctx := context.Background()
-	e := ledger.Effect{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: []byte(`{"terminal":"%1","tag":"delivery","summary":"The work is ready.","language":"en"}`)}
-	if got := runCompletionPush(ctx, b, e); got.State != ledger.EffectDone || len(pushes) != 1 || !strings.HasPrefix(pushes[0], "%1:") || strings.Contains(pushes[0], "The work is ready") {
+	e := ledger.Effect{Kind: outboxsvc.EffectSessionDeliveryPush, Subject: "%1", Payload: []byte(`{"terminal":"%1","tag":"delivery","summary":"The work is ready.","language":"en"}`)}
+	if got := b.Outbox.RunCompletionPush(ctx, e); got.State != ledger.EffectDone || len(pushes) != 1 || !strings.HasPrefix(pushes[0], "%1:") || strings.Contains(pushes[0], "The work is ready") {
 		t.Fatalf("generic delivery push = %+v, %v", got, pushes)
 	}
 	b.testNotifications().OnPushEnabled = func(string) bool { return true }
-	if got := runCompletionPush(ctx, b, e); got.State != ledger.EffectDone || !strings.Contains(pushes[1], "The work is ready") {
+	if got := b.Outbox.RunCompletionPush(ctx, e); got.State != ledger.EffectDone || !strings.Contains(pushes[1], "The work is ready") {
 		t.Fatalf("detailed delivery push = %+v, %v", got, pushes)
 	}
 	b.testNotifications().OnPushEnabled = func(key string) bool { return key != "push_on_delivery" }
-	if got := runCompletionPush(ctx, b, e); got.Outcome != "disabled_by_user" || len(pushes) != 2 {
+	if got := b.Outbox.RunCompletionPush(ctx, e); got.Outcome != "disabled_by_user" || len(pushes) != 2 {
 		t.Fatalf("disabled delivery = %+v, %v", got, pushes)
 	}
 }
@@ -113,7 +116,7 @@ func TestSessionDeliveryWaitsForFreshIdleAfterReport(t *testing.T) {
 	if pushes != 1 {
 		t.Fatalf("finished answer pushed %d times, want once", pushes)
 	}
-	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectSessionDeliveryPush, "%1")
 	if err != nil || len(effects) != 1 || effects[0].Attempts != 1 || effects[0].State != ledger.EffectDone {
 		t.Fatalf("outbox = %+v, %v", effects, err)
 	}
@@ -128,37 +131,37 @@ func TestBatchPushWaitsForLastChildAndSendsOnce(t *testing.T) {
 	}
 	b.testNotifications().OnPushEnabled = func(string) bool { return true }
 	for _, id := range []string{"task-one", "task-two"} {
-		r := Record{
-			Protocol:  Protocol,
+		r := brokerstate.Record{
+			Protocol:  brokerstate.Protocol,
 			ID:        id,
 			Assistant: "claude",
 			Title:     id,
-			State:     StateBriefed,
+			State:     model.StateBriefed,
 			CreatedAt: time.Now(),
 			Claims:    []string{},
-			Root:      &RootRef{SessionID: rootConversation, Assistant: "claude"},
+			Root:      &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 			RecordOwnership: brokerstate.RecordOwnership{
 				RootTerminalID: "%1",
 				BatchID:        "batch-one",
 			},
 		}
-		if err := b.Save(ctx, r, HashSecret("secret"), "task.queued"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("secret"), "task.queued"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := b.Settle(ctx, "task-one", StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, "task-one", model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(pushes) != 0 {
 		t.Fatalf("batch pushed before its last child: %v", pushes)
 	}
-	if _, err := b.Settle(ctx, "task-two", StateFailure, "failed", nil); err != nil {
+	if _, err := b.Settle(ctx, "task-two", model.StateFailure, "failed", nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(pushes) != 1 || !strings.HasPrefix(pushes[0], "%1:") {
 		t.Fatalf("batch completion pushes = %v", pushes)
 	}
-	if _, err := b.Settle(ctx, "task-two", StateFailure, "failed", nil); err == nil || len(pushes) != 1 {
+	if _, err := b.Settle(ctx, "task-two", model.StateFailure, "failed", nil); err == nil || len(pushes) != 1 {
 		t.Fatalf("duplicate settlement pushed again: %v, %v", err, pushes)
 	}
 }
@@ -174,7 +177,7 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 			}
 			at := time.Now().UTC()
 			payload, _ := json.Marshal(completionPush{Terminal: "%1", Conversation: rootConversation, After: at, Tag: "delivery"})
-			ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, nil, []ledger.Effect{{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: payload}})
+			ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, nil, []ledger.Effect{{Kind: outboxsvc.EffectSessionDeliveryPush, Subject: "%1", Payload: payload}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -196,12 +199,12 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 				Observation: session.Observation{ObservedAt: at.Add(time.Second), Freshness: session.FreshnessCurrent}}
 			pushes := 0
 			b := New(Config{
-				Ledger: &TaskLedger{
+				Ledger: &brokerstate.TaskLedger{
 					Store:     store.NewBrokerStore(later),
-					Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
-					Outbox:    OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}},
+					Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+					Outbox:    outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}},
 				},
-				Host: SessionHost{
+				Host: brokerstate.SessionHost{
 					Live: func(context.Context) []session.Session { return []session.Session{row} },
 				},
 			})
@@ -219,7 +222,7 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 			if pushes != want {
 				t.Fatalf("pushes=%d, want %d", pushes, want)
 			}
-			effects, err := later.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+			effects, err := later.Tasks.Outbox.Effects(ctx, outboxsvc.EffectSessionDeliveryPush, "%1")
 			if err != nil || len(effects) != 1 || effects[0].State != state {
 				t.Fatalf("outbox=%+v, %v", effects, err)
 			}
@@ -257,7 +260,7 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			case "legacy":
 				inv.Sessions[0].ConversationID = ""
 				payload := []byte(`{"terminal":"%1","tag":"legacy"}`)
-				if _, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil, []ledger.Effect{{Kind: EffectSessionDeliveryPush, Subject: "legacy", Payload: payload}}); err != nil {
+				if _, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil, []ledger.Effect{{Kind: outboxsvc.EffectSessionDeliveryPush, Subject: "legacy", Payload: payload}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -265,7 +268,7 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			if scenario == "missing" {
 				// Incomplete absence held it. A complete reading of the owning source
 				// proves it is gone, even if another source is unavailable.
-				effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+				effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectSessionDeliveryPush, "%1")
 				if len(effects) != 1 || effects[0].State != ledger.EffectPending {
 					t.Fatalf("incomplete absence = %+v", effects)
 				}
@@ -276,12 +279,12 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			if pushes != 0 {
 				t.Fatal("pushed to a replacement, absent or unbound Session")
 			}
-			effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+			effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectSessionDeliveryPush, "%1")
 			if outcome != "" && (len(effects) != 1 || effects[0].Outcome != outcome) {
 				t.Fatalf("outbox=%+v, want %s", effects, outcome)
 			}
 			if scenario == "legacy" {
-				effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "legacy")
+				effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectSessionDeliveryPush, "legacy")
 				if len(effects) != 1 || effects[0].Outcome != "session_binding_missing" {
 					t.Fatalf("legacy=%+v", effects)
 				}
@@ -302,7 +305,7 @@ func TestDeliveryPushConcurrentRecoverySendsOnce(t *testing.T) {
 		return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation,
 			State: session.StateIdle, Evidence: session.EvidenceRegistry, Observation: session.Observation{ObservedAt: at, Freshness: session.FreshnessCurrent}}}
 	}
-	rows, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+	rows, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectSessionDeliveryPush, "%1")
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("outbox=%+v, %v", rows, err)
 	}
@@ -316,9 +319,9 @@ func TestDeliveryPushConcurrentRecoverySendsOnce(t *testing.T) {
 	<-entered
 	// A second recovery may already have read the pending row before the
 	// first claimed it. It must neither resend nor clear the first hold.
-	b.settleDeliveryPush(ctx, rows[0], b.Read(ctx))
+	b.Outbox.SettleDeliveryPush(ctx, b.Store, b.effectHooks(), rows[0], outboxReading(b.Read(ctx)))
 	b.RecoverEffects(ctx)
-	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectSessionDeliveryPush, "%1")
 	close(release)
 	<-done
 	if len(effects) != 1 || effects[0].Attempts != 1 {

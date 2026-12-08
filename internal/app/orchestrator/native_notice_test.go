@@ -7,22 +7,24 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func nativeFinished(t *testing.T, b *Broker, ctx context.Context, row *session.Session) Record {
+func nativeFinished(t *testing.T, b *Broker, ctx context.Context, row *session.Session) brokerstate.Record {
 	t.Helper()
 	b.Live = func(context.Context) []session.Session { return []session.Session{*row} }
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) {
 		t.Fatal("native notice read a terminal screen")
 		return "", false
 	}
-	r := Record{Protocol: Protocol, ID: "c6f30000-0000-4000-8000-000000000099", Assistant: "antigravity", Title: "Synthetic native result", State: StateBriefed,
-		CreatedAt: time.Now(), Claims: []string{}, Root: &RootRef{SessionID: row.ConversationID, Assistant: "antigravity"}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: "c6f30000-0000-4000-8000-000000000099", Assistant: "antigravity", Title: "Synthetic native result", State: model.StateBriefed,
+		CreatedAt: time.Now(), Claims: []string{}, Root: &model.RootRef{SessionID: row.ConversationID, Assistant: "antigravity"}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	r, err := b.Settle(ctx, r.ID, StateSuccess, "done", nil)
+	r, err := b.Settle(ctx, r.ID, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +97,7 @@ func TestNativeNoticeUncertainWriteNeverAutomaticallyRetries(t *testing.T) {
 			}
 			first, _, _ := b.Record(ctx, r.ID)
 			if unsent {
-				if first.Notice.State == NoticeDeadLetter {
+				if first.Notice.State == model.NoticeDeadLetter {
 					t.Fatal("known unsent lost retry")
 				}
 				now = first.Notice.NextRetryAt.Add(time.Second)
@@ -106,7 +108,7 @@ func TestNativeNoticeUncertainWriteNeverAutomaticallyRetries(t *testing.T) {
 				}
 				return
 			}
-			if first.Notice.State != NoticeDeadLetter || first.Notice.LastError.Code != "native_delivery_uncertain" {
+			if first.Notice.State != model.NoticeDeadLetter || first.Notice.LastError.Code != "native_delivery_uncertain" {
 				t.Fatalf("uncertain=%+v", first.Notice)
 			}
 			now = now.Add(24 * time.Hour)

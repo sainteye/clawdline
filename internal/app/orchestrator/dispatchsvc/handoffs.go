@@ -293,7 +293,7 @@ func (b *Coordination) handoffSender(ctx context.Context, from string) (session.
 	}
 	switch ref.Code {
 	case "conversation_not_found":
-		if _, bot := b.runtime.BotCaller(ctx, from); bot {
+		if _, bot := b.bots.BotCaller(ctx, from); bot {
 			return session.Session{}, orchmodel.Refuse(http.StatusConflict, "sender_is_bot",
 				"That conversation is a Bot's own agent, which has no Session work to hand over. "+
 					"Open the Root with the Bot's dispatch_work tool in Root mode; its delivery arrives in the Bot's chat.")
@@ -446,7 +446,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 		}
 	}
 	if milestone {
-		obligations := b.runtime.GatherMilestoneObligations(ctx, from, h.BoardItems)
+		obligations := b.dispatch.beatService.GatherMilestoneObligations(ctx, from, h.BoardItems)
 		if err := outboxsvc.WriteMilestoneObligations(dir, outboxsvc.RenderMilestoneObligations(from, obligations)); err != nil {
 			return brokerstate.Handoff{}, false, orchmodel.Refuse(http.StatusInternalServerError, "handoff_package_unwritable",
 				"obligations.md could not be written beside the summary; nothing was opened.")

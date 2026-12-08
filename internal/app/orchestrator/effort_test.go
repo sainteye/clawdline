@@ -9,13 +9,14 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // refusalMessage is what a refusal said, for the sentences a caller fixes a
 // brief by.
 func refusalMessage(err error) string {
-	var ref Refusal
+	var ref model.Refusal
 	if errors.As(err, &ref) {
 		return ref.Message
 	}
@@ -105,7 +106,7 @@ func TestTheFieldsThisBrokerStillRefusesNameNoRetiredApp(t *testing.T) {
 // them. Pinned here because this string is the only place the three meet, and
 // it is what a person's machine executes.
 func TestTheLineACodexChildIsTypedCarriesTheEffort(t *testing.T) {
-	r := Record{Assistant: "codex", PermissionMode: "full", RecordLaunchOptions: brokerstate.RecordLaunchOptions{Model: "gpt-5.6-sol", ReasoningEffort: "xhigh"}}
+	r := brokerstate.Record{Assistant: "codex", PermissionMode: "full", RecordLaunchOptions: brokerstate.RecordLaunchOptions{Model: "gpt-5.6-sol", ReasoningEffort: "xhigh"}}
 	launch, err := projects.Admit(projects.LaunchRequest{
 		ProjectRoot: "/work/app", Assistant: r.Assistant, Model: r.Model, ReasoningEffort: r.ReasoningEffort,
 	})

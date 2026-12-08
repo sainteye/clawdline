@@ -18,6 +18,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -29,11 +33,11 @@ func archivedInventory(t *testing.T, count int) (*Broker, context.Context, strin
 	repo := gitRepo(t)
 	base := gitIn(t, repo, "rev-parse", "HEAD")
 	for i := 0; i < count; i++ {
-		r := Record{Protocol: Protocol, ID: fmt.Sprintf("a9000000-0000-4000-8000-%012d", i), Assistant: "claude", Title: "Archived task", State: StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
-			Worktree: &Worktree{Repository: repo, Path: filepath.Join(b.Dir, "removed", fmt.Sprint(i)), Branch: "main", Base: base, Head: base},
-			Landing:  &Landing{State: LandingLanded, Target: "main"},
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: fmt.Sprintf("a9000000-0000-4000-8000-%012d", i), Assistant: "claude", Title: "Archived task", State: model.StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
+			Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Dir, "removed", fmt.Sprint(i)), Branch: "main", Base: base, Head: base},
+			Landing:  &brokerstate.Landing{State: model.LandingLanded, Target: "main"},
 		}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -94,21 +98,21 @@ func TestArchivedInventoryTiming(t *testing.T) {
 func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		landing    LandingState
+		landing    model.LandingState
 		receipt    string
 		checkout   bool
 		brokenGit  bool
-		want       Visibility
+		want       beatsvc.Visibility
 		disposable bool
 	}{
-		{name: "settled without receipt", landing: LandingLanded, want: VisibilitySettled},
-		{name: "preserved changes", landing: LandingLanded, receipt: ReclaimPreserved, want: VisibilitySettled},
-		{name: "clean removal receipt", landing: LandingLanded, receipt: ReclaimRemoved, want: VisibilitySettled, disposable: true},
-		{name: "pending without receipt", landing: LandingPending, want: VisibilityUnlanded},
-		{name: "pending with clean receipt", landing: LandingPending, receipt: ReclaimRemoved, want: VisibilityUnlanded},
-		{name: "legacy without landing", want: VisibilityUnlanded},
-		{name: "checkout recreated dirty", landing: LandingLanded, receipt: ReclaimRemoved, checkout: true, want: VisibilitySettled},
-		{name: "Git unavailable", landing: LandingLanded, receipt: ReclaimRemoved, brokenGit: true, want: VisibilitySettled},
+		{name: "settled without receipt", landing: model.LandingLanded, want: beatsvc.VisibilitySettled},
+		{name: "preserved changes", landing: model.LandingLanded, receipt: resourcesvc.ReclaimPreserved, want: beatsvc.VisibilitySettled},
+		{name: "clean removal receipt", landing: model.LandingLanded, receipt: resourcesvc.ReclaimRemoved, want: beatsvc.VisibilitySettled, disposable: true},
+		{name: "pending without receipt", landing: model.LandingPending, want: beatsvc.VisibilityUnlanded},
+		{name: "pending with clean receipt", landing: model.LandingPending, receipt: resourcesvc.ReclaimRemoved, want: beatsvc.VisibilityUnlanded},
+		{name: "legacy without landing", want: beatsvc.VisibilityUnlanded},
+		{name: "checkout recreated dirty", landing: model.LandingLanded, receipt: resourcesvc.ReclaimRemoved, checkout: true, want: beatsvc.VisibilitySettled},
+		{name: "Git unavailable", landing: model.LandingLanded, receipt: resourcesvc.ReclaimRemoved, brokenGit: true, want: beatsvc.VisibilitySettled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, ctx, _ := archivedInventory(t, 1)
@@ -127,7 +131,7 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 			b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
 			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 			if tc.receipt != "" {
-				if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: tc.receipt, LastAt: time.Now()}, nil); err != nil {
+				if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: tc.receipt, LastAt: time.Now()}, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -144,10 +148,10 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 				b.Resources.Git.(*git.Git).Binary = filepath.Join(t.TempDir(), "missing-git")
 			}
 			row := b.Row(ctx, r, time.Now(), b.OccupancySnapshot(ctx))
-			if row.Section != tc.want || (row.Do == DoDispose) != tc.disposable {
+			if row.Section != tc.want || (row.Do == beatsvc.DoDispose) != tc.disposable {
 				t.Fatalf("section=%s do=%s, want %s disposal=%v", row.Section, row.Do, tc.want, tc.disposable)
 			}
-			if tc.landing == LandingPending && row.Do != DoLandOrAbandon {
+			if tc.landing == model.LandingPending && row.Do != beatsvc.DoLandOrAbandon {
 				t.Fatalf("pending landing lost its advice: %+v", row)
 			}
 		})
@@ -163,10 +167,10 @@ func TestInventoryReadsProcessOccupancyOncePerRequest(t *testing.T) {
 	for _, r := range records {
 		r.ChildTerminalID = "%77"
 		r.ChildBackend = "tmux"
-		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -252,11 +256,11 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 		t.Skip("uses POSIX shell git wrapper")
 	}
 
-	readTiming := func(t *testing.T, b *Broker, ctx context.Context, repo string) InventoryTiming {
+	readTiming := func(t *testing.T, b *Broker, ctx context.Context, repo string) beatsvc.InventoryTiming {
 		t.Helper()
-		var timing InventoryTiming
+		var timing beatsvc.InventoryTiming
 		started := time.Now()
-		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
+		if _, err := b.ReadInventory(beatsvc.WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
 			t.Fatal(err)
 		}
 		elapsed := time.Since(started)
@@ -273,15 +277,15 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 		base := gitIn(t, repo, "rev-parse", "HEAD")
 		wt := filepath.Join(t.TempDir(), "wt-direct")
 		gitIn(t, repo, "worktree", "add", "-b", "task/direct-timing", wt, "HEAD")
-		r := Record{
-			Protocol: Protocol, ID: "a9100000-0000-4000-8000-000000000001", Assistant: "claude",
-			Title: "On-disk settled task", State: StateSuccess, CreatedAt: time.Now(),
+		r := brokerstate.Record{
+			Protocol: brokerstate.Protocol, ID: "a9100000-0000-4000-8000-000000000001", Assistant: "claude",
+			Title: "On-disk settled task", State: model.StateSuccess, CreatedAt: time.Now(),
 			ProjectDir: repo, Repository: repo,
 			ChildTerminalID: "%77", ChildBackend: "tmux",
-			Worktree: &Worktree{Repository: repo, Path: wt, Branch: "task/direct-timing", Base: base, Head: base},
-			Landing:  &Landing{State: LandingLanded, Target: "main"},
+			Worktree: &brokerstate.Worktree{Repository: repo, Path: wt, Branch: "task/direct-timing", Base: base, Head: base},
+			Landing:  &brokerstate.Landing{State: model.LandingLanded, Target: "main"},
 		}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 		b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
@@ -307,16 +311,16 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			id := fmt.Sprintf("a9200000-0000-4000-8000-%012d", i)
 			branch := fmt.Sprintf("task/batch-%d", i)
 			gitIn(t, repo, "branch", branch, "HEAD")
-			r := Record{
-				Protocol: Protocol, ID: id, Assistant: "claude", Title: "Reclaimed clean task",
-				State: StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
-				Worktree: &Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
-				Landing:  &Landing{State: LandingLanded, Target: "main"},
+			r := brokerstate.Record{
+				Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "Reclaimed clean task",
+				State: model.StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
+				Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
+				Landing:  &brokerstate.Landing{State: model.LandingLanded, Target: "main"},
 			}
-			if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+			if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -335,16 +339,16 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			id := fmt.Sprintf("a9300000-0000-4000-8000-%012d", i)
 			branch := fmt.Sprintf("task/fallback-%d", i)
 			gitIn(t, repo, "branch", branch, "HEAD")
-			r := Record{
-				Protocol: Protocol, ID: id, Assistant: "claude", Title: "Reclaimed fallback task",
-				State: StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
-				Worktree: &Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone-fb", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
-				Landing:  &Landing{State: LandingLanded, Target: "main"},
+			r := brokerstate.Record{
+				Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "Reclaimed fallback task",
+				State: model.StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
+				Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone-fb", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
+				Landing:  &brokerstate.Landing{State: model.LandingLanded, Target: "main"},
 			}
-			if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+			if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}

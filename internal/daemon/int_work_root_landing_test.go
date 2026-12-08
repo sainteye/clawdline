@@ -17,8 +17,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -199,31 +200,31 @@ func (b *intWorkLandingBoard) intWorkRouteLandings(t *testing.T, id string) (int
 func (b *intWorkLandingBoard) intWorkChildTask(t *testing.T, repo, id string) string {
 	t.Helper()
 	base := intWorkBoardGit(t, repo, "rev-parse", "HEAD")
-	branch := orchestrator.BranchName(id)
+	branch := resourcesvc.BranchName(id)
 	intWorkBoardGit(t, repo, "branch", branch, base)
 	checkout := filepath.Join(t.TempDir(), "child")
 	intWorkBoardGit(t, repo, "worktree", "add", "-q", checkout, branch)
 	head := intWorkBoardCommit(t, checkout, "child-"+id[len(id)-2:]+".txt")
 	at := time.Now()
-	record, _ := json.Marshal(orchestrator.Record{
-		Protocol:        orchestrator.Protocol,
+	record, _ := json.Marshal(brokerstate.Record{
+		Protocol:        brokerstate.Protocol,
 		ID:              id,
 		Kind:            "custom",
 		Assistant:       "claude",
 		Title:           "the child",
 		WorkID:          b.item.Item.ID,
-		State:           orchestrator.StateSuccess,
+		State:           model.StateSuccess,
 		CreatedAt:       at,
 		FinishedAt:      at,
 		Claims:          []string{"child.txt"},
-		LeaseScope:      orchestrator.LeaseWorktree,
-		Isolation:       orchestrator.IsolationWorktree,
+		LeaseScope:      brokerstate.LeaseWorktree,
+		Isolation:       brokerstate.IsolationWorktree,
 		ProjectDir:      repo,
 		Repository:      repo,
 		TimeoutMinutes:  240,
-		Root:            &orchestrator.RootRef{SessionID: b.p.s.ConversationID, Assistant: "codex"},
-		Worktree:        &orchestrator.Worktree{Repository: repo, Path: checkout, Branch: branch, Base: base, Head: head},
-		Landing:         &orchestrator.Landing{State: orchestrator.LandingPending},
+		Root:            &model.RootRef{SessionID: b.p.s.ConversationID, Assistant: "codex"},
+		Worktree:        &brokerstate.Worktree{Repository: repo, Path: checkout, Branch: branch, Base: base, Head: head},
+		Landing:         &brokerstate.Landing{State: model.LandingPending},
 		RecordOwnership: brokerstate.RecordOwnership{WorkFrom: work.WorkNamed},
 	})
 	if _, err := b.s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: id, Project: repo,
@@ -283,7 +284,7 @@ func TestFinishWithAnUnreadableDetectionKeepsTheRefusalAndSaysWhy(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := orchestrator.Decode(row.Record)
+	r, _ := brokerstate.Decode(row.Record)
 	r.Worktree.Repository = gone
 	row.Record, _ = json.Marshal(r)
 	if err := b.s.store.Tasks.Broker.SaveBrokerTask(context.Background(), row, nil); err != nil {

@@ -12,12 +12,13 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func storedRootForClose(t *testing.T, b *Broker, ctx context.Context) RootAssignment {
+func storedRootForClose(t *testing.T, b *Broker, ctx context.Context) model.RootAssignment {
 	t.Helper()
-	a := RootAssignment{ID: "10000000-0000-4000-8000-000000000001", State: AssignmentBriefed,
+	a := model.RootAssignment{ID: "10000000-0000-4000-8000-000000000001", State: model.AssignmentBriefed,
 		Assistant: "codex", ProjectDir: t.TempDir(), BriefedAt: time.Now().Unix(),
 		Executor: &openedSession{TerminalID: "%4", Backend: "tmux", OpenedAt: time.Now().Unix()}}
 	a.BriefPath = filepath.Join(b.AssignmentRoot(), a.ID, "ASSIGNMENT.md")
@@ -47,7 +48,7 @@ func TestRootClosureIsSeparateDurableAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != AssignmentBriefed || got.Closure == nil || !got.Closure.Safe || got.Closure.Forced ||
+	if got.State != model.AssignmentBriefed || got.Closure == nil || !got.Closure.Safe || got.Closure.Forced ||
 		got.Closure.TerminalID != closed.ID || got.Closure.ConversationID != closed.ConversationID {
 		t.Fatalf("wrong durable close: %+v", got)
 	}
@@ -142,7 +143,7 @@ func TestRootCleanupListReadsProcessDirectoriesOnce(t *testing.T) {
 		reads++
 		return nil, nil
 	}
-	assignments := []RootAssignment{a, second}
+	assignments := []model.RootAssignment{a, second}
 	b.ProjectRootCleanup(ctx, assignments)
 	if reads != 1 || assignments[0].Cleanup.Owner != "absent" || assignments[1].Cleanup.Owner != "absent" {
 		t.Fatalf("process reads=%d, projections=%+v %+v", reads, assignments[0].Cleanup, assignments[1].Cleanup)

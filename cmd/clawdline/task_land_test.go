@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // `clawdline task land` is the landing a root records by hand, with the
@@ -116,23 +119,23 @@ func noticeCommands(line string) [][]string {
 // (CarriedByHand).
 func TestEveryCommandACompletionNoticeNamesRuns(t *testing.T) {
 	id := taskTestID
-	worktree := &orchestrator.Worktree{Branch: "clawdline/task/" + id, Path: "/w/" + id}
-	records := map[string]orchestrator.Record{}
-	for _, s := range []orchestrator.LandingSettlement{orchestrator.SettlementEmpty, orchestrator.SettlementCarried,
-		orchestrator.SettlementUnreadable} {
-		records[string(s)] = orchestrator.Record{ID: id, Title: "t", State: orchestrator.StateSuccess,
-			Worktree: worktree, Landing: &orchestrator.Landing{State: orchestrator.LandingPending, Settlement: s}}
+	worktree := &brokerstate.Worktree{Branch: "clawdline/task/" + id, Path: "/w/" + id}
+	records := map[string]brokerstate.Record{}
+	for _, s := range []brokerstate.LandingSettlement{brokerstate.SettlementEmpty, brokerstate.SettlementCarried,
+		brokerstate.SettlementUnreadable} {
+		records[string(s)] = brokerstate.Record{ID: id, Title: "t", State: model.StateSuccess,
+			Worktree: worktree, Landing: &brokerstate.Landing{State: model.LandingPending, Settlement: s}}
 	}
-	records["shared checkout"] = orchestrator.Record{ID: id, Title: "t", State: orchestrator.StateSuccess,
-		Claims: []string{"a.go"}, Landing: &orchestrator.Landing{State: orchestrator.LandingPending}}
+	records["shared checkout"] = brokerstate.Record{ID: id, Title: "t", State: model.StateSuccess,
+		Claims: []string{"a.go"}, Landing: &brokerstate.Landing{State: model.LandingPending}}
 	fill := map[string]string{"<branch>": "main", "<commit>": "abc123"}
 
 	b := orchestrator.New(orchestrator.Config{})
 	lands := 0
 	for name, r := range records {
 		line := b.FinishedLine(r, "n-1")
-		if r.Landing.Settlement == orchestrator.SettlementCarried {
-			line += "; " + orchestrator.CarriedByHand(id)
+		if r.Landing.Settlement == brokerstate.SettlementCarried {
+			line += "; " + beatsvc.CarriedByHand(id)
 		}
 		named := noticeCommands(line)
 		if len(named) < 2 {

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -183,7 +183,7 @@ func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 	for {
 		rec, _, err := f.s.broker.Record(context.Background(), taskID)
 		if err == nil && rec.State.Terminal() {
-			if rec.State != orchestrator.StateSuccess {
+			if rec.State != model.StateSuccess {
 				t.Fatalf("Bot callback settled as %s: %s", rec.State, rec.Verdict)
 			}
 			break

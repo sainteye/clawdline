@@ -16,7 +16,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -155,7 +155,7 @@ func intSessOwnTodoServer(t *testing.T) (*Server, *intSessPane) {
 	return s, p
 }
 
-func intSessTaskRow(ctx context.Context, s *Server, r orchestrator.Record) contract.BrokerTask {
+func intSessTaskRow(ctx context.Context, s *Server, r brokerstate.Record) contract.BrokerTask {
 	module := orchestratorhttp.New(orchestratorhttp.Runtime{Broker: s.broker, Store: s.store, StateDir: s.cfg.Dir})
 	return module.TaskRow(ctx, r)
 }

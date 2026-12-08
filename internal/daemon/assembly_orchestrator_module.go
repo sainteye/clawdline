@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -84,7 +85,7 @@ func machineCoordinator(s *Server) *app.Coordinator {
 
 func CloseTaskResources(s *Server) error {
 	if s.broker != nil && s.broker.Resources.Managed != nil {
-		return s.broker.CloseTaskResources()
+		return s.broker.ResourceService().Close()
 	}
 	return nil
 }
@@ -132,7 +133,7 @@ func OrchestratorRuns(s *Server) *app.Runs {
 }
 
 // NameOrchestratorHandoff supplies smart names to untitled milestone handoffs.
-func NameOrchestratorHandoff(s *Server, h orchestrator.Handoff) {
+func NameOrchestratorHandoff(s *Server, h brokerstate.Handoff) {
 	nameUntitledHandoff(s, h)
 }
 

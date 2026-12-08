@@ -9,7 +9,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -17,15 +20,15 @@ import (
 
 // SessionFeatureBroker is the broker surface used for naming, waits, pauses and rotation.
 type SessionFeatureBroker interface {
-	Record(context.Context, string) (orchestrator.Record, string, error)
-	Records(context.Context) ([]orchestrator.Record, []orchestrator.Unreadable, error)
-	RunEffects(context.Context, []int64)
-	RootAssignmentByID(context.Context, string) (orchestrator.RootAssignment, error)
-	MilestoneHandoffForLine(context.Context, string) (orchestrator.Handoff, bool)
-	NameHandoff(context.Context, string, string) (orchestrator.Handoff, bool, error)
-	Handoffs(context.Context) ([]orchestrator.Handoff, error)
+	Record(context.Context, string) (brokerstate.Record, string, error)
+	Records(context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
+	RunRecorded(context.Context, []int64) []outboxsvc.Result
+	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
+	MilestoneHandoffForLine(context.Context, string) (brokerstate.Handoff, bool)
+	NameHandoff(context.Context, string, string) (brokerstate.Handoff, bool, error)
+	Handoffs(context.Context) ([]brokerstate.Handoff, error)
 	LiveRootSession(context.Context, string) (session.Session, error)
-	RequestPause(context.Context, orchestrator.PauseRequest) (ledger.PauseRow, error)
+	RequestPause(context.Context, beatsvc.PauseRequest) (ledger.PauseRow, error)
 	PauseReceipt(context.Context, string, string, string) (ledger.PauseRow, error)
 	WakePause(context.Context, string, string) (ledger.PauseRow, error)
 	RetryPauseDelivery(context.Context, string) (ledger.PauseRow, error)

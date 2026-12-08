@@ -5,14 +5,15 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 const rootReminderMessagePrefix = "work-root-reminder-"
 
-func (b *BrokerWorkBridge) SyncRootReminder(ctx context.Context, d orchestrator.RootReminder, owner orchestrator.RootBotOwner) (pa.WorkLink, string, error) {
+func (b *BrokerWorkBridge) SyncRootReminder(ctx context.Context, d botsvc.RootReminder, owner model.RootBotOwner) (pa.WorkLink, string, error) {
 	// An opener recovered from an older receipt may not yet have a projection.
 	link, err := b.syncRootOpening(ctx, d.AssignmentID)
 	if err != nil {
@@ -53,17 +54,17 @@ func (b *BrokerWorkBridge) SyncRootReminder(ctx context.Context, d orchestrator.
 	return link, id, err
 }
 
-func rootReminderText(d orchestrator.RootReminder, title string) string {
+func rootReminderText(d botsvc.RootReminder, title string) string {
 	copy := func(key string, args map[string]string) string {
 		return productcopy.Format(d.Language, "root_reminder."+key, args)
 	}
 	stateKey := string(d.State)
-	if d.Conditions&orchestrator.RootUnreportedStuck != 0 {
+	if d.Conditions&model.RootUnreportedStuck != 0 {
 		stateKey = "stuck"
 	}
 	state := copy("state_"+stateKey, nil)
 	lines := []string{copy("notice", map[string]string{"title": title, "id": d.AssignmentID, "state": state})}
-	if d.Conditions&orchestrator.RootUnreportedLanded != 0 {
+	if d.Conditions&model.RootUnreportedLanded != 0 {
 		lines = append(lines, copy("landed", map[string]string{"commit": d.Commit}))
 	}
 	if d.DevVersion != "" {
@@ -87,11 +88,11 @@ func (r *Engine) WakeRootReminder(ctx context.Context, link pa.WorkLink, message
 
 // rootReminderReason names the strongest condition, in the order its text
 // gives them.
-func rootReminderReason(c orchestrator.RootReminderConditions) string {
+func rootReminderReason(c model.RootReminderConditions) string {
 	switch {
-	case c&orchestrator.RootUnreportedLanded != 0:
+	case c&model.RootUnreportedLanded != 0:
 		return "landed"
-	case c&orchestrator.RootUnreportedStuck != 0:
+	case c&model.RootUnreportedStuck != 0:
 		return "stuck"
 	default:
 		return "idle"

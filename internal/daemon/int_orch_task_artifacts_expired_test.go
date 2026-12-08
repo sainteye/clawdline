@@ -10,7 +10,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
@@ -23,13 +25,13 @@ func TestTaskDetailSaysExpiredArtifactsAndKeepsTheSummary(t *testing.T) {
 	local, _ := intOrchTokens(t, s)
 	ctx := context.Background()
 	ended := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Kind: "custom", Assistant: "claude",
-		Title: "Old delivery", State: orchestrator.StateSuccess, Claims: []string{}, ProjectDir: t.TempDir(),
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Kind: "custom", Assistant: "claude",
+		Title: "Old delivery", State: model.StateSuccess, Claims: []string{}, ProjectDir: t.TempDir(),
 		CreatedAt: ended.Add(-time.Hour), FinishedAt: ended, TimeoutMinutes: 60,
-		Result: &taskdir.Result{Protocol: orchestrator.Protocol, TaskID: id, Status: "success",
+		Result: &taskdir.Result{Protocol: brokerstate.Protocol, TaskID: id, Status: "success",
 			Summary: "The delivered summary", Artifacts: []string{"artifacts/report.md"}}}
 	if _, err := s.store.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: r.ProjectDir, Assistant: r.Assistant,
-		State: string(r.State), CreatedAt: r.CreatedAt, UpdatedAt: ended, SecretHash: orchestrator.HashSecret("fixture"),
+		State: string(r.State), CreatedAt: r.CreatedAt, UpdatedAt: ended, SecretHash: brokerstate.HashSecret("fixture"),
 		Record: r.Encode()}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +57,8 @@ func TestTaskDetailSaysExpiredArtifactsAndKeepsTheSummary(t *testing.T) {
 		t.Fatalf("before expiry: %+v", got)
 	}
 	removedAt := ended.Add(31 * 24 * time.Hour)
-	if _, err := proposalstore.NewHandover(s.store.DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: orchestrator.ReclaimTaskArtifacts,
-		Outcome: orchestrator.ReclaimRemoved, Reason: orchestrator.WhyArtifactRetention, Bytes: 4096, LastAt: removedAt}, nil); err != nil {
+	if _, err := proposalstore.NewHandover(s.store.DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: resourcesvc.ReclaimTaskArtifacts,
+		Outcome: resourcesvc.ReclaimRemoved, Reason: resourcesvc.WhyArtifactRetention, Bytes: 4096, LastAt: removedAt}, nil); err != nil {
 		t.Fatal(err)
 	}
 	got := read()

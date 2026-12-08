@@ -3,7 +3,7 @@ package sessionfeatures
 import (
 	"context"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -30,7 +30,7 @@ func (s *Service) RotationInfo(ctx context.Context, item session.Session) *contr
 	}
 	for _, h := range handoffs {
 		if h.Milestone && h.FromSession == item.ConversationID && h.FromTerm == item.ID &&
-			(h.State != orchestrator.HandoffSpawnFailed || h.TypeAttemptedAt != 0) {
+			(h.State != brokerstate.HandoffSpawnFailed || h.TypeAttemptedAt != 0) {
 			return nil
 		}
 	}

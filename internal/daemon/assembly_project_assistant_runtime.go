@@ -6,7 +6,7 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -84,11 +84,11 @@ func botShellObservation(s *Server) ports.BotShellObservation {
 	return ports.BotShellObservation{}
 }
 
-func brokerBotAgent(s *Server, ctx context.Context, conversation string) (orchestrator.BotCaller, bool) {
+func brokerBotAgent(s *Server, ctx context.Context, conversation string) (botsvc.BotCaller, bool) {
 	if bots := projectAssistantRuntime(s); bots != nil {
 		return bots.BrokerBotAgent(ctx, conversation)
 	}
-	return orchestrator.BotCaller{}, false
+	return botsvc.BotCaller{}, false
 }
 
 func botImageOutputs(s *Server, conversation string) (app.OutputTools, bool) {

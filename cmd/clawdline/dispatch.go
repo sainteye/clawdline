@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 )
@@ -208,7 +208,7 @@ func checkDispatchFlags(stderr io.Writer, o dispatchOptions) int {
 				o.Persona, strings.Join(persona.IDs(), ", "))
 		}
 	}
-	if o.TaskID != "" && !orchestrator.IsTaskID(o.TaskID) {
+	if o.TaskID != "" && !model.IsTaskID(o.TaskID) {
 		return dispatchRefusal(stderr, "%s", cliCopy("misc", "dispatch.task_id_invalid", "--task-id must be a lowercase UUID."))
 	}
 	return 0

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 )
@@ -14,7 +16,7 @@ import (
 // Watch the durable write, including unsuccessful push attempts whose
 // outcome is recorded without a push event.
 type deadLetterPushStore struct {
-	BrokerStorePort
+	brokerstate.BrokerStorePort
 	mu      sync.Mutex
 	pending map[int64]chan error
 }
@@ -30,7 +32,7 @@ func (s *deadLetterPushStore) UpdateBrokerNoticeWith(ctx context.Context, expect
 	if err == nil && applied {
 		s.mu.Lock()
 		for i, id := range ids {
-			if effects[i].Kind == EffectDeadLetterPush {
+			if effects[i].Kind == outboxsvc.EffectDeadLetterPush {
 				s.pending[id] = make(chan error, 1)
 			}
 		}

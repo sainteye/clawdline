@@ -16,6 +16,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -138,22 +141,22 @@ func TestQuestionUsesTheOwningReviewReceiptAndFallsBackToItsExactSource(t *testi
 	defer st.Close()
 	dir := t.TempDir()
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
 	})
 	receipt := func(id, owner, summary string) contract.TranscriptEntry {
 		t.Helper()
-		r := orchestrator.Record{ID: id, Kind: "review", Title: "Independent interface review",
-			Protocol: orchestrator.Protocol, State: orchestrator.StateBriefed, CreatedAt: time.Now(),
-			Root: &orchestrator.RootRef{SessionID: owner}}
+		r := brokerstate.Record{ID: id, Kind: "review", Title: "Independent interface review",
+			Protocol: brokerstate.Protocol, State: model.StateBriefed, CreatedAt: time.Now(),
+			Root: &model.RootRef{SessionID: owner}}
 		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "/project",
 			State: string(r.State), CreatedAt: r.CreatedAt, Record: mustJSON(t, r)}, nil); err != nil {
 			t.Fatal(err)
 		}
-		settled, err := broker.Settle(ctx, id, orchestrator.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: summary})
+		settled, err := broker.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: summary})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +183,7 @@ func TestQuestionUsesTheOwningReviewReceiptAndFallsBackToItsExactSource(t *testi
 	s := newFixture(t, Runtime{
 		FindSessionForRead: func(context.Context, string) (session.Session, error) { return row, nil },
 		Transcript:         remote.transcript,
-		TaskRecord: func(ctx context.Context, id string) (orchestrator.Record, error) {
+		TaskRecord: func(ctx context.Context, id string) (brokerstate.Record, error) {
 			record, _, err := broker.Record(ctx, id)
 			return record, err
 		},

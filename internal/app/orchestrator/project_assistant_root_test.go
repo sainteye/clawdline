@@ -12,6 +12,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -78,7 +83,7 @@ func TestBotRootRefusesCompletionTurnsAndPlainDispatchRefusesRootMode(t *testing
 	b, ctx, q, typed := assistantRootFixture(t)
 	withTurn := q
 	withTurn.ContinueOnCompletion = true
-	testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { return nil }
+	testBridge(b).OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error { return nil }
 	if _, _, err := b.DispatchAssistantRoot(ctx, withTurn); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("Root with a completion turn = %v, want scope denied", err)
 	}
@@ -101,8 +106,8 @@ func TestBotIsToldOnceWhenItsRootReportsDelivery(t *testing.T) {
 	b, ctx, q, _ := assistantRootFixture(t)
 	now := time.Now().UTC()
 	b.Clock = func() time.Time { return now }
-	var told []AssistantRootDelivery
-	testBridge(b).OnRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
+	var told []botsvc.AssistantRootDelivery
+	testBridge(b).OnRootDelivered = func(_ context.Context, d botsvc.AssistantRootDelivery) error {
 		told = append(told, d)
 		return nil
 	}
@@ -133,7 +138,7 @@ func TestBotIsToldOnceWhenItsRootReportsDelivery(t *testing.T) {
 	if err != nil || stored.BotOwner == nil || stored.BotOwner.DeliveredAt == 0 {
 		t.Fatalf("delivery receipt = %+v %v", stored.BotOwner, err)
 	}
-	link := AssistantRootLink(stored)
+	link := botsvc.AssistantRootLink(stored)
 	if link.ID != a.ID || link.Fence != q.Actor.Fence || link.TurnID != "turn" || link.WorkerTerminal != a.Executor.TerminalID {
 		t.Fatalf("link = %+v", link)
 	}
@@ -172,8 +177,8 @@ func TestBotIsToldWhenItsRootClosesWithoutDeliveryReport(t *testing.T) {
 	b, ctx, q, _ := assistantRootFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	b.Clock = func() time.Time { return now }
-	var closed []AssistantRootClosure
-	testBridge(b).OnRootClosed = func(_ context.Context, c AssistantRootClosure) error {
+	var closed []botsvc.AssistantRootClosure
+	testBridge(b).OnRootClosed = func(_ context.Context, c botsvc.AssistantRootClosure) error {
 		closed = append(closed, c)
 		return nil
 	}
@@ -199,7 +204,7 @@ func TestBotIsToldWhenItsRootClosesWithoutDeliveryReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link := AssistantRootLink(stored)
+	link := botsvc.AssistantRootLink(stored)
 	if link.State != pa.WorkUnknown || !link.FinishedAt.Equal(now) {
 		t.Fatalf("closed Root link = %+v, want unknown finished at %v", link, now)
 	}
@@ -209,9 +214,9 @@ func TestBotDeliveredRootDoesNotSendClosureAfterDelivery(t *testing.T) {
 	b, ctx, q, _ := assistantRootFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	b.Clock = func() time.Time { return now }
-	testBridge(b).OnRootDelivered = func(context.Context, AssistantRootDelivery) error { return nil }
-	var closed []AssistantRootClosure
-	testBridge(b).OnRootClosed = func(_ context.Context, c AssistantRootClosure) error {
+	testBridge(b).OnRootDelivered = func(context.Context, botsvc.AssistantRootDelivery) error { return nil }
+	var closed []botsvc.AssistantRootClosure
+	testBridge(b).OnRootClosed = func(_ context.Context, c botsvc.AssistantRootClosure) error {
 		closed = append(closed, c)
 		return nil
 	}
@@ -240,7 +245,7 @@ func TestBotDeliveredRootDoesNotSendClosureAfterDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link := AssistantRootLink(stored)
+	link := botsvc.AssistantRootLink(stored)
 	if link.State != pa.WorkCompleted || link.ResultMessageID != "work-result-"+a.ID || link.FinishedAt.IsZero() {
 		t.Fatalf("delivered then closed link = %+v, want completed with result id and finished_at", link)
 	}
@@ -251,16 +256,16 @@ func TestBotRootAwaitingDialogFailureNotifiesBotImmediately(t *testing.T) {
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) {
 		return screen(t, "codex-update"), true
 	}
-	var closed []AssistantRootClosure
-	testBridge(b).OnRootClosed = func(_ context.Context, c AssistantRootClosure) error {
+	var closed []botsvc.AssistantRootClosure
+	testBridge(b).OnRootClosed = func(_ context.Context, c botsvc.AssistantRootClosure) error {
 		closed = append(closed, c)
 		return nil
 	}
 	a, _, err := b.DispatchAssistantRoot(ctx, q)
-	if err != nil || a.State != AssignmentAwaitingDialog || a.Executor == nil {
+	if err != nil || a.State != model.AssignmentAwaitingDialog || a.Executor == nil {
 		t.Fatalf("open awaiting dialog = %+v %v", a, err)
 	}
-	if link := AssistantRootLink(a); link.State != pa.WorkWaitingForPerson {
+	if link := botsvc.AssistantRootLink(a); link.State != pa.WorkWaitingForPerson {
 		t.Fatalf("awaiting dialog link = %+v, want waiting_for_person", link)
 	}
 	// The terminal disappears with a complete reading -> b.Pass fails it and fires AssistantRootClosed immediately.
@@ -273,13 +278,13 @@ func TestBotRootAwaitingDialogFailureNotifiesBotImmediately(t *testing.T) {
 	}
 	b.Pass(ctx)
 	out, err := b.RootAssignmentByID(ctx, a.ID)
-	if err != nil || out.State != AssignmentFailed {
+	if err != nil || out.State != model.AssignmentFailed {
 		t.Fatalf("after Pass = %+v %v, want failed", out, err)
 	}
 	if len(closed) != 1 || closed[0].AssignmentID != a.ID {
 		t.Fatalf("closure notifications = %+v, want 1 for %s", closed, a.ID)
 	}
-	if link := AssistantRootLink(out); link.State != pa.WorkFailed || link.FailureReason != rootDialogClosedFailure {
+	if link := botsvc.AssistantRootLink(out); link.State != pa.WorkFailed || link.FailureReason != rootDialogClosedFailure {
 		t.Fatalf("failed dialog link = %+v, want failed with reason %q", link, rootDialogClosedFailure)
 	}
 }
@@ -315,7 +320,7 @@ func TestBotRootReceiptAndSettlementSurviveCancellationAfterAdmission(t *testing
 			firstErr, again.ID, replayed, err, acceptedID)
 	}
 	all, err := b.RootAssignments(ctx)
-	if err != nil || len(all) != 1 || again.State == AssignmentAccepted || *typed > 1 {
+	if err != nil || len(all) != 1 || again.State == model.AssignmentAccepted || *typed > 1 {
 		t.Fatalf("roots=%d, state=%q, briefings=%d, err=%v", len(all), again.State, *typed, err)
 	}
 }
@@ -323,8 +328,8 @@ func TestBotRootReceiptAndSettlementSurviveCancellationAfterAdmission(t *testing
 func TestRootAdmissionRollsBackWithoutAClaimedReceipt(t *testing.T) {
 	b, ctx, _, _ := assistantRootFixture(t)
 	id := b.AllocateTaskID()
-	receipt := domainreceipt.Key{Scope: ScopeRootAssignments, Actor: "machine", Key: b.AllocateTaskID()}
-	assignment := RootAssignment{ID: id, RequestID: receipt.Key, State: AssignmentAccepted}
+	receipt := domainreceipt.Key{Scope: dispatchsvc.ScopeRootAssignments, Actor: "machine", Key: b.AllocateTaskID()}
+	assignment := model.RootAssignment{ID: id, RequestID: receipt.Key, State: model.AssignmentAccepted}
 	if err := b.AcceptRootAssignment(ctx, assignment, receipt, b.Now()); !errors.Is(err, ledger.ErrConflict) {
 		t.Fatalf("admitting without a claimed receipt: %v", err)
 	}
@@ -352,11 +357,11 @@ func TestMessageWorkToARunningRootReplaysItsDelivery(t *testing.T) {
 				return screen(t, string(agent)+"-composer"), true
 			}
 			a, _, err := b.DispatchAssistantRoot(ctx, q)
-			if err != nil || a.State != AssignmentBriefed {
+			if err != nil || a.State != model.AssignmentBriefed {
 				t.Fatalf("Root dispatch = %s, %v", a.State, err)
 			}
 			worker.ConversationID = rootConversation
-			b.testSessions().OnMatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
+			b.testSessions().OnMatchRootWorkProcess = func(model.RootAssignment, session.Session) bool { return true }
 			writes := 0
 			termIO(b).OnType = func(_ context.Context, id, line string) error {
 				if id != worker.ID || !strings.Contains(line, "Check the new requirement.") {
@@ -368,7 +373,7 @@ func TestMessageWorkToARunningRootReplaysItsDelivery(t *testing.T) {
 
 			for _, replayed := range []bool{false, true} {
 				got, err := b.AssistantMessageWork(ctx, q.Actor, a.ID, "Check the new requirement.", "root-message")
-				if err != nil || got.Stage != StageDelivered || got.AcceptedAt.IsZero() || got.At.IsZero() || got.Replayed != replayed {
+				if err != nil || got.Stage != outboxsvc.StageDelivered || got.AcceptedAt.IsZero() || got.At.IsZero() || got.Replayed != replayed {
 					t.Errorf("message (replayed=%v) = %+v, %v", replayed, got, err)
 				}
 			}
@@ -384,13 +389,13 @@ func TestRootMessageRechecksTheAssignmentInsideTheTerminalLane(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			b, ctx, q, _ := assistantRootFixture(t)
 			a, _, err := b.DispatchAssistantRoot(ctx, q)
-			if err != nil || a.State != AssignmentBriefed {
+			if err != nil || a.State != model.AssignmentBriefed {
 				t.Fatalf("Root dispatch = %s, %v", a.State, err)
 			}
 			worker := session.Session{ID: a.Executor.TerminalID, Backend: session.BackendTmux,
 				Assistant: session.AssistantCodex, ConversationID: rootConversation}
 			b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-			b.testSessions().OnMatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
+			b.testSessions().OnMatchRootWorkProcess = func(model.RootAssignment, session.Session) bool { return true }
 
 			writes := 0
 			termIO(b).OnTypeBoundWork = func(ctx context.Context, target session.Session, _ string, before func(context.Context, session.Session) error) error {
@@ -426,13 +431,13 @@ func TestRootMessageRechecksTheAssignmentInsideTheTerminalLane(t *testing.T) {
 func TestRootMessageRetryDuringWriteReplaysTheSameDelivery(t *testing.T) {
 	b, ctx, q, _ := assistantRootFixture(t)
 	a, _, err := b.DispatchAssistantRoot(ctx, q)
-	if err != nil || a.State != AssignmentBriefed {
+	if err != nil || a.State != model.AssignmentBriefed {
 		t.Fatalf("Root dispatch = %s, %v", a.State, err)
 	}
 	worker := session.Session{ID: a.Executor.TerminalID, Backend: session.BackendTmux,
 		Assistant: session.AssistantCodex, ConversationID: rootConversation}
 	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-	b.testSessions().OnMatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
+	b.testSessions().OnMatchRootWorkProcess = func(model.RootAssignment, session.Session) bool { return true }
 
 	var writes atomic.Int32
 	started := make(chan struct{})
@@ -467,7 +472,7 @@ func TestRootMessageRetryDuringWriteReplaysTheSameDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := b.AssistantMessageWork(ctx, q.Actor, a.ID, "Check the new requirement.", "root-in-flight")
-	if err != nil || got.Stage != StageDelivered || !got.Replayed {
+	if err != nil || got.Stage != outboxsvc.StageDelivered || !got.Replayed {
 		t.Fatalf("same key after delivery = %+v, %v", got, err)
 	}
 	if count := writes.Load(); count != 1 {
@@ -479,8 +484,8 @@ func TestBotRootReceivesUpdatedExplicitCloseDecisions(t *testing.T) {
 	b, ctx, q, _ := assistantRootFixture(t)
 	now := time.Now().UTC()
 	b.Clock = func() time.Time { return now }
-	var told []AssistantRootDelivery
-	testBridge(b).OnRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
+	var told []botsvc.AssistantRootDelivery
+	testBridge(b).OnRootDelivered = func(_ context.Context, d botsvc.AssistantRootDelivery) error {
 		told = append(told, d)
 		return nil
 	}
@@ -495,7 +500,7 @@ func TestBotRootReceivesUpdatedExplicitCloseDecisions(t *testing.T) {
 	}
 	decisions := []session.ReportClose{{Decision: "keep", Reason: "  Await a follow-up.\n  "}, {Decision: "ready"}}
 	for _, decision := range decisions {
-		out, err := b.ReportSessionDeliveryWithClose(ctx, a.Executor.TerminalID, "Verified.", "", SessionDeliveryLanding{}, decision)
+		out, err := b.ReportSessionDeliveryWithClose(ctx, a.Executor.TerminalID, "Verified.", "", contract.BrokerSessionDeliveryLanding{}, decision)
 		if err != nil || out.Close != decision {
 			t.Fatalf("report = %+v %v", out, err)
 		}

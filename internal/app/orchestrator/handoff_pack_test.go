@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -87,22 +89,22 @@ func TestATakeoverOpensWithAHandoffPack(t *testing.T) {
 	statusBefore := packGit(t, wt, "status", "--porcelain")
 
 	item := "0f0f0f0f-0000-4000-8000-0000000000b1"
-	r := Record{Protocol: Protocol, ID: "7a5c0000-0000-4000-8000-0000000000aa", Assistant: "codex", Title: "Child work",
-		State: StateSuccess, CreatedAt: time.Now(), Claims: []string{}, WorkID: item, ProjectDir: repo,
-		Worktree: &Worktree{Repository: repo, Path: wt, Branch: "clawdline/task/x", Base: base},
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: "7a5c0000-0000-4000-8000-0000000000aa", Assistant: "codex", Title: "Child work",
+		State: model.StateSuccess, CreatedAt: time.Now(), Claims: []string{}, WorkID: item, ProjectDir: repo,
+		Worktree: &brokerstate.Worktree{Repository: repo, Path: wt, Branch: "clawdline/task/x", Base: base},
 		Result:   &taskdir.Result{Status: "failure", Summary: "Stopped: the weekly quota ran out."}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 
-	req := RootAssignmentRequest{RequestID: "c6500004-0000-4000-8000-000000000004", Assistant: "claude",
-		ProjectDir: repo, Label: "Item", Assignment: Assignment{Objective: "o", Scope: "s", Constraints: "c",
+	req := brokerstate.RootAssignmentRequest{RequestID: "c6500004-0000-4000-8000-000000000004", Assistant: "claude",
+		ProjectDir: repo, Label: "Item", Assignment: model.Assignment{Objective: "o", Scope: "s", Constraints: "c",
 			RelevantReferences: "r", Acceptance: "a"},
-		Handoff: &HandoffInput{ItemID: item, Title: "Item", Phase: "verifying", OpenSteps: []string{"Write the test"},
+		Handoff: &brokerstate.HandoffInput{ItemID: item, Title: "Item", Phase: "verifying", OpenSteps: []string{"Write the test"},
 			PreviousSession: "prev-conv", LastMessageUnread: "its terminal %9 is gone"}}
 	digest := assignmentDigest(req)
 	a, _, err := b.OpenRootAssignment(ctx, req.RequestID, req)
-	if err != nil || a.State != AssignmentBriefed {
+	if err != nil || a.State != model.AssignmentBriefed {
 		t.Fatalf("%+v %v", a, err)
 	}
 	req.Handoff = nil

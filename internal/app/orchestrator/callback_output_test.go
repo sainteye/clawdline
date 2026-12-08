@@ -1,6 +1,9 @@
 package orchestrator
 
 import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,21 +14,21 @@ import (
 func TestCallbackOutputIsBoundedOwnedAndDoesNotAcknowledgeCompletion(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c1000000-0000-4000-8000-000000000001"
-	r := Record{Protocol: Protocol, ID: id, Kind: TaskKindCallback, State: StateSuccess, CreatedAt: time.Now(), Dir: t.TempDir(), Root: &RootRef{SessionID: rootConversation}, Callback: &Callback{Argv: []string{"echo", "a b"}}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Kind: dispatchsvc.TaskKindCallback, State: model.StateSuccess, CreatedAt: time.Now(), Dir: t.TempDir(), Root: &model.RootRef{SessionID: rootConversation}, Callback: &model.Callback{Argv: []string{"echo", "a b"}}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(r.Dir, "output.log")
-	body := strings.Repeat("completed output line\n", CallbackTailLimit)
+	body := strings.Repeat("completed output line\n", brokerstate.CallbackTailLimit)
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	got, out, err := b.ReadCallbackOutput(ctx, id, rootConversation)
-	if err != nil || got.State != StateSuccess || !out.Truncated || len(out.Text) > CallbackTailLimit || !strings.HasSuffix(out.Text, "completed output line\n") {
+	if err != nil || got.State != model.StateSuccess || !out.Truncated || len(out.Text) > brokerstate.CallbackTailLimit || !strings.HasSuffix(out.Text, "completed output line\n") {
 		t.Fatalf("%+v %v", out, err)
 	}
-	if CallbackCommand(r) != "echo 'a b'" {
-		t.Fatal(CallbackCommand(r))
+	if dispatchsvc.CallbackCommand(r) != "echo 'a b'" {
+		t.Fatal(dispatchsvc.CallbackCommand(r))
 	}
 	if _, _, err := b.ReadCallbackOutput(ctx, id, "another conversation"); err == nil {
 		t.Fatal("another Session read the log")
@@ -55,8 +58,8 @@ func TestCallbackOutputIsBoundedOwnedAndDoesNotAcknowledgeCompletion(t *testing.
 func TestAQueuedCallbackWithoutALogIsNotFinished(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c1000000-0000-4000-8000-000000000002"
-	r := Record{Protocol: Protocol, ID: id, Kind: TaskKindCallback, State: StateQueued, CreatedAt: time.Now(), Dir: t.TempDir(), Root: &RootRef{SessionID: rootConversation}, Callback: &Callback{Argv: []string{"true"}}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Kind: dispatchsvc.TaskKindCallback, State: model.StateQueued, CreatedAt: time.Now(), Dir: t.TempDir(), Root: &model.RootRef{SessionID: rootConversation}, Callback: &model.Callback{Argv: []string{"true"}}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	got, out, err := b.ReadCallbackOutput(ctx, id, rootConversation)

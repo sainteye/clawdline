@@ -8,7 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -26,8 +27,8 @@ type snapshot struct {
 	work          []record[pa.WorkLink]
 	offeredAt     map[ref]time.Time
 	exchanges     []record[pa.Exchange]
-	tasks         []record[orchestrator.Record]
-	roots         []record[orchestrator.RootAssignment]
+	tasks         []record[brokerstate.Record]
+	roots         []record[model.RootAssignment]
 	reports       []delivery
 	background    []backgroundWorker
 	hiddenWorkers map[pa.BotKey]bool
@@ -184,13 +185,13 @@ func (s *snapshot) readBackground(ctx context.Context, tx *sql.Tx, since time.Ti
 
 func (s *snapshot) readBroker(ctx context.Context, tx *sql.Tx, since time.Time) error {
 	var err error
-	s.tasks, err = readJSON[orchestrator.Record](ctx, tx, `SELECT '','',json_remove(record,'$.instructions','$.result','$.delivery_notes')
+	s.tasks, err = readJSON[brokerstate.Record](ctx, tx, `SELECT '','',json_remove(record,'$.instructions','$.result','$.delivery_notes')
 		FROM broker_tasks WHERE COALESCE(json_extract(record,'$.kind'),'')<>'callback'
 		AND json_type(record,'$.callback') IS NULL AND updated_at>=? ORDER BY created_at,id`, since.Unix())
 	if err != nil {
 		return err
 	}
-	s.roots, err = readJSON[orchestrator.RootAssignment](ctx, tx, `SELECT '','',json_remove(record,'$.assignment')
+	s.roots, err = readJSON[model.RootAssignment](ctx, tx, `SELECT '','',json_remove(record,'$.assignment')
 		FROM broker_root_assignments WHERE updated_at>=? ORDER BY created_at,id`, since.Unix())
 	if err != nil {
 		return err

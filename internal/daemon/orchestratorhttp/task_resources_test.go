@@ -23,10 +23,10 @@ import (
 func resourceRouter(t *testing.T) (*orchestrator.Broker, http.Handler, string, string) {
 	t.Helper()
 	broker := moduleBroker(t)
-	if err := broker.EnableTaskResources(); err != nil {
+	if err := broker.ResourceService().Enable(broker.Dir); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = broker.CloseTaskResources() })
+	t.Cleanup(func() { _ = broker.ResourceService().Close() })
 	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
 	return broker, handler, local, machine
 }

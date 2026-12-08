@@ -10,7 +10,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 )
 
 func coordinationCommand(args []string) {
@@ -58,8 +58,8 @@ func coordinationRun(stdout, stderr io.Writer, b *broker, verb string, args []st
 			return report(stdout, stderr, "coordination status", a)
 		}
 		var body struct {
-			Pauses []orchestrator.PauseView `json:"pauses"`
-			At     int64                    `json:"at"`
+			Pauses []beatsvc.PauseView `json:"pauses"`
+			At     int64               `json:"at"`
 		}
 		if json.Unmarshal(a.Body, &body) != nil {
 			fmt.Fprintln(stderr, cliCopy("misc", "coordination.unreadable", "Coordination status was unreadable."))

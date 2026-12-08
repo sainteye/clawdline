@@ -7,7 +7,7 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	bh "github.com/sainteye/clawdline/internal/domain/botroutinehooks"
@@ -25,7 +25,7 @@ type ProjectAssistantRuntime interface {
 	SetProjectAssistantSettings(context.Context, *nextconfig.File, map[string]any) (nextconfig.Values, error)
 	BotShellObservation() ports.BotShellObservation
 	BotReplyLanguage() string
-	BrokerBotAgent(context.Context, string) (orchestrator.BotCaller, bool)
+	BrokerBotAgent(context.Context, string) (botsvc.BotCaller, bool)
 	BotImageOutputs(string) (app.OutputTools, bool)
 	LookupDispatchBot(context.Context, pa.BotKey) (pa.Bot, error)
 	DecisionAuthority(context.Context, string, string, time.Duration) (pa.DecisionAuthority, error)

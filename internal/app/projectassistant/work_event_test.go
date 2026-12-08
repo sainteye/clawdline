@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -31,7 +31,7 @@ func TestWorkMessagesRecordTheirOwnEvent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := bridge.SyncWorkCloseBlocked(ctx, orchestrator.WorkCloseBlocked{ID: "cb", Link: round2, Code: "work_landing_pending", At: time.Now()}); err != nil {
+	if err := bridge.SyncWorkCloseBlocked(ctx, botsvc.WorkCloseBlocked{ID: "cb", Link: round2, Code: "work_landing_pending", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	x, _ = repo.Export(ctx, q.Command.Key)

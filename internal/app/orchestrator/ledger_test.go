@@ -7,11 +7,13 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 type countingLedgerStore struct {
-	BrokerStorePort
+	brokerstate.BrokerStorePort
 	fullScans int
 }
 
@@ -34,7 +36,7 @@ func TestAFutureUpdatedAtDoesNotKeepTheLedgerOnFullScans(t *testing.T) {
 	create := func(id string, at time.Time) {
 		t.Helper()
 		row := ledger.BrokerRow{ID: id, Project: "/repo", Repository: "/repo", Assistant: "claude",
-			State: string(StateBriefed), CreatedAt: at, UpdatedAt: at, Record: (Record{ID: id, State: StateBriefed}).Encode()}
+			State: string(model.StateBriefed), CreatedAt: at, UpdatedAt: at, Record: (brokerstate.Record{ID: id, State: model.StateBriefed}).Encode()}
 		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, row, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -42,7 +44,7 @@ func TestAFutureUpdatedAtDoesNotKeepTheLedgerOnFullScans(t *testing.T) {
 	create("skewed", time.Now().Add(time.Hour))
 	counted := &countingLedgerStore{BrokerStorePort: store.NewBrokerStore(st)}
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store: counted,
 		},
 	})
@@ -55,7 +57,7 @@ func TestAFutureUpdatedAtDoesNotKeepTheLedgerOnFullScans(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(unreadable) != 0 || !slices.ContainsFunc(rows, func(r Record) bool { return r.ID == id }) {
+		if len(unreadable) != 0 || !slices.ContainsFunc(rows, func(r brokerstate.Record) bool { return r.ID == id }) {
 			t.Fatalf("%s is not in the readable ledger after its write", id)
 		}
 	}

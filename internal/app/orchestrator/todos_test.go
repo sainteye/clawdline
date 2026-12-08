@@ -17,6 +17,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/taskstore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -58,16 +62,16 @@ func seen(b *Broker, complete bool, conversations ...string) {
 }
 
 // t2Task is a live task owned by the test root.
-func t2Task(id string, claims []string, at time.Time) Record {
-	return Record{Protocol: Protocol, ID: id, Assistant: "claude", Kind: "custom", Title: "t2 " + id[:8],
-		State: StateBriefed, CreatedAt: at, Claims: claims, LeaseScope: LeaseShared, ProjectDir: "/tmp",
-		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
+func t2Task(id string, claims []string, at time.Time) brokerstate.Record {
+	return brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Kind: "custom", Title: "t2 " + id[:8],
+		State: model.StateBriefed, CreatedAt: at, Claims: claims, LeaseScope: brokerstate.LeaseShared, ProjectDir: "/tmp",
+		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
 }
 
 // admit records a task the way a dispatch does: create, with its to-do.
-func admit(t *testing.T, b *Broker, ctx context.Context, r Record) {
+func admit(t *testing.T, b *Broker, ctx context.Context, r brokerstate.Record) {
 	t.Helper()
-	if _, err := b.Create(ctx, r, HashSecret("s")); err != nil {
+	if _, err := b.Create(ctx, r, brokerstate.HashSecret("s")); err != nil {
 		t.Fatalf("create %s: %v", r.ID[:8], err)
 	}
 }
@@ -140,7 +144,7 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 		t.Fatalf("to-do = %+v", row)
 	}
 	// The same dispatch again is refused and makes nothing twice.
-	if _, err := b.Create(ctx, t2Task(id, []string{"a.go"}, clock.now()), HashSecret("s")); refusalCode(err) != "task_exists" {
+	if _, err := b.Create(ctx, t2Task(id, []string{"a.go"}, clock.now()), brokerstate.HashSecret("s")); refusalCode(err) != "task_exists" {
 		t.Fatalf("a second create answered %v", err)
 	}
 	if n := count(t, h, `SELECT COUNT(*) FROM todos WHERE task_id = ?`, id); n != 1 || todoEvents(t, h, id, "todo.opened") != 1 {
@@ -161,7 +165,7 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	lost := "70d00003-0000-4000-8000-000000000003"
-	if _, err := b.Create(ctx, t2Task(lost, nil, clock.now()), HashSecret("s")); err == nil {
+	if _, err := b.Create(ctx, t2Task(lost, nil, clock.now()), brokerstate.HashSecret("s")); err == nil {
 		t.Fatal("a dispatch whose to-do could not be written was recorded")
 	}
 	if n := count(t, h, `SELECT COUNT(*) FROM broker_tasks WHERE id = ?`, lost); n != 0 {
@@ -182,12 +186,12 @@ func TestALandingClosesItsTodoInTheSameWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !out.Record.State.Terminal() {
-		if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -209,7 +213,7 @@ func TestALandingClosesItsTodoInTheSameWrite(t *testing.T) {
 	if _, err := land(b, ctx, id, "landed", "main", commit); err == nil {
 		t.Fatal("a landing whose to-do could not close was recorded")
 	}
-	if r, _, _ := b.Record(ctx, id); r.Landing == nil || r.Landing.State != LandingPending {
+	if r, _, _ := b.Record(ctx, id); r.Landing == nil || r.Landing.State != model.LandingPending {
 		t.Fatalf("the landing was recorded without its to-do: %+v", r.Landing)
 	}
 	expectTodo(t, b, ctx, id, work.TodoStateOpen, work.ReasonDispatched)
@@ -235,13 +239,13 @@ func TestALandingClosesItsTodoInTheSameWrite(t *testing.T) {
 func TestEachSettlementClosesItsTodo(t *testing.T) {
 	b, ctx, clock := newTodoBroker(t)
 	machine := func(id, state string) error {
-		_, err := b.Land(ctx, id, LandingRequest{State: state, Machine: true})
+		_, err := b.Land(ctx, id, brokerstate.LandingRequest{State: state, Machine: true})
 		return err
 	}
 
 	abandoned := "70d00020-0000-4000-8000-000000000020"
 	admit(t, b, ctx, t2Task(abandoned, []string{"a.go"}, clock.now()))
-	if _, err := b.Settle(ctx, abandoned, StateFailure, "", nil); err != nil {
+	if _, err := b.Settle(ctx, abandoned, model.StateFailure, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	expectTodo(t, b, ctx, abandoned, work.TodoStateOpen, work.ReasonDispatched)
@@ -256,7 +260,7 @@ func TestEachSettlementClosesItsTodo(t *testing.T) {
 	if err := machine(nothing, "pending"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, nothing, StateSuccess, "", nil); err != nil {
+	if _, err := b.Settle(ctx, nothing, model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	expectTodo(t, b, ctx, nothing, work.TodoStateOpen, work.ReasonDispatched)
@@ -268,7 +272,7 @@ func TestEachSettlementClosesItsTodo(t *testing.T) {
 	owedNone := "70d00022-0000-4000-8000-000000000022"
 	admit(t, b, ctx, t2Task(owedNone, []string{}, clock.now()))
 	expectTodo(t, b, ctx, owedNone, work.TodoStateOpen, work.ReasonDispatched)
-	if _, err := b.Settle(ctx, owedNone, StateSuccess, "", nil); err != nil {
+	if _, err := b.Settle(ctx, owedNone, model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	expectTodo(t, b, ctx, owedNone, work.TodoStateDone, work.ReasonNothingOwed)
@@ -320,7 +324,7 @@ func TestARootThatDiesHandsItsTodoOff(t *testing.T) {
 	r := t2Task("70d00040-0000-4000-8000-000000000040", []string{"a.go"}, clock.now())
 	admit(t, b, ctx, r)
 
-	pass := func() Pulse { clock.advance(time.Second); return b.Pass(ctx) }
+	pass := func() brokerstate.Pulse { clock.advance(time.Second); return b.Pass(ctx) }
 
 	seen(b, true, rootConversation)
 	pass()
@@ -373,7 +377,7 @@ func TestARootThatDiesHandsItsTodoOff(t *testing.T) {
 	pass()
 	expectTodo(t, b, ctx, r.ID, work.TodoStateDropped, work.ReasonUnowned)
 	after, _, err := b.Record(ctx, r.ID)
-	if err != nil || after.State != StateBriefed {
+	if err != nil || after.State != model.StateBriefed {
 		t.Fatalf("dropping the to-do touched the task: %v %s", err, after.State)
 	}
 }
@@ -387,11 +391,11 @@ func TestALandingBeforeTheResult(t *testing.T) {
 	r := t2Task("70d00050-0000-4000-8000-000000000050", []string{"a.go"}, clock.now())
 	r.TimeoutMinutes = 1
 	admit(t, b, ctx, r)
-	if _, err := b.Land(ctx, r.ID, LandingRequest{State: "pending", Machine: true}); err != nil {
+	if _, err := b.Land(ctx, r.ID, brokerstate.LandingRequest{State: "pending", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	expectTodo(t, b, ctx, r.ID, work.TodoStateOpen, work.ReasonDispatched)
-	if _, err := b.Land(ctx, r.ID, LandingRequest{State: "abandoned", Machine: true}); refusalCode(err) != "not_terminal" {
+	if _, err := b.Land(ctx, r.ID, brokerstate.LandingRequest{State: "abandoned", Machine: true}); refusalCode(err) != "not_terminal" {
 		t.Fatalf("settling a live task's landing answered %v", err)
 	}
 	expectTodo(t, b, ctx, r.ID, work.TodoStateOpen, work.ReasonDispatched)
@@ -399,7 +403,7 @@ func TestALandingBeforeTheResult(t *testing.T) {
 	// The child dies; the root settles the landing; then the result appears.
 	clock.advance(2 * time.Minute)
 	b.Pass(ctx)
-	if _, err := b.Land(ctx, r.ID, LandingRequest{State: "abandoned", Machine: true}); err != nil {
+	if _, err := b.Land(ctx, r.ID, brokerstate.LandingRequest{State: "abandoned", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	expectTodo(t, b, ctx, r.ID, work.TodoStateDone, work.ReasonAbandoned)
@@ -455,23 +459,23 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	// Written by a writer that kept no to-dos — the store before T2, or a
 	// crash window — while still owed, and one that is over.
 	missed := t2Task("70d00071-0000-4000-8000-000000000071", []string{"a.go"}, clock.now())
-	if err := b.Save(ctx, missed, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, missed, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	over := t2Task("70d00072-0000-4000-8000-000000000072", []string{}, clock.now())
-	over.State = StateSuccess
-	if err := b.Save(ctx, over, HashSecret("s"), "task.success"); err != nil {
+	over.State = model.StateSuccess
+	if err := b.Save(ctx, over, brokerstate.HashSecret("s"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
 	// History: tasks that ended long ago, with a root and without one.
 	const history = 40
 	for i := 0; i < history; i++ {
 		old := t2Task(fmt.Sprintf("70d2%04d-0000-4000-8000-000000000000", i), []string{}, clock.now())
-		old.State = StateSuccess
+		old.State = model.StateSuccess
 		if i%2 == 1 {
 			old.Root = nil
 		}
-		if err := b.Save(ctx, old, HashSecret("s"), "task.success"); err != nil {
+		if err := b.Save(ctx, old, brokerstate.HashSecret("s"), "task.success"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -479,7 +483,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	behind := t2Task("70d00073-0000-4000-8000-000000000073", []string{"a.go"}, clock.now())
 	admit(t, b, ctx, behind)
 	settled := behind
-	settled.State, settled.Landing = StateFailure, &Landing{State: LandingAbandoned}
+	settled.State, settled.Landing = model.StateFailure, &brokerstate.Landing{State: model.LandingAbandoned}
 	if _, _, err := testSQLite(b.Store).Tasks.Broker.UpdateBrokerTask(ctx, behind.ID, func(_ *taskstore.Tx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		return &ledger.BrokerWrite{Row: b.StoredRow(settled)}, nil
 	}); err != nil {
@@ -505,9 +509,9 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	start := func() *Broker {
 		nb := New(Config{
-			Ledger: &TaskLedger{
+			Ledger: &brokerstate.TaskLedger{
 				Store:     store.NewBrokerStore(st),
-				Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+				Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 				Dir:       dir,
 				Clock:     clock.now,
 			},
@@ -603,13 +607,13 @@ func TestADispatchCarriesItsWorkID(t *testing.T) {
 	// The item that dispatch names, because a dispatch may name only an item
 	// there is (BD-4): the line it carries is that item's from here on.
 	plannedItem(t, b, ctx, workID, repo, time.Now())
-	dispatch := func(id string, extra map[string]any) (Dispatched, error) {
+	dispatch := func(id string, extra map[string]any) (dispatchsvc.Dispatched, error) {
 		writeBrief(t, b, id, repo, extra)
 		inv, err := b.ReadInventory(ctx, repo, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
+		return b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
 	}
 	for _, bad := range []any{"not-a-uuid", 42, "0F0F0F0F-1234-4000-8000-00000000ABCD"} {
 		id := "70d00090-0000-4000-8000-00000000009" + fmt.Sprint(len(fmt.Sprint(bad))%10)
@@ -647,7 +651,7 @@ func TestADispatchCarriesItsWorkID(t *testing.T) {
 		t.Fatalf("an unplaced review carries %q (%v)", out.Record.WorkID, err)
 	}
 	// A respawn copies the brief, work id and all.
-	if out.Record.State != StateSpawnFailed {
+	if out.Record.State != model.StateSpawnFailed {
 		t.Skipf("the test tab opened (%s); nothing to respawn", out.Record.State)
 	}
 	again, err := b.Respawn(ctx, id, "")
@@ -668,7 +672,7 @@ func TestASessionReadsItsOwnTodos(t *testing.T) {
 		admit(t, b, ctx, t2Task(fmt.Sprintf("70d1%04d-0000-4000-8000-000000000000", i), []string{}, clock.now()))
 	}
 	closed := "70d10000-0000-4000-8000-000000000000"
-	if _, err := b.Settle(ctx, closed, StateSuccess, "", nil); err != nil {
+	if _, err := b.Settle(ctx, closed, model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	page, err := b.SessionTodos(ctx, rootConversation, "", "")
@@ -676,7 +680,7 @@ func TestASessionReadsItsOwnTodos(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(page.Todos) != todoPageLimit || page.Next == "" || page.Counts[work.TodoStateOpen] != todoPageLimit+1 ||
-		page.Counts[work.TodoStateDone] != 1 || page.Filter != TodosOutstanding {
+		page.Counts[work.TodoStateDone] != 1 || page.Filter != brokerstate.TodosOutstanding {
 		t.Fatalf("page: %d rows, next %q, counts %v", len(page.Todos), page.Next, page.Counts)
 	}
 	if got := page.Todos[0].Escalation; len(got) != 1 || got[0] != work.SignalCrossSession {
@@ -689,7 +693,7 @@ func TestASessionReadsItsOwnTodos(t *testing.T) {
 	if rest.Todos[0].ID == page.Todos[len(page.Todos)-1].ID {
 		t.Fatal("the cursor repeated a row")
 	}
-	done, err := b.SessionTodos(ctx, rootConversation, TodosClosed, "")
+	done, err := b.SessionTodos(ctx, rootConversation, brokerstate.TodosClosed, "")
 	if err != nil || len(done.Todos) != 1 || done.Todos[0].Task != closed || len(done.Todos[0].Escalation) != 0 {
 		t.Fatalf("closed: %+v %v", done.Todos, err)
 	}
@@ -721,7 +725,7 @@ func TestBindingPutsATaskAndItsToDoOnALine(t *testing.T) {
 	if got := todoOf(t, b, ctx, legacy.ID); got.WorkID != "" {
 		t.Fatalf("admitted without a dispatch, the to-do is on %q", got.WorkID)
 	}
-	line, from, bound := LineOf(legacy)
+	line, from, bound := brokerstate.LineOf(legacy)
 	if bound || line != legacy.ID || from != work.WorkDispatch {
 		t.Fatalf("the rules put it on %q from %q (bound %v)", line, from, bound)
 	}
@@ -745,7 +749,7 @@ func TestBindingPutsATaskAndItsToDoOnALine(t *testing.T) {
 	if err := b.BindWork(ctx, legacy.ID, "0f0f0f0f-0000-4000-8000-0000000000b1", work.WorkNamed); refusalCode(err) != "work_id_mismatch" {
 		t.Fatalf("another line: %v", err)
 	}
-	page, err := b.SessionTodos(ctx, rootConversation, TodosOutstanding, "")
+	page, err := b.SessionTodos(ctx, rootConversation, brokerstate.TodosOutstanding, "")
 	if err != nil || len(page.Todos) != 1 {
 		t.Fatalf("the list: %+v %v", page, err)
 	}
@@ -794,11 +798,11 @@ func TestAStartBindsATaskToTheLineAProposalNamed(t *testing.T) {
 }
 
 func TestAnIncorporatedLandingClosesOlderWorkRulesAsLanded(t *testing.T) {
-	r := Record{Landing: &Landing{State: LandingIncorporated, Target: "main", CarrierTask: "carrier"}}
-	if got := taskFacts(r).Landing; got != string(LandingLanded) {
+	r := brokerstate.Record{Landing: &brokerstate.Landing{State: model.LandingIncorporated, Target: "main", CarrierTask: "carrier"}}
+	if got := taskFacts(r).Landing; got != string(model.LandingLanded) {
 		t.Fatalf("to-do facts read incorporated as %q, want landed", got)
 	}
-	if got := TaskFactsOf(r).Landing; got != string(LandingLanded) {
+	if got := brokerstate.TaskFactsOf(r).Landing; got != string(model.LandingLanded) {
 		t.Fatalf("board facts read incorporated as %q, want landed", got)
 	}
 }

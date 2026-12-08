@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 )
 
 // handoffTimeout is how long `clawdline handoff` waits: the daemon opens the
@@ -53,7 +54,7 @@ func handoffUsage() {
 	fmt.Fprintln(os.Stderr, cliCopy("workflow", "handoff.usage_clawdline_handoff_summary_file_title_t_assistant", "usage: clawdline handoff --summary <file> [--title t] [--assistant claude|codex|antigravity|grok] [--model m] [--conversation id] [--port n]"))
 	fmt.Fprintln(os.Stderr, cliCopy("workflow", "handoff.clawdline_handoff_summary_file_check", "       clawdline handoff --summary <file> --check"))
 	fmt.Fprintln(os.Stderr, cliCopy("workflow", "handoff.hands_this_session_s_line_of_work_to", "  hands this Session's line of work to a fresh Session at a milestone; the summary has the sections"))
-	fmt.Fprintln(os.Stderr, "  "+strings.Join(orchestrator.MilestoneSections, ", ")+fmt.Sprintf(cliCopy("workflow", "handoff.at_most_d_bytes", ", at most %d bytes"), orchestrator.MilestoneSummaryLimit))
+	fmt.Fprintln(os.Stderr, "  "+strings.Join(brokerstate.MilestoneSections, ", ")+fmt.Sprintf(cliCopy("workflow", "handoff.at_most_d_bytes", ", at most %d bytes"), brokerstate.MilestoneSummaryLimit))
 	os.Exit(2)
 }
 
@@ -66,9 +67,9 @@ func checkMilestoneSummary(stdout, stderr io.Writer, path string) int {
 		fmt.Fprintln(stderr, cliCopy("workflow", "handoff.clawdline_handoff", "clawdline handoff:"), err)
 		return 2
 	}
-	problems := orchestrator.CheckMilestoneSummary(data)
+	problems := brokerstate.CheckMilestoneSummary(data)
 	if len(problems) == 0 {
-		fmt.Fprintf(stdout, cliCopy("workflow", "handoff.s_is_a_milestone_summary_d_of_d", "%s is a milestone summary (%d of %d bytes).\n"), path, len(data), orchestrator.MilestoneSummaryLimit)
+		fmt.Fprintf(stdout, cliCopy("workflow", "handoff.s_is_a_milestone_summary_d_of_d", "%s is a milestone summary (%d of %d bytes).\n"), path, len(data), brokerstate.MilestoneSummaryLimit)
 		return 0
 	}
 	for _, p := range problems {
@@ -88,7 +89,7 @@ func readSummary(path string) ([]byte, error) {
 	}
 	defer f.Close()
 	// One byte past the limit is enough to say it is over.
-	return io.ReadAll(io.LimitReader(f, orchestrator.MilestoneSummaryLimit+1))
+	return io.ReadAll(io.LimitReader(f, brokerstate.MilestoneSummaryLimit+1))
 }
 
 // openMilestoneHandoff checks and uploads the summary. The daemon writes
@@ -100,7 +101,7 @@ func openMilestoneHandoff(stdout, stderr io.Writer, b *broker, o handoffOptions,
 		fmt.Fprintln(stderr, cliCopy("workflow", "handoff.clawdline_handoff", "clawdline handoff:"), err)
 		return 2
 	}
-	if problems := orchestrator.CheckMilestoneSummary(data); len(problems) > 0 {
+	if problems := brokerstate.CheckMilestoneSummary(data); len(problems) > 0 {
 		fmt.Fprintf(stderr, cliCopy("workflow", "handoff.clawdline_handoff_s_is_not_a_milestone_summary", "clawdline handoff: %s is not a milestone summary; `clawdline handoff --summary %s --check` lists the %d problems.\n"),
 			o.summary, o.summary, len(problems))
 		return 1
@@ -131,7 +132,7 @@ func openMilestoneHandoff(stdout, stderr io.Writer, b *broker, o handoffOptions,
 		return 2
 	}
 
-	id := orchestrator.NewUUID()
+	id := dispatchsvc.NewUUID()
 	// Said before the wait, so a timeout still leaves the id to read.
 	fmt.Fprintf(stderr, cliCopy("workflow", "handoff.clawdline_handoff_opening_s_get_v1_orchestrator_handoffs", "clawdline handoff: opening %s (GET /v1/orchestrator/handoffs/%s reads it)\n"), id, id)
 	body := map[string]any{"handoff_id": id, "from_session": from, "coordinator_plain_handoff": true,

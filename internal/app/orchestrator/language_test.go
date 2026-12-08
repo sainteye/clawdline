@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
 func TestDisplayLanguageFollowsSettingMachineThenCatalog(t *testing.T) {
@@ -55,10 +56,10 @@ func TestSessionLanguageFollowsClawdlineAndDefersToThePersonsClaudeSettings(t *t
 	settings := testSettingsFromDir(dir)
 	settings.OnClaudeSetsLanguage = func() bool { return sets }
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Dir: dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings: settings,
 		},
 	})
@@ -73,7 +74,7 @@ func TestSessionLanguageFollowsClawdlineAndDefersToThePersonsClaudeSettings(t *t
 		t.Fatalf("with the person's own setting, SessionLanguage = %q, want none", got)
 	}
 	if got := (New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Dir: dir,
 		},
 	})).SessionLanguage("claude"); got != "" {
@@ -84,10 +85,10 @@ func TestSessionLanguageFollowsClawdlineAndDefersToThePersonsClaudeSettings(t *t
 func TestProductLanguageDoesNotChangeAgentLanguage(t *testing.T) {
 	dir := t.TempDir()
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Dir: dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings: testSettingsFromDir(dir),
 		},
 	})

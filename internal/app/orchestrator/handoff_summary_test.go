@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -24,12 +27,12 @@ func TestUploadedHandoffSummaryIsWrittenAndDeliveredOnce(t *testing.T) {
 		}
 	}
 	// A scheduled Codex caller remains an ordinary live sender for handoff.
-	r := Record{
-		Protocol:            Protocol,
-		ID:                  NewUUID(),
+	r := brokerstate.Record{
+		Protocol:            brokerstate.Protocol,
+		ID:                  dispatchsvc.NewUUID(),
 		Assistant:           "codex",
 		Title:               "Scheduled export",
-		State:               StateBriefed,
+		State:               model.StateBriefed,
 		ChildTerminalID:     "%1",
 		ChildConversationID: rootConversation,
 		PermissionMode:      "full",
@@ -37,17 +40,17 @@ func TestUploadedHandoffSummaryIsWrittenAndDeliveredOnce(t *testing.T) {
 		Claims:              []string{},
 		ProjectDir:          t.TempDir(),
 		TimeoutMinutes:      30,
-		RecordSchedule:      brokerstate.RecordSchedule{ScheduleID: NewUUID()},
+		RecordSchedule:      brokerstate.RecordSchedule{ScheduleID: dispatchsvc.NewUUID()},
 	}
-	if err := b.Save(ctx, r, HashSecret("test-secret"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("test-secret"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	yes := true
 	summary := goodMilestone
-	req := HandoffRequest{ID: NewUUID(), ProjectDir: r.ProjectDir, FromSession: rootConversation,
+	req := dispatchsvc.HandoffRequest{ID: dispatchsvc.NewUUID(), ProjectDir: r.ProjectDir, FromSession: rootConversation,
 		Assistant: "codex", Plain: &yes, Milestone: &yes, Summary: &summary}
 	h, replayed, err := b.OpenHandoff(ctx, req)
-	if err != nil || replayed || h.State != HandoffDelivered {
+	if err != nil || replayed || h.State != brokerstate.HandoffDelivered {
 		t.Fatalf("handoff: %+v replayed=%v err=%v", h, replayed, err)
 	}
 	path := filepath.Join(b.HandoffRoot(), req.ID, "handoff.md")
@@ -55,7 +58,7 @@ func TestUploadedHandoffSummaryIsWrittenAndDeliveredOnce(t *testing.T) {
 	if err != nil || string(data) != goodMilestone {
 		t.Fatalf("summary = %q, %v", data, err)
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(path), MilestoneObligationsFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), outboxsvc.MilestoneObligationsFile)); err != nil {
 		t.Fatal(err)
 	}
 	summary = strings.Replace(goodMilestone, "export route", "different route", 1)
@@ -74,13 +77,13 @@ func TestUploadedHandoffSummaryRefusesInvalidInputBeforeWriting(t *testing.T) {
 		milestone     bool
 	}{
 		{"malformed", "## Goal\nx\n", true},
-		{"oversized", goodMilestone + strings.Repeat("x", MilestoneSummaryLimit), true},
+		{"oversized", goodMilestone + strings.Repeat("x", brokerstate.MilestoneSummaryLimit), true},
 		{"not-milestone", goodMilestone, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			yes := true
-			req := HandoffRequest{ID: NewUUID(), ProjectDir: t.TempDir(), FromSession: rootConversation,
+			req := dispatchsvc.HandoffRequest{ID: dispatchsvc.NewUUID(), ProjectDir: t.TempDir(), FromSession: rootConversation,
 				Plain: &yes, Milestone: &tc.milestone, Summary: &tc.summary}
 			if _, _, err := b.OpenHandoff(ctx, req); refusalCode(err) != "bad_milestone_summary" {
 				t.Fatalf("refusal: %v", err)
@@ -97,7 +100,7 @@ func TestUploadedHandoffSummaryRefusesInvalidInputBeforeWriting(t *testing.T) {
 
 func TestHandoffSummaryPublicationPreservesExistingFiles(t *testing.T) {
 	b, _ := newTestBroker(t)
-	id := NewUUID()
+	id := dispatchsvc.NewUUID()
 	if err := b.WriteHandoffSummary(id, []byte(goodMilestone)); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +127,7 @@ func TestHandoffSummaryPublicationReportsStorageFailure(t *testing.T) {
 	}
 	yes := true
 	summary := goodMilestone
-	req := HandoffRequest{ID: NewUUID(), ProjectDir: t.TempDir(), FromSession: rootConversation,
+	req := dispatchsvc.HandoffRequest{ID: dispatchsvc.NewUUID(), ProjectDir: t.TempDir(), FromSession: rootConversation,
 		Plain: &yes, Milestone: &yes, Summary: &summary}
 	if _, _, err := b.OpenHandoff(ctx, req); refusalCode(err) != "handoff_package_unwritable" {
 		t.Fatalf("storage refusal: %v", err)

@@ -15,8 +15,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -77,11 +78,11 @@ func newCloseSweepFixture(t *testing.T) (*routeFixture, *closeSweepTerminal, str
 	sweepGit(t, repo, "init", "-b", "main")
 	sweepGit(t, repo, "commit", "--allow-empty", "-m", "Base")
 	base := sweepGit(t, repo, "rev-parse", "HEAD")
-	w := filepath.Join(f.broker.WorktreeRoot(), orchestrator.RepoSlug(repo), sweepTaskID)
+	w := filepath.Join(f.broker.WorktreeRoot(), resourcesvc.RepoSlug(repo), sweepTaskID)
 	if err := os.MkdirAll(filepath.Dir(w), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sweepGit(t, repo, "worktree", "add", "-b", orchestrator.BranchName(sweepTaskID), w, base)
+	sweepGit(t, repo, "worktree", "add", "-b", resourcesvc.BranchName(sweepTaskID), w, base)
 	if err := os.WriteFile(filepath.Join(w, "work.txt"), []byte("delivered\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -91,13 +92,13 @@ func newCloseSweepFixture(t *testing.T) (*routeFixture, *closeSweepTerminal, str
 	return f, p, repo, w, base
 }
 
-func seedSweepTask(t *testing.T, f *routeFixture, p *closeSweepTerminal, repo, w, base string, edit func(*orchestrator.Record)) {
+func seedSweepTask(t *testing.T, f *routeFixture, p *closeSweepTerminal, repo, w, base string, edit func(*brokerstate.Record)) {
 	t.Helper()
 	head := sweepGit(t, w, "rev-parse", "HEAD")
 	now := time.Now()
-	r := orchestrator.Record{
+	r := brokerstate.Record{
 		ID:                  sweepTaskID,
-		State:               orchestrator.StateSuccess,
+		State:               model.StateSuccess,
 		Assistant:           "claude",
 		CreatedAt:           now,
 		FinishedAt:          now,
@@ -107,8 +108,8 @@ func seedSweepTask(t *testing.T, f *routeFixture, p *closeSweepTerminal, repo, w
 		ChildConversationID: p.row.ConversationID,
 		ChildBackend:        "tmux",
 		Result:              &taskdir.Result{Status: "success", Close: &session.ReportClose{Decision: "ready"}},
-		Worktree:            &orchestrator.Worktree{Repository: repo, Path: w, Branch: orchestrator.BranchName(sweepTaskID), Head: head, Base: base},
-		RecordOwnership:     brokerstate.RecordOwnership{AssistantOwner: &orchestrator.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{BotID: "fixture-bot"}}}},
+		Worktree:            &brokerstate.Worktree{Repository: repo, Path: w, Branch: resourcesvc.BranchName(sweepTaskID), Head: head, Base: base},
+		RecordOwnership:     brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{BotID: "fixture-bot"}}}},
 	}
 	edit(&r)
 	raw, err := json.Marshal(r)
@@ -117,7 +118,7 @@ func seedSweepTask(t *testing.T, f *routeFixture, p *closeSweepTerminal, repo, w
 	}
 	if _, err := f.store.Tasks.Broker.CreateBrokerTask(t.Context(), ledger.BrokerRow{ID: r.ID, Project: repo, Repository: repo,
 		Assistant: r.Assistant, State: string(r.State), Record: raw, CreatedAt: now, UpdatedAt: now,
-		SecretHash: orchestrator.HashSecret("fixture")}, nil); err != nil {
+		SecretHash: brokerstate.HashSecret("fixture")}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -134,29 +135,29 @@ func sweepGit(t *testing.T, dir string, args ...string) string {
 
 func TestWorkAutoCloseSettlesOnlyAnIntegratedReviewedRound(t *testing.T) {
 	s, p, repo, w, base := newCloseSweepFixture(t)
-	seedSweepTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
-		r.State, r.Landing = orchestrator.StateBriefed, nil
+	seedSweepTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+		r.State, r.Landing = model.StateBriefed, nil
 		r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
-		r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+		r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
 		r.Result.ReportRound = 1
 	})
 	s.SweepAutoClose(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 	check := func() {
 		t.Helper()
 		r, _, err := s.broker.Record(t.Context(), sweepTaskID)
-		if err != nil || r.State != orchestrator.StateBriefed || p.closed != 0 {
+		if err != nil || r.State != model.StateBriefed || p.closed != 0 {
 			t.Fatalf("open review was settled: state %v, closes %d, error %v", r.State, p.closed, err)
 		}
 	}
 	check()
-	sweepGit(t, repo, "merge", "--ff-only", orchestrator.BranchName(sweepTaskID))
+	sweepGit(t, repo, "merge", "--ff-only", resourcesvc.BranchName(sweepTaskID))
 	s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return false }
 	s.SweepAutoClose(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 	check()
 	s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return true }
 	s.SweepAutoClose(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 	r, _, err := s.broker.Record(t.Context(), sweepTaskID)
-	if err != nil || r.Landing == nil || r.Landing.State != orchestrator.LandingLanded || p.closed != 0 {
+	if err != nil || r.Landing == nil || r.Landing.State != model.LandingLanded || p.closed != 0 {
 		t.Fatalf("landed review: state %v, landing %+v, closes %d, error %v", r.State, r.Landing, p.closed, err)
 	}
 	s.SweepAutoClose(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)

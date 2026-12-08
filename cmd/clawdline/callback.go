@@ -13,7 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -54,7 +55,7 @@ func callbackArgs(args []string, cwd string) (callbackInvocation, error) {
 	inv := callbackInvocation{}
 	fs.IntVar(&inv.port, "port", 0, "the daemon's port")
 	fs.StringVar(&inv.title, "title", "", "one line of at most 60 characters saying what will be true when it succeeds")
-	fs.StringVar(&inv.intent, "intent", orchestrator.CallbackIntentWait, "wait or heavy; heavy is for a callback that will acquire the compile slot")
+	fs.StringVar(&inv.intent, "intent", dispatchsvc.CallbackIntentWait, "wait or heavy; heavy is for a callback that will acquire the compile slot")
 	fs.DurationVar(&inv.timeout, "timeout", 30*time.Minute, "stop the command after this long (1m to 4h)")
 	fs.StringVar(&inv.workID, "work-id", "", "the Board item this wait serves")
 	fs.StringVar(&inv.dir, "dir", "", "the directory the command runs in (default: this one)")
@@ -71,16 +72,16 @@ func callbackArgs(args []string, cwd string) (callbackInvocation, error) {
 	if strings.TrimSpace(inv.title) == "" {
 		return inv, errors.New(cliCopy("misc", "callback.title_required", "--title is required"))
 	}
-	if inv.intent != orchestrator.CallbackIntentWait && inv.intent != orchestrator.CallbackIntentHeavy {
+	if inv.intent != dispatchsvc.CallbackIntentWait && inv.intent != dispatchsvc.CallbackIntentHeavy {
 		return inv, errors.New(cliCopy("misc", "callback.intent_invalid", "--intent must be wait or heavy"))
 	}
 	if inv.timeout < time.Minute || inv.timeout > 240*time.Minute {
 		return inv, errors.New(cliCopy("misc", "callback.timeout_invalid", "--timeout must be 1m to 4h"))
 	}
-	if inv.workID != "" && !orchestrator.IsTaskID(inv.workID) {
+	if inv.workID != "" && !model.IsTaskID(inv.workID) {
 		return inv, fmt.Errorf(cliCopy("misc", "callback.work_id_invalid", "--work-id %q is not a lowercase UUID"), inv.workID)
 	}
-	if inv.taskID != "" && !orchestrator.IsTaskID(inv.taskID) {
+	if inv.taskID != "" && !model.IsTaskID(inv.taskID) {
 		return inv, fmt.Errorf(cliCopy("misc", "callback.task_id_invalid", "--task-id %q is not a lowercase UUID"), inv.taskID)
 	}
 	if inv.dir == "" {
@@ -136,7 +137,7 @@ func startCallback(stdout, stderr io.Writer, b *broker, inv callbackInvocation, 
 		id = newCallbackID()
 	}
 	env := map[string]string{}
-	for _, k := range orchestrator.CallbackEnvNames() {
+	for _, k := range dispatchsvc.CallbackEnvNames() {
 		if v := getenv(k); v != "" {
 			env[k] = v
 		}
@@ -176,7 +177,7 @@ func startCallback(stdout, stderr io.Writer, b *broker, inv callbackInvocation, 
 	for _, w := range got.Warnings {
 		fmt.Fprintln(stdout, cliCopy("misc", "callback.warning.47578bd3", "warning:"), w.Code, w.Message)
 	}
-	if string(got.Task.State) == string(orchestrator.StateBriefed) {
+	if string(got.Task.State) == string(model.StateBriefed) {
 		fmt.Fprintf(stdout, cliCopy("misc", "callback.end_turn", "End your turn now: a notice arrives when the command exits, and `clawdline task show %s` prints how it ended.\n"), got.Task.ID)
 	} else {
 		writeTaskView(stdout, got.Task)

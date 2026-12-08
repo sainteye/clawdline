@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 )
 
 // `clawdline task cancel`: the reason it requires, the Session it names, and
@@ -63,7 +63,7 @@ func TestTaskCancelRefusesWithoutAReasonAndPrintsTheDaemonsRefusal(t *testing.T)
 	for _, args := range [][]string{
 		{taskTestID},
 		{taskTestID, "--reason", "  "},
-		{taskTestID, "--reason", strings.Repeat("x", orchestrator.CancelReasonLimit+1)},
+		{taskTestID, "--reason", strings.Repeat("x", dispatchsvc.CancelReasonLimit+1)},
 		{"not-an-id", "--reason", "r"},
 		{taskTestID, taskTestID, "--reason", "r"},
 	} {

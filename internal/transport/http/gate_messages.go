@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
@@ -19,7 +19,7 @@ func personPrincipal(r *http.Request) string {
 	return "device:" + v.Device
 }
 
-func writeBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) {
+func writeBrokerRefusal(w http.ResponseWriter, ref model.Refusal) {
 	body := map[string]any{
 		"code":       ref.Code,
 		"message":    ref.Message,

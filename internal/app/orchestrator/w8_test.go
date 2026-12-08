@@ -7,6 +7,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 // W8: the routes a machine needs before the Swift app can be stopped — the
@@ -27,17 +31,17 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 			// Nothing reserved and no checkout: nothing to land.
 			claims = []string{}
 		}
-		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 			CreatedAt: time.Now().Add(time.Duration(i) * time.Second), Claims: claims,
-			Root: &RootRef{SessionID: rootConversation, Assistant: "claude", Label: "root"}}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+			Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude", Label: "root"}}
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	rd := LandingReading{Processes: true, Sessions: []LandingSession{
+	rd := beatsvc.LandingReading{Processes: true, Sessions: []beatsvc.LandingSession{
 		{TerminalID: "%1", Assistant: "claude", ConversationID: rootConversation, WorkState: "working"},
 	}}
 	rows, err := b.PendingLandings(ctx, rd)
@@ -55,7 +59,7 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 	if len(first.Paths) != 1 || first.Paths[0] != "a.go" || first.RootKey == "" {
 		t.Fatalf("paths %v root key %q", first.Paths, first.RootKey)
 	}
-	if first.Ownership.Subject != "root" || first.Ownership.Status != OwnershipObservedWorking ||
+	if first.Ownership.Subject != "root" || first.Ownership.Status != beatsvc.OwnershipObservedWorking ||
 		first.Ownership.Reason != "exact_root_observation" || first.Ownership.WorkState != "working" {
 		t.Fatalf("ownership %+v", first.Ownership)
 	}
@@ -65,9 +69,9 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 	// restarted daemon — because this one keeps the rows it has decoded.
 	corrupt(t, b.Dir, newer)
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     b.Store,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks},
 			Dir:       b.Dir,
 		},
 	})
@@ -79,30 +83,30 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 // Who owes a landing is placed by an exact match only, and "not running" is
 // said only where the reading can prove it.
 func TestALandingsOwnerIsPlacedOnlyOnExactEvidence(t *testing.T) {
-	root := &RootRef{SessionID: rootConversation, Assistant: "claude"}
-	done := Record{ID: "r", State: StateSuccess, Root: root}
-	running := Record{ID: "x", State: StateBriefed, Assistant: "claude", ChildTerminalID: "%7", Root: root}
-	here := LandingSession{TerminalID: "%1", Assistant: "claude", ConversationID: rootConversation, WorkState: "ready"}
-	other := LandingSession{TerminalID: "%2", Assistant: "claude", ConversationID: "0ther000-0000-4000-8000-000000000000", WorkState: "working"}
-	child := LandingSession{TerminalID: "%7", Assistant: "claude", ConversationID: "c41d0000-0000-4000-8000-000000000000", WorkState: "waiting_you"}
+	root := &model.RootRef{SessionID: rootConversation, Assistant: "claude"}
+	done := brokerstate.Record{ID: "r", State: model.StateSuccess, Root: root}
+	running := brokerstate.Record{ID: "x", State: model.StateBriefed, Assistant: "claude", ChildTerminalID: "%7", Root: root}
+	here := beatsvc.LandingSession{TerminalID: "%1", Assistant: "claude", ConversationID: rootConversation, WorkState: "ready"}
+	other := beatsvc.LandingSession{TerminalID: "%2", Assistant: "claude", ConversationID: "0ther000-0000-4000-8000-000000000000", WorkState: "working"}
+	child := beatsvc.LandingSession{TerminalID: "%7", Assistant: "claude", ConversationID: "c41d0000-0000-4000-8000-000000000000", WorkState: "waiting_you"}
 	cases := []struct {
 		name           string
-		r              Record
-		rd             LandingReading
+		r              brokerstate.Record
+		rd             beatsvc.LandingReading
 		status, reason string
 	}{
-		{"root here, idle", done, LandingReading{Sessions: []LandingSession{here, other}}, OwnershipObservedReady, "exact_root_observation"},
-		{"root twice", done, LandingReading{Sessions: []LandingSession{here, here}}, OwnershipUnknown, "root_observation_ambiguous"},
-		{"root absent, table complete, all named", done, LandingReading{Processes: true, Sessions: []LandingSession{other}}, OwnershipNotObserved, "root_absent_from_complete_inventory"},
+		{"root here, idle", done, beatsvc.LandingReading{Sessions: []beatsvc.LandingSession{here, other}}, beatsvc.OwnershipObservedReady, "exact_root_observation"},
+		{"root twice", done, beatsvc.LandingReading{Sessions: []beatsvc.LandingSession{here, here}}, beatsvc.OwnershipUnknown, "root_observation_ambiguous"},
+		{"root absent, table complete, all named", done, beatsvc.LandingReading{Processes: true, Sessions: []beatsvc.LandingSession{other}}, beatsvc.OwnershipNotObserved, "root_absent_from_complete_inventory"},
 		// Controls for the one absence verdict: each missing condition turns it back to unknown.
-		{"root absent, table incomplete", done, LandingReading{Sessions: []LandingSession{other}}, OwnershipUnknown, "session_inventory_incomplete"},
-		{"root absent, someone unnamed", done, LandingReading{Processes: true, Anonymous: true, Sessions: []LandingSession{other}}, OwnershipUnknown, "session_inventory_incomplete"},
-		{"no root recorded", Record{ID: "n", State: StateSuccess}, LandingReading{Processes: true}, OwnershipUnknown, "root_identity_missing"},
-		{"executor seen", running, LandingReading{Sessions: []LandingSession{child}}, OwnershipObservedOther, "exact_executor_observation"},
-		{"executor not seen", running, LandingReading{Processes: true, Sessions: []LandingSession{other}}, OwnershipTaskStillLive, "live_task_without_exact_executor_observation"},
+		{"root absent, table incomplete", done, beatsvc.LandingReading{Sessions: []beatsvc.LandingSession{other}}, beatsvc.OwnershipUnknown, "session_inventory_incomplete"},
+		{"root absent, someone unnamed", done, beatsvc.LandingReading{Processes: true, Anonymous: true, Sessions: []beatsvc.LandingSession{other}}, beatsvc.OwnershipUnknown, "session_inventory_incomplete"},
+		{"no root recorded", brokerstate.Record{ID: "n", State: model.StateSuccess}, beatsvc.LandingReading{Processes: true}, beatsvc.OwnershipUnknown, "root_identity_missing"},
+		{"executor seen", running, beatsvc.LandingReading{Sessions: []beatsvc.LandingSession{child}}, beatsvc.OwnershipObservedOther, "exact_executor_observation"},
+		{"executor not seen", running, beatsvc.LandingReading{Processes: true, Sessions: []beatsvc.LandingSession{other}}, beatsvc.OwnershipTaskStillLive, "live_task_without_exact_executor_observation"},
 	}
 	for _, c := range cases {
-		got := LandingOwnershipOf(c.r, c.rd)
+		got := beatsvc.LandingOwnershipOf(c.r, c.rd)
 		if got.Status != c.status || got.Reason != c.reason {
 			t.Errorf("%s: %s/%s, want %s/%s", c.name, got.Status, got.Reason, c.status, c.reason)
 		}
@@ -153,9 +157,9 @@ func TestARootsNotificationSpendsTheSameHourlyAllowance(t *testing.T) {
 		t.Fatalf("switched off, root: %v", err)
 	}
 	id := "e800000a-0000-4000-8000-00000000000a"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
-		CreatedAt: time.Now(), Claims: []string{}, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
+		CreatedAt: time.Now(), Claims: []string{}, Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.AgentNotify(ctx, id, "s", "t", "b"); refusalCode(err) != "agent_notify_disabled" {

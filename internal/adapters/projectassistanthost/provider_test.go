@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -482,7 +483,7 @@ func TestHostRealStoreBrokerProjectsOneWorkResultAndRecoversDisabledHistory(t *t
 	fixtureGit(t, r.Worktree.Path, "add", "a.go")
 	fixtureGit(t, r.Worktree.Path, "commit", "-q", "-m", "Scoped fixture delivery")
 	commit := fixtureGit(t, r.Worktree.Path, "rev-parse", "HEAD")
-	if _, e = f.o.Broker.Settle(ctx, r.ID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One visible work result."}); e != nil {
+	if _, e = f.o.Broker.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One visible work result."}); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = n.tools.Status(ctx, r.ID); e != nil {
@@ -493,7 +494,7 @@ func TestHostRealStoreBrokerProjectsOneWorkResultAndRecoversDisabledHistory(t *t
 		t.Fatal(e)
 	}
 	fixtureGit(t, r.Repository, "merge", "--ff-only", r.Worktree.Branch)
-	if _, e = f.o.Broker.Land(ctx, r.ID, orchestrator.LandingRequest{State: "landed", Target: "main", Commit: commit, Machine: true}); e != nil {
+	if _, e = f.o.Broker.Land(ctx, r.ID, brokerstate.LandingRequest{State: "landed", Target: "main", Commit: commit, Machine: true}); e != nil {
 		t.Fatal(e)
 	}
 	link, e = n.tools.Status(ctx, r.ID)

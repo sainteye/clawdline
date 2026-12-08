@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -14,7 +15,7 @@ import (
 // the result before queuing a turn that refers to it. A Bot whose work review
 // setting is off only publishes the result unless the dispatch asked for the
 // turn explicitly.
-func completeWork(ctx context.Context, h *Host, completion orchestrator.AssistantWorkSnapshot) error {
+func completeWork(ctx context.Context, h *Host, completion botsvc.AssistantWorkSnapshot) error {
 	if err := h.bridge.Sync(ctx, completion); err != nil {
 		return err
 	}
@@ -63,7 +64,7 @@ func completeLinkWithOptions(ctx context.Context, h *Host, link pa.WorkLink, req
 	if !postStaleRefusal && (code == pa.ContextStale || code == pa.Revoked || code == pa.NotFound) {
 		return nil
 	}
-	if err != nil && orchestrator.AssistantWorkGivenUp(orchestrator.AssistantWorkSnapshot{Link: link, LastAttempt: lastAttempt}, code) {
+	if err != nil && botsvc.AssistantWorkGivenUp(botsvc.AssistantWorkSnapshot{Link: link, LastAttempt: lastAttempt}, code) {
 		if e := runtime.RefuseWorkCompletion(ctx, link, err); e != nil {
 			return errors.Join(err, e)
 		}
@@ -83,7 +84,7 @@ func wakePeerDispatchReview(ctx context.Context, h *Host, link pa.WorkLink) (boo
 	return true, err
 }
 
-func syncWork(ctx context.Context, h *Host, completion orchestrator.AssistantWorkSnapshot) error {
+func syncWork(ctx context.Context, h *Host, completion botsvc.AssistantWorkSnapshot) error {
 	if err := h.bridge.Sync(ctx, completion); err != nil {
 		return err
 	}
@@ -95,7 +96,7 @@ func syncWork(ctx context.Context, h *Host, completion orchestrator.AssistantWor
 // delivery: the result lands in its chat as the Root's report, and the
 // Bot's work review setting decides whether one review turn follows, as for
 // any dispatched work. The broker calls this once per Root.
-func rootDelivered(ctx context.Context, h *Host, d orchestrator.AssistantRootDelivery) error {
+func rootDelivered(ctx context.Context, h *Host, d botsvc.AssistantRootDelivery) error {
 	link, err := h.bridge.SyncRootDelivery(ctx, d)
 	if err != nil {
 		return err
@@ -105,7 +106,7 @@ func rootDelivered(ctx context.Context, h *Host, d orchestrator.AssistantRootDel
 
 // rootClosed settles a Bot-opened Root's WorkLink when its Session closes
 // without reporting delivery. A linked peer request still needs its final reply.
-func rootClosed(ctx context.Context, h *Host, c orchestrator.AssistantRootClosure) error {
+func rootClosed(ctx context.Context, h *Host, c botsvc.AssistantRootClosure) error {
 	if err := h.bridge.SyncRootClosure(ctx, c); err != nil {
 		return err
 	}
@@ -122,19 +123,19 @@ type hostAssistantBridge struct {
 	work *app.BrokerWorkBridge
 }
 
-func (b *hostAssistantBridge) WorkChanged(ctx context.Context, snap orchestrator.AssistantWorkSnapshot) error {
+func (b *hostAssistantBridge) WorkChanged(ctx context.Context, snap botsvc.AssistantWorkSnapshot) error {
 	return syncWork(ctx, b.host, snap)
 }
 
-func (b *hostAssistantBridge) WorkCompleted(ctx context.Context, snap orchestrator.AssistantWorkSnapshot) error {
+func (b *hostAssistantBridge) WorkCompleted(ctx context.Context, snap botsvc.AssistantWorkSnapshot) error {
 	return completeWork(ctx, b.host, snap)
 }
 
-func (b *hostAssistantBridge) WorkCloseBlocked(ctx context.Context, blocked orchestrator.WorkCloseBlocked) error {
+func (b *hostAssistantBridge) WorkCloseBlocked(ctx context.Context, blocked botsvc.WorkCloseBlocked) error {
 	return b.work.SyncWorkCloseBlocked(ctx, blocked)
 }
 
-func (b *hostAssistantBridge) WorkReminded(ctx context.Context, reminder orchestrator.WorkerReminder, owner orchestrator.AssistantOwner) error {
+func (b *hostAssistantBridge) WorkReminded(ctx context.Context, reminder botsvc.WorkerReminder, owner model.AssistantOwner) error {
 	return b.host.workerReminded(ctx, reminder, owner)
 }
 
@@ -142,19 +143,19 @@ func (b *hostAssistantBridge) RootChanged(ctx context.Context, assignmentID stri
 	return b.work.SyncRootOpening(ctx, assignmentID)
 }
 
-func (b *hostAssistantBridge) RootDelivered(ctx context.Context, delivery orchestrator.AssistantRootDelivery) error {
+func (b *hostAssistantBridge) RootDelivered(ctx context.Context, delivery botsvc.AssistantRootDelivery) error {
 	return rootDelivered(ctx, b.host, delivery)
 }
 
-func (b *hostAssistantBridge) RootReminded(ctx context.Context, reminder orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
+func (b *hostAssistantBridge) RootReminded(ctx context.Context, reminder botsvc.RootReminder, owner model.RootBotOwner) error {
 	return b.host.rootReminded(ctx, reminder, owner)
 }
 
-func (b *hostAssistantBridge) RootClosed(ctx context.Context, closure orchestrator.AssistantRootClosure) error {
+func (b *hostAssistantBridge) RootClosed(ctx context.Context, closure botsvc.AssistantRootClosure) error {
 	return rootClosed(ctx, b.host, closure)
 }
 
-func (b *hostAssistantBridge) LegacyRootOpener(ctx context.Context, owner orchestrator.RootBotOwner) (pa.Turn, error) {
+func (b *hostAssistantBridge) LegacyRootOpener(ctx context.Context, owner model.RootBotOwner) (pa.Turn, error) {
 	return b.host.legacyRootOpener(ctx, owner)
 }
 
@@ -164,15 +165,15 @@ func (b *hostAssistantBridge) IsPeerOriginTurn(ctx context.Context, key pa.BotKe
 
 func connect(h *Host) error {
 	if h.bridge != nil {
-		if h.o.Broker.CurrentAssistantAuthority() != h.authority || h.o.Broker.CurrentAssistantBridge() != h.brokerBridge {
+		if h.o.Broker.Bots.CurrentAssistantAuthority() != h.authority || h.o.Broker.Bots.CurrentAssistantBridge() != h.brokerBridge {
 			return failure(pa.ScopeDenied, "broker_owner")
 		}
 		return nil
 	}
-	if h.o.Broker.CurrentAssistantAuthority() != nil || h.o.Broker.CurrentAssistantBridge() != nil {
+	if h.o.Broker.Bots.CurrentAssistantAuthority() != nil || h.o.Broker.Bots.CurrentAssistantBridge() != nil {
 		return failure(pa.ScopeDenied, "broker_owner")
 	}
-	a, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{Current: h.current, ResolveProject: h.o.Projects.Resolve, Clock: h.o.Clock})
+	a, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{Current: h.current, ResolveProject: h.o.Projects.Resolve, Clock: h.o.Clock})
 	if err != nil {
 		return err
 	}
@@ -185,7 +186,7 @@ func connect(h *Host) error {
 	if h.o.Discovery != nil {
 		discovery = h.wakeDiscoveryHandoff
 	}
-	if err := h.o.Broker.AttachAssistantHost(a, brokerBridge, discovery); err != nil {
+	if err := h.o.Broker.Bots.AttachAssistantHost(a, brokerBridge, discovery); err != nil {
 		return failure(pa.ScopeDenied, "broker_owner")
 	}
 	h.authority, h.bridge, h.brokerBridge = a, b, brokerBridge

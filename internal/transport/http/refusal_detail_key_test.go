@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -65,7 +65,7 @@ func TestNestedRefusalsKeepRawMessageAndPutKeyInsideError(t *testing.T) {
 	}
 
 	w = httptest.NewRecorder()
-	writeBrokerRefusal(w, orchestrator.Refusal{
+	writeBrokerRefusal(w, model.Refusal{
 		Status: http.StatusForbidden, Code: "forbidden", Message: detail,
 		Extra: map[string]any{"detail_key": "http.untrusted", "blocking_task": "task-42"},
 	})
@@ -104,7 +104,7 @@ func TestExternalDetailMatchingFixedCopyStillHasNoKey(t *testing.T) {
 	writeRawAuthRefusal(w, http.StatusForbidden, "forbidden", detail)
 	assertNoKey("auth", w, true)
 	w = httptest.NewRecorder()
-	writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusForbidden, Code: "forbidden", Message: detail, RawMessage: true})
+	writeBrokerRefusal(w, model.Refusal{Status: http.StatusForbidden, Code: "forbidden", Message: detail, RawMessage: true})
 	assertNoKey("broker", w, true)
 	if got := CloseRefusalWireRaw("close_blocked", detail, nil); got.DetailKey != "" || got.Detail != detail {
 		t.Fatalf("close refusal gave external copy a key: %#v", got)

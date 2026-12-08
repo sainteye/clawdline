@@ -10,7 +10,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -145,7 +146,7 @@ func (s *workCore) addUnacknowledgedCompletions(ctx context.Context, answer map[
 	for _, c := range rows {
 		list = append(list, daemonports.UnacknowledgedCompletionWire{
 			TaskID: c.Record.ID, Title: c.Record.Title, State: string(c.Record.State),
-			Kind:       orchestrator.NoticeKind(c.Record),
+			Kind:       beatsvc.NoticeKind(c.Record),
 			ResultPath: s.runtime.Broker.ResultPath(c.Record.ID), NoticeID: c.Notice.ID,
 			NoticeState: string(c.Notice.State), LastError: c.Notice.LastError,
 			AckPath: "/v1/orchestrator/tasks/" + c.Record.ID + "/completion/ack",
@@ -197,7 +198,7 @@ func (s *workCore) agentTakeSessionTodo(w http.ResponseWriter, r *http.Request, 
 	}
 	if _, err := s.runtime.Broker.LiveRootCaller(r.Context(), conversation); err != nil {
 		release()
-		if ref, typed := err.(orchestrator.Refusal); typed {
+		if ref, typed := err.(model.Refusal); typed {
 			if ref.RawMessage {
 				httptransport.WriteRawRefusal(w, ref.Status, ref.Code, ref.Message)
 			} else {
@@ -253,7 +254,7 @@ func (s *workCore) agentAddSessionTodos(w http.ResponseWriter, r *http.Request, 
 	}
 	if _, err := s.runtime.Broker.LiveRootCaller(r.Context(), conversation); err != nil {
 		release()
-		if ref, typed := err.(orchestrator.Refusal); typed {
+		if ref, typed := err.(model.Refusal); typed {
 			if ref.RawMessage {
 				httptransport.WriteRawRefusal(w, ref.Status, ref.Code, ref.Message)
 			} else {
@@ -479,7 +480,7 @@ func machineMayCreateItem(st app.State, sess session.Session) bool {
 func (s *workCore) relayRefuser(w http.ResponseWriter, r *http.Request, k receipt.Key) func(error) {
 	return func(err error) {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		if ref, typed := err.(orchestrator.Refusal); typed {
+		if ref, typed := err.(model.Refusal); typed {
 			if ref.RawMessage {
 				httptransport.WriteRawRefusal(w, ref.Status, ref.Code, ref.Message)
 			} else {
@@ -510,7 +511,7 @@ func (s *workCore) relaySession(ctx context.Context, runID, sessionID, noRun, no
 	}
 	sess, err := s.runtime.Broker.LiveRootSession(ctx, sessionID)
 	if err != nil {
-		if _, typed := err.(orchestrator.Refusal); !typed {
+		if _, typed := err.(model.Refusal); !typed {
 			err = &app.WorkError{Status: http.StatusServiceUnavailable, Code: "session_unresolved",
 				Message: "Which Session owns that conversation could not be read; " + nothing + "."}
 		}

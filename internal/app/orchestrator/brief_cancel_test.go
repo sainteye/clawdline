@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -50,18 +52,18 @@ func TestACallerThatHangsUpDuringTheBriefingDoesNotCancelIt(t *testing.T) {
 		return nil
 	}
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": string(session.AssistantClaude)})
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ctx.Err() == nil {
 		t.Fatal("the fault was not injected: the caller never hung up")
 	}
-	if out.Record.State != StateSpawning || out.Record.Unbriefed || out.Record.SpawnError != "" || typed != 1 {
+	if out.Record.State != model.StateSpawning || out.Record.Unbriefed || out.Record.SpawnError != "" || typed != 1 {
 		t.Fatalf("state=%v unbriefed=%v spawn_error=%q typed=%d", out.Record.State, out.Record.Unbriefed, out.Record.SpawnError, typed)
 	}
-	again, err := b.Dispatch(base, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
-	if err != nil || !again.Replayed || again.Record.State == StateSpawnFailed {
+	again, err := b.Dispatch(base, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	if err != nil || !again.Replayed || again.Record.State == model.StateSpawnFailed {
 		t.Fatalf("resend: replayed=%v state=%v error=%v", again.Replayed, again.Record.State, err)
 	}
 	if launcher.opened != 1 || typed != 1 {

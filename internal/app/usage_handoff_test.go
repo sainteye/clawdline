@@ -10,7 +10,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -43,7 +44,7 @@ func (h *compareHarness) doneItem(id string, cycle int64, via string, owners ...
 				actor = "handoff:" + via
 			}
 			from := closed.Add(-time.Duration(len(owners)-i) * 4 * time.Hour)
-			if err := tx.Assignments().CreateAssignment(work.AssignmentV2{ID: orchestrator.NewUUID(), WorkID: id,
+			if err := tx.Assignments().CreateAssignment(work.AssignmentV2{ID: dispatchsvc.NewUUID(), WorkID: id,
 				Mode: "existing_session", SessionID: s, Assistant: "claude", State: "released", HumanActor: actor,
 				CreatedAt: from, UpdatedAt: from, ReleasedAt: closed}); err != nil {
 				return err
@@ -71,7 +72,7 @@ func (h *compareHarness) root(conversation string, cacheRead float64, calls int6
 func (h *compareHarness) handoff(id, state string, milestone bool, carried ...string) {
 	h.t.Helper()
 	at := h.now.Add(-2 * 24 * time.Hour)
-	body, _ := json.Marshal(orchestrator.Handoff{ID: id, State: state, Milestone: milestone, Carried: carried})
+	body, _ := json.Marshal(brokerstate.Handoff{ID: id, State: state, Milestone: milestone, Carried: carried})
 	if err := proposalstore.NewHandover(h.st.DB()).CreateOpened(context.Background(), ledger.TableHandoffs,
 		ledger.Opened{ID: id, State: state, Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		h.t.Fatal(err)
@@ -109,9 +110,9 @@ func TestTheHandoffComparisonBillsEachItemItsOwnersShare(t *testing.T) {
 		h.doneItem(id, cycle, "", long)
 	}
 	h.root(long, 4_000_000, 400)
-	h.handoff(milestone, orchestrator.HandoffDelivered, true)
-	h.handoff(plain, orchestrator.HandoffDelivered, false)
-	h.handoff(failed, orchestrator.HandoffSpawnFailed, true)
+	h.handoff(milestone, brokerstate.HandoffDelivered, true)
+	h.handoff(plain, brokerstate.HandoffDelivered, false)
+	h.handoff(failed, brokerstate.HandoffSpawnFailed, true)
 	h.doneItem("c2000000-0000-4000-8000-000000000010", 1, milestone, sender, receiver)
 	h.root(sender, 300_000, 30)
 	h.root(receiver, 200_000, 20)

@@ -3,6 +3,8 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,21 +19,21 @@ import (
 
 // deliveredTask is a finished isolated task whose branch carries one commit,
 // with its pending landing as the settlement wrote it.
-func deliveredTask(t *testing.T, b *Broker, ctx context.Context, repo, id string) Record {
+func deliveredTask(t *testing.T, b *Broker, ctx context.Context, repo, id string) brokerstate.Record {
 	t.Helper()
 	r := checkedOutTask(t, b, ctx, repo, id)
 	commitFile(t, r.Worktree.Path, "delivery-"+id[len(id)-2:]+".go", "package a\n")
-	settled, err := b.Settle(ctx, id, StateSuccess, "done", nil)
+	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settled.Landing == nil || settled.Landing.State != LandingPending {
+	if settled.Landing == nil || settled.Landing.State != model.LandingPending {
 		t.Fatalf("landing after settle = %+v, want pending", settled.Landing)
 	}
 	return settled
 }
 
-func landingOf(t *testing.T, b *Broker, ctx context.Context, id string) Landing {
+func landingOf(t *testing.T, b *Broker, ctx context.Context, id string) brokerstate.Landing {
 	t.Helper()
 	r, _, err := b.Record(ctx, id)
 	if err != nil {
@@ -58,7 +60,7 @@ func TestAMergedDeliveryIsRecordedLandedByTheBeat(t *testing.T) {
 		t.Fatalf("detectLandings recorded %d, want 1", n)
 	}
 	l := landingOf(t, b, ctx, id)
-	if l.State != LandingLanded || l.Target != "main" || l.Commit != tip {
+	if l.State != model.LandingLanded || l.Target != "main" || l.Commit != tip {
 		t.Fatalf("landing = %s on %q at %s, want landed on main at %s", l.State, l.Target, l.Commit, tip)
 	}
 	if l.DeliveryHead != head || l.Base != r.Worktree.Base || l.TargetCommit != tip {
@@ -70,7 +72,7 @@ func TestAMergedDeliveryIsRecordedLandedByTheBeat(t *testing.T) {
 	}
 	// The broker noticing a merge is not the root reading the delivery.
 	after, _, _ := b.Record(ctx, id)
-	if after.Notice != nil && after.Notice.State == NoticeAcknowledged {
+	if after.Notice != nil && after.Notice.State == model.NoticeAcknowledged {
 		t.Errorf("the detector acknowledged the root's completion notice")
 	}
 }
@@ -83,7 +85,7 @@ func TestADetectedLandingUsesTheTargetTheRootNamed(t *testing.T) {
 	id := "d0000000-0000-4000-8000-000000000002"
 	r := deliveredTask(t, b, ctx, repo, id)
 	gitIn(t, repo, "branch", "release", "main")
-	if _, err := b.Land(ctx, id, LandingRequest{State: string(LandingPending), Target: "release", Machine: true}); err != nil {
+	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: string(model.LandingPending), Target: "release", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	gitIn(t, repo, "merge", "-q", "--ff-only", r.Worktree.Branch) // main
@@ -106,12 +108,12 @@ func TestADeliveryThatIsNotOnItsTargetStaysPending(t *testing.T) {
 	repo := gitRepo(t)
 	unmerged := deliveredTask(t, b, ctx, repo, "d0000000-0000-4000-8000-000000000003")
 	empty := checkedOutTask(t, b, ctx, repo, "d0000000-0000-4000-8000-000000000005")
-	if _, err := b.Settle(ctx, empty.ID, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, empty.ID, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	commitFile(t, repo, "between.go", "package a\n")
 
-	before := map[string]Landing{}
+	before := map[string]brokerstate.Landing{}
 	for _, id := range []string{unmerged.ID, empty.ID} {
 		before[id] = landingOf(t, b, ctx, id)
 	}
@@ -119,7 +121,7 @@ func TestADeliveryThatIsNotOnItsTargetStaysPending(t *testing.T) {
 		t.Fatalf("recorded %d landings; none of these is on its target", n)
 	}
 	for id, was := range before {
-		if now := landingOf(t, b, ctx, id); !now.SameAs(was) || now.State != LandingPending {
+		if now := landingOf(t, b, ctx, id); !now.SameAs(was) || now.State != model.LandingPending {
 			t.Errorf("task %s: landing moved from %+v to %+v", id, was, now)
 		}
 	}
@@ -208,10 +210,10 @@ func TestAnUnreadableRepositoryDoesNotStopTheOthers(t *testing.T) {
 	if n := b.DetectLandings(ctx); n != 1 {
 		t.Fatalf("recorded %d, want the readable repository's one", n)
 	}
-	if l := landingOf(t, b, ctx, ok.ID); l.State != LandingLanded {
+	if l := landingOf(t, b, ctx, ok.ID); l.State != model.LandingLanded {
 		t.Fatalf("the readable task is %s", l.State)
 	}
-	if l := landingOf(t, b, ctx, bad.ID); l.State != LandingPending {
+	if l := landingOf(t, b, ctx, bad.ID); l.State != model.LandingPending {
 		t.Fatalf("the unreadable task is %s, want pending", l.State)
 	}
 	b.LandingDetect.Mu.Lock()
@@ -283,7 +285,7 @@ func TestALookIsBoundedAndTheNextOneCarriesOn(t *testing.T) {
 		t.Fatalf("second look recorded %d, want the remaining %d", n, total-landingDetectLimit)
 	}
 	for _, id := range ids {
-		if l := landingOf(t, b, ctx, id); l.State != LandingLanded {
+		if l := landingOf(t, b, ctx, id); l.State != model.LandingLanded {
 			t.Errorf("task %s is %s after two looks", id, l.State)
 		}
 	}
@@ -303,7 +305,7 @@ func TestTheBeatLooksForMergedDeliveries(t *testing.T) {
 	if p.Landed != 1 {
 		t.Fatalf("the first pass recorded %d landings, want 1", p.Landed)
 	}
-	if l := landingOf(t, b, ctx, id); l.State != LandingLanded {
+	if l := landingOf(t, b, ctx, id); l.State != model.LandingLanded {
 		t.Fatalf("landing is %s after the pass", l.State)
 	}
 }
@@ -324,13 +326,13 @@ func TestDetectLandingsForLooksNowAtTheNamedTasksOnly(t *testing.T) {
 	if len(found) != 2 || !found[0].Landed || found[1].Landed || found[1].Reason == "" {
 		t.Fatalf("found = %+v", found)
 	}
-	if l := landingOf(t, b, ctx, merged.ID); l.State != LandingLanded || l.Note != landingDetectNote {
+	if l := landingOf(t, b, ctx, merged.ID); l.State != model.LandingLanded || l.Note != landingDetectNote {
 		t.Fatalf("merged = %+v", l)
 	}
-	if l := landingOf(t, b, ctx, elsewhere.ID); l.State != LandingPending {
+	if l := landingOf(t, b, ctx, elsewhere.ID); l.State != model.LandingPending {
 		t.Fatalf("a task nobody named was settled: %+v", l)
 	}
-	if after, _, _ := b.Record(ctx, merged.ID); after.Notice != nil && after.Notice.State == NoticeAcknowledged {
+	if after, _, _ := b.Record(ctx, merged.ID); after.Notice != nil && after.Notice.State == model.NoticeAcknowledged {
 		t.Errorf("an immediate detection acknowledged the root's completion notice")
 	}
 	// Landed already: not detectable, nothing asked.
@@ -362,7 +364,7 @@ func TestDetectLandingsForStopsAtItsBudget(t *testing.T) {
 	if len(found) != 1 || found[0].Landed || found[0].Reason == "" {
 		t.Fatalf("found = %+v", found)
 	}
-	if l := landingOf(t, b, ctx, merged.ID); l.State != LandingPending {
+	if l := landingOf(t, b, ctx, merged.ID); l.State != model.LandingPending {
 		t.Fatalf("a look past its budget recorded %+v", l)
 	}
 }

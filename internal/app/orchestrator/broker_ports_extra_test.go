@@ -10,7 +10,12 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -22,12 +27,12 @@ func TestPartialBrokerRefusesUnavailablePorts(t *testing.T) {
 	ctx := t.Context()
 	var b Broker
 	id := machineID('c', 0)
-	r := Record{ID: id, State: StateQueued}
-	for _, ledger := range []*TaskLedger{b.TaskLedger, {}} {
+	r := brokerstate.Record{ID: id, State: model.StateQueued}
+	for _, ledger := range []*brokerstate.TaskLedger{b.TaskLedger, {}} {
 		_, _, readErr := ledger.Record(ctx, id)
 		_, createErr := ledger.Create(ctx, r, "")
 		saveErr := ledger.Save(ctx, r, "", "task.queued")
-		_, mutateErr := ledger.Mutate(ctx, id, "task.changed", func(*Record) error { return nil })
+		_, mutateErr := ledger.Mutate(ctx, id, "task.changed", func(*brokerstate.Record) error { return nil })
 		_, liveErr := ledger.LiveTasks(ctx)
 		for op, err := range map[string]error{"read": readErr, "create": createErr, "save": saveErr, "mutate": mutateErr, "live": liveErr} {
 			if refusalCode(err) != "orchestrator_store_unavailable" {
@@ -35,19 +40,19 @@ func TestPartialBrokerRefusesUnavailablePorts(t *testing.T) {
 			}
 		}
 	}
-	if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: id}); refusalCode(err) != "orchestrator_store_unavailable" {
+	if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id}); refusalCode(err) != "orchestrator_store_unavailable" {
 		t.Fatalf("dispatch on the zero-value broker returned %v", err)
 	}
-	if _, err := b.StartCallback(ctx, CallbackRequest{TaskID: id}); refusalCode(err) != "orchestrator_store_unavailable" {
+	if _, err := b.StartCallback(ctx, dispatchsvc.CallbackRequest{TaskID: id}); refusalCode(err) != "orchestrator_store_unavailable" {
 		t.Fatalf("callback on the zero-value broker returned %v", err)
 	}
 	if _, err := New(Config{}).ReadInventory(ctx, "/", nil); refusalCode(err) != "bad_request" {
 		t.Fatalf("inventory without Git returned %v", err)
 	}
-	if err := b.CloseTaskResources(); err != nil {
+	if err := b.ResourceService().Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, resources := range []*ResourceService{nil, {}, {Managed: &taskresources.Service{}}} {
+	for _, resources := range []*resourcesvc.Service{nil, {}, {Managed: &taskresources.Service{}}} {
 		if err := resources.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -56,42 +61,42 @@ func TestPartialBrokerRefusesUnavailablePorts(t *testing.T) {
 	m := newBrokerMachine(t)
 	m.broker.Resources.Git = nil
 	writeBrief(t, m.broker, id, m.project, nil)
-	got, err := m.broker.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret})
+	got, err := m.broker.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	m.must(err)
-	if got.Record.State != StateSpawning || got.Record.Repository != "" {
+	if got.Record.State != model.StateSpawning || got.Record.Repository != "" {
 		t.Fatalf("shared checkout dispatch without Git returned %+v", got.Record)
 	}
 	isolated := machineID('c', 1)
-	writeBrief(t, m.broker, isolated, m.project, map[string]any{"isolation": IsolationWorktree})
-	_, err = m.broker.Dispatch(ctx, DispatchRequest{TaskID: isolated, Secret: w1Secret})
+	writeBrief(t, m.broker, isolated, m.project, map[string]any{"isolation": brokerstate.IsolationWorktree})
+	_, err = m.broker.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: isolated, Secret: w1Secret})
 	m.code(err, "bad_task")
-	_, _, err = m.broker.PlanGateWorktree(ctx, Record{ProjectDir: m.project, RecordOwnership: brokerstate.RecordOwnership{Gate: &GateOrigin{}}})
+	_, _, err = m.broker.PlanGateWorktree(ctx, brokerstate.Record{ProjectDir: m.project, RecordOwnership: brokerstate.RecordOwnership{Gate: &brokerstate.GateOrigin{}}})
 	m.code(err, "gate_repository_mismatch")
 
 	if brokerstate.CallbackSupported {
 		callbackCtx := context.WithValue(ctx, machineRelayFault{}, opBeforeStart)
-		out, err := m.broker.StartCallback(callbackCtx, CallbackRequest{
+		out, err := m.broker.StartCallback(callbackCtx, dispatchsvc.CallbackRequest{
 			TaskID: machineID('d', 0), Title: "Run without Git", Argv: []string{"true"}, Dir: m.project,
-			Root: RootRef{SessionID: rootConversation, Assistant: "claude"},
+			Root: model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 		})
 		m.must(err)
-		if out.Record.State != StateBriefed || out.Record.Repository != "" {
+		if out.Record.State != model.StateBriefed || out.Record.Repository != "" {
 			t.Fatalf("callback without Git returned %+v", out.Record)
 		}
 	}
 
 	// A standalone ledger can still durably record the effect of a Bot task
 	// settlement without a live publisher or effect runner.
-	standalone := TaskLedger{Store: m.broker.Store}
+	standalone := brokerstate.TaskLedger{Store: m.broker.Store}
 	r.ID = machineID('c', 2)
-	r.AssistantOwner = &AssistantOwner{}
+	r.AssistantOwner = &model.AssistantOwner{}
 	m.must(standalone.Save(ctx, r, "", "task.queued"))
-	_, err = standalone.Mutate(ctx, r.ID, "task.success", func(current *Record) error {
-		current.State = StateSuccess
+	_, err = standalone.Mutate(ctx, r.ID, "task.success", func(current *brokerstate.Record) error {
+		current.State = model.StateSuccess
 		return nil
 	})
 	m.must(err)
-	effects, err := standalone.Store.Effects(ctx, EffectAssistantWorkCompleted, r.ID)
+	effects, err := standalone.Store.Effects(ctx, botsvc.EffectAssistantWorkCompleted, r.ID)
 	m.must(err)
 	if len(effects) != 1 || effects[0].State != ledger.EffectPending {
 		t.Fatalf("want one durable pending completion effect, got %+v", effects)
@@ -107,7 +112,7 @@ func TestResourceServiceReadsReplacementStore(t *testing.T) {
 	}
 	other, _ := newTestBroker(t)
 	if _, err := other.Store.MarkReclaim(ctx, ledger.Reclaim{
-		Task: id, Subject: ReclaimTaskArtifacts, Outcome: ReclaimRemoved, Reason: WhyArtifactRetention, LastAt: time.Now(),
+		Task: id, Subject: resourcesvc.ReclaimTaskArtifacts, Outcome: resourcesvc.ReclaimRemoved, Reason: resourcesvc.WhyArtifactRetention, LastAt: time.Now(),
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +125,7 @@ func TestResourceServiceReadsReplacementStore(t *testing.T) {
 func TestExtraPortsFailClosedAndDefaults(t *testing.T) {
 	ctx := context.Background()
 
-	var sq SquadPortFuncs
+	var sq brokerstate.SquadPortFuncs
 	if sq.SupportsAutoDispatch() || sq.SupportsAutoAssignable() || sq.SupportsResolveSnapshot() {
 		t.Fatal("empty SquadPortFuncs reported supported ops")
 	}
@@ -134,7 +139,7 @@ func TestExtraPortsFailClosedAndDefaults(t *testing.T) {
 		t.Fatalf("ResolveSnapshot err = %v", err)
 	}
 
-	var notif NotificationPortFuncs
+	var notif brokerstate.NotificationPortFuncs
 	if notif.SupportsPush() || notif.SupportsPushEnabled() || notif.SupportsBotPermission() {
 		t.Fatal("empty NotificationPortFuncs reported supported ops")
 	}
@@ -144,25 +149,25 @@ func TestExtraPortsFailClosedAndDefaults(t *testing.T) {
 	if _, ok := notif.BotReplyLanguage(); ok {
 		t.Fatal("empty BotReplyLanguage reported configured")
 	}
-	if _, _, err := notif.Send(ctx, "t", "b", "", "tag", PushDestination{}); !errors.Is(err, errNotificationPortUnavailable) {
+	if _, _, err := notif.Send(ctx, "t", "b", "", "tag", outboxsvc.PushDestination{}); !errors.Is(err, errNotificationPortUnavailable) {
 		t.Fatalf("empty Send err = %v", err)
 	}
 
-	var obs SessionObserverPortFuncs
+	var obs brokerstate.SessionObserverPortFuncs
 	if obs.SupportsAbsentOwnedRoot() || obs.SupportsNoticeRead() {
 		t.Fatal("empty SessionObserverPortFuncs reported supported ops")
 	}
 	if obs.WorkSessionTail(session.Session{}) != "" || obs.MessageSourceLabel(session.Session{}) != "" {
 		t.Fatal("empty SessionObserverPortFuncs returned non-empty string")
 	}
-	if obs.MatchRootWorkProcess(RootAssignment{}, session.Session{}) {
+	if obs.MatchRootWorkProcess(model.RootAssignment{}, session.Session{}) {
 		t.Fatal("empty MatchRootWorkProcess = true")
 	}
 	if _, err := obs.NoticeRead(ctx, session.Session{}, "n1"); !errors.Is(err, errSessionObserverUnavailable) {
 		t.Fatalf("empty NoticeRead err = %v", err)
 	}
 
-	var set SettingsPolicyPortFuncs
+	var set brokerstate.SettingsPolicyPortFuncs
 	if set.Terminal() != projects.TerminalAuto || set.SupportsPolicy() || !set.ClaudeSetsLanguage() {
 		t.Fatal("empty SettingsPolicyPortFuncs defaults mismatch")
 	}
@@ -176,7 +181,7 @@ func TestExtraPortsFailClosedAndDefaults(t *testing.T) {
 		t.Fatalf("empty DispatchPermission = (%q, %v)", perm, err)
 	}
 
-	var proc ProcessPortFuncs
+	var proc brokerstate.ProcessPortFuncs
 	if proc.SupportsStart() || proc.SupportsCWDs() || proc.SupportsUses() {
 		t.Fatal("empty ProcessPortFuncs reported supported ops")
 	}
@@ -201,14 +206,14 @@ func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) 
 	var wg sync.WaitGroup
 	firstOffer := pa.PermissionOffer{ID: "perm-1", State: pa.PermissionPending}
 	secondOffer := pa.PermissionOffer{ID: "perm-2", State: pa.PermissionPending}
-	b.AttachBotPermission(func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) {
+	b.Bots.AttachBotPermission(func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) {
 		return firstOffer, nil
 	})
 	for i := 0; i < 16; i++ {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			b.AttachBotPermission(func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) {
+			b.Bots.AttachBotPermission(func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) {
 				return secondOffer, nil
 			})
 		}()
@@ -223,7 +228,7 @@ func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) 
 	wg.Wait()
 
 	// Explicit NotificationPort BotPermission takes precedence over late-attached reader.
-	b.Outbox.Notifications = NotificationPortFuncs{
+	b.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnBotPermission: func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) {
 			return secondOffer, nil
 		},
@@ -235,7 +240,7 @@ func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) 
 }
 
 type fakeOutboxStore struct {
-	BrokerStorePort
+	brokerstate.BrokerStorePort
 	effects      []ledger.Effect
 	started      map[int64]ledger.Effect
 	finishedID   int64
@@ -278,17 +283,17 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 		Bot: "bot-1", Conversation: "conv-1", Permission: "perm-1", Tag: "tag-1", Name: "Helper",
 	})
 	fake := &fakeOutboxStore{
-		effects: []ledger.Effect{{ID: 1, Kind: EffectBotDecisionPush, Outcome: "pushed"}},
+		effects: []ledger.Effect{{ID: 1, Kind: botsvc.EffectBotDecisionPush, Outcome: "pushed"}},
 		started: map[int64]ledger.Effect{
-			2: {ID: 2, Kind: EffectBotDecisionRetract, Subject: "bot-1", Payload: payload},
+			2: {ID: 2, Kind: botsvc.EffectBotDecisionRetract, Subject: "bot-1", Payload: payload},
 		},
 	}
-	var gotDest PushDestination
+	var gotDest outboxsvc.PushDestination
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store: fake,
-			Outbox: OutboxService{Notifications: NotificationPortFuncs{
-				OnSend: func(_ context.Context, _, _, _, _ string, dest PushDestination) (int, int, error) {
+			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: brokerstate.NotificationPortFuncs{
+				OnSend: func(_ context.Context, _, _, _, _ string, dest outboxsvc.PushDestination) (int, int, error) {
 					gotDest = dest
 					return 1, 0, nil
 				},
@@ -306,7 +311,7 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 	}
 
 	// runEffect starts and finishes entirely via OutboxStorePort with Store == nil.
-	out, err := b.runEffect(ctx, 2)
+	out, err := b.Outbox.Run(ctx, b.Store, b.effectHooks(), 2)
 	if err != nil || out.State != ledger.EffectDone || out.Outcome != "retracted" || !gotDest.Quiet {
 		t.Fatalf("runEffect = (%+v, %v), dest=%+v", out, err, gotDest)
 	}
@@ -316,7 +321,7 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 }
 
 type fakeLedgerReadStore struct {
-	BrokerStorePort
+	brokerstate.BrokerStorePort
 	rows    map[string]ledger.BrokerRow
 	notices map[string]ledger.BrokerNotice
 }
@@ -388,23 +393,23 @@ func (f *fakeLedgerReadStore) BrokerNoticesFor(_ context.Context, ids []string) 
 func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1_700_000_000, 0).UTC()
-	rec := Record{ID: "task-mem-1", Title: "In-memory task", Assistant: "claude", State: StateBriefed, CreatedAt: now}
+	rec := brokerstate.Record{ID: "task-mem-1", Title: "In-memory task", Assistant: "claude", State: model.StateBriefed, CreatedAt: now}
 	row := ledger.BrokerRow{
 		ID: rec.ID, Assistant: rec.Assistant, State: string(rec.State),
 		CreatedAt: now, UpdatedAt: now, Version: 1, Record: rec.Encode(),
 	}
 	fake := &fakeLedgerReadStore{
 		rows:    map[string]ledger.BrokerRow{rec.ID: row},
-		notices: map[string]ledger.BrokerNotice{rec.ID: {ID: "notice-1", TaskID: rec.ID, State: string(NoticeDelivered)}},
+		notices: map[string]ledger.BrokerNotice{rec.ID: {ID: "notice-1", TaskID: rec.ID, State: string(model.NoticeDelivered)}},
 	}
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store: fake,
 		},
 	})
 
 	got, _, err := b.Record(ctx, rec.ID)
-	if err != nil || got.Title != "In-memory task" || got.Notice == nil || got.Notice.ID != "notice-1" || got.Notice.State != NoticeDelivered {
+	if err != nil || got.Title != "In-memory task" || got.Notice == nil || got.Notice.ID != "notice-1" || got.Notice.State != model.NoticeDelivered {
 		t.Fatalf("Broker.Record via LedgerStore = (%+v, %v)", got, err)
 	}
 	all, bad, err := b.Ledger(ctx)
@@ -424,9 +429,9 @@ func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 func TestOutboxStoreNilGuardsNeverPanic(t *testing.T) {
 	ctx := context.Background()
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Outbox: OutboxService{Notifications: NotificationPortFuncs{
-				OnSend: func(_ context.Context, _, _, _, _ string, _ PushDestination) (int, int, error) {
+		Ledger: &brokerstate.TaskLedger{
+			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: brokerstate.NotificationPortFuncs{
+				OnSend: func(_ context.Context, _, _, _, _ string, _ outboxsvc.PushDestination) (int, int, error) {
 					return 1, 0, nil
 				},
 			}},
@@ -438,14 +443,14 @@ func TestOutboxStoreNilGuardsNeverPanic(t *testing.T) {
 	if _, err := b.MachineNotifyBot(ctx, "Notice", "Ready", "bot-1", "conv-1"); err == nil {
 		t.Fatal("MachineNotifyBot with nil outboxStore succeeded, want error")
 	}
-	if _, err := b.sendNotify(ctx, "", "Clawdline: Notice", "Notice", "Ready", "", "agent-root", PushDestination{}); err == nil {
+	if _, err := b.sendNotify(ctx, "", "Clawdline: Notice", "Notice", "Ready", "", "agent-root", outboxsvc.PushDestination{}); err == nil {
 		t.Fatal("sendNotify with nil outboxStore succeeded, want error")
 	}
 	payload, _ := json.Marshal(completionPush{Terminal: "%1", After: time.Unix(1, 0), Tag: "done"})
-	n := b.settleDeliveryPush(ctx, ledger.Effect{ID: 7, Kind: EffectSessionDeliveryPush, Payload: payload}, reading{
+	n := b.Outbox.SettleDeliveryPush(ctx, b.Store, b.effectHooks(), ledger.Effect{ID: 7, Kind: outboxsvc.EffectSessionDeliveryPush, Payload: payload}, outboxReading(reading{
 		At:      time.Unix(10, 0),
 		Sources: map[string]bool{"tmux": true},
-	})
+	}))
 	if n != 0 {
 		t.Fatalf("settleDeliveryPush with nil outboxStore = %d, want 0", n)
 	}

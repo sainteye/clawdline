@@ -3,6 +3,7 @@
 package orchestrator
 
 import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,7 +23,7 @@ func TestCodexFullTaskCanRequestReviewedBrowserLaunch(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			args := permissionArgs(Record{Assistant: "codex", PermissionMode: "full", Repository: repo}, t.TempDir(), repo, "")
+			args := permissionArgs(brokerstate.Record{Assistant: "codex", PermissionMode: "full", Repository: repo}, t.TempDir(), repo, "")
 			// Evaluate the shell quoting used by the actual launch, without a
 			// model call or a replacement codex executable on the person's PATH.
 			cmd := exec.Command("sh", "-c", "printf '%s\\n' "+strings.Join(args, " "))

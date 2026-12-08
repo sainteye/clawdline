@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -42,7 +42,7 @@ func (s *workCore) agentNameItemSession(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	title := sessionfeatures.NormalizedSessionTitle(body.Title)
-	if title == "" || !sessionfeatures.SessionTitleWithinLimit(title) || len(title) > orchestrator.AssignmentLabelLimit() {
+	if title == "" || !sessionfeatures.SessionTitleWithinLimit(title) || len(title) > dispatchsvc.AssignmentLabelLimit() {
 		httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, "invalid_title", "The Session name must be one nonempty line of at most 200 characters and 200 UTF-8 bytes.")
 		return
 	}

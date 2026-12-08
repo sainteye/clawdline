@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -163,7 +163,7 @@ func waitTasks(stdout, stderr io.Writer, b *broker, opts waitOptions, clock wait
 			}
 			misses[id] = 0
 			last[id] = t
-			if !orchestrator.State(t.State).Terminal() {
+			if !model.State(t.State).Terminal() {
 				continue
 			}
 			settled[id] = t

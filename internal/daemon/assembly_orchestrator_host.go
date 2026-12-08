@@ -10,6 +10,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -32,7 +35,7 @@ func OrchestratorHostPorts(s *Server) daemonports.OrchestratorHostPorts {
 		PublishedSessions: func(ctx context.Context, inv session.Inventory) daemonports.PublishedSessions {
 			return orchestratorPublishedSessions(s, ctx, inv)
 		},
-		BoardTitles: func(ctx context.Context, lives []ownrecords.Live, known []orchestrator.RootAssignment) []ownrecords.BoardTitle {
+		BoardTitles: func(ctx context.Context, lives []ownrecords.Live, known []model.RootAssignment) []ownrecords.BoardTitle {
 			return ownBoardTitles(s, ctx, lives, known)
 		},
 		ItemLandings: func(w http.ResponseWriter, r *http.Request, id string) {
@@ -94,8 +97,8 @@ func ownOverlay(s *Server, ctx context.Context, lives []ownrecords.Live) (ownrec
 	return ownrecords.Own{}, errOrchestratorRecordsUnavailable
 }
 
-func ownOverlayOf(s *Server, ctx context.Context, lives []ownrecords.Live, tasks []orchestrator.Record,
-	unreadable []orchestrator.Unreadable, readErr error) (ownrecords.Own, error) {
+func ownOverlayOf(s *Server, ctx context.Context, lives []ownrecords.Live, tasks []brokerstate.Record,
+	unreadable []outboxsvc.Unreadable, readErr error) (ownrecords.Own, error) {
 	if read := orchestratorHooks(s).OwnOverlayOf; read != nil {
 		return read(ctx, lives, tasks, unreadable, readErr)
 	}

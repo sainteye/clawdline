@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
@@ -20,27 +22,27 @@ func TestCompletedCallbackScratchUsesItsOwnOwnerProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Gate = nil
-	r.Callback = &Callback{NotStarted: true}
+	r.Callback = &model.Callback{NotStarted: true}
 	r.Verdict = "verified fixture"
-	if _, err := b.Mutate(ctx, r.ID, "test.fixture", func(x *Record) error { *x = r; return nil }); err != nil {
+	if _, err := b.Mutate(ctx, r.ID, "test.fixture", func(x *brokerstate.Record) error { *x = r; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	b.Clock = func() time.Time { return r.FinishedAt.Add(25 * time.Hour) }
 	for _, tc := range []struct{ presence, outcome, reason string }{
-		{"present", ReclaimKept, WhyOwnerPresent},
-		{"unknown", ReclaimKept, WhyOwnerUnknown},
-		{"absent", ReclaimRemoved, WhyWorkScratch},
+		{"present", resourcesvc.ReclaimKept, resourcesvc.WhyOwnerPresent},
+		{"unknown", resourcesvc.ReclaimKept, resourcesvc.WhyOwnerUnknown},
+		{"absent", resourcesvc.ReclaimRemoved, resourcesvc.WhyWorkScratch},
 	} {
 		b.testProcesses().OnUses = func(context.Context, string) string { return tc.presence }
 		rep, err := b.Reclaim(ctx, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := w6Decision(rep, r.ID, ReclaimTaskDir); got.Outcome != tc.outcome || got.Reason != tc.reason {
+		if got := w6Decision(rep, r.ID, resourcesvc.ReclaimTaskDir); got.Outcome != tc.outcome || got.Reason != tc.reason {
 			t.Fatalf("%s: %+v", tc.presence, got)
 		}
 		_, err = os.Stat(scratch)
-		if (tc.outcome == ReclaimRemoved && !os.IsNotExist(err)) || (tc.outcome == ReclaimKept && err != nil) {
+		if (tc.outcome == resourcesvc.ReclaimRemoved && !os.IsNotExist(err)) || (tc.outcome == resourcesvc.ReclaimKept && err != nil) {
 			t.Fatalf("%s: scratch has unexpected state: %v", tc.presence, err)
 		}
 	}
@@ -54,11 +56,11 @@ func TestCompletedCallbackScratchUsesItsOwnOwnerProof(t *testing.T) {
 func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.testProcesses().OnUses = func(context.Context, string) string { return "absent" }
-	if err := b.EnableTaskResources(); err != nil {
+	if err := b.ResourceService().Enable(b.Dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := b.CloseTaskResources(); err != nil {
+		if err := b.ResourceService().Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -69,12 +71,12 @@ func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	b.Resources.ReclaimAuto = true
 	now := time.Now()
 	id := "ee3d0000-0000-4000-8000-000000000001"
-	r := Record{Protocol: Protocol, ID: id, State: StateBriefed, Dir: b.Resources.Tasks.Path(id),
-		ProjectDir: t.TempDir(), CreatedAt: now, Callback: &Callback{NotStarted: true}}
-	if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, State: model.StateBriefed, Dir: b.Resources.Tasks.Path(id),
+		ProjectDir: t.TempDir(), CreatedAt: now, Callback: &model.Callback{NotStarted: true}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "test.fixture"); err != nil {
 		t.Fatal(err)
 	}
-	scope := ResourceOwnerScope()
+	scope := resourcesvc.ResourceOwnerScope()
 	a, err := b.Resources.Managed.Allocate(ctx, scope, "task", id, taskresource.Scratch)
 	if err != nil {
 		t.Fatal(err)
@@ -84,8 +86,8 @@ func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	if err := os.Mkdir(legacy, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r.State, r.FinishedAt, r.Verdict = StateFailure, now, "fixture stopped before launch"
-	if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+	r.State, r.FinishedAt, r.Verdict = model.StateFailure, now, "fixture stopped before launch"
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "test.fixture"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(a.Path, "temporary"), []byte("rebuildable"), 0o600); err != nil {
@@ -94,13 +96,13 @@ func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	if _, err := b.Resources.Managed.Seal(ctx, scope, a.Resource.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.AdmitHeavyResources(ctx); err != nil {
+	if err := b.ResourceService().AdmitHeavy(ctx); err != nil {
 		t.Fatalf("scratch over budget prevented admission despite sufficient reserve: %v", err)
 	}
 	if _, err := os.Stat(a.Path); err != nil {
 		t.Fatalf("admission ran early scratch cleanup: %v", err)
 	}
-	b.RequestManagedResourceCleanup(ctx)
+	b.ResourceService().ScheduleCleanup(ctx, false)
 	done := resourcesvc.CleanupProgress(&b.Resources).Done
 	select {
 	case <-done:
@@ -138,7 +140,7 @@ func TestReclaimChecksProvableOwnersBeforeUnknownOwners(t *testing.T) {
 	for i := range reclaimSweepLimit + 8430 {
 		id := fmt.Sprintf("ee3c0000-0000-4000-8000-%012x", i)
 		finishedAt := now.Add(-artifactRetention() - 48*time.Hour).Add(time.Duration(i) * time.Second)
-		r := Record{Protocol: Protocol, ID: id, State: StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, State: model.StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
 			Dir: b.Resources.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "iterm"}
 		switch {
 		case i < reclaimSweepLimit:
@@ -150,7 +152,7 @@ func TestReclaimChecksProvableOwnersBeforeUnknownOwners(t *testing.T) {
 			r.ChildBackend = "tmux"
 			eligibleFile = reclaimFixtureArtifact(t, r)
 		}
-		if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "test.fixture"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -170,7 +172,7 @@ func TestReclaimChecksProvableOwnersBeforeUnknownOwners(t *testing.T) {
 		t.Fatalf("artifact with unverified owner went away: %v", err)
 	}
 	keptID := filepath.Base(filepath.Dir(filepath.Dir(blockedFile)))
-	if d := w6Decision(rep, keptID, ReclaimTaskArtifacts); d.Reason != WhyOwnerUnknown {
+	if d := w6Decision(rep, keptID, resourcesvc.ReclaimTaskArtifacts); d.Reason != resourcesvc.WhyOwnerUnknown {
 		t.Fatalf("missing owner-source reason: %+v", d)
 	}
 
@@ -204,15 +206,15 @@ func TestReclaimRecordsTimedOutOwnerProofAndChecksTheNextTask(t *testing.T) {
 	}
 	b.testProcesses().OnUses = func(_ context.Context, _ string) string { return "absent" }
 
-	var records [2]Record
+	var records [2]brokerstate.Record
 	var paths [2]string
 	for i := range records {
 		id := fmt.Sprintf("ee3d0000-0000-4000-8000-%012x", i)
-		r := Record{Protocol: Protocol, ID: id, State: StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, State: model.StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
 			Dir: b.Resources.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "tmux"}
 		records[i] = r
 		paths[i] = reclaimFixtureArtifact(t, r)
-		if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "test.fixture"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -225,11 +227,11 @@ func TestReclaimRecordsTimedOutOwnerProofAndChecksTheNextTask(t *testing.T) {
 	if rep.Removed != 1 || rep.Deferred != 0 || rep.Kept != 1 {
 		t.Fatalf("a deadline on one candidate should preserve it and let the next one proceed")
 	}
-	if d := w6Decision(rep, records[0].ID, ReclaimTaskArtifacts); d.Reason != taskresource.ProcessTableTimeout {
+	if d := w6Decision(rep, records[0].ID, resourcesvc.ReclaimTaskArtifacts); d.Reason != taskresource.ProcessTableTimeout {
 		t.Fatalf("missing deadline in sweep report: %+v", d)
 	}
-	row, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReclaimOf(ctx, records[0].ID, ReclaimTaskArtifacts)
-	if err != nil || row.Outcome != ReclaimKept || row.Reason != taskresource.ProcessTableTimeout {
+	row, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReclaimOf(ctx, records[0].ID, resourcesvc.ReclaimTaskArtifacts)
+	if err != nil || row.Outcome != resourcesvc.ReclaimKept || row.Reason != taskresource.ProcessTableTimeout {
 		t.Fatalf("missing standing deadline decision: %+v, %v", row, err)
 	}
 	if _, err := os.Stat(paths[0]); err != nil {
@@ -256,10 +258,10 @@ func TestReclaimRecordsSweepDeadlineAndDefersTheNextTask(t *testing.T) {
 	}
 	for i := range 2 {
 		id := fmt.Sprintf("ee3d0000-0000-4000-8000-%012x", i)
-		r := Record{Protocol: Protocol, ID: id, State: StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, State: model.StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
 			Dir: b.Resources.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "tmux"}
 		reclaimFixtureArtifact(t, r)
-		if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "test.fixture"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -267,17 +269,17 @@ func TestReclaimRecordsSweepDeadlineAndDefersTheNextTask(t *testing.T) {
 	defer cancel()
 	rep, err := b.Reclaim(sweep, false)
 	if err != nil || rep.Removed != 0 || rep.Deferred != 1 || rep.Kept != 1 ||
-		len(rep.Decisions) != 1 || rep.Decisions[0].Reason != WhyReclaimDeadline {
+		len(rep.Decisions) != 1 || rep.Decisions[0].Reason != resourcesvc.WhyReclaimDeadline {
 		t.Fatalf("expected one sweep deadline and one deferred task: %+v, %v", rep, err)
 	}
-	row, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReclaimOf(ctx, rep.Decisions[0].Task, ReclaimTaskArtifacts)
-	if err != nil || row.Outcome != ReclaimKept || row.Reason != WhyReclaimDeadline {
+	row, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReclaimOf(ctx, rep.Decisions[0].Task, resourcesvc.ReclaimTaskArtifacts)
+	if err != nil || row.Outcome != resourcesvc.ReclaimKept || row.Reason != resourcesvc.WhyReclaimDeadline {
 		t.Fatalf("missing standing sweep deadline: %+v, %v", row, err)
 	}
 	t.Logf("whole-sweep deadline: removed=%d deferred=%d kept=%d", rep.Removed, rep.Deferred, rep.Kept)
 }
 
-func reclaimFixtureArtifact(t *testing.T, r Record) string {
+func reclaimFixtureArtifact(t *testing.T, r brokerstate.Record) string {
 	t.Helper()
 	dir := filepath.Join(r.Dir, "artifacts")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

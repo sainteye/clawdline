@@ -14,6 +14,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -35,7 +37,7 @@ func TestApprovalAfterBriefingSurvivesTheSpawnClock(t *testing.T) {
 	x := newStallRig(t, "d1a10006-0000-4000-8000-000000000006")
 	x.show("Bash command\n  clawdline task accept\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\nEnter to confirm · Esc to cancel\n")
 	x.run(readyLimit + time.Minute)
-	if r := x.record(); r.State != StateSpawning || !r.FinishedAt.IsZero() {
+	if r := x.record(); r.State != model.StateSpawning || !r.FinishedAt.IsZero() {
 		t.Fatalf("approval after briefing became %s: %s; want the live child retained", r.State, r.Verdict)
 	}
 	if x.events("task.child.closed") != 0 || len(x.nudges()) != 0 {
@@ -48,7 +50,7 @@ func TestApprovalAfterBriefingSurvivesTheSpawnClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.run(time.Minute)
-	if r := x.record(); r.State != StateBriefed {
+	if r := x.record(); r.State != model.StateBriefed {
 		t.Fatalf("signed acceptance became %s, want briefed", r.State)
 	}
 }
@@ -58,7 +60,7 @@ func TestAnUnsignedApprovalStillHasItsTaskDeadline(t *testing.T) {
 	x.show(bypassScreen)
 	x.now = x.now.Add(241 * time.Minute)
 	x.b.Pass(x.ctx)
-	if r := x.record(); r.State != StateTimeout {
+	if r := x.record(); r.State != model.StateTimeout {
 		t.Fatalf("unanswered approval became %s, want the task deadline", r.State)
 	}
 	if len(x.nudges()) != 0 {
@@ -70,7 +72,7 @@ func TestAnUnsignedApprovalStillHasItsTaskDeadline(t *testing.T) {
 // state persisted the way Dispatch leaves them.
 func newDialogRig(t *testing.T, id string) *stallRig {
 	t.Helper()
-	hash := HashSecret(dialogSecret)
+	hash := brokerstate.HashSecret(dialogSecret)
 	x := newStallRigWithHash(t, id, localCredentialPrefix+hash)
 	brief := x.record().Brief()
 	brief.CredentialSHA256 = hash
@@ -81,7 +83,7 @@ func newDialogRig(t *testing.T, id string) *stallRig {
 		t.Fatal(err)
 	}
 	x.show(bypassScreen)
-	if _, err := x.b.Mutate(x.ctx, id, "task.spawned", func(r *Record) error {
+	if _, err := x.b.Mutate(x.ctx, id, "task.spawned", func(r *brokerstate.Record) error {
 		r.AwaitingDialogSince = x.now
 		r.Dir = x.b.Resources.Tasks.Path(id)
 		return nil
@@ -102,8 +104,8 @@ func TestABriefingLeavesADialogForAPerson(t *testing.T) {
 		return []session.Session{{ID: "%71", Assistant: session.AssistantClaude}}
 	}
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return bypassScreen, true }
-	r := Record{
-		Protocol:       Protocol,
+	r := brokerstate.Record{
+		Protocol:       brokerstate.Protocol,
 		ID:             "d1a10001-0000-4000-8000-000000000001",
 		Assistant:      "claude",
 		Title:          "daily",
@@ -116,7 +118,7 @@ func TestABriefingLeavesADialogForAPerson(t *testing.T) {
 	if took := time.Since(started); took > 30*time.Second {
 		t.Fatalf("the briefing waited %v on a dialog before leaving it", took)
 	}
-	if got.State != StateSpawning || got.AwaitingDialogSince.IsZero() || got.Unbriefed || got.SpawnError != "" {
+	if got.State != model.StateSpawning || got.AwaitingDialogSince.IsZero() || got.Unbriefed || got.SpawnError != "" {
 		t.Fatalf("state %q since %v unbriefed %v error %q: want spawning, left at the dialog",
 			got.State, got.AwaitingDialogSince, got.Unbriefed, got.SpawnError)
 	}
@@ -132,7 +134,7 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 	x := newDialogRig(t, "d1a10002-0000-4000-8000-000000000002")
 
 	x.run(readyLimit + stallIdleLimit + time.Minute)
-	if r := x.record(); r.State != StateSpawning || r.AwaitingDialogSince.IsZero() {
+	if r := x.record(); r.State != model.StateSpawning || r.AwaitingDialogSince.IsZero() {
 		t.Fatalf("after %v at a dialog: %q, since %v; want still spawning and waiting",
 			readyLimit+stallIdleLimit, r.State, r.AwaitingDialogSince)
 	}
@@ -146,9 +148,9 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(reopened),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
 			Dir:       x.b.Dir,
 		},
 	})
@@ -160,13 +162,13 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0], x.id) || strings.Contains(got[0], dialogSecret) {
 		t.Fatalf("once the composer was up, typed %q; want the briefing once", got)
 	}
-	if r := x.record(); r.State != StateSpawning || !r.AwaitingDialogSince.IsZero() {
+	if r := x.record(); r.State != model.StateSpawning || !r.AwaitingDialogSince.IsZero() {
 		t.Fatalf("after the briefing: %q, since %v; want spawning and no longer waiting", r.State, r.AwaitingDialogSince)
 	}
 	if _, err := x.b.Accept(x.ctx, x.id, dialogSecret); err != nil {
 		t.Fatal(err)
 	}
-	if r := x.record(); r.State != StateBriefed {
+	if r := x.record(); r.State != model.StateBriefed {
 		t.Fatalf("signed receipt did not advance task: %v", r.State)
 	}
 	if n := x.events("task.briefed_after_dialog"); n != 1 {
@@ -187,7 +189,7 @@ func TestADialogAnsweredByLeavingEndsTheTask(t *testing.T) {
 	}
 	x.run(time.Minute)
 	r := x.record()
-	if r.State != StateSpawnFailed || r.Verdict != dialogLeftVerdict {
+	if r.State != model.StateSpawnFailed || r.Verdict != dialogLeftVerdict {
 		t.Fatalf("%q: %q; want spawn_failed, left", r.State, r.Verdict)
 	}
 	if got := x.nudges(); len(got) != 0 {
@@ -204,7 +206,7 @@ func TestADialogOutlivingItsSecretEndsTheTask(t *testing.T) {
 	x.show(stalledScreen)
 	x.run(time.Minute)
 	r := x.record()
-	if r.State != StateSpawnFailed || r.Verdict != dialogLostVerdict {
+	if r.State != model.StateSpawnFailed || r.Verdict != dialogLostVerdict {
 		t.Fatalf("%q: %q; want spawn_failed, secret lost", r.State, r.Verdict)
 	}
 	if got := x.nudges(); len(got) != 0 {
@@ -249,7 +251,7 @@ func TestDialogRetriesOnlyConfirmedUnsentInput(t *testing.T) {
 func TestADialogNobodyAnswersEndsAtTheTimeout(t *testing.T) {
 	x := newDialogRig(t, "d1a10005-0000-4000-8000-000000000005")
 	x.run(241 * time.Minute)
-	if r := x.record(); r.State != StateTimeout {
+	if r := x.record(); r.State != model.StateTimeout {
 		t.Fatalf("%q after the timeout at a dialog, want timeout", r.State)
 	}
 	if got := x.nudges(); len(got) != 0 {

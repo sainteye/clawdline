@@ -8,7 +8,7 @@ import (
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -18,8 +18,8 @@ import (
 // assignment and Root are checked and changed in one transaction, so
 // reassignment cannot pass between them. It is first-write-only: a repeated
 // name is a no-op and a different name is a conflict.
-func (w *WorkSystemV2) NameOwnedSession(ctx context.Context, itemID, sessionID, title string) (orchestrator.RootAssignment, string, error) {
-	var named orchestrator.RootAssignment
+func (w *WorkSystemV2) NameOwnedSession(ctx context.Context, itemID, sessionID, title string) (model.RootAssignment, string, error) {
+	var named model.RootAssignment
 	var owner string
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		item, err := tx.Items().Item(itemID)

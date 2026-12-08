@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -96,9 +97,9 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 	lines := []string{"0b0e0000-0000-4000-8000-000000000001", "0b0e0000-0000-4000-8000-000000000002",
 		"0b0e0000-0000-4000-8000-000000000003"}
 	for i, l := range lines {
-		r := orchestrator.Record{ID: "7a5c0000-0000-4000-8000-00000000000" + string(rune('1'+i)), Kind: "custom",
-			Title: "child", WorkID: l, State: orchestrator.StateBriefed, CreatedAt: time.Now(),
-			Root: &orchestrator.RootRef{SessionID: "root-conv", Assistant: "claude"}}
+		r := brokerstate.Record{ID: "7a5c0000-0000-4000-8000-00000000000" + string(rune('1'+i)), Kind: "custom",
+			Title: "child", WorkID: l, State: model.StateBriefed, CreatedAt: time.Now(),
+			Root: &model.RootRef{SessionID: "root-conv", Assistant: "claude"}}
 		body, _ := json.Marshal(r)
 		if _, err := st.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: r.ID, Project: "/p", Assistant: "claude",
 			State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: "h", Record: body}, nil); err != nil {

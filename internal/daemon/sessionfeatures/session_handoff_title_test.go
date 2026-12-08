@@ -14,6 +14,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -35,7 +37,7 @@ Compare the eight baseline files against the candidate test run.
 
 // storedMilestoneHandoff records a delivered milestone handoff the way the
 // broker leaves it, with its summary in the package directory it chose.
-func storedMilestoneHandoff(t *testing.T, s *Service, broker *orchestrator.Broker, id, title string) orchestrator.Handoff {
+func storedMilestoneHandoff(t *testing.T, s *Service, broker *orchestrator.Broker, id, title string) brokerstate.Handoff {
 	t.Helper()
 	dir := filepath.Join(broker.HandoffRoot(), id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -44,13 +46,13 @@ func storedMilestoneHandoff(t *testing.T, s *Service, broker *orchestrator.Broke
 	if err := os.WriteFile(filepath.Join(dir, "handoff.md"), []byte(handoffSummaryForNaming), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	record := map[string]any{"handoff_id": id, "state": orchestrator.HandoffDelivered, "project_dir": "/project",
+	record := map[string]any{"handoff_id": id, "state": brokerstate.HandoffDelivered, "project_dir": "/project",
 		"dir": dir, "title": title, "from_session": "%1", "assistant": "codex", "created": 1_790_000_000,
 		"milestone": true, "opened": map[string]any{"terminal_id": "%9", "backend": "tmux", "opened_at": 1_790_000_001}}
 	body, _ := json.Marshal(record)
 	at := time.Unix(1_790_000_000, 0)
 	if err := proposalstore.NewHandover(s.runtime.Store.DB()).CreateOpened(t.Context(), ledger.TableHandoffs, ledger.Opened{ID: id,
-		State: orchestrator.HandoffDelivered, Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
+		State: brokerstate.HandoffDelivered, Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}
 	h, err := broker.HandoffByID(t.Context(), id)
@@ -101,11 +103,11 @@ func TestAnUntitledMilestoneHandoffIsNamedFromItsGoal(t *testing.T) {
 
 	// The naming model reads the same thing when a person asks for a name
 	// from the receiver's first message.
-	line := orchestrator.MilestoneHandoffLine(h.Dir)
+	line := outboxsvc.MilestoneHandoffLine(h.Dir)
 	if resolved := s.resolveWrapper(t.Context(), line); resolved != asked {
 		t.Fatalf("the launch line resolved to %q, want the summary's Goal and Next step", resolved)
 	}
-	elsewhere := orchestrator.MilestoneHandoffLine(filepath.Join(t.TempDir(), "unrecorded"))
+	elsewhere := outboxsvc.MilestoneHandoffLine(filepath.Join(t.TempDir(), "unrecorded"))
 	if resolved := s.resolveWrapper(t.Context(), elsewhere); resolved != elsewhere {
 		t.Fatalf("a line naming a directory this daemon never recorded was rewritten to %q", resolved)
 	}

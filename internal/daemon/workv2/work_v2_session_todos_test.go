@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -242,8 +243,8 @@ func TestASessionTodoWriteIsRefusedForAnythingButALiveOwnSession(t *testing.T) {
 
 func TestAClawdlineChildCannotWriteSessionTodos(t *testing.T) {
 	s, p := newRouteFixture(t, session.StateWorking)
-	r := orchestrator.Record{ID: "7a5c0000-0000-4000-8000-000000000001", Kind: "custom", Title: "child",
-		Assistant: "claude", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
+	r := brokerstate.Record{ID: "7a5c0000-0000-4000-8000-000000000001", Kind: "custom", Title: "child",
+		Assistant: "claude", State: model.StateBriefed, CreatedAt: time.Now(),
 		ChildTerminalID: p.s.ID, ChildBackend: "tmux", SpawnedAt: time.Now()}
 	body, _ := json.Marshal(r)
 	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: r.ID, Project: "/p",

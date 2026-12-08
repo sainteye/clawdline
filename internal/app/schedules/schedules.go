@@ -12,7 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/schedule"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -280,14 +281,14 @@ func (b *ScheduleBook) runsBySchedule(ctx context.Context) (map[string][]schedul
 // occurrence to run. It is an interface only so that the book can be read
 // apart from a whole broker; the daemon's is *orchestrator.Broker.
 type ScheduleBroker interface {
-	DispatchScheduled(ctx context.Context, run orchestrator.ScheduledRun) (orchestrator.ScheduledDispatch, error)
+	DispatchScheduled(ctx context.Context, run dispatchsvc.ScheduledRun) (dispatchsvc.ScheduledDispatch, error)
 }
 
 // finished is whether a run's task can still be working. The state is the
 // broker's; empty is a run whose task no broker row holds, which is not
 // working either.
 func finished(state string) bool {
-	return orchestrator.State(state).Terminal()
+	return orchmodel.State(state).Terminal()
 }
 
 // List is `scheduleRecords`: what exists, when it next fires and how the last

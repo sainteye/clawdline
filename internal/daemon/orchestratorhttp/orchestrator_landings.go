@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/limits"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -40,7 +42,7 @@ func (s *Service) brokerLanding(w http.ResponseWriter, r *http.Request, id strin
 		v, _ := body[key].(string)
 		return strings.TrimSpace(v)
 	}
-	record, err := s.broker().Land(r.Context(), id, orchestrator.LandingRequest{
+	record, err := s.broker().Land(r.Context(), id, brokerstate.LandingRequest{
 		State:       str("state"),
 		Target:      str("target"),
 		Delivery:    str("delivery"),
@@ -123,9 +125,9 @@ func (s *Service) brokerLandings(w http.ResponseWriter, r *http.Request) {
 	}
 	inv := s.reading(ctx)
 	snap := s.publishedSessions(ctx, inv)
-	rd := orchestrator.LandingReading{Processes: inv.Sources["ps"]}
+	rd := beatsvc.LandingReading{Processes: inv.Sources["ps"]}
 	for _, row := range snap.Rows {
-		rd.Sessions = append(rd.Sessions, orchestrator.LandingSession{
+		rd.Sessions = append(rd.Sessions, beatsvc.LandingSession{
 			TerminalID:     row.ID,
 			Assistant:      string(row.Assistant),
 			ConversationID: row.SessionID,
@@ -209,9 +211,9 @@ func (s *Service) brokerLandings(w http.ResponseWriter, r *http.Request) {
 // arithmetic, and the alternative — a per-row word the reader has to add up
 // themselves — is the shape that made this ledger unreadable in the first
 // place.
-func landingsFreshness(rows []orchestrator.PendingLanding) contract.SourceFreshness {
+func landingsFreshness(rows []beatsvc.PendingLanding) contract.SourceFreshness {
 	for _, row := range rows {
-		if orchestrator.Unverifiable(row.Record.Landing) {
+		if beatsvc.Unverifiable(row.Record.Landing) {
 			return contract.SourceFreshnessUnverified
 		}
 	}
@@ -296,7 +298,7 @@ func (s *Service) brokerAddressBook(w http.ResponseWriter, r *http.Request) {
 	httptransport.WriteJSON(w, out)
 }
 
-func brokerLanding(l *orchestrator.Landing, obligation orchestrator.Obligation) *contract.BrokerLanding {
+func brokerLanding(l *brokerstate.Landing, obligation model.Obligation) *contract.BrokerLanding {
 	out := &contract.BrokerLanding{
 		State:        contract.BrokerLandingState(l.State),
 		Target:       l.Target,

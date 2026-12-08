@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/workv2"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -168,7 +168,7 @@ func evidenceUnknown(taskID string) error {
 // decode, for the refusal that names it.
 func unreadableTask(rows []ledger.BrokerRow) string {
 	for _, row := range rows {
-		if _, err := orchestrator.Decode(row.Record); err != nil {
+		if _, err := brokerstate.Decode(row.Record); err != nil {
 			return row.ID
 		}
 	}

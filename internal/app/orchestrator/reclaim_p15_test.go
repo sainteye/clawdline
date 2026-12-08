@@ -14,6 +14,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
@@ -58,7 +61,7 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 	g := git.New()
 
 	now := time.Now().UTC()
-	oldLanded := now.Add(-time.Duration(MergedBranchRetentionSecondsLimit+3600) * time.Second)
+	oldLanded := now.Add(-time.Duration(beatsvc.MergedBranchRetentionSecondsLimit+3600) * time.Second)
 	recentLanded := now.Add(-24 * time.Hour)
 
 	// 1. Eligible: landed >7d, merged into main, no worktree checked out.
@@ -121,22 +124,22 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 		t.Fatal("DeleteRefCAS must refuse non-hex OID")
 	}
 
-	records := []Record{
-		{ID: idEligible, State: StateSuccess, FinishedAt: oldLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idEligible}, Landing: &Landing{State: LandingLanded, Target: "main", At: oldLanded}},
-		{ID: idRecent, State: StateSuccess, FinishedAt: recentLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idRecent}, Landing: &Landing{State: LandingLanded, Target: "main", At: recentLanded}},
-		{ID: idSquash, State: StateSuccess, FinishedAt: oldLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idSquash}, Landing: &Landing{State: LandingIncorporated, Target: "main", At: oldLanded}},
-		{ID: idUnmerged, State: StateSuccess, FinishedAt: oldLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idUnmerged}, Landing: &Landing{State: LandingLanded, Target: "main", At: oldLanded}},
-		{ID: idCheckedOut, State: StateSuccess, FinishedAt: oldLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idCheckedOut}, Landing: &Landing{State: LandingLanded, Target: "main", At: oldLanded}},
+	records := []brokerstate.Record{
+		{ID: idEligible, State: model.StateSuccess, FinishedAt: oldLanded, Worktree: &brokerstate.Worktree{Repository: repo, Branch: "clawdline/task/" + idEligible}, Landing: &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: oldLanded}},
+		{ID: idRecent, State: model.StateSuccess, FinishedAt: recentLanded, Worktree: &brokerstate.Worktree{Repository: repo, Branch: "clawdline/task/" + idRecent}, Landing: &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: recentLanded}},
+		{ID: idSquash, State: model.StateSuccess, FinishedAt: oldLanded, Worktree: &brokerstate.Worktree{Repository: repo, Branch: "clawdline/task/" + idSquash}, Landing: &brokerstate.Landing{State: model.LandingIncorporated, Target: "main", At: oldLanded}},
+		{ID: idUnmerged, State: model.StateSuccess, FinishedAt: oldLanded, Worktree: &brokerstate.Worktree{Repository: repo, Branch: "clawdline/task/" + idUnmerged}, Landing: &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: oldLanded}},
+		{ID: idCheckedOut, State: model.StateSuccess, FinishedAt: oldLanded, Worktree: &brokerstate.Worktree{Repository: repo, Branch: "clawdline/task/" + idCheckedOut}, Landing: &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: oldLanded}},
 	}
 
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: g},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: g},
 			Clock:     func() time.Time { return now },
 		},
 	})
-	rep := ReclaimReport{At: now}
+	rep := resourcesvc.ReclaimReport{At: now}
 	b.ReclaimMergedBranches(ctx, records, &rep, false)
 
 	if _, err := g.RefCommit(ctx, repo, "refs/heads/clawdline/task/"+idEligible); err == nil {
@@ -173,7 +176,7 @@ func TestReclaimRootWorktreesRemovesOldCleanLandedOnly(t *testing.T) {
 	}
 	g := git.New()
 	now := time.Now().UTC()
-	oldTime := now.Add(-time.Duration(RootWorktreeRetentionSecondsLimit+3600) * time.Second)
+	oldTime := now.Add(-time.Duration(brokerstate.RootWorktreeRetentionSecondsLimit+3600) * time.Second)
 
 	makeRootWT := func(name string, created time.Time, dirty bool) string {
 		wtPath := filepath.Join(rootWTDir, name)
@@ -207,20 +210,20 @@ func TestReclaimRootWorktreesRemovesOldCleanLandedOnly(t *testing.T) {
 	recentClean := makeRootWT("recent-clean", now.Add(-24*time.Hour), false)
 
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.Root{Dir: tasksDir}, Git: g},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.Root{Dir: tasksDir}, Git: g},
 			Clock:     func() time.Time { return now },
 		},
-		Host: SessionHost{
-			Processes: &ProcessPortFuncs{
+		Host: brokerstate.SessionHost{
+			Processes: &brokerstate.ProcessPortFuncs{
 				OnUses: func(context.Context, string) string {
 					return "absent"
 				},
 			},
 		},
 	})
-	rep := ReclaimReport{At: now}
-	b.ReclaimRootWorktrees(ctx, &rep, false)
+	rep := resourcesvc.ReclaimReport{At: now}
+	b.ResourceService().ReclaimRootWorktrees(ctx, &rep, brokerstate.RootWorktreeRetentionSecondsLimit*time.Second, false)
 
 	if _, err := os.Stat(oldClean); !os.IsNotExist(err) {
 		t.Fatalf("old clean landed root-worktree should be removed: %v", err)

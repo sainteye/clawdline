@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 )
 
 // A remedy names a route this daemon serves and a credential its gate reads
@@ -29,10 +29,10 @@ func TestEveryRemedyNamesARouteThisDaemonServes(t *testing.T) {
 		}
 		return false
 	}
-	if len(orchestrator.Remedies) == 0 {
+	if len(beatsvc.Remedies) == 0 {
 		t.Fatal("no remedies")
 	}
-	for code, r := range orchestrator.Remedies {
+	for code, r := range beatsvc.Remedies {
 		// A row that names no route is a refusal this build cannot clear. It
 		// owes a reason instead, because "no way out" with nothing after it
 		// is the silence this whole table was written against.
@@ -65,7 +65,7 @@ func TestFollowingEveryRemedyReachesARouteThatIsImplemented(t *testing.T) {
 	s := intOrchServer(t)
 	_, machine := intOrchTokens(t, s)
 	h := s.Handler()
-	for code, r := range orchestrator.Remedies {
+	for code, r := range beatsvc.Remedies {
 		if r.Route == "" {
 			continue
 		}
@@ -119,7 +119,7 @@ func TestTheSuccessionRemedyDoesNotSendAnybodyToTheRouteThatIsNotThere(t *testin
 		t.Errorf("the 501 offers a way out without saying what refuses it: %q", body.Error.Message)
 	}
 
-	rem, ok := orchestrator.RemedyFor("succession_required", map[string]any{})
+	rem, ok := beatsvc.RemedyFor("succession_required", map[string]any{})
 	if !ok {
 		t.Fatal("succession_required has no remedy at all; a caller is told nothing")
 	}
@@ -130,7 +130,7 @@ func TestTheSuccessionRemedyDoesNotSendAnybodyToTheRouteThatIsNotThere(t *testin
 		t.Errorf("the remedy does not say why the obvious substitute fails: %q", rem.Because)
 	}
 	// The control: a remedy that does name a route still carries a line to run.
-	if inv, ok := orchestrator.RemedyFor("stale_inventory", map[string]any{"project": "/p"}); !ok ||
+	if inv, ok := beatsvc.RemedyFor("stale_inventory", map[string]any{"project": "/p"}); !ok ||
 		!inv.Available || inv.Command == "" {
 		t.Fatalf("an available remedy lost its command: %+v", inv)
 	}

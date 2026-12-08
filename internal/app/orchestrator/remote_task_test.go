@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -16,7 +18,7 @@ func TestOpenRemoteTaskAntigravity(t *testing.T) {
 	ctx := context.Background()
 	brokerDir := t.TempDir()
 	projectDir := t.TempDir()
-	taskID := NewUUID()
+	taskID := dispatchsvc.NewUUID()
 
 	var typedSession, typedText string
 	targetSession := session.Session{
@@ -29,11 +31,11 @@ func TestOpenRemoteTaskAntigravity(t *testing.T) {
 
 	var passedAddDirs []string
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Dir: brokerDir,
 		},
-		Host: SessionHost{
-			OwnedChildren: &OwnedChildPortFuncs{
+		Host: brokerstate.SessionHost{
+			OwnedChildren: &brokerstate.OwnedChildPortFuncs{
 				OnOpenSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
 					if cwd != projectDir {
 						t.Fatalf("unexpected cwd: %s", cwd)
@@ -45,7 +47,7 @@ func TestOpenRemoteTaskAntigravity(t *testing.T) {
 			Live: func(ctx context.Context) []session.Session {
 				return []session.Session{targetSession}
 			},
-			TerminalIO: &TerminalPortFuncs{
+			TerminalIO: &brokerstate.TerminalPortFuncs{
 				OnType: func(ctx context.Context, terminalID, text string) error {
 					typedSession = terminalID
 					typedText = text
@@ -110,11 +112,11 @@ func TestOpenSessionAntigravityDefaultsAndOpenedAt(t *testing.T) {
 
 	now := time.Unix(1793957000, 0)
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Clock: func() time.Time { return now },
 		},
-		Host: SessionHost{
-			Settings: &SettingsPolicyPortFuncs{
+		Host: brokerstate.SessionHost{
+			Settings: &brokerstate.SettingsPolicyPortFuncs{
 				OnDefaultModel: func(assistant string) string {
 					if assistant == "antigravity" {
 						return "gemini-3.8-flash"
@@ -122,7 +124,7 @@ func TestOpenSessionAntigravityDefaultsAndOpenedAt(t *testing.T) {
 					return ""
 				},
 			},
-			OwnedChildren: &OwnedChildPortFuncs{
+			OwnedChildren: &brokerstate.OwnedChildPortFuncs{
 				OnOpenSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
 					capturedModel = model
 					capturedPersona = persona
@@ -157,7 +159,7 @@ func TestOpenSessionAntigravityDefaultsAndOpenedAt(t *testing.T) {
 func TestOpenRemoteTaskUnknownAssistant(t *testing.T) {
 	ctx := context.Background()
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Dir: t.TempDir(),
 		},
 	})
@@ -166,7 +168,7 @@ func TestOpenRemoteTaskUnknownAssistant(t *testing.T) {
 		Title:        "Title",
 		Instructions: "Instructions",
 	}
-	_, err := b.OpenRemoteTask(ctx, NewUUID(), t.TempDir(), body)
+	_, err := b.OpenRemoteTask(ctx, dispatchsvc.NewUUID(), t.TempDir(), body)
 	if err == nil || err.Error() != "remote_task_invalid" {
 		t.Fatalf("expected remote_task_invalid, got: %v", err)
 	}
@@ -182,7 +184,7 @@ func TestComposerReadyOwnedSessionStates(t *testing.T) {
 	}
 
 	b := New(Config{
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live: func(ctx context.Context) []session.Session {
 				return []session.Session{current}
 			},

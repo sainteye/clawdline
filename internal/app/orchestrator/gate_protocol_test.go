@@ -21,19 +21,22 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
 )
 
-func gateFixture(t *testing.T, repo string) (*GateOrigin, string, string) {
+func gateFixture(t *testing.T, repo string) (*brokerstate.GateOrigin, string, string) {
 	t.Helper()
 	commit := gitIn(t, repo, "rev-parse", "HEAD")
 	tree := gitIn(t, repo, "rev-parse", "HEAD^{tree}")
 	criteria := "The exact candidate passes its focused checks."
 	digest := digestGate([]byte(criteria))
-	return &GateOrigin{
-		Origin: TaskKindVerificationGate, RoundID: "a7111111-1111-4111-8111-111111111111", Attempt: 0,
+	return &brokerstate.GateOrigin{
+		Origin: brokerstate.TaskKindVerificationGate, RoundID: "a7111111-1111-4111-8111-111111111111", Attempt: 0,
 		BaseCommit: commit,
 		Acceptance: contract.WorkGateAcceptance{Criteria: criteria, Version: 1, Digest: digest},
 		Candidate: contract.WorkGateCandidateReceipt{
@@ -44,10 +47,10 @@ func gateFixture(t *testing.T, repo string) (*GateOrigin, string, string) {
 	}, commit, tree
 }
 
-func gateBriefMap(g *GateOrigin) map[string]any {
+func gateBriefMap(g *brokerstate.GateOrigin) map[string]any {
 	return map[string]any{
-		"kind": TaskKindVerificationGate, "assistant": "codex", "permission_mode": "full",
-		"isolation": IsolationWorktree, "claims": []string{}, "verification_gate": g,
+		"kind": brokerstate.TaskKindVerificationGate, "assistant": "codex", "permission_mode": "full",
+		"isolation": brokerstate.IsolationWorktree, "claims": []string{}, "verification_gate": g,
 	}
 }
 
@@ -125,34 +128,34 @@ func TestGateAdmissionPinsTheCandidateAndReadOnlyLaunch(t *testing.T) {
 	}
 }
 
-func storedGateTask(t *testing.T, b *Broker, repo, id string) (Record, string) {
+func storedGateTask(t *testing.T, b *Broker, repo, id string) (brokerstate.Record, string) {
 	t.Helper()
 	g, commit, _ := gateFixture(t, repo)
 	path := filepath.Join(t.TempDir(), "checker")
 	if err := b.Resources.Git.AddDetachedWorktree(ctxForTest(), repo, path, commit); err != nil {
 		t.Fatal(err)
 	}
-	r := Record{
-		Protocol:        Protocol,
+	r := brokerstate.Record{
+		Protocol:        brokerstate.Protocol,
 		ID:              id,
-		Kind:            TaskKindVerificationGate,
+		Kind:            brokerstate.TaskKindVerificationGate,
 		Assistant:       "codex",
 		PermissionMode:  "ask",
 		Claims:          []string{},
-		Isolation:       IsolationWorktree,
-		LeaseScope:      LeaseWorktree,
+		Isolation:       brokerstate.IsolationWorktree,
+		LeaseScope:      brokerstate.LeaseWorktree,
 		ProjectDir:      repo,
 		Repository:      repo,
 		Title:           "check",
 		Instructions:    "verify",
 		TimeoutMinutes:  30,
 		CreatedAt:       time.Now(),
-		State:           StateBriefed,
-		Worktree:        &Worktree{Repository: repo, Path: path, Base: commit, Head: commit, Detached: true},
+		State:           model.StateBriefed,
+		Worktree:        &brokerstate.Worktree{Repository: repo, Path: path, Base: commit, Head: commit, Detached: true},
 		Dir:             b.Resources.Tasks.Path(id),
 		RecordOwnership: brokerstate.RecordOwnership{Gate: g},
 	}
-	if err := b.Save(ctxForTest(), r, HashSecret(w1Secret), "task.briefed"); err != nil {
+	if err := b.Save(ctxForTest(), r, brokerstate.HashSecret(w1Secret), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r, commit
@@ -160,7 +163,7 @@ func storedGateTask(t *testing.T, b *Broker, repo, id string) (Record, string) {
 
 func ctxForTest() context.Context { return context.Background() }
 
-func gateResultBody(t *testing.T, r Record, artifact string) []byte {
+func gateResultBody(t *testing.T, r brokerstate.Record, artifact string) []byte {
 	t.Helper()
 	claim := contract.WorkGateClaim{Criterion: r.Gate.Acceptance.Criteria, State: contract.WorkGateClaimStatePassed,
 		Evidence: []string{"focused check passed"}, EvidenceArtifacts: []string{}, Reason: ""}
@@ -185,14 +188,14 @@ func TestGateDispatchReplayRefusesADifferentImmutableIdentity(t *testing.T) {
 	repo := gitRepo(t)
 	gate, _, _ := gateFixture(t, repo)
 	id := "a7666666-6666-4666-8666-666666666666"
-	brief := Record{
-		Protocol:            Protocol,
+	brief := brokerstate.Record{
+		Protocol:            brokerstate.Protocol,
 		ID:                  id,
-		Kind:                TaskKindVerificationGate,
+		Kind:                brokerstate.TaskKindVerificationGate,
 		Assistant:           "codex",
 		PermissionMode:      "ask",
 		Claims:              []string{},
-		Isolation:           IsolationWorktree,
+		Isolation:           brokerstate.IsolationWorktree,
 		ProjectDir:          repo,
 		Title:               "check",
 		Instructions:        "verify",
@@ -207,7 +210,7 @@ func TestGateDispatchReplayRefusesADifferentImmutableIdentity(t *testing.T) {
 	}
 	changed := *gate
 	changed.Candidate.Commit = strings.Repeat("f", 40)
-	_, err := b.DispatchGate(context.Background(), GateDispatch{TaskID: id, WorkID: brief.WorkID,
+	_, err := b.DispatchGate(context.Background(), dispatchsvc.GateDispatch{TaskID: id, WorkID: brief.WorkID,
 		Persona: brief.Persona, Gate: changed})
 	if refusalCode(err) != "gate_replay_mismatch" {
 		t.Fatalf("different replay identity = %v", err)
@@ -252,16 +255,16 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	}
 	b.Store = originalStore
 	before, _, _ := b.Record(ctx, id)
-	if before.State != StateBriefed {
+	if before.State != model.StateBriefed {
 		t.Fatalf("settled despite injected boundary: %s", before.State)
 	}
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     b.Store,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
 			Dir:       b.Dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live: b.Live,
 		},
 	})
@@ -270,7 +273,7 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 		t.Fatalf("replay after response loss: %+v, %v", receipt, err)
 	}
 	after, _, _ := b.Record(ctx, id)
-	if after.State != StateSuccess || after.Result == nil || after.Result.GateVerdict == nil || after.Landing != nil {
+	if after.State != model.StateSuccess || after.Result == nil || after.Result.GateVerdict == nil || after.Landing != nil {
 		t.Fatalf("settled gate record: %+v", after)
 	}
 	if _, err := b.ResourceService().PreservationDigest(ctx, id); err != nil {
@@ -339,7 +342,7 @@ func TestGateChangedTreeAndWrongIdentityNeverSettle(t *testing.T) {
 		t.Fatalf("changed tree: %v", err)
 	}
 	after, _, _ := b.Record(ctx, id)
-	if after.State != StateBriefed {
+	if after.State != model.StateBriefed {
 		t.Fatalf("changed tree settled as %s", after.State)
 	}
 }
@@ -382,14 +385,14 @@ func TestGateRespawnHasOnePersistentDescendantAndNeverMovesCandidate(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.State, r.CreatedAt, r.Dir, r.Repository = StateSpawnFailed, time.Now(), b.Resources.Tasks.Path(original), repo
-	if err := b.Save(ctx, r, HashSecret(w1Secret), "task.spawn_failed"); err != nil {
+	r.State, r.CreatedAt, r.Dir, r.Repository = model.StateSpawnFailed, time.Now(), b.Resources.Tasks.Path(original), repo
+	if err := b.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.spawn_failed"); err != nil {
 		t.Fatal(err)
 	}
 	commitFile(t, repo, "head-moved.go", "package a\n")
 
 	var wg sync.WaitGroup
-	results := make(chan Respawned, 2)
+	results := make(chan dispatchsvc.Respawned, 2)
 	errs := make(chan error, 2)
 	for range 2 {
 		wg.Add(1)
@@ -420,7 +423,7 @@ func TestGateRespawnHasOnePersistentDescendantAndNeverMovesCandidate(t *testing.
 	}
 }
 
-type failedGateSettlement struct{ BrokerStorePort }
+type failedGateSettlement struct{ brokerstate.BrokerStorePort }
 
 func (failedGateSettlement) UpdateBrokerTask(context.Context, string, func(ports.BrokerTaskTx, ledger.BrokerRow) (*ledger.BrokerWrite, error)) (ledger.BrokerRow, []int64, error) {
 	return ledger.BrokerRow{}, nil, errors.New("injected settlement write failure")

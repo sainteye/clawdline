@@ -1,6 +1,8 @@
 package orchestrator
 
 import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +26,7 @@ func TestCodexEditingChildMayWriteItsRepositoryMetadata(t *testing.T) {
 		mode, approval string
 		network        bool
 	}{{"edits", "--ask-for-approval on-request", false}, {"full", "--ask-for-approval on-request", true}} {
-		line := strings.Join(permissionArgs(Record{Assistant: "codex", PermissionMode: c.mode, Repository: repo}, tasks, repo, ""), " ")
+		line := strings.Join(permissionArgs(brokerstate.Record{Assistant: "codex", PermissionMode: c.mode, Repository: repo}, tasks, repo, ""), " ")
 		for _, want := range []string{`default_permissions="clawdline-workspace"`,
 			`permissions.clawdline-workspace.extends=":workspace"`, metadata, `"` + tasks + `"="write"`, c.approval} {
 			if !strings.Contains(line, want) {
@@ -59,7 +61,7 @@ func TestCodexEditingChildStartsDespiteUnknownConfigKeys(t *testing.T) {
 		mode    string
 		network bool
 	}{{"edits", false}, {"full", true}} {
-		line := strings.Join(permissionArgs(Record{Assistant: "codex", PermissionMode: c.mode, Repository: repo}, "", repo, ""), " ")
+		line := strings.Join(permissionArgs(brokerstate.Record{Assistant: "codex", PermissionMode: c.mode, Repository: repo}, "", repo, ""), " ")
 		if strings.Contains(line, "--strict-config") {
 			t.Errorf("%s: --strict-config refuses a config.toml with keys this Codex does not know: %s", c.mode, line)
 		}
@@ -79,7 +81,7 @@ func TestCodexChildWithoutMetadataDirectoryKeepsWorkspaceWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, repo := range []string{"", linked} {
-		line := strings.Join(permissionArgs(Record{Assistant: "codex", PermissionMode: "edits", Repository: repo}, "/tmp/tasks", "/tmp/w", ""), " ")
+		line := strings.Join(permissionArgs(brokerstate.Record{Assistant: "codex", PermissionMode: "edits", Repository: repo}, "/tmp/tasks", "/tmp/w", ""), " ")
 		if line != "--ask-for-approval on-request --sandbox workspace-write" {
 			t.Errorf("repository %q: %s", repo, line)
 		}
@@ -92,7 +94,7 @@ func TestAskCodexChildGetsNoMetadataProfile(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if args := permissionArgs(Record{Assistant: "codex", PermissionMode: "ask", Repository: repo}, "/tmp/tasks", repo, ""); len(args) != 0 {
+	if args := permissionArgs(brokerstate.Record{Assistant: "codex", PermissionMode: "ask", Repository: repo}, "/tmp/tasks", repo, ""); len(args) != 0 {
 		t.Fatalf("ask overrides native settings: %v", args)
 	}
 }
@@ -132,7 +134,7 @@ func TestCodexWorktreeChildMayWriteOnlyItsCommitPaths(t *testing.T) {
 
 func TestCodexWorktreeChildWithoutVerifiedCommitPathsGetsNoMetadataGrant(t *testing.T) {
 	r := codexCommitFixture(t)
-	for _, target := range []string{"", BranchName("another-task")} {
+	for _, target := range []string{"", resourcesvc.BranchName("another-task")} {
 		copy := *r.Worktree
 		copy.Branch = target
 		record := r
@@ -157,7 +159,7 @@ func TestMacOSWorktreeGrantRejectsRedirectedRefLock(t *testing.T) {
 	}
 }
 
-func codexCommitFixture(t *testing.T) Record {
+func codexCommitFixture(t *testing.T) brokerstate.Record {
 	t.Helper()
 	r := briefTestRecord()
 	r.Assistant, r.PermissionMode = "codex", "full"
@@ -166,13 +168,13 @@ func codexCommitFixture(t *testing.T) Record {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, branch := filepath.Join(parent, "wt"), BranchName(r.ID)
+	path, branch := filepath.Join(parent, "wt"), resourcesvc.BranchName(r.ID)
 	cmd := exec.Command("git", "-C", r.Repository, "-c", "core.logAllRefUpdates=true", "worktree", "add", "-q", "-b", branch, path)
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git worktree add: %v\n%s", err, out)
 	}
-	r.Worktree = &Worktree{Repository: r.Repository, Path: path, Branch: branch, Base: "base"}
+	r.Worktree = &brokerstate.Worktree{Repository: r.Repository, Path: path, Branch: branch, Base: "base"}
 	return r
 }
 

@@ -7,7 +7,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/icon"
@@ -87,7 +88,7 @@ func (s *sessionCore) projectIcons() *icon.Registry {
 	return nil
 }
 
-func (s *sessionCore) projectHeavyWork(ctx context.Context, tasks []orchestrator.Record, unreadable []orchestrator.Unreadable, err error) daemonports.SessionHeavyWork {
+func (s *sessionCore) projectHeavyWork(ctx context.Context, tasks []brokerstate.Record, unreadable []outboxsvc.Unreadable, err error) daemonports.SessionHeavyWork {
 	if project := s.runtime.Core.ProjectHeavyWork; project != nil {
 		return project(ctx, tasks, unreadable, err)
 	}

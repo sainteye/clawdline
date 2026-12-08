@@ -42,6 +42,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
@@ -162,15 +166,15 @@ func (s *Service) startPairingAgent(w http.ResponseWriter, r *http.Request, raw 
 		return
 	}
 	checked, _ := pairing.CheckOffer(offer)
-	projectDir, err := orchestrator.PairingAgentDir(s.stateDir)
+	projectDir, err := outboxsvc.PairingAgentDir(s.stateDir)
 	if err != nil {
 		log.Printf("cloud: could not make the folder a pairing hand-off starts in: %v", err)
 		httptransport.WriteAuthRefusal(w, http.StatusInternalServerError, "no_folder",
 			"This machine could not make the folder the assistant starts in.")
 		return
 	}
-	run := orchestrator.PairingAgentRun{
-		TaskID:      orchestrator.NewUUID(),
+	run := outboxsvc.PairingAgentRun{
+		TaskID:      dispatchsvc.NewUUID(),
 		Assistant:   assistant,
 		ProjectDir:  projectDir,
 		MachineID:   machineID,
@@ -254,7 +258,7 @@ func (s *Service) cloudPairingAgentTaskRoute(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	id := httptransport.DecodeSegment(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/cloud/pairing/agent/"))
-	if !orchestrator.IsTaskID(id) {
+	if !model.IsTaskID(id) {
 		httptransport.WriteAuthRefusal(w, http.StatusNotFound, "not_found", "No pairing hand-off has that id.")
 		return
 	}
@@ -265,13 +269,13 @@ func (s *Service) cloudPairingAgentTaskRoute(w http.ResponseWriter, r *http.Requ
 				"This daemon has no assistant tasks to read.")
 			return
 		}
-		read = func(ctx context.Context, id string) (orchestrator.Record, error) {
+		read = func(ctx context.Context, id string) (brokerstate.Record, error) {
 			rec, _, err := s.runtime.Broker.Record(ctx, id)
 			return rec, err
 		}
 	}
 	rec, err := read(r.Context(), id)
-	if err != nil || rec.Kind != orchestrator.PairingAgentKind {
+	if err != nil || rec.Kind != outboxsvc.PairingAgentKind {
 		// Another kind of task reads as no task at all.
 		httptransport.WriteAuthRefusal(w, http.StatusNotFound, "not_found", "No pairing hand-off has that id.")
 		return

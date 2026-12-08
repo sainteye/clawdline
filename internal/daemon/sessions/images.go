@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	projectassistant "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -202,7 +203,7 @@ func (s *artifactRoutes) imagesRoute(w http.ResponseWriter, r *http.Request) {
 		// under its reply; a Bot's running agent shows them in that turn's conversation.
 		if s.runtime.Media.WhoAmI != nil {
 			who, e := s.runtime.Media.WhoAmI(ctx, conversation)
-			var ref orchestrator.Refusal
+			var ref model.Refusal
 			switch {
 			case e == nil:
 				session = who.TerminalID

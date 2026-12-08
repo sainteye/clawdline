@@ -28,7 +28,7 @@ func managedCleanupFixture(t *testing.T, count int) (*Broker, []taskresources.Al
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := b.StopResourceWorkers(ctx); err != nil {
+		if err := b.Resources.StopWorkers(ctx); err != nil {
 			t.Error(err)
 		}
 	})
@@ -39,7 +39,7 @@ func managedCleanupFixture(t *testing.T, count int) (*Broker, []taskresources.Al
 	b.Resources.Managed.Owner = func(_ context.Context, _, id string) (taskresources.OwnerState, error) {
 		return owners[id], nil
 	}
-	scope := ResourceOwnerScope()
+	scope := resourcesvc.ResourceOwnerScope()
 	var resources []taskresources.Allocation
 	for range count {
 		id := uuid.NewString()
@@ -74,7 +74,7 @@ func managedCleanupFixture(t *testing.T, count int) (*Broker, []taskresources.Al
 
 func runManagedCleanupForTest(t *testing.T, b *Broker) {
 	t.Helper()
-	b.RequestManagedResourceCleanup(context.Background())
+	b.ResourceService().ScheduleCleanup(context.Background(), false)
 	done := resourcesvc.CleanupProgress(&b.Resources).Done
 	select {
 	case <-done:

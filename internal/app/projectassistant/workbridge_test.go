@@ -19,6 +19,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -146,7 +151,7 @@ func bridgeGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *bridgeRepository, *orchestrator.AssistantCurrent, pa.WorkRequest, *bridgeLauncher) {
+func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *bridgeRepository, *botsvc.AssistantCurrent, pa.WorkRequest, *bridgeLauncher) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -169,9 +174,9 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	key := pa.BotKey{MachineID: "source", BotID: "bot"}
 	scope := pa.ProjectScope{MachineID: key.MachineID, ProjectID: "project", CanonicalID: "canonical", Kind: pa.RepositoryProject}
 	fence := pa.Fence{Key: key, Project: scope, ConversationID: "chat", Generation: 1, BindingID: "binding"}
-	current := &orchestrator.AssistantCurrent{Fence: fence, Feature: pa.FeatureState{Enabled: true}, Source: pa.SourceStatus{MachineID: key.MachineID, State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive},
+	current := &botsvc.AssistantCurrent{Fence: fence, Feature: pa.FeatureState{Enabled: true}, Source: pa.SourceStatus{MachineID: key.MachineID, State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive},
 		Project: pa.ProjectResolution{Scope: scope, Directory: repoDir, Current: true, Available: true}, ActiveTurnID: "turn", DispatchAllowed: true, AllowedClaims: []string{"a.go"}, Assistant: "codex"}
-	authority, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (orchestrator.AssistantCurrent, error) { return *current, nil }, Clock: time.Now})
+	authority, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (botsvc.AssistantCurrent, error) { return *current, nil }, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,24 +186,24 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 		t.Fatal(err)
 	}
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
 			Dir:       dir,
 		},
-		Bots: &orchestrator.BotService{AssistantAuthority: authority},
-		Host: orchestrator.SessionHost{
+		Bots: &botsvc.Service[brokerstate.Record]{AssistantAuthority: authority},
+		Host: brokerstate.SessionHost{
 			Launcher: launcher,
-			Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
+			Settings: brokerstate.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
 			Live: func(context.Context) []session.Session {
 				return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 			},
-			TerminalIO: &orchestrator.TerminalPortFuncs{
+			TerminalIO: &brokerstate.TerminalPortFuncs{
 				OnType:   func(context.Context, string, string) error { return nil },
 				OnScreen: func(context.Context, string) (string, bool) { return string(screen), true },
 			},
 		},
-		Dispatch: orchestrator.LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			ScreenReadEvery: time.Millisecond,
 		},
 	})
@@ -207,7 +212,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{OnWorkChanged: bridge.Sync}
+	broker.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{OnWorkChanged: bridge.Sync}
 	actor, err := authority.Issue(ctx, fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +221,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	return bridge, broker, repository, current, q, launcher
 }
 
-func waitBridgeSpawn(t *testing.T, broker *orchestrator.Broker, id string) orchestrator.Record {
+func waitBridgeSpawn(t *testing.T, broker *orchestrator.Broker, id string) brokerstate.Record {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -225,7 +230,7 @@ func waitBridgeSpawn(t *testing.T, broker *orchestrator.Broker, id string) orche
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.State != orchestrator.StateQueued {
+		if r.State != model.StateQueued {
 			return r
 		}
 		select {
@@ -267,7 +272,7 @@ func TestWorkBridgeKeepsRuntimeReceiptAndPersistsOneResultThroughLanding(t *test
 	bridgeGit(t, r.Worktree.Path, "commit", "-q", "-m", "Scoped fixture delivery")
 	commit := bridgeGit(t, r.Worktree.Path, "rev-parse", "HEAD")
 	const summary = "Outcome: Updated the scoped file.\n\nVerification:\n- Focused check passed.\n\nRemaining: Browser review."
-	if _, err = broker.Settle(ctx, r.ID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: summary}); err != nil {
+	if _, err = broker.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: summary}); err != nil {
 		t.Fatal(err)
 	}
 	link, err = bridge.Status(ctx, q.Actor, r.ID)
@@ -279,7 +284,7 @@ func TestWorkBridgeKeepsRuntimeReceiptAndPersistsOneResultThroughLanding(t *test
 		t.Fatalf("visible result %+v", x.Messages)
 	}
 	bridgeGit(t, r.Repository, "merge", "--ff-only", r.Worktree.Branch)
-	if _, err = broker.Land(ctx, r.ID, orchestrator.LandingRequest{State: "landed", Target: "main", Commit: commit, Machine: true}); err != nil {
+	if _, err = broker.Land(ctx, r.ID, brokerstate.LandingRequest{State: "landed", Target: "main", Commit: commit, Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	link, err = bridge.Status(ctx, q.Actor, r.ID)
@@ -311,7 +316,7 @@ func TestWorkBridgeRecoversAcceptedTaskAfterProjectionFailureAndRestart(t *testi
 	if _, err := bridge.Dispatch(ctx, q); err == nil {
 		t.Fatal("source write failure was hidden")
 	}
-	id := orchestrator.AssistantTaskID(q.Command)
+	id := botsvc.AssistantTaskID(q.Command)
 	r := waitBridgeSpawn(t, broker, id)
 	if r.AssistantOwner == nil {
 		t.Fatalf("broker acceptance lost %+v", r)
@@ -342,8 +347,8 @@ func TestWorkBridgeRecoversAcceptedTaskAfterProjectionFailureAndRestart(t *testi
 func TestWorkBridgeDoesNotReplayPreparedUnknownWithoutBrokerTask(t *testing.T) {
 	bridge, broker, repo, _, q, launcher := newBridgeFixture(t)
 	ctx := context.Background()
-	id := orchestrator.AssistantTaskID(q.Command)
-	prepare := bridgeCommand(q.Command.Key, "bridge-prepare-"+id, orchestrator.AssistantRequestHash(q))
+	id := botsvc.AssistantTaskID(q.Command)
+	prepare := bridgeCommand(q.Command.Key, "bridge-prepare-"+id, botsvc.AssistantRequestHash(q))
 	bot, _ := repo.Bot(ctx, q.Command.Key)
 	if _, err := bridge.commit(ctx, bot, Mutation{Command: prepare, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: id}}); err != nil {
 		t.Fatal(err)
@@ -442,7 +447,7 @@ func TestWorkBridgeBoardLinkCanArriveAfterAcceptance(t *testing.T) {
 				bridgeGit(t, r.Worktree.Path, "add", "a.go")
 				bridgeGit(t, r.Worktree.Path, "commit", "-q", "-m", "Scoped linked delivery")
 				commit = bridgeGit(t, r.Worktree.Path, "rev-parse", "HEAD")
-				if _, err = broker.Settle(ctx, r.ID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One visible result."}); err != nil {
+				if _, err = broker.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One visible result."}); err != nil {
 					t.Fatal(err)
 				}
 				link, err = bridge.Status(ctx, q.Actor, r.ID)
@@ -475,7 +480,7 @@ func TestWorkBridgeBoardLinkCanArriveAfterAcceptance(t *testing.T) {
 			}
 			if phase == "completed" {
 				bridgeGit(t, r.Repository, "merge", "--ff-only", r.Worktree.Branch)
-				if _, err = broker.Land(ctx, r.ID, orchestrator.LandingRequest{State: "landed", Target: "main", Commit: commit, Machine: true}); err != nil {
+				if _, err = broker.Land(ctx, r.ID, brokerstate.LandingRequest{State: "landed", Target: "main", Commit: commit, Machine: true}); err != nil {
 					t.Fatal(err)
 				}
 				link, err = bridge.Status(ctx, q.Actor, r.ID)

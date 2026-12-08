@@ -18,7 +18,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/install"
 	"github.com/sainteye/clawdline/internal/adapters/release"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/config"
 )
 
@@ -55,7 +56,7 @@ func devCommand(args []string) {
 		fmt.Println(cliCopy("ops", "dev.usage", devUsage))
 		os.Exit(0)
 	}
-	if err != nil || fs.NArg() != 0 || (*taskID != "" && !orchestrator.IsTaskID(*taskID)) {
+	if err != nil || fs.NArg() != 0 || (*taskID != "" && !model.IsTaskID(*taskID)) {
 		fmt.Fprintln(os.Stderr, cliCopy("ops", "dev.usage", devUsage))
 		os.Exit(2)
 	}
@@ -280,7 +281,7 @@ func handoffBotDevInstall(stdout, stderr io.Writer, top, commit string, port int
 		fmt.Fprintf(stderr, "clawdline dev install: "+format+"\n", a...)
 		return 1
 	}
-	if taskID != "" && !orchestrator.IsTaskID(taskID) {
+	if taskID != "" && !model.IsTaskID(taskID) {
 		return fail(cliCopy("misc", "callback.task_id_invalid", "--task-id %q is not a lowercase UUID"), taskID)
 	}
 	fallbackCopy := cliCopy("ops", "dev.bot_requires_callback",
@@ -311,7 +312,7 @@ func handoffBotDevInstall(stdout, stderr io.Writer, top, commit string, port int
 	inv := callbackInvocation{
 		port:    port,
 		title:   "Install dev build " + short,
-		intent:  orchestrator.CallbackIntentHeavy,
+		intent:  dispatchsvc.CallbackIntentHeavy,
 		timeout: 30 * time.Minute,
 		dir:     top,
 		taskID:  taskID,

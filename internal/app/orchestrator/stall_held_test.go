@@ -11,6 +11,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	termadapter "github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -89,7 +92,7 @@ func TestABriefingHeldInTheComposerIsPressedAndTheChildSigns(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.run(3 * stallIdleLimit)
-	if r := x.record(); r.State != StateBriefed || r.Verdict != "" {
+	if r := x.record(); r.State != model.StateBriefed || r.Verdict != "" {
 		t.Fatalf("the pressed child that signed is %q (%q)", r.State, r.Verdict)
 	}
 	if presses.count() != 1 {
@@ -111,7 +114,7 @@ func TestABriefingThatNeverLeavesTheComposerEndsSpawnFailed(t *testing.T) {
 		t.Fatalf("typed %q into a composer holding the briefing", got)
 	}
 	r := x.record()
-	if r.State != StateSpawnFailed || !strings.Contains(r.Verdict, "stalled") || !strings.Contains(r.Verdict, "Enter") {
+	if r.State != model.StateSpawnFailed || !strings.Contains(r.Verdict, "stalled") || !strings.Contains(r.Verdict, "Enter") {
 		t.Fatalf("a briefing never submitted ended %q with %q; want spawn_failed naming the held briefing", r.State, r.Verdict)
 	}
 	if r.Notice == nil {
@@ -144,7 +147,7 @@ func TestAPressThatFailsIsRecordedAndTheTaskStillEnds(t *testing.T) {
 	if r.Briefing == nil || !strings.Contains(r.Briefing.EnterError, "input_moved") {
 		t.Fatalf("the failed press is not on the record: %+v", r.Briefing)
 	}
-	if r.State != StateSpawnFailed {
+	if r.State != model.StateSpawnFailed {
 		t.Fatalf("a task whose presses failed is %q, want spawn_failed", r.State)
 	}
 }
@@ -208,7 +211,7 @@ func TestABriefingHeldBehindADialogIsStillPressedWhenTheDialogGoes(t *testing.T)
 	x.run(30 * time.Second) // seen held once
 	x.show(screen(t, "claude-trust"))
 	x.run(5 * time.Minute)
-	if r := x.record(); r.State != StateSpawning {
+	if r := x.record(); r.State != model.StateSpawning {
 		t.Fatalf("a briefing behind a dialog ended %q (%q) before the dialog was answered", r.State, r.Verdict)
 	}
 	x.show(heldScreen(id))
@@ -217,13 +220,13 @@ func TestABriefingHeldBehindADialogIsStillPressedWhenTheDialogGoes(t *testing.T)
 	if presses.count() != 1 {
 		t.Fatalf("after the dialog the held briefing was pressed %d times, want 1", presses.count())
 	}
-	if r := x.record(); r.State != StateSpawning {
+	if r := x.record(); r.State != model.StateSpawning {
 		t.Fatalf("the briefing uncovered after a dialog ended %q (%q); want it pressed and left spawning", r.State, r.Verdict)
 	}
 	if _, err := x.b.Accept(x.ctx, x.id, "s"); err != nil {
 		t.Fatal(err)
 	}
-	if r := x.record(); r.State != StateBriefed {
+	if r := x.record(); r.State != model.StateBriefed {
 		t.Fatalf("the pressed child that signed is %q", r.State)
 	}
 }
@@ -242,14 +245,14 @@ func TestABriefingHeldAcrossADaemonRestartIsPressedAfterIt(t *testing.T) {
 	x.now = x.now.Add(3 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     x.b.Store,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
 			Dir:       x.b.Dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live:       x.b.Live,
-			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: presses.press},
+			TerminalIO: &brokerstate.TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: presses.press},
 		},
 	})
 	x.wire(restarted)
@@ -257,7 +260,7 @@ func TestABriefingHeldAcrossADaemonRestartIsPressedAfterIt(t *testing.T) {
 	presses.after = func(int) { x.show(readingScreen) }
 	x.run(time.Minute)
 	r := x.record()
-	if presses.count() != 1 || r.State != StateSpawning {
+	if presses.count() != 1 || r.State != model.StateSpawning {
 		t.Fatalf("after a restart the held briefing was pressed %d times and is %q (%q); want 1 press, still spawning",
 			presses.count(), r.State, r.Verdict)
 	}
@@ -269,7 +272,7 @@ func TestAHeldBriefingEndsOnlyAGraceAfterItsLastPress(t *testing.T) {
 	id := "b1e10007-0000-4000-8000-000000000007"
 	x, presses := newHeldRig(t, id)
 	for presses.count() < briefEnterLimit {
-		if r := x.record(); r.State != StateSpawning {
+		if r := x.record(); r.State != model.StateSpawning {
 			t.Fatalf("ended %q after %d presses, before the bound %d", r.State, presses.count(), briefEnterLimit)
 		}
 		x.run(30 * time.Second)
@@ -277,13 +280,13 @@ func TestAHeldBriefingEndsOnlyAGraceAfterItsLastPress(t *testing.T) {
 	last := x.record().Briefing.LastEnterAt
 	for x.now.Before(last.Add(time.Duration(briefHeldGraceSecondsLimit)*time.Second - 30*time.Second)) {
 		x.run(30 * time.Second)
-		if r := x.record(); r.State != StateSpawning {
+		if r := x.record(); r.State != model.StateSpawning {
 			t.Fatalf("ended %v after its last press, inside the %ds grace", x.now.Sub(last), briefHeldGraceSecondsLimit)
 		}
 	}
 	x.run(time.Minute)
 	r := x.record()
-	if r.State != StateSpawnFailed {
+	if r.State != model.StateSpawnFailed {
 		t.Fatalf("still %q a grace after the last press", r.State)
 	}
 	if !strings.Contains(r.Verdict, "3 times") || strings.Contains(r.Verdict, "0 more times") {
@@ -304,21 +307,21 @@ func TestTheHeldVerdictSaysWhatHappened(t *testing.T) {
 	x.now = x.now.Add(4 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     x.b.Store,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
 			Dir:       x.b.Dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live:       x.b.Live,
-			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: termIO(x.b).OnSubmitHeld},
+			TerminalIO: &brokerstate.TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: termIO(x.b).OnSubmitHeld},
 		},
 	})
 	x.wire(restarted)
 	x.b = restarted
 	x.run(5 * time.Minute)
 	r := x.record()
-	if r.State != StateSpawnFailed {
+	if r.State != model.StateSpawnFailed {
 		t.Fatalf("state %q", r.State)
 	}
 	for _, want := range []string{"pressed Enter on it 3 times", "dialog", "not running"} {
@@ -349,7 +352,7 @@ func TestAHeldSendIsNotASpawnError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Record.State != StateSpawning || out.Record.Briefing == nil || out.Record.Briefing.HeldSince.IsZero() {
+	if out.Record.State != model.StateSpawning || out.Record.Briefing == nil || out.Record.Briefing.HeldSince.IsZero() {
 		t.Fatalf("a held send: state %q briefing %+v", out.Record.State, out.Record.Briefing)
 	}
 	if out.Record.SpawnError != "" {

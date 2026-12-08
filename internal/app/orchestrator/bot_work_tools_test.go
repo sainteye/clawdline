@@ -13,6 +13,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -62,7 +67,7 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 		}
 		return nil
 	}
-	if _, err := b.Mutate(ctx, r.ID, "test.owned", func(rec *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.owned", func(rec *brokerstate.Record) error {
 		rec.ChildBackend = "owned"
 		rec.ChildTerminalID = "owned:acp:child-cancel"
 		return nil
@@ -79,12 +84,12 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 	runTestGit(t, r.Worktree.Path, "commit", "-m", "WIP commit before cancel")
 
 	wakeCalled := 0
-	testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error {
 		wakeCalled++
 		return nil
 	}
 	changedCalled := 0
-	testBridge(b).OnWorkChanged = func(context.Context, AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkChanged = func(context.Context, botsvc.AssistantWorkSnapshot) error {
 		changedCalled++
 		return nil
 	}
@@ -123,10 +128,10 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.State != StateCancelled {
+	if stored.State != model.StateCancelled {
 		t.Fatalf("stored state = %s, want cancelled", stored.State)
 	}
-	if stored.Landing == nil || stored.Landing.State != LandingPending || !strings.Contains(stored.Landing.Note, "1 commit(s) to look at") {
+	if stored.Landing == nil || stored.Landing.State != model.LandingPending || !strings.Contains(stored.Landing.Note, "1 commit(s) to look at") {
 		t.Fatalf("cancelled branch commits were not preserved in pending landing: %+v", stored.Landing)
 	}
 	if exists, known := b.Resources.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
@@ -170,8 +175,8 @@ func TestBotCancelGateTaskRefusedAndCLIBotCancelAllowed(t *testing.T) {
 	r, _, _ := startAssistantReview(t, b, ctx, q)
 
 	// Mark task as a verification gate task; Bot cancel must refuse it.
-	if _, err := b.Mutate(ctx, r.ID, "test.gate", func(rec *Record) error {
-		rec.Gate = &GateOrigin{}
+	if _, err := b.Mutate(ctx, r.ID, "test.gate", func(rec *brokerstate.Record) error {
+		rec.Gate = &brokerstate.GateOrigin{}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -186,29 +191,29 @@ func TestBotCancelGateTaskRefusedAndCLIBotCancelAllowed(t *testing.T) {
 
 	ownerSession := "11111111-1111-4111-8111-111111111111"
 	otherSession := "22222222-2222-4222-8222-222222222222"
-	testBotHost(b2).OnBotAgent = func(_ context.Context, sessionID string) (BotCaller, bool) {
+	testBotHost(b2).OnBotAgent = func(_ context.Context, sessionID string) (botsvc.BotCaller, bool) {
 		switch sessionID {
 		case ownerSession:
-			return BotCaller{Key: q2.Actor.Fence.Key, Name: "Owner Bot", Assistant: "claude"}, true
+			return botsvc.BotCaller{Key: q2.Actor.Fence.Key, Name: "Owner Bot", Assistant: "claude"}, true
 		case otherSession:
 			otherKey := q2.Actor.Fence.Key
 			otherKey.BotID = "other-bot"
-			return BotCaller{Key: otherKey, Name: "Other", Assistant: "claude"}, true
+			return botsvc.BotCaller{Key: otherKey, Name: "Other", Assistant: "claude"}, true
 		default:
-			return BotCaller{}, false
+			return botsvc.BotCaller{}, false
 		}
 	}
 
 	// Another Bot is refused.
-	if _, err := b2.CancelTask(ctx2, r2.ID, "Wrong Bot", "k-other", CancelCaller{SessionID: otherSession}); err == nil {
+	if _, err := b2.CancelTask(ctx2, r2.ID, "Wrong Bot", "k-other", dispatchsvc.CancelCaller{SessionID: otherSession}); err == nil {
 		t.Fatal("other Bot agent was allowed to cancel task")
 	}
 	// Owning Bot succeeds via CLI path.
-	cancelled, err := b2.CancelTask(ctx2, r2.ID, "Cancelled by Bot CLI", "k-owner", CancelCaller{SessionID: ownerSession})
+	cancelled, err := b2.CancelTask(ctx2, r2.ID, "Cancelled by Bot CLI", "k-owner", dispatchsvc.CancelCaller{SessionID: ownerSession})
 	if err != nil {
 		t.Fatalf("owning Bot CLI cancel failed: %v", err)
 	}
-	if cancelled.Record.State != StateCancelled {
+	if cancelled.Record.State != model.StateCancelled {
 		t.Fatalf("CLI cancelled state = %s, want cancelled", cancelled.Record.State)
 	}
 }
@@ -235,7 +240,7 @@ func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DispatchAssistantRoot: %v", err)
 	}
-	link := AssistantRootLink(a)
+	link := botsvc.AssistantRootLink(a)
 	if link.Agent != "codex" || link.Model != "gpt-5.4" || link.Effort != "high" {
 		t.Fatalf("resolved Root agent/model/effort = (%q, %q, %q), want (codex, gpt-5.4, high)",
 			link.Agent, link.Model, link.Effort)
@@ -251,7 +256,7 @@ func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 	}
 
 	cancelledRoots := 0
-	testBotHost(b).OnCancelBotRoot = func(_ context.Context, got RootAssignment, reason string) error {
+	testBotHost(b).OnCancelBotRoot = func(_ context.Context, got model.RootAssignment, reason string) error {
 		if got.ID == a.ID && reason == "Stop stalled Root" {
 			cancelledRoots++
 		}
@@ -368,8 +373,8 @@ func TestBrokerReportFilesForChildAndRootAndResolvedChildAgent(t *testing.T) {
 		Observation: session.Observation{ObservedAt: now, Freshness: session.FreshnessCurrent},
 	}
 	bRoot.Live = func(context.Context) []session.Session { return []session.Session{row} }
-	var delivered AssistantRootDelivery
-	testBridge(bRoot).OnRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
+	var delivered botsvc.AssistantRootDelivery
+	testBridge(bRoot).OnRootDelivered = func(_ context.Context, d botsvc.AssistantRootDelivery) error {
 		delivered = d
 		return nil
 	}
@@ -385,7 +390,7 @@ func TestBrokerReportFilesForChildAndRootAndResolvedChildAgent(t *testing.T) {
 	if err := os.Remove(rootFileSrc); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bRoot.ReportSessionDeliveryWithReport(ctxRoot, row.ID, "Root finished cleanly.", "", SessionDeliveryLanding{}, session.ReportClose{Decision: "ready"}, []session.ReportFile{rf}); err != nil {
+	if _, err := bRoot.ReportSessionDeliveryWithReport(ctxRoot, row.ID, "Root finished cleanly.", "", contract.BrokerSessionDeliveryLanding{}, session.ReportClose{Decision: "ready"}, []session.ReportFile{rf}); err != nil {
 		t.Fatalf("ReportSessionDeliveryWithReport: %v", err)
 	}
 	// Immediate delivery: no RecoverEffects call needed!
@@ -418,8 +423,8 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	q2.Title = "Finished second task"
 	r2, _, _ := startAssistantReview(t, b, ctx, q2)
 	// Mark r2 terminal so EffectAssistantWorkCompleted with empty payload delivers it.
-	if _, err := b.Mutate(ctx, r2.ID, "test.done", func(rec *Record) error {
-		rec.State = StateSuccess
+	if _, err := b.Mutate(ctx, r2.ID, "test.done", func(rec *brokerstate.Record) error {
+		rec.State = model.StateSuccess
 		rec.FinishedAt = now
 		rec.AssistantReview = nil
 		return nil
@@ -429,11 +434,11 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 
 	var order []string
 	deferFirst := true
-	testBridge(b).OnWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
+	testBridge(b).OnWorkReminded = func(_ context.Context, d botsvc.WorkerReminder, _ model.AssistantOwner) error {
 		order = append(order, "reminder:"+d.TaskID)
 		return nil
 	}
-	testBridge(b).OnWorkCompleted = func(_ context.Context, snap AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(_ context.Context, snap botsvc.AssistantWorkSnapshot) error {
 		if deferFirst {
 			deferFirst = false
 			return errors.New("temporary bot busy")
@@ -443,7 +448,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	}
 
 	// Queue reminder for r1 first, then a deferred completion for r2.
-	remPayload, err := json.Marshal(WorkerReminder{TaskID: r1.ID, Round: 1, Conditions: WorkerUnreportedEarlyIdle, At: now})
+	remPayload, err := json.Marshal(botsvc.WorkerReminder{TaskID: r1.ID, Round: 1, Conditions: model.WorkerUnreportedEarlyIdle, At: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +460,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	}
 	compID, err := b.Store.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.seed", Subject: r2.ID, Payload: []byte(`{}`)},
-		ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
+		ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r2.ID},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -477,7 +482,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	order = nil
 	if _, err := b.Store.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.seed2", Subject: r2.ID, Payload: []byte(`{}`)},
-		ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
+		ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r2.ID},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +496,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 func TestBotCancelUnconfirmedStopKeepsClaimsHeld(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	r, _, _ := startAssistantReview(t, b, ctx, q)
-	if _, err := b.Mutate(ctx, r.ID, "test.owned", func(rec *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.owned", func(rec *brokerstate.Record) error {
 		rec.ChildBackend = "owned"
 		rec.ChildTerminalID = "owned:acp:stop-fail"
 		return nil
@@ -561,7 +566,7 @@ func TestBotCancelRootWhileLauncherStalledClosesNewlyOpenedSession(t *testing.T)
 	}
 	b.Launcher = blocker
 	closedOnRace := make(chan string, 1)
-	testBotHost(b).OnCancelBotRoot = func(_ context.Context, a RootAssignment, _ string) error {
+	testBotHost(b).OnCancelBotRoot = func(_ context.Context, a model.RootAssignment, _ string) error {
 		if a.Executor != nil {
 			closedOnRace <- a.Executor.TerminalID
 		}
@@ -602,7 +607,7 @@ func TestBotCancelRootWhileLauncherStalledClosesNewlyOpenedSession(t *testing.T)
 		t.Fatal("launcher did not close newly opened session after mid-launch cancel")
 	}
 	final, err := b.RootAssignmentByID(ctx, a.ID)
-	if err != nil || final.State != AssignmentFailed || final.Closure == nil || final.Closure.Method != "cancelled" {
+	if err != nil || final.State != model.AssignmentFailed || final.Closure == nil || final.Closure.Method != "cancelled" {
 		t.Fatalf("final Root state after launch race = %+v %v", final, err)
 	}
 }
@@ -614,30 +619,30 @@ func TestCLICancelBotOpenedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancelled := 0
-	testBotHost(b).OnCancelBotRoot = func(context.Context, RootAssignment, string) error { cancelled++; return nil }
+	testBotHost(b).OnCancelBotRoot = func(context.Context, model.RootAssignment, string) error { cancelled++; return nil }
 
 	ownerSession := "33333333-3333-4333-8333-333333333333"
 	otherSession := "44444444-4444-4444-8444-444444444444"
-	testBotHost(b).OnBotAgent = func(_ context.Context, sessionID string) (BotCaller, bool) {
+	testBotHost(b).OnBotAgent = func(_ context.Context, sessionID string) (botsvc.BotCaller, bool) {
 		switch sessionID {
 		case ownerSession:
-			return BotCaller{Key: q.Actor.Fence.Key, Name: "Owner Bot", Assistant: "claude"}, true
+			return botsvc.BotCaller{Key: q.Actor.Fence.Key, Name: "Owner Bot", Assistant: "claude"}, true
 		case otherSession:
 			k := q.Actor.Fence.Key
 			k.BotID = "other-bot"
-			return BotCaller{Key: k, Name: "Other Bot", Assistant: "claude"}, true
+			return botsvc.BotCaller{Key: k, Name: "Other Bot", Assistant: "claude"}, true
 		default:
-			return BotCaller{}, false
+			return botsvc.BotCaller{}, false
 		}
 	}
-	if _, err := b.CancelTask(ctx, a.ID, "Wrong Bot", "k-root-other", CancelCaller{SessionID: otherSession}); err == nil {
+	if _, err := b.CancelTask(ctx, a.ID, "Wrong Bot", "k-root-other", dispatchsvc.CancelCaller{SessionID: otherSession}); err == nil {
 		t.Fatal("other Bot was allowed to CLI-cancel Root")
 	}
-	res, err := b.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", CancelCaller{SessionID: ownerSession})
-	if err != nil || res.Record.State != StateCancelled || cancelled != 1 {
+	res, err := b.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", dispatchsvc.CancelCaller{SessionID: ownerSession})
+	if err != nil || res.Record.State != model.StateCancelled || cancelled != 1 {
 		t.Fatalf("CLI Root cancel = %+v %v (cancelled=%d)", res, err, cancelled)
 	}
-	replay, err := b.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", CancelCaller{SessionID: ownerSession})
+	replay, err := b.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", dispatchsvc.CancelCaller{SessionID: ownerSession})
 	if err != nil || !replay.Replayed || cancelled != 1 {
 		t.Fatalf("CLI Root cancel replay = %+v %v (cancelled=%d)", replay, err, cancelled)
 	}
@@ -654,8 +659,8 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	q2.Claims = []string{}
 	q2.Command.IdempotencyKey = "adopted-second-task"
 	r2, _, _ := startAssistantReview(t, b, ctx, q2)
-	if _, err := b.Mutate(ctx, r2.ID, "test.done", func(rec *Record) error {
-		rec.State = StateSuccess
+	if _, err := b.Mutate(ctx, r2.ID, "test.done", func(rec *brokerstate.Record) error {
+		rec.State = model.StateSuccess
 		rec.FinishedAt = now
 		rec.AssistantReview = nil
 		return nil
@@ -664,16 +669,16 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	}
 
 	var order []string
-	testBridge(b).OnWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
+	testBridge(b).OnWorkReminded = func(_ context.Context, d botsvc.WorkerReminder, _ model.AssistantOwner) error {
 		order = append(order, "reminder:"+d.TaskID)
 		return nil
 	}
-	testBridge(b).OnWorkCompleted = func(_ context.Context, snap AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(_ context.Context, snap botsvc.AssistantWorkSnapshot) error {
 		order = append(order, "completed:"+snap.Link.TaskID)
 		return nil
 	}
 
-	remPayload, _ := json.Marshal(WorkerReminder{TaskID: r1.ID, Round: 1, Conditions: WorkerUnreportedEarlyIdle, At: now})
+	remPayload, _ := json.Marshal(botsvc.WorkerReminder{TaskID: r1.ID, Round: 1, Conditions: model.WorkerUnreportedEarlyIdle, At: now})
 	if _, err := b.Store.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.restart", Subject: r1.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
@@ -682,7 +687,7 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	}
 	if _, err := b.Store.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.restart", Subject: r2.ID, Payload: []byte(`{}`)},
-		ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
+		ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r2.ID},
 	); err != nil {
 		t.Fatal(err)
 	}

@@ -4,24 +4,26 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestAClosedSessionStopsOnlyItsOwnHeavyCallbacks(t *testing.T) {
 	const conversation = "d0000000-0000-4000-8000-000000000001"
 	closed := session.Session{ID: "%1", Assistant: session.AssistantClaude, ConversationID: conversation}
-	callback := func(id, intent, root string, state orchestrator.State) orchestrator.Record {
-		return orchestrator.Record{ID: id, State: state, Callback: &orchestrator.Callback{Intent: intent},
-			Root: &orchestrator.RootRef{SessionID: root, Assistant: "claude"}}
+	callback := func(id, intent, root string, state model.State) brokerstate.Record {
+		return brokerstate.Record{ID: id, State: state, Callback: &model.Callback{Intent: intent},
+			Root: &model.RootRef{SessionID: root, Assistant: "claude"}}
 	}
-	records := []orchestrator.Record{
-		callback("queued-heavy", orchestrator.CallbackIntentHeavy, conversation, orchestrator.StateQueued),
-		callback("running-heavy", orchestrator.CallbackIntentHeavy, conversation, orchestrator.StateBriefed),
-		callback("wait", orchestrator.CallbackIntentWait, conversation, orchestrator.StateQueued),
-		callback("finished-heavy", orchestrator.CallbackIntentHeavy, conversation, orchestrator.StateSuccess),
-		callback("other-root", orchestrator.CallbackIntentHeavy, "e0000000-0000-4000-8000-000000000001", orchestrator.StateQueued),
-		{ID: "child", State: orchestrator.StateBriefed, Root: &orchestrator.RootRef{SessionID: conversation}},
+	records := []brokerstate.Record{
+		callback("queued-heavy", dispatchsvc.CallbackIntentHeavy, conversation, model.StateQueued),
+		callback("running-heavy", dispatchsvc.CallbackIntentHeavy, conversation, model.StateBriefed),
+		callback("wait", dispatchsvc.CallbackIntentWait, conversation, model.StateQueued),
+		callback("finished-heavy", dispatchsvc.CallbackIntentHeavy, conversation, model.StateSuccess),
+		callback("other-root", dispatchsvc.CallbackIntentHeavy, "e0000000-0000-4000-8000-000000000001", model.StateQueued),
+		{ID: "child", State: model.StateBriefed, Root: &model.RootRef{SessionID: conversation}},
 	}
 
 	got := heavyCallbacksOf(records, closed, []session.Session{closed})

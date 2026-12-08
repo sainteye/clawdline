@@ -8,6 +8,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -22,7 +24,7 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 	}
 	bm.Cleanup(func() { _ = st.Close() })
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store: store.NewBrokerStore(st),
 		},
 	})
@@ -31,17 +33,17 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 	start := time.Now().Add(-30 * 24 * time.Hour)
 	for i := 0; i < 3003; i++ {
 		at := start.Add(time.Duration(i) * time.Minute)
-		r := orchestrator.Record{Protocol: orchestrator.Protocol, Assistant: "claude", CreatedAt: at,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, Assistant: "claude", CreatedAt: at,
 			Claims: []string{"internal/app"}, ProjectDir: "/repo", Repository: "/repo",
-			Root: &orchestrator.RootRef{SessionID: "11111111-1111-4111-8111-111111111111", Assistant: "claude"}}
+			Root: &model.RootRef{SessionID: "11111111-1111-4111-8111-111111111111", Assistant: "claude"}}
 		var n *ledger.BrokerNotice
 		if i < 3000 {
 			r.ID = fmt.Sprintf("e0000000-0000-4000-8000-%012d", i)
-			r.Title, r.State, r.FinishedAt = fmt.Sprint("finished ", i), orchestrator.StateSuccess, at.Add(time.Minute)
+			r.Title, r.State, r.FinishedAt = fmt.Sprint("finished ", i), model.StateSuccess, at.Add(time.Minute)
 			n = &ledger.BrokerNotice{ID: "n-" + r.ID, TaskID: r.ID, State: "acknowledged", CreatedAt: at}
 		} else {
 			r.ID = fmt.Sprintf("e1111111-1111-4111-8111-%012d", i)
-			r.Title, r.State = "live", orchestrator.StateBriefed
+			r.Title, r.State = "live", model.StateBriefed
 		}
 		row := ledger.BrokerRow{ID: r.ID, Project: r.ProjectDir, Repository: r.Repository, Assistant: r.Assistant,
 			State: string(r.State), CreatedAt: at, UpdatedAt: at, SecretHash: "h", Record: r.Encode()}

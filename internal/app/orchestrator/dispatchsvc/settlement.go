@@ -60,7 +60,7 @@ func (b *Service) SettleGuarded(ctx context.Context, id string, state model.Stat
 		b.tasks.Outbox.WorkUnitEdge(id, "end", string(state), r.FinishedAt)
 	}
 	if err == nil {
-		b.runtime.RequestManagedResourceCleanup(ctx)
+		b.runtime.ResourceService().ScheduleCleanup(ctx, false)
 	}
 	return r, ids, err
 }

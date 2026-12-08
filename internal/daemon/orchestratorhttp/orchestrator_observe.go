@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
@@ -165,7 +165,7 @@ func (s *Service) Diagnostics(ctx context.Context) *contract.BrokerDiagnostics {
 }
 
 // brokerExecutor is one live observation on the wire.
-func brokerExecutor(taskID string, e orchestrator.Executor) *contract.BrokerExecutor {
+func brokerExecutor(taskID string, e beatsvc.Executor) *contract.BrokerExecutor {
 	out := &contract.BrokerExecutor{
 		TaskID:       taskID,
 		Status:       contract.BrokerExecutorStatus(e.Status),

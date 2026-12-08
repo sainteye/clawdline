@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -69,7 +69,7 @@ func TestCloudCarriesOnlyKeysMarkedByTheLocalRefusalWriter(t *testing.T) {
 			httptransport.WriteAuthRefusal(w, http.StatusConflict, "task_finished", detail)
 		}), true},
 		{"nested broker writer", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{
+			httptransport.WriteBrokerRefusal(w, model.Refusal{
 				Status: http.StatusConflict, Code: "task_finished", Message: detail,
 			})
 		}), true},

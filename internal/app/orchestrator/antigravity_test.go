@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -34,14 +37,14 @@ func TestAntigravityRootAndEffortStayExplicit(t *testing.T) {
 func TestAntigravityComposerDoesNotUseClaudeFallback(t *testing.T) {
 	frame := strings.Repeat("─", 60)
 	idle := "Antigravity CLI 1.4.5\n" + frame + "\n>\n" + frame + "\n? for shortcuts                 Gemini 3.8 Flash · high"
-	if !ComposerReady(idle, session.AssistantAntigravity) || ReadComposer(idle, session.AssistantAntigravity) != ComposerEmpty {
+	if !dispatchsvc.ComposerReady(idle, session.AssistantAntigravity) || brokerstate.ReadComposer(idle, session.AssistantAntigravity) != outboxsvc.ComposerEmpty {
 		t.Fatal("native idle")
 	}
 	draft := strings.Replace(idle, "\n>\n", "\n> retained draft\n", 1)
-	if ComposerReady(draft, session.AssistantAntigravity) || ReadComposer(draft, session.AssistantAntigravity) != ComposerDraft {
+	if dispatchsvc.ComposerReady(draft, session.AssistantAntigravity) || brokerstate.ReadComposer(draft, session.AssistantAntigravity) != outboxsvc.ComposerDraft {
 		t.Fatal("draft overwritten")
 	}
-	if ComposerReady(frame+"\n❯\n"+frame, session.AssistantAntigravity) || ComposerReady(frame+"\n❯\n"+frame, session.Assistant("foreign")) {
+	if dispatchsvc.ComposerReady(frame+"\n❯\n"+frame, session.AssistantAntigravity) || dispatchsvc.ComposerReady(frame+"\n❯\n"+frame, session.Assistant("foreign")) {
 		t.Fatal("Claude fallback")
 	}
 }

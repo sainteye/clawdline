@@ -12,7 +12,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -93,7 +95,7 @@ type SessionLaunchRuntime struct {
 	ResolveSquadSnapshot    func(context.Context, string, string) (json.RawMessage, error)
 	MemoryLaunchText        func(string) string
 	PrepareWorkflow         func(context.Context, string, string, string) (workflowlaunch.Prepared, error)
-	BoardTitles             func(context.Context, string, string, []string, []orchestrator.RootAssignment) (map[string]ownrecords.BoardTitle, error)
+	BoardTitles             func(context.Context, string, string, []string, []model.RootAssignment) (map[string]ownrecords.BoardTitle, error)
 	StartCoordinator        func(http.ResponseWriter, *http.Request, string)
 	ResumeOwnedAssistant    func(http.ResponseWriter, *http.Request, string, string, string, string)
 	PastOwnedAssistant      func(http.ResponseWriter, *http.Request, context.Context, projects.Place, int, string)
@@ -120,8 +122,8 @@ type SessionHeavyWork struct {
 }
 
 type SessionCoreRuntime struct {
-	SessionTasks    func(context.Context, []string) ([]orchestrator.Record, []orchestrator.Unreadable, error)
-	OwedOf          func([]orchestrator.Record, []orchestrator.Unreadable, []session.Session) ([]task.Obligation, error)
+	SessionTasks    func(context.Context, []string) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
+	OwedOf          func([]brokerstate.Record, []outboxsvc.Unreadable, []session.Session) ([]task.Obligation, error)
 	SessionLanguage func(string) string
 	SessionLaunchRuntime
 	SessionMeasureRuntime
@@ -129,8 +131,8 @@ type SessionCoreRuntime struct {
 	Owed                       func(context.Context, []session.Session) ([]task.Obligation, error)
 	TaskPage                   func(context.Context) (contract.TaskList, error)
 	ObserveExecutions          func(context.Context, session.Inventory, []session.Session, []ownrecords.Live) map[string]string
-	ProjectHeavyWork           func(context.Context, []orchestrator.Record, []orchestrator.Unreadable, error) SessionHeavyWork
-	OwnOverlayOf               func(context.Context, []ownrecords.Live, []orchestrator.Record, []orchestrator.Unreadable, error) (ownrecords.Own, error)
+	ProjectHeavyWork           func(context.Context, []brokerstate.Record, []outboxsvc.Unreadable, error) SessionHeavyWork
+	OwnOverlayOf               func(context.Context, []ownrecords.Live, []brokerstate.Record, []outboxsvc.Unreadable, error) (ownrecords.Own, error)
 	WithOwnSessionTitles       func(ownrecords.Snapshot, time.Time) ownrecords.Snapshot
 	LookupDispatchBot          func(context.Context, pa.BotKey) (pa.Bot, error)
 	CachedProjectKey           func(string) (string, bool)

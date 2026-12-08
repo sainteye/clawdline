@@ -49,7 +49,7 @@ func (b *Coordination) RunAssistantRootDelivered(ctx context.Context, e ledger.E
 		}
 	}
 	since := time.Unix(p.At, 0)
-	sink := b.runtime.RootDeliveredSink()
+	sink := b.bots.RootDeliveredSink()
 	if sink == nil {
 		if b.tasks.Now().Sub(since) >= pa.CompletionWakeRetryWindow {
 			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "bot_host_unavailable"}
@@ -92,7 +92,7 @@ func (b *Coordination) RunAssistantRootClosed(ctx context.Context, e ledger.Effe
 		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "root_not_bot_owned"}
 	}
 	if a.BotOwner.DeliveredAt != 0 {
-		if rootChanged := b.runtime.RootChangedSink(); rootChanged != nil {
+		if rootChanged := b.bots.RootChangedSink(); rootChanged != nil {
 			if err := rootChanged(botsvc.HostContext(ctx), a.ID); err != nil {
 				if botsvc.AssistantWorkRefused(pa.Code(err)) || b.tasks.Now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
 					return outboxsvc.Result{State: ledger.EffectFailed, Outcome: string(pa.Code(err))}
@@ -125,7 +125,7 @@ func (b *Coordination) RunAssistantRootClosed(ctx context.Context, e ledger.Effe
 	if err != nil {
 		return botsvc.RootOpenerEffectError(err, b.tasks.Now().Sub(e.CreatedAt))
 	}
-	sink := b.runtime.RootClosedSink()
+	sink := b.bots.RootClosedSink()
 	if sink == nil {
 		if b.tasks.Now().Sub(closedAt) >= pa.CompletionWakeRetryWindow {
 			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "bot_host_unavailable"}
@@ -161,7 +161,7 @@ func (b *Coordination) RunAssistantRootReconciled(ctx context.Context, e ledger.
 	if a.BotOwner == nil {
 		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "root_not_bot_owned"}
 	}
-	sink := b.runtime.RootChangedSink()
+	sink := b.bots.RootChangedSink()
 	if sink == nil {
 		if b.tasks.Now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
 			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "bot_host_unavailable"}

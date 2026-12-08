@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -31,11 +34,11 @@ func TestCallbackAcceptanceDoesNotWaitForResourceAdmission(t *testing.T) {
 		}
 	}
 	req := callbackRequest(t, "e9000000-0000-4000-8000-000000000001", "sh", "-c", `printf execution >> "$1"`, "probe", filepath.Join(t.TempDir(), "execution"))
-	req.Intent = CallbackIntentHeavy
+	req.Intent = dispatchsvc.CallbackIntentHeavy
 	caller, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type answer struct {
-		out Dispatched
+		out dispatchsvc.Dispatched
 		err error
 	}
 	done := make(chan answer, 1)
@@ -54,7 +57,7 @@ func TestCallbackAcceptanceDoesNotWaitForResourceAdmission(t *testing.T) {
 		t.Error("accepted callback waited for resource admission")
 		return
 	}
-	if got.err != nil || got.out.Record.State != StateBriefed || got.out.Record.Callback.PID != 0 {
+	if got.err != nil || got.out.Record.State != model.StateBriefed || got.out.Record.Callback.PID != 0 {
 		t.Fatal(got.out.Record.State, got.err)
 	}
 	cancel()
@@ -64,7 +67,7 @@ func TestCallbackAcceptanceDoesNotWaitForResourceAdmission(t *testing.T) {
 	}
 	once.Do(func() { close(release) })
 	r := settledWithin(t, b, ctx, req.TaskID, 5*time.Second)
-	if r.State != StateSuccess {
+	if r.State != model.StateSuccess {
 		t.Fatal(r.Verdict)
 	}
 	raw, err := os.ReadFile(req.Argv[len(req.Argv)-1])
@@ -77,8 +80,8 @@ func TestCallbackAdmissionFailureIsRecordedAfterItsContextExpires(t *testing.T) 
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
 	r, files := stranded(t, b, ctx, "e9000000-0000-4000-8000-000000000002", 0)
-	r.Callback.Intent = CallbackIntentHeavy
-	if err := b.Save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
+	r.Callback.Intent = dispatchsvc.CallbackIntentHeavy
+	if err := b.Save(ctx, r, brokerstate.HashSecret("fixture"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	attempt, cancel := context.WithCancel(ctx)
@@ -87,9 +90,9 @@ func TestCallbackAdmissionFailureIsRecordedAfterItsContextExpires(t *testing.T) 
 		cancel()
 		return taskresource.Usage{}, context.DeadlineExceeded
 	}
-	b.RunCallbackStart(attempt, ledger.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
+	b.RunCallbackStart(attempt, ledger.Effect{Kind: dispatchsvc.EffectCallbackStart, Subject: r.ID, Attempts: 0})
 	got, _, err := b.Record(ctx, r.ID)
-	if err != nil || got.State != StateFailure || !got.Callback.NotStarted {
+	if err != nil || got.State != model.StateFailure || !got.Callback.NotStarted {
 		t.Fatal("expired admission lost its failure receipt", got.State, err)
 	}
 	if !strings.Contains(got.Verdict, "resource_measurement_interrupted") {
@@ -114,12 +117,12 @@ func TestCallbackCancelledDuringAdmissionNeverStarts(t *testing.T) {
 	}
 	marker := filepath.Join(t.TempDir(), "must-not-run")
 	req := callbackRequest(t, "e9000000-0000-4000-8000-000000000003", "touch", marker)
-	req.Intent = CallbackIntentHeavy
+	req.Intent = dispatchsvc.CallbackIntentHeavy
 	if _, err := b.StartCallback(ctx, req); err != nil {
 		t.Fatal(err)
 	}
 	<-entered
-	if _, err := b.CancelTask(ctx, req.TaskID, "cancel during preparation", "", CancelCaller{Person: true, Principal: "local"}); err != nil {
+	if _, err := b.CancelTask(ctx, req.TaskID, "cancel during preparation", "", dispatchsvc.CancelCaller{Person: true, Principal: "local"}); err != nil {
 		t.Fatal(err)
 	}
 	once.Do(func() { close(release) })
@@ -132,7 +135,7 @@ func TestCallbackCancelledDuringAdmissionNeverStarts(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	got := settledWithin(t, b, ctx, req.TaskID, 3*time.Second)
-	if got.State != StateCancelled {
+	if got.State != model.StateCancelled {
 		t.Fatal(got.State)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {

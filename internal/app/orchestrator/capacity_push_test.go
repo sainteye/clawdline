@@ -10,6 +10,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -28,10 +31,10 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	owe := func(name, state string) int64 {
-		payload, _ := json.Marshal(CapacityPush{Name: name, State: state, Used: 10, Limit: 10,
+		payload, _ := json.Marshal(outboxsvc.CapacityPush{Name: name, State: state, Used: 10, Limit: 10,
 			Title: "容量已滿：" + name, Body: name + " 用了 10／10", Tag: "capacity-" + name})
 		ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, []ledger.Event{{Kind: "capacity.notify", Subject: name}},
-			[]ledger.Effect{{Kind: EffectCapacityPush, Subject: name, Payload: payload}})
+			[]ledger.Effect{{Kind: outboxsvc.EffectCapacityPush, Subject: name, Payload: payload}})
 		if err != nil || len(ids) != 1 {
 			t.Fatalf("record %s: %v %v", name, ids, err)
 		}
@@ -53,10 +56,10 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	var mu sync.Mutex
 	var tags []string
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(later),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
-			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				tags = append(tags, tag)
@@ -73,8 +76,8 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	if len(tags) != 1 || tags[0] != "capacity-store.db" {
 		t.Fatalf("pushed %v; want the never-begun one, once", tags)
 	}
-	sent, _ := later.Tasks.Outbox.Effects(ctx, EffectCapacityPush, "store.db")
-	unknown, _ := later.Tasks.Outbox.Effects(ctx, EffectCapacityPush, "audit.security")
+	sent, _ := later.Tasks.Outbox.Effects(ctx, outboxsvc.EffectCapacityPush, "store.db")
+	unknown, _ := later.Tasks.Outbox.Effects(ctx, outboxsvc.EffectCapacityPush, "audit.security")
 	if len(sent) != 1 || sent[0].State != ledger.EffectDone || sent[0].Outcome != "pushed" {
 		t.Fatalf("the never-begun push: %+v", sent)
 	}
@@ -84,7 +87,7 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	if n, _ := later.EventCount(ctx, "capacity.notify.pushed"); n != 1 {
 		t.Fatalf("%d pushed events", n)
 	}
-	latest, err := usagestore.NewResource(later.DB()).LatestEffects(ctx, EffectCapacityPush)
+	latest, err := usagestore.NewResource(later.DB()).LatestEffects(ctx, outboxsvc.EffectCapacityPush)
 	if err != nil || len(latest) != 2 || latest[0].Subject != "audit.security" || latest[1].Subject != "store.db" {
 		t.Fatalf("latest: %+v %v", latest, err)
 	}

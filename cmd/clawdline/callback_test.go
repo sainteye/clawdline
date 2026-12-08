@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -18,11 +18,11 @@ func TestCallbackArgumentsNameACommandAndATitle(t *testing.T) {
 	if inv.dir != "/w" || inv.timeout != 15*time.Minute || strings.Join(inv.argv, "|") != "sh|-c|deploy && wait" {
 		t.Fatalf("%+v", inv)
 	}
-	if inv.intent != orchestrator.CallbackIntentWait {
+	if inv.intent != dispatchsvc.CallbackIntentWait {
 		t.Fatalf("default intent %q", inv.intent)
 	}
 	heavy, err := callbackArgs([]string{"--title", "Build finished", "--intent", "heavy", "--", "true"}, "/w")
-	if err != nil || heavy.intent != orchestrator.CallbackIntentHeavy {
+	if err != nil || heavy.intent != dispatchsvc.CallbackIntentHeavy {
 		t.Fatalf("heavy intent: %+v, %v", heavy, err)
 	}
 	for _, args := range [][]string{
@@ -51,7 +51,7 @@ func TestANewCallbackIDIsALowercaseUUID(t *testing.T) {
 // result.json.
 func TestAFinishedCallbackIsShownAsACommand(t *testing.T) {
 	var out bytes.Buffer
-	writeTaskView(&out, contract.BrokerTask{ID: "c", Title: "t", Kind: orchestrator.TaskKindCallback,
+	writeTaskView(&out, contract.BrokerTask{ID: "c", Title: "t", Kind: dispatchsvc.TaskKindCallback,
 		State: contract.TaskStateFailure, Verdict: "exit 1 after 3s; last lines:\nboom", Summary: "exit 1 after 3s; last lines:\nboom"})
 	got := out.String()
 	if !strings.Contains(got, "state:        failure — exit 1 after 3s") || strings.Contains(got, "result.json") ||

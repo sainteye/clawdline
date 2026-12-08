@@ -11,6 +11,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -23,7 +28,7 @@ func TestBotWorkerContinuesPastLegacyDeadlineWhileMakingProgress(t *testing.T) {
 	if r.TimeoutMinutes != 0 || !r.Deadline().IsZero() {
 		t.Fatalf("new dispatch carried a wall-clock deadline: %+v", r)
 	}
-	if _, err := b.Mutate(ctx, r.ID, "test.legacy", func(r *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.legacy", func(r *brokerstate.Record) error {
 		r.TimeoutMinutes = 60
 		return nil
 	}); err != nil {
@@ -49,7 +54,7 @@ func TestBotWorkerContinuesPastLegacyDeadlineWhileMakingProgress(t *testing.T) {
 		}
 		b.Pass(ctx)
 		current, _, err := b.Record(ctx, r.ID)
-		if err != nil || current.State != StateBriefed || current.Stalled() {
+		if err != nil || current.State != model.StateBriefed || current.Stalled() {
 			t.Fatalf("worker ended despite %s progress after %v: state=%s, err=%v", signal, now.Sub(r.CreatedAt), current.State, err)
 		}
 	}
@@ -89,8 +94,8 @@ func TestBotWorkerStallsAfterObservedInactivity(t *testing.T) {
 		t.Fatalf("quiet worker did not stall with a distinct outcome: %+v", p)
 	}
 	current, _, err := b.Record(ctx, r.ID)
-	if err != nil || current.State != StateFailure || !current.Stalled() ||
-		current.AssistantReview.EndReason != assistantWorkStalled || NoticeKind(current) != "task_stalled" {
+	if err != nil || current.State != model.StateFailure || !current.Stalled() ||
+		current.AssistantReview.EndReason != assistantWorkStalled || beatsvc.NoticeKind(current) != "task_stalled" {
 		t.Fatalf("wrong settlement for inactivity: %+v %v", current, err)
 	}
 	checkWorkerRecovery(t, current, dirty)
@@ -106,10 +111,10 @@ func TestBotWorkerCanWaitOnItsCallbackPastTheIdleWindow(t *testing.T) {
 	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
 	b.Pass(ctx)
 	id := "5a110006-0000-4000-8000-000000000006"
-	callback := Record{Protocol: Protocol, ID: id, State: StateBriefed, Kind: TaskKindCallback,
+	callback := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, State: model.StateBriefed, Kind: dispatchsvc.TaskKindCallback,
 		Dir: t.TempDir(), CreatedAt: now, TimeoutMinutes: 240,
-		Root:     &RootRef{SessionID: worker.ConversationID},
-		Callback: &Callback{CallingSessionID: worker.ID},
+		Root:     &model.RootRef{SessionID: worker.ConversationID},
+		Callback: &model.Callback{CallingSessionID: worker.ID},
 	}
 	if err := b.Save(ctx, callback, "", "task.queued"); err != nil {
 		t.Fatal(err)
@@ -118,7 +123,7 @@ func TestBotWorkerCanWaitOnItsCallbackPastTheIdleWindow(t *testing.T) {
 	now = now.Add(2 * time.Duration(capacity.MaximumBotWorkerIdleSeconds) * time.Second)
 	b.Pass(ctx)
 	current, _, err := b.Record(ctx, r.ID)
-	if err != nil || current.State != StateBriefed || current.Stalled() {
+	if err != nil || current.State != model.StateBriefed || current.Stalled() {
 		t.Fatalf("live callback did not suspend the worker's idle window: %+v %v", current, err)
 	}
 }
@@ -160,7 +165,7 @@ type stallRig struct {
 
 func newStallRig(t *testing.T, id string) *stallRig {
 	t.Helper()
-	return newStallRigWithHash(t, id, HashSecret("s"))
+	return newStallRigWithHash(t, id, brokerstate.HashSecret("s"))
 }
 
 func newStallRigWithHash(t *testing.T, id, hash string) *stallRig {
@@ -169,9 +174,9 @@ func newStallRigWithHash(t *testing.T, id, hash string) *stallRig {
 	x := &stallRig{t: t, b: b, ctx: ctx, id: id, pane: "%5", keys: &typedKeys{},
 		now: time.Date(2026, 9, 25, 14, 0, 0, 0, time.UTC), screen: stalledScreen}
 	x.wire(b)
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "stalled child", State: StateSpawning,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "stalled child", State: model.StateSpawning,
 		CreatedAt: x.now, Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: x.pane, ChildBackend: "tmux",
-		SpawnedAt: x.now, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
+		SpawnedAt: x.now, Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
 	if err := b.Save(ctx, r, hash, "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +226,7 @@ func (x *stallRig) run(d time.Duration) {
 	}
 }
 
-func (x *stallRig) record() Record {
+func (x *stallRig) record() brokerstate.Record {
 	x.t.Helper()
 	r, _, err := x.b.Record(x.ctx, x.id)
 	if err != nil {
@@ -269,13 +274,13 @@ func TestAChildIdleAfterItsBriefingIsNudgedOnceThenReportedStalled(t *testing.T)
 	if n := x.events("task.nudged"); n != 1 {
 		t.Errorf("task.nudged events = %d, want 1", n)
 	}
-	if r := x.record(); r.State != StateSpawning {
+	if r := x.record(); r.State != model.StateSpawning {
 		t.Fatalf("a nudged child is %q, want still spawning", r.State)
 	}
 
 	x.run(stallIdleLimit + time.Minute)
 	r := x.record()
-	if r.State != StateSpawnFailed || !strings.Contains(r.Verdict, "stalled") {
+	if r.State != model.StateSpawnFailed || !strings.Contains(r.Verdict, "stalled") {
 		t.Fatalf("still idle after the nudge: state %q, verdict %q; want spawn_failed saying stalled", r.State, r.Verdict)
 	}
 	if r.Notice == nil {
@@ -306,7 +311,7 @@ func TestASlowChildThatIsWorkingIsLeftAlone(t *testing.T) {
 	if got := x.nudges(); len(got) != 0 {
 		t.Fatalf("a working child was typed at: %q", got)
 	}
-	if r := x.record(); r.State != StateSpawning || r.Verdict != "" {
+	if r := x.record(); r.State != model.StateSpawning || r.Verdict != "" {
 		t.Fatalf("a working child is %q (%q)", r.State, r.Verdict)
 	}
 	// Idle only between two turns: the clock starts again from the last
@@ -339,7 +344,7 @@ func TestAChildShowingAMenuIsNotTypedAt(t *testing.T) {
 	// though the trust dialog's `❯ No, exit` is a caret session.ReadState
 	// calls an idle prompt.
 	rd := reading{Sessions: map[string]session.Session{x.pane: {ID: x.pane}}}
-	r := Record{ID: x.id, Assistant: "claude", ChildTerminalID: x.pane}
+	r := brokerstate.Record{ID: x.id, Assistant: "claude", ChildTerminalID: x.pane}
 	for _, name := range []string{"claude-trust", "claude-composer"} {
 		x.show(screen(t, name))
 		if x.b.ChildIdle(x.ctx, rd, r) {
@@ -365,7 +370,7 @@ func TestAChildThatSignsAfterTheNudgeIsNotReported(t *testing.T) {
 	// Signed, and then idle at its prompt between two steps of its own.
 	x.run(3 * stallIdleLimit)
 	r := x.record()
-	if r.State != StateBriefed || r.Verdict != "" || r.Notice != nil {
+	if r.State != model.StateBriefed || r.Verdict != "" || r.Notice != nil {
 		t.Fatalf("a child that signed was reported: state %q, verdict %q", r.State, r.Verdict)
 	}
 	if got := x.nudges(); len(got) != 1 {
@@ -382,12 +387,12 @@ func TestANudgeIsNeverRepeatedAcrossARestart(t *testing.T) {
 		t.Fatalf("typed %d lines, want the nudge", len(got))
 	}
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     x.b.Store,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
 			Dir:       x.b.Dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live: x.b.Live,
 		},
 	})
@@ -397,7 +402,7 @@ func TestANudgeIsNeverRepeatedAcrossARestart(t *testing.T) {
 	if got := x.nudges(); len(got) != 1 {
 		t.Fatalf("a restarted daemon nudged again: %q", got)
 	}
-	if r := x.record(); r.State != StateSpawnFailed {
+	if r := x.record(); r.State != model.StateSpawnFailed {
 		t.Fatalf("after the restart the child is %q, want reported", r.State)
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 )
 
 // askCollect is POST …/tasks/<id>/complete: "collect it now", carrying
@@ -26,7 +26,7 @@ func askCollect(stdout, stderr io.Writer, done taskdir.Finished, port int, clien
 		fmt.Fprintln(stderr, "clawdline task finish:", err)
 		return 1
 	}
-	req.Header.Set(orchestrator.HeaderTaskSecret, done.Secret)
+	req.Header.Set(beatsvc.HeaderTaskSecret, done.Secret)
 	res, err := taskHTTPClient(client, 10*time.Second).Do(req)
 	if err != nil {
 		// No loopback in this sandbox, or no daemon on that port: the file is
@@ -122,7 +122,7 @@ func taskCloseInputRevision(dir string, port int, client *http.Client) *int64 {
 	if err != nil {
 		return nil
 	}
-	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
+	req.Header.Set(beatsvc.HeaderTaskSecret, secret)
 	res, err := taskHTTPClient(client, time.Second).Do(req)
 	if err != nil {
 		return nil

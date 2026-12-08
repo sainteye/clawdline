@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"testing"
@@ -24,8 +25,8 @@ import (
 // process, alive, and no recovery takes a live owner's row.
 
 // relayMessage is the one message these tests send.
-func relayMessage() Message {
-	return Message{From: w2Source, To: w2Target, Text: "hello once"}
+func relayMessage() outboxsvc.Message {
+	return outboxsvc.Message{From: w2Source, To: w2Target, Text: "hello once"}
 }
 
 // cancelAt is a broker whose caller goes away at one point of the effect.
@@ -56,7 +57,7 @@ func TestKeystrokesTypedAfterTheClientLeftAreStillRecorded(t *testing.T) {
 	if n := typedLines(t, dir); n != 1 {
 		t.Fatalf("typed %d line(s), want 1", n)
 	}
-	if sent.Stage != StageDelivered || sent.At.IsZero() {
+	if sent.Stage != outboxsvc.StageDelivered || sent.At.IsZero() {
 		t.Fatalf("the answer is %+v; want delivered with a time", sent)
 	}
 	if err := ctx.Err(); err == nil {
@@ -112,7 +113,7 @@ func TestAnEffectItsRequestAbandonedIsSettledByTheBeat(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	msg := relayMessage()
 
-	receipt := domainreceipt.Key{Scope: ScopeMessages, Actor: "machine", Key: "stuck"}
+	receipt := domainreceipt.Key{Scope: outboxsvc.ScopeMessages, Actor: "machine", Key: "stuck"}
 	sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.To + "\x00" + msg.Text))
 	claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), domainreceipt.Policy{}, now)
 	if err != nil || claim.Outcome != domainreceipt.New {
@@ -121,7 +122,7 @@ func TestAnEffectItsRequestAbandonedIsSettledByTheBeat(t *testing.T) {
 	payload, _ := json.Marshal(messageEffect{Target: w2Target, Source: w2Source, Accepted: now.Unix(),
 		Wire: "<clawdline-message>abandoned</clawdline-message>"})
 	if _, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil,
-		[]ledger.Effect{{Kind: EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}}); err != nil {
+		[]ledger.Effect{{Kind: outboxsvc.EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -148,7 +149,7 @@ func TestAnEffectItsRequestAbandonedIsSettledByTheBeat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the key that was stuck answers %v, want the settled answer", err)
 	}
-	if !sent.Replayed || sent.Stage != StageDelivered {
+	if !sent.Replayed || sent.Stage != outboxsvc.StageDelivered {
 		t.Fatalf("the key answers %+v, want the delivered answer replayed", sent)
 	}
 	if n := typedLines(t, dir); n != 1 {
@@ -167,7 +168,7 @@ func TestAnAbandonedAttemptIsCalledUnknownAndNotRepeated(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	msg := relayMessage()
 
-	receipt := domainreceipt.Key{Scope: ScopeMessages, Actor: "machine", Key: "half"}
+	receipt := domainreceipt.Key{Scope: outboxsvc.ScopeMessages, Actor: "machine", Key: "half"}
 	sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.To + "\x00" + msg.Text))
 	if claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), domainreceipt.Policy{}, now); err != nil ||
 		claim.Outcome != domainreceipt.New {
@@ -176,7 +177,7 @@ func TestAnAbandonedAttemptIsCalledUnknownAndNotRepeated(t *testing.T) {
 	payload, _ := json.Marshal(messageEffect{Target: w2Target, Source: w2Source, Accepted: now.Unix(),
 		Wire: "<clawdline-message>half typed</clawdline-message>"})
 	ids, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil,
-		[]ledger.Effect{{Kind: EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}})
+		[]ledger.Effect{{Kind: outboxsvc.EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}})
 	if err != nil || len(ids) != 1 {
 		t.Fatal(err)
 	}
@@ -210,10 +211,10 @@ func TestTheAnswerSaysWhichRungItReached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sent.Stage != StageDelivered {
+	if sent.Stage != outboxsvc.StageDelivered {
 		t.Fatalf("the answer claims %q", sent.Stage)
 	}
-	if sent.Stage == StageObserved || sent.Stage == StageAcknowledged {
+	if sent.Stage == outboxsvc.StageObserved || sent.Stage == outboxsvc.StageAcknowledged {
 		t.Fatal("this daemon cannot know either of those")
 	}
 	if !sent.AcceptedAt.Equal(now) || !sent.At.Equal(now) {

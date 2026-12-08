@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -24,7 +27,7 @@ const (
 	askC = "c0000000-0000-4000-8000-00000000000c"
 )
 
-func ask(t *testing.T, b *Broker, ctx context.Context, req LeaseRequest) LeaseAnswer {
+func ask(t *testing.T, b *Broker, ctx context.Context, req brokerstate.LeaseRequest) dispatchsvc.LeaseAnswer {
 	t.Helper()
 	if req.Holder == "" {
 		req.Holder = "test " + req.RequestID[:1]
@@ -44,36 +47,36 @@ func TestTheCompileSlotQueuesTheSecondAsker(t *testing.T) {
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 
-	first := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA})
+	first := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
 	if first.State != "granted" {
 		t.Fatalf("the first ask on a free slot: %+v", first)
 	}
-	second := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB})
+	second := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB})
 	if second.State != "queued" || second.Position != 1 || second.HoldReason != "holder_proving" {
 		t.Fatalf("the second ask while the slot is held was %+v, want queued at 1", second)
 	}
 	// Still queued while the holder renews, however long the build takes.
 	for i := 0; i < 10; i++ {
 		now = now.Add(20 * time.Second)
-		if _, err := b.Renew(ctx, LeaseOwner{Resource: ResourceCompile, RequestID: askA}); err != nil {
+		if _, err := b.Renew(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 			t.Fatalf("renew: %v", err)
 		}
-		if again := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB}); again.State != "queued" {
+		if again := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}); again.State != "queued" {
 			t.Fatalf("after %s of a renewing holder the waiter was %+v", time.Duration(i+1)*20*time.Second, again)
 		}
 	}
 	// Somebody who is not the holder cannot release it.
-	if _, err := b.Release(ctx, LeaseOwner{Resource: ResourceCompile, RequestID: askC}); refusalCode(err) != "not_holder" {
+	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askC}); refusalCode(err) != "not_holder" {
 		t.Fatalf("a stranger's release: %v", err)
 	}
-	if _, err := b.Release(ctx, LeaseOwner{Resource: ResourceCompile, RequestID: askA}); err != nil {
+	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 		t.Fatal(err)
 	}
-	if got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB}); got.State != "granted" {
+	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}); got.State != "granted" {
 		t.Fatalf("the waiter after the release: %+v", got)
 	}
 	// The old holder's renewal is refused by name: it does not hold it.
-	if _, err := b.Renew(ctx, LeaseOwner{Resource: ResourceCompile, RequestID: askA}); refusalCode(err) != "lease_lost" {
+	if _, err := b.Renew(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); refusalCode(err) != "lease_lost" {
 		t.Fatalf("a renewal after release: %v", err)
 	}
 }
@@ -81,19 +84,19 @@ func TestTheCompileSlotQueuesTheSecondAsker(t *testing.T) {
 func TestCallbackIdentityFollowsTheCompileSlotFromQueueToHolder(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	const callbackID = "c0000000-0000-4000-8000-000000000099"
-	first := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA})
+	first := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
 	if first.State != "granted" {
 		t.Fatal(first)
 	}
-	queued := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB,
+	queued := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB,
 		Session: rootConversation, CallbackTaskID: callbackID})
 	if queued.State != "queued" || len(queued.View.Queue) != 1 || queued.View.Queue[0].CallbackTaskID != callbackID {
 		t.Fatalf("queued identity: %+v", queued)
 	}
-	if _, err := b.Release(ctx, LeaseOwner{Resource: ResourceCompile, RequestID: askA}); err != nil {
+	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 		t.Fatal(err)
 	}
-	granted := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB,
+	granted := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB,
 		Session: rootConversation, CallbackTaskID: callbackID})
 	if granted.State != "granted" || granted.View.Holder == nil || granted.View.Holder.CallbackTaskID != callbackID || granted.View.Holder.Session != rootConversation {
 		t.Fatalf("holder identity: %+v", granted)
@@ -112,27 +115,27 @@ func TestAHolderIsReplacedOnlyOnPositiveEvidence(t *testing.T) {
 	kernel := started // what the kernel says the pid's start is
 	b.testProcesses().OnStart = func(int) time.Time { return kernel }
 
-	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA, PID: os.Getpid(), ProcessStart: started})
+	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA, PID: os.Getpid(), ProcessStart: started})
 	now = now.Add(10 * time.Minute) // no renewal at all: a clock on the work would have expired it
-	if got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB}); got.State != "queued" {
+	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}); got.State != "queued" {
 		t.Fatalf("a lapsed renewal with the process running: %+v", got)
 	}
 	kernel = time.Time{} // the start time cannot be read
-	got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB})
+	got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB})
 	if got.State != "queued" || got.HoldReason != "evidence_unknown" {
 		t.Fatalf("an unreadable process is not a gone one: %+v", got)
 	}
 	kernel = started.Add(time.Hour) // the pid now belongs to a later process
-	if got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB}); got.State != "granted" {
+	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}); got.State != "granted" {
 		t.Fatalf("a holder whose process is gone still held the slot: %+v", got)
 	}
 	// Control: the same lapse with no proof named at all is the renewal's own
 	// word — the heartbeat-only holder is replaced.
 	b2, ctx2 := newTestBroker(t)
 	b2.Clock = b.Clock
-	ask(t, b2, ctx2, LeaseRequest{Resource: ResourceCompile, RequestID: askA})
+	ask(t, b2, ctx2, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
 	now = now.Add(2 * time.Minute)
-	if got := ask(t, b2, ctx2, LeaseRequest{Resource: ResourceCompile, RequestID: askB}); got.State != "granted" {
+	if got := ask(t, b2, ctx2, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}); got.State != "granted" {
 		t.Fatalf("a heartbeat-only holder that stopped renewing: %+v", got)
 	}
 }
@@ -143,21 +146,21 @@ func TestASilentWaiterAtTheHeadIsPassedOver(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
-	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA})
-	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB}) // then never asks again
+	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
+	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}) // then never asks again
 	now = now.Add(10 * time.Second)
-	if got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askC}); got.Position != 2 {
+	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askC}); got.Position != 2 {
 		t.Fatalf("behind a waiter that is still asking, C is %+v", got)
 	}
-	if _, err := b.Release(ctx, LeaseOwner{Resource: ResourceCompile, RequestID: askA}); err != nil {
+	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 		t.Fatal(err)
 	}
 	// Control: while B is still inside its window, C is not granted over it.
-	if got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askC}); got.State != "queued" {
+	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askC}); got.State != "queued" {
 		t.Fatalf("C jumped a waiter that was still asking: %+v", got)
 	}
 	now = now.Add(waiterSilence + time.Second)
-	if got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askC}); got.State != "granted" {
+	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askC}); got.State != "granted" {
 		t.Fatalf("a silent head held C back from a free slot: %+v", got)
 	}
 }
@@ -167,15 +170,15 @@ func TestGoneWaiterDisappearsFromLeasesAndTheNextAskRemovesIt(t *testing.T) {
 	started := time.Unix(1_800_000_000, 0)
 	kernel := started
 	b.testProcesses().OnStart = func(int) time.Time { return kernel }
-	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA})
-	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB,
+	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
+	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB,
 		PID: os.Getpid(), ProcessStart: started})
 	kernel = started.Add(time.Hour) // PID was reused: the original waiter is gone.
 	views, err := b.Leases(ctx)
 	if err != nil || len(views) != 1 || len(views[0].Queue) != 0 {
 		t.Fatalf("gone waiter was shown in leases: %+v, %v", views, err)
 	}
-	got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askC})
+	got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askC})
 	if got.State != "queued" || got.Position != 1 || len(got.View.Queue) != 1 {
 		t.Fatalf("new waiter remained behind a dead PID: %+v", got)
 	}
@@ -187,23 +190,23 @@ func TestTheLandingLeaseIsOneCheckoutsAndHoldsASecondRootBack(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	repoX, repoY := t.TempDir(), t.TempDir()
 	root1, root2 := rootConversation, "4b9b0000-0000-4000-8000-000000000001"
-	if got := ask(t, b, ctx, LeaseRequest{Resource: ResourceLanding, Checkout: repoX, RequestID: askA, Session: root1}); got.State != "granted" {
+	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: repoX, RequestID: askA, Session: root1}); got.State != "granted" {
 		t.Fatalf("root 1: %+v", got)
 	}
-	got := ask(t, b, ctx, LeaseRequest{Resource: ResourceLanding, Checkout: repoX, RequestID: askB, Session: root2})
+	got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: repoX, RequestID: askB, Session: root2})
 	if got.State != "queued" || got.View.Holder == nil || got.View.Holder.Session != root1 {
 		t.Fatalf("root 2 on the same checkout: %+v", got)
 	}
-	if other := ask(t, b, ctx, LeaseRequest{Resource: ResourceLanding, Checkout: repoY, RequestID: askC, Session: root2}); other.State != "granted" {
+	if other := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: repoY, RequestID: askC, Session: root2}); other.State != "granted" {
 		t.Fatalf("another checkout: %+v", other)
 	}
 	// A session named by its terminal is refused by name (#36).
-	_, err := b.Acquire(ctx, LeaseRequest{Resource: ResourceLanding, Checkout: repoX, RequestID: askC, Holder: "x", Session: "%1"})
+	_, err := b.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: repoX, RequestID: askC, Holder: "x", Session: "%1"})
 	if refusalCode(err) != "session_id_is_terminal" {
 		t.Fatalf("a terminal id as a session: %v", err)
 	}
 	// A relative checkout is not a checkout.
-	if _, err := b.Acquire(ctx, LeaseRequest{Resource: ResourceLanding, Checkout: "repo", RequestID: askC, Holder: "x"}); refusalCode(err) != "bad_lease" {
+	if _, err := b.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: "repo", RequestID: askC, Holder: "x"}); refusalCode(err) != "bad_lease" {
 		t.Fatalf("a relative checkout: %v", err)
 	}
 }
@@ -211,14 +214,14 @@ func TestTheLandingLeaseIsOneCheckoutsAndHoldsASecondRootBack(t *testing.T) {
 // The line has a ceiling, and a full line says so to the asker.
 func TestAFullLineRefusesTheNextAsker(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA})
-	for i := 0; i < LeaseQueueLimit; i++ {
+	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
+	for i := 0; i < brokerstate.LeaseQueueLimit; i++ {
 		id := fmt.Sprintf("d0000000-0000-4000-8000-%012x", i)
-		if got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: id}); got.State != "queued" {
+		if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: id}); got.State != "queued" {
 			t.Fatalf("waiter %d: %+v", i, got)
 		}
 	}
-	_, err := b.Acquire(ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askC, Holder: "one too many"})
+	_, err := b.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askC, Holder: "one too many"})
 	if refusalCode(err) != "queue_full" {
 		t.Fatalf("past the limit: %v", err)
 	}
@@ -242,7 +245,7 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 		return 1, 0, nil
 	}
 	r := finished(t, b, ctx, "e1111111-1111-4111-8111-111111111111")
-	for i := 0; i < AttemptLimit-1; i++ {
+	for i := 0; i < brokerstate.AttemptLimit-1; i++ {
 		b.PumpNotices(ctx)
 		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
@@ -254,7 +257,7 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
 	after, _, _ := b.Record(ctx, r.ID)
-	if after.Notice.State != NoticeDeadLetter {
+	if after.Notice.State != model.NoticeDeadLetter {
 		t.Fatalf("notice is %+v", after.Notice)
 	}
 	// The push runs off the pass that decided the dead letter.
@@ -265,7 +268,7 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 		!strings.Contains(pushes[0].body, r.Title) {
 		t.Fatalf("dead-letter pushes: %+v", pushes)
 	}
-	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectDeadLetterPush, r.ID)
+	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectDeadLetterPush, r.ID)
 	if err != nil || len(effects) != 1 || effects[0].State != "done" {
 		t.Fatalf("the push is not one finished effect: %v %+v", err, effects)
 	}
@@ -293,12 +296,12 @@ func TestADeadLetterCanBeRearmedByHand(t *testing.T) {
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	r := finished(t, b, ctx, "f1111111-1111-4111-8111-111111111111")
-	for i := 0; i < AttemptLimit+1; i++ {
+	for i := 0; i < brokerstate.AttemptLimit+1; i++ {
 		b.PumpNotices(ctx)
 		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
 	list, err := b.Completions(ctx, false)
-	if err != nil || len(list) != 1 || list[0].Notice.State != NoticeDeadLetter {
+	if err != nil || len(list) != 1 || list[0].Notice.State != model.NoticeDeadLetter {
 		t.Fatalf("pending list: %v %+v", err, list)
 	}
 	if got, _, err := b.Rearm(ctx, "", false); err != nil || len(got) != 0 {
@@ -309,12 +312,12 @@ func TestADeadLetterCanBeRearmedByHand(t *testing.T) {
 		t.Fatalf("rearm: %v %v", got, err)
 	}
 	mid, _, _ := b.Record(ctx, r.ID)
-	if mid.Notice.State != NoticePending || mid.Notice.Attempts != 0 || mid.Notice.ID != list[0].Notice.ID {
+	if mid.Notice.State != model.NoticePending || mid.Notice.Attempts != 0 || mid.Notice.ID != list[0].Notice.ID {
 		t.Fatalf("re-armed notice: %+v", mid.Notice)
 	}
 	here = true
 	b.PumpNotices(ctx)
-	if after, _, _ := b.Record(ctx, r.ID); after.Notice.State != NoticeDelivered || typed != 1 {
+	if after, _, _ := b.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered || typed != 1 {
 		t.Fatalf("after re-arming with the root back: %+v typed %d", after.Notice, typed)
 	}
 }
@@ -325,18 +328,18 @@ func TestAChildsNotifyPushesToItsRoot(t *testing.T) {
 	var terminal string
 	b.testNotifications().OnPush = func(_ context.Context, _, _, term, _ string) (int, int, error) { terminal = term; return 1, 0, nil }
 	id := "a2111111-1111-4111-8111-111111111111"
-	r := Record{
-		Protocol:        Protocol,
+	r := brokerstate.Record{
+		Protocol:        brokerstate.Protocol,
 		ID:              id,
 		Assistant:       "claude",
 		Title:           "t",
-		State:           StateBriefed,
+		State:           model.StateBriefed,
 		CreatedAt:       time.Now(),
 		Claims:          []string{},
-		Root:            &RootRef{SessionID: rootConversation, Assistant: "claude"},
+		Root:            &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 		RecordOwnership: brokerstate.RecordOwnership{RootTerminalID: "%1"},
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.AgentNotify(ctx, id, "s", "done", "it is done"); err != nil {
@@ -369,10 +372,10 @@ func TestAFileWaitIsToldAndReleased(t *testing.T) {
 	typed := map[string][]string{}
 	termIO(b).OnType = func(_ context.Context, term, text string) error { typed[term] = append(typed[term], text); return nil }
 	repo := t.TempDir()
-	req := WaitRequest{Repository: repo, Paths: []string{"b.go", repo + "/a.go", "a.go"}, Owner: owner, Waiter: waiter,
+	req := dispatchsvc.WaitRequest{Repository: repo, Paths: []string{"b.go", repo + "/a.go", "a.go"}, Owner: owner, Waiter: waiter,
 		Reason: "I edit a.go next", ReleaseCondition: "your commit lands"}
 
-	if _, err := b.RegisterWait(ctx, WaitRequest{Repository: repo, Paths: []string{"a.go"}, Owner: "%1", Waiter: waiter,
+	if _, err := b.RegisterWait(ctx, dispatchsvc.WaitRequest{Repository: repo, Paths: []string{"a.go"}, Owner: "%1", Waiter: waiter,
 		Reason: "r", ReleaseCondition: "c"}); refusalCode(err) != "session_id_is_terminal" {
 		t.Fatalf("an owner named by terminal: %v", err)
 	}
@@ -433,28 +436,28 @@ func TestTheDetachedDoorTakesOnlyUnattendedBriefs(t *testing.T) {
 // a fallback — and never written.
 func TestTheHouseRulesAreProjectedAndTheLocalOneIsNeverWritten(t *testing.T) {
 	dir, legacy := t.TempDir(), t.TempDir()
-	wrote, err := ProjectPolicy(dir)
+	wrote, err := dispatchsvc.ProjectPolicy(dir)
 	if err != nil || !wrote {
 		t.Fatalf("first projection: %v %v", wrote, err)
 	}
-	if wrote, err := ProjectPolicy(dir); err != nil || wrote {
+	if wrote, err := dispatchsvc.ProjectPolicy(dir); err != nil || wrote {
 		t.Fatalf("an unchanged projection wrote again: %v %v", wrote, err)
 	}
-	if err := os.WriteFile(legacy+"/"+PolicyLocalFile, []byte("legacy local"), 0o600); err != nil {
+	if err := os.WriteFile(legacy+"/"+dispatchsvc.PolicyLocalFile, []byte("legacy local"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", legacy)
-	base, local, src := ReadPolicy(dir)
-	if base != string(ShippedPolicy()) || local != "" || src.Local != "none" || src.Base != "next" {
+	base, local, src := dispatchsvc.ReadPolicy(dir)
+	if base != string(dispatchsvc.ShippedPolicy()) || local != "" || src.Local != "none" || src.Base != "next" {
 		t.Fatalf("read %d bytes/%q from %+v", len(base), local, src)
 	}
-	if err := os.WriteFile(dir+"/"+PolicyLocalFile, []byte("mine"), 0o600); err != nil {
+	if err := os.WriteFile(dir+"/"+dispatchsvc.PolicyLocalFile, []byte("mine"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, local, src := ReadPolicy(dir); local != "mine" || src.Local != "next" {
+	if _, local, src := dispatchsvc.ReadPolicy(dir); local != "mine" || src.Local != "next" {
 		t.Fatalf("own local: %q %+v", local, src)
 	}
-	if _, err := os.Stat(legacy + "/" + PolicyBaseFile); !os.IsNotExist(err) {
+	if _, err := os.Stat(legacy + "/" + dispatchsvc.PolicyBaseFile); !os.IsNotExist(err) {
 		t.Fatalf("something was written into the legacy directory: %v", err)
 	}
 }
@@ -463,8 +466,8 @@ func TestCallbackSlotChangesSignalButRetriesAndRenewalsDoNot(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	signals := 0
 	b.Outbox.TaskListChanged = func() { signals++ }
-	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA})
-	req := LeaseRequest{Resource: ResourceCompile, RequestID: askB, CallbackTaskID: "c6000001-0000-4000-8000-000000000001"}
+	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
+	req := brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB, CallbackTaskID: "c6000001-0000-4000-8000-000000000001"}
 	if a := ask(t, b, ctx, req); a.State != "queued" || signals != 1 {
 		t.Fatalf("queued: %+v, signals %d", a, signals)
 	}
@@ -472,14 +475,14 @@ func TestCallbackSlotChangesSignalButRetriesAndRenewalsDoNot(t *testing.T) {
 	if signals != 1 {
 		t.Fatalf("retry emitted %d signals", signals)
 	}
-	if _, err := b.Release(ctx, LeaseOwner{Resource: ResourceCompile, RequestID: askA}); err != nil {
+	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 		t.Fatal(err)
 	}
 	held := ask(t, b, ctx, req)
 	if held.State != "granted" || signals != 2 {
 		t.Fatalf("grant: %+v signals %d", held, signals)
 	}
-	owner := LeaseOwner{Resource: ResourceCompile, RequestID: askB, Phase: "running"}
+	owner := dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askB, Phase: "running"}
 	if _, err := b.Renew(ctx, owner); err != nil {
 		t.Fatal(err)
 	}

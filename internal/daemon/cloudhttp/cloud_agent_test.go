@@ -19,8 +19,11 @@ import (
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -43,7 +46,7 @@ type pairAgentHarness struct {
 	s          *Service
 	routes     *routeHarness
 	offer      domaincloud.PairingOffer
-	dispatched []orchestrator.PairingAgentRun
+	dispatched []outboxsvc.PairingAgentRun
 	completed  int
 	pinned     *adaptercloud.PinnedStore
 }
@@ -76,9 +79,9 @@ func newPairAgentHarness(t *testing.T) *pairAgentHarness {
 	h.pinned = adaptercloud.NewPinnedStore(t.TempDir())
 	h.s = New(Options{StateDir: dir})
 	h.routes = newRouteHarness(t, h.s)
-	h.s.runtime.DispatchPairingAgent = func(_ context.Context, run orchestrator.PairingAgentRun) (orchestrator.Dispatched, error) {
+	h.s.runtime.DispatchPairingAgent = func(_ context.Context, run outboxsvc.PairingAgentRun) (dispatchsvc.Dispatched, error) {
 		h.dispatched = append(h.dispatched, run)
-		return orchestrator.Dispatched{Record: orchestrator.Record{ID: run.TaskID}}, nil
+		return dispatchsvc.Dispatched{Record: brokerstate.Record{ID: run.TaskID}}, nil
 	}
 	pairing := &enrollment.Pairing{
 		AccountID: "usr_test", MachineID: "mac_this-one", Credential: "machine-credential",
@@ -200,7 +203,7 @@ func TestAPairingHandOffToAnotherMachineStartsOneTaskFromTheTemplate(t *testing.
 		TaskID string `json:"task_id"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	if out.Mode != "agent" || !orchestrator.IsTaskID(out.TaskID) || len(h.dispatched) != 1 || h.completed != 0 {
+	if out.Mode != "agent" || !model.IsTaskID(out.TaskID) || len(h.dispatched) != 1 || h.completed != 0 {
 		t.Fatalf("answered %s after %d tasks and %d completions", rec.Body.String(), len(h.dispatched), h.completed)
 	}
 	run := h.dispatched[0]
@@ -214,7 +217,7 @@ func TestAPairingHandOffToAnotherMachineStartsOneTaskFromTheTemplate(t *testing.
 	if run.ProjectDir == "" || (run.Assistant != "claude" && run.Assistant != "codex") {
 		t.Fatalf("project %q, assistant %q", run.ProjectDir, run.Assistant)
 	}
-	brief := orchestrator.PairingAgentInstructions(run.MachineID, run.MachineName, run.Offer)
+	brief := outboxsvc.PairingAgentInstructions(run.MachineID, run.MachineName, run.Offer)
 	quoted, _ := json.Marshal(run.MachineName)
 	for _, want := range []string{"clawdline cloud pair -offer '" + offer + "'", string(quoted), "`mac_build-host-01`"} {
 		if !strings.Contains(brief, want) {
@@ -275,7 +278,7 @@ func TestAPairingHandOffStartsInTheDaemonsOwnFolder(t *testing.T) {
 	if rec.Code != http.StatusOK || len(h.dispatched) != 1 {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	if want := filepath.Join(h.s.stateDir, orchestrator.PairingAgentDirName); h.dispatched[0].ProjectDir != want {
+	if want := filepath.Join(h.s.stateDir, outboxsvc.PairingAgentDirName); h.dispatched[0].ProjectDir != want {
 		t.Fatalf("the assistant starts in %q, want %q", h.dispatched[0].ProjectDir, want)
 	}
 	var out struct {
@@ -296,7 +299,7 @@ func TestAPairingHandOffStartsInTheDaemonsOwnFolder(t *testing.T) {
 func TestAPairingHandOffRecordsTrustForItsFolderOnly(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
-	dir, err := orchestrator.PairingAgentDir(t.TempDir())
+	dir, err := outboxsvc.PairingAgentDir(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +331,7 @@ func TestAPairingHandOffRecordsTrustForItsFolderOnly(t *testing.T) {
 	if err := os.Mkdir(file+".lock", 0o700); err != nil {
 		t.Fatal(err)
 	}
-	other, _ := orchestrator.PairingAgentDir(t.TempDir())
+	other, _ := outboxsvc.PairingAgentDir(t.TempDir())
 	if trust, why := pairAgentTrust("claude", other); trust != pairAgentTrustNotRecorded || !strings.Contains(why, "lock") {
 		t.Fatalf("with the lock held: %q %q", trust, why)
 	}
@@ -350,16 +353,16 @@ func TestAPairingHandOffProgressAnswersOnlyForAHandOff(t *testing.T) {
 	offer := h.offer.Fragment()
 	const pairID = "7ab00050-0000-4000-8000-000000000051"
 	const otherID = "7ab00050-0000-4000-8000-000000000052"
-	brief := orchestrator.PairingAgentInstructions("mac_x", "x", offer)
-	h.s.runtime.ReadPairingTask = func(_ context.Context, id string) (orchestrator.Record, error) {
+	brief := outboxsvc.PairingAgentInstructions("mac_x", "x", offer)
+	h.s.runtime.ReadPairingTask = func(_ context.Context, id string) (brokerstate.Record, error) {
 		switch id {
 		case pairID:
-			return orchestrator.Record{ID: id, Kind: orchestrator.PairingAgentKind, State: orchestrator.StateBriefed,
+			return brokerstate.Record{ID: id, Kind: outboxsvc.PairingAgentKind, State: model.StateBriefed,
 				AcceptedAt: time.Now(), Instructions: brief}, nil
 		case otherID:
-			return orchestrator.Record{ID: id, Kind: "custom", State: orchestrator.StateBriefed, Instructions: "secret work"}, nil
+			return brokerstate.Record{ID: id, Kind: "custom", State: model.StateBriefed, Instructions: "secret work"}, nil
 		}
-		return orchestrator.Record{}, context.Canceled
+		return brokerstate.Record{}, context.Canceled
 	}
 	rec := h.get(t, "/v1/cloud/pairing/agent/"+pairID, true)
 	if rec.Code != http.StatusOK {
@@ -367,7 +370,7 @@ func TestAPairingHandOffProgressAnswersOnlyForAHandOff(t *testing.T) {
 	}
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	if out["state"] != orchestrator.PairingAgentWorking || len(out) != 1 {
+	if out["state"] != outboxsvc.PairingAgentWorking || len(out) != 1 {
 		t.Fatalf("answered %s", rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), offer) || strings.Contains(rec.Body.String(), "clawdline cloud pair") {
@@ -473,11 +476,11 @@ func TestPairingStatusCarriesBoundComparisonWithoutTheOffer(t *testing.T) {
 	offer := h.offer.Fragment()
 	const task = "7ab00050-0000-4000-8000-000000000051"
 	comparison, _ := json.Marshal(map[string]string{"machine_id": "mac_target", "viewer_fingerprint": h.offer.ViewerFingerprint, "machine_fingerprint": "QRST-UVWX-YZ23-4567"})
-	h.s.runtime.ReadPairingTask = func(_ context.Context, id string) (orchestrator.Record, error) {
-		return orchestrator.Record{ID: id, Kind: orchestrator.PairingAgentKind, State: orchestrator.StateSuccess, Instructions: orchestrator.PairingAgentInstructions("mac_target", "Target", offer), Result: &taskdir.Result{Summary: "Paired", PairingComparison: comparison}}, nil
+	h.s.runtime.ReadPairingTask = func(_ context.Context, id string) (brokerstate.Record, error) {
+		return brokerstate.Record{ID: id, Kind: outboxsvc.PairingAgentKind, State: model.StateSuccess, Instructions: outboxsvc.PairingAgentInstructions("mac_target", "Target", offer), Result: &taskdir.Result{Summary: "Paired", PairingComparison: comparison}}, nil
 	}
 	rec := h.get(t, "/v1/cloud/pairing/agent/"+task, true)
-	var out orchestrator.PairingAgentProgress
+	var out outboxsvc.PairingAgentProgress
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil || out.Comparison == nil {
 		t.Fatalf("missing comparison: %d %s", rec.Code, rec.Body.String())
 	}

@@ -16,7 +16,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -29,16 +32,16 @@ import (
 
 // botRootFor stores a Bot-opened Root Assignment whose executor is the
 // pane's current process, as the broker records one it briefed.
-func botRootFor(t *testing.T, s *closeFixture, terminal, id string) orchestrator.RootAssignment {
+func botRootFor(t *testing.T, s *closeFixture, terminal, id string) model.RootAssignment {
 	t.Helper()
 	start := ownrecords.ProcessStart(s.row.PID)
 	if start.IsZero() {
 		t.Fatal("the test process has no readable start time")
 	}
-	a := orchestrator.RootAssignment{ID: id, RequestID: "request-" + id, Assistant: string(s.row.Assistant), Label: "Integrate",
-		State: orchestrator.AssignmentBriefed, Ownership: "independent_root", CreatedAt: start.Unix() - 5,
+	a := model.RootAssignment{ID: id, RequestID: "request-" + id, Assistant: string(s.row.Assistant), Label: "Integrate",
+		State: model.AssignmentBriefed, Ownership: "independent_root", CreatedAt: start.Unix() - 5,
 		BriefedAt: start.Unix() + 1,
-		BotOwner: &orchestrator.RootBotOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "machine", BotID: "atlas"},
+		BotOwner: &model.RootBotOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "machine", BotID: "atlas"},
 			ConversationID: "bot-chat", BindingID: "binding", Generation: 1,
 			Project: pa.ProjectScope{MachineID: "machine", ProjectID: "project", CanonicalID: "canonical", Kind: pa.RepositoryProject}}, BotName: "Dispatcher"}}
 	raw, err := json.Marshal(a)
@@ -65,9 +68,9 @@ func botRootFor(t *testing.T, s *closeFixture, terminal, id string) orchestrator
 
 func explicitCloseActor(t *testing.T, s *closeFixture, repo string, fence pa.Fence) pa.AssistantExecutionActor {
 	t.Helper()
-	auth, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{
-		Current: func(context.Context, pa.BotKey) (orchestrator.AssistantCurrent, error) {
-			return orchestrator.AssistantCurrent{
+	auth, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{
+		Current: func(context.Context, pa.BotKey) (botsvc.AssistantCurrent, error) {
+			return botsvc.AssistantCurrent{
 				Fence: fence, Source: pa.SourceStatus{MachineID: fence.Key.MachineID, State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive},
 				Feature: pa.FeatureState{Enabled: true}, Project: pa.ProjectResolution{Scope: fence.Project, Directory: repo, Current: true, Available: true},
 				ActiveTurnID: "turn", DispatchAllowed: true, Assistant: "claude",
@@ -86,7 +89,7 @@ func explicitCloseActor(t *testing.T, s *closeFixture, repo string, fence pa.Fen
 	return actor
 }
 
-func reportBotRootReady(t *testing.T, s *closeFixture, repo string, a orchestrator.RootAssignment) orchestrator.RootAssignment {
+func reportBotRootReady(t *testing.T, s *closeFixture, repo string, a model.RootAssignment) model.RootAssignment {
 	t.Helper()
 	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		a.ProjectDir, a.BriefedAt = repo, ownrecords.ProcessStart(s.row.PID).Unix()
@@ -96,7 +99,7 @@ func reportBotRootReady(t *testing.T, s *closeFixture, repo string, a orchestrat
 		t.Fatal(err)
 	}
 	if _, err := s.broker.ReportSessionDeliveryWithClose(t.Context(), s.row.ID, "Read-only work finished.", "",
-		orchestrator.SessionDeliveryLanding{}, session.ReportClose{Decision: "ready"}); err != nil {
+		contract.BrokerSessionDeliveryLanding{}, session.ReportClose{Decision: "ready"}); err != nil {
 		t.Fatal(err)
 	}
 	events, err := s.store.LatestEvents(t.Context(), daemonports.EventSessionDelivered, []string{s.row.ID})
@@ -108,7 +111,7 @@ func reportBotRootReady(t *testing.T, s *closeFixture, repo string, a orchestrat
 		t.Fatal(err)
 	}
 	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
-		var current orchestrator.RootAssignment
+		var current model.RootAssignment
 		if err := json.Unmarshal(o.Record, &current); err != nil {
 			return nil, nil, err
 		}
@@ -135,7 +138,7 @@ func closeGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, orchestrator.RootAssignment) {
+func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, model.RootAssignment) {
 	t.Helper()
 	f := newCloseFixture(t)
 	f.row.PID = os.Getpid()
@@ -146,7 +149,7 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, orchestra
 	closeGit(t, f.row.CWD, "init", "-b", "main")
 	closeGit(t, f.row.CWD, "commit", "--allow-empty", "-m", "Base")
 	f.broker.Resources.Git = git.New()
-	f.broker.Processes = orchestrator.ProcessPortFuncs{OnStart: ownrecords.ProcessStart}
+	f.broker.Processes = brokerstate.ProcessPortFuncs{OnStart: ownrecords.ProcessStart}
 	f.runtime.CloseActions = func(string) daemonports.SessionLifecycleCloseActions {
 		return app.Actions{
 			Reading:   app.NewInventoryReading(f.runtime.FreshReading, 0),
@@ -156,8 +159,8 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, orchestra
 	}
 	a := botRootFor(t, f, f.row.ID, "40000000-0000-4000-8000-000000000001")
 	f.evidence.RootAssignment = a.ID
-	f.broker.Sessions = orchestrator.SessionObserverPortFuncs{
-		OnMatchRootWorkProcess: func(root orchestrator.RootAssignment, row session.Session) bool {
+	f.broker.Sessions = brokerstate.SessionObserverPortFuncs{
+		OnMatchRootWorkProcess: func(root model.RootAssignment, row session.Session) bool {
 			return root.ID == a.ID && row.ConversationID == f.row.ConversationID && row.PID == f.row.PID
 		},
 	}
@@ -184,7 +187,7 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, orchestra
 }
 
 func botRootRefusal(err error) (code, field string) {
-	var refusal *orchestrator.BotRootCloseRefusal
+	var refusal *botsvc.BotRootCloseRefusal
 	if errors.As(err, &refusal) {
 		return refusal.Code, refusal.Field
 	}
@@ -230,25 +233,25 @@ func TestABotClosesItsRootOnlyWhenTheAuditSaysSafe(t *testing.T) {
 func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 	for _, tc := range []struct {
 		name, field string
-		change      func(*testing.T, *closeFixture, orchestrator.RootAssignment)
+		change      func(*testing.T, *closeFixture, model.RootAssignment)
 	}{
 		{name: "closes once idle"},
-		{name: "dirty", field: "work_checkout_dirty", change: func(t *testing.T, f *closeFixture, _ orchestrator.RootAssignment) {
+		{name: "dirty", field: "work_checkout_dirty", change: func(t *testing.T, f *closeFixture, _ model.RootAssignment) {
 			if err := os.WriteFile(filepath.Join(f.row.CWD, "draft.txt"), []byte("preserve"), 0600); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{name: "unmerged", field: "work_commit_not_on_target", change: func(t *testing.T, f *closeFixture, _ orchestrator.RootAssignment) {
+		{name: "unmerged", field: "work_commit_not_on_target", change: func(t *testing.T, f *closeFixture, _ model.RootAssignment) {
 			base := closeGit(t, f.row.CWD, "rev-parse", "HEAD")
 			pending := closeGit(t, f.row.CWD, "commit-tree", "HEAD^{tree}", "-p", base, "-m", "Pending")
 			rootReport := f.runtime.RootCloseReport
-			f.runtime.RootCloseReport = func(ctx context.Context, a orchestrator.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
+			f.runtime.RootCloseReport = func(ctx context.Context, a model.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
 				report, at, code := rootReport(ctx, a, row, run, legacy)
 				report.Commit, report.Checkout = pending, f.row.CWD
 				return report, at, code
 			}
 		}},
-		{name: "following run invalidates request", change: func(t *testing.T, f *closeFixture, _ orchestrator.RootAssignment) {
+		{name: "following run invalidates request", change: func(t *testing.T, f *closeFixture, _ model.RootAssignment) {
 			if err := f.store.Append(t.Context(), ledger.Event{Kind: app.EventRunLatest, Subject: f.row.ConversationID, Payload: []byte(`{}`)}); err != nil {
 				t.Fatal(err)
 			}
@@ -288,7 +291,7 @@ func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.change != nil {
-				if stored.Closure != nil || len(f.closed) != 0 || orchestrator.AssistantRootLink(stored).CloseScheduled {
+				if stored.Closure != nil || len(f.closed) != 0 || botsvc.AssistantRootLink(stored).CloseScheduled {
 					t.Fatalf("superseded Root closed or still scheduled: %+v", stored)
 				}
 			} else if stored.Closure == nil || stored.Closure.Forced || stored.Closure.Method != "scheduled" || len(f.closed) != 1 {
@@ -298,11 +301,11 @@ func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 	}
 }
 
-func continueBotCloseRoot(t *testing.T, f *closeFixture, a orchestrator.RootAssignment) {
+func continueBotCloseRoot(t *testing.T, f *closeFixture, a model.RootAssignment) {
 	t.Helper()
 	actor := explicitCloseActor(t, f, f.row.CWD, a.BotOwner.Fence)
 	wrote := false
-	f.broker.TerminalIO = &orchestrator.TerminalPortFuncs{
+	f.broker.TerminalIO = &brokerstate.TerminalPortFuncs{
 		OnType: func(context.Context, string, string) error {
 			t.Fatal("Bot input used an unbound write")
 			return nil
@@ -320,7 +323,7 @@ func continueBotCloseRoot(t *testing.T, f *closeFixture, a orchestrator.RootAssi
 		},
 	}
 	if relayed, err := f.broker.AssistantMessageWork(t.Context(), actor, a.ID, "Please continue this task.", "continue-work"); err != nil ||
-		relayed.Stage != orchestrator.StageDelivered || !wrote {
+		relayed.Stage != outboxsvc.StageDelivered || !wrote {
 		t.Fatalf("follow-up message: %+v %v, typed %t", relayed, err, wrote)
 	}
 }

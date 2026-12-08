@@ -7,7 +7,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/schedule"
 )
 
@@ -182,7 +182,7 @@ func (b *ScheduleBook) fireOne(ctx context.Context, decided schedule.Schedule, f
 	taskID, _, _, warning, err := b.dispatch(ctx, s, fire, "timer")
 	if err != nil {
 		code := "dispatch_failed"
-		var refusal orchestrator.Refusal
+		var refusal model.Refusal
 		if errors.As(err, &refusal) {
 			code = refusal.Code
 		}

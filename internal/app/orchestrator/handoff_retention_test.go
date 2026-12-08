@@ -1,6 +1,8 @@
 package orchestrator
 
 import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"os"
 	"path/filepath"
@@ -10,7 +12,7 @@ import (
 
 // seedPackage stores a handoff record and writes its package directory with
 // one file of the given size.
-func seedPackage(t *testing.T, b *Broker, h Handoff, size int) string {
+func seedPackage(t *testing.T, b *Broker, h brokerstate.Handoff, size int) string {
 	t.Helper()
 	dir := filepath.Join(b.HandoffRoot(), h.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -43,14 +45,14 @@ const (
 
 func TestAHandoffPackageGoesADayAfterItsHandoffEnded(t *testing.T) {
 	b, ctx, clock, _ := stuckBroker(t)
-	ended := seedPackage(t, b, Handoff{ID: idEnded, State: HandoffDelivered}, 1000)
-	failed := seedPackage(t, b, Handoff{ID: idFailed, State: HandoffSpawnFailed}, 500)
-	opening := seedPackage(t, b, Handoff{ID: idOpening, State: HandoffOpening}, 10)
-	boards := seedPackage(t, b, Handoff{ID: idBoards, State: HandoffDelivered, BoardItems: []string{"item"}}, 10)
-	milestone := seedPackage(t, b, Handoff{ID: idMilestone, State: HandoffDelivered, Milestone: true}, 10)
+	ended := seedPackage(t, b, brokerstate.Handoff{ID: idEnded, State: brokerstate.HandoffDelivered}, 1000)
+	failed := seedPackage(t, b, brokerstate.Handoff{ID: idFailed, State: brokerstate.HandoffSpawnFailed}, 500)
+	opening := seedPackage(t, b, brokerstate.Handoff{ID: idOpening, State: brokerstate.HandoffOpening}, 10)
+	boards := seedPackage(t, b, brokerstate.Handoff{ID: idBoards, State: brokerstate.HandoffDelivered, BoardItems: []string{"item"}}, 10)
+	milestone := seedPackage(t, b, brokerstate.Handoff{ID: idMilestone, State: brokerstate.HandoffDelivered, Milestone: true}, 10)
 
 	clock.at = clock.at.Add(24*time.Hour + time.Second)
-	recent := seedPackage(t, b, Handoff{ID: idRecent, State: HandoffDelivered}, 10)
+	recent := seedPackage(t, b, brokerstate.Handoff{ID: idRecent, State: brokerstate.HandoffDelivered}, 10)
 	clock.at = clock.at.Add(23 * time.Hour)
 
 	rep, err := b.SweepHandoffPackages(ctx)
@@ -92,7 +94,7 @@ func TestAPackageNothingProvesEndedIsKept(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "keep.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := Handoff{ID: idEnded, State: HandoffDelivered, Dir: outside, CreatedAt: b.Now().Unix()}
+	h := brokerstate.Handoff{ID: idEnded, State: brokerstate.HandoffDelivered, Dir: outside, CreatedAt: b.Now().Unix()}
 	if err := b.CreateOpened(ctx, ledger.TableHandoffs, idEnded, h.State, h, "handoff.opening", b.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -117,17 +119,17 @@ func TestAPackageNothingProvesEndedIsKept(t *testing.T) {
 
 func TestTheSweepRemovesAtMostItsBatch(t *testing.T) {
 	b, ctx, clock, _ := stuckBroker(t)
-	for i := 0; i < HandoffPackageSweepLimit+2; i++ {
-		id := NewUUID()
-		seedPackage(t, b, Handoff{ID: id, State: HandoffSpawnFailed}, 1)
+	for i := 0; i < brokerstate.HandoffPackageSweepLimit+2; i++ {
+		id := dispatchsvc.NewUUID()
+		seedPackage(t, b, brokerstate.Handoff{ID: id, State: brokerstate.HandoffSpawnFailed}, 1)
 	}
 	clock.at = clock.at.Add(25 * time.Hour)
 	rep, err := b.SweepHandoffPackages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Removed != HandoffPackageSweepLimit || rep.Deferred != 2 {
-		t.Fatalf("report %+v, want %d removed and 2 deferred", rep, HandoffPackageSweepLimit)
+	if rep.Removed != brokerstate.HandoffPackageSweepLimit || rep.Deferred != 2 {
+		t.Fatalf("report %+v, want %d removed and 2 deferred", rep, brokerstate.HandoffPackageSweepLimit)
 	}
 	if rep, _ = b.SweepHandoffPackages(ctx); rep.Removed != 2 {
 		t.Fatalf("second sweep %+v, want the 2 left", rep)

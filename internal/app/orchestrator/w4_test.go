@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
@@ -19,10 +21,10 @@ import (
 func TestARootOwesItsChildsPendingLanding(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "d4000001-0000-4000-8000-000000000001"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"},
-		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	root := session.Session{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}
@@ -33,7 +35,7 @@ func TestARootOwesItsChildsPendingLanding(t *testing.T) {
 	if owed, err := b.Owed(ctx, machine); err != nil || len(owed) != 0 {
 		t.Fatalf("a running child: %+v (%v)", owed, err)
 	}
-	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	owed, err := b.Owed(ctx, machine)
@@ -49,7 +51,7 @@ func TestARootOwesItsChildsPendingLanding(t *testing.T) {
 		t.Fatalf("another session reads %s", c.State)
 	}
 
-	if _, err := b.Land(ctx, id, LandingRequest{State: string(LandingAbandoned), Note: "superseded", Machine: true}); err != nil {
+	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: string(model.LandingAbandoned), Note: "superseded", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	owed, err = b.Owed(ctx, machine)
@@ -68,25 +70,25 @@ func TestAPendingLandingNamesWhoMustMove(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	owned := "d4000002-0000-4000-8000-000000000002"
 	scheduled := "d4000003-0000-4000-8000-000000000003"
-	for _, r := range []Record{
-		{Protocol: Protocol, ID: owned, Assistant: "claude", Title: "t", State: StateBriefed,
+	for _, r := range []brokerstate.Record{
+		{Protocol: brokerstate.Protocol, ID: owned, Assistant: "claude", Title: "t", State: model.StateBriefed,
 			CreatedAt: time.Now(), Claims: []string{"a.go"},
-			Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}},
+			Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}},
 		{
-			Protocol:       Protocol,
+			Protocol:       brokerstate.Protocol,
 			ID:             scheduled,
 			Assistant:      "claude",
 			Title:          "t",
-			State:          StateBriefed,
+			State:          model.StateBriefed,
 			CreatedAt:      time.Now(),
 			Claims:         []string{"b.go"},
 			RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000001-0000-4000-8000-000000000001"},
 		},
 	} {
-		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.Settle(ctx, r.ID, StateSuccess, "done", nil); err != nil {
+		if _, err := b.Settle(ctx, r.ID, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -114,15 +116,15 @@ func TestAPendingLandingNamesWhoMustMove(t *testing.T) {
 func TestAnUnreadableRowMakesWhatIsOwedUnknown(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "d4000004-0000-4000-8000-000000000004"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"},
-		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	corrupt(t, b.Dir, id)
 	owed, err := b.Owed(ctx, nil)
-	var incomplete ErrOwedIncomplete
+	var incomplete outboxsvc.ErrOwedIncomplete
 	if !errors.As(err, &incomplete) || incomplete.Unreadable != 1 || owed != nil {
 		t.Fatalf("owed %+v, err %v; want the incomplete answer", owed, err)
 	}

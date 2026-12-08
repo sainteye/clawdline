@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -29,7 +30,7 @@ func automaticNamingEnabled(values nextconfig.Values) bool {
 // so it outranks the name the receiver's assistant derives from the generic
 // handoff line. It runs after the response; a failure leaves the tab as the
 // assistant names it.
-func (s *Service) NameUntitledHandoff(h orchestrator.Handoff) {
+func (s *Service) NameUntitledHandoff(h brokerstate.Handoff) {
 	if h.Title != "" || !h.Milestone || h.Opened == nil {
 		return
 	}

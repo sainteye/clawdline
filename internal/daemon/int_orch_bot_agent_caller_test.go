@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -37,11 +37,11 @@ type intOrchBotRuntime struct {
 	outputs *intOrchBotOutputs
 }
 
-func (b intOrchBotRuntime) BrokerBotAgent(_ context.Context, conversation string) (orchestrator.BotCaller, bool) {
+func (b intOrchBotRuntime) BrokerBotAgent(_ context.Context, conversation string) (botsvc.BotCaller, bool) {
 	if conversation != intOrchBotAgentConversation {
-		return orchestrator.BotCaller{}, false
+		return botsvc.BotCaller{}, false
 	}
-	return orchestrator.BotCaller{Name: "Scout", Assistant: "claude", Directory: b.dir}, true
+	return botsvc.BotCaller{Name: "Scout", Assistant: "claude", Directory: b.dir}, true
 }
 
 func (b intOrchBotRuntime) BotImageOutputs(conversation string) (app.OutputTools, bool) {

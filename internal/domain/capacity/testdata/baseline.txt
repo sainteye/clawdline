@@ -158,9 +158,7 @@ internal/adapters/transcript.recordReadLimit # read: the tail of one transcript 
 internal/adapters/transcript.statusCacheLimit # read: Claude Code's own per-session status-line cache, where the context reading gets its exact window and the session's cost; a fixed handful of fields rewritten in place, so nothing accumulates behind it and past this it is not read at all (limits N17, the transcript read family)
 internal/app/cloudops.cloudEnvelopeCiphertextLimit # admission: one Cloud answer's ciphertext
 internal/app/orchestrator/beatsvc.(*Service).SubscribeProgress:chan(64) # store: a progress subscriber's buffer (limits N19 buffer class, C3)
-internal/app/orchestrator.MilestoneSummaryLimit # admission: the most bytes a milestone handoff's summary may have; a longer one is a 422 bad_milestone_summary and nothing opens (limits N76)
 internal/app/orchestrator/brokerstate.MilestoneSummaryLimit # admission: the most bytes a milestone handoff's summary may have; a longer one is a 422 bad_milestone_summary and nothing opens (limits N76)
-internal/app/orchestrator.AttemptLimit # parameter: completion notice attempts before dead letter, spent on either ladder and never on a hold (limits N7: a dead letter is pushed once, W5, and counted in the Settings page's capacity block, C4)
 internal/app/orchestrator/brokerstate.AttemptLimit # parameter: completion notice attempts before dead letter, spent on either ladder and never on a hold (limits N7: a dead letter is pushed once, W5, and counted in the Settings page's capacity block, C4)
 internal/app/orchestrator/brokerstate.MaxAckWait # parameter: the longest this broker waits between two typings of one completion notice, and so the top rung of the delivered ladder; what it waits for is a root finishing a turn and answering, which asking again inside a minute does not help
 internal/app/orchestrator/beatsvc.MaxChoosingHold # parameter: how long one completion notice is held, without spending an attempt, while its root shows something waiting to be answered; at it the notice goes to dead letter with the reason and the ceiling on it and the person is pushed; nothing accumulates (limits N7)
@@ -189,7 +187,6 @@ internal/app/orchestrator/brokerstate.NotifyTaskLimit # parameter: agent pushes 
 internal/app/orchestrator/brokerstate.NotifyTitleLimit # admission: one agent push title
 internal/app/orchestrator/brokerstate.ProgressLimit # admission: one progress note (limits N5: the file path drops it silently, W1 G34)
 internal/app/orchestrator/brokerstate.ReadyLimit # parameter: how long a child has to reach a prompt
-internal/app/orchestrator.RespawnLimit # parameter: retries descending from one dispatch
 internal/app/orchestrator/dispatchsvc.RespawnLimit # parameter: retries descending from one dispatch
 internal/app/orchestrator/beatsvc.reclaimForeignLimit # page: foreign checkouts one sweep report names; the count is whole (W6, limits N11)
 internal/app/orchestrator/beatsvc.ReclaimSweepLimit # parameter: subjects one reclamation sweep asks git about; the rest are the next sweep's (W6, broker-design #29)
@@ -202,7 +199,6 @@ internal/app/orchestrator/dispatchsvc.TitleLimit # admission: a dispatch title (
 internal/app/orchestrator/brokerstate.TodoPageLimit # page: one read of a session's to-do list (T2); the rest are a cursor away, and the table is inside store.db's row
 internal/app/orchestrator/beatsvc.trimStack.limit # page: a panic stack kept in diagnostics
 internal/app/lane.DefaultLimit # admission: writers to terminals at once; a full lane refuses at the door with 429 and nothing accumulates
-internal/app/orchestrator.PolicyLimit # admission: the characters of house rules a briefing carries; past 90% it says near_limit and only the base is cut, never the person's own section
 internal/app/orchestrator/dispatchsvc.PolicyLimit # admission: the characters of house rules a briefing carries; past 90% it says near_limit and only the base is cut, never the person's own section
 internal/domain/auth.MaxPasswordIterations # parameter: the password hash's cost range
 internal/domain/auth.nameLimit # admission: a device name
@@ -335,7 +331,6 @@ internal/adapters/artifacts.MaxLongEdge # page: the long edge of every picture t
 cmd/clawdline.webhookAnswerLimit # read: one Cloud answer to `clawdline webhook fire` (the trigger's 202 or refusal, one delivery status), a few hundred bytes; read to 64 KiB and the rest ignored
 cmd/clawdline.webhookURLFileLimit # read: the --url-file `clawdline webhook fire` reads the webhook URL from, one line of well under 1 KiB
 cmd/clawdline.workBaselineReadLimit # read: a frozen work baseline file, at most workSampleLimit samples of a few hundred bytes; a larger file is refused (limits N74)
-internal/app/orchestrator.CancelReasonLimit # admission: a task cancel's reason, 500 bytes after its whitespace is collapsed; longer is refused 422 reason_too_long, never cut (limits N75)
 internal/app/orchestrator/dispatchsvc.CancelReasonLimit # admission: a task cancel's reason, 500 bytes after its whitespace is collapsed; longer is refused 422 reason_too_long, never cut (limits N75)
 internal/app/orchestrator/dispatchsvc.CancelKeyLimit # admission: a task cancel's Idempotency-Key, 200 characters as a board write's; longer is refused 400 bad_idempotency_key (limits N75)
 internal/daemon/workv2.sessionTodoDecisionReadMillisecondsLimit # parameter: an optional decision projection waits at most 300 ms; on timeout the Session todo answer still returns with decisions_unavailable, and no capacity accumulates

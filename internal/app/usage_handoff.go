@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -244,7 +245,7 @@ func (u *UsageLedger) CompareHandoff(ctx context.Context, since time.Time) (Hand
 			continue
 		}
 		out.MilestoneHandoffs++
-		if h.State == orchestrator.HandoffSpawnFailed {
+		if h.State == brokerstate.HandoffSpawnFailed {
 			out.FailedHandoffs++
 		}
 	}
@@ -259,14 +260,14 @@ func (u *UsageLedger) CompareHandoff(ctx context.Context, since time.Time) (Hand
 // recentHandoffs is the newest handoffs, by id, whenever they were opened: an
 // item finished in the range may have been carried by an older one, and must
 // not be miscounted as plain for want of its record.
-func (u *UsageLedger) recentHandoffs(ctx context.Context) (map[string]orchestrator.Handoff, error) {
+func (u *UsageLedger) recentHandoffs(ctx context.Context) (map[string]brokerstate.Handoff, error) {
 	rows, err := u.Handover.ListOpened(ctx, ledger.TableHandoffs, handoffItemLimit)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]orchestrator.Handoff{}
+	out := map[string]brokerstate.Handoff{}
 	for _, row := range rows {
-		var h orchestrator.Handoff
+		var h brokerstate.Handoff
 		if json.Unmarshal(row.Record, &h) != nil {
 			continue
 		}
@@ -285,7 +286,7 @@ func (u *UsageLedger) recentHandoffs(ctx context.Context) (map[string]orchestrat
 // carriedUnsettled counts the tasks milestone handoffs carried that, a day
 // after the handoff, are still running or still owe a landing: the receipts
 // the sender was meant to keep and settle before it closed.
-func (u *UsageLedger) carriedUnsettled(ctx context.Context, handoffs map[string]orchestrator.Handoff, since, now time.Time) (int, error) {
+func (u *UsageLedger) carriedUnsettled(ctx context.Context, handoffs map[string]brokerstate.Handoff, since, now time.Time) (int, error) {
 	var ids []string
 	for _, h := range handoffs {
 		created := time.Unix(h.CreatedAt, 0)
@@ -306,11 +307,11 @@ func (u *UsageLedger) carriedUnsettled(ctx context.Context, handoffs map[string]
 		if !ok {
 			continue
 		}
-		r, err := orchestrator.Decode(row.Record)
+		r, err := brokerstate.Decode(row.Record)
 		if err != nil {
 			continue
 		}
-		if !r.State.Terminal() || (r.Landing != nil && r.Landing.State == orchestrator.LandingPending) {
+		if !r.State.Terminal() || (r.Landing != nil && r.Landing.State == model.LandingPending) {
 			n++
 		}
 	}

@@ -12,7 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -178,7 +178,7 @@ func TestOverviewIncludesWorkCreatedBeforeTheWindowAndCompletedInsideIt(t *testi
 	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.Local)
 	h.u.Now = func() time.Time { return now }
 	finish := now.AddDate(0, 0, -1)
-	record := orchestrator.Record{SpawnedAt: finish.Add(-time.Hour), FinishedAt: finish, Result: &taskdir.Result{Status: "success"}}
+	record := brokerstate.Record{SpawnedAt: finish.Add(-time.Hour), FinishedAt: finish, Result: &taskdir.Result{Status: "success"}}
 	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestOverviewCountsAgentDispatchesWithoutBackgroundCallbacks(t *testing.T) {
 	h.u.Now = func() time.Time { return now }
 	at := now.AddDate(0, 0, -1)
 	for _, kind := range []string{"callback", "implementation"} {
-		raw, err := json.Marshal(orchestrator.Record{Kind: kind, SpawnedAt: at, FinishedAt: at.Add(10 * time.Minute), Result: &taskdir.Result{Status: "success"}})
+		raw, err := json.Marshal(brokerstate.Record{Kind: kind, SpawnedAt: at, FinishedAt: at.Add(10 * time.Minute), Result: &taskdir.Result{Status: "success"}})
 		if err != nil {
 			t.Fatal(err)
 		}

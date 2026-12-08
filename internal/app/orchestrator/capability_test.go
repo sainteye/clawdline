@@ -9,6 +9,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -35,10 +38,10 @@ func notKnown(name ports.CapabilityName) ports.Capability {
 }
 
 // dispatchOne writes a brief and dispatches it, as a root would.
-func dispatchOne(t *testing.T, b *Broker, ctx context.Context, id string) (Dispatched, error) {
+func dispatchOne(t *testing.T, b *Broker, ctx context.Context, id string) (dispatchsvc.Dispatched, error) {
 	t.Helper()
 	writeBrief(t, b, id, b.Dir, nil)
-	return b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	return b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 }
 
 // ② A fake machine with no terminal to open a child in and no screen to read:
@@ -57,7 +60,7 @@ func TestAMachineThatCannotOpenAChildIsRefusedBeforeAnythingExists(t *testing.T)
 	if refusalCode(err) != "no_child_capability" {
 		t.Fatalf("dispatch answered %v, want no_child_capability", err)
 	}
-	ref := err.(Refusal)
+	ref := err.(model.Refusal)
 	if ref.Status != 409 {
 		t.Fatalf("status %d", ref.Status)
 	}
@@ -74,7 +77,7 @@ func TestAMachineThatCannotOpenAChildIsRefusedBeforeAnythingExists(t *testing.T)
 	if strings.Join(missing, ",") != "open_child,read_screen" {
 		t.Errorf("missing = %v", missing)
 	}
-	rows, _ := ref.Extra["capabilities"].([]CapabilityRow)
+	rows, _ := ref.Extra["capabilities"].([]dispatchsvc.CapabilityRow)
 	if len(rows) != 3 || rows[0].Name != "open_child" || rows[2].State != "available" {
 		t.Errorf("the refusal carries %+v", rows)
 	}
@@ -87,7 +90,7 @@ func TestAMachineThatCannotOpenAChildIsRefusedBeforeAnythingExists(t *testing.T)
 	if _, err := os.Stat(filepath.Join(b.Resources.Tasks.Path(id), "CHILD.md")); !os.IsNotExist(err) {
 		t.Fatalf("a refused dispatch wrote CHILD.md: %v", err)
 	}
-	req := DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}
+	req := dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}
 	for range b.MachineChildren() {
 		if _, err := b.Dispatch(ctx, req); refusalCode(err) != "no_child_capability" {
 			t.Fatalf("repeated refusal: %v", err)
@@ -113,7 +116,7 @@ func TestACapabilityInTheWrongBackendIsMissingForTheChild(t *testing.T) {
 	if refusalCode(err) != "no_child_capability" {
 		t.Fatalf("dispatch answered %v", err)
 	}
-	msg := err.(Refusal).Message
+	msg := err.(model.Refusal).Message
 	if !strings.Contains(msg, "send_keys is unavailable: a child would open in tmux") || strings.Contains(msg, "read_screen") {
 		t.Fatalf("the refusal says: %s", msg)
 	}
@@ -128,7 +131,7 @@ func TestAnUnknownCapabilityRefusesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an unknown answer refused the dispatch: %v", err)
 	}
-	if out.Record.State != StateSpawnFailed {
+	if out.Record.State != model.StateSpawnFailed {
 		t.Fatalf("with no launcher the spawn still fails as before: %q", out.Record.State)
 	}
 	caps := b.ChildCapabilities(ctx)
@@ -203,11 +206,11 @@ func TestAResultFinishedWithoutNodeIsTheOneCollected(t *testing.T) {
 	b.Executable = "/opt/clawdline/bin/clawdline"
 	b.Port = 7791
 	id := "c7000005-0000-4000-8000-000000000005"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "w7", State: StateBriefed,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "w7", State: model.StateBriefed,
 		Claims: []string{}, TimeoutMinutes: 240}
 	r.CreatedAt = b.Now()
 	r.Dir = b.Resources.Tasks.Path(id)
-	if err := b.Save(ctx, r, HashSecret(w1Secret), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	brief := b.ChildBrief(r, b.Dir)
@@ -234,7 +237,7 @@ func TestAResultFinishedWithoutNodeIsTheOneCollected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != StateSuccess || got.Result == nil || strings.Join(got.Result.Symbols, ",") != "taskFinish" ||
+	if got.State != model.StateSuccess || got.Result == nil || strings.Join(got.Result.Symbols, ",") != "taskFinish" ||
 		got.Result.Verify == nil || got.Result.Verify.Scope != "go test" {
 		t.Fatalf("settled %q with %+v", got.State, got.Result)
 	}

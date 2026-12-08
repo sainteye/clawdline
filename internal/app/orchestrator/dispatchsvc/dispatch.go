@@ -202,7 +202,7 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 	// A node of a graph is admitted only where the graph can take it now
 	// (graphs.go): not running twice, not done twice, not ahead of what it
 	// depends on.
-	if err := b.runtime.CheckGraph(ctx, record); err != nil {
+	if err := b.tasks.CheckGraph(ctx, record); err != nil {
 		return Dispatched{}, err
 	}
 	// A machine that cannot open this child says so here, by name, before
@@ -322,7 +322,7 @@ func (b *Service) createChild(ctx context.Context, record *brokerstate.Record, w
 		return nil, nil, nil, err
 	}
 	if record.Graph != nil {
-		if err := b.runtime.CheckGraph(ctx, *record); err != nil {
+		if err := b.tasks.CheckGraph(ctx, *record); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -591,7 +591,7 @@ func (b *Service) botRoot(ctx context.Context, root *model.RootRef) (botsvc.BotC
 	if root == nil || !brokerstate.IsLowercaseUUID(root.SessionID) {
 		return botsvc.BotCaller{}, false
 	}
-	bot, ok := b.runtime.BotAgent(ctx, root.SessionID)
+	bot, ok := b.bots.BotAgent(ctx, root.SessionID)
 	if !ok || bot.Assistant == "" {
 		return botsvc.BotCaller{}, false
 	}

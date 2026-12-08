@@ -10,6 +10,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	peerapp "github.com/sainteye/clawdline/internal/app/agenthandoff"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -64,8 +67,8 @@ type Options struct {
 type Runtime struct {
 	Store                *store.Store
 	Broker               *orchestrator.Broker
-	DispatchPairingAgent func(context.Context, orchestrator.PairingAgentRun) (orchestrator.Dispatched, error)
-	ReadPairingTask      func(context.Context, string) (orchestrator.Record, error)
+	DispatchPairingAgent func(context.Context, outboxsvc.PairingAgentRun) (dispatchsvc.Dispatched, error)
+	ReadPairingTask      func(context.Context, string) (brokerstate.Record, error)
 	AssistantInstalled   func(string, time.Time) bool
 	Version              func() string
 	ProjectDir           func(context.Context, string) (string, bool)

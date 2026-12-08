@@ -4,7 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/schedule"
 )
 
@@ -51,8 +52,8 @@ func (c RunConversations) present(projectDir, assistant, id string) bool {
 // resumable is whether a run could be resumed at all: it has ended, and its
 // child worked in the project directory.
 func resumable(r schedule.RunRecord) bool {
-	return orchestrator.State(r.State).Terminal() && r.ProjectDir != "" && r.Assistant != "" &&
-		(r.Isolation == "" || r.Isolation == orchestrator.IsolationNone)
+	return model.State(r.State).Terminal() && r.ProjectDir != "" && r.Assistant != "" &&
+		(r.Isolation == "" || r.Isolation == brokerstate.IsolationNone)
 }
 
 // runConversations answers task id → conversation id for the runs that can

@@ -196,7 +196,7 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 			"This request_id was already used for a different assignment; nothing was opened.")
 	case requestreceipt.New:
 	default:
-		_, err, _ := b.runtime.Claimed(ctx, receipt, claim)
+		_, err, _ := outboxsvc.Claimed(ctx, b.tasks.Store, receipt, claim)
 		return model.RootAssignment{}, false, err
 	}
 	answered := false
@@ -229,7 +229,7 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 		BotOwner: req.BotOwner,
 	}
 	if req.AssistantActor != nil {
-		if err := b.runtime.RecheckAssistantTurn(ctx, *req.AssistantActor); err != nil {
+		if err := b.bots.RecheckTurn(ctx, *req.AssistantActor); err != nil {
 			b.dispatch.refundDispatch()
 			return model.RootAssignment{}, false, err
 		}
@@ -255,7 +255,7 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 		return model.RootAssignment{}, false, model.RefuseRaw(http.StatusServiceUnavailable, "persistence_failed", err.Error())
 	}
 	if req.AssistantActor != nil {
-		if err := b.runtime.RecheckAssistantTurn(ctx, *req.AssistantActor); err != nil {
+		if err := b.bots.RecheckTurn(ctx, *req.AssistantActor); err != nil {
 			b.dispatch.refundDispatch()
 			return model.RootAssignment{}, false, err
 		}
@@ -265,7 +265,7 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 		return model.RootAssignment{}, false, model.StoreError(err)
 	}
 	answered = true
-	b.runtime.RunEffectFault("root_assignment.accepted", ledger.Effect{Subject: id})
+	b.tasks.Outbox.Fault("root_assignment.accepted", ledger.Effect{Subject: id})
 	if req.ReturnOnAcceptance {
 		b.runtime.LaunchAcceptedRoot(ctx, a, req, dir)
 		return a, false, nil
@@ -323,7 +323,7 @@ func (b *Coordination) failAssignment(ctx context.Context, id, failure string) m
 		body, _ := json.Marshal(a)
 		payload, _ := json.Marshal(map[string]any{"root_assignment": id, "state": a.State})
 		var effects []ledger.Effect
-		if !wasFailed && a.BotOwner != nil && a.BotOwner.DeliveredAt == 0 && b.runtime.RootClosedSink() != nil {
+		if !wasFailed && a.BotOwner != nil && a.BotOwner.DeliveredAt == 0 && b.bots.RootClosedSink() != nil {
 			effects = append(effects, ledger.Effect{Kind: brokerstate.EffectAssistantRootClosed, Subject: id, Payload: payload})
 		}
 		return &ledger.Opened{ID: id, State: a.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.tasks.Now()},

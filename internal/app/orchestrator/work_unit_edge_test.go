@@ -1,6 +1,8 @@
 package orchestrator
 
 import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"testing"
 	"time"
 )
@@ -10,7 +12,7 @@ import (
 // cancelled ending is an end like any other, with the broker's state as its
 // outcome, and an end settled twice or a dispatch replayed is told once.
 func TestATaskEndIsToldOnceWithItsOutcomeHoweverItEnds(t *testing.T) {
-	for _, end := range []State{StateFailure, StateCancelled, StateTimeout, StateSpawnFailed, StateSuccess} {
+	for _, end := range []model.State{model.StateFailure, model.StateCancelled, model.StateTimeout, model.StateSpawnFailed, model.StateSuccess} {
 		t.Run(string(end), func(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			type edge struct{ task, edge, outcome string }
@@ -22,20 +24,20 @@ func TestATaskEndIsToldOnceWithItsOutcomeHoweverItEnds(t *testing.T) {
 				told = append(told, edge{taskID, e, outcome})
 			}
 			id := "33333333-3333-4333-8333-333333333333"
-			r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateQueued,
-				CreatedAt: time.Now(), Claims: []string{}, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-			if _, err := b.Create(ctx, r, HashSecret("s")); err != nil {
+			r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateQueued,
+				CreatedAt: time.Now(), Claims: []string{}, Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
+			if _, err := b.Create(ctx, r, brokerstate.HashSecret("s")); err != nil {
 				t.Fatal(err)
 			}
 			// The same dispatch replayed: refused, and not a second start.
-			if _, err := b.Create(ctx, r, HashSecret("s")); refusalCode(err) != "task_exists" {
+			if _, err := b.Create(ctx, r, brokerstate.HashSecret("s")); refusalCode(err) != "task_exists" {
 				t.Fatalf("a replayed dispatch: %v", err)
 			}
 			if _, err := b.Settle(ctx, id, end, "it ended", nil); err != nil {
 				t.Fatal(err)
 			}
 			// Settled again by a second collector: not a second end.
-			if _, err := b.Settle(ctx, id, StateSuccess, "again", nil); err == nil {
+			if _, err := b.Settle(ctx, id, model.StateSuccess, "again", nil); err == nil {
 				t.Fatal("a second settlement was accepted")
 			}
 			want := []edge{{id, "start", "queued"}, {id, "end", string(end)}}

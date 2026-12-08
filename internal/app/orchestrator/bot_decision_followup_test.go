@@ -8,6 +8,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -27,20 +31,20 @@ func followupBroker(t *testing.T) (*Broker, *[]quietPush, *time.Time) {
 	now := time.Now()
 	var sent []quietPush
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(s),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 			Clock:     func() time.Time { return now },
-			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest outboxsvc.PushDestination) (int, int, error) {
 				sent = append(sent, quietPush{sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag}, dest.Quiet})
 				return 1, 0, nil
 			}}},
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings: testSettingsFromDir(dir),
 		},
-		Bots: &BotService{BotPresence: &BotPresence{}},
+		Bots: &botsvc.Service[brokerstate.Record]{BotPresence: &BotPresence{}},
 	})
 	return b, &sent, &now
 }
@@ -60,7 +64,7 @@ func commitDecision(t *testing.T, b *Broker, offer pa.PermissionOffer) {
 		t.Fatal(err)
 	}
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "m", BotID: "xavia"}, Name: "Xavia"}
-	if err = b.BotDecisionIntent(ctx, tx, bot, "chat", offer); err != nil {
+	if err = botsvc.BotDecisionIntent(ctx, b.Store, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -108,7 +112,7 @@ func TestADecisionThatWasNeverPushedIsNotRetracted(t *testing.T) {
 	if len(*sent) != 0 {
 		t.Fatalf("a never-shown notification was replaced: %+v", *sent)
 	}
-	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectBotDecisionRetract, BotDecisionTag("m", "xavia", "decision-1"))
+	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, botsvc.EffectBotDecisionRetract, botsvc.BotDecisionTag("m", "xavia", "decision-1"))
 	if len(effects) != 1 || effects[0].Outcome != "never_pushed" {
 		t.Fatalf("retraction effect %+v", effects)
 	}

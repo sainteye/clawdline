@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -24,7 +24,7 @@ func TestPeerSessionCanCoordinateWithoutClawdfather(t *testing.T) {
 		}
 	}
 	lines := 0
-	broker.TerminalIO = &orchestrator.TerminalPortFuncs{
+	broker.TerminalIO = &brokerstate.TerminalPortFuncs{
 		OnType: func(context.Context, string, string) error { lines++; return nil },
 	}
 	router := mountFeatureRouter(t, s)

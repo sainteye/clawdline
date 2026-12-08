@@ -11,6 +11,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -41,7 +43,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 	}
 
 	broker := f.o.Broker
-	settled, err := broker.Settle(ctx, link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Synthetic result retained."})
+	settled, err := broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Synthetic result retained."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,22 +120,22 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 	}
 
 	broker := f.o.Broker
-	origBridge := broker.CurrentAssistantBridge()
+	origBridge := broker.Bots.CurrentAssistantBridge()
 	over := cloneAssistantBridge(origBridge)
-	over.OnWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
+	over.OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error {
 		return errors.New("injected interruption before callback delivery")
 	}
-	broker.SetAssistantBridge(over)
-	settled, err := broker.Settle(ctx, link.TaskID, orchestrator.StateFailure, "", &taskdir.Result{Status: "failure", Summary: "Worker could not complete."})
+	broker.Bots.SetAssistantBridge(over)
+	settled, err := broker.Settle(ctx, link.TaskID, model.StateFailure, "", &taskdir.Result{Status: "failure", Summary: "Worker could not complete."})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.p.opens.Load() != 1 {
 		t.Fatal("failed callback opened a model")
 	}
-	broker.SetAssistantBridge(origBridge)
+	broker.Bots.SetAssistantBridge(origBridge)
 	// Move the fixture's failed delivery past the broker's unattended age.
-	if _, err := f.o.Database.Exec("UPDATE outbox SET started_at = ? WHERE kind = ? AND subject = ?", time.Now().Add(-time.Hour).Unix(), orchestrator.EffectAssistantWorkCompleted, link.TaskID); err != nil {
+	if _, err := f.o.Database.Exec("UPDATE outbox SET started_at = ? WHERE kind = ? AND subject = ?", time.Now().Add(-time.Hour).Unix(), botsvc.EffectAssistantWorkCompleted, link.TaskID); err != nil {
 		t.Fatal(err)
 	}
 	broker.RecoverEffects(ctx)
@@ -211,7 +213,7 @@ func TestCompletedWorkRespectsForgottenOrigin(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.o.Broker.Settle(ctx, link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Worker result belongs to earlier context."}); err != nil {
+	if _, err = f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Worker result belongs to earlier context."}); err != nil {
 		t.Fatal(err)
 	}
 	x, err := f.h.store.Export(ctx, n.bot.Key)

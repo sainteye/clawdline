@@ -10,6 +10,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -47,8 +49,8 @@ func TestABriefMayNameAPersona(t *testing.T) {
 		}
 	}
 	// It is kept with the task: the record is stored as JSON.
-	body, _ := json.Marshal(Record{ID: id, RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "security"}})
-	var back Record
+	body, _ := json.Marshal(brokerstate.Record{ID: id, RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "security"}})
+	var back brokerstate.Record
 	if err := json.Unmarshal(body, &back); err != nil || back.Persona != "security" {
 		t.Fatalf("%s → %+v (%v)", body, back, err)
 	}
@@ -70,8 +72,8 @@ func TestAChildIsLaunchedAsItsPersona(t *testing.T) {
 			which = session.AssistantCodex
 		}
 		b.Live = func(context.Context) []session.Session { return []session.Session{{ID: "%64", Assistant: which}} }
-		r := Record{
-			Protocol:            Protocol,
+		r := brokerstate.Record{
+			Protocol:            brokerstate.Protocol,
 			ID:                  "7ab00050-0000-4000-8000-000000000050",
 			Assistant:           c.assistant,
 			Title:               "t",
@@ -79,7 +81,7 @@ func TestAChildIsLaunchedAsItsPersona(t *testing.T) {
 			RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "security"},
 		}
 		got := b.Spawn(ctx, r, t.TempDir(), "s", func() {})
-		if got.State == StateSpawnFailed {
+		if got.State == model.StateSpawnFailed {
 			t.Fatalf("%s: the tab did not open: %s", c.assistant, got.SpawnError)
 		}
 		want := c.want
@@ -108,11 +110,11 @@ func TestARootAssignmentMayNameAPersona(t *testing.T) {
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%65", Assistant: session.AssistantClaude}}
 	}
-	req := RootAssignmentRequest{RequestID: "c6500002-0000-4000-8000-000000000002", Assistant: "claude",
-		ProjectDir: t.TempDir(), Label: "Feature X", Persona: "architect", Assignment: Assignment{Objective: "o",
+	req := brokerstate.RootAssignmentRequest{RequestID: "c6500002-0000-4000-8000-000000000002", Assistant: "claude",
+		ProjectDir: t.TempDir(), Label: "Feature X", Persona: "architect", Assignment: model.Assignment{Objective: "o",
 			Scope: "s", Constraints: "c", RelevantReferences: "r", Acceptance: "a"}}
 	a, _, err := b.OpenRootAssignment(ctx, req.RequestID, req)
-	if err != nil || a.State != AssignmentBriefed || a.Persona != "architect" {
+	if err != nil || a.State != model.AssignmentBriefed || a.Persona != "architect" {
 		t.Fatalf("%+v %v", a, err)
 	}
 	file := filepath.Join(b.Dir, "personas", "architect.md")
@@ -134,7 +136,7 @@ func TestARootAssignmentMayNameAPersona(t *testing.T) {
 	}
 	// None is no section, and a request without one digests as it did
 	// before the field existed.
-	if strings.Contains(AssignmentBrief("x", req.Assignment, "", ""), "PERSONA") {
+	if strings.Contains(dispatchsvc.AssignmentBrief("x", req.Assignment, "", ""), "PERSONA") {
 		t.Fatal("a brief without a persona has a PERSONA section")
 	}
 	req.Persona = ""

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // BoardTitles answers, for one assistant's conversations, the label of the
@@ -22,7 +22,7 @@ import (
 // assignment could not be read is left out and the first error is returned
 // beside what the others said.
 func (s *Service) BoardTitles(ctx context.Context, projectPath, assistant string, conversations []string,
-	known []orchestrator.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
+	known []model.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
 	out := map[string]ownrecords.BoardTitle{}
 	if s.runtime.Store == nil || s.runtime.Broker == nil || len(conversations) == 0 {
 		return out, nil
@@ -31,7 +31,7 @@ func (s *Service) BoardTitles(ctx context.Context, projectPath, assistant string
 	if err != nil {
 		return out, err
 	}
-	labels := make(map[string]orchestrator.RootAssignment, len(known))
+	labels := make(map[string]model.RootAssignment, len(known))
 	for _, a := range known {
 		labels[a.ID] = a
 	}
@@ -66,7 +66,7 @@ var boardTitleErrorLogged atomic.Bool
 // asks nothing. A Board that cannot be read costs the rows this rung only —
 // they keep the names they had before it existed — so it is not counted as
 // this daemon's records missing, which would hold every row's closing.
-func (s *Service) OwnBoardTitles(ctx context.Context, lives []ownrecords.Live, known []orchestrator.RootAssignment) []ownrecords.BoardTitle {
+func (s *Service) OwnBoardTitles(ctx context.Context, lives []ownrecords.Live, known []model.RootAssignment) []ownrecords.BoardTitle {
 	byAssistant := map[string][]string{}
 	seen := map[string]bool{}
 	for _, l := range lives {

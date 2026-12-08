@@ -14,6 +14,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -58,7 +64,7 @@ func (serverNotificationPort) SupportsPushEnabled() bool { return true }
 
 func (serverNotificationPort) SupportsBotPermission() bool { return false }
 
-func applyPushDestination(ctx context.Context, dest orchestrator.PushDestination) context.Context {
+func applyPushDestination(ctx context.Context, dest outboxsvc.PushDestination) context.Context {
 	target := ctx
 	if dest.Bot != "" && dest.Conversation != "" {
 		target = adapterpush.WithBotDestination(target, dest.Bot, dest.Conversation)
@@ -75,7 +81,7 @@ func applyPushDestination(ctx context.Context, dest orchestrator.PushDestination
 	return target
 }
 
-func (p serverNotificationPort) Send(ctx context.Context, title, body, terminal, tag string, dest orchestrator.PushDestination) (int, int, error) {
+func (p serverNotificationPort) Send(ctx context.Context, title, body, terminal, tag string, dest outboxsvc.PushDestination) (int, int, error) {
 	d, err := PushSend(p.s, applyPushDestination(ctx, dest), title, body, terminal, tag, "")
 	return d.Sent, d.Failed, err
 }
@@ -117,7 +123,7 @@ func (p serverSessionObserverPort) WithAbsentOwnedRoot(ctx context.Context, assi
 	return nil
 }
 
-func (p serverSessionObserverPort) MatchRootWorkProcess(a orchestrator.RootAssignment, target session.Session) bool {
+func (p serverSessionObserverPort) MatchRootWorkProcess(a orchmodel.RootAssignment, target session.Session) bool {
 	if match := orchestratorHooks(p.s).MatchRootWorkProcess; match != nil {
 		return match(a, daemonports.SessionLive(target))
 	}
@@ -146,19 +152,19 @@ type botLifecycleHost struct {
 	s *Server
 }
 
-func (h botLifecycleHost) BotAgent(ctx context.Context, conversationID string) (orchestrator.BotCaller, bool) {
+func (h botLifecycleHost) BotAgent(ctx context.Context, conversationID string) (botsvc.BotCaller, bool) {
 	return brokerBotAgent(h.s, ctx, conversationID)
 }
 
-func (h botLifecycleHost) CloseBotRoot(ctx context.Context, a orchestrator.RootAssignment) error {
+func (h botLifecycleHost) CloseBotRoot(ctx context.Context, a orchmodel.RootAssignment) error {
 	return closeBotRoot(h.s, ctx, a)
 }
 
-func (h botLifecycleHost) CancelBotRoot(ctx context.Context, a orchestrator.RootAssignment, reason string) error {
+func (h botLifecycleHost) CancelBotRoot(ctx context.Context, a orchmodel.RootAssignment, reason string) error {
 	return cancelBotRoot(h.s, ctx, a, reason)
 }
 
-func (h botLifecycleHost) CloseBotChild(ctx context.Context, r orchestrator.Record) error {
+func (h botLifecycleHost) CloseBotChild(ctx context.Context, r brokerstate.Record) error {
 	return closeBotChild(h.s, ctx, r)
 }
 
@@ -168,13 +174,13 @@ type serverTerminalPort struct {
 	s *Server
 }
 
-func (serverTerminalPort) Supports(op orchestrator.TerminalOp) bool {
+func (serverTerminalPort) Supports(op brokerstate.TerminalOp) bool {
 	switch op {
-	case orchestrator.TerminalOpType,
-		orchestrator.TerminalOpTypeBoundWork,
-		orchestrator.TerminalOpSubmitHeld,
-		orchestrator.TerminalOpTypePrepared,
-		orchestrator.TerminalOpScreen:
+	case brokerstate.TerminalOpType,
+		brokerstate.TerminalOpTypeBoundWork,
+		brokerstate.TerminalOpSubmitHeld,
+		brokerstate.TerminalOpTypePrepared,
+		brokerstate.TerminalOpScreen:
 		return true
 	default:
 		return false
@@ -195,7 +201,7 @@ func (p serverTerminalPort) SubmitHeld(ctx context.Context, terminalID, typed st
 	return err
 }
 
-func (p serverTerminalPort) TypePrepared(ctx context.Context, terminalID, text string, prepare orchestrator.Prepare) error {
+func (p serverTerminalPort) TypePrepared(ctx context.Context, terminalID, text string, prepare outboxsvc.Prepare) error {
 	_, err := actions(p.s).SendPrepared(ctx, terminalID, text, prepare)
 	return err
 }
@@ -206,7 +212,7 @@ func (serverTerminalPort) StashRebound() bool {
 		return false
 	}
 	data, err := os.ReadFile(filepath.Join(home, ".claude", "keybindings.json"))
-	return err == nil && orchestrator.StashReboundIn(data)
+	return err == nil && beatsvc.StashReboundIn(data)
 }
 
 func (p serverTerminalPort) Choosing(ctx context.Context, terminalID string) bool {
@@ -233,12 +239,12 @@ type serverOwnedChildPort struct {
 	s *Server
 }
 
-func (serverOwnedChildPort) Supports(op orchestrator.OwnedChildOp) bool {
+func (serverOwnedChildPort) Supports(op brokerstate.OwnedChildOp) bool {
 	switch op {
-	case orchestrator.OwnedChildOpOpenChild,
-		orchestrator.OwnedChildOpOpenSession,
-		orchestrator.OwnedChildOpOpenSessionFor,
-		orchestrator.OwnedChildOpCloseChild:
+	case brokerstate.OwnedChildOpOpenChild,
+		brokerstate.OwnedChildOpOpenSession,
+		brokerstate.OwnedChildOpOpenSessionFor,
+		brokerstate.OwnedChildOpCloseChild:
 		return true
 	default:
 		return false
@@ -253,7 +259,7 @@ func (p serverOwnedChildPort) ProviderAvailable(_ context.Context, assistant str
 	return ownedHost(p.s, session.Assistant(assistant)) != nil
 }
 
-func (p serverOwnedChildPort) OpenChild(ctx context.Context, r orchestrator.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (orchestrator.OwnedChild, error) {
+func (p serverOwnedChildPort) OpenChild(ctx context.Context, r brokerstate.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
 	return openOwnedAntigravityChild(p.s, ctx, r, cwd, launchID, files, workflow)
 }
 
@@ -319,7 +325,7 @@ func BindOrchestratorPorts(s *Server, b *orchestrator.Broker) {
 	b.TerminalIO = serverTerminalPort{s}
 	b.Launcher = daemonports.NewSessionLauncher()
 	b.Launch = serverLaunchPort{s}
-	b.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {
+	b.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchmodel.RootAssignment) {
 		go settleAwaitedAssignments(s, context.WithoutCancel(ctx))
 	}
 	b.Outbox.RecordPlanReview = func(ctx context.Context, taskID string) error {
@@ -327,7 +333,7 @@ func BindOrchestratorPorts(s *Server, b *orchestrator.Broker) {
 		return err
 	}
 	b.Outbox.Notifications = serverNotificationPort{s}
-	b.ModelAdmission = orchestrator.ModelAdmission{ModelOffered: func(agent string, model string) (bool, []string) {
+	b.ModelAdmission = dispatchsvc.ModelAdmission{ModelOffered: func(agent string, model string) (bool, []string) {
 		return modelOffered(s, agent, model)
 	}}
 }

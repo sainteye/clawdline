@@ -14,6 +14,12 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -78,7 +84,7 @@ func writeBrief(t *testing.T, b *Broker, id, project string, extra map[string]an
 }
 
 func refusalCode(err error) string {
-	var ref Refusal
+	var ref model.Refusal
 	if errors.As(err, &ref) {
 		return ref.Code
 	}
@@ -93,10 +99,10 @@ func TestAnUnreadableRowIsListedAndItsIDIsRefused(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	dir := b.Dir
 	id := "c1111111-1111-4111-8111-111111111111"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"}, ProjectDir: dir, Repository: dir,
-		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	before := corrupt(t, dir, id)
@@ -105,7 +111,7 @@ func TestAnUnreadableRowIsListedAndItsIDIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 0 || len(bad) != 1 || bad[0].ID != id || bad[0].StoredState != string(StateBriefed) {
+	if len(records) != 0 || len(bad) != 1 || bad[0].ID != id || bad[0].StoredState != string(model.StateBriefed) {
 		t.Fatalf("list: records=%d unreadable=%+v; want the one row, named unreadable", len(records), bad)
 	}
 	if _, _, err := b.Record(ctx, id); refusalCode(err) != "task_unreadable" {
@@ -113,13 +119,13 @@ func TestAnUnreadableRowIsListedAndItsIDIsRefused(t *testing.T) {
 	}
 
 	rows, err := b.Rows(ctx, dir)
-	if err != nil || len(rows) != 1 || rows[0].Section != VisibilityUnreadable || rows[0].State != StateUnreadable {
+	if err != nil || len(rows) != 1 || rows[0].Section != beatsvc.VisibilityUnreadable || rows[0].State != brokerstate.StateUnreadable {
 		t.Fatalf("inventory rows = %+v (err %v), want one unreadable row", rows, err)
 	}
 	if generation(dir, rows) == generation(dir, nil) {
 		t.Error("the inventory receipt does not move when an unreadable row appears")
 	}
-	payload := InventoryPayload(Inventory{Unreadable: rows})
+	payload := brokerstate.InventoryPayload(outboxsvc.Inventory{Unreadable: rows})
 	if listed, _ := payload["unreadable"].([]map[string]any); len(listed) != 1 || listed[0]["task"] != id {
 		t.Errorf("inventory payload unreadable = %v", payload["unreadable"])
 	}
@@ -131,8 +137,8 @@ func TestAnUnreadableRowIsListedAndItsIDIsRefused(t *testing.T) {
 	// A caller with a perfectly good task.json for the same id: exactly the
 	// dispatch that used to write a new task over the row.
 	writeBrief(t, b, id, dir, nil)
-	_, err = b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret})
-	var ref Refusal
+	_, err = b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
+	var ref model.Refusal
 	if !errors.As(err, &ref) || ref.Code != "task_unreadable" || ref.Status != 409 {
 		t.Fatalf("dispatching the same id answered %v, want 409 task_unreadable", err)
 	}
@@ -149,14 +155,14 @@ func TestAnUnreadableRowIsListedAndItsIDIsRefused(t *testing.T) {
 func TestACreateNeverReplacesAStoredTask(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c2222222-2222-4222-8222-222222222222"
-	first := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "first", State: StateQueued,
+	first := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "first", State: model.StateQueued,
 		CreatedAt: time.Now(), Claims: []string{}}
-	if _, err := b.Create(ctx, first, HashSecret("s")); err != nil {
+	if _, err := b.Create(ctx, first, brokerstate.HashSecret("s")); err != nil {
 		t.Fatal(err)
 	}
 	second := first
 	second.Title = "second"
-	if _, err := b.Create(ctx, second, HashSecret("t")); refusalCode(err) != "task_exists" {
+	if _, err := b.Create(ctx, second, brokerstate.HashSecret("t")); refusalCode(err) != "task_exists" {
 		t.Fatalf("a second create answered %v, want task_exists", err)
 	}
 	if got, _, _ := b.Record(ctx, id); got.Title != "first" {
@@ -205,14 +211,14 @@ func TestTheSpawnClockAsksTheTabsOwnSource(t *testing.T) {
 	launcher := &fakeLauncher{}
 	b.Launcher = launcher
 	spawning := func(id, pane string) {
-		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateSpawning, CreatedAt: now,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateSpawning, CreatedAt: now,
 			Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: pane, ChildBackend: "tmux",
 			SpawnedAt: now.Add(-5 * time.Minute)}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	state := func(id string) State {
+	state := func(id string) model.State {
 		r, _, err := b.Record(ctx, id)
 		if err != nil {
 			t.Fatal(err)
@@ -229,7 +235,7 @@ func TestTheSpawnClockAsksTheTabsOwnSource(t *testing.T) {
 	// `3a7adb8e`), complete or not.
 	inv = session.Inventory{Complete: true}
 	b.Pass(ctx)
-	if got := state(gone); got != StateSpawning {
+	if got := state(gone); got != model.StateSpawning {
 		t.Fatalf("an empty reading decided %q", got)
 	}
 
@@ -238,13 +244,13 @@ func TestTheSpawnClockAsksTheTabsOwnSource(t *testing.T) {
 	// called gone on no evidence about tmux.
 	inv = session.Inventory{Complete: false, Sessions: []session.Session{iterm}}
 	b.Pass(ctx)
-	if got := state(gone); got != StateSpawning {
+	if got := state(gone); got != model.StateSpawning {
 		t.Fatalf("a reading with no word from tmux decided %q", got)
 	}
 	inv = session.Inventory{Complete: false, Sessions: []session.Session{iterm},
 		Sources: map[string]bool{"tmux": false, "iterm": true, "ps": true}}
 	b.Pass(ctx)
-	if got := state(gone); got != StateSpawning {
+	if got := state(gone); got != model.StateSpawning {
 		t.Fatalf("a tmux listing that failed decided %q", got)
 	}
 
@@ -253,7 +259,7 @@ func TestTheSpawnClockAsksTheTabsOwnSource(t *testing.T) {
 	inv = session.Inventory{Complete: false, Sessions: []session.Session{iterm},
 		Sources: map[string]bool{"tmux": true, "iterm": false, "ps": true}}
 	p := b.Pass(ctx)
-	if got := state(gone); got != StateSpawnFailed || p.SpawnFail != 1 {
+	if got := state(gone); got != model.StateSpawnFailed || p.SpawnFail != 1 {
 		t.Fatalf("a complete tmux listing without the pane left %q (pulse %+v)", got, p)
 	}
 	if len(launcher.closed) != 0 {
@@ -268,7 +274,7 @@ func TestTheSpawnClockAsksTheTabsOwnSource(t *testing.T) {
 	inv = session.Inventory{Complete: false, Sources: map[string]bool{"tmux": true, "iterm": false},
 		Sessions: []session.Session{iterm, {ID: "%8", Backend: session.BackendTmux, Assistant: session.AssistantClaude}}}
 	p = b.Pass(ctx)
-	if got := state(stuck); got != StateSpawning || p.Closed != 0 {
+	if got := state(stuck); got != model.StateSpawning || p.Closed != 0 {
 		t.Fatalf("a pane holding a dialog left %q (pulse %+v)", got, p)
 	}
 	if len(launcher.closed) != 0 {
@@ -287,10 +293,10 @@ func TestATurnIsNotAReceiptAndAcceptedIs(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	ids := []string{"e1111111-1111-4111-8111-111111111111", "e2222222-2222-4222-8222-222222222222"}
 	for i, id := range ids {
-		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateSpawning, CreatedAt: now,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateSpawning, CreatedAt: now,
 			Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: "%" + string(rune('5'+i)),
 			ChildBackend: "tmux", SpawnedAt: now}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -302,11 +308,11 @@ func TestATurnIsNotAReceiptAndAcceptedIs(t *testing.T) {
 	}
 	b.Pass(ctx)
 	for _, id := range ids {
-		if r, _, _ := b.Record(ctx, id); r.State != StateSpawning {
+		if r, _, _ := b.Record(ctx, id); r.State != model.StateSpawning {
 			t.Fatalf("a tab that started a turn moved the task to %q", r.State)
 		}
 	}
-	if e, ok := b.ExecutorOf(ids[0]); !ok || e.Status != ExecutorObserved {
+	if e, ok := b.ExecutorOf(ids[0]); !ok || e.Status != beatsvc.ExecutorObserved {
 		t.Errorf("the turn was not kept as evidence of life: %+v", e)
 	}
 
@@ -315,7 +321,7 @@ func TestATurnIsNotAReceiptAndAcceptedIs(t *testing.T) {
 		t.Fatalf("a wrong secret answered %v", err)
 	}
 	r, err := b.Accept(ctx, ids[0], "s")
-	if err != nil || r.State != StateBriefed || r.AcceptedAt.IsZero() {
+	if err != nil || r.State != model.StateBriefed || r.AcceptedAt.IsZero() {
 		t.Fatalf("accepted answered %+v / %v, want briefed with accepted_at", r.State, err)
 	}
 	if again, err := b.Accept(ctx, ids[0], "s"); err != nil || !again.AcceptedAt.Equal(r.AcceptedAt) {
@@ -332,14 +338,14 @@ func TestATurnIsNotAReceiptAndAcceptedIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.Pass(ctx)
-	if r, _, _ := b.Record(ctx, ids[1]); r.State != StateSpawning {
+	if r, _, _ := b.Record(ctx, ids[1]); r.State != model.StateSpawning {
 		t.Fatalf("an accepted.json with the wrong secret moved the task to %q", r.State)
 	}
 	if err := os.WriteFile(path, []byte(`{"task_secret":"s"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	b.Pass(ctx)
-	if r, _, _ := b.Record(ctx, ids[1]); r.State != StateBriefed || r.AcceptedAt.IsZero() {
+	if r, _, _ := b.Record(ctx, ids[1]); r.State != model.StateBriefed || r.AcceptedAt.IsZero() {
 		t.Fatalf("accepted.json with the task's secret left %q", r.State)
 	}
 }
@@ -349,15 +355,15 @@ func TestATurnIsNotAReceiptAndAcceptedIs(t *testing.T) {
 func TestCompleteOnlyCollectsTheFile(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "f1111111-1111-4111-8111-111111111111"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}, TimeoutMinutes: 240}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Complete(ctx, id, "s"); refusalCode(err) != "result_not_written" {
 		t.Fatalf("/complete with no file answered %v, want result_not_written", err)
 	}
-	if after, _, _ := b.Record(ctx, id); after.State != StateBriefed || after.Result != nil {
+	if after, _, _ := b.Record(ctx, id); after.State != model.StateBriefed || after.Result != nil {
 		t.Fatalf("/complete without a file settled the task: %q %+v", after.State, after.Result)
 	}
 
@@ -378,7 +384,7 @@ func TestCompleteOnlyCollectsTheFile(t *testing.T) {
 		t.Fatalf("/complete after the file answered %v", err)
 	}
 	after, _, _ := b.Record(ctx, id)
-	if after.State != StateSuccess || after.Result == nil {
+	if after.State != model.StateSuccess || after.Result == nil {
 		t.Fatalf("state %q result %+v", after.State, after.Result)
 	}
 	if strings.Join(after.Result.Symbols, ",") != "Lease,DeclaredWrites" ||
@@ -397,12 +403,12 @@ func TestCompleteOnlyCollectsTheFile(t *testing.T) {
 func TestABrokerVerdictIsNotAResult(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "f2222222-2222-4222-8222-222222222222"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateBriefed, CreatedAt: time.Now(),
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateBriefed, CreatedAt: time.Now(),
 		Claims: []string{}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	settled, err := b.Settle(ctx, id, StateTimeout, "The task passed its timeout without writing a result.", nil)
+	settled, err := b.Settle(ctx, id, model.StateTimeout, "The task passed its timeout without writing a result.", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,14 +458,14 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 			{ID: "%2", Assistant: session.AssistantClaude, ConversationID: otherRoot},
 		}
 	}
-	dispatch := func(id string, extra map[string]any) Dispatched {
+	dispatch := func(id string, extra map[string]any) dispatchsvc.Dispatched {
 		t.Helper()
 		writeBrief(t, b, id, repo, extra)
 		inv, err := b.ReadInventory(ctx, repo, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
+		out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
 		if err != nil {
 			t.Fatalf("dispatch %s: %v", id[:8], err)
 		}
@@ -468,7 +474,7 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 	isolated := "a7777777-7777-4777-8777-777777777777"
 	out := dispatch(isolated, map[string]any{"isolation": "worktree", "claims": []string{"a.go", "docs/"}})
 	r := out.Record
-	if strings.Join(r.Claims, ",") != "a.go,docs/" || r.Scope() != LeaseWorktree || len(r.Lease()) != 0 {
+	if strings.Join(r.Claims, ",") != "a.go,docs/" || r.Scope() != brokerstate.LeaseWorktree || len(r.Lease()) != 0 {
 		t.Fatalf("claims %v scope %q lease %v: the declared list was not kept as declared", r.Claims, r.Scope(), r.Lease())
 	}
 	if declared, known := r.DeclaredWrites(); !known || strings.Join(declared, ",") != "a.go,docs/" {
@@ -481,21 +487,21 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 	// control is the one pair that must still collide: shared against shared.
 	live := func(id string, scope string, claims []string) {
 		t.Helper()
-		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "live", State: StateBriefed,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "live", State: model.StateBriefed,
 			CreatedAt: time.Now(), Claims: claims, LeaseScope: scope, ProjectDir: repo, Repository: repo,
-			TimeoutMinutes: 240, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-		if scope == LeaseWorktree {
-			r.Isolation = IsolationWorktree
-			r.Worktree = &Worktree{Repository: repo, Branch: BranchName(id), Base: "x", Path: filepath.Join(b.Dir, id)}
+			TimeoutMinutes: 240, Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
+		if scope == brokerstate.LeaseWorktree {
+			r.Isolation = brokerstate.IsolationWorktree
+			r.Worktree = &brokerstate.Worktree{Repository: repo, Branch: resourcesvc.BranchName(id), Base: "x", Path: filepath.Join(b.Dir, id)}
 		}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	byOther := map[string]any{"session_id": otherRoot, "assistant": "claude"}
-	live("b0000001-0000-4000-8000-000000000001", LeaseWorktree, []string{"b.go"})
+	live("b0000001-0000-4000-8000-000000000001", brokerstate.LeaseWorktree, []string{"b.go"})
 	dispatch("b0000002-0000-4000-8000-000000000002", map[string]any{"claims": []string{"b.go"}, "root": byOther})
-	live("b0000003-0000-4000-8000-000000000003", LeaseShared, []string{"c.go"})
+	live("b0000003-0000-4000-8000-000000000003", brokerstate.LeaseShared, []string{"c.go"})
 	dispatch("b0000004-0000-4000-8000-000000000004", map[string]any{
 		"isolation": "worktree", "claims": []string{"c.go"}, "root": byOther})
 	blocked := "b0000005-0000-4000-8000-000000000005"
@@ -504,7 +510,7 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = b.Dispatch(ctx, DispatchRequest{TaskID: blocked, Secret: w1Secret, Generation: current.Generation, Offered: true})
+	_, err = b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: blocked, Secret: w1Secret, Generation: current.Generation, Offered: true})
 	if refusalCode(err) != "workspace_busy" {
 		t.Fatalf("a shared dispatch over another root's shared lease answered %v; the arbitration is not running at all", err)
 	}
@@ -516,9 +522,9 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 	// unlanded whatever its branch holds (W3, D01, D19); B1 filed an empty
 	// branch as droppable on the word of the checkout's HEAD. The unlanded
 	// row carries the declared list as its write set.
-	if _, err := b.Mutate(ctx, isolated, "task.test", func(r *Record) error {
+	if _, err := b.Mutate(ctx, isolated, "task.test", func(r *brokerstate.Record) error {
 		r.ChildTerminalID = "%3"
-		r.Landing = &Landing{State: LandingPending, Note: settlementNote(SettlementEmpty), Settlement: SettlementEmpty}
+		r.Landing = &brokerstate.Landing{State: model.LandingPending, Note: settlementNote(brokerstate.SettlementEmpty), Settlement: brokerstate.SettlementEmpty}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -534,7 +540,7 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var row *InventoryRow
+	var row *beatsvc.InventoryRow
 	for i := range inv.Unlanded {
 		if inv.Unlanded[i].Task == isolated {
 			row = &inv.Unlanded[i]
@@ -543,10 +549,10 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 	if row == nil {
 		t.Fatalf("the isolated task is not in unlanded: %+v", inv.Unlanded)
 	}
-	if strings.Join(row.DeclaredWrites, ",") != "a.go,docs/" || len(row.Claims) != 0 || row.LeaseScope != LeaseWorktree {
+	if strings.Join(row.DeclaredWrites, ",") != "a.go,docs/" || len(row.Claims) != 0 || row.LeaseScope != brokerstate.LeaseWorktree {
 		t.Fatalf("unlanded row declared %v claims %v scope %q", row.DeclaredWrites, row.Claims, row.LeaseScope)
 	}
-	payload := InventoryPayload(inv)
+	payload := brokerstate.InventoryPayload(inv)
 	for _, item := range payload["unlanded"].([]map[string]any) {
 		if item["task"] == isolated {
 			if got, _ := item["declared_writes"].([]string); strings.Join(got, ",") != "a.go,docs/" {
@@ -559,11 +565,11 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 // A record written before W1 by the broker that erased an isolated task's
 // list does not read as "declared nothing".
 func TestAnErasedListReadsAsUnknown(t *testing.T) {
-	old := Record{Isolation: IsolationWorktree, Worktree: &Worktree{Branch: "b"}, Claims: []string{}}
+	old := brokerstate.Record{Isolation: brokerstate.IsolationWorktree, Worktree: &brokerstate.Worktree{Branch: "b"}, Claims: []string{}}
 	if declared, known := old.DeclaredWrites(); known {
 		t.Fatalf("a pre-W1 isolated record answered %v as known", declared)
 	}
-	if old.Scope() != LeaseWorktree || len(old.Lease()) != 0 {
+	if old.Scope() != brokerstate.LeaseWorktree || len(old.Lease()) != 0 {
 		t.Fatalf("scope %q lease %v", old.Scope(), old.Lease())
 	}
 }
@@ -573,9 +579,9 @@ func TestAnErasedListReadsAsUnknown(t *testing.T) {
 func TestARefusedProgressFileIsSaidOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "b1111111-1111-4111-8111-111111111111"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateBriefed, CreatedAt: time.Now(),
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateBriefed, CreatedAt: time.Now(),
 		Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: "%3"}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	long := strings.Repeat("字", progressLimit+1)
@@ -611,8 +617,8 @@ func TestAFullMachineRefusesADispatchBeforeRecordingIt(t *testing.T) {
 	defer hold()
 	id := "b2222222-2222-4222-8222-222222222222"
 	writeBrief(t, b, id, b.Dir, nil)
-	_, err = b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret})
-	var ref Refusal
+	_, err = b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
+	var ref model.Refusal
 	if !errors.As(err, &ref) || ref.Code != "terminal_busy" || ref.Status != 429 {
 		t.Fatalf("a full machine answered %v, want 429 terminal_busy", err)
 	}
@@ -634,7 +640,7 @@ func TestABusyTerminalDefersANoticeWithoutSpendingAnAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Notice.Attempts != 0 || after.Notice.State != NoticePending {
+	if after.Notice.Attempts != 0 || after.Notice.State != model.NoticePending {
 		t.Fatalf("a busy terminal cost the notice an attempt: %+v", after.Notice)
 	}
 	if b.Observed().Deferred != 1 {

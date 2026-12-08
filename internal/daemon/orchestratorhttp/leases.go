@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -48,7 +49,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "A lease needs the orchestrator token.")
 		return
 	}
-	var answer orchestrator.LeaseAnswer
+	var answer dispatchsvc.LeaseAnswer
 	var err error
 	switch p {
 	case "/v1/orchestrator/leases":
@@ -57,7 +58,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 			"pid", "process_start", "phase") {
 			return
 		}
-		req := orchestrator.LeaseRequest{
+		req := brokerstate.LeaseRequest{
 			Resource: string(body.Resource), Checkout: body.Checkout, RequestID: strings.TrimSpace(body.RequestID),
 			Holder: body.Holder, Reason: body.Reason, Session: strings.TrimSpace(body.SessionID), CallbackTaskID: strings.TrimSpace(body.CallbackTaskID),
 			PID: int(body.PID), Phase: body.Phase,
@@ -71,7 +72,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 		if !daemonports.DecodeClosed(w, r, &body, "request_id", "resource", "checkout", "phase") {
 			return
 		}
-		o := orchestrator.LeaseOwner{Resource: string(body.Resource), Checkout: body.Checkout,
+		o := dispatchsvc.LeaseOwner{Resource: string(body.Resource), Checkout: body.Checkout,
 			RequestID: strings.TrimSpace(body.RequestID), Phase: body.Phase}
 		switch p {
 		case "/v1/orchestrator/leases/renew":
@@ -98,7 +99,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 	httptransport.WriteJSON(w, out)
 }
 
-func wireLease(v orchestrator.LeaseView) contract.LeaseRecord {
+func wireLease(v brokerstate.LeaseView) contract.LeaseRecord {
 	out := contract.LeaseRecord{Resource: contract.LeaseResource(v.Resource), Key: v.Key, Queue: []contract.LeaseWaiter{}}
 	if h := v.Holder; h != nil {
 		out.Holder = &contract.LeaseHolder{

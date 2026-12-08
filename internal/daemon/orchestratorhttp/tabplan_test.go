@@ -12,7 +12,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
@@ -25,8 +28,8 @@ import (
 
 func brokerWith(linger time.Duration) *orchestrator.Broker {
 	return orchestrator.New(orchestrator.Config{
-		Host: orchestrator.SessionHost{
-			Settings: orchestrator.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return linger }},
+		Host: brokerstate.SessionHost{
+			Settings: brokerstate.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return linger }},
 		},
 	})
 }
@@ -35,11 +38,11 @@ func brokerWith(linger time.Duration) *orchestrator.Broker {
 func TestTheTabPlanNamesThisTasksRule(t *testing.T) {
 	end := time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC)
 	linger := 3 * time.Minute
-	ended := func(r orchestrator.Record, state orchestrator.State) orchestrator.Record {
+	ended := func(r brokerstate.Record, state model.State) brokerstate.Record {
 		r.State, r.FinishedAt, r.ChildTerminalID = state, end, "%1"
 		return r
 	}
-	scheduled := orchestrator.Record{
+	scheduled := brokerstate.Record{
 		RecordSchedule: brokerstate.RecordSchedule{
 			ScheduleID:       "5c000000-0000-4000-8000-000000000004",
 			ScheduleCloseTab: "always",
@@ -48,18 +51,18 @@ func TestTheTabPlanNamesThisTasksRule(t *testing.T) {
 
 	cases := []struct {
 		name    string
-		r       orchestrator.Record
+		r       brokerstate.Record
 		linger  time.Duration
 		rule    contract.BrokerTabRule
 		close   bool
 		what    string
 		closeAt int64
 	}{
-		{"it ended normally", ended(orchestrator.Record{}, orchestrator.StateSuccess), linger,
+		{"it ended normally", ended(brokerstate.Record{}, model.StateSuccess), linger,
 			contract.BrokerTabRuleChildLinger, true, "closed about 180 seconds after it ends", 0},
-		{"it timed out", ended(orchestrator.Record{}, orchestrator.StateTimeout), linger,
+		{"it timed out", ended(brokerstate.Record{}, model.StateTimeout), linger,
 			contract.BrokerTabRuleUnfinishedLeftOpen, false, "left open", 0},
-		{"its schedule says close_tab: always", ended(scheduled, orchestrator.StateFailure), linger,
+		{"its schedule says close_tab: always", ended(scheduled, model.StateFailure), linger,
 			contract.BrokerTabRuleScheduleAlways, true, "closed as soon as it is at rest", end.Unix()},
 	}
 	answers := map[contract.BrokerTabRule]bool{}
@@ -95,7 +98,7 @@ func TestTheTabPlanNamesThisTasksRule(t *testing.T) {
 // reader gets.
 func TestARunningTasksTabPlanNamesNoRuleYet(t *testing.T) {
 	tab := brokerTab(brokerWith(3*time.Minute).TabPolicy(context.Background(),
-		orchestrator.Record{State: orchestrator.StateBriefed, ChildTerminalID: "%1"}))
+		brokerstate.Record{State: model.StateBriefed, ChildTerminalID: "%1"}))
 	raw, err := json.Marshal(tab)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +113,7 @@ func TestARunningTasksTabPlanNamesNoRuleYet(t *testing.T) {
 	if _, owed := body["close_at"]; owed {
 		t.Errorf("a running task is already owed a close: %s", raw)
 	}
-	if body["setting"] != orchestrator.TabSettingLinger || body["value"] != "180" {
+	if body["setting"] != beatsvc.TabSettingLinger || body["value"] != "180" {
 		t.Errorf("the answer does not say which setting decided it: %s", raw)
 	}
 	ends, _ := body["ends"].([]any)
@@ -127,18 +130,18 @@ func TestARunningTasksTabPlanNamesNoRuleYet(t *testing.T) {
 // value the contract allows is one the broker can reach. A rule added on one
 // side only is a task answering with a word its readers do not have.
 func TestTheTabRulesAndTheContractNameTheSameRules(t *testing.T) {
-	scheduled := func(closeTab string) orchestrator.Record {
-		return orchestrator.Record{
+	scheduled := func(closeTab string) brokerstate.Record {
+		return brokerstate.Record{
 			RecordSchedule: brokerstate.RecordSchedule{
 				ScheduleID:       "5c000000-0000-4000-8000-000000000005",
 				ScheduleCloseTab: closeTab,
 			},
 		}
 	}
-	shapes := []orchestrator.Record{{}, {ChildBackend: "owned"}, {RecordOwnership: brokerstate.RecordOwnership{AssistantReview: &orchestrator.AssistantReview{Round: 1}}},
+	shapes := []brokerstate.Record{{}, {ChildBackend: "owned"}, {RecordOwnership: brokerstate.RecordOwnership{AssistantReview: &model.AssistantReview{Round: 1}}},
 		scheduled("on_success"), scheduled("always"), scheduled("never")}
-	ends := []orchestrator.State{orchestrator.StateSuccess, orchestrator.StateFailure,
-		orchestrator.StateTimeout, orchestrator.StateCancelled, orchestrator.StateSpawnFailed}
+	ends := []model.State{model.StateSuccess, model.StateFailure,
+		model.StateTimeout, model.StateCancelled, model.StateSpawnFailed}
 
 	reached := map[contract.BrokerTabRule]bool{}
 	for _, linger := range []time.Duration{3 * time.Minute, -1} {
@@ -181,8 +184,8 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 
 	end := time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC)
 	id := "7ab00002-0000-4000-8000-000000000001"
-	rec := orchestrator.Record{ID: id, Kind: "custom", Title: "a task that ran out of time",
-		Assistant: "claude", State: orchestrator.StateTimeout, CreatedAt: end.Add(-time.Hour),
+	rec := brokerstate.Record{ID: id, Kind: "custom", Title: "a task that ran out of time",
+		Assistant: "claude", State: model.StateTimeout, CreatedAt: end.Add(-time.Hour),
 		FinishedAt: end, ChildTerminalID: "%1", ChildBackend: "tmux"}
 	raw, err := json.Marshal(rec)
 	if err != nil {
@@ -195,12 +198,12 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 	}
 
 	s := New(Runtime{Broker: orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 		},
-		Host: orchestrator.SessionHost{
-			Settings: orchestrator.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return 3 * time.Minute }},
+		Host: brokerstate.SessionHost{
+			Settings: brokerstate.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return 3 * time.Minute }},
 		},
 	})})
 	w := httptest.NewRecorder()
@@ -224,7 +227,7 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 		tab.Applied.Close || tab.CloseAt != 0 {
 		t.Errorf("a timed-out task does not read as one whose tab is left open: %s", w.Body.String())
 	}
-	if tab.Setting != orchestrator.TabSettingLinger || tab.Value != "180" || len(tab.Ends) != 4 {
+	if tab.Setting != beatsvc.TabSettingLinger || tab.Value != "180" || len(tab.Ends) != 4 {
 		t.Errorf("the answer does not state which setting decided it: %s", w.Body.String())
 	}
 }

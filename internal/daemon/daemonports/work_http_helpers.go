@@ -9,7 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -197,12 +197,12 @@ type UnacknowledgedCompletionWire struct {
 	State  string `json:"state"`
 	// Kind is the notice's own kind: task_finished, or task_stalled for a
 	// child that sat idle after its briefing and was ended spawn_failed.
-	Kind        string                    `json:"kind"`
-	ResultPath  string                    `json:"result_path"`
-	NoticeID    string                    `json:"notice_id"`
-	NoticeState string                    `json:"notice_state"`
-	LastError   *orchestrator.NoticeError `json:"last_error,omitempty"`
-	AckPath     string                    `json:"ack_path"`
+	Kind        string             `json:"kind"`
+	ResultPath  string             `json:"result_path"`
+	NoticeID    string             `json:"notice_id"`
+	NoticeState string             `json:"notice_state"`
+	LastError   *model.NoticeError `json:"last_error,omitempty"`
+	AckPath     string             `json:"ack_path"`
 }
 
 // WorkBodyLimit is the size bound for legacy participation commands.

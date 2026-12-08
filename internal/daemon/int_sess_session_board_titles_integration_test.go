@@ -12,7 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -37,7 +37,7 @@ func intSessBoardTitleFixture(t *testing.T, mode string) (*Server, context.Conte
 
 	// The executor tab the broker opened for the assignment: gone after the
 	// crash, and its id is not the one the resumed conversation now runs in.
-	a := orchestrator.RootAssignment{ID: "root-a", Assistant: "claude", ProjectDir: "/project-a",
+	a := model.RootAssignment{ID: "root-a", Assistant: "claude", ProjectDir: "/project-a",
 		Label: "Board item title", State: "briefed", CreatedAt: at.Unix(), BriefedAt: at.Unix() + 5}
 	body, _ := json.Marshal(a)
 	var rec map[string]any
@@ -261,7 +261,7 @@ func TestIntSessRootNamingRejectsInvalidNamesAndExistingSessionAssignments(t *te
 func TestIntSessRootNamingRejectsAMismatchedRootRecord(t *testing.T) {
 	s, ctx, _ := intSessBoardTitleFixture(t, "new_session")
 	_, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(ctx, ledger.TableRootAssignments, "root-a", func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
-		var root orchestrator.RootAssignment
+		var root model.RootAssignment
 		if err := json.Unmarshal(o.Record, &root); err != nil {
 			return nil, nil, err
 		}
@@ -276,7 +276,7 @@ func TestIntSessRootNamingRejectsAMismatchedRootRecord(t *testing.T) {
 		t.Fatalf("mismatched Root: %d %s", rec.Code, rec.Body)
 	}
 	_, err = proposalstore.NewHandover(s.store.DB()).UpdateOpened(ctx, ledger.TableRootAssignments, "root-a", func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
-		var root orchestrator.RootAssignment
+		var root model.RootAssignment
 		if err := json.Unmarshal(o.Record, &root); err != nil {
 			return nil, nil, err
 		}

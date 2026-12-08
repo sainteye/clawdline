@@ -9,10 +9,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
-func testSettingsFromDir(dir string) *SettingsPolicyPortFuncs {
-	return &SettingsPolicyPortFuncs{
+func testSettingsFromDir(dir string) *brokerstate.SettingsPolicyPortFuncs {
+	return &brokerstate.SettingsPolicyPortFuncs{
 		OnLanguageSetting: func() string {
 			values, err := nextconfig.Open(dir).Read()
 			if err != nil {
@@ -54,56 +55,56 @@ func testSettingsFromDir(dir string) *SettingsPolicyPortFuncs {
 	}
 }
 
-func testProcessPort() *ProcessPortFuncs {
-	return &ProcessPortFuncs{
+func testProcessPort() *brokerstate.ProcessPortFuncs {
+	return &brokerstate.ProcessPortFuncs{
 		OnGone:  sqlitedb.ProcessGone,
 		OnStart: func(pid int) time.Time { return ownrecords.ProcessStart(pid) },
 	}
 }
 
-func (b *Broker) testSquad() *SquadPortFuncs {
-	if f, ok := b.Squad.(*SquadPortFuncs); ok && f != nil {
+func (b *Broker) testSquad() *brokerstate.SquadPortFuncs {
+	if f, ok := b.Squad.(*brokerstate.SquadPortFuncs); ok && f != nil {
 		return f
 	}
-	f := &SquadPortFuncs{SquadLaunchFiles: squadfiles.Publisher{}}
+	f := &brokerstate.SquadPortFuncs{SquadLaunchFiles: squadfiles.Publisher{}}
 	b.Squad = f
 	return f
 }
 
-func (b *Broker) testNotifications() *NotificationPortFuncs {
-	if f, ok := b.Outbox.Notifications.(*NotificationPortFuncs); ok && f != nil {
+func (b *Broker) testNotifications() *brokerstate.NotificationPortFuncs {
+	if f, ok := b.Outbox.Notifications.(*brokerstate.NotificationPortFuncs); ok && f != nil {
 		return f
 	}
-	f := &NotificationPortFuncs{}
+	f := &brokerstate.NotificationPortFuncs{}
 	b.Outbox.Notifications = f
 	return f
 }
 
-func (b *Broker) testSessions() *SessionObserverPortFuncs {
-	if f, ok := b.Sessions.(*SessionObserverPortFuncs); ok && f != nil {
+func (b *Broker) testSessions() *brokerstate.SessionObserverPortFuncs {
+	if f, ok := b.Sessions.(*brokerstate.SessionObserverPortFuncs); ok && f != nil {
 		return f
 	}
-	f := &SessionObserverPortFuncs{}
+	f := &brokerstate.SessionObserverPortFuncs{}
 	b.Sessions = f
 	return f
 }
 
-func (b *Broker) testSettings() *SettingsPolicyPortFuncs {
-	if f, ok := b.Settings.(*SettingsPolicyPortFuncs); ok && f != nil {
+func (b *Broker) testSettings() *brokerstate.SettingsPolicyPortFuncs {
+	if f, ok := b.Settings.(*brokerstate.SettingsPolicyPortFuncs); ok && f != nil {
 		return f
 	}
-	var f *SettingsPolicyPortFuncs
+	var f *brokerstate.SettingsPolicyPortFuncs
 	if b.Dir != "" {
 		f = testSettingsFromDir(b.Dir)
 	} else {
-		f = &SettingsPolicyPortFuncs{}
+		f = &brokerstate.SettingsPolicyPortFuncs{}
 	}
 	b.Settings = f
 	return f
 }
 
-func (b *Broker) testProcesses() *ProcessPortFuncs {
-	if f, ok := b.Processes.(*ProcessPortFuncs); ok && f != nil {
+func (b *Broker) testProcesses() *brokerstate.ProcessPortFuncs {
+	if f, ok := b.Processes.(*brokerstate.ProcessPortFuncs); ok && f != nil {
 		return f
 	}
 	f := testProcessPort()

@@ -10,7 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
@@ -50,7 +55,7 @@ func (s *Service) orchestratorTaskRoute(w http.ResponseWriter, r *http.Request) 
 	}
 	id = httptransport.DecodeSegment(id)
 	if id == "" {
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{
+		httptransport.WriteBrokerRefusal(w, model.Refusal{
 			Status: http.StatusBadRequest, Code: "bad_request", Message: "The route must name one task id."})
 		return
 	}
@@ -89,7 +94,7 @@ func (s *Service) orchestratorTaskRoute(w http.ResponseWriter, r *http.Request) 
 func (s *Service) brokerGateEvidence(w http.ResponseWriter, r *http.Request, id string) {
 	byteCount, err := strconv.ParseInt(strings.TrimSpace(r.Header.Get("X-Clawdline-Byte-Count")), 10, 64)
 	if err != nil {
-		daemonports.WriteBrokerError(w, orchestrator.Refusal{Status: http.StatusUnprocessableEntity, Code: "invalid_gate_evidence_size", Message: "X-Clawdline-Byte-Count must be a non-negative integer."})
+		daemonports.WriteBrokerError(w, model.Refusal{Status: http.StatusUnprocessableEntity, Code: "invalid_gate_evidence_size", Message: "X-Clawdline-Byte-Count must be a non-negative integer."})
 		return
 	}
 	meta := contract.WorkGateEvidenceSubmission{
@@ -135,7 +140,7 @@ func (s *Service) brokerInventory(w http.ResponseWriter, r *http.Request) {
 	if project == "" {
 		project = q.Get("project_dir")
 	}
-	var timing orchestrator.InventoryTiming
+	var timing beatsvc.InventoryTiming
 	start := time.Now()
 	defer func() {
 		summary := timing.Summary()
@@ -144,12 +149,12 @@ func (s *Service) brokerInventory(w http.ResponseWriter, r *http.Request) {
 			log.Printf("slow-stages: route=%q total_ms=%d %s", "GET /v1/orchestrator/inventory", elapsed.Milliseconds(), summary)
 		}
 	}()
-	inv, err := s.broker().ReadInventory(orchestrator.WithInventoryTiming(r.Context(), &timing), project, orchestrator.ParseClaims(q.Get("claims")))
+	inv, err := s.broker().ReadInventory(beatsvc.WithInventoryTiming(r.Context(), &timing), project, beatsvc.ParseClaims(q.Get("claims")))
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
 	}
-	httptransport.WriteJSON(w, orchestrator.InventoryPayload(inv))
+	httptransport.WriteJSON(w, brokerstate.InventoryPayload(inv))
 }
 
 // brokerDispatch accepts one task and starts it.
@@ -171,7 +176,7 @@ func (s *Service) brokerDispatch(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "task_id and secret are required.")
 		return
 	}
-	req := orchestrator.DispatchRequest{TaskID: body.TaskID, Secret: body.Secret,
+	req := dispatchsvc.DispatchRequest{TaskID: body.TaskID, Secret: body.Secret,
 		ActorCapability: r.Header.Get(httptransport.SquadSessionCapabilityHeader)}
 	if body.Generation != nil {
 		// A non-string value fails the cast and is treated exactly as absent,
@@ -212,9 +217,9 @@ func (s *Service) brokerTaskDetail(w http.ResponseWriter, r *http.Request, id st
 	row := s.TaskRow(r.Context(), record)
 	// Only the one task's detail asks the reclaim ledger: a list of every
 	// task must not cost one lookup per row.
-	if expired, ok := s.broker().ArtifactsExpired(r.Context(), id); ok {
+	if expired, ok := s.broker().ResourceService().ArtifactsExpired(r.Context(), id); ok {
 		row.ArtifactsExpired = &contract.BrokerArtifactsExpired{At: expired.FirstAt.Unix(), Bytes: expired.Bytes,
-			Reason: orchestrator.WhyArtifactRetention, RetentionSeconds: taskresource.ArtifactRetentionSecondsLimit}
+			Reason: resourcesvc.WhyArtifactRetention, RetentionSeconds: taskresource.ArtifactRetentionSecondsLimit}
 	}
 	httptransport.WriteJSON(w, contract.BrokerTaskEnvelope{Task: row})
 }
@@ -384,11 +389,11 @@ func (s *Service) brokerCancel(w http.ResponseWriter, r *http.Request, id string
 	dec := json.NewDecoder(io.LimitReader(r.Body, daemonports.WorkBodyLimit()))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil {
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+		httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 			Message: "A cancel is {\"reason\": \"…\"}, with session_id from a Session that carries no squad capability."})
 		return
 	}
-	caller := orchestrator.CancelCaller{}
+	caller := dispatchsvc.CancelCaller{}
 	if httptransport.MachineAuthed(r) {
 		caller.Capability = strings.TrimSpace(r.Header.Get(httptransport.SquadSessionCapabilityHeader))
 		caller.SessionID = body.SessionID
@@ -399,7 +404,7 @@ func (s *Service) brokerCancel(w http.ResponseWriter, r *http.Request, id string
 			return
 		}
 		if body.SessionID != "" {
-			httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+			httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 				Message: "session_id is how a Session names itself; a person cancels as themselves."})
 			return
 		}
@@ -440,7 +445,7 @@ func (s *Service) brokerInflight(w http.ResponseWriter, r *http.Request) {
 	httptransport.WriteJSON(w, s.inflightPayload(r, repo, rows))
 }
 
-func (s *Service) inflightPayload(r *http.Request, repo string, rows []orchestrator.InventoryRow) contract.BrokerInflight {
+func (s *Service) inflightPayload(r *http.Request, repo string, rows []beatsvc.InventoryRow) contract.BrokerInflight {
 	out := contract.BrokerInflight{
 		Repository: repo,
 		Inflight:   make([]contract.BrokerInflightRow, 0, len(rows)),
@@ -451,10 +456,10 @@ func (s *Service) inflightPayload(r *http.Request, repo string, rows []orchestra
 		// inventory has of it, never skipped: skipping it here is how it would
 		// vanish from the one answer a child is told to read before it starts
 		// (D05 ②).
-		if row.Section == orchestrator.VisibilityUnreadable {
+		if row.Section == beatsvc.VisibilityUnreadable {
 			out.Inflight = append(out.Inflight, contract.BrokerInflightRow{
 				ID:         row.Task,
-				State:      contract.TaskState(orchestrator.StateUnreadable),
+				State:      contract.TaskState(brokerstate.StateUnreadable),
 				Visibility: string(row.Section),
 				Assistant:  contract.Assistant(row.Assistant),
 				ProjectDir: row.Project,
@@ -468,8 +473,8 @@ func (s *Service) inflightPayload(r *http.Request, repo string, rows []orchestra
 		if err != nil {
 			// Read a moment ago and unreadable now: still not absent.
 			out.Inflight = append(out.Inflight, contract.BrokerInflightRow{
-				ID: row.Task, State: contract.TaskState(orchestrator.StateUnreadable),
-				Visibility: string(orchestrator.VisibilityUnreadable), Assistant: contract.Assistant(row.Assistant),
+				ID: row.Task, State: contract.TaskState(brokerstate.StateUnreadable),
+				Visibility: string(beatsvc.VisibilityUnreadable), Assistant: contract.Assistant(row.Assistant),
 				AgeSeconds: int64(row.Age), Claims: []string{},
 			})
 			continue
@@ -537,7 +542,7 @@ func (s *Service) brokerMessages(w http.ResponseWriter, r *http.Request) {
 	// a browser closed mid-send leaves the message owed, typed and recorded,
 	// so the resend gets the answer rather than `request_in_progress` for
 	// ever (orchestrator/effects.go).
-	sent, err := s.broker().Relay(r.Context(), orchestrator.Message{From: body.From, To: body.To, Text: body.Text}, key)
+	sent, err := s.broker().Relay(r.Context(), outboxsvc.Message{From: body.From, To: body.To, Text: body.Text}, key)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -623,7 +628,7 @@ func (s *Service) brokerMachineNotify(w http.ResponseWriter, r *http.Request) {
 }
 
 // TaskRow projects a record onto the wire.
-func (s *Service) TaskRow(ctx context.Context, r orchestrator.Record) contract.BrokerTask {
+func (s *Service) TaskRow(ctx context.Context, r brokerstate.Record) contract.BrokerTask {
 	// `claims` is the lease; the declared list travels as declared_writes
 	// (D21), so an isolated task's list is never read as "writes nothing".
 	broker := s.broker()
@@ -656,7 +661,7 @@ func (s *Service) TaskRow(ctx context.Context, r orchestrator.Record) contract.B
 		row.AssistantQuota = brokerAssistantQuotaDecision(r.AssistantQuota)
 	}
 	row.Briefing = brokerBriefing(r.Briefing)
-	row.SpawnFailureReason = contract.BrokerSpawnFailureReason(orchestrator.SpawnFailureReason(&r))
+	row.SpawnFailureReason = contract.BrokerSpawnFailureReason(dispatchsvc.SpawnFailureReason(&r))
 	if declared, known := r.DeclaredWrites(); known {
 		row.DeclaredWrites = declared
 	}
@@ -744,7 +749,7 @@ func (s *Service) TaskRow(ctx context.Context, r orchestrator.Record) contract.B
 	return row
 }
 
-func brokerAssistantQuotaDecision(in *orchestrator.AssistantQuotaDecision) *contract.BrokerAssistantQuotaDecision {
+func brokerAssistantQuotaDecision(in *brokerstate.AssistantQuotaDecision) *contract.BrokerAssistantQuotaDecision {
 	out := &contract.BrokerAssistantQuotaDecision{
 		ReadAt: in.ReadAt.Unix(), Assistants: []contract.AssistantQuota{}, ReadError: in.ReadError,
 	}
@@ -781,7 +786,7 @@ func brokerAssistantQuotaDecision(in *orchestrator.AssistantQuotaDecision) *cont
 // It is projected from orchestrator.TabPolicy, the same value CHILD.md's own
 // section is rendered from. That is what keeps the two from drifting: there is
 // one description of this policy, read twice, rather than two kept in step.
-func brokerTab(p orchestrator.TabPolicy) *contract.BrokerTab {
+func brokerTab(p beatsvc.TabPolicy) *contract.BrokerTab {
 	out := &contract.BrokerTab{Setting: p.Setting, Value: p.Value}
 	for _, e := range p.Ends {
 		out.Ends = append(out.Ends, brokerTabEnd(e))
@@ -799,17 +804,17 @@ func brokerTab(p orchestrator.TabPolicy) *contract.BrokerTab {
 	return out
 }
 
-func brokerTabEnd(e orchestrator.TabEnd) contract.BrokerTabEnd {
+func brokerTabEnd(e beatsvc.TabEnd) contract.BrokerTabEnd {
 	return contract.BrokerTabEnd{
 		End:          contract.TaskState(e.End),
 		Rule:         contract.BrokerTabRule(e.Plan.Rule),
 		Close:        e.Plan.Close,
 		AfterSeconds: int64(e.Plan.After / time.Second),
-		What:         orchestrator.TabPlanSentence(e.Plan),
+		What:         beatsvc.TabPlanSentence(e.Plan),
 	}
 }
 
-func brokerWorktree(r orchestrator.Record) *contract.BrokerWorktree {
+func brokerWorktree(r brokerstate.Record) *contract.BrokerWorktree {
 	return &contract.BrokerWorktree{
 		Repository: r.Worktree.Repository,
 		Path:       r.Worktree.Path,
@@ -821,7 +826,7 @@ func brokerWorktree(r orchestrator.Record) *contract.BrokerWorktree {
 
 // brokerLanding is the landing record as the wire carries it, with what a
 // pending one means now beside it — derived for this answer, never stored.
-func brokerNotice(n *orchestrator.Notice) *contract.BrokerNotice {
+func brokerNotice(n *model.Notice) *contract.BrokerNotice {
 	out := &contract.BrokerNotice{
 		NoticeID:  n.ID,
 		State:     contract.BrokerNoticeState(n.State),
@@ -852,11 +857,11 @@ func brokerNotice(n *orchestrator.Notice) *contract.BrokerNotice {
 // brokerBriefing is the briefing's typing as a summary: how many times Enter
 // was pressed on it, when last, what blocked it and whether it waited for a
 // restart. Nil when nothing was seen arriving.
-func brokerBriefing(b *orchestrator.Briefing) *contract.BrokerBriefing {
+func brokerBriefing(b *brokerstate.Briefing) *contract.BrokerBriefing {
 	if b == nil {
 		return nil
 	}
-	out := &contract.BrokerBriefing{Attempts: int64(b.Enters), Blocked: contract.BrokerBriefingBlock(orchestrator.BriefingBlock(b)), DeferredByRestart: !b.ResumedAt.IsZero()}
+	out := &contract.BrokerBriefing{Attempts: int64(b.Enters), Blocked: contract.BrokerBriefingBlock(dispatchsvc.BriefingBlock(b)), DeferredByRestart: !b.ResumedAt.IsZero()}
 	last := b.LastEnterAt
 	if !b.EnteredAt.IsZero() {
 		out.Attempts++

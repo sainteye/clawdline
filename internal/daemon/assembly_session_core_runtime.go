@@ -10,7 +10,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -42,7 +44,7 @@ func sessionCoreRuntimeFor(s *Server) daemonports.SessionCoreRuntime {
 			PrepareWorkflow: func(ctx context.Context, root string, resume string, parent string) (workflowlaunch.Prepared, error) {
 				return prepareWorkflow(s, ctx, root, resume, parent)
 			},
-			BoardTitles: func(ctx context.Context, projectPath string, assistant string, conversations []string, known []orchestrator.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
+			BoardTitles: func(ctx context.Context, projectPath string, assistant string, conversations []string, known []model.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
 				return boardTitles(s, ctx, projectPath, assistant, conversations, known)
 			},
 			StartCoordinator: func(w http.ResponseWriter, r *http.Request, assistant string) {
@@ -74,10 +76,10 @@ func sessionCoreRuntimeFor(s *Server) daemonports.SessionCoreRuntime {
 		ObserveExecutions: func(ctx context.Context, inv session.Inventory, items []session.Session, lives []ownrecords.Live) map[string]string {
 			return observeExecutions(s, ctx, inv, items, lives)
 		},
-		ProjectHeavyWork: func(ctx context.Context, tasks []orchestrator.Record, unreadable []orchestrator.Unreadable, err error) daemonports.SessionHeavyWork {
+		ProjectHeavyWork: func(ctx context.Context, tasks []brokerstate.Record, unreadable []outboxsvc.Unreadable, err error) daemonports.SessionHeavyWork {
 			return projectSessionHeavyWork(s, ctx, tasks, unreadable, err)
 		},
-		OwnOverlayOf: func(ctx context.Context, lives []ownrecords.Live, tasks []orchestrator.Record, unreadable []orchestrator.Unreadable, readErr error) (ownrecords.Own, error) {
+		OwnOverlayOf: func(ctx context.Context, lives []ownrecords.Live, tasks []brokerstate.Record, unreadable []outboxsvc.Unreadable, readErr error) (ownrecords.Own, error) {
 			return ownOverlayOf(s, ctx, lives, tasks, unreadable, readErr)
 		},
 		WithOwnSessionTitles: func(base ownrecords.Snapshot, now time.Time) ownrecords.Snapshot {
@@ -165,7 +167,7 @@ func sessionMeasureRuntime(s *Server) daemonports.SessionMeasureRuntime {
 	return r
 }
 
-func projectSessionHeavyWork(s *Server, ctx context.Context, tasks []orchestrator.Record, unreadable []orchestrator.Unreadable, err error) daemonports.SessionHeavyWork {
+func projectSessionHeavyWork(s *Server, ctx context.Context, tasks []brokerstate.Record, unreadable []outboxsvc.Unreadable, err error) daemonports.SessionHeavyWork {
 	conversation, work, places := runningHeavyCallback(s, ctx)
 	callbacks, known := map[string][]contract.SessionShell{}, true
 	if s.broker != nil {

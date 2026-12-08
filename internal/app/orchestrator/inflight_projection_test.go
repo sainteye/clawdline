@@ -12,6 +12,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -22,7 +26,7 @@ func TestInflightDoesNotInspectSettledCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range records {
-		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,16 +61,16 @@ func TestInflightMatchesFullProjection(t *testing.T) {
 	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "Outstanding fixture")
 	gitIn(t, repo, "checkout", "-q", "main")
 	cases := []struct {
-		state    State
-		landing  LandingState
+		state    model.State
+		landing  model.LandingState
 		worktree bool
 	}{
-		{StateBriefed, LandingLanded, true}, // A live task stays live even with an old receipt.
-		{StateSuccess, LandingLanded, true}, {StateSuccess, LandingIncorporated, true},
-		{StateSuccess, LandingAbandoned, true}, {StateSuccess, LandingNothingToLand, true},
-		{StateSuccess, LandingPending, true}, {StateFailure, "", true},
-		{StateSuccess, LandingState("future-state"), true},
-		{StateSuccess, LandingPending, false}, {StateBriefed, "", false},
+		{model.StateBriefed, model.LandingLanded, true}, // A live task stays live even with an old receipt.
+		{model.StateSuccess, model.LandingLanded, true}, {model.StateSuccess, model.LandingIncorporated, true},
+		{model.StateSuccess, model.LandingAbandoned, true}, {model.StateSuccess, model.LandingNothingToLand, true},
+		{model.StateSuccess, model.LandingPending, true}, {model.StateFailure, "", true},
+		{model.StateSuccess, model.LandingState("future-state"), true},
+		{model.StateSuccess, model.LandingPending, false}, {model.StateBriefed, "", false},
 	}
 	for i, tc := range cases {
 		r := template
@@ -75,7 +79,7 @@ func TestInflightMatchesFullProjection(t *testing.T) {
 		if tc.landing == "" {
 			r.Landing = nil
 		} else {
-			r.Landing = &Landing{State: tc.landing, Target: "main"}
+			r.Landing = &brokerstate.Landing{State: tc.landing, Target: "main"}
 		}
 		if tc.worktree {
 			w := *template.Worktree
@@ -84,14 +88,14 @@ func TestInflightMatchesFullProjection(t *testing.T) {
 		} else {
 			r.Worktree = nil
 		}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Keep unreadable work visible too; the projection cannot infer its state.
 	broken := template
 	broken.ID = "a9200000-0000-4000-8000-000000000001"
-	if err := b.Save(ctx, broken, HashSecret("s"), "task.test"); err != nil {
+	if err := b.Save(ctx, broken, brokerstate.HashSecret("s"), "task.test"); err != nil {
 		t.Fatal(err)
 	}
 	corrupt(t, b.Dir, broken.ID)
@@ -100,16 +104,16 @@ func TestInflightMatchesFullProjection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []InventoryRow{}
+		want := []beatsvc.InventoryRow{}
 		for _, row := range all {
 			if row.Task == exclude {
 				continue
 			}
 			switch row.Section {
-			case VisibilityLive, VisibilityUnreadable:
+			case beatsvc.VisibilityLive, beatsvc.VisibilityUnreadable:
 				want = append(want, row)
-			case VisibilityUnlanded:
-				row.Section = VisibilityUnmerged
+			case beatsvc.VisibilityUnlanded:
+				row.Section = beatsvc.VisibilityUnmerged
 				want = append(want, row)
 			}
 		}
@@ -130,8 +134,8 @@ func TestInflightMatchesFullProjection(t *testing.T) {
 	// A new write must be visible on the next query; this is no result cache.
 	r := template
 	r.ID = "a9300000-0000-4000-8000-000000000001"
-	r.State = StateBriefed
-	if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+	r.State = model.StateBriefed
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := b.Inflight(context.Background(), repo, "")

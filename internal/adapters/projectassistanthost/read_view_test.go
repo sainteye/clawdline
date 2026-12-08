@@ -10,6 +10,9 @@ import (
 	hoststore "github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -179,18 +182,18 @@ func TestHostReadViewBorrowsReaderAndRebuildExpiresEpoch(t *testing.T) {
 	f.o.Database = f.st.ProjectAssistantDatabase()
 	f.o.Reader = f.st.ProjectAssistantReader()
 	f.o.Broker = orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     hoststore.NewBrokerStore(f.st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: old.Resources.Tasks, Git: old.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: old.Resources.Tasks, Git: old.Resources.Git},
 			Dir:       old.Dir,
 		},
-		Host: orchestrator.SessionHost{
+		Host: brokerstate.SessionHost{
 			Launcher:   old.Launcher,
 			Settings:   old.Settings,
 			Live:       old.Live,
 			TerminalIO: old.TerminalIO,
 		},
-		Dispatch: orchestrator.LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			ScreenReadEvery: old.ScreenReadEvery,
 		},
 	})

@@ -16,6 +16,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -54,7 +59,7 @@ func intSessSessionHistory(tb testing.TB, raws ...string) (*Server, session.Inve
 	}
 	commit := "0123456789abcdef0123456789abcdef01234567"
 	target := "89abcdef0123456789abcdef0123456789abcdef"
-	put := func(r orchestrator.Record, notice *ledger.BrokerNotice, raw []byte) {
+	put := func(r brokerstate.Record, notice *ledger.BrokerNotice, raw []byte) {
 		tb.Helper()
 		if raw == nil {
 			raw = r.Encode()
@@ -69,23 +74,23 @@ func intSessSessionHistory(tb testing.TB, raws ...string) (*Server, session.Inve
 	for i := 0; i < 3000; i++ {
 		// Several share a second, so tie order is part of the comparison.
 		at := start.Add(time.Duration(i/3) * time.Minute)
-		r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: fmt.Sprintf("e0000000-0000-4000-8000-%012d", i),
-			Assistant: "claude", Title: fmt.Sprint("finished ", i), State: orchestrator.StateSuccess, CreatedAt: at,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: fmt.Sprintf("e0000000-0000-4000-8000-%012d", i),
+			Assistant: "claude", Title: fmt.Sprint("finished ", i), State: model.StateSuccess, CreatedAt: at,
 			FinishedAt: at.Add(time.Minute), Claims: []string{"internal/app"}, ProjectDir: "/repo", Repository: "/repo",
-			Root:    &orchestrator.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"},
-			Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: commit, TargetCommit: target, At: at.Add(2 * time.Minute)}}
+			Root:    &model.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"},
+			Landing: &brokerstate.Landing{State: model.LandingLanded, Target: "main", Commit: commit, TargetCommit: target, At: at.Add(2 * time.Minute)}}
 		switch {
 		case i%7 == 0:
-			r.State = orchestrator.StateFailure
-			r.Landing = &orchestrator.Landing{State: orchestrator.LandingAbandoned, Target: "main", At: at.Add(2 * time.Minute)}
+			r.State = model.StateFailure
+			r.Landing = &brokerstate.Landing{State: model.LandingAbandoned, Target: "main", At: at.Add(2 * time.Minute)}
 		case i%500 == 1:
-			r.Landing = &orchestrator.Landing{State: orchestrator.LandingPending, Target: "main", Note: "owed by the root"}
+			r.Landing = &brokerstate.Landing{State: model.LandingPending, Target: "main", Note: "owed by the root"}
 		case i%500 == 2:
-			r.Root = &orchestrator.RootRef{SessionID: intSessHistoryAbsent, Assistant: "claude"}
-			r.Landing = &orchestrator.Landing{State: orchestrator.LandingPending, Target: "main", Note: "owed elsewhere"}
+			r.Root = &model.RootRef{SessionID: intSessHistoryAbsent, Assistant: "claude"}
+			r.Landing = &brokerstate.Landing{State: model.LandingPending, Target: "main", Note: "owed elsewhere"}
 		case i%500 == 3:
 			r.Root = nil
-			r.Landing = &orchestrator.Landing{State: orchestrator.LandingPending, Note: "owed by a person"}
+			r.Landing = &brokerstate.Landing{State: model.LandingPending, Note: "owed by a person"}
 		}
 		switch {
 		case i%11 == 0:
@@ -102,42 +107,42 @@ func intSessSessionHistory(tb testing.TB, raws ...string) (*Server, session.Inve
 		put(r, n, nil)
 	}
 	// The newest finished task: its child is the process in pane-child.
-	put(orchestrator.Record{Protocol: orchestrator.Protocol, ID: "e2222222-2222-4222-8222-000000000000",
-		Assistant: "claude", Title: "bound finished", State: orchestrator.StateSuccess,
+	put(brokerstate.Record{Protocol: brokerstate.Protocol, ID: "e2222222-2222-4222-8222-000000000000",
+		Assistant: "claude", Title: "bound finished", State: model.StateSuccess,
 		CreatedAt: procStart.Add(-time.Minute), FinishedAt: time.Now(), Claims: []string{"internal/app"},
 		ProjectDir: "/repo", Repository: "/repo", ChildTerminalID: "pane-child", ChildBackend: "tmux",
-		ChildConversationID: intSessHistoryChild, Root: &orchestrator.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"},
-		Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: commit,
+		ChildConversationID: intSessHistoryChild, Root: &model.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"},
+		Landing: &brokerstate.Landing{State: model.LandingLanded, Target: "main", Commit: commit,
 			TargetCommit: target, At: time.Now()}}, nil, nil)
 	// A finished task told only by its root, its completion notice not yet
 	// acknowledged. No Session row reads a notice today (ownTasks carries no
 	// CompletionDelivery), so the narrow read leaves it out and the page is
 	// the same. Were a row ever to read it, the whole read would carry this
 	// task and the narrow one would not, and this comparison would fail.
-	put(orchestrator.Record{Protocol: orchestrator.Protocol, ID: "e3333333-3333-4333-8333-000000000000",
-		Assistant: "claude", Title: "finished, notice pending", State: orchestrator.StateSuccess,
+	put(brokerstate.Record{Protocol: brokerstate.Protocol, ID: "e3333333-3333-4333-8333-000000000000",
+		Assistant: "claude", Title: "finished, notice pending", State: model.StateSuccess,
 		CreatedAt: procStart.Add(-2 * time.Minute), FinishedAt: time.Now(), Claims: []string{},
-		ProjectDir: "/repo", Repository: "/repo", Root: &orchestrator.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"}},
+		ProjectDir: "/repo", Repository: "/repo", Root: &model.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"}},
 		&ledger.BrokerNotice{ID: "n-pending", TaskID: "e3333333-3333-4333-8333-000000000000", State: "pending", CreatedAt: time.Now()}, nil)
 	// Three live: a child in pane-live, a callback the root waits on, and a
 	// task of a root not on screen.
-	put(orchestrator.Record{Protocol: orchestrator.Protocol, ID: "e1111111-1111-4111-8111-000000000000",
-		Assistant: "claude", Title: "live child", State: orchestrator.StateBriefed,
+	put(brokerstate.Record{Protocol: brokerstate.Protocol, ID: "e1111111-1111-4111-8111-000000000000",
+		Assistant: "claude", Title: "live child", State: model.StateBriefed,
 		CreatedAt: procStart.Add(-time.Minute), Claims: []string{"internal/app"}, ProjectDir: "/repo",
 		Repository: "/repo", ChildTerminalID: "pane-live", ChildBackend: "tmux", ChildConversationID: intSessHistoryLive,
-		Root: &orchestrator.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"}}, nil, nil)
-	put(orchestrator.Record{Protocol: orchestrator.Protocol, ID: "e1111111-1111-4111-8111-000000000001",
-		Kind: orchestrator.TaskKindCallback, Assistant: "claude", Title: "go test", State: orchestrator.StateQueued,
+		Root: &model.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"}}, nil, nil)
+	put(brokerstate.Record{Protocol: brokerstate.Protocol, ID: "e1111111-1111-4111-8111-000000000001",
+		Kind: dispatchsvc.TaskKindCallback, Assistant: "claude", Title: "go test", State: model.StateQueued,
 		CreatedAt: procStart.Add(-time.Minute), Claims: []string{}, ProjectDir: "/repo", Repository: "/repo",
-		Callback: &orchestrator.Callback{Intent: orchestrator.CallbackIntentWait, Argv: []string{"go", "test"}, Dir: "/repo"},
-		Root:     &orchestrator.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"}}, nil, nil)
-	put(orchestrator.Record{Protocol: orchestrator.Protocol, ID: "e1111111-1111-4111-8111-000000000002",
-		Assistant: "claude", Title: "elsewhere", State: orchestrator.StateBriefed,
+		Callback: &model.Callback{Intent: dispatchsvc.CallbackIntentWait, Argv: []string{"go", "test"}, Dir: "/repo"},
+		Root:     &model.RootRef{SessionID: intSessHistoryRoot, Assistant: "claude"}}, nil, nil)
+	put(brokerstate.Record{Protocol: brokerstate.Protocol, ID: "e1111111-1111-4111-8111-000000000002",
+		Assistant: "claude", Title: "elsewhere", State: model.StateBriefed,
 		CreatedAt: procStart.Add(-time.Minute), Claims: []string{"internal/app"}, ProjectDir: "/repo",
-		Repository: "/repo", Root: &orchestrator.RootRef{SessionID: intSessHistoryAbsent, Assistant: "claude"}}, nil, nil)
+		Repository: "/repo", Root: &model.RootRef{SessionID: intSessHistoryAbsent, Assistant: "claude"}}, nil, nil)
 	for i, raw := range raws {
 		id := fmt.Sprintf("c0000000-0000-4000-8000-%012d", i)
-		put(orchestrator.Record{ID: id, Assistant: "claude", State: orchestrator.StateSuccess,
+		put(brokerstate.Record{ID: id, Assistant: "claude", State: model.StateSuccess,
 			CreatedAt: start.Add(time.Duration(i) * time.Minute), ProjectDir: "/repo"}, nil, []byte(raw))
 	}
 
@@ -174,15 +179,15 @@ func BenchmarkIntSessSessionListWithHistory(bm *testing.B) {
 // wholeLedger is the read the list made before it read SessionTasks: every
 // task the broker holds, from a broker of its own, so nothing the server's
 // broker holds stands in for reading the table.
-func intSessWholeLedger(s *Server) func(context.Context, []string) ([]orchestrator.Record, []orchestrator.Unreadable, error) {
+func intSessWholeLedger(s *Server) func(context.Context, []string) ([]brokerstate.Record, []outboxsvc.Unreadable, error) {
 	fresh := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     s.broker.Store,
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: s.broker.Resources.Tasks},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: s.broker.Resources.Tasks},
 			Dir:       s.broker.Dir,
 		},
 	})
-	return func(ctx context.Context, _ []string) ([]orchestrator.Record, []orchestrator.Unreadable, error) {
+	return func(ctx context.Context, _ []string) ([]brokerstate.Record, []outboxsvc.Unreadable, error) {
 		return fresh.Records(ctx)
 	}
 }

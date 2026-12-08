@@ -90,7 +90,7 @@ func (b *Service) pass(ctx context.Context, number int64) brokerstate.Pulse {
 	// collected from live tasks below so they never delay new deliveries.
 	rd := b.Read(ctx)
 	b.maintenance.KeepReading(rd)
-	adoptedEffects, unattendedEffects := b.runtime.CollectRecoverableEffects(ctx)
+	adoptedEffects, unattendedEffects := b.tasks.Outbox.CollectRecoverable(ctx, b.tasks.Store, b.tasks.Now)
 	p.Recovered = b.runtime.DrainRecoveredEffects(ctx, &rd, adoptedEffects, unattendedEffects, true)
 	// Only the live rows. The beat's cost is the number of tasks still
 	// running, not the length of the history (G33).
@@ -286,7 +286,7 @@ func (b *Service) collectAccepted(ctx context.Context, r *brokerstate.Record) {
 	if !ok || b.observed.acceptedKnown(r.ID, receipt.Secret) {
 		return
 	}
-	now, err := b.runtime.Accept(ctx, r.ID, receipt.Secret)
+	now, err := b.tasks.Accept(ctx, r.ID, receipt.Secret)
 	if err != nil {
 		if ref, ok := err.(model.Refusal); ok && ref.Code != "orchestrator_store_unavailable" && ref.Code != "task_credential_unreadable" {
 			b.observed.settleAccepted(r.ID, receipt.Secret)
@@ -366,7 +366,7 @@ func (b *Service) Collect(ctx context.Context, r brokerstate.Record) (bool, erro
 		return false, ErrResultNotAuthentic
 	}
 	if len(result.ReportFiles) > 0 {
-		meta, err := session.PersistReportFilesIn(b.runtime.ReportFilesRoot(), filepath.Join("tasks", r.ID), result.ReportFiles)
+		meta, err := session.PersistReportFilesIn(b.tasks.ReportFilesRoot(), filepath.Join("tasks", r.ID), result.ReportFiles)
 		if err != nil {
 			return false, ErrResultUnreadable
 		}

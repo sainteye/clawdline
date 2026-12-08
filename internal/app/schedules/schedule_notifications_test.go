@@ -10,17 +10,18 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
 func TestScheduleNotificationLanguageIsProductPreferenceOnly(t *testing.T) {
 	dir := t.TempDir()
 	settings := nextconfig.Open(dir)
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Dir: dir,
 		},
-		Host: orchestrator.SessionHost{
-			Settings: orchestrator.SettingsPolicyPortFuncs{
+		Host: brokerstate.SessionHost{
+			Settings: brokerstate.SettingsPolicyPortFuncs{
 				OnProductLanguage: func() string {
 					values, err := settings.Read()
 					if err != nil {

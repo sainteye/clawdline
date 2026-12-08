@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -20,13 +21,13 @@ import (
 
 func intOrchSeedCancellable(t *testing.T, s *Server, id, root string) {
 	t.Helper()
-	r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Kind: "custom", Assistant: "claude",
-		Title: "wrong brief", ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
-		Claims: []string{}, Root: &orchestrator.RootRef{SessionID: root, Assistant: "claude"}}
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Kind: "custom", Assistant: "claude",
+		Title: "wrong brief", ProjectDir: "/p", State: model.StateBriefed, CreatedAt: time.Now(),
+		Claims: []string{}, Root: &model.RootRef{SessionID: root, Assistant: "claude"}}
 	body, _ := json.Marshal(r)
 	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: id, Project: "/p",
 		Assistant: "claude", State: string(r.State), CreatedAt: r.CreatedAt,
-		SecretHash: orchestrator.HashSecret("s"), Record: body}, nil); err != nil {
+		SecretHash: brokerstate.HashSecret("s"), Record: body}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

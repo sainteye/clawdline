@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/skills"
 )
 
@@ -67,7 +68,7 @@ func TestChildInheritsTheParentsWorkflowInsteadOfTheMachineChoice(t *testing.T) 
 			return "", nil
 		}
 		record, line := dispatchWith(t, b, "c2800022-0000-4000-8000-000000000022", assistant, nil)
-		if record.State == StateSpawnFailed || !strings.Contains(line, "Evidence-led debugging") || strings.Contains(line, "Poteto workflow") || strings.Contains(line, "ordinary source search") {
+		if record.State == model.StateSpawnFailed || !strings.Contains(line, "Evidence-led debugging") || strings.Contains(line, "Poteto workflow") || strings.Contains(line, "ordinary source search") {
 			t.Fatalf("wrong child workflow: %+v %s", record, line)
 		}
 		matches := regexp.MustCompile(`clawdline-workflow:([A-Za-z0-9_-]{22})`).FindStringSubmatch(line)
@@ -106,7 +107,7 @@ func TestChildInheritsBeforeTheInventoryObserverBindsItsParent(t *testing.T) {
 			return "", nil
 		}
 		record, line := dispatchWith(t, b, "c2800022-0000-4000-8000-000000000022", assistant, nil, parent.ID)
-		if record.State == StateSpawnFailed || !strings.Contains(line, "Evidence-led debugging") || strings.Contains(line, "Poteto workflow") || strings.Contains(line, "ordinary source search") {
+		if record.State == model.StateSpawnFailed || !strings.Contains(line, "Evidence-led debugging") || strings.Contains(line, "Poteto workflow") || strings.Contains(line, "ordinary source search") {
 			t.Fatalf("wrong child workflow: %+v %s", record, line)
 		}
 		matches := regexp.MustCompile(`clawdline-workflow:([A-Za-z0-9_-]{22})`).FindStringSubmatch(line)
@@ -131,7 +132,7 @@ func TestChildrenReceiveImageReviewOnlyWhenTheirNewLaunchOptsIn(t *testing.T) {
 			}
 			id := fmt.Sprintf("c280003%d-0000-4000-8000-000000000030", i)
 			record, line := dispatchWith(t, b, id, assistant, nil)
-			if record.State == StateSpawnFailed || strings.Contains(line, "# Space-saving image review") != on {
+			if record.State == model.StateSpawnFailed || strings.Contains(line, "# Space-saving image review") != on {
 				t.Fatalf("%s enabled=%v: %+v %s", assistant, on, record, line)
 			}
 		}
@@ -149,7 +150,7 @@ func TestChildrenAreToldAboutTheBrowserOnlyWhenTheirNewLaunchHasItOn(t *testing.
 			}
 			id := fmt.Sprintf("c280004%d-0000-4000-8000-000000000040", i)
 			record, line := dispatchWith(t, b, id, assistant, nil)
-			if record.State == StateSpawnFailed || strings.Contains(line, "# Browser use through Clawdline") != on {
+			if record.State == model.StateSpawnFailed || strings.Contains(line, "# Browser use through Clawdline") != on {
 				t.Fatalf("%s enabled=%v: %+v %s", assistant, on, record, line)
 			}
 		}
@@ -172,7 +173,7 @@ func TestDispatchedChildrenOmitInteractiveToolSuggestionsAndNoteInstructions(t *
 			t.Fatal(err)
 		}
 		record, line := dispatchWith(t, b, "c2800051-0000-4000-8000-000000000051", assistant, nil)
-		if record.State == StateSpawnFailed {
+		if record.State == model.StateSpawnFailed {
 			t.Fatalf("%s spawn failed: %+v", assistant, record)
 		}
 		if strings.Contains(line, "tool_library") || strings.Contains(line, "Clawdline tool library") {

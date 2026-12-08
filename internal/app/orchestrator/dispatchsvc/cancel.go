@@ -142,7 +142,7 @@ func (b *Service) cancelCaller(ctx context.Context, r brokerstate.Record, c Canc
 	}
 	if root == "" {
 		if r.AssistantOwner != nil && !bound && conversation != "" {
-			if bot, ok := b.runtime.RunningBot(ctx, conversation); ok && bot.Key == r.AssistantOwner.Fence.Key {
+			if bot, ok := b.bots.RunningBot(ctx, conversation); ok && bot.Key == r.AssistantOwner.Fence.Key {
 				who := strings.TrimSpace(bot.Name)
 				if who == "" {
 					who = "its Bot"

@@ -15,7 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
@@ -44,7 +44,7 @@ func (s *Service) coordinator(read func(context.Context) session.Inventory) *app
 // coordinatorRoute is the Dashboard's read of the role.
 func (s *Service) coordinatorRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusMethodNotAllowed, Code: "route_moved",
+		httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusMethodNotAllowed, Code: "route_moved",
 			Message: "The role is registered and moved through POST /v1/orchestrator/coordinator/register and " +
 				"/rebind; this route only reads it."})
 		return
@@ -136,7 +136,7 @@ func (s *Service) orchestratorCoordinatorRoute(w http.ResponseWriter, r *http.Re
 			return
 		}
 		if body.ExpectedGeneration < 1 || body.ExpectedCoordinatorID == "" {
-			httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+			httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 				Message: "expected_coordinator_id and a positive expected_generation are required: read the role first."})
 			return
 		}
@@ -163,7 +163,7 @@ func (s *Service) orchestratorCoordinatorRoute(w http.ResponseWriter, r *http.Re
 		// remedy table (orchestrator/remedy.go), which is what the refusal
 		// carries; this route keeps its own copy because a caller reaching it
 		// directly never sees that refusal.
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusNotImplemented, Code: "succession_unavailable",
+		httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusNotImplemented, Code: "succession_unavailable",
 			Message: "Succession — moving the machine role together with the work — is not implemented on this " +
 				"daemon, and nothing else moves the role while its session is live: /v1/orchestrator/coordinator/rebind " +
 				"answers coordinator_online until a reading proves the bound session offline. What does work: the " +
@@ -200,13 +200,13 @@ func (s *Service) StartCoordinator(w http.ResponseWriter, r *http.Request, assis
 		return
 	}
 	if code := machineStartBlock(st, rt.StateDir); code != "" {
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusConflict, Code: code,
+		httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusConflict, Code: code,
 			Message: "A machine Session cannot be started until the existing role and Sessions are fully accounted for."})
 		return
 	}
 	workspace := projects.MachineWorkspace(rt.StateDir)
 	if err := ensureMachineWorkspace(rt.StateDir); err != nil {
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusConflict, Code: "machine_workspace_invalid",
+		httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusConflict, Code: "machine_workspace_invalid",
 			Message: "The machine workspace or its instructions could not be prepared; nothing was started."})
 		return
 	}

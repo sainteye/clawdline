@@ -2,6 +2,10 @@ package orchestrator
 
 import (
 	"context"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,7 +22,7 @@ import (
 
 // readOnlyTask is checkedOutTask for a child dispatched with `--claims ""`:
 // it declared, explicitly, that it writes nothing.
-func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string, root bool) Record {
+func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string, root bool) brokerstate.Record {
 	t.Helper()
 	base, err := b.Resources.Git.ResolveCommit(ctx, repo, "HEAD")
 	if err != nil {
@@ -29,17 +33,17 @@ func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string,
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, id)
-	if err := b.Resources.Git.AddWorktree(ctx, repo, path, BranchName(id), base); err != nil {
+	if err := b.Resources.Git.AddWorktree(ctx, repo, path, resourcesvc.BranchName(id), base); err != nil {
 		t.Fatal(err)
 	}
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "read-only", State: StateBriefed,
-		CreatedAt: time.Now(), Claims: []string{}, LeaseScope: LeaseWorktree,
-		Isolation: IsolationWorktree, ProjectDir: repo, Repository: repo, TimeoutMinutes: 240,
-		Worktree: &Worktree{Repository: repo, Path: path, Branch: BranchName(id), Base: base, Head: base}}
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "read-only", State: model.StateBriefed,
+		CreatedAt: time.Now(), Claims: []string{}, LeaseScope: brokerstate.LeaseWorktree,
+		Isolation: brokerstate.IsolationWorktree, ProjectDir: repo, Repository: repo, TimeoutMinutes: 240,
+		Worktree: &brokerstate.Worktree{Repository: repo, Path: path, Branch: resourcesvc.BranchName(id), Base: base, Head: base}}
 	if root {
-		r.Root = &RootRef{SessionID: rootConversation, Assistant: "claude"}
+		r.Root = &model.RootRef{SessionID: rootConversation, Assistant: "claude"}
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -64,13 +68,13 @@ func TestAChildThatWroteNothingIsRecordedNothingToLandBeforeItsNoticeIsTyped(t *
 	id := "e8520000-0000-4000-8000-000000000001"
 	readOnlyTask(t, b, ctx, repo, id, true)
 	lines := noticeLines(b)
-	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	b.PumpNotices(ctx)
 
 	l := landingOf(t, b, ctx, id)
-	if l.State != LandingNothingToLand || l.Note != landingEmptyNote {
+	if l.State != model.LandingNothingToLand || l.Note != landingEmptyNote {
 		t.Fatalf("landing = %s (%q), want nothing_to_land recorded by the broker", l.State, l.Note)
 	}
 	if len(*lines) != 1 {
@@ -87,7 +91,7 @@ func TestAChildThatWroteNothingIsRecordedNothingToLandBeforeItsNoticeIsTyped(t *
 	}
 	// Recording the landing is not the root reading the notice: it still ACKs.
 	after, _, _ := b.Record(ctx, id)
-	if after.Notice == nil || after.Notice.State == NoticeAcknowledged {
+	if after.Notice == nil || after.Notice.State == model.NoticeAcknowledged {
 		t.Errorf("the broker's own nothing_to_land closed the root's notice: %+v", after.Notice)
 	}
 }
@@ -98,14 +102,14 @@ func TestSettlementRecordsNothingToLandForAChildWithNoRoot(t *testing.T) {
 	repo := gitRepo(t)
 	id := "e8520000-0000-4000-8000-000000000002"
 	readOnlyTask(t, b, ctx, repo, id, false)
-	if _, err := b.Settle(ctx, id, StateFailure, "could not", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateFailure, "could not", nil); err != nil {
 		t.Fatal(err)
 	}
-	if l := landingOf(t, b, ctx, id); l.State != LandingNothingToLand {
+	if l := landingOf(t, b, ctx, id); l.State != model.LandingNothingToLand {
 		t.Fatalf("at settlement: %s, want nothing_to_land", l.State)
 	}
 	b.DetectLandings(ctx)
-	if l := landingOf(t, b, ctx, id); l.State != LandingNothingToLand {
+	if l := landingOf(t, b, ctx, id); l.State != model.LandingNothingToLand {
 		t.Fatalf("after the redundant look: %s, want nothing_to_land", l.State)
 	}
 	if said := b.LandingDetect.Said; said != 0 {
@@ -130,18 +134,18 @@ func TestOnlyAChildThatDeclaredAndWroteNothingIsSettledByTheBroker(t *testing.T)
 	declared := checkedOutTask(t, b, ctx, repo, "e8520000-0000-4000-8000-000000000005")
 	timedOut := readOnlyTask(t, b, ctx, repo, "e8520000-0000-4000-8000-000000000006", true)
 
-	for _, r := range []Record{dirty, committed, declared} {
-		if _, err := b.Settle(ctx, r.ID, StateSuccess, "done", nil); err != nil {
+	for _, r := range []brokerstate.Record{dirty, committed, declared} {
+		if _, err := b.Settle(ctx, r.ID, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := b.Settle(ctx, timedOut.ID, StateTimeout, "timed out", nil); err != nil {
+	if _, err := b.Settle(ctx, timedOut.ID, model.StateTimeout, "timed out", nil); err != nil {
 		t.Fatal(err)
 	}
 	b.PumpNotices(ctx)
 	b.DetectLandings(ctx)
-	for _, r := range []Record{dirty, committed, declared, timedOut} {
-		if l := landingOf(t, b, ctx, r.ID); l.State != LandingPending {
+	for _, r := range []brokerstate.Record{dirty, committed, declared, timedOut} {
+		if l := landingOf(t, b, ctx, r.ID); l.State != model.LandingPending {
 			t.Errorf("task %s: landing %s, want it left pending for a root", r.ID, l.State)
 		}
 	}
@@ -180,13 +184,13 @@ func TestEveryLandingANoticeNamesIsOneTheGateAccepts(t *testing.T) {
 	merged := gitIn(t, repo, "rev-parse", "main")
 
 	empty := checkedOutTask(t, b, ctx, repo, "e8520000-0000-4000-8000-000000000008")
-	emptySettled, err := b.Settle(ctx, empty.ID, StateSuccess, "done", nil)
+	emptySettled, err := b.Settle(ctx, empty.ID, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	cases := []struct {
-		r    Record
+		r    brokerstate.Record
 		fill map[string]string
 	}{
 		{carried, map[string]string{"<branch>": "main", "<commit>": merged}},
@@ -200,7 +204,7 @@ func TestEveryLandingANoticeNamesIsOneTheGateAccepts(t *testing.T) {
 	for _, c := range cases {
 		said := b.FinishedLine(c.r, "n1")
 		if c.r.ID == carried.ID {
-			said = CarriedByHand(c.r.ID)
+			said = beatsvc.CarriedByHand(c.r.ID)
 		}
 		named := landCommandPattern.FindAllStringSubmatch(said, -1)
 		if len(named) == 0 {
@@ -212,7 +216,7 @@ func TestEveryLandingANoticeNamesIsOneTheGateAccepts(t *testing.T) {
 		if m[1] != c.r.ID {
 			t.Fatalf("the command names task %s, not %s", m[1], c.r.ID)
 		}
-		req := LandingRequest{State: m[2], Machine: true}
+		req := brokerstate.LandingRequest{State: m[2], Machine: true}
 		flags := strings.Fields(m[3])
 		for i := 0; i+1 < len(flags); i += 2 {
 			v, ok := c.fill[flags[i+1]]

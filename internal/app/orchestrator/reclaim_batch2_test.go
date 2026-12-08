@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
@@ -17,11 +19,11 @@ import (
 func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 	b := New(Config{})
 
-	reviewOK := Record{
+	reviewOK := brokerstate.Record{
 		ID:        "rev-1",
 		Kind:      "review",
-		State:     StateSuccess,
-		Isolation: IsolationNone,
+		State:     model.StateSuccess,
+		Isolation: brokerstate.IsolationNone,
 		Claims:    []string{}, // explicitly empty declared writes
 	}
 	if got := b.ReclaimGraceFor(reviewOK); got != time.Duration(taskresource.ReviewScratchRetentionSecondsLimit)*time.Second {
@@ -31,51 +33,51 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 	// Nil Claims (unknown declared writes) must stay on 24h default.
 	nilClaims := reviewOK
 	nilClaims.Claims = nil
-	if got := b.ReclaimGraceFor(nilClaims); got != ReclaimGraceDefault {
-		t.Fatalf("nil-claims review grace = %v, want %v", got, ReclaimGraceDefault)
+	if got := b.ReclaimGraceFor(nilClaims); got != resourcesvc.ReclaimGraceDefault {
+		t.Fatalf("nil-claims review grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
 	// Callback tasks must stay on 24h default even with empty Claims.
 	cbTask := reviewOK
-	cbTask.Callback = &Callback{}
-	if got := b.ReclaimGraceFor(cbTask); got != ReclaimGraceDefault {
-		t.Fatalf("callback task grace = %v, want %v", got, ReclaimGraceDefault)
+	cbTask.Callback = &model.Callback{}
+	if got := b.ReclaimGraceFor(cbTask); got != resourcesvc.ReclaimGraceDefault {
+		t.Fatalf("callback task grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
 	// Non-read-only kind (e.g. implement) must stay on 24h default even with empty Claims.
 	implEmpty := reviewOK
 	implEmpty.Kind = "implement"
-	if got := b.ReclaimGraceFor(implEmpty); got != ReclaimGraceDefault {
-		t.Fatalf("implement task grace = %v, want %v", got, ReclaimGraceDefault)
+	if got := b.ReclaimGraceFor(implEmpty); got != resourcesvc.ReclaimGraceDefault {
+		t.Fatalf("implement task grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
 	reviewFailed := reviewOK
-	reviewFailed.State = StateFailure
-	if got := b.ReclaimGraceFor(reviewFailed); got != ReclaimGraceDefault {
-		t.Fatalf("failed review grace = %v, want %v", got, ReclaimGraceDefault)
+	reviewFailed.State = model.StateFailure
+	if got := b.ReclaimGraceFor(reviewFailed); got != resourcesvc.ReclaimGraceDefault {
+		t.Fatalf("failed review grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
-	writeTask := Record{
+	writeTask := brokerstate.Record{
 		ID:        "edit-1",
 		Kind:      "review",
-		State:     StateSuccess,
-		Isolation: IsolationNone,
+		State:     model.StateSuccess,
+		Isolation: brokerstate.IsolationNone,
 		Claims:    []string{"internal/a.go"},
 	}
-	if got := b.ReclaimGraceFor(writeTask); got != ReclaimGraceDefault {
-		t.Fatalf("task with write claims grace = %v, want %v", got, ReclaimGraceDefault)
+	if got := b.ReclaimGraceFor(writeTask); got != resourcesvc.ReclaimGraceDefault {
+		t.Fatalf("task with write claims grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
-	wtTask := Record{
+	wtTask := brokerstate.Record{
 		ID:        "wt-1",
 		Kind:      "review",
-		State:     StateSuccess,
-		Isolation: IsolationWorktree,
+		State:     model.StateSuccess,
+		Isolation: brokerstate.IsolationWorktree,
 		Claims:    []string{},
-		Worktree:  &Worktree{Path: "/nonexistent/wt"},
+		Worktree:  &brokerstate.Worktree{Path: "/nonexistent/wt"},
 	}
-	if got := b.ReclaimGraceFor(wtTask); got != ReclaimGraceDefault {
-		t.Fatalf("worktree task grace = %v, want %v", got, ReclaimGraceDefault)
+	if got := b.ReclaimGraceFor(wtTask); got != resourcesvc.ReclaimGraceDefault {
+		t.Fatalf("worktree task grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
 	b.Resources.ReclaimGrace = 42 * time.Second
@@ -160,11 +162,11 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 	activeDir, activeCache := mkCache("active-old", realReadme, oldTime, oldTime)
 
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.Root{Dir: tasksDir}},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.Root{Dir: tasksDir}},
 		},
-		Host: SessionHost{
-			Processes: &ProcessPortFuncs{
+		Host: brokerstate.SessionHost{
+			Processes: &brokerstate.ProcessPortFuncs{
 				OnUses: func(_ context.Context, path string) string {
 					if path == activeDir || path == activeCache {
 						return "present"
@@ -176,8 +178,8 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 	})
 
 	// Dry run reports the exact same Removed count and BytesFreed as a real run without deleting anything.
-	dry := ReclaimReport{At: now}
-	b.ReclaimRootAssignmentCaches(context.Background(), &dry, true)
+	dry := resourcesvc.ReclaimReport{At: now}
+	b.ResourceService().ReclaimRootAssignmentCaches(context.Background(), &dry, brokerstate.RootAssignmentCacheRetentionSecondsLimit*time.Second, true)
 	if dry.Removed != 1 || dry.BytesFreed < 1024 || dry.Kept != 5 {
 		t.Fatalf("dry-run summary = removed:%d bytes:%d kept:%d decisions:%+v", dry.Removed, dry.BytesFreed, dry.Kept, dry.Decisions)
 	}
@@ -186,8 +188,8 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 	}
 
 	// Real sweep removes ONLY aged-valid/go-cache and preserves artifacts, ASSIGNMENT.md, and all other caches.
-	real := ReclaimReport{At: now}
-	b.ReclaimRootAssignmentCaches(context.Background(), &real, false)
+	real := resourcesvc.ReclaimReport{At: now}
+	b.ResourceService().ReclaimRootAssignmentCaches(context.Background(), &real, brokerstate.RootAssignmentCacheRetentionSecondsLimit*time.Second, false)
 	if real.Removed != 1 || real.BytesFreed != dry.BytesFreed || real.Kept != 5 {
 		t.Fatalf("real sweep = removed:%d bytes:%d kept:%d (dry bytes:%d)", real.Removed, real.BytesFreed, real.Kept, dry.BytesFreed)
 	}

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/skillfile"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/skills"
 )
@@ -47,8 +47,8 @@ func printGuide(stdout, stderr io.Writer, args []string) int {
 		}
 	}
 	switch {
-	case len(args) == 1 && args[0] == orchestrator.ChildGuideTopic && since == "":
-		fmt.Fprint(stdout, orchestrator.ChildGuide())
+	case len(args) == 1 && args[0] == dispatchsvc.ChildGuideTopic && since == "":
+		fmt.Fprint(stdout, dispatchsvc.ChildGuide())
 		return 0
 	case len(args) > 3:
 		fmt.Fprintln(stderr, usage)
@@ -127,7 +127,7 @@ func printGuide(stdout, stderr io.Writer, args []string) int {
 }
 
 func isGuideSection(v string) bool {
-	if v == "all" || v == "routes" || v == "capacity" || v == "refusals" || v == orchestrator.ChildGuideTopic {
+	if v == "all" || v == "routes" || v == "capacity" || v == "refusals" || v == dispatchsvc.ChildGuideTopic {
 		return true
 	}
 	for _, t := range skills.SectionNames() {

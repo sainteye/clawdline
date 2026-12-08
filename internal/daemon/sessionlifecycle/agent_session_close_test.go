@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -130,12 +131,12 @@ func TestAnAgentCloseWaitsForItsChildrenAndTheirNotices(t *testing.T) {
 	s := newCloseFixture(t)
 	ctx := context.Background()
 	const id = "c6f30000-0000-4000-8000-0000000000c1"
-	r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Kind: "custom", Assistant: "claude",
-		Title: "a child", ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
-		Root: &orchestrator.RootRef{SessionID: s.row.ConversationID, Assistant: "claude"}}
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Kind: "custom", Assistant: "claude",
+		Title: "a child", ProjectDir: "/p", State: model.StateBriefed, CreatedAt: time.Now(),
+		Root: &model.RootRef{SessionID: s.row.ConversationID, Assistant: "claude"}}
 	body, _ := json.Marshal(r)
 	if _, err := s.store.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
-		State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: orchestrator.HashSecret("s"),
+		State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: brokerstate.HashSecret("s"),
 		Record: body}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestAnAgentCloseWaitsForItsChildrenAndTheirNotices(t *testing.T) {
 		t.Fatalf("a close past a running child: %d %s", status, code)
 	}
 
-	done, err := s.broker.Settle(ctx, id, orchestrator.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: "done"})
+	done, err := s.broker.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: "done"})
 	if err != nil || done.Notice == nil {
 		t.Fatalf("settle: %v", err)
 	}
@@ -172,7 +173,7 @@ func TestAnAgentCloseWithUnreadableChildrenIsUnknown(t *testing.T) {
 	s := newCloseFixture(t)
 	const id = "c6f30000-0000-4000-8000-0000000000c2"
 	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: id, Project: "/p",
-		Assistant: "claude", State: "briefed", CreatedAt: time.Now(), SecretHash: orchestrator.HashSecret("s"),
+		Assistant: "claude", State: "briefed", CreatedAt: time.Now(), SecretHash: brokerstate.HashSecret("s"),
 		Record: []byte(`{"not a record"`)}, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -26,10 +31,10 @@ func TestInventoryBatchesBranchPresence(t *testing.T) {
 	}
 	for i, r := range records {
 		r.Worktree.Branch = fmt.Sprintf("removed-delivery-%d", i)
-		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,15 +75,15 @@ func TestInventoryBranchReadingIsFreshAndMatchesIndividualReads(t *testing.T) {
 	r := records[0]
 	r.Worktree.Branch = "delivery"
 	r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
-	if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 		t.Fatal(err)
 	}
 	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})
 	b.testProcesses().OnCWDs = func(_ context.Context) ([]string, error) { return nil, nil }
-	read := func(want int) Inventory {
+	read := func(want int) outboxsvc.Inventory {
 		t.Helper()
 		inv, err := b.ReadInventory(ctx, repo, nil)
 		if err != nil || len(inv.Droppable) != want {
@@ -111,9 +116,9 @@ func TestInventoryBranchBatchFailureFallsBackToIndividualEvidence(t *testing.T) 
 	repo := gitRepo(t)
 	// Exceed the platform's argument limit so the batch cannot start. An
 	// unrelated malformed legacy row must not hide this readable branch.
-	lookup := b.BranchPresence([]Record{
-		{State: StateSuccess, Worktree: &Worktree{Repository: repo, Branch: strings.Repeat("x", 1<<20)}},
-		{State: StateSuccess, Worktree: &Worktree{Repository: repo, Branch: "main"}},
+	lookup := b.BranchPresence([]brokerstate.Record{
+		{State: model.StateSuccess, Worktree: &brokerstate.Worktree{Repository: repo, Branch: strings.Repeat("x", 1<<20)}},
+		{State: model.StateSuccess, Worktree: &brokerstate.Worktree{Repository: repo, Branch: "main"}},
 	})
 	if exists, known := lookup(ctx, repo, "main"); !exists || !known {
 		t.Fatal("failed batch poisoned a readable branch")
@@ -131,8 +136,8 @@ func TestInventoryBranchBatchKeepsRepositoryAndLegacySemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records[0].Landing = &Landing{State: LandingPending, Target: "main"}
-	var selected []Record
+	records[0].Landing = &brokerstate.Landing{State: model.LandingPending, Target: "main"}
+	var selected []brokerstate.Record
 	for _, branch := range []string{"main", "topic", "topic/leaf", "missing", "m*", "topic/", ""} {
 		r := records[0]
 		w := *r.Worktree
@@ -140,7 +145,7 @@ func TestInventoryBranchBatchKeepsRepositoryAndLegacySemantics(t *testing.T) {
 		r.Worktree = &w
 		selected = append(selected, r)
 	}
-	lookup := b.BranchPresence(append(selected, Record{State: StateSuccess, Worktree: &Worktree{Repository: other, Branch: "topic/leaf"}}))
+	lookup := b.BranchPresence(append(selected, brokerstate.Record{State: model.StateSuccess, Worktree: &brokerstate.Worktree{Repository: other, Branch: "topic/leaf"}}))
 	if exists, known := lookup(ctx, other, "topic/leaf"); exists || !known {
 		t.Fatal("branch presence crossed repository boundaries")
 	}
@@ -165,7 +170,7 @@ func TestInventoryExistingCheckoutDoesNotUseEarlierBranchAbsence(t *testing.T) {
 	r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
 	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
-	lookup := b.BranchPresence([]Record{r})
+	lookup := b.BranchPresence([]brokerstate.Record{r})
 	if exists, known := lookup(ctx, repo, "delivery"); exists || !known {
 		t.Fatal("expected the initial branch to be absent")
 	}
@@ -177,13 +182,13 @@ func TestInventoryExistingCheckoutDoesNotUseEarlierBranchAbsence(t *testing.T) {
 	now := time.Now()
 	got := b.RowWithBranches(ctx, r, now, b.OccupancySnapshot(ctx), lookup)
 	want := b.Row(ctx, r, now, b.OccupancySnapshot(ctx))
-	if got.Do == DoDispose || !reflect.DeepEqual(got, want) {
+	if got.Do == beatsvc.DoDispose || !reflect.DeepEqual(got, want) {
 		t.Fatal("earlier branch absence changed an existing checkout's disposal evidence")
 	}
 }
 
 func TestInventoryMissingCheckoutReadsUnresolvedBranchesImmediately(t *testing.T) {
-	for _, state := range []LandingState{"", LandingPending, "future-review"} {
+	for _, state := range []model.LandingState{"", model.LandingPending, "future-review"} {
 		name := string(state)
 		if name == "" {
 			name = "legacy without landing"
@@ -199,13 +204,13 @@ func TestInventoryMissingCheckoutReadsUnresolvedBranchesImmediately(t *testing.T
 			if state == "" {
 				r.Landing = nil
 			} else {
-				r.Landing = &Landing{State: state, Target: "main"}
+				r.Landing = &brokerstate.Landing{State: state, Target: "main"}
 			}
 			// A retired record may use the same branch name. Restricting
 			// batch inputs alone cannot keep this unresolved row fresh.
 			retired := r
-			retired.Landing = &Landing{State: LandingLanded, Target: "main"}
-			lookup := b.BranchPresence([]Record{retired, r})
+			retired.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main"}
+			lookup := b.BranchPresence([]brokerstate.Record{retired, r})
 			if exists, known := lookup(ctx, repo, r.Worktree.Branch); exists || !known {
 				t.Fatal("initial branch absence not established")
 			}
@@ -215,7 +220,7 @@ func TestInventoryMissingCheckoutReadsUnresolvedBranchesImmediately(t *testing.T
 			now := time.Now()
 			got := b.RowWithBranches(ctx, r, now, b.OccupancySnapshot(ctx), lookup)
 			want := b.Row(ctx, r, now, b.OccupancySnapshot(ctx))
-			if want.Section != VisibilityUnlanded || want.Do != DoLandOrAbandon {
+			if want.Section != beatsvc.VisibilityUnlanded || want.Do != beatsvc.DoLandOrAbandon {
 				t.Fatalf("invalid immediate-read control: %+v", want)
 			}
 			if !reflect.DeepEqual(got, want) {
@@ -238,12 +243,12 @@ func TestInventoryMissingCheckoutRestoredDuringRequestStaysVisible(t *testing.T)
 	unresolved.Landing = nil
 	unresolved.Worktree.Branch = "restored-delivery"
 	retired.Worktree.Branch = unresolved.Worktree.Branch
-	for _, r := range []Record{first, unresolved, retired} {
-		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+	for _, r := range []brokerstate.Record{first, unresolved, retired} {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: first.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: now}, nil); err != nil {
+	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: first.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: now}, nil); err != nil {
 		t.Fatal(err)
 	}
 	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})
@@ -266,14 +271,14 @@ func TestInventoryMissingCheckoutRestoredDuringRequestStaysVisible(t *testing.T)
 	if !created {
 		t.Fatal("fixture did not restore the branch inside the request")
 	}
-	if len(inv.Unlanded) != 1 || inv.Unlanded[0].Task != unresolved.ID || inv.Unlanded[0].Do != DoLandOrAbandon {
+	if len(inv.Unlanded) != 1 || inv.Unlanded[0].Task != unresolved.ID || inv.Unlanded[0].Do != beatsvc.DoLandOrAbandon {
 		t.Fatalf("restored unresolved task disappeared: unlanded=%+v", inv.Unlanded)
 	}
 	fresh, err := b.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(InventoryPayload(inv), InventoryPayload(fresh)) {
+	if !reflect.DeepEqual(brokerstate.InventoryPayload(inv), brokerstate.InventoryPayload(fresh)) {
 		t.Fatal("same-request restoration differs from a fresh inventory or generation")
 	}
 	inflight, err := b.Inflight(ctx, repo, "")
@@ -297,17 +302,17 @@ func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 
 	// checkout dispatches an isolated task, gives it a checkout on disk,
 	// optionally commits one file in it, and settles it with its tab gone.
-	checkout := func(id, file string) Record {
+	checkout := func(id, file string) brokerstate.Record {
 		t.Helper()
 		r := isolatedTask(t, b, ctx, repo, id)
-		gitIn(t, repo, "worktree", "add", "-q", r.Worktree.Path, BranchName(id))
+		gitIn(t, repo, "worktree", "add", "-q", r.Worktree.Path, resourcesvc.BranchName(id))
 		if file != "" {
 			commitFile(t, r.Worktree.Path, file, file+"\n")
 		}
-		if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.Mutate(ctx, id, "task.test", func(r *Record) error {
+		if _, err := b.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
 			r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
 			return nil
 		}); err != nil {
@@ -315,7 +320,7 @@ func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 		}
 		return r
 	}
-	settle := func(id string, req LandingRequest) {
+	settle := func(id string, req brokerstate.LandingRequest) {
 		t.Helper()
 		req.Machine = true
 		if _, err := b.Land(ctx, id, req); err != nil {
@@ -325,20 +330,20 @@ func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 
 	incorporated := checkout("e1000001-0000-4000-8000-000000000001", "original.go")
 	carrier := checkout("e1000002-0000-4000-8000-000000000002", "carrier.go")
-	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "integrate", BranchName(carrier.ID))
+	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "integrate", resourcesvc.BranchName(carrier.ID))
 	merge := gitIn(t, repo, "rev-parse", "HEAD")
-	settle(carrier.ID, LandingRequest{State: "landed", Target: "main", Commit: merge})
-	settle(incorporated.ID, LandingRequest{State: "incorporated", Target: "main", Commit: merge,
+	settle(carrier.ID, brokerstate.LandingRequest{State: "landed", Target: "main", Commit: merge})
+	settle(incorporated.ID, brokerstate.LandingRequest{State: "incorporated", Target: "main", Commit: merge,
 		CarrierTask: carrier.ID, Note: "the carrier resolved both deliveries"})
 
 	nothing := checkout("e1000003-0000-4000-8000-000000000003", "")
-	settle(nothing.ID, LandingRequest{State: "nothing_to_land"})
+	settle(nothing.ID, brokerstate.LandingRequest{State: "nothing_to_land"})
 	abandoned := checkout("e1000004-0000-4000-8000-000000000004", "")
-	settle(abandoned.ID, LandingRequest{State: "abandoned", Note: "not wanted"})
+	settle(abandoned.ID, brokerstate.LandingRequest{State: "abandoned", Note: "not wanted"})
 	abandonedWork := checkout("e1000005-0000-4000-8000-000000000005", "kept.go")
-	settle(abandonedWork.ID, LandingRequest{State: "abandoned", Note: "not wanted"})
+	settle(abandonedWork.ID, brokerstate.LandingRequest{State: "abandoned", Note: "not wanted"})
 	abandonedDirty := checkout("e1000006-0000-4000-8000-000000000006", "")
-	settle(abandonedDirty.ID, LandingRequest{State: "abandoned", Note: "not wanted"})
+	settle(abandonedDirty.ID, brokerstate.LandingRequest{State: "abandoned", Note: "not wanted"})
 	if err := os.WriteFile(filepath.Join(abandonedDirty.Worktree.Path, "scratch.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +355,7 @@ func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := map[string]map[string]any{}
-		for _, item := range InventoryPayload(inv)["droppable"].([]map[string]any) {
+		for _, item := range brokerstate.InventoryPayload(inv)["droppable"].([]map[string]any) {
 			out[item["task"].(string)] = item
 		}
 		return out
@@ -360,9 +365,9 @@ func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 		id, settlement, why string
 	}{
 		{incorporated.ID, "incorporated", "carried_by_landing"},
-		{carrier.ID, "landed", WhyMergedClean},
-		{nothing.ID, "nothing_to_land", WhyBranchEmpty},
-		{abandoned.ID, "abandoned", WhyBranchEmpty},
+		{carrier.ID, "landed", beatsvc.WhyMergedClean},
+		{nothing.ID, "nothing_to_land", beatsvc.WhyBranchEmpty},
+		{abandoned.ID, "abandoned", beatsvc.WhyBranchEmpty},
 	} {
 		item, ok := got[want.id]
 		if !ok {
@@ -396,8 +401,8 @@ func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 		t.Fatal("control: the incorporated checkout did not return once the later commit was gone")
 	}
 	// An incorporation is only as good as its carrier's landing.
-	if _, err := b.Mutate(ctx, carrier.ID, "task.test", func(r *Record) error {
-		r.Landing.State = LandingPending
+	if _, err := b.Mutate(ctx, carrier.ID, "task.test", func(r *brokerstate.Record) error {
+		r.Landing.State = model.LandingPending
 		return nil
 	}); err != nil {
 		t.Fatal(err)

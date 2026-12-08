@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -51,7 +51,7 @@ func automaticOwnedTitle(s *Server, ctx context.Context, item session.Session) {
 	}
 }
 
-func nameUntitledHandoff(s *Server, h orchestrator.Handoff) {
+func nameUntitledHandoff(s *Server, h brokerstate.Handoff) {
 	if name := sessionFeaturesHooks(s).NameHandoff; name != nil {
 		name(h)
 	}

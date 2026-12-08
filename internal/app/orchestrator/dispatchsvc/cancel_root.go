@@ -106,7 +106,7 @@ func (b *Coordination) CloseCancelledRootSession(ctx context.Context, a orchmode
 	}
 	target := a
 	target.Executor = &opened
-	if cancelBotRoot := b.runtime.CancelBotRootFn(); cancelBotRoot != nil {
+	if cancelBotRoot := b.bots.CancelBotRootFn(); cancelBotRoot != nil {
 		_ = cancelBotRoot(ctx, target, "cancelled during launch")
 		return
 	}
@@ -202,7 +202,7 @@ func (b *Coordination) CancelRootAssignment(ctx context.Context, a orchmodel.Roo
 			return res, false, nil
 		}
 	}
-	cancelBotRoot := b.runtime.CancelBotRootFn()
+	cancelBotRoot := b.bots.CancelBotRootFn()
 	if cancelBotRoot == nil {
 		return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.Unsupported, "root_cancel")
 	}
@@ -262,7 +262,7 @@ func (b *Coordination) cancelRootViaCLI(ctx context.Context, a orchmodel.RootAss
 			return Cancelled{}, orchmodel.Refuse(http.StatusForbidden, "not_task_root",
 				"Only the person, from the console, or the Bot that opened this Root may cancel it.")
 		}
-		bot, ok := b.runtime.RunningBot(ctx, conversation)
+		bot, ok := b.bots.RunningBot(ctx, conversation)
 		if !ok || bot.Key != a.BotOwner.Fence.Key {
 			return Cancelled{}, orchmodel.Refuse(http.StatusForbidden, "not_task_root",
 				"Only the person, from the console, or the Bot that opened this Root may cancel it.")

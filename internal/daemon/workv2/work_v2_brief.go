@@ -8,7 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -155,7 +155,7 @@ func workV2TakeoverNote(phase work.Phase, language ...string) string {
 // transcript file only: the previous owner is never asked and never waited
 // on, so an owner stopped by its quota or gone altogether changes nothing
 // but what the pack can say about its last message.
-func (s *workCore) workV2HandoffInput(ctx context.Context, item app.WorkV2View, previous work.AssignmentV2) *orchestrator.HandoffInput {
+func (s *workCore) workV2HandoffInput(ctx context.Context, item app.WorkV2View, previous work.AssignmentV2) *brokerstate.HandoffInput {
 	switch item.Item.Phase {
 	case work.PhaseImplementing, work.PhaseVerifying, work.PhaseMerging, work.PhaseDeploying:
 	default:
@@ -164,7 +164,7 @@ func (s *workCore) workV2HandoffInput(ctx context.Context, item app.WorkV2View, 
 	if previous.ID == "" {
 		return nil
 	}
-	in := &orchestrator.HandoffInput{ItemID: item.Item.ID, Title: item.Item.Title, Phase: string(item.Item.Phase),
+	in := &brokerstate.HandoffInput{ItemID: item.Item.ID, Title: item.Item.Title, Phase: string(item.Item.Phase),
 		PreviousSession: previous.SessionID}
 	for _, step := range item.Steps {
 		if step.Open() {

@@ -3,4 +3,3 @@
 # Lower or remove entries with CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 go test ./internal/config
 internal/adapters/projects	47
 internal/adapters/taskstore	46
-internal/app/orchestrator	448

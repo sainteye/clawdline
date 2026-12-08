@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -19,11 +20,11 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	b.Launcher = &fakeLauncher{}
 	briefed := func(id, pane, schedule string) {
-		r := Record{
-			Protocol:        Protocol,
+		r := brokerstate.Record{
+			Protocol:        brokerstate.Protocol,
 			ID:              id,
 			Assistant:       "claude",
-			State:           StateBriefed,
+			State:           model.StateBriefed,
 			CreatedAt:       now.Add(-31 * time.Minute),
 			Claims:          []string{},
 			TimeoutMinutes:  30,
@@ -36,11 +37,11 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 				ScheduleCloseTab: closeTabOnSuccess,
 			},
 		}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	record := func(id string) Record {
+	record := func(id string) brokerstate.Record {
 		r, _, err := b.Record(ctx, id)
 		if err != nil {
 			t.Fatal(err)
@@ -68,16 +69,16 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 	b.Reading = func(context.Context) session.Inventory { return inv }
 
 	b.Pass(ctx)
-	if got := record(working).State; got != StateBriefed {
+	if got := record(working).State; got != model.StateBriefed {
 		t.Errorf("a scheduled run at work past its timeout is %q, want still briefed", got)
 	}
-	if got := record(waiting).State; got != StateBriefed {
+	if got := record(waiting).State; got != model.StateBriefed {
 		t.Errorf("a scheduled run waiting on the person past its timeout is %q, want still briefed", got)
 	}
-	if got := record(resting).State; got != StateTimeout {
+	if got := record(resting).State; got != model.StateTimeout {
 		t.Errorf("a scheduled run at rest past its timeout is %q, want timeout", got)
 	}
-	if got := record(unscheduled).State; got != StateTimeout {
+	if got := record(unscheduled).State; got != model.StateTimeout {
 		t.Errorf("a dispatched task at work past its timeout is %q, want timeout", got)
 	}
 	if got := record(working).ChildConversationID; got != "c1111111-1111-4111-8111-111111111111" {
@@ -90,7 +91,7 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 	// The child's tab is gone: the clock ends the run as before.
 	inv.Sessions = inv.Sessions[1:]
 	b.Pass(ctx)
-	if got := record(working).State; got != StateTimeout {
+	if got := record(working).State; got != model.StateTimeout {
 		t.Errorf("a scheduled run whose tab has gone is %q, want timeout", got)
 	}
 }
@@ -98,8 +99,8 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 // The briefing a scheduled child reads does not tell it to stop at the clock.
 func TestAScheduledBriefingSaysTheClockIsNotADeadline(t *testing.T) {
 	b, _ := newTestBroker(t)
-	r := Record{
-		Protocol:       Protocol,
+	r := brokerstate.Record{
+		Protocol:       brokerstate.Protocol,
 		ID:             "e5555555-5555-4555-8555-555555555555",
 		Assistant:      "claude",
 		Title:          "Research queue",

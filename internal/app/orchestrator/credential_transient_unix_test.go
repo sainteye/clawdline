@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -25,10 +27,10 @@ func TestAnUnreadableCredentialPassDoesNotDiscardOfflineReceipts(t *testing.T) {
 	now := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	id := "f1111111-1111-4111-8111-111111111111"
-	secret := NewSecret()
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateSpawning, CreatedAt: now,
+	secret := brokerstate.NewSecret()
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateSpawning, CreatedAt: now,
 		Claims: []string{}, TimeoutMinutes: 240, SpawnedAt: now, ChildTerminalID: "%7", ChildBackend: "tmux"}
-	if err := b.Save(ctx, r, localCredentialPrefix+HashSecret(secret), "task.spawned"); err != nil {
+	if err := b.Save(ctx, r, localCredentialPrefix+brokerstate.HashSecret(secret), "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
 	b.Reading = func(context.Context) session.Inventory {
@@ -56,7 +58,7 @@ func TestAnUnreadableCredentialPassDoesNotDiscardOfflineReceipts(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.Pass(ctx)
-	if got, _, _ := b.Record(ctx, id); got.State != StateSpawning || !got.AcceptedAt.IsZero() {
+	if got, _, _ := b.Record(ctx, id); got.State != model.StateSpawning || !got.AcceptedAt.IsZero() {
 		t.Fatalf("an unreadable credential settled the receipt: %q accepted_at=%v", got.State, got.AcceptedAt)
 	}
 
@@ -66,7 +68,7 @@ func TestAnUnreadableCredentialPassDoesNotDiscardOfflineReceipts(t *testing.T) {
 	}
 	b.Pass(ctx)
 	got, _, _ := b.Record(ctx, id)
-	if got.State != StateBriefed || got.AcceptedAt.IsZero() {
+	if got.State != model.StateBriefed || got.AcceptedAt.IsZero() {
 		t.Fatalf("after one unreadable pass the signed offline receipt left %q accepted_at=%v", got.State, got.AcceptedAt)
 	}
 	if had, err := testSQLite(b.Store).Tasks.Broker.HasBrokerNote(ctx, id, "The approach changed."); err != nil || !had {

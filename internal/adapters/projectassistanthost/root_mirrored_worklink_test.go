@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -41,7 +43,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 
 		// Deliver via session report with close=ready, then record Root closure.
 		closeDecision := session.ReportClose{Decision: "ready"}
-		if _, err := f.o.Broker.ReportSessionDeliveryWithClose(ctx, row.ID, "Delivered the fix on main.", "", orchestrator.SessionDeliveryLanding{}, closeDecision); err != nil {
+		if _, err := f.o.Broker.ReportSessionDeliveryWithClose(ctx, row.ID, "Delivered the fix on main.", "", contract.BrokerSessionDeliveryLanding{}, closeDecision); err != nil {
 			t.Fatal(err)
 		}
 		now = now.Add(time.Minute)
@@ -150,20 +152,20 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		// Inject a failure before invoking the host delivery sink on attempt 1 to
 		// verify outbox retry converges both Bots (mid-settlement partial-write retry
 		// is covered directly in internal/app/projectassistant/work_receipt_test.go).
-		over := cloneAssistantBridge(f.o.Broker.CurrentAssistantBridge())
+		over := cloneAssistantBridge(f.o.Broker.Bots.CurrentAssistantBridge())
 		origDelivered := over.OnRootDelivered
 		attempts := 0
-		over.OnRootDelivered = func(ctx context.Context, d orchestrator.AssistantRootDelivery) error {
+		over.OnRootDelivered = func(ctx context.Context, d botsvc.AssistantRootDelivery) error {
 			attempts++
 			if attempts == 1 {
 				return errors.New("injected transient delivery effect failure")
 			}
 			return origDelivered(ctx, d)
 		}
-		f.o.Broker.SetAssistantBridge(over)
+		f.o.Broker.Bots.SetAssistantBridge(over)
 
 		closeDecision := session.ReportClose{Decision: "ready"}
-		if _, err := f.o.Broker.ReportSessionDeliveryWithClose(ctx, row.ID, "Legacy Root delivered.", "", orchestrator.SessionDeliveryLanding{}, closeDecision); err != nil {
+		if _, err := f.o.Broker.ReportSessionDeliveryWithClose(ctx, row.ID, "Legacy Root delivered.", "", contract.BrokerSessionDeliveryLanding{}, closeDecision); err != nil {
 			t.Fatal(err)
 		}
 		// First immediate delivery attempt failed; team Bot link stays executing until retry succeeds.
@@ -262,7 +264,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 	})
 }
 
-func openPeerRootsWithMirroredLinks(t *testing.T, keys ...string) (*hostFixture, pa.Bot, pa.Bot, []orchestrator.RootAssignment) {
+func openPeerRootsWithMirroredLinks(t *testing.T, keys ...string) (*hostFixture, pa.Bot, pa.Bot, []model.RootAssignment) {
 	t.Helper()
 	ctx := t.Context()
 	f := newHostFixture(t)
@@ -296,7 +298,7 @@ func openPeerRootsWithMirroredLinks(t *testing.T, keys ...string) (*hostFixture,
 		t.Fatalf("wanted private thread worker, got %+v", request.Turn)
 	}
 	choice := pa.WithDispatchChoice(ctx, pa.DispatchChoice{Mode: pa.DispatchModeRoot})
-	roots := make([]orchestrator.RootAssignment, 0, len(keys))
+	roots := make([]model.RootAssignment, 0, len(keys))
 	for _, key := range keys {
 		link, err := workerSess.q.Tools.(peerWorkTools).Dispatch(choice, key, "Fix mirrored Root work links "+key, "Settle every Bot link.", []string{})
 		if err != nil {
@@ -326,7 +328,7 @@ func openPeerRootsWithMirroredLinks(t *testing.T, keys ...string) (*hostFixture,
 // seedMirroredTeamRootLink writes the pre-4051daf6 peer-dispatch notice turn
 // and executing WorkLink into the team Bot's main chat, reproducing the exact
 // state left behind when ResolveRootOpener moved BotOwner to the thread Bot.
-func seedMirroredTeamRootLink(t *testing.T, f *hostFixture, teamBot pa.Bot, a orchestrator.RootAssignment) {
+func seedMirroredTeamRootLink(t *testing.T, f *hostFixture, teamBot pa.Bot, a model.RootAssignment) {
 	t.Helper()
 	ctx := t.Context()
 	x, err := f.h.store.Export(ctx, teamBot.Key)
@@ -436,7 +438,7 @@ func markOwnerLinkState(t *testing.T, f *hostFixture, ownerKey pa.BotKey, assign
 	}
 }
 
-func markRootRowTerminal(t *testing.T, f *hostFixture, a orchestrator.RootAssignment, deliveredAt int64, closed, failed bool) {
+func markRootRowTerminal(t *testing.T, f *hostFixture, a model.RootAssignment, deliveredAt int64, closed, failed bool) {
 	t.Helper()
 	if deliveredAt > 0 {
 		if _, err := f.o.Database.Exec(`UPDATE broker_root_assignments SET record=json_set(CAST(record AS TEXT),'$.bot_owner.delivered_at',?) WHERE id=?`, deliveredAt, a.ID); err != nil {
@@ -456,7 +458,7 @@ func markRootRowTerminal(t *testing.T, f *hostFixture, a orchestrator.RootAssign
 	}
 }
 
-func fixtureRootSession(a orchestrator.RootAssignment, at time.Time) session.Session {
+func fixtureRootSession(a model.RootAssignment, at time.Time) session.Session {
 	return session.Session{
 		ID:             a.Executor.TerminalID,
 		Assistant:      session.Assistant(a.Assistant),
@@ -604,7 +606,7 @@ func TestBrokerReconcilesVanishedRootWorkLinks(t *testing.T) {
 				return
 			}
 			if got.Closure == nil || got.Closure.Method != "vanished" || got.Closure.Forced || got.Closure.Safe ||
-				got.BotOwner.DeliveredAt != 0 || got.State != orchestrator.AssignmentBriefed {
+				got.BotOwner.DeliveredAt != 0 || got.State != model.AssignmentBriefed {
 				t.Fatalf("after disappearance, closure = %+v, delivery at = %d, state = %s", got.Closure, got.BotOwner.DeliveredAt, got.State)
 			}
 			assertMirroredRootSettled(t, f, opener.Key, worker.Key, a.ID, pa.WorkUnknown, pa.WorkUnknown)

@@ -13,7 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/git"
 
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
@@ -332,7 +332,7 @@ func (s *snippetRoutes) snippetCreate(ctx context.Context, w http.ResponseWriter
 		writeSnippetRefusal(w, ref)
 		return
 	}
-	made, ref, err := usagestore.NewLibrary(s.runtime.Store.DB()).CreateSnippet(ctx, orchestrator.NewUUID(), fields, snippetLimits(), time.Now())
+	made, ref, err := usagestore.NewLibrary(s.runtime.Store.DB()).CreateSnippet(ctx, dispatchsvc.NewUUID(), fields, snippetLimits(), time.Now())
 	if err != nil {
 		s.auditSnippet("snippet.created", "", false, snippetWhy(err))
 		writeSnippetFailure(w, err)

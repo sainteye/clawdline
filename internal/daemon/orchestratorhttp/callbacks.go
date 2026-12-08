@@ -6,7 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -51,10 +52,10 @@ func (s *Service) brokerCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 	defer cancel()
-	out, err := s.broker().StartCallback(ctx, orchestrator.CallbackRequest{
+	out, err := s.broker().StartCallback(ctx, dispatchsvc.CallbackRequest{
 		TaskID: body.TaskID, Intent: body.Intent, Title: body.Title, Argv: body.Argv, Dir: body.Dir, Env: body.Env,
 		TimeoutMinutes: body.TimeoutMinutes, WorkID: body.WorkID,
-		Root: orchestrator.RootRef{SessionID: body.Root.SessionID, Assistant: body.Root.Assistant, Label: body.Root.Label},
+		Root: model.RootRef{SessionID: body.Root.SessionID, Assistant: body.Root.Assistant, Label: body.Root.Label},
 	})
 	if err != nil {
 		daemonports.WriteWorkCommunicationRefusal(w, err, "callback")

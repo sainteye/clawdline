@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
@@ -117,7 +117,7 @@ func withResolvedRoot(projected map[string]any, roots map[string]string) map[str
 
 func cloudTaskRelevant(row map[string]any, listed map[string]bool) bool {
 	state, _ := row["state"].(string)
-	if !orchestrator.State(state).Terminal() {
+	if !model.State(state).Terminal() {
 		return true
 	}
 	if row["childHistory"] == true {

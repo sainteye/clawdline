@@ -19,7 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -81,7 +81,7 @@ type AntigravityService interface {
 	OpenOwnedAssistant(context.Context, app.Starter, projects.Place, string, string, []string, string) (session.Session, error)
 	OwnedHistory(context.Context, projects.Place, string, string, int) (contract.PastSessionList, error)
 	ResumeOwnedAssistant(context.Context, projects.Place, string, string, string) (contract.PlaceResumed, error)
-	OpenOwnedChild(context.Context, orchestrator.Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (orchestrator.OwnedChild, error)
+	OpenOwnedChild(context.Context, brokerstate.Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (brokerstate.OwnedChild, error)
 	StopOwnedChild(context.Context, string, string, string) error
 	ProjectConsent(http.ResponseWriter, *http.Request, string, func([]byte) (string, string, string), func(http.ResponseWriter, int, string, string)) (contract.AntigravityConsentStatus, bool)
 }
@@ -94,7 +94,7 @@ type SessionFeaturesHooks struct {
 	TitleRoute              func(context.Context, http.ResponseWriter, *http.Request, string, string)
 	MachineTitleRoute       func(http.ResponseWriter, *http.Request, string)
 	AutomaticTitle          func(context.Context, session.Session)
-	NameHandoff             func(orchestrator.Handoff)
+	NameHandoff             func(brokerstate.Handoff)
 	WithOwnTitles           func(ownrecords.Snapshot, time.Time) ownrecords.Snapshot
 	DisplayLabel            func(context.Context, session.Session) string
 	PublishedLabel          func(session.Session) string

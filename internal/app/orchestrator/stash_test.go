@@ -2,6 +2,9 @@ package orchestrator
 
 import (
 	"context"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"sync"
 	"testing"
 	"time"
@@ -48,7 +51,7 @@ func TestTheStashMarkerIsReadWhereClaudeCodeDrawsIt(t *testing.T) {
 		"said in the transcript":  {"  I pressed › stashed earlier\n\n\n\n\n" + draftedComposer, false},
 		"no composer on the page": {"› stashed\nLoading…", false},
 	} {
-		if got := StashShown(c.screen); got != c.want {
+		if got := beatsvc.StashShown(c.screen); got != c.want {
 			t.Errorf("%s: StashShown = %v, want %v", name, got, c.want)
 		}
 	}
@@ -62,7 +65,7 @@ func TestAKeybindingOfThePersonsOwnTurnsTheStashOff(t *testing.T) {
 		`{"bindings":[{"context":"Chat","bindings":{"ctrl+t":"chat:stash"}}]}`:          true,
 		`{"bindings":[{"context":"Chat","bindings":{"Ctrl+S":null}}]}`:                  true,
 	} {
-		if got := StashReboundIn([]byte(data)); got != want {
+		if got := beatsvc.StashReboundIn([]byte(data)); got != want {
 			t.Errorf("%s: %v, want %v", data, got, want)
 		}
 	}
@@ -146,7 +149,7 @@ func rigStash(t *testing.T, c *claudeComposer) (*Broker, context.Context, *time.
 	b.Clock = func() time.Time { return now }
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return c.screen(), true }
 	termIO(b).OnType = func(_ context.Context, _, text string) error { c.submit(text); return nil }
-	termIO(b).OnTypePrepared = func(ctx context.Context, _, text string, prepare Prepare) error {
+	termIO(b).OnTypePrepared = func(ctx context.Context, _, text string, prepare outboxsvc.Prepare) error {
 		if err := prepare(ctx, c.press, func() (string, bool) { return c.screen(), true }); err != nil {
 			return err
 		}
@@ -178,7 +181,7 @@ func TestASuggestionInTheComposerNoLongerHoldsTheNotice(t *testing.T) {
 		t.Fatalf("a suggestion left a stash %v or lost %q", c.stash, c.lost)
 	}
 	after, _, _ := b.Record(ctx, r.ID)
-	if after.Notice.State != NoticeDelivered || after.Notice.Attempts != 1 || after.Notice.LastError != nil {
+	if after.Notice.State != model.NoticeDelivered || after.Notice.Attempts != 1 || after.Notice.LastError != nil {
 		t.Fatalf("after delivery: %+v", after.Notice)
 	}
 }
@@ -200,7 +203,7 @@ func TestADraftIsStashedAroundTheNoticeAndComesBack(t *testing.T) {
 	if c.value != draft || c.stash != nil || len(c.lost) != 0 {
 		t.Fatalf("the draft did not come back: value %q stash %v lost %q", c.value, c.stash, c.lost)
 	}
-	if after, _, _ := b.Record(ctx, r.ID); after.Notice.State != NoticeDelivered {
+	if after, _, _ := b.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered {
 		t.Fatalf("after delivery: %+v", after.Notice)
 	}
 }

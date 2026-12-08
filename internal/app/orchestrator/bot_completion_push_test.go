@@ -10,6 +10,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -26,7 +30,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	}
 	p := botCompletedPush{Bot: "bot", Conversation: "chat", Turn: "turn", Message: "reply-turn", Seq: 2, Name: "Synthetic Bot", Preview: "The report is ready", Tag: "bot-message-machine-bot-reply-turn"}
 	payload, _ := json.Marshal(p)
-	_, err = earlier.Tasks.Outbox.RecordIntent(ctx, nil, []ledger.Effect{{Kind: EffectBotCompletedPush, Subject: p.Tag, Payload: payload}})
+	_, err = earlier.Tasks.Outbox.RecordIntent(ctx, nil, []ledger.Effect{{Kind: botsvc.EffectBotCompletedPush, Subject: p.Tag, Payload: payload}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +42,11 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	defer later.Close()
 	pushes := 0
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(later),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
-			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest outboxsvc.PushDestination) (int, int, error) {
 				pushes++
 				if dest.Bot != p.Bot || dest.Conversation != p.Conversation || dest.Message != p.Message || terminal != "" || tag != p.Tag {
 					t.Fatalf("wrong destination %q %q %q %q", dest.Bot, dest.Conversation, terminal, tag)
@@ -53,7 +57,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 				return 1, 0, nil
 			}}},
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings: testSettingsFromDir(dir),
 		},
 	})
@@ -63,7 +67,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	if n := b.RecoverEffects(ctx); n != 0 || pushes != 1 {
 		t.Fatalf("replayed %d / %d", n, pushes)
 	}
-	effects, _ := later.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, p.Tag)
+	effects, _ := later.Tasks.Outbox.Effects(ctx, botsvc.EffectBotCompletedPush, p.Tag)
 	if len(effects) != 1 || effects[0].Outcome != "pushed" {
 		t.Fatalf("effects %+v", effects)
 	}
@@ -73,7 +77,8 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 		}
 		return false
 	}
-	if got := runBotCompletedPush(ctx, b, ledger.Effect{Payload: payload}); got.Outcome != "disabled_by_user" || pushes != 1 {
+	h, _ := b.effectHooks().Handler(botsvc.EffectBotCompletedPush)
+	if got := h.Run(ctx, ledger.Effect{Kind: botsvc.EffectBotCompletedPush, Payload: payload}); got.Outcome != "disabled_by_user" || pushes != 1 {
 		t.Fatalf("mute %+v / %d", got, pushes)
 	}
 }
@@ -84,11 +89,12 @@ func TestAQueuedCompletionWithoutAMessageDoesNotPush(t *testing.T) {
 	payload, _ := json.Marshal(botCompletedPush{Bot: "bot", Conversation: "chat", Turn: "turn", Name: "Synthetic Bot", Tag: "bot-completed-machine-bot-turn"})
 	pushes := 0
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}},
+		Ledger: &brokerstate.TaskLedger{
+			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}},
 		},
 	})
-	if got := runBotCompletedPush(context.Background(), b, ledger.Effect{Payload: payload}); got.Outcome != "superseded_no_message" || pushes != 0 {
+	h, _ := b.effectHooks().Handler(botsvc.EffectBotCompletedPush)
+	if got := h.Run(context.Background(), ledger.Effect{Kind: botsvc.EffectBotCompletedPush, Payload: payload}); got.Outcome != "superseded_no_message" || pushes != 0 {
 		t.Fatalf("legacy completion %+v / %d", got, pushes)
 	}
 }
@@ -104,9 +110,9 @@ func TestOnlyAMessageForThePersonEnqueuesAPush(t *testing.T) {
 	}
 	defer s.Close()
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(s),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 		},
 	})
@@ -126,7 +132,7 @@ func TestOnlyAMessageForThePersonEnqueuesAPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		if err = b.BotPersonMessageIntent(ctx, tx, bot, c.msg, false); err != nil {
+		if err = botsvc.BotPersonMessageIntent(ctx, b.Store, tx, bot, c.msg, false, MaxBotDecisionPushRunes); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -134,12 +140,12 @@ func TestOnlyAMessageForThePersonEnqueuesAPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		effects, err := s.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, BotMessageTag("machine", "bot", c.msg.ID))
+		effects, err := s.Tasks.Outbox.Effects(ctx, botsvc.EffectBotCompletedPush, botsvc.BotMessageTag("machine", "bot", c.msg.ID))
 		if err != nil || (len(effects) == 1) != c.push || len(effects) > 1 {
 			t.Fatalf("%s: %d effects (want push=%v) %v", c.msg.ID, len(effects), c.push, err)
 		}
 	}
-	effects, _ := s.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, BotMessageTag("machine", "bot", "notice"))
+	effects, _ := s.Tasks.Outbox.Effects(ctx, botsvc.EffectBotCompletedPush, botsvc.BotMessageTag("machine", "bot", "notice"))
 	var p botCompletedPush
 	if json.Unmarshal(effects[0].Payload, &p) != nil || p.Preview != "Deployment failed; needs you:" || p.Message != "notice" {
 		t.Fatalf("payload %+v", p)
@@ -155,9 +161,9 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 	}
 	defer s.Close()
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(s),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 		},
 	})
@@ -167,14 +173,14 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = b.BotPersonMessageIntent(ctx, tx, bot, reply, true); err != nil {
+	if err = botsvc.BotPersonMessageIntent(ctx, b.Store, tx, bot, reply, true, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	subject := BotMessageTag("machine", "bot", "reply-turn")
-	effects, err := s.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, subject)
+	subject := botsvc.BotMessageTag("machine", "bot", "reply-turn")
+	effects, err := s.Tasks.Outbox.Effects(ctx, botsvc.EffectBotCompletedPush, subject)
 	if err != nil || len(effects) != 0 {
 		t.Fatalf("rollback %+v %v", effects, err)
 	}
@@ -182,13 +188,13 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = b.BotPersonMessageIntent(ctx, tx, bot, reply, true); err != nil {
+	if err = botsvc.BotPersonMessageIntent(ctx, b.Store, tx, bot, reply, true, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	effects, err = s.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, subject)
+	effects, err = s.Tasks.Outbox.Effects(ctx, botsvc.EffectBotCompletedPush, subject)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("commit %+v %v", effects, err)
 	}
@@ -197,7 +203,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 		t.Fatalf("payload %+v", payload)
 	}
 	const wantPreview = "已開始驗證。接下來：重跑檢查 · 回報結果"
-	b.testNotifications().OnSend = func(_ context.Context, _, body, _, _ string, dest PushDestination) (int, int, error) {
+	b.testNotifications().OnSend = func(_ context.Context, _, body, _, _ string, dest outboxsvc.PushDestination) (int, int, error) {
 		if body != wantPreview || dest.Message != reply.ID {
 			t.Fatalf("push body = %q, destination message = %q", body, dest.Message)
 		}
@@ -213,7 +219,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 		}
 		return 1, 0, nil
 	}
-	if result, err := b.runEffect(ctx, effects[0].ID); err != nil || result.Outcome != "pushed" {
+	if result, err := b.Outbox.Run(ctx, b.Store, b.effectHooks(), effects[0].ID); err != nil || result.Outcome != "pushed" {
 		t.Fatalf("push outcome = %q, error = %v", result.Outcome, err)
 	}
 }

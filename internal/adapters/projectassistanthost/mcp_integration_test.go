@@ -19,7 +19,7 @@ import (
 	acp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -510,7 +510,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 		fixtureGit(t, r.Worktree.Path, "add", "a.go")
 		fixtureGit(t, r.Worktree.Path, "commit", "-q", "-m", "Deliver one isolated MCP fixture change")
 	}
-	if _, err = f.o.Broker.Settle(ctx, r.ID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One durable MCP work result."}); err != nil {
+	if _, err = f.o.Broker.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One durable MCP work result."}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = f.h.RecoverWork(ctx, b.Key, r.ID, time.Now().Add(time.Minute)); err != nil {

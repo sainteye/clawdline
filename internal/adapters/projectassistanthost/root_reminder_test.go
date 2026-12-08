@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -92,12 +94,12 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 		Backend: session.Backend(a.Executor.Backend), ConversationID: "fixture-root-conversation", State: session.StateIdle,
 		Evidence: session.EvidenceRegistry, Observation: session.Observation{Freshness: session.FreshnessCurrent, ObservedAt: now}}
 	b.Live = func(context.Context) []session.Session { return []session.Session{row} }
-	d := orchestrator.RootReminder{AssignmentID: a.ID, Conversation: row.ConversationID, Conditions: orchestrator.RootUnreportedLanded,
+	d := botsvc.RootReminder{AssignmentID: a.ID, Conversation: row.ConversationID, Conditions: model.RootUnreportedLanded,
 		State: row.State, Commit: strings.Repeat("a", 40), Tail: "Tests ended.", Language: "zh-Hant", At: now}
-	over := cloneAssistantBridge(b.CurrentAssistantBridge())
+	over := cloneAssistantBridge(b.Bots.CurrentAssistantBridge())
 	deliverReminder := over.OnRootReminded
 	var attempts int
-	over.OnRootReminded = func(ctx context.Context, reminder orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
+	over.OnRootReminded = func(ctx context.Context, reminder botsvc.RootReminder, owner model.RootBotOwner) error {
 		attempts++
 		if err := deliverReminder(ctx, reminder, owner); err != nil {
 			return err
@@ -107,9 +109,9 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 		}
 		return nil
 	}
-	b.SetAssistantBridge(over)
+	b.Bots.SetAssistantBridge(over)
 	for range 2 {
-		if err := b.RecordRootReminder(ctx, d); err != nil {
+		if err := botsvc.RecordRootReminder(ctx, b.Store, b.Now, d); err != nil {
 			t.Fatal(err)
 		}
 		now = now.Add(4 * time.Minute)
@@ -154,12 +156,12 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 
 	// A queued reminder becomes obsolete if the report arrives before the
 	// next outbox pass. The report still has its own completion turn.
-	d.Conditions = orchestrator.RootUnreportedIdle
-	if err = b.RecordRootReminder(ctx, d); err != nil {
+	d.Conditions = model.RootUnreportedIdle
+	if err = botsvc.RecordRootReminder(ctx, b.Store, b.Now, d); err != nil {
 		t.Fatal(err)
 	}
 	close := session.ReportClose{Decision: "ready"}
-	if _, err = b.ReportSessionDeliveryWithClose(ctx, row.ID, "The fix is on main.", "", orchestrator.SessionDeliveryLanding{}, close); err != nil {
+	if _, err = b.ReportSessionDeliveryWithClose(ctx, row.ID, "The fix is on main.", "", contract.BrokerSessionDeliveryLanding{}, close); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)

@@ -146,8 +146,8 @@ func (b *Maintenance) Reclaim(ctx context.Context, dryRun bool) (resourcesvc.Rec
 		}
 	}
 	b.ReclaimMergedBranches(ctx, records, &rep, dryRun)
-	b.runtime.ReclaimRootWorktrees(ctx, &rep, dryRun)
-	b.runtime.ReclaimRootAssignmentCaches(ctx, &rep, dryRun)
+	b.runtime.ResourceService().ReclaimRootWorktrees(ctx, &rep, brokerstate.RootWorktreeRetentionSecondsLimit*time.Second, dryRun)
+	b.runtime.ResourceService().ReclaimRootAssignmentCaches(ctx, &rep, brokerstate.RootAssignmentCacheRetentionSecondsLimit*time.Second, dryRun)
 	b.foreign(records, bad, &rep)
 
 	if !dryRun {
@@ -187,7 +187,7 @@ func (b *Maintenance) reclaimCandidates(ctx context.Context, records []brokersta
 		candidate.logs = hasReclaimableCallbackFiles(r, rep.At)
 		if !candidate.checkout && !candidate.scratch && !candidate.artifacts && !candidate.logs {
 			if r.Dir != "" && r.Gate != nil && !rep.DryRun && ctx.Err() == nil {
-				b.runtime.RecordTaskGoCacheDecision(ctx, *r, resourcesvc.ReclaimDecision{}, rep.At)
+				b.runtime.ResourceService().RecordGoCacheDecision(ctx, brokerstate.ResourceTask(*r), resourcesvc.ReclaimDecision{}, rep.At)
 			}
 			continue
 		}
@@ -230,17 +230,17 @@ func (b *Maintenance) reclaimCandidate(ctx context.Context, rd brokerstate.Readi
 		if ctx.Err() != nil {
 			return touched, candidate.scratch || candidate.artifacts || candidate.logs
 		}
-		d := b.runtime.ReclaimTaskDir(ctx, rd, r, rep.At, rep.DryRun)
+		d := b.runtime.ResourceService().ReclaimScratch(ctx, brokerstate.ResourceTabs(rd), brokerstate.ResourceTask(r), rep.At, rep.DryRun)
 		record(d)
 		if !rep.DryRun {
-			b.runtime.RecordTaskGoCacheDecision(ctx, r, d, rep.At)
+			b.runtime.ResourceService().RecordGoCacheDecision(ctx, brokerstate.ResourceTask(r), d, rep.At)
 		}
 	}
 	if candidate.artifacts {
 		if ctx.Err() != nil {
 			return touched, true
 		}
-		record(b.runtime.ReclaimTaskArtifacts(ctx, rd, r, rep.At, rep.DryRun))
+		record(b.runtime.ResourceService().ReclaimArtifacts(ctx, brokerstate.ResourceTabs(rd), brokerstate.ResourceTask(r), rep.At, rep.DryRun))
 	}
 	if candidate.logs {
 		if ctx.Err() != nil {
@@ -867,7 +867,7 @@ func (b *Maintenance) RemoveCheckout(ctx context.Context, r brokerstate.Record, 
 func (b *Maintenance) worktreeUse(ctx context.Context, path string) (presence, reason string) {
 	read, cancel := context.WithTimeout(ctx, capacity.ResourceProcessTableSecondsLimit*time.Second)
 	defer cancel()
-	switch presence := b.runtime.ResourceUsePresence(read, path); presence {
+	switch presence := b.runtime.ResourceService().UsePresence(read, path); presence {
 	case "absent":
 		return presence, ""
 	case "present":

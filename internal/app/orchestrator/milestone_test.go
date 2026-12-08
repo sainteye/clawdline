@@ -11,6 +11,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -39,7 +43,7 @@ The export route answers large projects in pages instead of one body.
 Write the console's pager against internal/export/page.go, then ask for the deploy.
 `
 
-func problemRules(problems []MilestoneProblem) string {
+func problemRules(problems []outboxsvc.MilestoneProblem) string {
 	var rules []string
 	for _, p := range problems {
 		rules = append(rules, p.Rule)
@@ -48,7 +52,7 @@ func problemRules(problems []MilestoneProblem) string {
 }
 
 func TestAMilestoneSummaryWithEverySectionAndLinkedEvidencePasses(t *testing.T) {
-	if p := CheckMilestoneSummary([]byte(goodMilestone)); len(p) != 0 {
+	if p := brokerstate.CheckMilestoneSummary([]byte(goodMilestone)); len(p) != 0 {
 		t.Fatalf("a good summary was refused: %+v", p)
 	}
 }
@@ -62,7 +66,7 @@ func TestAMilestoneSummaryIsRefusedForEachThingItMustNotBe(t *testing.T) {
 	for _, tc := range []struct {
 		name, text, rule string
 	}{
-		{"too long", goodMilestone + strings.Repeat("x", MilestoneSummaryLimit), "too_long"},
+		{"too long", goodMilestone + strings.Repeat("x", brokerstate.MilestoneSummaryLimit), "too_long"},
 		{"missing section", strings.Replace(goodMilestone, "## Blockers\n", "", 1), "section_missing"},
 		{"empty section", strings.Replace(goodMilestone, "- The deploy waits on the person's approval of the new route.\n", "", 1), "section_empty"},
 		{"unknown section", goodMilestone + "\n## Chat log\nnothing\n", "section_unknown"},
@@ -76,7 +80,7 @@ func TestAMilestoneSummaryIsRefusedForEachThingItMustNotBe(t *testing.T) {
 			"- `clawdline item steps 7bd00000-0000-4000-8000-000000000001`\n", "", 1), "evidence_unlinked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			problems := CheckMilestoneSummary([]byte(tc.text))
+			problems := brokerstate.CheckMilestoneSummary([]byte(tc.text))
 			if !strings.Contains(problemRules(problems), tc.rule) {
 				t.Fatalf("problems = %s, want %s", problemRules(problems), tc.rule)
 			}
@@ -149,7 +153,7 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 			return err
 		}
-		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: itemID, Mode: "existing_session",
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: dispatchsvc.NewUUID(), WorkID: itemID, Mode: "existing_session",
 			SessionID: rootConversation, TerminalID: "%1", Assistant: "claude", State: "active",
 			HumanActor: "person", CreatedAt: now, UpdatedAt: now})
 	}); err != nil {
@@ -158,21 +162,21 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 	running := "3a100000-0000-4000-8000-000000000011"
 	owed := "3a100000-0000-4000-8000-000000000012"
 	notified := "3a100000-0000-4000-8000-000000000013"
-	root := &RootRef{SessionID: rootConversation, Assistant: "claude"}
-	for _, r := range []Record{
-		{Protocol: Protocol, ID: running, Assistant: "claude", Title: "Pager", State: StateBriefed, Root: root,
+	root := &model.RootRef{SessionID: rootConversation, Assistant: "claude"}
+	for _, r := range []brokerstate.Record{
+		{Protocol: brokerstate.Protocol, ID: running, Assistant: "claude", Title: "Pager", State: model.StateBriefed, Root: root,
 			CreatedAt: now, Claims: []string{}, ProjectDir: project, TimeoutMinutes: 240},
-		{Protocol: Protocol, ID: owed, Assistant: "claude", Title: "Cursor", State: StateSuccess, Root: root,
+		{Protocol: brokerstate.Protocol, ID: owed, Assistant: "claude", Title: "Cursor", State: model.StateSuccess, Root: root,
 			CreatedAt: now, FinishedAt: now, Claims: []string{"a.go"}, ProjectDir: project, TimeoutMinutes: 240,
-			Landing: &Landing{State: LandingPending}},
-		{Protocol: Protocol, ID: notified, Assistant: "claude", Title: "Docs", State: StateBriefed, Root: root,
+			Landing: &brokerstate.Landing{State: model.LandingPending}},
+		{Protocol: brokerstate.Protocol, ID: notified, Assistant: "claude", Title: "Docs", State: model.StateBriefed, Root: root,
 			CreatedAt: now, Claims: []string{}, ProjectDir: project, TimeoutMinutes: 240},
 	} {
-		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := b.Settle(ctx, notified, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, notified, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -194,10 +198,10 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 	}
 
 	id := "3a100000-0000-4000-8000-000000000020"
-	h := Handoff{ID: id, State: HandoffDelivered, ProjectDir: project, FromSession: rootConversation,
+	h := brokerstate.Handoff{ID: id, State: brokerstate.HandoffDelivered, ProjectDir: project, FromSession: rootConversation,
 		Assistant: "claude", BoardItems: []string{itemID}, Milestone: true, Carried: o.Carried(),
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
+	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, brokerstate.HandoffDelivered, h, "handoff.delivered", now); err != nil {
 		t.Fatal(err)
 	}
 	to := "3a100000-0000-4000-8000-000000000030"
@@ -251,9 +255,9 @@ func TestAMilestoneHandoffWithNoItemsStillNamesItsReceiver(t *testing.T) {
 		{"3a100000-0000-4000-8000-000000000040", "%3", true},
 		{"3a100000-0000-4000-8000-000000000041", "%4", false},
 	} {
-		h := Handoff{ID: tc.id, State: HandoffDelivered, FromSession: rootConversation, Assistant: "claude",
+		h := brokerstate.Handoff{ID: tc.id, State: brokerstate.HandoffDelivered, FromSession: rootConversation, Assistant: "claude",
 			Milestone: tc.milestone, Opened: &openedSession{TerminalID: tc.terminal}}
-		if err := b.CreateOpened(ctx, ledger.TableHandoffs, tc.id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
+		if err := b.CreateOpened(ctx, ledger.TableHandoffs, tc.id, brokerstate.HandoffDelivered, h, "handoff.delivered", now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -272,7 +276,7 @@ func TestAMilestoneHandoffWithNoItemsStillNamesItsReceiver(t *testing.T) {
 }
 
 func TestMilestoneLineNamesBothFilesAndWhatStaysWithTheSender(t *testing.T) {
-	line := MilestoneHandoffLine("/state/handoffs/x")
+	line := outboxsvc.MilestoneHandoffLine("/state/handoffs/x")
 	for _, want := range []string{"/state/handoffs/x/handoff.md", "/state/handoffs/x/obligations.md", "Next step", "do not acknowledge or land"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("line leaves out %q: %s", want, line)

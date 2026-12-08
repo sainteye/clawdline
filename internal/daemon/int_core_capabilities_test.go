@@ -1,6 +1,8 @@
 package daemon
 
-import ()
+import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+)
 
 import (
 	"context"
@@ -40,7 +42,7 @@ func TestPlatformCapabilityNamesAreTheContracts(t *testing.T) {
 func TestDiagnosticsNamesEveryPlatformCapability(t *testing.T) {
 	s := intSessNew(t)
 	s.broker = orchestrator.New(orchestrator.Config{
-		Dispatch: orchestrator.LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			TerminalCapabilities: func(context.Context) ports.Capabilities {
 				return ports.Capabilities{
 					{Name: ports.CapReadScreen, State: ports.CapabilityUnavailable, Reason: "the fake machine cannot read"},

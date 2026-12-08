@@ -11,7 +11,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/schedule"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
@@ -89,7 +90,7 @@ func (b *ScheduleBook) run(ctx context.Context, id string, force bool) ScheduleR
 		if claimed {
 			_ = b.Store.RestoreScheduleFire(ctx, id, consumed, h.f.LastFire)
 		}
-		var refusal orchestrator.Refusal
+		var refusal model.Refusal
 		if errors.As(err, &refusal) {
 			status := refusal.Status
 			if status == 0 {
@@ -176,7 +177,7 @@ func (b *ScheduleBook) runWebhook(ctx context.Context, id, taskID string, invest
 	b.audit("orchestrator.schedule.run", map[string]string{"schedule": id, "how": "webhook"})
 	id, dir, replayed, warning, err := b.dispatchInvestigationID(ctx, h.s, time.Time{}, "webhook", taskID, investigation, evidence)
 	if err != nil {
-		var refusal orchestrator.Refusal
+		var refusal model.Refusal
 		if errors.As(err, &refusal) {
 			status := refusal.Status
 			if status == 0 {
@@ -248,7 +249,7 @@ func (b *ScheduleBook) dispatchInvestigationID(ctx context.Context, s schedule.S
 	// dispatch route gives it, and never the caller's own deadline.
 	opening, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 	defer cancel()
-	out, err := b.Broker.DispatchScheduled(opening, orchestrator.ScheduledRun{
+	out, err := b.Broker.DispatchScheduled(opening, dispatchsvc.ScheduledRun{
 		TaskID: id, ScheduleID: s.ID, Title: s.Title, Template: s.Task, CloseTab: string(s.CloseTab),
 		ArchiveConversation: s.ArchiveCodexConversation && s.TaskString("assistant") == "codex",
 		Investigation:       investigation, InvestigationBundle: evidence,
@@ -257,18 +258,18 @@ func (b *ScheduleBook) dispatchInvestigationID(ctx context.Context, s schedule.S
 		_ = b.Store.ForgetScheduleRun(ctx, id)
 	}
 	if err != nil && !out.Absent {
-		return id, "", false, "", orchestrator.Refusal{Status: 503, Code: "outcome_unknown", Message: "The broker could not confirm the scheduled dispatch."}
+		return id, "", false, "", model.Refusal{Status: 503, Code: "outcome_unknown", Message: "The broker could not confirm the scheduled dispatch."}
 	}
 	if err != nil {
 		return id, "", false, "", err
 	}
 	record := out.Record
-	if record.State == orchestrator.StateSpawnFailed {
+	if record.State == model.StateSpawnFailed {
 		why := record.SpawnError
 		if why == "" {
 			why = record.Verdict
 		}
-		return id, record.Dir, out.Replayed, "", orchestrator.Refusal{
+		return id, record.Dir, out.Replayed, "", model.Refusal{
 			Status: 500, Code: "spawn_failed", Message: "The session did not open: " + why,
 		}
 	}

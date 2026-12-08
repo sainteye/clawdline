@@ -11,7 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/copilot"
@@ -30,7 +30,7 @@ type Runtime struct {
 	Transcript         http.HandlerFunc
 	FindSession        func(context.Context, string) (session.Session, error)
 	FindSessionForRead func(context.Context, string) (session.Session, error)
-	TaskRecord         func(context.Context, string) (orchestrator.Record, error)
+	TaskRecord         func(context.Context, string) (brokerstate.Record, error)
 	TodoConversation   func(context.Context, string) (string, error)
 	WorkSystem         func() *app.WorkSystemV2
 	Recaps             SessionRecaps

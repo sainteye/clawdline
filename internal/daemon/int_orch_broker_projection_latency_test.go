@@ -18,7 +18,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -49,8 +51,8 @@ func intOrchBrokerProjectionFixture(t testing.TB, count int) (*Server, string) {
 	state := s.cfg.Dir
 	ctx := context.Background()
 	for i := 0; i < count; i++ {
-		r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: fmt.Sprintf("b9000000-0000-4000-8000-%012d", i), Title: "Archived fixture", Assistant: "claude", State: orchestrator.StateSuccess, CreatedAt: time.Unix(1700000000, 0), ProjectDir: repo, Repository: repo,
-			Worktree: &orchestrator.Worktree{Repository: repo, Path: filepath.Join(state, "removed", fmt.Sprint(i)), Branch: "removed-delivery", Base: base, Head: base}, Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main"}}
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: fmt.Sprintf("b9000000-0000-4000-8000-%012d", i), Title: "Archived fixture", Assistant: "claude", State: model.StateSuccess, CreatedAt: time.Unix(1700000000, 0), ProjectDir: repo, Repository: repo,
+			Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(state, "removed", fmt.Sprint(i)), Branch: "removed-delivery", Base: base, Head: base}, Landing: &brokerstate.Landing{State: model.LandingLanded, Target: "main"}}
 		raw, err := json.Marshal(r)
 		if err != nil {
 			t.Fatal(err)
@@ -58,11 +60,11 @@ func intOrchBrokerProjectionFixture(t testing.TB, count int) (*Server, string) {
 		if err := st.Tasks.Broker.SaveBrokerTask(ctx, ledger.BrokerRow{ID: r.ID, Project: repo, Repository: repo, Assistant: r.Assistant, State: string(r.State), CreatedAt: r.CreatedAt, Record: raw}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := proposalstore.NewHandover(st.DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: orchestrator.ReclaimWorktree, Outcome: orchestrator.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(st.DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	live := orchestrator.Record{Protocol: orchestrator.Protocol, ID: "b9100000-0000-4000-8000-000000000001", Title: "Outstanding fixture", Assistant: "claude", State: orchestrator.StateBriefed, ProjectDir: repo, Repository: repo, CreatedAt: time.Unix(1700000001, 0)}
+	live := brokerstate.Record{Protocol: brokerstate.Protocol, ID: "b9100000-0000-4000-8000-000000000001", Title: "Outstanding fixture", Assistant: "claude", State: model.StateBriefed, ProjectDir: repo, Repository: repo, CreatedAt: time.Unix(1700000001, 0)}
 	raw, _ := json.Marshal(live)
 	if err := st.Tasks.Broker.SaveBrokerTask(ctx, ledger.BrokerRow{ID: live.ID, Project: repo, Repository: repo, Assistant: live.Assistant, State: string(live.State), CreatedAt: live.CreatedAt, Record: raw}, nil); err != nil {
 		t.Fatal(err)

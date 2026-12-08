@@ -23,7 +23,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -283,7 +283,7 @@ func writeScheduleReply(w http.ResponseWriter, reply schedules.ScheduleReply) {
 	if reply.Extra != nil {
 		// A broker refusal, carried whole: the same envelope, with what it
 		// says about the blocking task or the retry inside `error`.
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{
+		httptransport.WriteBrokerRefusal(w, model.Refusal{
 			Status: reply.Status, Code: reply.Code, Message: reply.Message, RawMessage: reply.RawMessage, Extra: reply.Extra})
 		return
 	}

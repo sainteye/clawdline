@@ -16,7 +16,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 func (p resourceOwnerEvidence) CallbackPresence(r resourcesvc.Task) string {
@@ -56,6 +55,9 @@ func (p resourceOwnerEvidence) CallbackPresence(r resourcesvc.Task) string {
 }
 
 func (b *Broker) ResourceService() *resourcesvc.Service {
+	if b == nil || b.TaskLedger == nil {
+		return nil
+	}
 	b.Resources.Bind(func() resourcesvc.Store { return b.Store }, resourceTaskSource{b}, resourceOwnerEvidence{b}, resourcesvc.Timing{
 		Now: b.Now, Record: outboxsvc.RecordContext, SweepTimeout: beatsvc.ReclaimDeadline,
 		LeaseKind: brokerstate.ResourceCompile, LeaseKey: brokerstate.CompileKey, LeasePoll: brokerstate.LeaseRetry * time.Second, WaiterTTL: brokerstate.WaiterSilence,
@@ -100,9 +102,9 @@ func (p resourceTaskSource) GateArtifactsVerified(id string, result contract.Wor
 	return p.b.ValidateGateArtifacts(id, result) == nil
 }
 
-func resourceMutator(b *Broker, result *brokerstate.Record) resourcesvc.MutateTask {
+func resourceMutator(ledger *brokerstate.TaskLedger, result *brokerstate.Record) resourcesvc.MutateTask {
 	return func(ctx context.Context, id, event string, change func(*resourcesvc.Task) error) (resourcesvc.Task, error) {
-		next, err := b.Mutate(ctx, id, event, func(r *brokerstate.Record) error {
+		next, err := ledger.Mutate(ctx, id, event, func(r *brokerstate.Record) error {
 			t := brokerstate.ResourceTask(*r)
 			if err := change(&t); err != nil {
 				return err
@@ -146,68 +148,27 @@ func (p resourceOwnerEvidence) Uses(ctx context.Context, path string) (string, b
 	return "", false
 }
 
-func (b *Broker) EnableTaskResources() error { return b.ResourceService().Enable(b.Dir) }
-
-func (b *Broker) StopResourceWorkers(ctx context.Context) error {
-	return b.Resources.StopWorkers(ctx)
-}
-
-func (b *Broker) CloseTaskResources() error {
-	if b == nil || b.TaskLedger == nil {
-		return nil
-	}
-	return b.ResourceService().Close()
-}
-
-func (b *Broker) AdmitHeavyResources(ctx context.Context) error {
-	return b.ResourceService().AdmitHeavy(ctx)
-}
-
-func (b *Broker) SweepTaskResources(ctx context.Context, after string) (taskresources.Result, string, error) {
-	return b.ResourceService().Sweep(ctx, after)
-}
-
-func (b *Broker) ArtifactsExpired(ctx context.Context, id string) (ledger.Reclaim, bool) {
-	return b.ResourceService().ArtifactsExpired(ctx, id)
-}
-
 func (b *Broker) UseCallbackGoCache(ctx context.Context, id string) (taskresources.Allocation, error) {
 	var updated brokerstate.Record
-	return b.ResourceService().UseCallbackGoCache(ctx, id, resourceMutator(b, &updated))
+	return b.ResourceService().UseCallbackGoCache(ctx, id, resourceMutator(b.TaskLedger, &updated))
 }
 
 func (b *Broker) PrepareCallbackResources(ctx context.Context, r brokerstate.Record) (brokerstate.Record, error) {
 	updated := r
-	next, err := b.ResourceService().PrepareCallback(ctx, brokerstate.ResourceTask(r), resourceMutator(b, &updated))
+	next, err := b.ResourceService().PrepareCallback(ctx, brokerstate.ResourceTask(r), resourceMutator(b.TaskLedger, &updated))
 	if next.ID == "" {
 		return brokerstate.Record{}, err
 	}
 	return updated, err
 }
 
-func (b *Broker) CallbackResourceMetadataNeeded(ctx context.Context, id string) bool {
-	return b.ResourceService().CallbackMetadataNeeded(ctx, id)
-}
-
 func (b *Broker) CallbackResourcePresence(r brokerstate.Record) string {
 	return (resourceOwnerEvidence{b}).CallbackPresence(brokerstate.ResourceTask(r))
 }
 
-func (b *Broker) ResourceUsePresence(ctx context.Context, path string) string {
-	return b.ResourceService().UsePresence(ctx, path)
-}
-
-func (b *Broker) resourceOwner(ctx context.Context, kind, id string) (taskresources.OwnerState, error) {
-	return b.ResourceService().Owner(ctx, kind, id)
-}
-
-func (b *Broker) RequestManagedResourceCleanup(ctx context.Context) {
-	b.ResourceService().ScheduleCleanup(ctx, false)
-}
-
 func (b *Broker) SpawnWithGoCache(ctx context.Context, r brokerstate.Record, cwd, secret string, opened func()) brokerstate.Record {
 	updated := r
-	_, err := b.ResourceService().PrepareChildGoCache(ctx, brokerstate.ResourceTask(r), cwd, resourceMutator(b, &updated), func() bool {
+	_, err := b.ResourceService().PrepareChildGoCache(ctx, brokerstate.ResourceTask(r), cwd, resourceMutator(b.TaskLedger, &updated), func() bool {
 		return len(dispatchsvc.CodexGitWritePaths(r, cwd)) > 0
 	})
 	if err == nil {
@@ -216,38 +177,4 @@ func (b *Broker) SpawnWithGoCache(ctx context.Context, r brokerstate.Record, cwd
 		log.Printf("broker: task %s could not attach its Project Go cache: %v", r.ID, err)
 	}
 	return b.Spawn(ctx, r, cwd, secret, opened)
-}
-
-func (b *Broker) RegisterGateGoCache(ctx context.Context, r brokerstate.Record) error {
-	return b.ResourceService().RegisterGateGoCache(ctx, brokerstate.ResourceTask(r))
-}
-
-func (b *Broker) RecordTaskGoCacheDecision(ctx context.Context, r brokerstate.Record, d resourcesvc.ReclaimDecision, at time.Time) {
-	b.ResourceService().RecordGoCacheDecision(ctx, brokerstate.ResourceTask(r), d, at)
-}
-
-func (b *Broker) ReclaimTaskDir(ctx context.Context, rd brokerstate.Reading, r brokerstate.Record, now time.Time, dryRun bool) resourcesvc.ReclaimDecision {
-	return b.ResourceService().ReclaimScratch(ctx, brokerstate.ResourceTabs(rd), brokerstate.ResourceTask(r), now, dryRun)
-}
-
-func (b *Broker) ReclaimTaskArtifacts(ctx context.Context, rd brokerstate.Reading, r brokerstate.Record, now time.Time, dryRun bool) resourcesvc.ReclaimDecision {
-	return b.ResourceService().ReclaimArtifacts(ctx, brokerstate.ResourceTabs(rd), brokerstate.ResourceTask(r), now, dryRun)
-}
-
-func (b *Broker) ReclaimRootWorktrees(ctx context.Context, rep *resourcesvc.ReclaimReport, dryRun bool) {
-	b.ResourceService().ReclaimRootWorktrees(ctx, rep, brokerstate.RootWorktreeRetentionSecondsLimit*time.Second, dryRun)
-}
-
-func (b *Broker) ReclaimRootAssignmentCaches(ctx context.Context, rep *resourcesvc.ReclaimReport, dryRun bool) {
-	b.ResourceService().ReclaimRootAssignmentCaches(ctx, rep, brokerstate.RootAssignmentCacheRetentionSecondsLimit*time.Second, dryRun)
-}
-
-func (b *Broker) PreparedResourceLease(ctx context.Context, req brokerstate.LeaseRequest, w ledger.LeaseRow) (bool, error) {
-	return b.ResourceService().PreparedLease(ctx, req.RequestID, w)
-}
-
-func (b *Broker) DropRefusedResourceWaiter(ctx context.Context, req brokerstate.LeaseRequest, err error) {
-	if !resourcesvc.IsChangedMeasurementRefusal(err) {
-		_, _ = b.MoveOwnerLease(ctx, dispatchsvc.LeaseOwner{Resource: req.Resource, RequestID: req.RequestID}, "refused")
-	}
 }

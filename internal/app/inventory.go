@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -417,7 +417,7 @@ func (in Inventory) readScreen(ctx context.Context, s session.Session) session.S
 	// as starting and drew no buttons, and a child left at such a dialog for
 	// a person to answer (orchestrator dialog.go) could not be answered from
 	// the console.
-	gate := (registry && s.State == session.StateWaiting) || orchestrator.Choosing(screen, s.Assistant)
+	gate := (registry && s.State == session.StateWaiting) || brokerstate.Choosing(screen, s.Assistant)
 	if menu, found := session.ReadMenu(screen, s.Assistant, gate); found {
 		if s.State != session.StateWaiting {
 			s.State = session.StateWaiting

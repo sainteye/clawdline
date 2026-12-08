@@ -146,7 +146,7 @@ func (b *Broker) finishAssistantContinuation(ctx context.Context, e ledger.Effec
 // when round is 0. Repeating the same close returns the stored outcome,
 // including after a restart.
 func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecutionActor, id string, round int) (pa.WorkLink, error) {
-	current, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.DispatchWork)
+	_, err := b.Bots.CurrentAssistantAuthority().Verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -160,7 +160,13 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		// A Root has no task record: its work link carries the Root
 		// Assignment id as task_id (AssistantRootLink).
 		if a, rootErr := b.RootAssignmentByID(ctx, id); rootErr == nil {
-			return b.assistantCloseRoot(ctx, actor, current, a)
+			return botsvc.CloseRoot(ctx, b.Bots, botsvc.RootClosePorts{
+				Read: b.RootAssignmentByID,
+				RecordVanished: func(ctx context.Context, a model.RootAssignment) error {
+					return b.RecordVanishedBotRoot(ctx, b.Read(ctx), a)
+				},
+				DeliveryPending: beatsvc.ErrRootDeliveryPending,
+			}, actor, a)
 		}
 	}
 	if err != nil {
@@ -196,7 +202,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	if r.AssistantReview.Pending != "" && !r.AssistantReview.DeliveryUnknown {
 		return pa.WorkLink{}, brokerstate.AssistantFailure(pa.WorkStillExecuting, "work_still_executing")
 	}
-	if err := b.RecheckAssistantTurn(ctx, actor); err != nil {
+	if err := b.Bots.RecheckTurn(ctx, actor); err != nil {
 		return pa.WorkLink{}, err
 	}
 	settled, ids, err := b.SettleGuarded(ctx, id, brokerstate.SettleState(r.Result.Status), "", nil, func(rec *brokerstate.Record) error {
@@ -233,7 +239,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 // closes the worker's terminal or owned ACP session, and is idempotent on
 // repeat cancellation by the same owning Bot.
 func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExecutionActor, id, reason, key string) (pa.WorkLink, error) {
-	current, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.DispatchWork)
+	current, err := b.Bots.CurrentAssistantAuthority().Verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -253,7 +259,7 @@ func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExec
 	r, _, err := b.Record(ctx, id)
 	if model.IsNotFound(err) {
 		if a, rootErr := b.RootAssignmentByID(ctx, id); rootErr == nil {
-			return b.assistantCancelRoot(ctx, actor, current, a, reason)
+			return botsvc.CancelRoot(ctx, b.Bots, b.CancelRootAssignment, actor, a, reason)
 		}
 	}
 	if err != nil {
@@ -272,7 +278,7 @@ func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExec
 		}
 		return pa.WorkLink{}, brokerstate.AssistantFailure(pa.Expired, "work_finished")
 	}
-	if err := b.RecheckAssistantTurn(ctx, actor); err != nil {
+	if err := b.Bots.RecheckTurn(ctx, actor); err != nil {
 		return pa.WorkLink{}, err
 	}
 	who := strings.TrimSpace(current.BotName)
@@ -371,7 +377,7 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r brokerstate.Reco
 		}
 	}
 	link := AssistantWorkSnapshotOf(r).Link
-	closeBotChild := b.closeBotChildFn()
+	closeBotChild := b.Bots.CloseBotChildFn()
 	if closeBotChild == nil || r.ChildTerminalID == "" || r.ChildConversationID == "" {
 		return link, nil
 	}

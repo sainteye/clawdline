@@ -13,6 +13,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -20,23 +25,23 @@ import (
 
 // runningChild stores a briefed child of rootConversation with a tmux tab and
 // a shared claim, as a dispatch leaves it.
-func runningChild(t *testing.T, b *Broker, ctx context.Context, id string) Record {
+func runningChild(t *testing.T, b *Broker, ctx context.Context, id string) brokerstate.Record {
 	t.Helper()
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "wrong brief", State: StateBriefed,
-		CreatedAt: b.Now(), Claims: []string{"a.go"}, LeaseScope: LeaseShared, TimeoutMinutes: 240,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "wrong brief", State: model.StateBriefed,
+		CreatedAt: b.Now(), Claims: []string{"a.go"}, LeaseScope: brokerstate.LeaseShared, TimeoutMinutes: 240,
 		ChildTerminalID: "%9", ChildBackend: "tmux",
-		Root: &RootRef{SessionID: rootConversation, Assistant: "claude", Label: "root tab"}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude", Label: "root tab"}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
 }
 
-func asRoot() CancelCaller { return CancelCaller{SessionID: rootConversation} }
+func asRoot() dispatchsvc.CancelCaller { return dispatchsvc.CancelCaller{SessionID: rootConversation} }
 
-func cancelRefusal(t *testing.T, err error) (string, Refusal) {
+func cancelRefusal(t *testing.T, err error) (string, model.Refusal) {
 	t.Helper()
-	var ref Refusal
+	var ref model.Refusal
 	if !errors.As(err, &ref) {
 		t.Fatalf("answered %v, want a typed refusal", err)
 	}
@@ -58,7 +63,7 @@ func TestARootCancelsAChildItDispatchedByMistake(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := out.Record
-	if out.Replayed || r.State != StateCancelled {
+	if out.Replayed || r.State != model.StateCancelled {
 		t.Fatalf("answered %+v", out)
 	}
 	if r.Verdict != "Cancelled by its root: wrong brief" {
@@ -69,20 +74,20 @@ func TestARootCancelsAChildItDispatchedByMistake(t *testing.T) {
 	}
 
 	// The tab: one close effect, recorded with the settlement and run.
-	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCloseChild, id)
+	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, brokerstate.EffectCloseChild, id)
 	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectDone {
 		t.Fatalf("close effects %+v, %v; want one, done", effects, err)
 	}
-	if len(launcher.closed) != 1 || launcher.closed[0] != [2]string{"%9", ChildSessionName(id)} {
+	if len(launcher.closed) != 1 || launcher.closed[0] != [2]string{"%9", brokerstate.ChildSessionName(id)} {
 		t.Fatalf("closed %v", launcher.closed)
 	}
-	if got := TabPlanSentence(tabPolicy(r, StateCancelled, LingerDefault)); got != "stopped and closed when it is cancelled" {
+	if got := beatsvc.TabPlanSentence(tabPolicy(r, model.StateCancelled, beatsvc.LingerDefault)); got != "stopped and closed when it is cancelled" {
 		t.Errorf("the cancelled tab plan reads %q", got)
 	}
 	if _, owed := lingerOwed(t, b, ctx, id); owed {
 		t.Error("a cancelled tab is closed at once; no linger is owed")
 	}
-	if ev, ok := latestEvent(t, b, ctx, "task.cancelled", id); !ok || !strings.Contains(string(mustJSON(t, ev)), TabRuleCancelled) {
+	if ev, ok := latestEvent(t, b, ctx, "task.cancelled", id); !ok || !strings.Contains(string(mustJSON(t, ev)), brokerstate.TabRuleCancelled) {
 		t.Errorf("the settlement's event does not carry the cancelled tab rule: %v", ev)
 	}
 
@@ -103,7 +108,7 @@ func TestARootCancelsAChildItDispatchedByMistake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Notice == nil || got.Notice.State != NoticePending {
+	if got.Notice == nil || got.Notice.State != model.NoticePending {
 		t.Fatalf("notice %+v, want one pending", got.Notice)
 	}
 	line := b.FinishedLine(got, got.Notice.ID)
@@ -135,23 +140,23 @@ func TestOnlyTheRootOrThePersonMayCancel(t *testing.T) {
 	id := "ca000000-0000-4000-8000-000000000002"
 	runningChild(t, b, ctx, id)
 
-	_, err := b.CancelTask(ctx, id, "mine now", "k", CancelCaller{SessionID: "other-conversation"})
+	_, err := b.CancelTask(ctx, id, "mine now", "k", dispatchsvc.CancelCaller{SessionID: "other-conversation"})
 	code, ref := cancelRefusal(t, err)
 	if code != "not_task_root" || ref.Status != 403 || !strings.Contains(ref.Message, "root tab") ||
 		!strings.Contains(ref.Message, "the person") {
 		t.Fatalf("another Session: %+v", ref)
 	}
-	if _, err := b.CancelTask(ctx, id, "r", "k", CancelCaller{}); err == nil {
+	if _, err := b.CancelTask(ctx, id, "r", "k", dispatchsvc.CancelCaller{}); err == nil {
 		t.Fatal("a Session that named nobody was let through")
 	} else if code, _ := cancelRefusal(t, err); code != "session_required" {
 		t.Fatalf("an unnamed Session: %s", code)
 	}
-	if r, _, _ := b.Record(ctx, id); r.State != StateBriefed {
+	if r, _, _ := b.Record(ctx, id); r.State != model.StateBriefed {
 		t.Fatalf("a refused cancel changed the task: %s", r.State)
 	}
 
-	out, err := b.CancelTask(ctx, id, "not this one", "k", CancelCaller{Person: true, Principal: "local"})
-	if err != nil || out.Record.State != StateCancelled || out.Record.Cancellation.By != "person:local" ||
+	out, err := b.CancelTask(ctx, id, "not this one", "k", dispatchsvc.CancelCaller{Person: true, Principal: "local"})
+	if err != nil || out.Record.State != model.StateCancelled || out.Record.Cancellation.By != "person:local" ||
 		!strings.HasPrefix(out.Record.Verdict, "Cancelled by the person: ") {
 		t.Fatalf("the person: %+v, %v", out.Record, err)
 	}
@@ -160,7 +165,7 @@ func TestOnlyTheRootOrThePersonMayCancel(t *testing.T) {
 	orphan := "ca000000-0000-4000-8000-000000000003"
 	r := runningChild(t, b, ctx, orphan)
 	r.Root = nil
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.CancelTask(ctx, orphan, "r", "k", asRoot()); err == nil {
@@ -182,12 +187,12 @@ func TestABoundRootIsNamedByItsCapabilityNotItsConversationID(t *testing.T) {
 
 	for _, c := range []struct {
 		name   string
-		caller CancelCaller
+		caller dispatchsvc.CancelCaller
 		code   string
 	}{
 		{"the root's id without its capability", asRoot(), "session_actor_required"},
-		{"another Session's capability naming the root", CancelCaller{Capability: theirs, SessionID: rootConversation}, "not_task_root"},
-		{"a capability that is nobody's", CancelCaller{Capability: "not-a-capability"}, "session_actor_required"},
+		{"another Session's capability naming the root", dispatchsvc.CancelCaller{Capability: theirs, SessionID: rootConversation}, "not_task_root"},
+		{"a capability that is nobody's", dispatchsvc.CancelCaller{Capability: "not-a-capability"}, "session_actor_required"},
 	} {
 		_, err := b.CancelTask(ctx, id, "r", "k", c.caller)
 		if err == nil {
@@ -197,8 +202,8 @@ func TestABoundRootIsNamedByItsCapabilityNotItsConversationID(t *testing.T) {
 			t.Errorf("%s: %s, want %s", c.name, code, c.code)
 		}
 	}
-	out, err := b.CancelTask(ctx, id, "duplicate", "k", CancelCaller{Capability: mine})
-	if err != nil || out.Record.State != StateCancelled {
+	out, err := b.CancelTask(ctx, id, "duplicate", "k", dispatchsvc.CancelCaller{Capability: mine})
+	if err != nil || out.Record.State != model.StateCancelled {
 		t.Fatalf("the root with its capability: %+v, %v", out, err)
 	}
 }
@@ -243,11 +248,11 @@ func TestACancelSentTwiceIsOneAndAnEndedTaskIsAConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, err := b.CancelTask(ctx, id, "duplicate", "key-1", asRoot())
-	if err != nil || !again.Replayed || again.Record.State != StateCancelled ||
+	if err != nil || !again.Replayed || again.Record.State != model.StateCancelled ||
 		!again.Record.FinishedAt.Equal(first.Record.FinishedAt) {
 		t.Fatalf("the resend: %+v, %v", again, err)
 	}
-	if effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCloseChild, id); len(effects) != 1 {
+	if effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, brokerstate.EffectCloseChild, id); len(effects) != 1 {
 		t.Fatalf("%d close effects after a resend, want 1", len(effects))
 	}
 
@@ -258,7 +263,7 @@ func TestACancelSentTwiceIsOneAndAnEndedTaskIsAConflict(t *testing.T) {
 	}
 	// A resend is still the caller's: another Session holding the key is
 	// refused who it is before it is told anything.
-	if _, err := b.CancelTask(ctx, id, "duplicate", "key-1", CancelCaller{SessionID: "other"}); err == nil {
+	if _, err := b.CancelTask(ctx, id, "duplicate", "key-1", dispatchsvc.CancelCaller{SessionID: "other"}); err == nil {
 		t.Fatal("another Session's resend was answered as a success")
 	}
 
@@ -277,22 +282,22 @@ func TestACancelNeedsAReasonOfBoundedLength(t *testing.T) {
 	id := "ca000000-0000-4000-8000-000000000007"
 	runningChild(t, b, ctx, id)
 	for reason, want := range map[string]string{
-		" \n\t ":                                    "reason_required",
-		strings.Repeat("x", CancelReasonLimit+1):    "reason_too_long",
-		strings.Repeat("x ", CancelReasonLimit/2+1): "reason_too_long",
+		" \n\t ": "reason_required",
+		strings.Repeat("x", dispatchsvc.CancelReasonLimit+1):    "reason_too_long",
+		strings.Repeat("x ", dispatchsvc.CancelReasonLimit/2+1): "reason_too_long",
 	} {
 		_, err := b.CancelTask(ctx, id, reason, "k", asRoot())
 		if code, _ := cancelRefusal(t, err); code != want {
 			t.Errorf("reason of %d bytes: %s, want %s", len(reason), code, want)
 		}
 	}
-	if _, err := b.CancelTask(ctx, id, strings.Repeat("x", CancelReasonLimit), strings.Repeat("k", cancelKeyLimit+1), asRoot()); err == nil {
+	if _, err := b.CancelTask(ctx, id, strings.Repeat("x", dispatchsvc.CancelReasonLimit), strings.Repeat("k", cancelKeyLimit+1), asRoot()); err == nil {
 		t.Fatal("an overlong key was accepted")
 	}
-	if r, _, _ := b.Record(ctx, id); r.State != StateBriefed {
+	if r, _, _ := b.Record(ctx, id); r.State != model.StateBriefed {
 		t.Fatalf("a refused cancel changed the task: %s", r.State)
 	}
-	if _, err := b.CancelTask(ctx, id, strings.Repeat("x", CancelReasonLimit), "k", asRoot()); err != nil {
+	if _, err := b.CancelTask(ctx, id, strings.Repeat("x", dispatchsvc.CancelReasonLimit), "k", asRoot()); err != nil {
 		t.Fatalf("a reason at the limit: %v", err)
 	}
 }
@@ -313,7 +318,7 @@ func TestACancelledChildsCommitsAreKeptForItsRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := out.Record.Landing
-	if l == nil || l.State != LandingPending || l.Settlement != SettlementCarried {
+	if l == nil || l.State != model.LandingPending || l.Settlement != brokerstate.SettlementCarried {
 		t.Fatalf("landing %+v, want a pending one carrying commits", l)
 	}
 	if want := "branch " + r.Worktree.Branch + " was kept and has 2 commit(s) to look at"; !strings.Contains(l.Note, want) {
@@ -332,7 +337,7 @@ func TestACancelledChildsCommitsAreKeptForItsRoot(t *testing.T) {
 			t.Errorf("the notice line does not say %q:\n%s", want, line)
 		}
 	}
-	pending, err := b.PendingLandings(ctx, LandingReading{})
+	pending, err := b.PendingLandings(ctx, beatsvc.LandingReading{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +374,7 @@ func TestARestartBetweenTheCancelAndTheCloseStillClosesTheTabOnce(t *testing.T) 
 		t.Fatalf("closed before the crash point: %v", launcher.closed)
 	}
 	r, _, _ := b.Record(ctx, id)
-	if r.State != StateCancelled {
+	if r.State != model.StateCancelled {
 		t.Fatalf("the cancel was not committed: %s", r.State)
 	}
 	again, err := b.CancelTask(ctx, id, "duplicate", "key-1", asRoot())
@@ -380,13 +385,13 @@ func TestARestartBetweenTheCancelAndTheCloseStillClosesTheTabOnce(t *testing.T) 
 	// The next broker, on the same store, past the age at which an unheld
 	// effect is unattended.
 	next := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     b.Store,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
 			Dir:       b.Dir,
 			Clock:     func() time.Time { return time.Now().Add(time.Hour) },
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Launcher: launcher,
 		},
 	})

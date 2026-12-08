@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -15,19 +18,19 @@ type stuckClock struct{ at time.Time }
 
 func (c *stuckClock) now() time.Time { return c.at }
 
-func stuckBroker(t *testing.T) (*Broker, context.Context, *stuckClock, *[]RootAssignment) {
+func stuckBroker(t *testing.T) (*Broker, context.Context, *stuckClock, *[]model.RootAssignment) {
 	t.Helper()
 	b, ctx := newTestBroker(t)
 	clock := &stuckClock{at: time.Unix(1_790_000_000, 0)}
 	b.Clock = clock.now
-	settled := &[]RootAssignment{}
-	b.Outbox.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { *settled = append(*settled, a) }
+	settled := &[]model.RootAssignment{}
+	b.Outbox.RootAssignmentSettled = func(_ context.Context, a model.RootAssignment) { *settled = append(*settled, a) }
 	return b, ctx, clock, settled
 }
 
 func seedAssignment(t *testing.T, b *Broker, ctx context.Context, id, state string) {
 	t.Helper()
-	a := RootAssignment{ID: id, State: state, Assistant: "claude", Label: "Board item",
+	a := model.RootAssignment{ID: id, State: state, Assistant: "claude", Label: "Board item",
 		CreatedAt: b.Now().Unix(), Executor: &openedSession{TerminalID: "%90"}}
 	if err := b.CreateOpened(ctx, ledger.TableRootAssignments, id, state, a, "root_assignment.accepted", b.Now()); err != nil {
 		t.Fatal(err)
@@ -36,13 +39,13 @@ func seedAssignment(t *testing.T, b *Broker, ctx context.Context, id, state stri
 
 func seedHandoff(t *testing.T, b *Broker, ctx context.Context, id, state string) {
 	t.Helper()
-	h := Handoff{ID: id, State: state, Assistant: "claude", CreatedAt: b.Now().Unix()}
+	h := brokerstate.Handoff{ID: id, State: state, Assistant: "claude", CreatedAt: b.Now().Unix()}
 	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, state, h, "handoff.opening", b.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func assignmentState(t *testing.T, b *Broker, ctx context.Context, id string) RootAssignment {
+func assignmentState(t *testing.T, b *Broker, ctx context.Context, id string) model.RootAssignment {
 	t.Helper()
 	a, err := b.RootAssignmentByID(ctx, id)
 	if err != nil {
@@ -51,7 +54,7 @@ func assignmentState(t *testing.T, b *Broker, ctx context.Context, id string) Ro
 	return a
 }
 
-func handoffState(t *testing.T, b *Broker, ctx context.Context, id string) Handoff {
+func handoffState(t *testing.T, b *Broker, ctx context.Context, id string) brokerstate.Handoff {
 	t.Helper()
 	o, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReadOpened(ctx, ledger.TableHandoffs, id)
 	if err != nil {
@@ -77,8 +80,8 @@ func events(t *testing.T, b *Broker, ctx context.Context, kind string) int {
 // stopped mid-opening, and a handoff at opening for the same reason.
 func TestAnOpeningLeftForMoreThanThirtyMinutesIsFailed(t *testing.T) {
 	b, ctx, clock, settled := stuckBroker(t)
-	seedAssignment(t, b, ctx, "a-stuck", AssignmentTerminalOpened)
-	seedHandoff(t, b, ctx, "h-stuck", HandoffOpening)
+	seedAssignment(t, b, ctx, "a-stuck", model.AssignmentTerminalOpened)
+	seedHandoff(t, b, ctx, "h-stuck", brokerstate.HandoffOpening)
 
 	clock.at = clock.at.Add(30*time.Minute + time.Second)
 	if p := b.Pass(ctx); p.StuckOpenings != 2 {
@@ -86,20 +89,20 @@ func TestAnOpeningLeftForMoreThanThirtyMinutesIsFailed(t *testing.T) {
 	}
 
 	a := assignmentState(t, b, ctx, "a-stuck")
-	if a.State != AssignmentFailed || !strings.HasPrefix(a.Failure, ReasonTerminalOpenTimeout+": ") {
-		t.Fatalf("the stuck assignment is %q (failure %q), want failed with %s", a.State, a.Failure, ReasonTerminalOpenTimeout)
+	if a.State != model.AssignmentFailed || !strings.HasPrefix(a.Failure, beatsvc.ReasonTerminalOpenTimeout+": ") {
+		t.Fatalf("the stuck assignment is %q (failure %q), want failed with %s", a.State, a.Failure, beatsvc.ReasonTerminalOpenTimeout)
 	}
-	if len(*settled) != 1 || (*settled)[0].ID != "a-stuck" || (*settled)[0].State != AssignmentFailed {
+	if len(*settled) != 1 || (*settled)[0].ID != "a-stuck" || (*settled)[0].State != model.AssignmentFailed {
 		t.Fatalf("the Board was told %+v, want the failed assignment once", *settled)
 	}
 	h := handoffState(t, b, ctx, "h-stuck")
-	if h.State != HandoffSpawnFailed || !strings.HasPrefix(h.Failure, ReasonHandoffOpenTimeout+": ") {
-		t.Fatalf("the stuck handoff is %q (failure %q), want spawn_failed with %s", h.State, h.Failure, ReasonHandoffOpenTimeout)
+	if h.State != brokerstate.HandoffSpawnFailed || !strings.HasPrefix(h.Failure, beatsvc.ReasonHandoffOpenTimeout+": ") {
+		t.Fatalf("the stuck handoff is %q (failure %q), want spawn_failed with %s", h.State, h.Failure, beatsvc.ReasonHandoffOpenTimeout)
 	}
-	if n := events(t, b, ctx, "root_assignment."+ReasonTerminalOpenTimeout); n != 1 {
+	if n := events(t, b, ctx, "root_assignment."+beatsvc.ReasonTerminalOpenTimeout); n != 1 {
 		t.Fatalf("%d terminal_open_timeout events, want 1", n)
 	}
-	if n := events(t, b, ctx, "handoff."+ReasonHandoffOpenTimeout); n != 1 {
+	if n := events(t, b, ctx, "handoff."+beatsvc.ReasonHandoffOpenTimeout); n != 1 {
 		t.Fatalf("%d handoff_open_timeout events, want 1", n)
 	}
 
@@ -108,10 +111,10 @@ func TestAnOpeningLeftForMoreThanThirtyMinutesIsFailed(t *testing.T) {
 	if p := b.Pass(ctx); p.StuckOpenings != 0 {
 		t.Fatalf("a second pass failed %d openings again", p.StuckOpenings)
 	}
-	if n := events(t, b, ctx, "root_assignment."+ReasonTerminalOpenTimeout); n != 1 {
+	if n := events(t, b, ctx, "root_assignment."+beatsvc.ReasonTerminalOpenTimeout); n != 1 {
 		t.Fatalf("a second pass recorded the timeout again: %d events", n)
 	}
-	if n := events(t, b, ctx, "handoff."+ReasonHandoffOpenTimeout); n != 1 {
+	if n := events(t, b, ctx, "handoff."+beatsvc.ReasonHandoffOpenTimeout); n != 1 {
 		t.Fatalf("a second pass recorded the handoff timeout again: %d events", n)
 	}
 	if len(*settled) != 1 {
@@ -121,17 +124,17 @@ func TestAnOpeningLeftForMoreThanThirtyMinutesIsFailed(t *testing.T) {
 
 func TestAnOpeningTwentyNineMinutesOldIsLeftAlone(t *testing.T) {
 	b, ctx, clock, settled := stuckBroker(t)
-	seedAssignment(t, b, ctx, "a-young", AssignmentTerminalOpened)
-	seedHandoff(t, b, ctx, "h-young", HandoffOpening)
+	seedAssignment(t, b, ctx, "a-young", model.AssignmentTerminalOpened)
+	seedHandoff(t, b, ctx, "h-young", brokerstate.HandoffOpening)
 
 	clock.at = clock.at.Add(29 * time.Minute)
 	if n := b.FailStuckOpenings(ctx); n != 0 {
 		t.Fatalf("%d openings failed at 29 minutes", n)
 	}
-	if a := assignmentState(t, b, ctx, "a-young"); a.State != AssignmentTerminalOpened || a.Failure != "" {
+	if a := assignmentState(t, b, ctx, "a-young"); a.State != model.AssignmentTerminalOpened || a.Failure != "" {
 		t.Fatalf("a 29-minute assignment became %q (%q)", a.State, a.Failure)
 	}
-	if h := handoffState(t, b, ctx, "h-young"); h.State != HandoffOpening || h.Failure != "" {
+	if h := handoffState(t, b, ctx, "h-young"); h.State != brokerstate.HandoffOpening || h.Failure != "" {
 		t.Fatalf("a 29-minute handoff became %q (%q)", h.State, h.Failure)
 	}
 	if len(*settled) != 0 {
@@ -144,23 +147,23 @@ func TestAnOpeningTwentyNineMinutesOldIsLeftAlone(t *testing.T) {
 // write.
 func TestAnOpeningThatMovedOnIsNotOverwritten(t *testing.T) {
 	b, ctx, clock, settled := stuckBroker(t)
-	seedAssignment(t, b, ctx, "a-briefed", AssignmentTerminalOpened)
-	seedAssignment(t, b, ctx, "a-touched", AssignmentTerminalOpened)
-	seedHandoff(t, b, ctx, "h-delivered", HandoffOpening)
+	seedAssignment(t, b, ctx, "a-briefed", model.AssignmentTerminalOpened)
+	seedAssignment(t, b, ctx, "a-touched", model.AssignmentTerminalOpened)
+	seedHandoff(t, b, ctx, "h-delivered", brokerstate.HandoffOpening)
 
 	clock.at = clock.at.Add(20 * time.Minute)
-	if _, err := b.UpdateAssignment(ctx, "a-briefed", "root_assignment.briefed", func(x *RootAssignment) {
-		x.State, x.BriefedAt = AssignmentBriefed, b.Now().Unix()
+	if _, err := b.UpdateAssignment(ctx, "a-briefed", "root_assignment.briefed", func(x *model.RootAssignment) {
+		x.State, x.BriefedAt = model.AssignmentBriefed, b.Now().Unix()
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.UpdateAssignment(ctx, "a-touched", "root_assignment.briefing", func(x *RootAssignment) {
+	if _, err := b.UpdateAssignment(ctx, "a-touched", "root_assignment.briefing", func(x *model.RootAssignment) {
 		x.BriefAttemptedAt = b.Now().Unix()
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.UpdateHandoff(ctx, "h-delivered", "handoff.delivered", func(x *Handoff) {
-		x.State, x.DeliveredAt = HandoffDelivered, b.Now().Unix()
+	if _, err := b.UpdateHandoff(ctx, "h-delivered", "handoff.delivered", func(x *brokerstate.Handoff) {
+		x.State, x.DeliveredAt = brokerstate.HandoffDelivered, b.Now().Unix()
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -170,13 +173,13 @@ func TestAnOpeningThatMovedOnIsNotOverwritten(t *testing.T) {
 	if n := b.FailStuckOpenings(ctx); n != 0 {
 		t.Fatalf("%d rows that moved on were failed", n)
 	}
-	if a := assignmentState(t, b, ctx, "a-briefed"); a.State != AssignmentBriefed || a.Failure != "" {
+	if a := assignmentState(t, b, ctx, "a-briefed"); a.State != model.AssignmentBriefed || a.Failure != "" {
 		t.Fatalf("a briefed assignment became %q (%q)", a.State, a.Failure)
 	}
-	if a := assignmentState(t, b, ctx, "a-touched"); a.State != AssignmentTerminalOpened || a.Failure != "" {
+	if a := assignmentState(t, b, ctx, "a-touched"); a.State != model.AssignmentTerminalOpened || a.Failure != "" {
 		t.Fatalf("an assignment touched 20 minutes ago became %q (%q)", a.State, a.Failure)
 	}
-	if h := handoffState(t, b, ctx, "h-delivered"); h.State != HandoffDelivered || h.Failure != "" {
+	if h := handoffState(t, b, ctx, "h-delivered"); h.State != brokerstate.HandoffDelivered || h.Failure != "" {
 		t.Fatalf("a delivered handoff became %q (%q)", h.State, h.Failure)
 	}
 
@@ -186,10 +189,10 @@ func TestAnOpeningThatMovedOnIsNotOverwritten(t *testing.T) {
 	if n := b.FailStuckOpenings(ctx); n != 1 {
 		t.Fatalf("%d rows failed a day later, want only the one still opening", n)
 	}
-	if a := assignmentState(t, b, ctx, "a-briefed"); a.State != AssignmentBriefed {
+	if a := assignmentState(t, b, ctx, "a-briefed"); a.State != model.AssignmentBriefed {
 		t.Fatalf("a briefed assignment became %q a day later", a.State)
 	}
-	if h := handoffState(t, b, ctx, "h-delivered"); h.State != HandoffDelivered {
+	if h := handoffState(t, b, ctx, "h-delivered"); h.State != brokerstate.HandoffDelivered {
 		t.Fatalf("a delivered handoff became %q a day later", h.State)
 	}
 	if len(*settled) != 1 || (*settled)[0].ID != "a-touched" {

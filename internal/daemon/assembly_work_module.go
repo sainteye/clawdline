@@ -10,7 +10,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -183,14 +184,14 @@ func noteCloudMachineID(s *Server) string {
 }
 
 func boardTitles(s *Server, ctx context.Context, projectPath, assistant string, conversations []string,
-	known []orchestrator.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
+	known []model.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
 	if hook := workHooks(s).BoardTitles; hook != nil {
 		return hook(ctx, projectPath, assistant, conversations, known)
 	}
 	return nil, nil
 }
 
-func ownBoardTitles(s *Server, ctx context.Context, lives []ownrecords.Live, known []orchestrator.RootAssignment) []ownrecords.BoardTitle {
+func ownBoardTitles(s *Server, ctx context.Context, lives []ownrecords.Live, known []model.RootAssignment) []ownrecords.BoardTitle {
 	if hook := workHooks(s).OwnBoardTitles; hook != nil {
 		return hook(ctx, lives, known)
 	}
@@ -290,14 +291,14 @@ func workAutoCloseViewer(s *Server, ctx context.Context, row session.Session) st
 	return "terminal_viewer_unknown"
 }
 
-func rootCloseReport(s *Server, ctx context.Context, a orchestrator.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
+func rootCloseReport(s *Server, ctx context.Context, a model.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
 	if hook := workHooks(s).RootCloseReport; hook != nil {
 		return hook(ctx, a, row, run, legacy)
 	}
 	return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_unreadable"
 }
 
-func childCloseProof(s *Server, ctx context.Context, r orchestrator.Record, row session.Session, run ledger.Event) string {
+func childCloseProof(s *Server, ctx context.Context, r brokerstate.Record, row session.Session, run ledger.Event) string {
 	if hook := workHooks(s).ChildCloseProof; hook != nil {
 		return hook(ctx, r, row, run)
 	}

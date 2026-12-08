@@ -2,13 +2,11 @@ package orchestrator
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
@@ -18,13 +16,6 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	requestreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/domain/work"
-)
-
-var (
-	ErrAssistantBridgeUnavailable = botsvc.ErrAssistantBridgeUnavailable
-	ErrBotHostUnavailable         = botsvc.ErrBotHostUnavailable
-	ErrAssistantHostOwned         = botsvc.ErrAssistantHostOwned
 )
 
 // MaxBotViewingSeconds is how long one "I am looking at this chat" report from
@@ -67,170 +58,8 @@ func (p *BotPresence) Count() int {
 	return p.memory.Count()
 }
 
-func NewAssistantAuthority(o botsvc.AssistantAuthorityOptions) (*botsvc.AssistantAuthority, error) {
-	return botsvc.NewAssistantAuthority(o)
-}
-
-func AssistantTaskID(command pa.Command) string { return botsvc.AssistantTaskID(command) }
-
-func AssistantRequestHash(q pa.WorkRequest) string { return botsvc.AssistantRequestHash(q) }
-
-func (b *Broker) AttachAssistantHost(authority *botsvc.AssistantAuthority, bridge botsvc.AssistantBridge, discovery func(context.Context, work.DiscoveryHandoff) (string, error)) error {
-	return b.Bots.AttachAssistantHost(authority, bridge, discovery)
-}
-
-func (b *Broker) SetAssistantBridge(bridge botsvc.AssistantBridge) {
-	b.Bots.SetAssistantBridge(bridge)
-}
-
-func (b *Broker) ResetAssistantHost() { b.Bots.ResetAssistantHost() }
-
-func (b *Broker) botService() *botsvc.Service[brokerstate.Record] {
-	if b == nil {
-		return nil
-	}
-	return b.Bots
-}
-
-func (b *Broker) CurrentAssistantAuthority() *botsvc.AssistantAuthority {
-	return b.botService().CurrentAssistantAuthority()
-}
-
-func (b *Broker) CurrentAssistantBridge() botsvc.AssistantBridge {
-	return b.botService().CurrentAssistantBridge()
-}
-
-func (b *Broker) AttachBotPermission(fn func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)) {
-	b.Bots.AttachBotPermission(fn)
-}
-
-func (b *Broker) workChangedSink() func(context.Context, botsvc.AssistantWorkSnapshot) error {
-	return b.botService().WorkChangedSink()
-}
-
-func (b *Broker) workCompletedSink() func(context.Context, botsvc.AssistantWorkSnapshot) error {
-	return b.botService().WorkCompletedSink()
-}
-
-func (b *Broker) workCloseBlockedSink() func(context.Context, botsvc.WorkCloseBlocked) error {
-	return b.botService().WorkCloseBlockedSink()
-}
-
-func (b *Broker) workRemindedSink() func(context.Context, botsvc.WorkerReminder, model.AssistantOwner) error {
-	return b.botService().WorkRemindedSink()
-}
-
-func (b *Broker) RootChangedSink() func(context.Context, string) error {
-	return b.botService().RootChangedSink()
-}
-
-func (b *Broker) RootDeliveredSink() func(context.Context, botsvc.AssistantRootDelivery) error {
-	return b.botService().RootDeliveredSink()
-}
-
-func (b *Broker) rootRemindedSink() func(context.Context, botsvc.RootReminder, model.RootBotOwner) error {
-	return b.botService().RootRemindedSink()
-}
-
-func (b *Broker) RootClosedSink() func(context.Context, botsvc.AssistantRootClosure) error {
-	return b.botService().RootClosedSink()
-}
-
-func (b *Broker) legacyRootOpenerFn() func(context.Context, model.RootBotOwner) (pa.Turn, error) {
-	return b.botService().LegacyRootOpenerFn()
-}
-
-func (b *Broker) isPeerOriginTurn(ctx context.Context, bot pa.BotKey, turnID string) bool {
-	return b.botService().IsPeerOriginTurn(ctx, bot, turnID)
-}
-
-func (b *Broker) botAgentFn() func(context.Context, string) (botsvc.BotCaller, bool) {
-	return b.botService().BotAgentFn()
-}
-
-func (b *Broker) BotAgent(ctx context.Context, conversationID string) (botsvc.BotCaller, bool) {
-	return b.botService().BotAgent(ctx, conversationID)
-}
-
-func (b *Broker) closeBotRootFn() func(context.Context, model.RootAssignment) error {
-	return b.botService().CloseBotRootFn()
-}
-
-func (b *Broker) CancelBotRootFn() func(context.Context, model.RootAssignment, string) error {
-	return b.botService().CancelBotRootFn()
-}
-
-func (b *Broker) closeBotChildFn() func(context.Context, brokerstate.Record) error {
-	return b.botService().CloseBotChildFn()
-}
-
-const (
-	EffectBotCompletedPush   = botsvc.EffectBotCompletedPush
-	EffectBotDecisionPush    = botsvc.EffectBotDecisionPush
-	EffectBotDecisionRetract = botsvc.EffectBotDecisionRetract
-)
-
-func BotMessageTag(machine, bot, message string) string {
-	return botsvc.BotMessageTag(machine, bot, message)
-}
-
-func BotDecisionTag(machine, bot, permission string) string {
-	return botsvc.BotDecisionTag(machine, bot, permission)
-}
-
 func BotDecisionSummary(question string) string {
 	return botsvc.BotDecisionSummary(question, MaxBotDecisionPushRunes)
-}
-
-func (b *Broker) BotPersonMessageIntent(ctx context.Context, tx *sql.Tx, bot pa.Bot, msg pa.Message, reply bool) error {
-	return botsvc.BotPersonMessageIntent(ctx, b.Store, tx, bot, msg, reply, MaxBotDecisionPushRunes)
-}
-
-func (b *Broker) BotDecisionIntent(ctx context.Context, tx *sql.Tx, bot pa.Bot, conversation string, offer pa.PermissionOffer) error {
-	return botsvc.BotDecisionIntent(ctx, b.Store, tx, bot, conversation, offer, MaxBotDecisionPushRunes)
-}
-
-func (b *Broker) botPushDelivery() botsvc.PushDelivery {
-	return botsvc.PushDelivery{Port: b.Outbox.Notifications, Language: b.botNotificationLanguage}
-}
-
-func runBotCompletedPush(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	return botsvc.RunBotCompletedPush(ctx, b.botPushDelivery(), e)
-}
-
-func runBotDecisionPush(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	return b.Bots.RunBotDecisionPush(ctx, b.botPushDelivery(), e, b.Now)
-}
-
-func runBotDecisionRetract(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	return botsvc.RunBotDecisionRetract(ctx, b.botPushDelivery(), b.Store, e)
-}
-
-func (b *Broker) holdBotDecisionPush(e ledger.Effect) bool {
-	return b.Bots.HoldBotDecisionPush(e, b.Now, MaxBotViewingHoldSeconds*time.Second)
-}
-
-func init() {
-	effectHandlers[work.DiscoveryHandoffEffect] = effectHandler{idempotent: true, run: runDiscoveryHandoff}
-	effectHandlers[botsvc.EffectAssistantWorkCompleted] = effectHandler{idempotent: true, run: runAssistantWorkCompleted}
-	effectHandlers[botsvc.EffectAssistantWorkWaiting] = effectHandler{idempotent: true, run: runAssistantWorkWaiting}
-	effectHandlers[botsvc.EffectAssistantWorkLanding] = effectHandler{idempotent: true, run: runAssistantWorkLanding}
-}
-
-func runDiscoveryHandoff(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	return botsvc.RunDiscoveryHandoff(ctx, b.Bots, e, b.Now)
-}
-
-func runAssistantWorkCompleted(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	return botsvc.RunAssistantWorkCompleted(ctx, b.Bots, e, b.botWorkDelivery, b.Now)
-}
-
-func runAssistantWorkLanding(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	return botsvc.RunAssistantWorkLanding(ctx, b.Bots, e, b.botWorkDelivery, b.Now)
-}
-
-func runAssistantWorkWaiting(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	return botsvc.RunAssistantWorkWaiting(ctx, b.Bots, e, b.botWorkDelivery, b.Now)
 }
 
 func (b *Broker) botWorkDelivery(ctx context.Context, id string) (botsvc.WorkDelivery, error) {
@@ -255,26 +84,12 @@ func (b *Broker) botWorkDelivery(ctx context.Context, id string) (botsvc.WorkDel
 	return d, nil
 }
 
-func AssistantWorkGivenUp(s botsvc.AssistantWorkSnapshot, code pa.ErrorCode) bool {
-	return botsvc.AssistantWorkGivenUp(s, code)
-}
-
-func AssistantRootLink(a model.RootAssignment) pa.WorkLink { return botsvc.AssistantRootLink(a) }
-
-func RootDeliveryLink(link pa.WorkLink, id string, close session.ReportClose, files ...session.ReportFile) pa.WorkLink {
-	return botsvc.RootDeliveryLink(link, id, close, files...)
-}
-
-func (b *Broker) RootAssignmentsForTerminals(ctx context.Context, terminals []string) ([]model.RootAssignment, error) {
-	return botsvc.RootAssignmentsForTerminals(ctx, b.Store, terminals)
-}
-
 func (b *Broker) LaunchAcceptedRoot(ctx context.Context, a model.RootAssignment, req brokerstate.RootAssignmentRequest, dir string) {
 	launch, cancel := outboxsvc.EffectContext(ctx)
 	go func() {
 		defer cancel()
 		b.FinishRootAssignment(launch, a, req, dir)
-		if rootChanged := b.RootChangedSink(); rootChanged != nil {
+		if rootChanged := b.Bots.RootChangedSink(); rootChanged != nil {
 			outcome, done := outboxsvc.RecordContext(launch)
 			defer done()
 			if err := rootChanged(outcome, a.ID); err != nil {
@@ -290,13 +105,13 @@ func (b *Broker) ParentRootAssignment(ctx context.Context, row session.Session) 
 	if b.Store == nil || row.ID == "" {
 		return ""
 	}
-	roots, err := b.RootAssignmentsForTerminals(ctx, []string{row.ID})
+	roots, err := botsvc.RootAssignmentsForTerminals(ctx, b.Store, []string{row.ID})
 	if err != nil {
 		return ""
 	}
 	var match string
 	for _, root := range roots {
-		if root.Closure == nil && root.BotOwner != nil && b.RootExecutorMatches(root, row) {
+		if root.Closure == nil && root.BotOwner != nil && botsvc.RootExecutorMatchesWithProcessStart(root, row, b.ProcessStartTime) {
 			if match != "" {
 				return ""
 			}
@@ -304,19 +119,6 @@ func (b *Broker) ParentRootAssignment(ctx context.Context, row session.Session) 
 		}
 	}
 	return match
-}
-
-// RootExecutorMatches restricts a terminal observation to the process that
-// could have run the briefing, using the broker's ProcessPort when
-// ExpectedStart was not already populated. A reused pane cannot inherit the
-// assignment. Owned ACP terminal IDs are never reused; after a daemon restart
-// they may rest with PID 0 or respawn with a newer process start.
-func (b *Broker) RootExecutorMatches(a model.RootAssignment, row session.Session) bool {
-	return botsvc.RootExecutorMatchesWithProcessStart(a, row, b.ProcessStartTime)
-}
-
-func (b *Broker) ownsAssistantWork(ctx context.Context, owner *model.AssistantOwner, actor pa.AssistantExecutionActor) bool {
-	return b.Bots.OwnsWork(ctx, owner, actor)
 }
 
 func rootAssistantOwner(owner *model.RootBotOwner) *model.AssistantOwner {
@@ -327,55 +129,7 @@ func ownsAssistantCancel(owner *model.AssistantOwner, actor pa.AssistantExecutio
 	return botsvc.OwnsCancel(owner, actor)
 }
 
-func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecutionActor, _ botsvc.AssistantCurrent, a model.RootAssignment) (pa.WorkLink, error) {
-	return botsvc.CloseRoot(ctx, b.Bots, botsvc.RootClosePorts{
-		Read: b.RootAssignmentByID,
-		RecordVanished: func(ctx context.Context, a model.RootAssignment) error {
-			return b.RecordVanishedBotRoot(ctx, b.Read(ctx), a)
-		},
-		DeliveryPending: beatsvc.ErrRootDeliveryPending,
-	}, actor, a)
-}
-
-func (b *Broker) assistantCancelRoot(ctx context.Context, actor pa.AssistantExecutionActor, _ botsvc.AssistantCurrent, a model.RootAssignment, reason string) (pa.WorkLink, error) {
-	return botsvc.CancelRoot(ctx, b.Bots, b.CancelRootAssignment, actor, a, reason)
-}
-
-// RequestBotRootClose pins a close to the delivered report and work-input revision.
-func (b *Broker) RequestBotRootClose(ctx context.Context, a model.RootAssignment, reportID string) error {
-	return botsvc.ChangeRootCloseRequest(ctx, b.Store, b.Now, a.ID, reportID, &a.BotOwner.WorkInputRevision)
-}
-
-func (b *Broker) ClearBotRootClose(ctx context.Context, id, reportID string) error {
-	return botsvc.ChangeRootCloseRequest(ctx, b.Store, b.Now, id, reportID, nil)
-}
-
-type RootReminderConditions = model.RootReminderConditions
-
-const (
-	RootUnreportedIdle   = model.RootUnreportedIdle
-	RootUnreportedStuck  = model.RootUnreportedStuck
-	RootUnreportedLanded = model.RootUnreportedLanded
-)
-
 const effectRootReminder = botsvc.EffectRootReminder
-
-func init() {
-	effectHandlers[effectRootReminder] = effectHandler{idempotent: true, run: runRootReminder}
-}
-
-func RootHasReport(a model.RootAssignment, conversation string, event ledger.Event) bool {
-	return botsvc.RootHasReport(a, conversation, event)
-}
-
-func (b *Broker) RecordRootReminder(ctx context.Context, d botsvc.RootReminder) error {
-	return botsvc.RecordRootReminder(ctx, b.Store, b.Now, d)
-}
-
-func runRootReminder(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	readers := botsvc.RootReminderReaders{Assignment: b.RootAssignmentByID, ResolveOpener: b.ResolveRootOpener, Events: b.Store.LatestEvents}
-	return botsvc.RunRootReminder(ctx, b.Bots, readers, b.Now, e)
-}
 
 var errRootOpenerUnknown = botsvc.ErrRootOpenerUnknown
 
@@ -386,7 +140,7 @@ func (b *Broker) ResolveRootOpener(ctx context.Context, a model.RootAssignment) 
 	if owner == nil || owner.Fence.Key == owner.Command.Key {
 		return a, nil
 	}
-	legacyOpener := b.legacyRootOpenerFn()
+	legacyOpener := b.Bots.LegacyRootOpenerFn()
 	if legacyOpener == nil {
 		return a, errRootOpenerUnknown
 	}
@@ -408,37 +162,7 @@ const effectWorkCloseBlocked = botsvc.EffectWorkCloseBlocked
 
 const eventWorkCloseRefused = botsvc.EventWorkCloseRefused
 
-func init() {
-	effectHandlers[effectWorkCloseBlocked] = effectHandler{idempotent: true, run: runWorkCloseBlocked}
-}
-
-func (b *Broker) RecordWorkCloseBlocked(ctx context.Context, terminal, conversation, reportID, code string, link pa.WorkLink) error {
-	return botsvc.RecordWorkCloseBlocked(ctx, b.Store, b.Now, terminal, conversation, reportID, code, link)
-}
-
-func runWorkCloseBlocked(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	return botsvc.RunWorkCloseBlocked(ctx, b.Bots, b.Now, e)
-}
-
-type WorkerReminderConditions = model.WorkerReminderConditions
-
-const (
-	WorkerUnreportedIdle            = model.WorkerUnreportedIdle
-	WorkerUnreportedStuck           = model.WorkerUnreportedStuck
-	WorkerUnreportedDeliveryUnknown = model.WorkerUnreportedDeliveryUnknown
-	WorkerUnreportedEarlyIdle       = model.WorkerUnreportedEarlyIdle
-)
-
 const effectWorkerReminder = botsvc.EffectWorkerReminder
-
-func init() {
-	effectHandlers[effectWorkerReminder] = effectHandler{idempotent: true, run: runWorkerReminder}
-}
-
-// SameAssistantWorkSession reports whether s is the exact Session bound to r.
-func SameAssistantWorkSession(r brokerstate.Record, s session.Session) bool {
-	return brokerstate.SameAssistantWorkSession(r, s)
-}
 
 func workerReminderView(r brokerstate.Record) botsvc.WorkerReminderView {
 	return botsvc.WorkerReminderView{
@@ -509,19 +233,11 @@ func (b *Broker) RecordWorkerReminder(ctx context.Context, d botsvc.WorkerRemind
 	return nil
 }
 
-func runWorkerReminder(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
-	read := func(ctx context.Context, id string) (botsvc.WorkerReminderView, error) {
-		r, _, err := b.Record(ctx, id)
-		return workerReminderView(r), err
-	}
-	return botsvc.RunWorkerReminder(ctx, b.Bots, read, b.Now, e)
-}
-
 // ObserveAssistantWorkSession reads the current live state and scrubbed recent
 // output of a child task or Bot-opened Root owned by actor. It never mutates,
 // resumes or wakes the target Session.
 func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (*pa.WorkSessionObservation, error) {
-	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.Bots.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return nil, err
 	}
 	if !model.IsTaskID(taskID) {
@@ -529,7 +245,7 @@ func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.Assis
 	}
 	r, _, err := b.Record(ctx, taskID)
 	if err == nil {
-		if !b.ownsAssistantWork(ctx, r.AssistantOwner, actor) {
+		if !b.Bots.OwnsWork(ctx, r.AssistantOwner, actor) {
 			return nil, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
 		}
 		return b.observeChildWorkSession(ctx, r), nil
@@ -541,10 +257,10 @@ func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.Assis
 	if rootErr != nil {
 		return nil, rootErr
 	}
-	if !b.ownsAssistantWork(ctx, rootAssistantOwner(a.BotOwner), actor) {
+	if !b.Bots.OwnsWork(ctx, rootAssistantOwner(a.BotOwner), actor) {
 		return nil, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
 	}
-	return b.observeRootWorkSession(ctx, a), nil
+	return botsvc.ObserveRootWorkSession(ctx, b.botSessionObservation(), a), nil
 }
 
 func (b *Broker) botSessionObservation() botsvc.SessionObservation {
@@ -573,10 +289,6 @@ func (b *Broker) observeChildWorkSession(ctx context.Context, r brokerstate.Reco
 	return botsvc.ObserveChildWorkSession(ctx, b.botSessionObservation(), input)
 }
 
-func (b *Broker) observeRootWorkSession(ctx context.Context, a model.RootAssignment) *pa.WorkSessionObservation {
-	return botsvc.ObserveRootWorkSession(ctx, b.botSessionObservation(), a)
-}
-
 func (b *Broker) RootConversationMatches(ctx context.Context, a model.RootAssignment, conversationID string) bool {
 	return botsvc.RootConversationMatches(ctx, b.botSessionObservation(), a, conversationID)
 }
@@ -584,15 +296,8 @@ func (b *Broker) RootConversationMatches(ctx context.Context, a model.RootAssign
 // AssistantMessageWork types a Bot's message into the composer of a work
 // Session this Bot, or another Bot of its Project, dispatched and whose
 // Session is still open. A finished task's open Session is resumed by it.
-//
-// The child task or Root Assignment supplies the owner, the
-// target terminal and the label. The model supplies only the task id, the
-// text and its idempotency key. Delivery is the same durable outbox effect
-// `clawdline send` uses, so its stages, busy-target refusals and restart
-// behaviour are that route's. The body is framed as quoted dispatcher
-// content: it carries no human approval and widens nothing the worker may do.
 func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExecutionActor, taskID, text, key string) (outboxsvc.Relayed, error) {
-	current, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.DispatchWork)
+	current, err := b.Bots.CurrentAssistantAuthority().Verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return outboxsvc.Relayed{}, err
 	}
@@ -612,20 +317,16 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	if err != nil {
 		return outboxsvc.Relayed{}, err
 	}
-	if !b.ownsAssistantWork(ctx, owner, actor) {
+	if !b.Bots.OwnsWork(ctx, owner, actor) {
 		return outboxsvc.Relayed{}, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
 	}
 
-	// The receipt belongs to the owning Bot conversation, so its keys never
-	// collide with a terminal's `clawdline send` keys or another Bot's.
-	receipt, digest := botsvc.WorkMessageReceipt(ScopeMessages, owner.Fence, taskID, text, key)
+	receipt, digest := botsvc.WorkMessageReceipt(outboxsvc.ScopeMessages, owner.Fence, taskID, text, key)
 	claim, err := b.Store.ClaimReceipt(ctx, receipt, digest, requestreceipt.Policy{}, b.Now())
 	if err != nil {
 		return outboxsvc.Relayed{}, model.StoreError(err)
 	}
-	// A replay answers from the receipt even after the task has ended, so an
-	// uncertain first call can be resolved under its original key.
-	if answered, err, done := b.Claimed(ctx, receipt, claim); done {
+	if answered, err, done := outboxsvc.Claimed(ctx, b.Store, receipt, claim); done {
 		return answered, err
 	}
 	recorded := false
@@ -646,7 +347,11 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 			return outboxsvc.Relayed{}, brokerstate.AssistantFailure(pa.Offline, "work_not_running")
 		}
 		target, _ = b.Read(ctx).Session(root.Executor.TerminalID)
-		if !b.sameAssistantRootWorkSession(root, target) {
+		var matchRoot func(model.RootAssignment, session.Session) bool
+		if b.Sessions != nil {
+			matchRoot = b.Sessions.MatchRootWorkProcess
+		}
+		if !botsvc.SameRootWorkSession(root, target, matchRoot) {
 			return outboxsvc.Relayed{}, brokerstate.AssistantFailure(pa.Offline, "work_session")
 		}
 		message.WorkRoot, message.WorkConversation = root.ID, target.ConversationID
@@ -673,8 +378,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 			if round > pa.MaxWorkContinuations {
 				return outboxsvc.Relayed{}, brokerstate.AssistantFailure(pa.CapacityFull, "work_continuations")
 			}
-			// Keep the previous result in the Bot's chat before starting another round.
-			workChanged := b.workChangedSink()
+			workChanged := b.Bots.WorkChangedSink()
 			if workChanged == nil {
 				return outboxsvc.Relayed{}, brokerstate.AssistantFailure(pa.Offline, "work_result_sink")
 			}
@@ -692,7 +396,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		body = "To amend only this finished task's close decision, use the task credential with:\n" + command +
 			"\nUse --close keep with --close-reason to keep it open. / 只更正已完成任務的關閉決策時，請用上述指令。若要保留，改用 --close keep 並附 --close-reason。\n\n" + body
 	}
-	if err := b.RecheckAssistantTurn(ctx, actor); err != nil {
+	if err := b.Bots.RecheckTurn(ctx, actor); err != nil {
 		return outboxsvc.Relayed{}, err
 	}
 	message.Source, message.Target = source.ID, target.ID
@@ -733,26 +437,4 @@ func (b *Broker) assistantChildMessageTarget(ctx context.Context, r *brokerstate
 		return session.Session{}, brokerstate.AssistantFailure(pa.Offline, "work_session")
 	}
 	return target, nil
-}
-
-const AssistantWorkMessageSourcePrefix = botsvc.AssistantWorkMessageSourcePrefix
-
-func AssistantWorkMessageBody(botName, text string) string {
-	return botsvc.AssistantWorkMessageBody(botName, text)
-}
-
-func (b *Broker) rootWorkProcessMatcher() func(model.RootAssignment, session.Session) bool {
-	if b.Sessions == nil {
-		return nil
-	}
-	return b.Sessions.MatchRootWorkProcess
-}
-
-func (b *Broker) sameAssistantRootWorkSession(root model.RootAssignment, target session.Session) bool {
-	return botsvc.SameRootWorkSession(root, target, b.rootWorkProcessMatcher())
-}
-
-func (b *Broker) checkAssistantRootWorkMessage(ctx context.Context, m outboxsvc.MessageEffect, target session.Session) *model.Refusal {
-	root, err := b.RootAssignmentByID(ctx, m.WorkRoot)
-	return botsvc.CheckRootWorkMessage(root, err, m.WorkConversation, target, b.rootWorkProcessMatcher())
 }

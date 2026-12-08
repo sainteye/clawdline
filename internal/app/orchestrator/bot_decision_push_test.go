@@ -9,6 +9,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -16,21 +20,21 @@ import (
 type sentPush struct{ bot, conversation, decision, title, body, terminal, tag string }
 
 func decisionBroker(t *testing.T, s *store.Store, dir string, sent *[]sentPush) *Broker {
-	var port BrokerStorePort
+	var port brokerstate.BrokerStorePort
 	if s != nil {
 		port = store.NewBrokerStore(s)
 	}
 	return New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     port,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
-			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest outboxsvc.PushDestination) (int, int, error) {
 				*sent = append(*sent, sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag})
 				return 1, 0, nil
 			}}},
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings: testSettingsFromDir(dir),
 		},
 	})
@@ -51,7 +55,7 @@ func TestABotDecisionPushesOnceAndNotAgainAfterARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sent []sentPush
-	if err = decisionBroker(t, s, dir, &sent).BotDecisionIntent(ctx, tx, bot, "chat", offer); err != nil {
+	if err = botsvc.BotDecisionIntent(ctx, decisionBroker(t, s, dir, &sent).Store, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -72,7 +76,7 @@ func TestABotDecisionPushesOnceAndNotAgainAfterARestart(t *testing.T) {
 		t.Fatalf("a restart sent again: %d effects, %d pushes", n, len(sent))
 	}
 	got := sent[0]
-	if got.tag != BotDecisionTag("m", "xavia", "decision-1") || got.bot != "xavia" || got.conversation != "chat" || got.decision != "decision-1" || got.terminal != "" {
+	if got.tag != botsvc.BotDecisionTag("m", "xavia", "decision-1") || got.bot != "xavia" || got.conversation != "chat" || got.decision != "decision-1" || got.terminal != "" {
 		t.Fatalf("wrong destination %+v", got)
 	}
 	if got.title != "Xavia needs your decision" || !strings.HasPrefix(got.body, "Merge and deploy this scope now?") {
@@ -104,7 +108,7 @@ func TestMemoryProposalNeverPushesThePerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err = b.BotDecisionIntent(ctx, tx, bot, "chat", offer); err != nil {
+	if err = botsvc.BotDecisionIntent(ctx, b.Store, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -117,14 +121,15 @@ func TestMemoryProposalNeverPushesThePerson(t *testing.T) {
 	// Also suppress an effect queued by a daemon that treated proposals as questions.
 	b.testNotifications().OnBotPermission = func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) { return offer, nil }
 	payload, _ := json.Marshal(botDecisionPush{Machine: "m", Bot: "b", Conversation: "chat", Permission: offer.ID, Name: "Bot", Tag: "tag"})
-	if r := runBotDecisionPush(ctx, b, ledger.Effect{Payload: payload}); r.Outcome != "memory_panel" || len(sent) != 0 {
+	h, _ := b.effectHooks().Handler(botsvc.EffectBotDecisionPush)
+	if r := h.Run(ctx, ledger.Effect{Kind: botsvc.EffectBotDecisionPush, Payload: payload}); r.Outcome != "memory_panel" || len(sent) != 0 {
 		t.Fatalf("legacy proposal effect = %+v, sent %d pushes", r, len(sent))
 	}
 }
 
 func TestADecisionAnsweredBeforeItsPushIsNotPushed(t *testing.T) {
 	ctx := context.Background()
-	p := botDecisionPush{Machine: "m", Bot: "b", Conversation: "c", Permission: "decision-2", Name: "Bot", Summary: "Ship?", Tag: BotDecisionTag("m", "b", "decision-2")}
+	p := botDecisionPush{Machine: "m", Bot: "b", Conversation: "c", Permission: "decision-2", Name: "Bot", Summary: "Ship?", Tag: botsvc.BotDecisionTag("m", "b", "decision-2")}
 	payload, _ := json.Marshal(p)
 	var sent []sentPush
 	b := decisionBroker(t, nil, "", &sent)
@@ -134,12 +139,13 @@ func TestADecisionAnsweredBeforeItsPushIsNotPushed(t *testing.T) {
 		}
 		return pa.PermissionOffer{ID: id, State: pa.PermissionResolved}, nil
 	}
-	if r := runBotDecisionPush(ctx, b, ledger.Effect{Payload: payload}); r.Outcome != "already_closed" || len(sent) != 0 {
+	h, _ := b.effectHooks().Handler(botsvc.EffectBotDecisionPush)
+	if r := h.Run(ctx, ledger.Effect{Kind: botsvc.EffectBotDecisionPush, Payload: payload}); r.Outcome != "already_closed" || len(sent) != 0 {
 		t.Fatalf("an answered question pushed: %+v %d", r, len(sent))
 	}
 	b.testNotifications().OnBotPermission = nil
 	b.testNotifications().OnPushEnabled = func(key string) bool { return key != "push_on_waiting" }
-	if r := runBotDecisionPush(ctx, b, ledger.Effect{Payload: payload}); r.Outcome != "disabled_by_user" || len(sent) != 0 {
+	if r := h.Run(ctx, ledger.Effect{Kind: botsvc.EffectBotDecisionPush, Payload: payload}); r.Outcome != "disabled_by_user" || len(sent) != 0 {
 		t.Fatalf("muted push sent: %+v", r)
 	}
 }
@@ -148,7 +154,8 @@ func TestAToolPermissionPushHasNoQuestionText(t *testing.T) {
 	p := botDecisionPush{Machine: "m", Bot: "b", Conversation: "c", Permission: "perm-1", Name: "Atlas", Tag: "t"}
 	payload, _ := json.Marshal(p)
 	var sent []sentPush
-	if r := runBotDecisionPush(context.Background(), decisionBroker(t, nil, "", &sent), ledger.Effect{Payload: payload}); r.Outcome != "pushed" || len(sent) != 1 || sent[0].body != "Atlas is waiting for your permission. Open the chat to answer." {
+	h, _ := decisionBroker(t, nil, "", &sent).effectHooks().Handler(botsvc.EffectBotDecisionPush)
+	if r := h.Run(context.Background(), ledger.Effect{Kind: botsvc.EffectBotDecisionPush, Payload: payload}); r.Outcome != "pushed" || len(sent) != 1 || sent[0].body != "Atlas is waiting for your permission. Open the chat to answer." {
 		t.Fatalf("%+v %+v", r, sent)
 	}
 }
@@ -175,7 +182,8 @@ func TestBotDecisionPushUsesTheBotReplyLanguage(t *testing.T) {
 		t.Fatal("fixture must start with an English product language")
 	}
 	b.testNotifications().OnBotReplyLanguage = func() string { return "zh-Hant" }
-	if result := runBotDecisionPush(t.Context(), b, ledger.Effect{Payload: payload}); result.Outcome != "pushed" {
+	h, _ := b.effectHooks().Handler(botsvc.EffectBotDecisionPush)
+	if result := h.Run(t.Context(), ledger.Effect{Kind: botsvc.EffectBotDecisionPush, Payload: payload}); result.Outcome != "pushed" {
 		t.Fatalf("decision push: %+v", result)
 	}
 	if len(sent) != 1 || sent[0].title != "Bot 需要你決定" || sent[0].body != question {

@@ -11,7 +11,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -37,7 +39,7 @@ func asJSON(t *testing.T, v any) map[string]any {
 func TestTheHandOverTypesAreTheContracts(t *testing.T) {
 	window := int64(120000)
 	opened := &orchestratorOpened{TerminalID: "%1", Backend: "tmux", OpenedAt: 3, AutoCompactWindow: &window}
-	h := orchestrator.Handoff{ID: "h", State: "delivered", ProjectDir: "/p", Dir: "/d", Title: "t", FromSession: "s",
+	h := brokerstate.Handoff{ID: "h", State: "delivered", ProjectDir: "/p", Dir: "/d", Title: "t", FromSession: "s",
 		FromTerm: "%0", Plain: true, Assistant: "claude", Model: "haiku", CreatedAt: 1, TypeAttemptedAt: 2,
 		DeliveredAt: 2, Failure: "f", Receipt: "r"}
 	raw, _ := json.Marshal(h)
@@ -49,18 +51,18 @@ func TestTheHandOverTypesAreTheContracts(t *testing.T) {
 	if got, want := asJSON(t, wireHandoff(h)), asJSON(t, h); !reflect.DeepEqual(got, want) {
 		t.Fatalf("handoff:\n got %v\nwant %v", got, want)
 	}
-	a := orchestrator.RootAssignment{ID: "i", RequestID: "q", Assistant: "claude", Model: "m", ProjectDir: "/p",
-		Label: "l", State: "briefed", Assignment: orchestrator.Assignment{Objective: "o", Scope: "s", Constraints: "c",
+	a := model.RootAssignment{ID: "i", RequestID: "q", Assistant: "claude", Model: "m", ProjectDir: "/p",
+		Label: "l", State: "briefed", Assignment: model.Assignment{Objective: "o", Scope: "s", Constraints: "c",
 			RelevantReferences: "r", Acceptance: "a"}, CreatedAt: 1, Ownership: "independent_root", BriefPath: "/b",
 		BriefAttemptedAt: 2, BriefedAt: 3, Failure: "f", Persona: "architect",
-		Closure: &orchestrator.RootAssignmentClosure{TerminalID: "%2", Method: "close", Safe: true, ClosedAt: 4},
-		Cleanup: &orchestrator.RootCleanupEligibility{Completion: true, Owner: "unknown", Scratch: "unregistered",
+		Closure: &model.RootAssignmentClosure{TerminalID: "%2", Method: "close", Safe: true, ClosedAt: 4},
+		Cleanup: &model.RootCleanupEligibility{Completion: true, Owner: "unknown", Scratch: "unregistered",
 			Preservation: "unverified", Reason: "owner_unknown", NextOwner: "broker"}}
 	if got, want := asJSON(t, wireAssignment(a)), asJSON(t, a); !reflect.DeepEqual(got, want) {
 		t.Fatalf("root assignment:\n got %v\nwant %v", got, want)
 	}
-	g := orchestrator.GraphView{ID: "g", Destination: "d", Frontier: []string{"a"}, Conflicts: []string{"x"},
-		Nodes: []orchestrator.GraphNodeView{{GraphNode: orchestrator.GraphNode{ID: "a", Title: "t", Kind: "review",
+	g := outboxsvc.GraphView{ID: "g", Destination: "d", Frontier: []string{"a"}, Conflicts: []string{"x"},
+		Nodes: []outboxsvc.GraphNodeView{{GraphNode: outboxsvc.GraphNode{ID: "a", Title: "t", Kind: "review",
 			DependsOn: []string{"b"}, Acceptance: []string{"x"}}, State: "ready", Task: "k"}}}
 	var wire contract.BrokerGraph
 	recast(g, &wire)
@@ -126,9 +128,9 @@ func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 	broker := moduleBroker(t)
 	handler, _, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
 	ctx := context.Background()
-	a := orchestrator.RootAssignment{ID: "10000000-0000-4000-8000-000000000001", State: orchestrator.AssignmentBriefed,
+	a := model.RootAssignment{ID: "10000000-0000-4000-8000-000000000001", State: model.AssignmentBriefed,
 		Assistant: "codex", ProjectDir: t.TempDir(), BriefPath: broker.AssignmentRoot() + "/brief/ASSIGNMENT.md",
-		Closure: &orchestrator.RootAssignmentClosure{TerminalID: "%4", Method: "close", Safe: true, ClosedAt: 4}}
+		Closure: &model.RootAssignmentClosure{TerminalID: "%4", Method: "close", Safe: true, ClosedAt: 4}}
 	withExecutor := asJSON(t, a)
 	withExecutor["executor"] = orchestratorOpened{TerminalID: "%4", Backend: "tmux", OpenedAt: 1}
 	executorBody, _ := json.Marshal(withExecutor)
@@ -143,7 +145,7 @@ func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 	broker.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sessions: []session.Session{{ID: "%8"}}, Sources: map[string]bool{"tmux": true}}
 	}
-	broker.Processes = orchestrator.ProcessPortFuncs{OnCWDs: func(context.Context) ([]string, error) { return nil, nil }}
+	broker.Processes = brokerstate.ProcessPortFuncs{OnCWDs: func(context.Context) ([]string, error) { return nil, nil }}
 	rec := serve(t, handler, http.MethodGet, "/v1/orchestrator/root-assignments/"+a.ID, machine, "", true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("read: %d %s", rec.Code, rec.Body.String())

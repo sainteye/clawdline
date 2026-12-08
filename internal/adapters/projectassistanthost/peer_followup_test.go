@@ -9,6 +9,7 @@ import (
 	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -641,7 +642,7 @@ func mainPeerDispatchReviewsOneBrokerResult(t *testing.T, early bool) {
 		finishTurn(t, f, recipient, target.Key, exchange.RequestTurnID)
 	}
 	waitHostChildOpening(t, f.o.Broker, link.TaskID)
-	if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Session report."}); err != nil {
+	if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Session report."}); err != nil {
 		t.Fatal(err)
 	}
 	if early {
@@ -719,7 +720,7 @@ func TestMainPeerDispatchSurvivesRestartAndDeliversFinalReply(t *testing.T) {
 
 		// When the independent session later finishes, target reviews it and
 		// delivers the real correlated reply to the requester.
-		if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Post-restart session report."}); err != nil {
+		if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Post-restart session report."}); err != nil {
 			t.Fatal(err)
 		}
 		reviewer := fixtureReceive(t, f.p.sessions)
@@ -753,7 +754,7 @@ func TestMainPeerDispatchSurvivesRestartAndDeliversFinalReply(t *testing.T) {
 		if busyPrompt.Turn.ID != person.ResourceID {
 			t.Fatalf("expected person turn to run first, got %+v", busyPrompt.Turn)
 		}
-		if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Report queued before restart."}); err != nil {
+		if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Report queued before restart."}); err != nil {
 			t.Fatal(err)
 		}
 		fixtureEventually(t, func() bool {
@@ -806,7 +807,7 @@ func TestMainPeerDispatchSurvivesRestartAndDeliversFinalReply(t *testing.T) {
 		// Settle the broker record while the Host is closed so the stored
 		// WorkLink is still non-terminal until startup reconciliation runs.
 		f.o.Broker = f.broker(t, f.o.Broker.Dir)
-		if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Settled during downtime."}); err != nil {
+		if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Settled during downtime."}); err != nil {
 			t.Fatal(err)
 		}
 		f.start(t)
@@ -890,7 +891,7 @@ func TestPeerDispatchReviewFallsBackWhenLegacyExchangeSettledUnknown(t *testing.
 		target.Key.MachineID, exchange.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Legacy session finished."}); err != nil {
+	if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Legacy session finished."}); err != nil {
 		t.Fatal(err)
 	}
 	reviewer := fixtureReceive(t, f.p.sessions)

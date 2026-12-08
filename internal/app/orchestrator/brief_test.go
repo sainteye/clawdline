@@ -11,19 +11,22 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 func TestBotBriefDescribesInactivityEvenWithLegacyTimeout(t *testing.T) {
 	b, _ := newTestBroker(t)
-	r := Record{Title: "Work through delivery", TimeoutMinutes: 60, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{}}}
+	r := brokerstate.Record{Title: "Work through delivery", TimeoutMinutes: 60, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{}}}
 	brief := b.ChildBrief(r, b.Dir)
 	if !strings.Contains(brief, "without observed progress") || !strings.Contains(brief, "沒有可觀察到的進展") ||
 		strings.Contains(brief, "You have 60 minutes") || strings.Contains(brief, "Timeout: 60") {
 		t.Fatalf("worker briefing describes the wrong deadline:\n%s", brief)
 	}
-	r.Callback = &Callback{}
+	r.Callback = &model.Callback{}
 	if r.Deadline().IsZero() {
 		t.Fatal("the Bot's explicit command callback lost its deadline")
 	}
@@ -58,8 +61,8 @@ func TestTerminalDispatchKeepsCredentialOutOfFirstInput(t *testing.T) {
 				return nil
 			}
 			writeBrief(t, b, id, b.Dir, map[string]any{"assistant": string(assistant)})
-			out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
-			if err != nil || out.Record.State != StateSpawning {
+			out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+			if err != nil || out.Record.State != model.StateSpawning {
 				t.Fatalf("dispatch did not spawn: state %v, error %v", out.Record.State, err)
 			}
 			if len(messages) != 1 || !strings.HasPrefix(messages[0], "You are a Clawdline CHILD agent for task ") || !strings.Contains(messages[0], id) || !strings.Contains(messages[0], "/CHILD.md") {
@@ -93,13 +96,13 @@ func TestTerminalDispatchKeepsCredentialOutOfFirstInput(t *testing.T) {
 
 // briefTestRecord is a task as admission leaves it: instructions with a
 // heading and a code fence of their own, declared writes, deliverables.
-func briefTestRecord() Record {
-	return Record{ID: "b7000000-0000-4000-8000-000000000001", Title: "shorter protocol", Kind: "custom",
+func briefTestRecord() brokerstate.Record {
+	return brokerstate.Record{ID: "b7000000-0000-4000-8000-000000000001", Title: "shorter protocol", Kind: "custom",
 		TimeoutMinutes: 240, ProjectDir: "/p", Assistant: "claude",
 		Instructions: "Cut the protocol.\n\n## Deliver\n1. a thing\n\n```go\nfunc x() {}\n```\nmarker-7f3a",
 		Claims:       []string{"internal/a.go", "docs/b.md"},
 		Deliverables: []string{"docs/b.md"},
-		Root:         &RootRef{SessionID: "conv", Assistant: "claude"}}
+		Root:         &model.RootRef{SessionID: "conv", Assistant: "claude"}}
 }
 
 // A child reads one file. It was reading CHILD.md and then task.json, 2.4
@@ -107,10 +110,10 @@ func briefTestRecord() Record {
 // instructions the broker already had in hand when it wrote CHILD.md.
 func TestTheBriefingCarriesTheTaskItself(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 		},
-		Dispatch: LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			Executable: "/opt/clawdline",
 		},
 	})
@@ -148,10 +151,10 @@ func TestTheBriefingCarriesTheTaskItself(t *testing.T) {
 // accepted.json paragraph are the command's to know.
 func TestTheBriefingSignsWithOneCommand(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 		},
-		Dispatch: LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			Executable: "/opt/clawdline",
 			Port:       7791,
 		},
@@ -171,8 +174,8 @@ func TestTheBriefingSignsWithOneCommand(t *testing.T) {
 
 func TestWorktreeBriefFollowsCommitCapability(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 		},
 	})
 	record := codexCommitFixture(t)
@@ -214,16 +217,16 @@ func TestWorktreeBriefFollowsCommitCapability(t *testing.T) {
 // again (version 3).
 func TestTheCompletionNoticeIsShort(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 		},
 	})
-	r := Record{ID: "b7000000-0000-4000-8000-000000000002", Title: strings.Repeat("t", 60), State: StateSuccess,
-		Notice: &Notice{ID: "n-0123456789abcdef"},
-		Claims: []string{"a.go"}, LeaseScope: LeaseWorktree,
-		Worktree: &Worktree{Branch: "clawdline/task/b7000000-0000-4000-8000-000000000002",
+	r := brokerstate.Record{ID: "b7000000-0000-4000-8000-000000000002", Title: strings.Repeat("t", 60), State: model.StateSuccess,
+		Notice: &model.Notice{ID: "n-0123456789abcdef"},
+		Claims: []string{"a.go"}, LeaseScope: brokerstate.LeaseWorktree,
+		Worktree: &brokerstate.Worktree{Branch: "clawdline/task/b7000000-0000-4000-8000-000000000002",
 			Path: "/Users/someone/.config/clawdline-next/worktrees/clawdline-3b9e26c1/b7000000-0000-4000-8000-000000000002"},
-		Landing: &Landing{State: LandingPending, Settlement: SettlementEmpty},
+		Landing: &brokerstate.Landing{State: model.LandingPending, Settlement: brokerstate.SettlementEmpty},
 		Result: &taskdir.Result{Status: "success", Leftovers: []work.Leftover{
 			{Title: "one"}, {Title: "two"}, {Title: "three"}}}}
 
@@ -278,10 +281,10 @@ func TestTheCompletionNoticeIsShort(t *testing.T) {
 // reads the guide must still be able to finish.
 func TestTheBriefingPointsAtTheSharedProtocolInsteadOfCarryingIt(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 		},
-		Dispatch: LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			Executable: "/opt/clawdline",
 			Port:       7791,
 		},
@@ -295,7 +298,7 @@ func TestTheBriefingPointsAtTheSharedProtocolInsteadOfCarryingIt(t *testing.T) {
 			t.Errorf("CHILD.md does not carry %q", want)
 		}
 	}
-	guide := ChildGuide()
+	guide := dispatchsvc.ChildGuide()
 	for _, shared := range []string{"private progress receipt", "You are the bottom of this tree",
 		"command screening", "the paragraph you were going to write anyway", "Do the cheapest verification pass"} {
 		if strings.Contains(brief, shared) {
@@ -319,10 +322,10 @@ func TestTheBriefingPointsAtTheSharedProtocolInsteadOfCarryingIt(t *testing.T) {
 
 func TestEnvironmentBlockedBuildKeepsAResumableFailureContract(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 		},
-		Dispatch: LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			Executable: "/opt/clawdline",
 			Port:       7791,
 		},

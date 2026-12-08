@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -81,7 +82,7 @@ func TestASpawnWhoseIDTheReadingDoesNotListIsSettledAsNeverBriefed(t *testing.T)
 		t.Fatal(err)
 	}
 	r := out.Record
-	if r.State != StateSpawnFailed {
+	if r.State != model.StateSpawnFailed {
 		t.Fatalf("a child that was never briefed is %q, want spawn_failed now (spawn_error %q)", r.State, r.SpawnError)
 	}
 	if keys.count(guid) != 0 || keys.count("ttys031") != 0 {
@@ -96,7 +97,7 @@ func TestASpawnWhoseIDTheReadingDoesNotListIsSettledAsNeverBriefed(t *testing.T)
 	if r.ChildTerminalID != guid || r.ChildBackend != "iterm" || r.SpawnedAt.IsZero() {
 		t.Fatalf("the tab it opened is not recorded: %+v", r)
 	}
-	if stored, _, _ := b.Record(ctx, id); stored.State != StateSpawnFailed {
+	if stored, _, _ := b.Record(ctx, id); stored.State != model.StateSpawnFailed {
 		t.Fatalf("stored state %q", stored.State)
 	}
 }
@@ -114,10 +115,10 @@ func TestAnUnbriefedTmuxChildIsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Record.State != StateSpawnFailed {
+	if out.Record.State != model.StateSpawnFailed {
 		t.Fatalf("state %q", out.Record.State)
 	}
-	if len(launcher.closed) != 1 || launcher.closed[0] != [2]string{"%73", ChildSessionName(id)} {
+	if len(launcher.closed) != 1 || launcher.closed[0] != [2]string{"%73", brokerstate.ChildSessionName(id)} {
 		t.Fatalf("closed %v, want the pane this dispatch made", launcher.closed)
 	}
 }
@@ -147,7 +148,7 @@ func TestATypedBriefingThatErredIsNotSettled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Record.State != StateSpawning || out.Record.Unbriefed ||
+	if out.Record.State != model.StateSpawning || out.Record.Unbriefed ||
 		out.Record.SpawnError != "send_failed: iTerm2 did not answer in time" {
 		t.Fatalf("state %q unbriefed %v spawn_error %q", out.Record.State, out.Record.Unbriefed, out.Record.SpawnError)
 	}
@@ -184,7 +185,7 @@ func TestABriefingWhoseOutcomeIsUnknownIsNotTypedAgain(t *testing.T) {
 	if tries != 1 {
 		t.Fatalf("the briefing was typed %d times after an attempt whose outcome was unknown, want 1", tries)
 	}
-	if out.Record.State != StateSpawning || out.Record.Unbriefed {
+	if out.Record.State != model.StateSpawning || out.Record.Unbriefed {
 		t.Fatalf("state %q unbriefed %v", out.Record.State, out.Record.Unbriefed)
 	}
 }
@@ -216,7 +217,7 @@ func TestABriefingRefusedBeforeAnyByteIsSettledAsNeverBriefed(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := out.Record
-			if r.State != StateSpawnFailed || !r.Unbriefed {
+			if r.State != model.StateSpawnFailed || !r.Unbriefed {
 				t.Fatalf("a briefing refused before its first byte left %q unbriefed=%v (spawn_error %q)",
 					r.State, r.Unbriefed, r.SpawnError)
 			}
@@ -255,7 +256,7 @@ func TestAChildWhoseScreenCouldNotBeReadIsNotTypedAt(t *testing.T) {
 		t.Fatalf("the briefing was typed %d time(s) at a screen nobody could read", n)
 	}
 	r := out.Record
-	if r.State != StateSpawnFailed || !r.Unbriefed || !strings.Contains(r.SpawnError, "screen") {
+	if r.State != model.StateSpawnFailed || !r.Unbriefed || !strings.Contains(r.SpawnError, "screen") {
 		t.Fatalf("state %q unbriefed %v spawn_error %q", r.State, r.Unbriefed, r.SpawnError)
 	}
 }
@@ -276,7 +277,7 @@ func TestAnUnbriefedITermChildIsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Record.State != StateSpawnFailed {
+	if out.Record.State != model.StateSpawnFailed {
 		t.Fatalf("state %q", out.Record.State)
 	}
 	if len(launcher.itermClosed) != 1 || launcher.itermClosed[0] != guid {
@@ -301,11 +302,11 @@ func TestTheSpawnClockSettlesAnUnbriefedChildWithoutAReading(t *testing.T) {
 				Assistant: session.AssistantClaude}}}
 	}
 	store := func(id string, unbriefed bool) {
-		r := Record{
-			Protocol:        Protocol,
+		r := brokerstate.Record{
+			Protocol:        brokerstate.Protocol,
 			ID:              id,
 			Assistant:       "claude",
-			State:           StateSpawning,
+			State:           model.StateSpawning,
 			CreatedAt:       now,
 			Claims:          []string{},
 			TimeoutMinutes:  240,
@@ -317,7 +318,7 @@ func TestTheSpawnClockSettlesAnUnbriefedChildWithoutAReading(t *testing.T) {
 				SpawnError: "the child session did not reach a prompt",
 			},
 		}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -325,10 +326,10 @@ func TestTheSpawnClockSettlesAnUnbriefedChildWithoutAReading(t *testing.T) {
 	store(never, true)
 	store(typed, false)
 	p := b.Pass(ctx)
-	if r, _, _ := b.Record(ctx, never); r.State != StateSpawnFailed || !strings.Contains(r.Verdict, "never typed") {
+	if r, _, _ := b.Record(ctx, never); r.State != model.StateSpawnFailed || !strings.Contains(r.Verdict, "never typed") {
 		t.Fatalf("the unbriefed child is %q (%q), pulse %+v", r.State, r.Verdict, p)
 	}
-	if r, _, _ := b.Record(ctx, typed); r.State != StateSpawning {
+	if r, _, _ := b.Record(ctx, typed); r.State != model.StateSpawning {
 		t.Fatalf("a child whose briefing was typed was decided %q on an incomplete reading", r.State)
 	}
 }

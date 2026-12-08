@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -196,7 +198,7 @@ func submitGateEvidence(stdout, stderr io.Writer, dir, path, artifact, mediaType
 		fmt.Fprintln(stderr, "clawdline task gate-evidence:", err)
 		return 1
 	}
-	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
+	req.Header.Set(beatsvc.HeaderTaskSecret, secret)
 	req.Header.Set("Idempotency-Key", key)
 	req.Header.Set("X-Clawdline-Artifact-ID", artifact)
 	req.Header.Set("X-Clawdline-Content-SHA256", hexDigest)
@@ -269,7 +271,7 @@ func submitGateResult(stdout, stderr io.Writer, dir, path string, port int, clie
 		fmt.Fprintln(stderr, "clawdline task gate-result:", err)
 		return 1
 	}
-	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
+	req.Header.Set(beatsvc.HeaderTaskSecret, secret)
 	req.Header.Set("Idempotency-Key", key)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := taskHTTPClient(client, brokerTimeout).Do(req)
@@ -382,12 +384,12 @@ func landArgs(args []string) (landInvocation, error) {
 		return landInvocation{}, errors.New(cliCopy("task", "land.id_state_required", "a task id and a landing state are required"))
 	}
 	id, state := strings.TrimSpace(words[0]), strings.TrimSpace(words[1])
-	if !orchestrator.IsTaskID(id) {
+	if !model.IsTaskID(id) {
 		return landInvocation{}, fmt.Errorf(cliCopy("task", "land.invalid_id", "%q is not a task id"), id)
 	}
-	switch orchestrator.LandingState(state) {
-	case orchestrator.LandingPending, orchestrator.LandingLanded, orchestrator.LandingIncorporated,
-		orchestrator.LandingAbandoned, orchestrator.LandingNothingToLand:
+	switch model.LandingState(state) {
+	case model.LandingPending, model.LandingLanded, model.LandingIncorporated,
+		model.LandingAbandoned, model.LandingNothingToLand:
 	default:
 		return landInvocation{}, fmt.Errorf(cliCopy("task", "land.invalid_state_prefix", "%q is not a landing state: landed, incorporated, abandoned, ")+
 			cliCopy("task", "land.invalid_state_suffix", "nothing_to_land or pending"), state)
@@ -557,7 +559,7 @@ func acceptArgs(args []string) (string, int, error) {
 
 // acceptSecret reads the credential of a legacy task.
 func acceptSecret(getenv func(string) string, stdin io.Reader) (string, error) {
-	secret := strings.TrimSpace(getenv(orchestrator.AcceptSecretEnv))
+	secret := strings.TrimSpace(getenv(dispatchsvc.AcceptSecretEnv))
 	if secret == "" && stdin != nil {
 		data, err := io.ReadAll(io.LimitReader(stdin, brokerTokenLimit))
 		if err != nil {
@@ -566,7 +568,7 @@ func acceptSecret(getenv func(string) string, stdin io.Reader) (string, error) {
 		secret = strings.TrimSpace(string(data))
 	}
 	if secret == "" {
-		return "", errors.New(cliCopy("task", "accept.no_secret_prefix", "no task secret: set ") + orchestrator.AcceptSecretEnv + cliCopy("task", "accept.secret_or_stdin", " or pipe it on stdin"))
+		return "", errors.New(cliCopy("task", "accept.no_secret_prefix", "no task secret: set ") + dispatchsvc.AcceptSecretEnv + cliCopy("task", "accept.secret_or_stdin", " or pipe it on stdin"))
 	}
 	if !isTaskSecret(secret) {
 		return "", errors.New(cliCopy("task", "accept.legacy_secret_format", "the legacy task secret must be 64 lowercase hexadecimal characters"))
@@ -602,7 +604,7 @@ func acceptTask(stdout, stderr io.Writer, dir string, port int, legacy func() (s
 		fmt.Fprintln(stderr, "clawdline task accept:", err)
 		return 1
 	}
-	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
+	req.Header.Set(beatsvc.HeaderTaskSecret, secret)
 	res, err := taskHTTPClient(client, 10*time.Second).Do(req)
 	why := ""
 	if err != nil {
@@ -724,7 +726,7 @@ func postChildTask(stdout, stderr io.Writer, verb, dir string, port int, fields 
 		fmt.Fprintln(stderr, "clawdline task "+verb+":", err)
 		return 1
 	}
-	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
+	req.Header.Set(beatsvc.HeaderTaskSecret, secret)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := taskHTTPClient(client, 10*time.Second).Do(req)
 	if err == nil {
@@ -833,7 +835,7 @@ func showTask(stdout, stderr io.Writer, b *broker, id string, asJSON bool) int {
 // the compact view saying the notice was closed.
 func closeNotice(stdout, stderr io.Writer, b *broker, name string, t contract.BrokerTask, line bool) bool {
 	n := t.CompletionDelivery
-	if !orchestrator.State(t.State).Terminal() || n == nil || n.NoticeID == "" ||
+	if !model.State(t.State).Terminal() || n == nil || n.NoticeID == "" ||
 		n.State == contract.BrokerNoticeStateAcknowledged {
 		return false
 	}
@@ -871,12 +873,12 @@ func writeTaskView(w io.Writer, t contract.BrokerTask) {
 	// A callback is a command, not a child: its verdict is the whole story —
 	// exit status and the end of its output — and it writes no result,
 	// owes no landing and has no branch.
-	if t.Kind == orchestrator.TaskKindCallback {
+	if t.Kind == dispatchsvc.TaskKindCallback {
 		intent := t.CallbackIntent
 		switch intent {
-		case orchestrator.CallbackIntentWait:
+		case dispatchsvc.CallbackIntentWait:
 			intent = cliCopy("task", "view.callback_wait", "wait")
-		case orchestrator.CallbackIntentHeavy:
+		case dispatchsvc.CallbackIntentHeavy:
 			intent = cliCopy("task", "view.callback_heavy", "heavy work")
 		default:
 			intent = cliCopy("task", "view.callback_legacy", "unclassified (recorded before callback intents)")
@@ -925,7 +927,7 @@ func writeTaskView(w io.Writer, t contract.BrokerTask) {
 		// The completion notice says a merge records this by itself and
 		// leaves the other way to here.
 		if l.State == contract.BrokerLandingStatePending && l.Settlement == contract.BrokerLandingSettlementBranchCarriesCommits {
-			fmt.Fprintf(w, "              %s\n", orchestrator.CarriedByHand(t.ID))
+			fmt.Fprintf(w, "              %s\n", beatsvc.CarriedByHand(t.ID))
 		}
 	default:
 		fmt.Fprintf(w, cliCopy("task", "view.landing_state", "landing:      %s\n"), l.State)

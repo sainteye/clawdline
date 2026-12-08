@@ -4,10 +4,11 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func codingToCodex(c *AssistantCurrent) {
+func codingToCodex(c *botsvc.AssistantCurrent) {
 	c.Assistant = "claude"
 	c.DispatchAgents = []pa.DispatchAgentOption{{Agent: pa.ClaudeCode, Efforts: []string{}}, {Agent: pa.Codex, Efforts: []string{"high", "xhigh"}}}
 	c.SharedSettings = pa.SharedSettings{Rules: []pa.DispatchRule{{ID: "code", Kind: "coding", Agents: []pa.DispatchRuleAgent{{Agent: pa.Codex, Effort: "xhigh"}}, Scope: pa.SharedScope{All: true}}}}
@@ -69,7 +70,7 @@ func TestBotDispatchRuleToCodexUsesTheDispatchPermission(t *testing.T) {
 
 // designToClaude is the shape that went wrong: the default is Codex and only
 // the design rule names Claude Code.
-func designToClaude(c *AssistantCurrent) {
+func designToClaude(c *botsvc.AssistantCurrent) {
 	c.Assistant = "claude"
 	c.DispatchAgents = []pa.DispatchAgentOption{{Agent: pa.ClaudeCode, Efforts: []string{}}, {Agent: pa.Codex, Efforts: []string{"high", "xhigh"}}}
 	c.SharedSettings = pa.SharedSettings{

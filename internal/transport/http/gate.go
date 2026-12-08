@@ -17,7 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
@@ -699,7 +699,7 @@ func cleanPath(p string) string {
 // page reads: `{"error":{"code","message","request_id"}}`.
 func writeAuthRefusal(w http.ResponseWriter, status int, code, message string, extra ...map[string]any) {
 	if len(extra) != 0 {
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: status, Code: code, Message: message, Extra: extra[0]})
+		writeBrokerRefusal(w, model.Refusal{Status: status, Code: code, Message: message, Extra: extra[0]})
 		return
 	}
 	writeAuthError(w, status, contract.AuthError{Code: code, Message: message})

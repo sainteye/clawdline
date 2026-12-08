@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/project"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
 // Opt in on the installed host: this exercises the CLI's actual kernel and
@@ -67,7 +68,7 @@ print('support sandbox: scoped reads, state and receipts work; private reads, do
 	if err := os.WriteFile(path, []byte(probe), 0600); err != nil {
 		t.Fatal(err)
 	}
-	r := Record{Kind: TaskKindSupportAnswer, Assistant: "codex", Dir: own}
+	r := brokerstate.Record{Kind: brokerstate.TaskKindSupportAnswer, Assistant: "codex", Dir: own}
 	args := supportPermissionArgs(r, cwd, "/usr/bin/true")
 	// The sandbox subcommand does not accept the interactive host's strict
 	// configuration or daemon flags; it still loads the same permission table.
@@ -95,7 +96,7 @@ func TestSupportAnswerAdmissionCannotBecomeAnOrdinaryDeveloperTask(t *testing.T)
 		{"repository claim", "codex", "none", []string{"docs"}, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			writeBrief(t, b, id, b.Dir, map[string]any{"kind": TaskKindSupportAnswer, "assistant": c.assistant, "isolation": c.isolation, "claims": c.claims})
+			writeBrief(t, b, id, b.Dir, map[string]any{"kind": brokerstate.TaskKindSupportAnswer, "assistant": c.assistant, "isolation": c.isolation, "claims": c.claims})
 			_, err := b.ReadDraftAs(id, c.scheduled, false)
 			if (err == nil) != c.valid {
 				t.Fatalf("admission valid=%v: %v", c.valid, err)
@@ -108,7 +109,7 @@ func TestSupportAnswerLaunchIgnoresTheGeneralPermissionCeiling(t *testing.T) {
 	root := t.TempDir()
 	cwd, taskDir, executable := filepath.Join(root, "support"), filepath.Join(root, "tasks", "own"), filepath.Join(root, "bin", "clawdline")
 	for _, mode := range []string{"ask", "edits", "full"} {
-		r := Record{Kind: TaskKindSupportAnswer, Assistant: "codex", PermissionMode: mode, Dir: taskDir}
+		r := brokerstate.Record{Kind: brokerstate.TaskKindSupportAnswer, Assistant: "codex", PermissionMode: mode, Dir: taskDir}
 		launch, err := projects.Admit(projects.LaunchRequest{ProjectRoot: cwd, Assistant: "codex"})
 		if err != nil {
 			t.Fatal(err)

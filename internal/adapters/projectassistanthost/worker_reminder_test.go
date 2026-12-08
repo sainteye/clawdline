@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -33,7 +35,7 @@ func TestHostWorkerReminderWakesBotAndWorkStatusObservesLiveSession(t *testing.T
 				}},
 			}
 		}
-		b.Sessions = orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string {
+		b.Sessions = brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string {
 			return "Finished edits but did not run task finish."
 		}}
 	})
@@ -53,11 +55,11 @@ func TestHostWorkerReminderWakesBotAndWorkStatusObservesLiveSession(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := orchestrator.WorkerReminder{
+	d := botsvc.WorkerReminder{
 		TaskID:       r.ID,
 		Round:        1,
 		Conversation: r.ChildConversationID,
-		Conditions:   orchestrator.WorkerUnreportedIdle,
+		Conditions:   model.WorkerUnreportedIdle,
 		State:        session.StateIdle,
 		Tail:         "Finished edits but did not run task finish.",
 		Language:     "zh-Hant",

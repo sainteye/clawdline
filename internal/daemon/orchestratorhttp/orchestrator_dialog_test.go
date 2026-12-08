@@ -13,6 +13,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -28,9 +32,9 @@ func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T)
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
 	})
@@ -43,17 +47,17 @@ func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T)
 		return session.Inventory{Complete: true, Sources: map[string]bool{"tmux": true}, Sessions: []session.Session{pane}}
 	}
 	typed := 0
-	broker.TerminalIO = &orchestrator.TerminalPortFuncs{
+	broker.TerminalIO = &brokerstate.TerminalPortFuncs{
 		OnScreen: func(context.Context, string) (string, bool) { return screen, true },
 		OnType:   func(context.Context, string, string) error { typed++; return nil },
 	}
-	r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Kind: "custom", Assistant: "claude",
-		Title: "Wait for tool approval", State: orchestrator.StateSpawning, Claims: []string{},
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Kind: "custom", Assistant: "claude",
+		Title: "Wait for tool approval", State: model.StateSpawning, Claims: []string{},
 		ProjectDir: t.TempDir(), CreatedAt: now, SpawnedAt: now, TimeoutMinutes: 60,
 		ChildTerminalID: pane.ID, ChildBackend: "tmux"}
 	if _, err := st.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: id, Project: r.ProjectDir,
 		Assistant: r.Assistant, State: string(r.State), CreatedAt: now, UpdatedAt: now,
-		SecretHash: orchestrator.HashSecret("fixture-secret"), Record: r.Encode()}, nil); err != nil {
+		SecretHash: brokerstate.HashSecret("fixture-secret"), Record: r.Encode()}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Use real loopback HTTP and the production lifecycle handlers. The task
@@ -77,7 +81,7 @@ func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Header.Set(orchestrator.HeaderMachine, machineToken)
+		req.Header.Set(beatsvc.HeaderMachine, machineToken)
 		response, err := server.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)

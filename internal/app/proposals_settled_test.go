@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -28,12 +29,12 @@ func TestASettledSubjectLeavesTheToConfirmArea(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := orchestrator.Decode(row.Record)
+	r, err := brokerstate.Decode(row.Record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.State, r.FinishedAt = orchestrator.StateSuccess, clock.at
-	r.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: clock.at, Commit: "abc"}
+	r.State, r.FinishedAt = model.StateSuccess, clock.at
+	r.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: clock.at, Commit: "abc"}
 	putTask(t, st, r)
 	if _, _, err := st.Tasks.Broker.UpdateBrokerTask(ctx, taskID(1), func(tx *taskstore.Tx, _ ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		prev, err := tx.Todos().Todo(work.TodoID(work.OriginDispatch, taskID(1)))

@@ -12,7 +12,9 @@ import (
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -167,9 +169,9 @@ func (s *workCore) formatWorkV2RootScope(ctx context.Context, id string, item wo
 		scope = workV2ParentNote(parent, language) + "\n\n" + scope
 		references += "; parent Epic: " + parent.ID
 	}
-	if len(scope) > orchestrator.AssignmentFieldLimit() {
+	if len(scope) > dispatchsvc.AssignmentFieldLimit() {
 		continuation := "\n\nThe description continues on Board item " + id + "; read it in full before planning."
-		cut := orchestrator.AssignmentFieldLimit() - len(continuation)
+		cut := dispatchsvc.AssignmentFieldLimit() - len(continuation)
 		for !utf8.RuneStart(scope[cut]) {
 			cut--
 		}
@@ -231,9 +233,9 @@ func (s *workCore) assignWorkV2NewSession(ctx context.Context, id, actor, epicOw
 	if err != nil {
 		return app.WorkV2View{}, err
 	}
-	ra, _, openErr := s.runtime.Broker.OpenRootAssignment(ctx, requestID, orchestrator.RootAssignmentRequest{
+	ra, _, openErr := s.runtime.Broker.OpenRootAssignment(ctx, requestID, brokerstate.RootAssignmentRequest{
 		RequestID: requestID, Assistant: assistant, Model: model, Persona: personaID, ProjectDir: item.Item.ProjectPath,
-		Label: item.Item.Title, Assignment: orchestrator.Assignment{
+		Label: item.Item.Title, Assignment: orchmodel.Assignment{
 			Objective: item.Item.Title, Scope: scope,
 			Constraints:        workV2RootConstraints(item.Item.ID, item.Item.Kind, language),
 			RelevantReferences: references,
@@ -241,7 +243,7 @@ func (s *workCore) assignWorkV2NewSession(ctx context.Context, id, actor, epicOw
 		},
 		Handoff: s.workV2HandoffInput(ctx, item, previous),
 	})
-	if openErr == nil && ra.State == orchestrator.AssignmentAwaitingDialog && ra.Executor != nil {
+	if openErr == nil && ra.State == orchmodel.AssignmentAwaitingDialog && ra.Executor != nil {
 		// Its first screen was a question only the person may answer: the
 		// assignment stays pending and the item asks them to answer it, and the
 		// broker's beat finishes it either way (SettleAwaitedAssignments).
@@ -283,7 +285,7 @@ func (s *workCore) fileWorkV2Answer(ctx context.Context, view app.WorkV2View, fi
 // Feature Root opened for it: active on the Session it opened, or failed
 // saying why. The failure is also returned, empty when it became active.
 func (s *workCore) finishRootAssignment(ctx context.Context, workID, assignmentID, actor string,
-	ra orchestrator.RootAssignment, openErr error, previous work.AssignmentV2, title string) (app.WorkV2View, string, error) {
+	ra orchmodel.RootAssignment, openErr error, previous work.AssignmentV2, title string) (app.WorkV2View, string, error) {
 	failure, resolvedTerminal, resolvedSession := "", "", ""
 	if openErr != nil {
 		failure = openErr.Error()
@@ -335,7 +337,7 @@ func (s *workCore) SettleAwaitedAssignments(ctx context.Context) {
 	}
 	for _, a := range awaited {
 		ra, err := s.runtime.Broker.RootAssignmentByID(ctx, a.RootAssignment)
-		if err != nil || ra.State == orchestrator.AssignmentAwaitingDialog {
+		if err != nil || ra.State == orchmodel.AssignmentAwaitingDialog {
 			continue
 		}
 		item, err := s.workV2().Item(ctx, a.WorkID)

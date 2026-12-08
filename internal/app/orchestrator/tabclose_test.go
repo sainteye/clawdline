@@ -14,7 +14,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -55,15 +58,15 @@ func (l *itermChildCloser) closes() []itermCloseCall {
 }
 
 // settledChild stores a briefed child with a tab and settles it.
-func settledChild(t *testing.T, b *Broker, ctx context.Context, id, backend, pane string, end State,
-	change func(*Record)) Record {
+func settledChild(t *testing.T, b *Broker, ctx context.Context, id, backend, pane string, end model.State,
+	change func(*brokerstate.Record)) brokerstate.Record {
 	t.Helper()
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: b.Now(), Claims: []string{}, ChildTerminalID: pane, ChildBackend: backend}
 	if change != nil {
 		change(&r)
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	settled, err := b.Settle(ctx, id, end, "done", nil)
@@ -120,31 +123,31 @@ func latestEvent(t *testing.T, b *Broker, ctx context.Context, kind, id string) 
 // The policy is one table, and every end has a row in it.
 func TestTheTabPolicyIsOneTable(t *testing.T) {
 	linger := 3 * time.Minute
-	plain := Record{}
-	sched := func(closeTab string) Record {
-		return Record{RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000000-0000-4000-8000-000000000001", ScheduleCloseTab: closeTab}}
+	plain := brokerstate.Record{}
+	sched := func(closeTab string) brokerstate.Record {
+		return brokerstate.Record{RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000000-0000-4000-8000-000000000001", ScheduleCloseTab: closeTab}}
 	}
 	cases := []struct {
 		name   string
-		r      Record
-		end    State
+		r      brokerstate.Record
+		end    model.State
 		linger time.Duration
-		want   TabPlan
+		want   brokerstate.TabPlan
 	}{
-		{"a success lingers", plain, StateSuccess, linger, TabPlan{Rule: TabRuleLinger, Close: true, After: linger}},
-		{"a failure lingers", plain, StateFailure, linger, TabPlan{Rule: TabRuleLinger, Close: true, After: linger}},
-		{"a timeout is left open", plain, StateTimeout, linger, TabPlan{Rule: TabRuleUnfinished, Close: false, After: 0}},
-		{"a cancel is closed at once", plain, StateCancelled, linger, TabPlan{Rule: TabRuleCancelled, Close: true, After: 0}},
-		{"a negative linger keeps it", plain, StateSuccess, -1, TabPlan{Rule: TabRuleLingerOff, Close: false, After: 0}},
-		{"a child that never started is closed", plain, StateSpawnFailed, -1, TabPlan{Rule: TabRuleSpawnFailed, Close: true, After: 0}},
-		{"on_success after a success", sched("on_success"), StateSuccess, linger, TabPlan{Rule: TabRuleScheduleOnSuccess, Close: true, After: 0}},
-		{"on_success after a failure", sched("on_success"), StateFailure, linger, TabPlan{Rule: TabRuleScheduleOnSuccess, Close: false, After: 0}},
-		{"no close_tab is on_success", sched(""), StateSuccess, -1, TabPlan{Rule: TabRuleScheduleOnSuccess, Close: true, After: 0}},
-		{"always leaves a timeout open", sched("always"), StateTimeout, linger, TabPlan{Rule: TabRuleScheduleAlways, Close: false, After: 0}},
-		{"on_success leaves a timeout open", sched("on_success"), StateTimeout, linger, TabPlan{Rule: TabRuleScheduleOnSuccess, Close: false, After: 0}},
-		{"always after a failure", sched("always"), StateFailure, -1, TabPlan{Rule: TabRuleScheduleAlways, Close: true, After: 0}},
-		{"never after a success", sched("never"), StateSuccess, linger, TabPlan{Rule: TabRuleScheduleNever, Close: false, After: 0}},
-		{"a cancel closes even a never", sched("never"), StateCancelled, linger, TabPlan{Rule: TabRuleCancelled, Close: true, After: 0}},
+		{"a success lingers", plain, model.StateSuccess, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleLinger, Close: true, After: linger}},
+		{"a failure lingers", plain, model.StateFailure, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleLinger, Close: true, After: linger}},
+		{"a timeout is left open", plain, model.StateTimeout, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleUnfinished, Close: false, After: 0}},
+		{"a cancel is closed at once", plain, model.StateCancelled, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleCancelled, Close: true, After: 0}},
+		{"a negative linger keeps it", plain, model.StateSuccess, -1, brokerstate.TabPlan{Rule: brokerstate.TabRuleLingerOff, Close: false, After: 0}},
+		{"a child that never started is closed", plain, model.StateSpawnFailed, -1, brokerstate.TabPlan{Rule: brokerstate.TabRuleSpawnFailed, Close: true, After: 0}},
+		{"on_success after a success", sched("on_success"), model.StateSuccess, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleScheduleOnSuccess, Close: true, After: 0}},
+		{"on_success after a failure", sched("on_success"), model.StateFailure, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleScheduleOnSuccess, Close: false, After: 0}},
+		{"no close_tab is on_success", sched(""), model.StateSuccess, -1, brokerstate.TabPlan{Rule: brokerstate.TabRuleScheduleOnSuccess, Close: true, After: 0}},
+		{"always leaves a timeout open", sched("always"), model.StateTimeout, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleScheduleAlways, Close: false, After: 0}},
+		{"on_success leaves a timeout open", sched("on_success"), model.StateTimeout, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleScheduleOnSuccess, Close: false, After: 0}},
+		{"always after a failure", sched("always"), model.StateFailure, -1, brokerstate.TabPlan{Rule: brokerstate.TabRuleScheduleAlways, Close: true, After: 0}},
+		{"never after a success", sched("never"), model.StateSuccess, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleScheduleNever, Close: false, After: 0}},
+		{"a cancel closes even a never", sched("never"), model.StateCancelled, linger, brokerstate.TabPlan{Rule: brokerstate.TabRuleCancelled, Close: true, After: 0}},
 	}
 	for _, c := range cases {
 		if got := tabPolicy(c.r, c.end, c.linger); got != c.want {
@@ -160,16 +163,16 @@ func TestTheTabPolicyIsOneTable(t *testing.T) {
 func TestOneTasksTabPolicyNamesTheRuleThatApplied(t *testing.T) {
 	linger := 3 * time.Minute
 	end := time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC)
-	ended := func(r Record, state State) Record {
+	ended := func(r brokerstate.Record, state model.State) brokerstate.Record {
 		r.State, r.FinishedAt, r.ChildTerminalID = state, end, "%1"
 		return r
 	}
-	sched := func(closeTab string) Record {
-		return Record{RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000000-0000-4000-8000-000000000002", ScheduleCloseTab: closeTab}}
+	sched := func(closeTab string) brokerstate.Record {
+		return brokerstate.Record{RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000000-0000-4000-8000-000000000002", ScheduleCloseTab: closeTab}}
 	}
 	cases := []struct {
 		name    string
-		r       Record
+		r       brokerstate.Record
 		linger  time.Duration
 		rule    string
 		close   bool
@@ -177,18 +180,18 @@ func TestOneTasksTabPolicyNamesTheRuleThatApplied(t *testing.T) {
 		setting string
 		value   string
 	}{
-		{"it ended normally", ended(Record{}, StateSuccess), linger,
-			TabRuleLinger, true, time.Time{}, TabSettingLinger, "180"},
-		{"it timed out", ended(Record{}, StateTimeout), linger,
-			TabRuleUnfinished, false, time.Time{}, TabSettingLinger, "180"},
-		{"its schedule says close_tab: always", ended(sched(closeTabAlways), StateFailure), linger,
-			TabRuleScheduleAlways, true, end, TabSettingCloseTab, closeTabAlways},
-		{"its schedule says close_tab: never", ended(sched(closeTabNever), StateSuccess), linger,
-			TabRuleScheduleNever, false, time.Time{}, TabSettingCloseTab, closeTabNever},
-		{"the linger is off", ended(Record{}, StateSuccess), -1,
-			TabRuleLingerOff, false, time.Time{}, TabSettingLinger, "-1"},
-		{"its child never started", ended(Record{}, StateSpawnFailed), linger,
-			TabRuleSpawnFailed, true, end, TabSettingLinger, "180"},
+		{"it ended normally", ended(brokerstate.Record{}, model.StateSuccess), linger,
+			brokerstate.TabRuleLinger, true, time.Time{}, beatsvc.TabSettingLinger, "180"},
+		{"it timed out", ended(brokerstate.Record{}, model.StateTimeout), linger,
+			brokerstate.TabRuleUnfinished, false, time.Time{}, beatsvc.TabSettingLinger, "180"},
+		{"its schedule says close_tab: always", ended(sched(closeTabAlways), model.StateFailure), linger,
+			brokerstate.TabRuleScheduleAlways, true, end, beatsvc.TabSettingCloseTab, closeTabAlways},
+		{"its schedule says close_tab: never", ended(sched(closeTabNever), model.StateSuccess), linger,
+			brokerstate.TabRuleScheduleNever, false, time.Time{}, beatsvc.TabSettingCloseTab, closeTabNever},
+		{"the linger is off", ended(brokerstate.Record{}, model.StateSuccess), -1,
+			brokerstate.TabRuleLingerOff, false, time.Time{}, beatsvc.TabSettingLinger, "-1"},
+		{"its child never started", ended(brokerstate.Record{}, model.StateSpawnFailed), linger,
+			brokerstate.TabRuleSpawnFailed, true, end, beatsvc.TabSettingLinger, "180"},
 	}
 	seen := map[string]string{}
 	for _, c := range cases {
@@ -211,7 +214,7 @@ func TestOneTasksTabPolicyNamesTheRuleThatApplied(t *testing.T) {
 	// The three the acceptance names — a normal end, a timeout, and a schedule
 	// carrying close_tab — are three different answers and not one sentence
 	// repeated.
-	for _, rule := range []string{TabRuleLinger, TabRuleUnfinished, TabRuleScheduleAlways} {
+	for _, rule := range []string{brokerstate.TabRuleLinger, brokerstate.TabRuleUnfinished, brokerstate.TabRuleScheduleAlways} {
 		if seen[rule] == "" {
 			t.Errorf("no task answered %s", rule)
 		}
@@ -221,7 +224,7 @@ func TestOneTasksTabPolicyNamesTheRuleThatApplied(t *testing.T) {
 	}
 
 	// A task still running names no rule, and still says what each end would do.
-	live := tabPolicyOf(Record{State: StateBriefed}, linger)
+	live := tabPolicyOf(brokerstate.Record{State: model.StateBriefed}, linger)
 	if live.Decided || live.Applied.Plan.Rule != "" {
 		t.Errorf("a running task already named a rule: %+v", live.Applied)
 	}
@@ -242,7 +245,7 @@ func TestAFinishedITermChildIsClosedEvenWhenITermCannotListEveryWindow(t *testin
 	b.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	id := "7ab00001-0000-4000-8000-000000000001"
-	r := settledChild(t, b, ctx, id, "iterm", "GUID-1", StateSuccess, nil)
+	r := settledChild(t, b, ctx, id, "iterm", "GUID-1", model.StateSuccess, nil)
 
 	l, owed := lingerOwed(t, b, ctx, id)
 	if !owed || l.Backend != "iterm" || !l.Deadline.Equal(now.Add(3*time.Minute)) {
@@ -277,7 +280,7 @@ func TestAnITermTabThatWasNotSeenIsNotCalledGone(t *testing.T) {
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
 	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	id := "7ab00002-0000-4000-8000-000000000002"
-	settledChild(t, b, ctx, id, "iterm", "GUID-2", StateFailure, nil)
+	settledChild(t, b, ctx, id, "iterm", "GUID-2", model.StateFailure, nil)
 	now = now.Add(time.Second)
 
 	b.CloseLingers(ctx, aReading(false))
@@ -311,9 +314,9 @@ func TestATabUsedAfterItsTaskEndedIsLeftOpen(t *testing.T) {
 	resumed := "7ab00003-0000-4000-8000-000000000003"
 	other := "7ab00004-0000-4000-8000-000000000004"
 	moved := "7ab00005-0000-4000-8000-000000000005"
-	settledChild(t, b, ctx, resumed, "tmux", "%41", StateSuccess, nil)
-	settledChild(t, b, ctx, other, "tmux", "%42", StateSuccess, nil)
-	settledChild(t, b, ctx, moved, "tmux", "%43", StateSuccess, nil)
+	settledChild(t, b, ctx, resumed, "tmux", "%41", model.StateSuccess, nil)
+	settledChild(t, b, ctx, other, "tmux", "%42", model.StateSuccess, nil)
+	settledChild(t, b, ctx, moved, "tmux", "%43", model.StateSuccess, nil)
 
 	conv := func(s session.Session, c string) session.Session { s.ConversationID = c; return s }
 	working := idleClaude("%41")
@@ -351,19 +354,19 @@ func TestAScheduledRunFollowsItsCloseTab(t *testing.T) {
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	cases := []struct {
 		id, closeTab string
-		end          State
+		end          model.State
 		owed         bool
 	}{
-		{"7ab00010-0000-4000-8000-000000000010", "never", StateSuccess, false},
-		{"7ab00011-0000-4000-8000-000000000011", "on_success", StateFailure, false},
-		{"7ab00012-0000-4000-8000-000000000012", "on_success", StateSuccess, true},
-		{"7ab00013-0000-4000-8000-000000000013", "", StateSuccess, true},
-		{"7ab00014-0000-4000-8000-000000000014", "always", StateTimeout, false},
-		{"7ab00015-0000-4000-8000-000000000015", "always", StateFailure, true},
+		{"7ab00010-0000-4000-8000-000000000010", "never", model.StateSuccess, false},
+		{"7ab00011-0000-4000-8000-000000000011", "on_success", model.StateFailure, false},
+		{"7ab00012-0000-4000-8000-000000000012", "on_success", model.StateSuccess, true},
+		{"7ab00013-0000-4000-8000-000000000013", "", model.StateSuccess, true},
+		{"7ab00014-0000-4000-8000-000000000014", "always", model.StateTimeout, false},
+		{"7ab00015-0000-4000-8000-000000000015", "always", model.StateFailure, true},
 	}
 	for i, c := range cases {
 		pane := "%5" + string(rune('0'+i))
-		settledChild(t, b, ctx, c.id, "tmux", pane, c.end, func(r *Record) {
+		settledChild(t, b, ctx, c.id, "tmux", pane, c.end, func(r *brokerstate.Record) {
 			r.ScheduleID, r.ScheduleTitle, r.ScheduleCloseTab = "5c000000-0000-4000-8000-000000000001", "daily", c.closeTab
 		})
 		l, owed := lingerOwed(t, b, ctx, c.id)
@@ -382,7 +385,7 @@ func TestAScheduledRunFollowsItsCloseTab(t *testing.T) {
 func TestAScheduledDispatchCarriesItsCloseTab(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	project := t.TempDir()
-	out, err := b.DispatchScheduled(ctx, ScheduledRun{
+	out, err := b.DispatchScheduled(ctx, dispatchsvc.ScheduledRun{
 		TaskID: "7ab00020-0000-4000-8000-000000000020", ScheduleID: "5c000000-0000-4000-8000-000000000002",
 		Title: "nightly", CloseTab: "never",
 		Template: map[string]any{"assistant": "claude", "title": "nightly", "instructions": "x",
@@ -410,10 +413,10 @@ func TestTheSettlementSaysWhatItDidToTheTab(t *testing.T) {
 	b.Launcher = &fakeLauncher{}
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	id := "7ab00030-0000-4000-8000-000000000030"
-	settledChild(t, b, ctx, id, "tmux", "%61", StateTimeout, nil)
+	settledChild(t, b, ctx, id, "tmux", "%61", model.StateTimeout, nil)
 	body, _ := latestEvent(t, b, ctx, "task.timeout", id)
 	tab, _ := body["tab"].(map[string]any)
-	if tab["rule"] != TabRuleUnfinished || tab["close"] != false {
+	if tab["rule"] != brokerstate.TabRuleUnfinished || tab["close"] != false {
 		t.Fatalf("the settlement's event says %v", body)
 	}
 }
@@ -424,10 +427,10 @@ func TestTheSettlementSaysWhatItDidToTheTab(t *testing.T) {
 func TestTheBriefingSaysNothingAboutTheTab(t *testing.T) {
 	b, _ := newTestBroker(t)
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
-	r := Record{ID: "7ab00040-0000-4000-8000-000000000040", Title: "t", TimeoutMinutes: 30}
+	r := brokerstate.Record{ID: "7ab00040-0000-4000-8000-000000000040", Title: "t", TimeoutMinutes: 30}
 	scheduled := r
 	scheduled.ScheduleID, scheduled.ScheduleTitle, scheduled.ScheduleCloseTab = "5c000000-0000-4000-8000-000000000003", "daily", "never"
-	for name, rec := range map[string]Record{"ordinary": r, "scheduled": scheduled} {
+	for name, rec := range map[string]brokerstate.Record{"ordinary": r, "scheduled": scheduled} {
 		brief := b.ChildBrief(rec, "/tmp")
 		for _, absent := range []string{"What happens to this tab", "orchestrator_child_linger", "`child_linger`", "`close_tab: never`"} {
 			if strings.Contains(brief, absent) {
@@ -458,11 +461,11 @@ func briefResultSample(t *testing.T, brief string) string {
 
 // finishBriefSample finishes a task whose task.json is r's and whose
 // result.json.tmp is result, the way `clawdline task finish` does.
-func finishBriefSample(t *testing.T, r Record, result string) error {
+func finishBriefSample(t *testing.T, r brokerstate.Record, result string) error {
 	t.Helper()
 	root := taskdir.New(t.TempDir())
 	brief := r.Brief()
-	brief.CredentialSHA256 = HashSecret(w1Secret)
+	brief.CredentialSHA256 = brokerstate.HashSecret(w1Secret)
 	dir, err := root.Write(brief, "")
 	if err != nil {
 		t.Fatal(err)
@@ -484,7 +487,7 @@ func finishBriefSample(t *testing.T, r Record, result string) error {
 func TestTheBriefingsResultSampleFinishesFirstTime(t *testing.T) {
 	b, _ := newTestBroker(t)
 	for _, c := range []struct{ name, kind string }{{"review", "plan_review"}, {"ordinary", "custom"}} {
-		r := Record{ID: "7ab00041-0000-4000-8000-000000000041", Title: "t", Kind: c.kind, TimeoutMinutes: 30}
+		r := brokerstate.Record{ID: "7ab00041-0000-4000-8000-000000000041", Title: "t", Kind: c.kind, TimeoutMinutes: 30}
 		sample := briefResultSample(t, b.ChildBrief(r, "/tmp"))
 		var result taskdir.Result
 		if err := json.Unmarshal([]byte(sample), &result); err != nil {
@@ -519,8 +522,8 @@ func TestOnlyAReviewBriefingNamesTheReviewReceipt(t *testing.T) {
 	b, _ := newTestBroker(t)
 	words := []string{`"review":`, "safe_to_land", "proceed_with_findings", "changes_required", "specification",
 		"repository_invariants", "runtime_failure_behavior", "`blocking`", "`non_blocking`"}
-	review := b.ChildBrief(Record{ID: "7ab00042-0000-4000-8000-000000000042", Title: "t", Kind: "plan_review", TimeoutMinutes: 30}, "/tmp")
-	plain := b.ChildBrief(Record{ID: "7ab00043-0000-4000-8000-000000000043", Title: "t", Kind: "custom", TimeoutMinutes: 30}, "/tmp")
+	review := b.ChildBrief(brokerstate.Record{ID: "7ab00042-0000-4000-8000-000000000042", Title: "t", Kind: "plan_review", TimeoutMinutes: 30}, "/tmp")
+	plain := b.ChildBrief(brokerstate.Record{ID: "7ab00043-0000-4000-8000-000000000043", Title: "t", Kind: "custom", TimeoutMinutes: 30}, "/tmp")
 	for _, w := range words {
 		if !strings.Contains(review, w) {
 			t.Errorf("a review CHILD.md does not name %q", w)
@@ -550,8 +553,8 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	first := "7ab00050-0000-4000-8000-000000000050"
 	second := "7ab00051-0000-4000-8000-000000000051"
-	settledChild(t, b, ctx, first, "iterm", "GUID-A", StateSuccess, nil)
-	settledChild(t, b, ctx, second, "iterm", "GUID-B", StateSuccess, nil)
+	settledChild(t, b, ctx, first, "iterm", "GUID-A", model.StateSuccess, nil)
+	settledChild(t, b, ctx, second, "iterm", "GUID-B", model.StateSuccess, nil)
 	now = now.Add(time.Second)
 	both := aReading(false, idleClaude("GUID-A"), idleClaude("GUID-B"))
 
@@ -560,7 +563,7 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	}
 	asked := launcher.closes()[0].id
 	subject := map[string]string{"GUID-A": first, "GUID-B": second}[asked]
-	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCloseChild, subject)
+	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, brokerstate.EffectCloseChild, subject)
 	if len(effects) != 1 || effects[0].State != ledger.EffectUnknown {
 		t.Fatalf("the unanswered close was recorded as %+v", effects)
 	}
@@ -586,8 +589,8 @@ func TestOneITermCloseIsMadePerPass(t *testing.T) {
 	b.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
 	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
-	settledChild(t, b, ctx, "7ab00070-0000-4000-8000-000000000070", "iterm", "GUID-C", StateSuccess, nil)
-	settledChild(t, b, ctx, "7ab00071-0000-4000-8000-000000000071", "iterm", "GUID-D", StateSuccess, nil)
+	settledChild(t, b, ctx, "7ab00070-0000-4000-8000-000000000070", "iterm", "GUID-C", model.StateSuccess, nil)
+	settledChild(t, b, ctx, "7ab00071-0000-4000-8000-000000000071", "iterm", "GUID-D", model.StateSuccess, nil)
 	now = now.Add(time.Second)
 	both := aReading(false, idleClaude("GUID-C"), idleClaude("GUID-D"))
 	if n := b.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 1 {
@@ -609,7 +612,7 @@ func TestALingerNothingCanDecideIsLetGoAfterADay(t *testing.T) {
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
 	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	id := "7ab00060-0000-4000-8000-000000000060"
-	settledChild(t, b, ctx, id, "tmux", "%71", StateSuccess, nil)
+	settledChild(t, b, ctx, id, "tmux", "%71", model.StateSuccess, nil)
 	unanswered := reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": false}}
 	now = now.Add(time.Hour)
 	b.CloseLingers(ctx, unanswered)
@@ -640,8 +643,8 @@ func TestATabAPersonSentAMessageToIsLeftOpen(t *testing.T) {
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	talked := "7ab00006-0000-4000-8000-000000000006"
 	quiet := "7ab00007-0000-4000-8000-000000000007"
-	settledChild(t, b, ctx, talked, "tmux", "%44", StateSuccess, nil)
-	settledChild(t, b, ctx, quiet, "tmux", "%45", StateSuccess, nil)
+	settledChild(t, b, ctx, talked, "tmux", "%44", model.StateSuccess, nil)
+	settledChild(t, b, ctx, quiet, "tmux", "%45", model.StateSuccess, nil)
 
 	now = start.Add(10 * time.Second)
 	b.CloseLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
@@ -662,8 +665,8 @@ func TestATabAPersonSentAMessageToIsLeftOpen(t *testing.T) {
 		}
 	}
 	body, said := latestEvent(t, b, ctx, "task.child.linger.left", talked)
-	if why, _ := body["why"].(string); !said || why != LingerReasonPersonMessage {
-		t.Errorf("left event %v, want the reason %q", body, LingerReasonPersonMessage)
+	if why, _ := body["why"].(string); !said || why != beatsvc.LingerReasonPersonMessage {
+		t.Errorf("left event %v, want the reason %q", body, beatsvc.LingerReasonPersonMessage)
 	}
 	if _, owed := lingerOwed(t, b, ctx, talked); owed {
 		t.Error("the tab a person wrote to is still owed a close")

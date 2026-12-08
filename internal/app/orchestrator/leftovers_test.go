@@ -7,6 +7,9 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -16,12 +19,12 @@ import (
 // with nothing left over, says nothing at all.
 func TestTheFinishedLineCarriesWhatIsLeftOver(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 		},
 	})
-	r := Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", State: StateSuccess,
-		Notice: &Notice{ID: "n1"},
+	r := brokerstate.Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", State: model.StateSuccess,
+		Notice: &model.Notice{ID: "n1"},
 		Result: &taskdir.Result{Status: "success", Leftovers: []work.Leftover{
 			{Title: "the four daemon defects", Why: "out of time"},
 			{Title: "the half-done feature"},
@@ -66,7 +69,7 @@ func TestTheFinishedLineCarriesWhatIsLeftOver(t *testing.T) {
 	if strings.Contains(b.FinishedLine(quiet, "n1"), "leftover") {
 		t.Error("a delivery with no leftovers still said something")
 	}
-	timedOut := Record{ID: r.ID, Title: r.Title, State: StateTimeout, Verdict: "passed its timeout"}
+	timedOut := brokerstate.Record{ID: r.ID, Title: r.Title, State: model.StateTimeout, Verdict: "passed its timeout"}
 	if strings.Contains(b.FinishedLine(timedOut, ""), "leftover") {
 		t.Error("a task with no result named leftovers")
 	}
@@ -77,13 +80,13 @@ func TestTheFinishedLineCarriesWhatIsLeftOver(t *testing.T) {
 // writes, which is how this whole path would have been inert.
 func TestTheBriefingAsksForLeftoversWithoutRequiringThem(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 		},
 	})
-	r := Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", Kind: "custom",
+	r := brokerstate.Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", Kind: "custom",
 		TimeoutMinutes: 30, ProjectDir: "/p", Assistant: "claude",
-		Root: &RootRef{SessionID: "conv", Assistant: "claude"}}
+		Root: &model.RootRef{SessionID: "conv", Assistant: "claude"}}
 	brief := b.ChildBrief(r, "/p")
 	for _, want := range []string{`"leftovers"`, "suggested_acceptance", "It is optional",
 		"not a new obligation", "Leave it out when you finished everything you were asked.",

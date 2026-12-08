@@ -1,9 +1,11 @@
 package workmetrics
 
-import "github.com/sainteye/clawdline/internal/app/orchestrator"
+import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+)
 
 func (b graphBuilder) addRoots(s snapshot) {
-	roots := make(map[string]orchestrator.RootAssignment)
+	roots := make(map[string]model.RootAssignment)
 	knownReports := make(map[string]string)
 	for _, row := range s.roots {
 		a := row.val

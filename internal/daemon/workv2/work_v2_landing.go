@@ -9,7 +9,7 @@ import (
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -221,7 +221,7 @@ func noLandingWithLanding(reason string, landing *workV2LandingRequest) *app.Wor
 // facts as they stand after it — so a branch merged a moment ago counts
 // without waiting for the beat's next look. A look that fails changes
 // nothing; what it found is kept for the refusal the step may still give.
-func (s *workCore) detectItemLandings(ctx context.Context, id string) (app.FinishFactsV2, []orchestrator.LandingDetection, error) {
+func (s *workCore) detectItemLandings(ctx context.Context, id string) (app.FinishFactsV2, []beatsvc.LandingDetection, error) {
 	facts, err := s.workV2().FinishFacts(ctx, id)
 	if err != nil || len(facts.Pending) == 0 {
 		return facts, nil, err
@@ -238,7 +238,7 @@ func (s *workCore) detectItemLandings(ctx context.Context, id string) (app.Finis
 
 // withDetections adds what the detector found to a refusal for want of a
 // landing, so the root reads why a merge it believes it made did not count.
-func withDetections(err error, found []orchestrator.LandingDetection) error {
+func withDetections(err error, found []beatsvc.LandingDetection) error {
 	var we *app.WorkError
 	if !errors.As(err, &we) || (we.Code != "landing_required" && we.Code != "invalid_transition") {
 		return err
@@ -340,7 +340,7 @@ func (s *workCore) agentFinishItem(w http.ResponseWriter, r *http.Request, id st
 		refuse(withDetections(err, detections))
 		return
 	}
-	s.runtime.Broker.RunEffects(r.Context(), changed.EffectIDs)
+	s.runtime.Broker.RunRecorded(r.Context(), changed.EffectIDs)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(answer)
 }

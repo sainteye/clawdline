@@ -10,7 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -391,7 +391,7 @@ func TestPeerDispatchedWorkLandsInTheMainChat(t *testing.T) {
 		return err == nil && x.Conversation.ActiveTurnID == ""
 	})
 
-	if _, err := f.o.Broker.Settle(ctx, link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Header fixed."}); err != nil {
+	if _, err := f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Header fixed."}); err != nil {
 		t.Fatal(err)
 	}
 	wake := fixtureReceive(t, f.p.sent)

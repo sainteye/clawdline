@@ -9,18 +9,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func writeWorkerFile(t *testing.T, r Record, name, body string) {
+func writeWorkerFile(t *testing.T, r brokerstate.Record, name, body string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(r.Worktree.Path, name), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func checkWorkerRecovery(t *testing.T, r Record, want string) {
+func checkWorkerRecovery(t *testing.T, r brokerstate.Record, want string) {
 	t.Helper()
 	saved := r.Preservation
 	if saved == nil || saved.Branch != r.Worktree.Branch || saved.Commit == "" || r.Worktree.Head != saved.Commit {
@@ -49,8 +53,8 @@ func TestBotSettlementPreservesStagedAndWorkingChanges(t *testing.T) {
 			packGit(t, r.Worktree.Path, "add", "a.go")
 			writeWorkerFile(t, r, "a.go", "latest working file\n")
 			writeWorkerFile(t, r, "new.go", "untracked work\n")
-			var terminal AssistantWorkSnapshot
-			capture := func(_ context.Context, s AssistantWorkSnapshot) error {
+			var terminal botsvc.AssistantWorkSnapshot
+			capture := func(_ context.Context, s botsvc.AssistantWorkSnapshot) error {
 				if !s.Link.FinishedAt.IsZero() {
 					terminal = s
 					if got := packGit(t, r.Worktree.Repository, "show", r.Worktree.Branch+":a.go"); got != "latest working file" {
@@ -61,11 +65,11 @@ func TestBotSettlementPreservesStagedAndWorkingChanges(t *testing.T) {
 			}
 			bridge := testBridge(b)
 			bridge.OnWorkCompleted, bridge.OnWorkChanged = capture, capture
-			wantState, endReason := StateSuccess, ""
+			wantState, endReason := model.StateSuccess, ""
 			switch name {
 			case "cancel":
-				wantState = StateCancelled
-				if _, err := b.CancelTask(ctx, r.ID, "duplicate", "test", CancelCaller{Person: true, Principal: "local"}); err != nil {
+				wantState = model.StateCancelled
+				if _, err := b.CancelTask(ctx, r.ID, "duplicate", "test", dispatchsvc.CancelCaller{Person: true, Principal: "local"}); err != nil {
 					t.Fatal(err)
 				}
 			case "review expiry":
@@ -112,7 +116,7 @@ func TestBotSettlementPreservesWorkingVersionOfForceAddedFile(t *testing.T) {
 	writeWorkerFile(t, r, "draft.tmp", "working draft\n")
 	writeWorkerFile(t, r, "ignored.tmp", "outside the index\n")
 
-	cancelled, err := b.CancelTask(ctx, r.ID, "preserve draft", "draft", CancelCaller{Person: true, Principal: "local"})
+	cancelled, err := b.CancelTask(ctx, r.ID, "preserve draft", "draft", dispatchsvc.CancelCaller{Person: true, Principal: "local"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +151,7 @@ func TestBotSettlementSavesVerifiedPatchWhenBranchCannotAdvance(t *testing.T) {
 	if err != nil || first == nil || first.Patch == "" {
 		t.Fatalf("interrupted settlement did not publish a patch: %+v %v", first, err)
 	}
-	cancelled, err := b.CancelTask(ctx, r.ID, "test recovery", "patch", CancelCaller{Person: true, Principal: "local"})
+	cancelled, err := b.CancelTask(ctx, r.ID, "test recovery", "patch", dispatchsvc.CancelCaller{Person: true, Principal: "local"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +177,8 @@ func TestBotSettlementLeavesWorkerOpenWhenSnapshotCannotBeSaved(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	r, _, _ := startAssistantReview(t, b, ctx, q)
 	writeWorkerFile(t, r, ".gitattributes", "*.go filter=unverified\n")
-	_, err := b.CancelTask(ctx, r.ID, "test recovery failure", "unsaved", CancelCaller{Person: true, Principal: "local"})
-	var refusal Refusal
+	_, err := b.CancelTask(ctx, r.ID, "test recovery failure", "unsaved", dispatchsvc.CancelCaller{Person: true, Principal: "local"})
+	var refusal model.Refusal
 	if !errors.As(err, &refusal) || refusal.Code != "work_preservation_unavailable" {
 		t.Fatalf("unsafe snapshot did not produce a typed refusal: %v", err)
 	}
@@ -188,7 +192,7 @@ func TestBotSettlementLeavesWorkerOpenWhenSnapshotCannotBeSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeWorkerFile(t, r, "a.go", "safe to snapshot\n")
-	cancelled, err := b.CancelTask(ctx, r.ID, "test recovery failure", "unsaved", CancelCaller{Person: true, Principal: "local"})
+	cancelled, err := b.CancelTask(ctx, r.ID, "test recovery failure", "unsaved", dispatchsvc.CancelCaller{Person: true, Principal: "local"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +209,7 @@ func TestBotPreservationRetryFindsExistingWIPWithoutMovingTheBranch(t *testing.T
 	if err != nil || first == nil || first.Commit == "" {
 		t.Fatalf("interrupted first settlement did not save work: %+v, %v", first, err)
 	}
-	cancelled, err := b.CancelTask(ctx, r.ID, "resume settlement", "retry", CancelCaller{Person: true, Principal: "local"})
+	cancelled, err := b.CancelTask(ctx, r.ID, "resume settlement", "retry", dispatchsvc.CancelCaller{Person: true, Principal: "local"})
 	if err != nil || cancelled.Record.Preservation == nil || cancelled.Record.Preservation.Commit != first.Commit {
 		t.Fatalf("retry did not report the original WIP: %+v, %v", cancelled.Record.Preservation, err)
 	}

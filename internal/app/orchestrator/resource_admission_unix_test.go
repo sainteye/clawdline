@@ -14,6 +14,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -33,7 +37,7 @@ func TestUnknownResourceMeasurementDoesNotStartLegacyCleanup(t *testing.T) {
 	b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		return taskresource.Usage{}, errors.New("source measurement unavailable")
 	}
-	err := b.AdmitHeavyResources(ctx)
+	err := b.ResourceService().AdmitHeavy(ctx)
 	if refusalCode(err) != "resource_legacy_measurement_unknown" {
 		t.Fatal(err)
 	}
@@ -52,12 +56,12 @@ func TestCallbackRefusalRetainsResourceLookupCauseAndDeadlineAfterAttemptEnds(t 
 			enableTestResources(t, b)
 			id := "e9100000-0000-4000-8000-000000000001"
 			r, files := stranded(t, b, ctx, id, 0)
-			r.Callback.Intent = CallbackIntentHeavy
+			r.Callback.Intent = dispatchsvc.CallbackIntentHeavy
 			r.Repository, r.ProjectDir = r.Callback.Dir, r.Callback.Dir
-			if err := b.Save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
+			if err := b.Save(ctx, r, brokerstate.HashSecret("fixture"), "task.briefed"); err != nil {
 				t.Fatal(err)
 			}
-			probe, err := b.Resources.Managed.Allocate(ctx, ResourceOwnerScope(), "task", r.ID, taskresource.Cache)
+			probe, err := b.Resources.Managed.Allocate(ctx, resourcesvc.ResourceOwnerScope(), "task", r.ID, taskresource.Cache)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -69,12 +73,12 @@ func TestCallbackRefusalRetainsResourceLookupCauseAndDeadlineAfterAttemptEnds(t 
 				} else {
 					<-c.Done()
 				}
-				_, err := b.Resources.Managed.Plan(c, ResourceOwnerScope(), []string{probe.Resource.ID})
+				_, err := b.Resources.Managed.Plan(c, resourcesvc.ResourceOwnerScope(), []string{probe.Resource.ID})
 				return taskresource.Usage{}, err
 			}
-			b.RunCallbackStart(attempt, ledger.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
+			b.RunCallbackStart(attempt, ledger.Effect{Kind: dispatchsvc.EffectCallbackStart, Subject: r.ID, Attempts: 0})
 			got, _, err := b.Record(ctx, r.ID)
-			if err != nil || got.State != StateFailure || !got.Callback.NotStarted || attempted(files) {
+			if err != nil || got.State != model.StateFailure || !got.Callback.NotStarted || attempted(files) {
 				t.Fatal("refusal lost or command attempted", got.State, err)
 			}
 			want := "resource_lookup_canceled"
@@ -115,10 +119,10 @@ func TestInnerLeaseRefusalDoesNotRewriteAnExecutedCallbackAsNeverStarted(t *test
 	t.Cleanup(func() {
 		release()
 		if current, _, err := b.Record(ctx, req.TaskID); err == nil && !current.State.Terminal() {
-			_, _ = b.CancelTask(ctx, req.TaskID, "finish isolated admission fixture", "", CancelCaller{Person: true, Principal: "local"})
+			_, _ = b.CancelTask(ctx, req.TaskID, "finish isolated admission fixture", "", dispatchsvc.CancelCaller{Person: true, Principal: "local"})
 		}
 	})
-	var running Record
+	var running brokerstate.Record
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var err error
@@ -138,8 +142,8 @@ func TestInnerLeaseRefusalDoesNotRewriteAnExecutedCallbackAsNeverStarted(t *test
 		return taskresource.Usage{}, context.DeadlineExceeded
 	}
 	leaseID := uuid.NewString()
-	_, err := b.Acquire(ctx, LeaseRequest{Resource: ResourceCompile, RequestID: leaseID, Holder: "fixture inner compile", CallbackTaskID: req.TaskID})
-	ref, ok := err.(Refusal)
+	_, err := b.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: leaseID, Holder: "fixture inner compile", CallbackTaskID: req.TaskID})
+	ref, ok := err.(model.Refusal)
 	if !ok || ref.Code != "resource_measurement_interrupted" {
 		t.Fatal(err)
 	}
@@ -153,7 +157,7 @@ func TestInnerLeaseRefusalDoesNotRewriteAnExecutedCallbackAsNeverStarted(t *test
 	}
 	release()
 	after = settledWithin(t, b, ctx, req.TaskID, 5*time.Second)
-	if after.State != StateFailure || after.Callback.NotStarted || after.Callback.Exit == nil || *after.Callback.Exit != 1 {
+	if after.State != model.StateFailure || after.Callback.NotStarted || after.Callback.Exit == nil || *after.Callback.Exit != 1 {
 		t.Fatal("executed failure became never-started", after.Callback, after.Verdict)
 	}
 	raw, err := os.ReadFile(filepath.Join(after.Dir, "artifacts", "started"))
@@ -168,10 +172,10 @@ func TestCompileLeaseDoesNotWaitForOptionalCacheTargetMaintenance(t *testing.T) 
 	id := "e9200000-0000-4000-8000-000000000001"
 	r, _ := stranded(t, b, ctx, id, 0)
 	r.Repository, r.ProjectDir = r.Callback.Dir, r.Callback.Dir
-	if err := b.Save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("fixture"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Resources.Managed.Allocate(ctx, ResourceOwnerScope(), "task", r.ID, taskresource.Cache); err != nil {
+	if _, err := b.Resources.Managed.Allocate(ctx, resourcesvc.ResourceOwnerScope(), "task", r.ID, taskresource.Cache); err != nil {
 		t.Fatal(err)
 	}
 	p := taskresource.DefaultPolicy()
@@ -188,7 +192,7 @@ func TestCompileLeaseDoesNotWaitForOptionalCacheTargetMaintenance(t *testing.T) 
 	attempt, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	lease, err := b.Acquire(attempt, LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "isolated cache target request"})
+	lease, err := b.Acquire(attempt, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: uuid.NewString(), Holder: "isolated cache target request"})
 	t.Logf("same compile request: measurements=%d owner_inspections=%d elapsed=%s context=%v", measurements, ownerCalls, time.Since(start), attempt.Err())
 	if err != nil || lease.State != "granted" || measurements != 1 || ownerCalls != 0 {
 		t.Fatalf("optional cleanup blocked compile slot: lease=%+v err=%v measurements=%d owners=%d", lease, err, measurements, ownerCalls)

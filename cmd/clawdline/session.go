@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -87,13 +88,13 @@ func sessionCommand(args []string) {
 		}
 		evidence = string(raw)
 	}
-	var landing orchestrator.SessionDeliveryLanding
+	var landing contract.BrokerSessionDeliveryLanding
 	if *landed != "" {
 		cwd, err := os.Getwd()
 		if err != nil {
 			fail(err)
 		}
-		landing = orchestrator.SessionDeliveryLanding{Commit: *landed, Checkout: cwd}
+		landing = contract.BrokerSessionDeliveryLanding{Commit: *landed, Checkout: cwd}
 	}
 	var close *session.ReportClose
 	if *closeDecision != "" || *closeReason != "" || *closeUntil != "" {
@@ -177,19 +178,19 @@ func readDeliveryEvidenceFile(path string) ([]byte, error) {
 	return raw, nil
 }
 
-func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing ...orchestrator.SessionDeliveryLanding) int {
-	var proof orchestrator.SessionDeliveryLanding
+func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing ...contract.BrokerSessionDeliveryLanding) int {
+	var proof contract.BrokerSessionDeliveryLanding
 	if len(landing) != 0 {
 		proof = landing[0]
 	}
 	return reportSessionWithClose(stdout, stderr, b, summary, conversation, terminal, evidence, getenv, proof, nil)
 }
 
-func reportSessionWithClose(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing orchestrator.SessionDeliveryLanding, close *session.ReportClose) int {
+func reportSessionWithClose(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing contract.BrokerSessionDeliveryLanding, close *session.ReportClose) int {
 	return reportSessionWithReport(stdout, stderr, b, summary, conversation, terminal, evidence, getenv, landing, close, nil)
 }
 
-func reportSessionWithReport(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing orchestrator.SessionDeliveryLanding, close *session.ReportClose, reportFiles []session.ReportFile) int {
+func reportSessionWithReport(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing contract.BrokerSessionDeliveryLanding, close *session.ReportClose, reportFiles []session.ReportFile) int {
 	var digest string
 	var commits int
 	if evidence != "" {

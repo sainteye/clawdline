@@ -14,7 +14,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/taskstore"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
@@ -30,8 +31,8 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 	id := "7ab00002-0000-4000-8000-000000000002"
 	end := time.Now().Truncate(time.Second)
 	deadline := end.Add(3 * time.Minute)
-	r := orchestrator.Record{ID: id, Title: "Completed task", Assistant: "claude",
-		State: orchestrator.StateSuccess, CreatedAt: end.Add(-time.Minute), FinishedAt: end,
+	r := brokerstate.Record{ID: id, Title: "Completed task", Assistant: "claude",
+		State: model.StateSuccess, CreatedAt: end.Add(-time.Minute), FinishedAt: end,
 		ChildTerminalID: "%1", ChildBackend: "tmux", Result: &taskdir.Result{Summary: "Retained after closing"}}
 	_, err := s.broker.Store.(*store.BrokerStore).Store.Tasks.Broker.CreateBrokerTaskTx(ctx, ledger.BrokerRow{ID: id, State: string(r.State),
 		Assistant: r.Assistant, CreatedAt: r.CreatedAt, Record: r.Encode()}, nil, nil, func(tx *taskstore.Tx) error {
@@ -42,7 +43,7 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Changing the setting applies to other tasks, not to a close already owed.
-	s.broker.Settings = orchestrator.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return -time.Second }}
+	s.broker.Settings = brokerstate.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return -time.Second }}
 	readDetail := func(want int64) {
 		t.Helper()
 		path := "/v1/orchestrator/tasks/" + id

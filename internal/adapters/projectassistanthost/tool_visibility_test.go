@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	network "github.com/sainteye/clawdline/internal/app/botnetwork"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -46,7 +46,7 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 			turn:      turn,
 			taskOwner: owner,
 			actor:     actor,
-			c:         orchestrator.AssistantCurrent{DispatchAllowed: hasDispatch},
+			c:         botsvc.AssistantCurrent{DispatchAllowed: hasDispatch},
 		}
 		w := NativeWork{
 			memoryCard: origin == pa.BotRequestOrigin || origin == pa.BotReplyOrigin,

@@ -14,6 +14,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -184,22 +186,22 @@ func newBrokerMachine(t *testing.T) *brokerMachine {
 	t.Setenv("CLAWDLINE_ISOLATED", "1")
 	m.git = &machineGit{repo: t.TempDir(), checkouts: make(map[string]*machineGitCheckout)}
 	m.host = Config{
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live: m.live, Launcher: &machineLauncher{},
-			Settings: &SettingsPolicyPortFuncs{OnProductLanguage: func() string { return "en" }},
-			Processes: &ProcessPortFuncs{
+			Settings: &brokerstate.SettingsPolicyPortFuncs{OnProductLanguage: func() string { return "en" }},
+			Processes: &brokerstate.ProcessPortFuncs{
 				OnCWDs: func(context.Context) ([]string, error) { return []string{m.state}, nil },
 				OnUses: func(context.Context, string) string { return "absent" },
 			},
-			TerminalIO: &TerminalPortFuncs{
+			TerminalIO: &brokerstate.TerminalPortFuncs{
 				OnType: m.typeLine,
 				OnScreen: func(context.Context, string) (string, bool) {
 					return "❯ ", true
 				},
 			},
 		},
-		Dispatch:     LaunchOptions{Executable: "clawdline-test", ScreenReadEvery: time.Millisecond},
-		Coordination: CoordinationOptions{LeaseLine: machineQueueCap, OpenWaits: machineWaitCap},
+		Dispatch:     dispatchsvc.LaunchOptions{Executable: "clawdline-test", ScreenReadEvery: time.Millisecond},
+		Coordination: dispatchsvc.CoordinationOptions{LeaseLine: machineQueueCap, OpenWaits: machineWaitCap},
 	}
 	m.reopen()
 	t.Cleanup(func() { m.must(m.db.Close()) })
@@ -211,9 +213,9 @@ func (m *brokerMachine) reopen() {
 	m.must(err)
 	m.db = db
 	cfg := m.host
-	cfg.Ledger = &TaskLedger{
+	cfg.Ledger = &brokerstate.TaskLedger{
 		Store: &machineEffectStore{BrokerStorePort: store.NewBrokerStore(db)}, Dir: m.state, Clock: func() time.Time { return m.now },
-		Resources: ResourceService{
+		Resources: resourcesvc.Service{
 			Projects: projects.BrokerProjects{}, Tasks: taskdir.New(m.state), Git: m.git,
 			ReclaimGrace: machineGrace,
 		},

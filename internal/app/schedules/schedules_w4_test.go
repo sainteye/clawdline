@@ -24,6 +24,10 @@ import (
 	domainschedule "github.com/sainteye/clawdline/internal/domain/schedule"
 	"github.com/sainteye/clawdline/internal/domain/session"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	_ "modernc.org/sqlite"
 )
 
@@ -130,16 +134,16 @@ func newW4(t *testing.T) *w4Fixture {
 	f := &w4Fixture{dir: dir, st: st, term: &w4Terminal{},
 		now: time.Date(2026, 9, 18, 9, 0, 30, 0, time.UTC)}
 	f.b = orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 			Dir:       dir,
 			Clock:     f.at,
 		},
-		Host: orchestrator.SessionHost{
+		Host: brokerstate.SessionHost{
 			Launcher:   f.term,
 			Live:       func(context.Context) []session.Session { return f.term.sessions() },
-			TerminalIO: &orchestrator.TerminalPortFuncs{OnType: f.term.typeLine},
+			TerminalIO: &brokerstate.TerminalPortFuncs{OnType: f.term.typeLine},
 		},
 	})
 	f.book = &ScheduleBook{
@@ -175,7 +179,7 @@ func (f *w4Fixture) schedule(t *testing.T, id, title string, task map[string]any
 }
 
 // dispatch sends an ordinary owned task through the broker's own route.
-func (f *w4Fixture) dispatch(t *testing.T, id string, claims []string) (orchestrator.Dispatched, error) {
+func (f *w4Fixture) dispatch(t *testing.T, id string, claims []string) (dispatchsvc.Dispatched, error) {
 	t.Helper()
 	brief, _ := json.Marshal(map[string]any{
 		"clawdline_protocol": 1, "task_id": id, "assistant": "claude", "project_dir": f.dir,
@@ -189,7 +193,7 @@ func (f *w4Fixture) dispatch(t *testing.T, id string, claims []string) (orchestr
 	if err := os.WriteFile(filepath.Join(dir, "task.json"), brief, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return f.b.Dispatch(context.Background(), orchestrator.DispatchRequest{
+	return f.b.Dispatch(context.Background(), dispatchsvc.DispatchRequest{
 		TaskID: id, Secret: strings.Repeat("ab", 32)})
 }
 
@@ -203,7 +207,7 @@ func (f *w4Fixture) runs(t *testing.T, schedule string) []domainschedule.RunReco
 }
 
 func brokerCode(err error) (string, map[string]any) {
-	var ref orchestrator.Refusal
+	var ref model.Refusal
 	if errors.As(err, &ref) {
 		return ref.Code, ref.Extra
 	}
@@ -248,7 +252,7 @@ func TestAScheduledRunAndADispatchedTaskRefuseEachOther(t *testing.T) {
 	}
 
 	// The other way round: a live run holds its claims against a dispatch.
-	if _, err := f.b.Settle(ctx, owned, orchestrator.StateSuccess, "", nil); err != nil {
+	if _, err := f.b.Settle(ctx, owned, model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if reply := f.book.Run(ctx, blocked); !reply.OK() {
@@ -369,7 +373,7 @@ func TestARunThatNeverReportsTimesOutAndFreesItsSchedule(t *testing.T) {
 		t.Fatalf("the broker's pass timed out %d task(s), want the run", pass.TimedOut)
 	}
 	ended, _, err := f.b.Record(ctx, first)
-	if err != nil || ended.State != orchestrator.StateTimeout || ended.Result != nil {
+	if err != nil || ended.State != model.StateTimeout || ended.Result != nil {
 		t.Fatalf("the run ended as %q (result %v, err %v)", ended.State, ended.Result, err)
 	}
 	day3 := f.book.Beat(ctx)
@@ -377,7 +381,7 @@ func TestARunThatNeverReportsTimesOutAndFreesItsSchedule(t *testing.T) {
 		t.Fatalf("day 3, with the run timed out: %+v", day3)
 	}
 	runs := f.runs(t, id)
-	if len(runs) != 2 || runs[0].TaskID == first || runs[1].State != string(orchestrator.StateTimeout) {
+	if len(runs) != 2 || runs[0].TaskID == first || runs[1].State != string(model.StateTimeout) {
 		t.Fatalf("runs after day 3: %+v", runs)
 	}
 }
@@ -473,7 +477,7 @@ func TestAFullMachineHandsTheOccurrenceBack(t *testing.T) {
 	if runs := f.runs(t, id); len(runs) != 0 {
 		t.Fatalf("a refused run stayed linked: %+v", runs)
 	}
-	if _, err := f.b.Settle(ctx, fill[0], orchestrator.StateSuccess, "", nil); err != nil {
+	if _, err := f.b.Settle(ctx, fill[0], model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if p := f.book.Beat(ctx); p.Due != 1 || p.Fired != 1 {

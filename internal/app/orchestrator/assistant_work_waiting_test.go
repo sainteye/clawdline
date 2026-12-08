@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -18,9 +20,9 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	var mu sync.Mutex
 	var seen []pa.WorkState
-	b.Bots.AssistantBridge = &AssistantBridgeFuncs{
-		OnWorkChanged: func(context.Context, AssistantWorkSnapshot) error { return nil },
-		OnWorkCompleted: func(_ context.Context, s AssistantWorkSnapshot) error {
+	b.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
+		OnWorkChanged: func(context.Context, botsvc.AssistantWorkSnapshot) error { return nil },
+		OnWorkCompleted: func(_ context.Context, s botsvc.AssistantWorkSnapshot) error {
 			mu.Lock()
 			defer mu.Unlock()
 			seen = append(seen, s.Link.State)
@@ -29,23 +31,23 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	id := "b0a10001-0000-4000-8000-000000000001"
-	r := Record{
-		Protocol:        Protocol,
+	r := brokerstate.Record{
+		Protocol:        brokerstate.Protocol,
 		ID:              id,
 		Assistant:       "claude",
 		Title:           "waiting child",
-		State:           StateSpawning,
+		State:           model.StateSpawning,
 		CreatedAt:       now,
 		Claims:          []string{},
 		TimeoutMinutes:  60,
 		SpawnedAt:       now,
-		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}},
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}},
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := b.Mutate(ctx, id, "task.spawned", func(r *Record) error {
+		if _, err := b.Mutate(ctx, id, "task.spawned", func(r *brokerstate.Record) error {
 			r.AwaitingDialogSince = now
 			return nil
 		}); err != nil {
@@ -69,7 +71,7 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 	if got := wait(1); len(got) != 1 || got[0] != pa.WorkWaitingForPerson {
 		t.Fatalf("host deliveries %v, want one waiting", got)
 	}
-	if _, err := b.Settle(ctx, id, StateCancelled, "", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateCancelled, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := wait(2); len(got) != 2 || got[1] != pa.WorkFailed {
@@ -82,26 +84,26 @@ func TestBotLandingRetriesProjectionWithoutAnotherReview(t *testing.T) {
 	now := b.Now()
 	b.Clock = func() time.Time { return now }
 	id := "b0a10001-0000-4000-8000-000000000002"
-	r := Record{
-		Protocol:        Protocol,
+	r := brokerstate.Record{
+		Protocol:        brokerstate.Protocol,
 		ID:              id,
 		Assistant:       "claude",
 		Title:           "Synthetic result",
-		State:           StateSuccess,
+		State:           model.StateSuccess,
 		CreatedAt:       now,
 		FinishedAt:      now,
 		Claims:          []string{},
 		TimeoutMinutes:  60,
-		Landing:         &Landing{State: LandingPending},
-		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}},
+		Landing:         &brokerstate.Landing{State: model.LandingPending},
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}},
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.finished"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.finished"); err != nil {
 		t.Fatal(err)
 	}
 	var deliveries, reviews atomic.Int32
-	b.Bots.AssistantBridge = &AssistantBridgeFuncs{
-		OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
-			if snapshot.Link.Landing != string(LandingAbandoned) {
+	b.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
+		OnWorkChanged: func(_ context.Context, snapshot botsvc.AssistantWorkSnapshot) error {
+			if snapshot.Link.Landing != string(model.LandingAbandoned) {
 				t.Errorf("landing projection = %s", snapshot.Link.Landing)
 			}
 			if deliveries.Add(1) == 1 {
@@ -109,9 +111,9 @@ func TestBotLandingRetriesProjectionWithoutAnotherReview(t *testing.T) {
 			}
 			return nil
 		},
-		OnWorkCompleted: func(context.Context, AssistantWorkSnapshot) error { reviews.Add(1); return nil },
+		OnWorkCompleted: func(context.Context, botsvc.AssistantWorkSnapshot) error { reviews.Add(1); return nil },
 	}
-	if _, err := b.Land(ctx, id, LandingRequest{State: string(LandingAbandoned), Note: "Superseded fixture", Machine: true}); err != nil {
+	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: string(model.LandingAbandoned), Note: "Superseded fixture", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(unattendedPending + time.Second)

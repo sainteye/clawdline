@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 )
 
 var dispatchPolicySettingsMu sync.Mutex
@@ -26,7 +26,7 @@ func (s *Service) dispatchPolicySettings(w http.ResponseWriter, r *http.Request)
 	}
 	dispatchPolicySettingsMu.Lock()
 	defer dispatchPolicySettingsMu.Unlock()
-	path := filepath.Join(s.stateDir, orchestrator.PolicyLocalFile)
+	path := filepath.Join(s.stateDir, dispatchsvc.PolicyLocalFile)
 	read := func() (string, string, string, string, error) {
 		if info, err := os.Lstat(path); err == nil {
 			if !info.Mode().IsRegular() {
@@ -38,7 +38,7 @@ func (s *Service) dispatchPolicySettings(w http.ResponseWriter, r *http.Request)
 		} else if !os.IsNotExist(err) {
 			return "", "", "", "", err
 		}
-		base, local, source := orchestrator.ReadPolicy(s.stateDir)
+		base, local, source := dispatchsvc.ReadPolicy(s.stateDir)
 		digest := sha256.Sum256([]byte(source.Local + "\n" + local))
 		return base, local, source.Local, hex.EncodeToString(digest[:]), nil
 	}
