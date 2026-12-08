@@ -14,6 +14,10 @@ import (
 )
 
 // Acknowledge stops the completion notice.
+//
+// It is the last rung of the receipt chain the whole product is built on:
+// accepted, executed, delivered, observed, acknowledged. A transport success
+// proves the fourth at best, so this is the only thing that ends the resend.
 func (b *Service) Acknowledge(ctx context.Context, id, noticeID string) (changed bool, err error) {
 	if _, _, err := b.tasks.Record(ctx, id); err != nil {
 		if ref, ok := err.(model.Refusal); ok && ref.Code == "orchestrator_store_unavailable" {
@@ -22,6 +26,7 @@ func (b *Service) Acknowledge(ctx context.Context, id, noticeID string) (changed
 		if brokerstate.IsUnreadable(err) {
 			return false, err
 		}
+		// The one route whose 404 names the id, as the Swift app's does.
 		return false, model.RefuseRaw(http.StatusNotFound, "not_found", "No task named "+id+".")
 	}
 	for tries := 0; tries < 4; tries++ {
