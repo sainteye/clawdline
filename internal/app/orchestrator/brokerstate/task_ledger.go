@@ -130,10 +130,10 @@ const StateUnreadable State = "unreadable"
 // rather than a 404 or a 500: the id is taken, and nothing may be done to it
 // until somebody can say what it holds.
 func (b *TaskLedger) Record(ctx context.Context, id string) (Record, string, error) {
-	st := b.Store
-	if st == nil {
+	if b == nil || b.Store == nil {
 		return Record{}, "", StoreError(errLedgerStoreUnavailable)
 	}
+	st := b.Store
 	row, err := st.BrokerTask(ctx, id)
 	if errors.Is(err, ledger.ErrNoTask) {
 		return Record{}, "", notFoundTask()
@@ -183,6 +183,17 @@ func (b *TaskLedger) Save(ctx context.Context, r Record, secretHash string, kind
 // recorded as intent in the same transaction and run after it (outbox.go in
 // the store, effects.go here). Their ids come back, owned by this broker.
 func (b *TaskLedger) Create(ctx context.Context, r Record, secretHash string, effects ...ledger.Effect) ([]int64, error) {
+	ids, err := b.CommitTaskCreation(ctx, r, secretHash, effects...)
+	if err != nil {
+		return nil, err
+	}
+	b.PublishTaskCreated(r)
+	return ids, nil
+}
+
+// CommitTaskCreation writes the task without calling observers. Child
+// admission holds its gate across this transaction and publishes afterward.
+func (b *TaskLedger) CommitTaskCreation(ctx context.Context, r Record, secretHash string, effects ...ledger.Effect) ([]int64, error) {
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
 	record, texts := r.stored()
 	at := b.Now()
@@ -218,11 +229,15 @@ func (b *TaskLedger) Create(ctx context.Context, r Record, secretHash string, ef
 	if err != nil {
 		return nil, StoreError(err)
 	}
+	return ids, nil
+}
+
+// PublishTaskCreated notifies observers after the task has been committed.
+func (b *TaskLedger) PublishTaskCreated(r Record) {
 	if b.Outbox.WorkUnitEdge != nil && r.Callback == nil {
 		b.Outbox.WorkUnitEdge(r.ID, "start", string(r.State), r.CreatedAt)
 	}
 	b.TaskListChanged()
-	return ids, nil
 }
 
 // SaveWith is save that also opens the task's completion envelope, in the

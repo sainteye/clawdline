@@ -27,18 +27,6 @@ type Service[R any] struct {
 	TaskListChanged       func()
 	RootAssignmentSettled func(context.Context, model.RootAssignment)
 	EffectFault           func(point string, e ledger.Effect)
-
-	afterDeadLetterPush func()
-}
-
-// ObserveDeadLetterPush installs a completion observer before running the
-// notice pump. The observer is called after its asynchronous push attempt.
-func (s *Service[R]) ObserveDeadLetterPush(fn func()) { s.afterDeadLetterPush = fn }
-
-func (s *Service[R]) DeadLetterPushed() {
-	if s.afterDeadLetterPush != nil {
-		s.afterDeadLetterPush()
-	}
 }
 
 // TaskChanged signals a write after it commits. The reader may read the

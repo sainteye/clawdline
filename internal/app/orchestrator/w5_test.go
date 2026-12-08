@@ -233,8 +233,7 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 	type push struct{ title, body, terminal, tag string }
 	var pushes []push
 	var mu sync.Mutex
-	done := make(chan struct{}, 4)
-	b.Outbox.ObserveDeadLetterPush(func() { done <- struct{}{} })
+	pushesDone := watchDeadLetterPushes(b)
 	b.testNotifications().OnPush = func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -258,11 +257,7 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 		t.Fatalf("notice is %+v", after.Notice)
 	}
 	// The push runs off the pass that decided the dead letter.
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the dead letter's push never finished")
-	}
+	pushesDone.wait(t, 1)
 	mu.Lock()
 	defer mu.Unlock()
 	if len(pushes) != 1 || pushes[0].title != productcopy.Format("en", "dead.title", nil) || pushes[0].tag != "dead-letter-"+r.ID ||
@@ -283,6 +278,8 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 // name, and once re-armed with the root back is delivered.
 func TestADeadLetterCanBeRearmedByHand(t *testing.T) {
 	b, ctx := newTestBroker(t)
+	pushes := watchDeadLetterPushes(b)
+	t.Cleanup(func() { pushes.wait(t, 1) })
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	here := false

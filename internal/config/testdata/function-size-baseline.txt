@@ -35,7 +35,7 @@ internal/adapters/subagents/reader.go	Reader.readClaude	104	35
 internal/app/browserbridge/bridge.go	Bridge.run	140	46
 internal/app/orchestrator/beatsvc/landing_receipt.go	Maintenance.ApplyLanding	137	52
 internal/app/orchestrator/dispatchsvc/callback.go	Service.StartCallback	105	36
-internal/app/orchestrator/dispatchsvc/dispatch.go	Service.Dispatch	162	58
+internal/app/orchestrator/dispatchsvc/dispatch.go	Service.Dispatch	119	40
 internal/app/orchestrator/dispatchsvc/draft.go	Service.admitOwned	109	42
 internal/app/orchestrator/dispatchsvc/handoff_pack.go	Coordination.writeHandoffPack	105	29
 internal/app/orchestrator/dispatchsvc/handoffs.go	Coordination.OpenHandoff	128	41

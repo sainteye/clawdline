@@ -131,7 +131,7 @@ func (b *Maintenance) ReadInventory(ctx context.Context, project string, claims 
 // RepositoryOf resolves a caller's directory to the repository the answer is
 // about, refusing in the Swift app's words when it is not one.
 func (b *Maintenance) RepositoryOf(ctx context.Context, project string) (string, error) {
-	if project == "" || !strings.HasPrefix(project, "/") {
+	if !strings.HasPrefix(project, "/") || b.tasks.Resources.Git == nil {
 		return "", brokerstate.Refuse(http.StatusBadRequest, "bad_request",
 			"project must be an absolute path inside a Git repository.")
 	}

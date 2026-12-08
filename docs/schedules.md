@@ -379,7 +379,7 @@ its `revision`. Between (2) and (3) two more steps run, in this order:
 
 So the hook is never active while pointing at a schedule that does not exist: it is paused from (2a) until
 the target has bound the copy. Deleting the source in (3) drops the source's local binding in the same
-transaction (`DeleteScheduleFile`, `internal/adapters/store/schedules.go`); a binding whose schedule row is
+transaction (`DeleteScheduleFile`, `internal/adapters/schedulestore/schedules.go`); a binding whose schedule row is
 already gone no longer refuses the same hook when it is bound again later — rows daemons before this left
 behind (`TestAWebhookBindingLeavesWithItsSchedule`). A claim for a moved hook cannot reach the source in the
 meantime: Cloud claims only deliveries stamped with the claimant's `machine_id`

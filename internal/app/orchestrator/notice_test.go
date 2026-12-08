@@ -107,6 +107,8 @@ func TestADeliveredNoticeIsNotTypedAgainInsideAMinute(t *testing.T) {
 // doing — and the envelope nobody took is on the list a person reads.
 func TestADeliveredNoticeStopsAtItsLimitAndIsListed(t *testing.T) {
 	b, ctx := newTestBroker(t)
+	pushes := watchDeadLetterPushes(b)
+	t.Cleanup(func() { pushes.wait(t, 1) })
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	typed := 0
@@ -244,8 +246,7 @@ func TestAHeldNoticeIsBoundedAndSaysWhyInItsPush(t *testing.T) {
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return draftedComposer, true }
 	var mu sync.Mutex
 	bodies := []string{}
-	done := make(chan struct{}, 4)
-	b.Outbox.ObserveDeadLetterPush(func() { done <- struct{}{} })
+	pushesDone := watchDeadLetterPushes(b)
 	b.testNotifications().OnPush = func(_ context.Context, _, body, _, _ string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -273,11 +274,7 @@ func TestAHeldNoticeIsBoundedAndSaysWhyInItsPush(t *testing.T) {
 	if after.Notice.LastError == nil || after.Notice.LastError.Code != holdComposer.Code {
 		t.Fatalf("the dead letter does not say what held it: %+v", after.Notice.LastError)
 	}
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the dead letter's push never finished")
-	}
+	pushesDone.wait(t, 1)
 	mu.Lock()
 	defer mu.Unlock()
 	if len(bodies) != 1 || !strings.Contains(bodies[0], heldReasonLanguage("en", holdComposer.Code)) {
@@ -398,8 +395,7 @@ func TestAMenuHoldHasACeilingAndSaysSo(t *testing.T) {
 	b.Live = rootAt(&state)
 	var mu sync.Mutex
 	bodies := []string{}
-	done := make(chan struct{}, 4)
-	b.Outbox.ObserveDeadLetterPush(func() { done <- struct{}{} })
+	pushesDone := watchDeadLetterPushes(b)
 	b.testNotifications().OnPush = func(_ context.Context, _, body, _, _ string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -425,11 +421,7 @@ func TestAMenuHoldHasACeilingAndSaysSo(t *testing.T) {
 		!strings.Contains(e.Message, maxChoosingHold.String()) {
 		t.Fatalf("the dead letter does not say it hit the ceiling: %+v", e)
 	}
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the dead letter's push never finished")
-	}
+	pushesDone.wait(t, 1)
 	mu.Lock()
 	if len(bodies) != 1 || !strings.Contains(bodies[0], heldReasonLanguage("en", holdChoosing.Code)) {
 		t.Fatalf("the push does not say the root was waiting on an answer: %+v", bodies)
@@ -459,6 +451,8 @@ func TestAMenuHoldHasACeilingAndSaysSo(t *testing.T) {
 // did not answer is not helped by a tenth copy.
 func TestADeadLetterIsTypedOnceMoreWhenItsRootTurnsIdle(t *testing.T) {
 	b, ctx := newTestBroker(t)
+	pushes := watchDeadLetterPushes(b)
+	t.Cleanup(func() { pushes.wait(t, 1) })
 	now := time.Date(2026, 9, 25, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	typed := 0

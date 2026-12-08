@@ -10,9 +10,40 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
+
+func TestPartialBrokerRefusesUnavailablePorts(t *testing.T) {
+	ctx := t.Context()
+	var b Broker
+	if _, _, err := b.Record(ctx, machineID('c', 0)); refusalCode(err) != "orchestrator_store_unavailable" {
+		t.Fatalf("zero-value broker returned %v", err)
+	}
+	if _, err := New(Config{}).ReadInventory(ctx, "/", nil); refusalCode(err) != "bad_request" {
+		t.Fatalf("inventory without Git returned %v", err)
+	}
+}
+
+func TestResourceServiceReadsReplacementStore(t *testing.T) {
+	b, ctx := newTestBroker(t)
+	s := b.ResourceService()
+	id := machineID('c', 0)
+	if row, ok := s.ArtifactsExpired(ctx, id); ok {
+		t.Fatalf("empty store reported an artifact removal: %+v", row)
+	}
+	other, _ := newTestBroker(t)
+	if _, err := other.Store.MarkReclaim(ctx, ledger.Reclaim{
+		Task: id, Subject: ReclaimTaskArtifacts, Outcome: ReclaimRemoved, Reason: WhyArtifactRetention, LastAt: time.Now(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b.Store = other.Store
+	if row, ok := s.ArtifactsExpired(ctx, id); !ok || row.Task != id {
+		t.Fatalf("replacement store's artifact removal was not read: %+v", row)
+	}
+}
 
 func TestExtraPortsFailClosedAndDefaults(t *testing.T) {
 	ctx := context.Background()

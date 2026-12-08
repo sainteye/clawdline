@@ -3,9 +3,12 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -76,10 +79,15 @@ func (m *brokerMachine) dispatch(slot int, fail bool) {
 
 func (m *brokerMachine) freshDispatchRequest(slot int) DispatchRequest {
 	m.t.Helper()
+	return m.prepareDispatchRequest(slot, slot, IsolationNone)
+}
+
+func (m *brokerMachine) prepareDispatchRequest(slot, root int, isolation string) DispatchRequest {
+	m.t.Helper()
 	id := machineID('c', slot)
 	writeBrief(m.t, m.broker, id, m.project, map[string]any{
-		"isolation": "none", "claims": []string{machineClaims[slot]},
-		"root": map[string]any{"session_id": machineID('b', slot), "assistant": "claude"},
+		"isolation": isolation, "claims": []string{machineClaims[slot]},
+		"root": map[string]any{"session_id": machineID('b', root), "assistant": "claude"},
 	})
 	inv, err := m.broker.ReadInventory(m.ctx, m.project, nil)
 	// The inventory route currently recognizes slash-rooted repositories.
@@ -246,39 +254,88 @@ func machineCount(occurred bool) int {
 
 type machineAdmissionBarrier struct {
 	BrokerStorePort
-	firstID string
-	atWrite chan struct{}
-	resume  chan struct{}
+	firstID   string
+	atWrite   chan struct{}
+	resume    chan struct{}
+	planned   chan struct{}
+	planOnce  sync.Once
+	committed atomic.Bool
 }
 
 func (s *machineAdmissionBarrier) CreateBrokerTaskTx(ctx context.Context, row ledger.BrokerRow, events []ledger.Event, effects []ledger.Effect, also func(ports.BrokerTaskTx) error) ([]int64, error) {
-	if row.ID == s.firstID {
-		close(s.atWrite)
-		select {
-		case <-s.resume:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	if row.ID != s.firstID {
+		return s.BrokerStorePort.CreateBrokerTaskTx(ctx, row, events, effects, also)
 	}
-	return s.BrokerStorePort.CreateBrokerTaskTx(ctx, row, events, effects, also)
+	close(s.atWrite)
+	select {
+	case <-s.resume:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	ids, err := s.BrokerStorePort.CreateBrokerTaskTx(ctx, row, events, effects, also)
+	s.committed.Store(err == nil)
+	return ids, err
 }
 
-func TestConcurrentSharedClaimsHaveOneAdmission(t *testing.T) {
-	m := newBrokerMachine(t)
-	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
+func (s *machineAdmissionBarrier) Owner() string {
+	select {
+	case <-s.atWrite:
+		s.planOnce.Do(func() { close(s.planned) })
+	default:
+	}
+	return s.BrokerStorePort.Owner()
+}
+
+func (s *machineAdmissionBarrier) BrokerTasksInState(ctx context.Context, states []string) ([]ledger.BrokerRow, error) {
+	if _, contender := ctx.(*machineAdmissionContext); contender && !s.committed.Load() {
+		return nil, errors.New("contender read live tasks before the first admission committed")
+	}
+	return s.BrokerStorePort.BrokerTasksInState(ctx, states)
+}
+
+// Observe the contender's cancellation channel after it completes planning.
+// After Owner, the ordinary dispatch's next cancellation wait is admission.
+type machineAdmissionContext struct {
+	context.Context
+	planned <-chan struct{}
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (c *machineAdmissionContext) Done() <-chan struct{} {
+	select {
+	case <-c.planned:
+		c.once.Do(func() { close(c.waiting) })
+	default:
+	}
+	return c.Context.Done()
+}
+
+func (m *brokerMachine) concurrentAdmissions(first, second DispatchRequest, deadline time.Duration) error {
+	t := m.t
+	t.Helper()
 	barrier := &machineAdmissionBarrier{
-		BrokerStorePort: m.port, firstID: first.TaskID,
-		atWrite: make(chan struct{}), resume: make(chan struct{}),
+		BrokerStorePort: m.broker.Store, firstID: first.TaskID,
+		atWrite: make(chan struct{}), resume: make(chan struct{}), planned: make(chan struct{}),
 	}
 	m.broker.Store = barrier
+
 	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
-	defer cancel()
+	var running sync.WaitGroup
+	resume := sync.OnceFunc(func() { close(barrier.resume) })
+	defer func() {
+		cancel()
+		resume()
+		running.Wait()
+	}()
 	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
-	dispatch := func(req DispatchRequest, done chan<- error) {
-		_, err := m.broker.Dispatch(ctx, req)
-		done <- err
+	dispatch := func(ctx context.Context, req DispatchRequest, done chan<- error) {
+		running.Go(func() {
+			_, err := m.broker.Dispatch(ctx, req)
+			done <- err
+		})
 	}
-	go dispatch(first, firstDone)
+	dispatch(ctx, first, firstDone)
 	select {
 	case <-barrier.atWrite:
 	case err := <-firstDone:
@@ -286,22 +343,75 @@ func TestConcurrentSharedClaimsHaveOneAdmission(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("first admission never reached its write")
 	}
-	go dispatch(second, secondDone)
-	// The first dispatch is paused after reading the live claims and before
-	// writing its row. The overlapping contender must wait for that row.
-	select {
-	case err := <-secondDone:
-		close(barrier.resume)
-		m.must(<-firstDone)
-		t.Fatalf("overlapping dispatch answered before the first commit: %v", err)
-	case <-time.After(300 * time.Millisecond):
-		close(barrier.resume)
+
+	secondCtx := ctx
+	if deadline > 0 {
+		var cancelSecond context.CancelFunc
+		secondCtx, cancelSecond = context.WithTimeout(ctx, deadline)
+		defer cancelSecond()
 	}
+	contender := &machineAdmissionContext{Context: secondCtx, planned: barrier.planned, waiting: make(chan struct{})}
+	dispatch(contender, second, secondDone)
+	select {
+	case <-contender.waiting:
+	case err := <-secondDone:
+		t.Fatalf("contender finished before reaching admission: %v", err)
+	case <-ctx.Done():
+		t.Fatal("contender never reached admission while the first write was paused")
+	}
+
+	var err error
+	if deadline > 0 {
+		select {
+		case err = <-secondDone:
+			if barrier.committed.Load() {
+				t.Fatal("the first admission committed before the contender returned")
+			}
+		case <-ctx.Done():
+			t.Fatal("contender did not return on its own deadline")
+		}
+	}
+	resume()
 	m.must(<-firstDone)
-	m.code(<-secondDone, "workspace_busy")
+	if deadline == 0 {
+		err = <-secondDone
+	}
+	return err
+}
+
+func TestConcurrentSharedClaimsHaveOneAdmission(t *testing.T) {
+	m := newBrokerMachine(t)
+	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
+	m.code(m.concurrentAdmissions(first, second, 0), "workspace_busy")
 	m.tasks[0].state = StateSpawning
 	m.check()
 	m.moveTask(opCancel, 0)
 	m.dispatch(1, false)
 	m.check()
+}
+
+func TestDispatchDeadlineWhileAdmissionIsHeld(t *testing.T) {
+	m := newBrokerMachine(t)
+	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
+	if err := m.concurrentAdmissions(first, second, 100*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting dispatch returned %v, want its own deadline", err)
+	}
+	m.tasks[0].state = StateSpawning
+	m.check()
+}
+
+func TestIsolatedCapacityHasOneConcurrentAdmission(t *testing.T) {
+	m := newBrokerMachine(t)
+	m.broker.MaxChildren = 1
+	first := m.prepareDispatchRequest(0, 0, IsolationWorktree)
+	second := m.prepareDispatchRequest(1, 0, IsolationWorktree)
+	m.code(m.concurrentAdmissions(first, second, 0), "over_capacity")
+	rows, err := m.broker.LiveTasks(m.ctx)
+	m.must(err)
+	if len(rows) != 1 || rows[0].ID != first.TaskID || rows[0].State != StateSpawning || rows[0].Isolation != IsolationWorktree {
+		t.Fatalf("want one launched isolated task, got %+v", rows)
+	}
+	if opens := m.host.Host.Launcher.(*machineLauncher).opens.Load(); opens != 1 {
+		t.Fatalf("opened %d tabs for one isolated slot", opens)
+	}
 }

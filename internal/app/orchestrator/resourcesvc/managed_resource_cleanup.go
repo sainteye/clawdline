@@ -88,7 +88,7 @@ func (s *Service) RunCleanup(ctx context.Context) {
 
 // SweepManagedBatches advances cleanup from after under a separate budget for each resource.
 func SweepManagedBatches(ctx context.Context, s *Service, after string, budget time.Duration) (string, error) {
-	store, managed := s.store, s.Managed
+	store, managed := s.store(), s.Managed
 	for ctx.Err() == nil {
 		page, stop := context.WithTimeout(ctx, budget)
 		rows, next, err := store.TaskResourcePage(page, after, capacity.ResourceCleanupBatchRowsLimit, true)

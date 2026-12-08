@@ -19,22 +19,24 @@ var errMachineInterrupted = errors.New("injected interruption at the outbox boun
 
 type machineEffectStore struct {
 	BrokerStorePort
-	fault machineOp
 }
 
+// Only an explicit relay call carries a fault through to its effect.
+type machineRelayFault struct{}
+
 func (s *machineEffectStore) StartEffect(ctx context.Context, id int64) (ledger.Effect, error) {
-	if s.fault == opBeforeStart {
+	if ctx.Value(machineRelayFault{}) == opBeforeStart {
 		return ledger.Effect{}, errMachineInterrupted
 	}
 	e, err := s.BrokerStorePort.StartEffect(ctx, id)
-	if err == nil && s.fault == opDuringStart {
+	if err == nil && e.Kind == brokerstate.EffectMessage && ctx.Value(machineRelayFault{}) == opDuringStart {
 		return ledger.Effect{}, errMachineInterrupted
 	}
 	return e, err
 }
 
 func (s *machineEffectStore) FinishEffect(ctx context.Context, id int64, state, outcome string, events []ledger.Event, answer *receipt.Answer) error {
-	if s.fault == opBeforeCommit {
+	if ctx.Value(machineRelayFault{}) == opBeforeCommit {
 		return errMachineInterrupted
 	}
 	return s.BrokerStorePort.FinishEffect(ctx, id, state, outcome, events, answer)
@@ -57,9 +59,8 @@ func (m *brokerMachine) relay(op machineOp, slot int) {
 	m.t.Helper()
 	key := machineID('e', slot)
 	s := &m.messages[slot]
-	m.port.fault = op
-	got, err := m.broker.Relay(m.ctx, Message{From: w2Source, To: w2Target, Text: key}, key)
-	m.port.fault = opRelay
+	ctx := context.WithValue(m.ctx, machineRelayFault{}, op)
+	got, err := m.broker.Relay(ctx, Message{From: w2Source, To: w2Target, Text: key}, key)
 	switch s.state {
 	case ledger.EffectDone:
 		m.must(err)
@@ -152,6 +153,13 @@ func (m *brokerMachine) checkMessages() {
 		}
 	}
 	m.checkMessageEvents(len(seen))
+	var finishedPushes, totalPushes int
+	m.must(m.db.DB().Reader().QueryRowContext(m.ctx, `SELECT
+		count(CASE WHEN state = ? AND finished_at > 0 THEN 1 END), count(*)
+		FROM outbox WHERE kind = ?`, ledger.EffectFailed, EffectDeadLetterPush).Scan(&finishedPushes, &totalPushes))
+	if finishedPushes != m.deadLetters || totalPushes != m.deadLetters {
+		m.t.Fatalf("finished/total dead-letter push effects %d/%d, want %d of each", finishedPushes, totalPushes, m.deadLetters)
+	}
 }
 
 func (m *brokerMachine) checkMessageReceipt(want machineMessage, state string, status int, finished int64, body []byte) {
@@ -250,7 +258,7 @@ func (m *brokerMachine) observeNotice(terminal, body string) {
 
 func (m *brokerMachine) pump() {
 	m.t.Helper()
-	want := 0
+	want, deadLetters := 0, 0
 	for i := range m.tasks {
 		s := &m.tasks[i]
 		if s.due.IsZero() || m.now.Before(s.due) {
@@ -258,6 +266,7 @@ func (m *brokerMachine) pump() {
 		}
 		if s.deliveries == brokerstate.AttemptLimit {
 			s.due = time.Time{}
+			deadLetters++
 			continue
 		}
 		want++
@@ -267,7 +276,10 @@ func (m *brokerMachine) pump() {
 		}
 		s.due = m.now.Add(brokerstate.AckWaitDelay(s.deliveries))
 	}
-	if got := m.broker.PumpNotices(m.ctx); got != want {
+	got := m.broker.PumpNotices(m.ctx)
+	m.pushes.wait(m.t, deadLetters)
+	m.deadLetters += deadLetters
+	if got != want {
 		m.t.Fatalf("notice pump delivered %d, want %d", got, want)
 	}
 }

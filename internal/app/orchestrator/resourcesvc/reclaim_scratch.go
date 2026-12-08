@@ -52,7 +52,7 @@ func (s *Service) ReclaimScratch(ctx context.Context, tabs TabEvidence, r Task, 
 	}
 	gateCacheRegistered := false
 	if r.Gate != nil {
-		registered, err := s.store.GoCachesByOwner(ctx, "task", r.ID)
+		registered, err := s.store().GoCachesByOwner(ctx, "task", r.ID)
 		if err != nil {
 			return kept(r, ReclaimTaskDir, scratch, WhyUnreadable, map[string]any{"owner": owner})
 		}
@@ -91,12 +91,12 @@ func (s *Service) ReclaimScratch(ctx context.Context, tabs TabEvidence, r Task, 
 	}
 	intent := d
 	intent.Outcome = ReclaimRemoving
-	if err := MarkReclaim(ctx, s.store, intent, s.timing.Now()); err != nil {
+	if err := MarkReclaim(ctx, s.store(), intent, s.timing.Now()); err != nil {
 		d.Evidence["intent"] = err.Error()
 		return kept(r, ReclaimTaskDir, scratch, WhyUnrecorded, d.Evidence)
 	}
 	if gateCacheRegistered {
-		if err := s.store.MarkGoCacheCleanup(ctx, s.GateScratch(r.ID).Cache, "task", r.ID,
+		if err := s.store().MarkGoCacheCleanup(ctx, s.GateScratch(r.ID).Cache, "task", r.ID,
 			ReclaimRemoving, WhyWorkScratch, s.timing.Now()); err != nil {
 			d.Evidence["intent"] = err.Error()
 			return kept(r, ReclaimTaskDir, scratch, WhyUnrecorded, d.Evidence)

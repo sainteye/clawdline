@@ -137,7 +137,7 @@ the preparer's marker; a physical install created directly by a person or npm is
 
 For `uncommitted`, first snapshot the complete non-ignored tree and prove that the saved patch or
 preservation branch reconstructs it; the daemon reclaimer's implementation in
-`internal/app/orchestrator/reclaim.go` is the reference. For `unlanded`, record a verified landing,
+`internal/app/orchestrator/beatsvc/reclaim.go` is the reference. For `unlanded`, record a verified landing,
 an explicit abandonment, or `nothing_to_land` as appropriate. For `active_task`, wait for the task
 to reach a terminal state and for its owner to leave. For `unknown`, repair the broker or Git
 evidence; do not move the directory to make the warning disappear.

@@ -30,7 +30,7 @@ type Service struct {
 	ReclaimGrace    time.Duration
 
 	bind         sync.Once
-	store        Store
+	store        func() Store
 	source       TaskSource
 	ownership    OwnerEvidence
 	timing       Timing
@@ -104,8 +104,8 @@ type AdmissionRecovery struct {
 	Reclaim             func(context.Context) error
 }
 
-// Bind attaches the source owners once before resource work can run.
-func (s *Service) Bind(store Store, source TaskSource, evidence OwnerEvidence, timing Timing, recovery AdmissionRecovery) {
+// Bind attaches the source owners once. The store getter resolves the current ledger port.
+func (s *Service) Bind(store func() Store, source TaskSource, evidence OwnerEvidence, timing Timing, recovery AdmissionRecovery) {
 	s.bind.Do(func() {
 		s.store, s.source, s.ownership, s.timing, s.recovery = store, source, evidence, timing, recovery
 	})

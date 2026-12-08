@@ -247,17 +247,106 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 		}
 	}
 
-	// Bot capacity and shared claims depend on the live inventory. Hold it
-	// through the durable create so another dispatcher cannot approve the
-	// same claim before this one becomes visible.
-	unlockAdmission := func() {}
-	if req.Assistant != nil || len(record.Lease()) != 0 {
-		unlockAdmission = b.bots.LockAdmission()
-		defer unlockAdmission()
+	warnings := []Warning{}
+	quotaDecision, quotaAdvice := b.readAssistantQuota(record.Assistant)
+	record.AssistantQuota = quotaDecision
+	warnings = append(warnings, quotaAdvice...)
+
+	// The repository this task belongs to, recorded now: an inventory read a
+	// week later must not depend on the directory still existing.
+	if repo, err := b.tasks.Resources.Git.Toplevel(ctx, record.ProjectDir); err == nil {
+		record.Repository = repo
+		// And where that repository stood, for a task that will write it in
+		// place (D17). A commit this task lands has to be one it could have
+		// made, and everything already under this line was there before it
+		// was admitted. Unreadable stays empty: an unknown line proves
+		// nothing, and the landing says so rather than guessing one.
+		if record.Isolation != brokerstate.IsolationWorktree {
+			if head, err := b.tasks.Resources.Git.ResolveCommit(ctx, repo, "HEAD"); err == nil {
+				record.DispatchBase = head
+			}
+		}
 	}
-	live, err := b.tasks.LiveTasks(ctx)
+
+	record, cwd, effects, checkoutWarnings, err := b.planChildCheckout(ctx, record)
 	if err != nil {
 		return Dispatched{}, err
+	}
+
+	// Opening a tab is a terminal write and takes a turn like every other one
+	// (D22). It is taken before the record is written, so a full machine is a
+	// 429 with nothing recorded, and given back the moment the tab is open —
+	// the briefing that follows takes the child's own lane.
+	opening := func() {}
+	if b.Lanes != nil {
+		release, err := b.Lanes.Acquire(ctx, "open:child:"+record.ID)
+		if err != nil {
+			return Dispatched{}, brokerstate.RefuseWith(http.StatusTooManyRequests, "terminal_busy",
+				"This machine already has as many terminal writes in hand as it admits; nothing was recorded or opened.",
+				map[string]any{"retry_after": 5})
+		}
+		opening = release
+	}
+	defer func() {
+		if opening != nil {
+			opening()
+		}
+	}()
+
+	record.Dir = b.tasks.Resources.Tasks.Path(record.ID)
+	record.State = brokerstate.StateQueued
+	record.Dispatcher = b.tasks.Store.Owner()
+
+	if req.Assistant != nil {
+		current, err := b.runtime.CheckAssistantRequest(ctx, req.Assistant.Request)
+		if err != nil {
+			return Dispatched{}, err
+		}
+		if filepath.Clean(current.Project.Directory) != record.ProjectDir || current.Assistant != record.Assistant {
+			return Dispatched{}, brokerstate.AssistantFailure(pa.StaleVersion, "dispatch_policy")
+		}
+	}
+	hash := brokerstate.HashSecret(req.Secret)
+	ids, warnings, err := b.createChild(ctx, &record, warnings, brokerstate.LocalCredentialPrefix+hash, effects...)
+	if err != nil {
+		return Dispatched{}, err
+	}
+	refund = false
+	b.tasks.PublishTaskCreated(record)
+	warnings = append(warnings, checkoutWarnings...)
+	if req.Assistant != nil && req.Assistant.ReturnOnAcceptance {
+		b.launchAcceptedChild(ctx, record, cwd, req.Secret, hash, opening, ids)
+		opening = nil // The launch owns the reserved terminal slot.
+		return Dispatched{Record: record, Warnings: warnings}, nil
+	}
+	return b.finishChildDispatch(ctx, record, cwd, req.Secret, hash, opening, warnings, ids)
+}
+
+// createChild serializes the live capacity and shared claims snapshot through
+// the durable write. Checkout planning, quota reads and launch run outside it.
+func (b *Service) createChild(ctx context.Context, record *brokerstate.Record, warnings []Warning, credential string, effects ...ledger.Effect) ([]int64, []Warning, error) {
+	select {
+	case b.admission <- struct{}{}:
+		defer func() { <-b.admission }()
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	warnings, err := b.arbitrateChild(ctx, record, warnings)
+	if err != nil {
+		return nil, nil, err
+	}
+	record.CreatedAt = b.tasks.Now()
+	ids, err := b.tasks.CommitTaskCreation(ctx, *record, credential, effects...)
+	return ids, warnings, err
+}
+
+func (b *Service) arbitrateChild(ctx context.Context, record *brokerstate.Record, warnings []Warning) ([]Warning, error) {
+	live, err := b.tasks.LiveTasks(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if record.Root != nil {
 		record.BatchID = record.ID
@@ -268,11 +357,6 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 			}
 		}
 	}
-	warnings := []Warning{}
-	quotaDecision, quotaAdvice := b.readAssistantQuota(record.Assistant)
-	record.AssistantQuota = quotaDecision
-	warnings = append(warnings, quotaAdvice...)
-
 	// Capacity, per root and per machine. Both are 429 with a retry_after,
 	// because "busy" without a number sends a caller into a loop.
 	children := ChildrenOf(live)
@@ -286,7 +370,7 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 		// Reuse the existing per-owner child capacity, never an unregistered
 		// Bot queue or unlimited detached-dispatch budget.
 		if mine >= b.maxChildren() {
-			return Dispatched{}, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
+			return nil, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
 				"All child slots for this Bot are busy; retry when one finishes.", map[string]any{"retry_after": 60})
 		}
 	}
@@ -298,13 +382,13 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 			}
 		}
 		if mine >= b.maxChildren() {
-			return Dispatched{}, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
+			return nil, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
 				fmt.Sprintf("All %d child slots for this session are busy; retry when one finishes.", b.maxChildren()),
 				map[string]any{"retry_after": 60})
 		}
 	}
 	if len(children) >= b.MachineChildren() {
-		return Dispatched{}, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
+		return nil, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
 			fmt.Sprintf("All %d child sessions on this machine are busy; retry when one finishes.", b.MachineChildren()),
 			map[string]any{"retry_after": 60})
 	}
@@ -334,7 +418,7 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 			})
 			continue
 		}
-		return Dispatched{}, brokerstate.RefuseWith(http.StatusConflict, "workspace_busy",
+		return nil, brokerstate.RefuseWith(http.StatusConflict, "workspace_busy",
 			"Another dispatch tree has reserved a path this task claims.",
 			map[string]any{
 				"blocking_task":  other.ID,
@@ -352,79 +436,7 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 	if record.Claims == nil {
 		warnings = append(warnings, Warning{Code: "claims_missing", Message: claimsMissingMessage})
 	}
-
-	// The repository this task belongs to, recorded now: an inventory read a
-	// week later must not depend on the directory still existing.
-	if repo, err := b.tasks.Resources.Git.Toplevel(ctx, record.ProjectDir); err == nil {
-		record.Repository = repo
-		// And where that repository stood, for a task that will write it in
-		// place (D17). A commit this task lands has to be one it could have
-		// made, and everything already under this line was there before it
-		// was admitted. Unreadable stays empty: an unknown line proves
-		// nothing, and the landing says so rather than guessing one.
-		if record.Isolation != brokerstate.IsolationWorktree {
-			if head, err := b.tasks.Resources.Git.ResolveCommit(ctx, repo, "HEAD"); err == nil {
-				record.DispatchBase = head
-			}
-		}
-	}
-
-	record, cwd, effects, checkoutWarnings, err := b.planChildCheckout(ctx, record)
-	if err != nil {
-		return Dispatched{}, err
-	}
-	warnings = append(warnings, checkoutWarnings...)
-
-	// Opening a tab is a terminal write and takes a turn like every other one
-	// (D22). It is taken before the record is written, so a full machine is a
-	// 429 with nothing recorded, and given back the moment the tab is open —
-	// the briefing that follows takes the child's own lane.
-	opening := func() {}
-	if b.Lanes != nil {
-		release, err := b.Lanes.Acquire(ctx, "open:child:"+record.ID)
-		if err != nil {
-			return Dispatched{}, brokerstate.RefuseWith(http.StatusTooManyRequests, "terminal_busy",
-				"This machine already has as many terminal writes in hand as it admits; nothing was recorded or opened.",
-				map[string]any{"retry_after": 5})
-		}
-		opening = release
-	}
-	defer func() {
-		if opening != nil {
-			opening()
-		}
-	}()
-
-	record.CreatedAt = b.tasks.Now()
-	record.Dir = b.tasks.Resources.Tasks.Path(record.ID)
-	record.State = brokerstate.StateQueued
-	record.Dispatcher = b.tasks.Store.Owner()
-
-	// Written before anything is opened or made. From here on the task exists
-	// whatever happens to this process. A create, not a save: see create.
-	//
-	if req.Assistant != nil {
-		current, err := b.runtime.CheckAssistantRequest(ctx, req.Assistant.Request)
-		if err != nil {
-			return Dispatched{}, err
-		}
-		if filepath.Clean(current.Project.Directory) != record.ProjectDir || current.Assistant != record.Assistant {
-			return Dispatched{}, brokerstate.AssistantFailure(pa.StaleVersion, "dispatch_policy")
-		}
-	}
-	hash := brokerstate.HashSecret(req.Secret)
-	ids, err := b.tasks.Create(ctx, record, brokerstate.LocalCredentialPrefix+hash, effects...)
-	if err != nil {
-		return Dispatched{}, err
-	}
-	refund = false
-	unlockAdmission()
-	if req.Assistant != nil && req.Assistant.ReturnOnAcceptance {
-		b.launchAcceptedChild(ctx, record, cwd, req.Secret, hash, opening, ids)
-		opening = nil // The launch owns the reserved terminal slot.
-		return Dispatched{Record: record, Warnings: warnings}, nil
-	}
-	return b.finishChildDispatch(ctx, record, cwd, req.Secret, hash, opening, warnings, ids)
+	return warnings, nil
 }
 
 func (b *Service) finishChildDispatch(ctx context.Context, record brokerstate.Record, cwd, secret, hash string, opening func(), warnings []Warning, ids []int64) (Dispatched, error) {

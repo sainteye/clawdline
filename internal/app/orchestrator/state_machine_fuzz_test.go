@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math/rand/v2"
@@ -69,6 +70,8 @@ func FuzzDispatchClaimsAndLeasesStateMachine(f *testing.F) {
 	f.Add([]byte{0, 128, 0, 2, 2, 2, 0, 0, 0, 1, 3, 1, 0, 1})
 	// Saturation, FIFO release, expiry and the old owner's renewal.
 	f.Add([]byte{5, 0, 5, 1, 5, 2, 5, 3, 7, 0, 5, 1, 11, 1, 5, 2, 6, 1, 8, 2})
+	// The silent older waiter stays queued but lets the active waiter take the lease.
+	f.Add([]byte{5, 0, 5, 1, 5, 2, 11, 1, 5, 2, 7, 2, 5, 1})
 	f.Add([]byte{9, 0, 9, 1, 9, 0, 9, 2, 10, 0, 9, 2, 12, 0, 10, 3})
 	f.Fuzz(func(t *testing.T, input []byte) {
 		runBrokerMachine(t, dispatchMachineOps, recoveryMachineOps, input)
@@ -81,10 +84,19 @@ func FuzzOutboxAndReclaimStateMachine(f *testing.F) {
 	// The recorded landing and current target ancestry can disagree.
 	f.Add([]byte{6, 0, 11, 0, 7, 0, 11, 0, 13, 3, 11, 0, 9, 0, 11, 0, 13, 3, 11, 0, 10, 0,
 		8, 0, 12, 0, 8, 0, 11, 0, 12, 0, 12, 0})
+	// A clean checkout already on the target is kept during grace and removed afterward.
+	f.Add([]byte{6, 0, 7, 0, 10, 0, 9, 0, 12, 0, 13, 3, 12, 0})
 	f.Add([]byte{14, 0, 15, 0, 16, 0, 4, 0, 17, 0, 13, 3, 16, 0, 17, 0})
 	f.Fuzz(func(t *testing.T, input []byte) {
 		runBrokerMachine(t, recoveryMachineOps, dispatchMachineOps, input)
 	})
+}
+
+func TestDeadLetterRecoveryReproducer(t *testing.T) {
+	input := []byte{0x00, 0x00, 0x04, 0x00}
+	input = append(input, bytes.Repeat([]byte{0x0e, 0x00, 0x0b, 0x02}, 9)...)
+	input = append(input, 0x0c, 0x00)
+	runBrokerMachine(t, dispatchMachineOps, recoveryMachineOps, input)
 }
 
 func TestRandomizedBrokerDispatchClaimsLeases(t *testing.T) {
@@ -146,15 +158,16 @@ type brokerMachine struct {
 	now     time.Time
 	broker  *Broker
 	db      *store.Store
-	port    *machineEffectStore
+	pushes  *deadLetterPushStore
 	host    Config
 
-	tasks     [machineSlots]machineTask
-	lease     machineLease
-	waits     [machineSlots]string
-	messages  [machineSlots]machineMessage
-	checkouts [3]machineCheckout
-	git       *machineGit
+	tasks       [machineSlots]machineTask
+	lease       machineLease
+	waits       [machineSlots]string
+	messages    [machineSlots]machineMessage
+	deadLetters int
+	checkouts   [3]machineCheckout
+	git         *machineGit
 }
 
 func newBrokerMachine(t *testing.T) *brokerMachine {
@@ -163,6 +176,9 @@ func newBrokerMachine(t *testing.T) *brokerMachine {
 		t: t, ctx: t.Context(), state: t.TempDir(), project: t.TempDir(),
 		now: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAWDLINE_NEXT_DIR", m.state)
+	t.Setenv("CLAWDLINE_ISOLATED", "1")
 	m.git = &machineGit{repo: t.TempDir(), checkouts: make(map[string]*machineGitCheckout)}
 	m.host = Config{
 		Host: SessionHost{
@@ -191,16 +207,16 @@ func (m *brokerMachine) reopen() {
 	db, err := store.Open(m.state)
 	m.must(err)
 	m.db = db
-	m.port = &machineEffectStore{BrokerStorePort: store.NewBrokerStore(db)}
 	cfg := m.host
 	cfg.Ledger = &TaskLedger{
-		Store: m.port, Dir: m.state, Clock: func() time.Time { return m.now },
+		Store: &machineEffectStore{BrokerStorePort: store.NewBrokerStore(db)}, Dir: m.state, Clock: func() time.Time { return m.now },
 		Resources: ResourceService{
 			Projects: projects.BrokerProjects{}, Tasks: taskdir.New(m.state), Git: m.git,
 			ReclaimGrace: machineGrace,
 		},
 	}
 	m.broker = New(cfg)
+	m.pushes = watchDeadLetterPushes(m.broker)
 	m.broker.Reading = func(ctx context.Context) session.Inventory {
 		return session.Inventory{Sessions: m.live(ctx), Sources: map[string]bool{"tmux": true}}
 	}

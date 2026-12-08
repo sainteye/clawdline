@@ -23,20 +23,12 @@ type Service[R any] struct {
 	// CallbackDaemonEnv captures the accepting daemon's fixed installation
 	// target. Caller-provided environment never overrides it.
 	CallbackDaemonEnv   func() map[string]string
-	assistantMu         sync.Mutex
 	botPermissionReader atomic.Pointer[permissionReader]
 	BotPresence         ChatPresence
 	callbacks           callbackRuns
 }
 
 type permissionReader func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)
-
-// LockAdmission serializes Bot capacity and shared claim checks through durable
-// task creation. The returned unlock function is safe to call more than once.
-func (s *Service[R]) LockAdmission() func() {
-	s.assistantMu.Lock()
-	return sync.OnceFunc(s.assistantMu.Unlock)
-}
 
 // AttachBotPermission installs the first non-nil late-bound permission reader.
 func (s *Service[R]) AttachBotPermission(fn func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)) {

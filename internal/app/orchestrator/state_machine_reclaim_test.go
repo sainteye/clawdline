@@ -226,6 +226,12 @@ type machineGitCheckout struct {
 	removals int
 }
 
+func (g *machineGit) Dirty(context.Context, string) (bool, bool) { return false, true }
+
+func (g *machineGit) AddWorktree(_ context.Context, _, path, _, _ string) error {
+	return os.Mkdir(path, 0o700)
+}
+
 func (g *machineGit) Toplevel(_ context.Context, path string) (string, error) {
 	if c := g.checkouts[path]; c != nil {
 		return c.repo, nil

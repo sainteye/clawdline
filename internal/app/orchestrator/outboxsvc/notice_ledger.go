@@ -123,7 +123,6 @@ func (p NoticePump[R]) MoveWith(ctx context.Context, taskID string, seen model.N
 			pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deadLetterPushDeadline)
 			defer cancel()
 			p.RunRecorded(pctx, ids)
-			p.Memory.DeadLetterPushed()
 		}()
 	}
 	return applied

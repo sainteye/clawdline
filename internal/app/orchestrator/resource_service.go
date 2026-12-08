@@ -55,7 +55,7 @@ func (p resourceOwnerEvidence) CallbackPresence(r resourcesvc.Task) string {
 }
 
 func (b *Broker) ResourceService() *resourcesvc.Service {
-	b.Resources.Bind(b.Store, resourceTaskSource{b}, resourceOwnerEvidence{b}, resourcesvc.Timing{
+	b.Resources.Bind(func() resourcesvc.Store { return b.Store }, resourceTaskSource{b}, resourceOwnerEvidence{b}, resourcesvc.Timing{
 		Now: b.Now, Record: brokerstate.RecordContext, SweepTimeout: beatsvc.ReclaimDeadline,
 		LeaseKind: brokerstate.ResourceCompile, LeaseKey: brokerstate.CompileKey, LeasePoll: brokerstate.LeaseRetry * time.Second, WaiterTTL: brokerstate.WaiterSilence,
 	}, resourcesvc.AdmissionRecovery{

@@ -118,9 +118,6 @@ func openStoreSchema(db *sql.DB) error {
 	if err := taskstore.MigrateBrokerNotices(db); err != nil {
 		return err
 	}
-	if err := migrate(db); err != nil {
-		return err
-	}
 	if err := schedulestore.EnsureSchema(db); err != nil {
 		return err
 	}
