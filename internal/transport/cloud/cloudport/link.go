@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -16,8 +17,22 @@ const (
 	StateConnected           = "connected"
 	RosterKindInvitedBrowser = "invited_browser"
 	AckDelivered             = "delivered"
-	RosterRefresh            = 60 * time.Second
+	RosterRefresh            = domaincloud.RosterRefresh
 )
+
+// IsNilInterface reports whether v is nil or holds a typed-nil value whose
+// concrete type is a nilable kind (pointer, slice, map, chan, func, interface).
+func IsNilInterface(v any) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return rv.IsNil()
+	}
+	return false
+}
 
 // ErrNoIdentity indicates this machine has no enrolled Cloud identity on disk.
 var ErrNoIdentity = errors.New("this machine is not signed in to Cloud")

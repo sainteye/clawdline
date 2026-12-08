@@ -211,7 +211,7 @@ func TestCloudBusyPublicationIsBoundedAndDoesNotHoldCommands(t *testing.T) {
 	l.opts.ReadQueueDepth = 1
 	l.opts.RefusalQueueDepth = 2
 	started := make(chan struct{})
-	l.service.Transport = gatedBusyPublication{Fake: fake, hold: make(chan struct{}), started: started, once: &sync.Once{}}
+	l.gen.service.Transport = gatedBusyPublication{Fake: fake, hold: make(chan struct{}), started: started, once: &sync.Once{}}
 	serve(t, l)
 	fillReadWorkers(t, l, router)
 	deliver(t, l, 100, placesRead("waiting"))
@@ -405,7 +405,7 @@ func TestCloudReadPressureObservesPublicationAndSlotRelease(t *testing.T) {
 	l, fake := laneLink(t, router)
 	hold := make(chan struct{})
 	release := sync.OnceFunc(func() { close(hold) })
-	l.service.Transport = gatedReadPublication{Fake: fake, hold: hold}
+	l.gen.service.Transport = gatedReadPublication{Fake: fake, hold: hold}
 	var mu sync.Mutex
 	var logs []string
 	l.opts.Log = func(format string, args ...any) {
@@ -497,10 +497,10 @@ func TestCloudReadBurstAcrossSharedRosterWait(t *testing.T) {
 			l, fake := laneLink(t, router)
 			l.opts.Now = time.Now
 			l.roster = wrapTestRoster(adaptercloud.NewRoster(server.URL, "test-credential", time.Now))
-			l.service.Bridge.TranscriptAuthority = func(ctx context.Context, sender string, key ed25519.PublicKey) cloudops.Authority {
+			l.gen.service.Bridge.TranscriptAuthority = func(ctx context.Context, sender string, key ed25519.PublicKey) cloudops.Authority {
 				return l.accessPolicy().transcriptAuthority(ctx, sender, key)
 			}
-			l.service.Bridge.AdmitExecution = func(context.Context, string, string, string) error { return nil }
+			l.gen.service.Bridge.AdmitExecution = func(context.Context, string, string, string) error { return nil }
 			serve(t, l)
 			ask := func(i int) {
 				l.gen.relay.Deliver(domaincloud.Envelope{Ch: "r/mac-01", Class: "ctl", Sender: "viewer-01", Seq: uint64(i + 1)},

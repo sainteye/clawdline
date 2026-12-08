@@ -104,6 +104,8 @@ func OpenLink(opts cloudtransport.LinkOptions) (*cloudtransport.Link, *Enrollmen
 	}
 	if opts.Backend == nil {
 		opts.Backend = DefaultLinkBackend()
+	} else if cloudport.IsNilInterface(opts.Backend) {
+		return nil, nil, errors.New("cloudwiring: typed-nil LinkBackend is not allowed")
 	}
 	if opts.ContentKeyRuntime {
 		if opts.OnContentEpoch != nil {

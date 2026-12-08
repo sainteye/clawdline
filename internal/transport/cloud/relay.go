@@ -234,7 +234,7 @@ func (r *Relay) publishSealed(ctx context.Context, out Outbound, class domainclo
 		seq uint64
 		err error
 	)
-	// Only latest-value channels (`s/`, `orch/`) coalesce; `t/` answers and refusals never do.
+	// Latest-value channels coalesce per spool policy; answers and refusals never do.
 	reserved := botreadtrace.Measure(ctx, "response_reserve")
 	switch {
 	case out.Refusal:

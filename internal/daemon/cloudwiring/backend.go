@@ -67,6 +67,19 @@ func BotNetworkTransport(link *cloudtransport.Link) *adaptercloud.Transport {
 	return tr
 }
 
+// BindBotNetwork adapts a Bot network worker starter to LinkOptions.OnTransportGeneration
+// so signing-key rotations stop the previous Bot rail and assistant sources before
+// attaching them to the replacement transport generation.
+func BindBotNetwork(start func(context.Context, *adaptercloud.Transport) <-chan struct{}) func(context.Context, any) <-chan struct{} {
+	if start == nil {
+		return nil
+	}
+	return func(ctx context.Context, raw any) <-chan struct{} {
+		tr, _ := raw.(*adaptercloud.Transport)
+		return start(ctx, tr)
+	}
+}
+
 // PushClientFor builds an adaptercloud.PushClient from any registered Cloud
 // line exposing MachineCredentials.
 func PushClientFor(line any) (adaptercloud.PushClient, bool) {
@@ -144,15 +157,41 @@ func (adapterLinkBackend) NewRoster(apiBase, credential string, now func() time.
 }
 
 func (adapterLinkBackend) NewTransport(opts cloudport.TransportOptions) (cloudport.WireTransport, error) {
+	adapterOpts, err := buildAdapterTransportOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	tr, err := adaptercloud.New(adapterOpts)
+	if err != nil {
+		return nil, err
+	}
+	return WrapTransport(tr), nil
+}
+
+func buildAdapterTransportOptions(opts cloudport.TransportOptions) (adaptercloud.Options, error) {
 	var spool *adaptercloud.Spool
-	if w, ok := opts.Spool.(interface{ RawSpool() *adaptercloud.Spool }); ok {
+	if opts.Spool != nil {
+		if cloudport.IsNilInterface(opts.Spool) {
+			return adaptercloud.Options{}, fmt.Errorf("cloudwiring: spool %T is nil", opts.Spool)
+		}
+		w, ok := opts.Spool.(interface{ RawSpool() *adaptercloud.Spool })
+		if !ok || w.RawSpool() == nil {
+			return adaptercloud.Options{}, fmt.Errorf("cloudwiring: spool %T is not adapter-backed", opts.Spool)
+		}
 		spool = w.RawSpool()
 	}
 	var status *adaptercloud.StatusRecorder
 	if opts.Status != nil {
-		status, _ = opts.Status.RawStatusRecorder().(*adaptercloud.StatusRecorder)
+		if cloudport.IsNilInterface(opts.Status) {
+			return adaptercloud.Options{}, fmt.Errorf("cloudwiring: status recorder %T is nil", opts.Status)
+		}
+		rec, ok := opts.Status.RawStatusRecorder().(*adaptercloud.StatusRecorder)
+		if !ok || rec == nil {
+			return adaptercloud.Options{}, fmt.Errorf("cloudwiring: status recorder %T is not adapter-backed", opts.Status)
+		}
+		status = rec
 	}
-	tr, err := adaptercloud.New(adaptercloud.Options{
+	return adaptercloud.Options{
 		RelayURL: opts.RelayURL,
 		Role:     "machine",
 		Token: &adaptercloud.TokenSource{
@@ -201,11 +240,7 @@ func (adapterLinkBackend) NewTransport(opts cloudport.TransportOptions) (cloudpo
 		Log:           opts.Log,
 		Now:           opts.Now,
 		Health:        opts.Health,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return WrapTransport(tr), nil
+	}, nil
 }
 
 func (adapterLinkBackend) RotateMachineKey(ctx context.Context, apiBase, credential, machineID string, pub ed25519.PublicKey, fingerprint string) (cloudport.RotatedMachineKey, error) {

@@ -105,13 +105,22 @@ func (h linkRekeyHost) Pinned() cloudport.PinnedStore {
 	}
 	return h.link.pinned
 }
+func (l *Link) rekeyGeneration() linkGeneration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lifecycle.recovery != nil {
+		return *l.lifecycle.recovery
+	}
+	return l.gen
+}
+
 func (h linkRekeyHost) ContentEpoch() *domaincloud.KeyEpoch {
-	return h.link.currentGeneration().contentEpoch
+	return h.link.rekeyGeneration().contentEpoch
 }
 func (h linkRekeyHost) Now() time.Time { return h.link.opts.Now() }
 
 func (h linkRekeyHost) RetireContent(old, next domaincloud.ContentKeyState) error {
-	if relay := h.link.currentGeneration().relay; relay != nil && relay.Spool != nil {
+	if relay := h.link.rekeyGeneration().relay; relay != nil && relay.Spool != nil {
 		if err := relay.Spool.RetireForCutover(old, next); err != nil {
 			return err
 		}
@@ -231,7 +240,7 @@ func (l *Link) PublishSpec() (cloudport.PublishSpec, bool) {
 	l.mu.Lock()
 	id, settings := l.identity, l.settings
 	wired := l.lifecycle.openErr == nil && l.gen.relay != nil
-	readContent := l.service.Bridge.TranscriptAuthority != nil
+	readContent := l.gen.service.Bridge.TranscriptAuthority != nil
 	l.mu.Unlock()
 	if !settings.Enabled || !id.Valid() || !wired {
 		return cloudport.PublishSpec{}, false

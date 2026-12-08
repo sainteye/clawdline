@@ -41,13 +41,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 )
 
 // RosterRefresh is how stale a roster may be before the next lookup refetches
 // it. The Swift app re-reads on every pairing change it hears about and every
 // five minutes otherwise; nothing here hears about pairing changes yet, so the
 // clock is the only refresh and it is the shorter one.
-const RosterRefresh = 60 * time.Second
+const RosterRefresh = domaincloud.RosterRefresh
 
 // RosterShortReadAttemptsLimit bounds a deadline-bound authority read. The
 // second attempt uses a fresh transport and shares the original deadline.

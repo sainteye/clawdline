@@ -448,14 +448,14 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		SpoolReceipts:     int(httptransport.CapacityLimit(capacity.CloudSpoolReceipts)),
 		// The lanes and the transport record their phases here; nil when
 		// connection-health monitoring is off.
-		Health: srv.ConnectionHealth().Probe(),
+		Health:                srv.ConnectionHealth().Probe(),
+		OnTransportGeneration: cloudwiring.BindBotNetwork(srv.StartBotNetwork),
 	}
 	var mu sync.Mutex
 	var stop context.CancelFunc
 	var done chan struct{}
 	var webhooksDone <-chan struct{}
 	var botHooksDone <-chan struct{}
-	var botNetworkDone <-chan struct{}
 	const maxCloudReloadStopSeconds = 15
 	stopWait := time.Duration(min(int64(maxCloudReloadStopSeconds), httptransport.CapacityLimit(capacity.CloudReloadStopSeconds))) * time.Second
 	reload := func() error {
@@ -475,13 +475,12 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 				{done, "connection"},
 				{webhooksDone, "schedule poller"},
 				{botHooksDone, "Bot webhook worker"},
-				{botNetworkDone, "Bot network worker"},
 			} {
 				if err := waitCloudWorker(w.ch, stopWait, w.name); err != nil {
 					return err
 				}
 			}
-			stop, done, webhooksDone, botHooksDone, botNetworkDone = nil, nil, nil, nil, nil
+			stop, done, webhooksDone, botHooksDone = nil, nil, nil, nil
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -513,7 +512,6 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		if identity, hooks, ok := cloudwiring.BotRoutineHooks(link); ok {
 			botHooksDone = srv.StartBotRoutineHooks(lineCtx, identity, hooks)
 		}
-		botNetworkDone = srv.StartBotNetwork(lineCtx, cloudwiring.BotNetworkTransport(link))
 		finished := done
 		go func() {
 			defer close(finished)
@@ -546,7 +544,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		if stop != nil {
 			stop()
 		}
-		for _, worker := range []<-chan struct{}{done, webhooksDone, botHooksDone, botNetworkDone} {
+		for _, worker := range []<-chan struct{}{done, webhooksDone, botHooksDone} {
 			if worker == nil {
 				continue
 			}

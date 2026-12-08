@@ -31,15 +31,19 @@ type Inbound struct {
 
 // Outbound is one answer ready to seal onto a wire channel.
 type Outbound struct {
-	Channel  string
-	Class    string
-	Payload  []byte
-	Key      cloud.ContentKey // per-connection terminal key; empty uses account content key
-	KeyID    string
-	Reply    Reply
-	Refusal  bool // admitted under Spool.ReserveRefusal when the channel is full
+	Channel string
+	Class   string
+	Payload []byte
+	Key     cloud.ContentKey // per-connection terminal key; empty uses account content key
+	KeyID   string
+	Reply   Reply
+	// Refusal marks a small typed busy/overflow answer admitted under
+	// Spool.ReserveRefusal past channel caps so waiters are told instead of timing out.
+	Refusal  bool
 	Headroom bool // holds large answers to the channel's small-answer reserve
-	Direct   bool // route over Reply.Sender's direct carrier instead of the relay
+	// Direct routes onto Reply.Sender's carrier without relay fallback: a direct
+	// page is not subscribed to the relay channel, so spooling would reach nobody.
+	Direct bool
 }
 
 // Reply carries metadata about the answered request for logs and correlation.
