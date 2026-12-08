@@ -125,11 +125,16 @@ test("a read on an open carrier spends no relay subscription channel", async () 
   assert.equal(client.carrierReads.size, 0)
 })
 
-test("a cold read finishes on the relay before trying a carrier, and a refused read does not open one", async () => {
+test("a cold read finishes on the relay before trying a carrier, and a refused read does not open one", { timeout: 5_000 }, async () => {
   const carrier = openCarrier()
   carrier.open = false
   let offers = 0
-  carrier.ensure = async () => { offers++; return false }
+  const warmed = Promise.withResolvers()
+  carrier.ensure = async () => {
+    offers++
+    warmed.resolve()
+    return false
+  }
   const client = carrierClient(carrier)
 
   const first = read(client)
@@ -139,8 +144,8 @@ test("a cold read finishes on the relay before trying a carrier, and a refused r
   assert.equal(client.sent[0].carrier, null)
   client._settleRead(KEY, { entries: ["from relay"] }, null)
   assert.deepEqual(await first, { entries: ["from relay"] })
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.equal(offers, 1, "a successful read did not warm the optional path")
+  await warmed.promise
+  assert.equal(offers, 1, "a successful read must warm the optional path once")
 
   const failed = read(client)
   await flush()
@@ -150,11 +155,16 @@ test("a cold read finishes on the relay before trying a carrier, and a refused r
   assert.equal(offers, 1, "a refused read opened another carrier")
 })
 
-test("transcriptForGeneration delivers foreground rows before warming an unopened carrier", async () => {
+test("transcriptForGeneration delivers foreground rows before warming an unopened carrier", { timeout: 5_000 }, async () => {
   const carrier = openCarrier()
   carrier.open = false
   const order = []
-  carrier.ensure = async () => { order.push("carrier_warm"); return false }
+  const warmed = Promise.withResolvers()
+  carrier.ensure = async () => {
+    order.push("carrier_warm")
+    warmed.resolve()
+    return false
+  }
   const client = carrierClient(carrier)
   client.pinnedTranscriptFlights = new Map()
   const destination = { machineID: "m", sessionID: "s", executionGeneration: "0123456789abcdef0123456789abcdef" }
@@ -167,7 +177,7 @@ test("transcriptForGeneration delivers foreground rows before warming an unopene
   const page = await pending
   order.push("transcript_delivered")
   assert.deepEqual(page, { entries: ["from relay"] })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await warmed.promise
   assert.deepEqual(order, ["transcript_delivered", "carrier_warm"])
 })
 
