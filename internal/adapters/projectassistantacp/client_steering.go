@@ -173,11 +173,7 @@ var (
 	errSteerImagesUnsupported = errors.New("the model refused an image before steering")
 )
 
-// Check at the native writer, after waiting for the pipe. A permission the
-// reader has received still counts while its event is waiting for the actor.
-func (c *Client) beforeSteer(turnID string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+func (c *Client) canSteerLocked(turnID string) error {
 	if c.session.failure != nil {
 		return c.session.failure
 	}
@@ -192,6 +188,17 @@ func (c *Client) beforeSteer(turnID string) error {
 	}
 	if c.perms.inbox != 0 || len(c.perms.pending) != 0 {
 		return errSteerPermissionPending
+	}
+	return nil
+}
+
+// Check at the native writer, after waiting for the pipe. A permission the
+// reader has received still counts while its event is waiting for the actor.
+func (c *Client) beforeSteer(turnID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.canSteerLocked(turnID); err != nil {
+		return err
 	}
 	c.turn.segmentClosed = true
 	return nil

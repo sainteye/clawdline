@@ -35,7 +35,7 @@ func (c *Client) write(ctx context.Context, f frame) error {
 func (c *Client) writeWhen(ctx context.Context, f frame, before func() error) error {
 	b, err := acprpc.MarshalLine(f)
 	if err != nil {
-		return err
+		return acprpc.WrapBeforeWrite(err)
 	}
 	err = c.p.writeWhen(ctx, b, before)
 	if err != nil && !acprpc.IsBeforeWrite(err) {
@@ -75,6 +75,9 @@ func (c *Client) beginChecked(ctx context.Context, method string, params any, be
 	if err := c.writeWhen(ctx, frame{ID: json.RawMessage(entry.ID), Method: method, Params: raw(params)}, before); err != nil {
 		c.mu.Lock()
 		c.removePending(entry.ID)
+		if method == "session/prompt" && c.turn.promptID == entry.ID {
+			c.turn.promptID = ""
+		}
 		c.mu.Unlock()
 		return nil, err
 	}
@@ -289,6 +292,18 @@ func (c *Client) handle(f frame) error {
 	}
 }
 
+func withLifecycleCancel(ctx, life context.Context) (context.Context, func()) {
+	if life == nil {
+		return ctx, func() {}
+	}
+	derived, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(life, cancel)
+	return derived, func() {
+		stop()
+		cancel()
+	}
+}
+
 func (c *Client) Answer(ctx context.Context, nativeID, optionID string) error {
 	ctx, cancel := context.WithTimeout(ctx, c.l.RPCTimeout)
 	defer cancel()
@@ -318,7 +333,9 @@ func (c *Client) Answer(ctx context.Context, nativeID, optionID string) error {
 		ctx, cancel = context.WithDeadline(ctx, deadline)
 		defer cancel()
 	}
-	return c.write(ctx, frame{ID: p.id, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": optionID}})})
+	writeCtx, stopLife := withLifecycleCancel(ctx, c.life.ctx)
+	defer stopLife()
+	return c.write(writeCtx, frame{ID: p.id, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": optionID}})})
 }
 
 func (c *Client) Cancel(ctx context.Context) error {
@@ -343,20 +360,24 @@ func (c *Client) cancelPrompt(ctx context.Context, waitingPromptID string) error
 	c.perms.pending = make(map[string]nativePermission)
 	sid := c.session.id
 	c.mu.Unlock()
+	writeCtx, stopLife := withLifecycleCancel(ctx, c.life.ctx)
+	defer stopLife()
 	for _, p := range permissions {
-		if err := c.write(ctx, frame{ID: p.id, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})}); err != nil {
+		if err := c.write(writeCtx, frame{ID: p.id, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})}); err != nil {
 			return err
 		}
 	}
-	return c.write(ctx, frame{Method: "session/cancel", Params: raw(map[string]string{"sessionId": sid})})
+	return c.write(writeCtx, frame{Method: "session/cancel", Params: raw(map[string]string{"sessionId": sid})})
 }
 
 func (c *Client) Close(ctx context.Context) error {
-	c.perms.answerMu.Lock()
-	defer c.perms.answerMu.Unlock()
 	cleanup, cancel := context.WithTimeout(ctx, c.l.CleanupTimeout)
 	defer cancel()
+	// Cancel client lifecycle before locking answerMu so a blocked Answer or
+	// Cancel write is interrupted immediately instead of stalling Close.
 	c.fail(refusal(pa.ExecutionEffectUnknown, "closed"))
+	c.perms.answerMu.Lock()
+	defer c.perms.answerMu.Unlock()
 	c.closeSteerHook()
 	err := c.mcp.revoke(cleanup)
 	err = errors.Join(err, c.p.Close(cleanup))

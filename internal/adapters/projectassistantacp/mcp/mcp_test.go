@@ -41,9 +41,10 @@ func (t mcpTestTools) EditMemory(_ context.Context, _ string, e app.MemoryEdit) 
 	return nil
 }
 
+const testSlotCapacity = 64
+
 func testLimits() Limits {
 	return Limits{
-		RPCPending:     64,
 		Notifications:  256,
 		FrameBytes:     256 * 1024,
 		WriteTimeout:   time.Second,
@@ -59,7 +60,7 @@ func testFence() pa.Fence {
 func testHost(l Limits) Host {
 	return Host{
 		Limits: l,
-		Slots:  make(chan struct{}, l.RPCPending),
+		Slots:  make(chan struct{}, testSlotCapacity),
 	}
 }
 
@@ -313,14 +314,14 @@ func TestOwnedMCPCleanupRetainsSharedSlotUntilCallbackExits(t *testing.T) {
 
 func TestOwnedMCPAndACPShareRegisteredRPCBudget(t *testing.T) {
 	f := newMCPFixture(t, mcpTestTools{})
-	for range f.limits.RPCPending {
+	for range cap(f.slots) {
 		f.slots <- struct{}{}
 	}
 	code, b := f.post(t, `{}`, nil)
 	if code != 503 || !bytes.Contains(b, []byte(string(pa.CapacityFull))) {
 		t.Fatal("shared budget", code, string(b))
 	}
-	for range f.limits.RPCPending {
+	for range cap(f.slots) {
 		<-f.slots
 	}
 	f.initialize(t)

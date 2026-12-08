@@ -123,7 +123,6 @@ type initializeReply struct {
 func newMCPHost(l Limits, slots chan struct{}) acpmcp.Host {
 	return acpmcp.Host{
 		Limits: acpmcp.Limits{
-			RPCPending:     l.RPCPending,
 			Notifications:  l.Notifications,
 			FrameBytes:     l.FrameBytes,
 			WriteTimeout:   l.WriteTimeout,
@@ -488,6 +487,16 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 	}
 	deadline, _ := ctx.Deadline()
 	c.mu.Lock()
+	instructions := c.session.openingInstructions
+	c.mu.Unlock()
+	if instructions != "" {
+		text = "<clawdline_instructions>\n" + instructions + "\n</clawdline_instructions>\n\n" + text
+	}
+	blocks, err := promptBlocks(withReplyLanguage(text, q.ReplyLanguage), q.Images, q.Quote)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
 	if c.session.compaction != nil {
 		c.mu.Unlock()
 		return nil, refusal(pa.Revoked, "compaction_lifetime")
@@ -505,23 +514,29 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 	c.turn.partial, c.turn.segmentStart, c.turn.segmentClosed, c.turn.messageID = "", 0, false, ""
 	c.turn.answerStart, c.turn.toolSinceText = 0, false
 	c.turn.traceSegment, c.turn.traceTools = pa.Trace{}, nil
-	sid, instructions := c.session.id, c.session.openingInstructions
+	sid := c.session.id
 	c.mu.Unlock()
-	if instructions != "" {
-		text = "<clawdline_instructions>\n" + instructions + "\n</clawdline_instructions>\n\n" + text
-	}
-	blocks, err := promptBlocks(withReplyLanguage(text, q.ReplyLanguage), q.Images, q.Quote)
-	if err != nil {
-		return nil, err
-	}
 	p, err := c.begin(ctx, "session/prompt", map[string]any{"sessionId": sid, "prompt": blocks})
 	if err != nil {
+		if acprpc.IsBeforeWrite(err) {
+			c.rollbackTurn(q.Turn.ID)
+		}
 		return nil, err
 	}
 	c.mu.Lock()
 	c.session.openingInstructions = ""
 	c.mu.Unlock()
 	return &promptPending{rpc: p, deadline: deadline}, nil
+}
+
+func (c *Client) rollbackTurn(turnID string) {
+	c.mu.Lock()
+	if c.turn.id == turnID {
+		c.turn.id = ""
+		c.turn.promptID = ""
+		c.turn.promptDeadline = time.Time{}
+	}
+	c.mu.Unlock()
 }
 
 func promptInputText(q app.PromptRequest) (string, error) {

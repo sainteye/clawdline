@@ -3,6 +3,7 @@ package projectassistantacp
 import (
 	"context"
 
+	"github.com/sainteye/clawdline/internal/adapters/acprpc"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -147,6 +148,9 @@ func (c *Client) sendCompact(ctx context.Context, q app.PromptRequest) (app.Pend
 	c.mu.Unlock()
 	p, err := c.begin(ctx, "session/prompt", map[string]any{"sessionId": sid, "prompt": []any{map[string]string{"type": "text", "text": text}}})
 	if err != nil {
+		if acprpc.IsBeforeWrite(err) {
+			c.rollbackTurn(q.Turn.ID)
+		}
 		return nil, err
 	}
 	return &promptPending{rpc: p, deadline: deadline}, nil

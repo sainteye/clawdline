@@ -288,7 +288,7 @@ func TestQueuedStdioCallRechecksAuthorityBeforeWriting(t *testing.T) {
 	}}
 	limits := testLimits()
 	limits.CleanupTimeout = 3 * time.Second
-	connector, e := acpmcp.StartConnector(context.Background(), app.OpenRequest{Directory: state, Binding: pa.ExecutionBinding{Fence: testFence()}, Tools: tools, Extensions: app.NativeExtensions{State: state}}, app.NativeConnector{Ref: pa.ExtensionRef{ID: "connector:queued", Fingerprint: strings.Repeat("a", 64)}, Executable: exe, Arguments: []string{"-test.run=^TestOwnedConnectorStdioPeer$", "--", "owned-connector-peer", state, "ordinary"}}, newMCPHost(limits, nil))
+	connector, e := acpmcp.StartConnector(context.Background(), app.OpenRequest{Directory: state, Binding: pa.ExecutionBinding{Fence: testFence()}, Tools: tools, Extensions: app.NativeExtensions{State: state}}, app.NativeConnector{Ref: pa.ExtensionRef{ID: "connector:queued", Fingerprint: strings.Repeat("a", 64)}, Executable: exe, Arguments: []string{"-test.run=^TestOwnedConnectorStdioPeer$", "--", "owned-connector-peer", state, "hold"}}, newMCPHost(limits, nil))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -306,22 +306,40 @@ func TestQueuedStdioCallRechecksAuthorityBeforeWriting(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	connector.Gate() <- struct{}{}
-	started := make(chan struct{})
-	done := make(chan error, 1)
+	firstDone := make(chan error, 1)
 	go func() {
-		close(started)
 		_, e := connector.Exchange(ctx, []byte(ownedConnectorCall))
-		done <- e
+		firstDone <- e
 	}()
-	<-started
+	waitDeadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, e := os.Stat(filepath.Join(state, "effect-ready")); e == nil {
+			break
+		}
+		if time.Now().After(waitDeadline) {
+			t.Fatal("first call did not enter connector gate")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	queuedDone := make(chan error, 1)
+	go func() {
+		_, e := connector.Exchange(ctx, []byte(ownedConnectorCall))
+		queuedDone <- e
+	}()
+	time.Sleep(15 * time.Millisecond)
 	revoked.Store(true)
-	<-connector.Gate()
-	if e = <-done; pa.Code(e) != pa.Revoked {
+	if e = os.WriteFile(filepath.Join(state, "release-effect"), []byte("release"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e = <-firstDone; e != nil {
+		t.Fatal("first call failed:", e)
+	}
+	if e = <-queuedDone; pa.Code(e) != pa.Revoked {
 		t.Fatal("queued call did not recheck authority before writing", e)
 	}
-	if _, e = os.Stat(filepath.Join(state, "effects")); !os.IsNotExist(e) {
-		t.Fatal("queued revoked call reached effect", e)
+	effects, e := os.ReadFile(filepath.Join(state, "effects"))
+	if e != nil || string(effects) != "effect\n" {
+		t.Fatal("queued revoked call reached effect", string(effects), e)
 	}
 }
 
@@ -336,7 +354,14 @@ func TestStdioUnknownCleanupQuarantinesAndKeepsReservation(t *testing.T) {
 	limits := testLimits()
 	limits.CleanupTimeout = 3 * time.Second
 	var startedProc *Process
+	var ownerDir string
 	host := newMCPHost(limits, nil)
+	origReserve := host.ReserveExtension
+	host.ReserveExtension = func(state string, fence pa.Fence) (string, error) {
+		dir, err := origReserve(state, fence)
+		ownerDir = dir
+		return dir, err
+	}
 	origStart := host.StartConnector
 	host.StartConnector = func(ctx context.Context, executable string, args, env []string, dir string) (acpmcp.ConnectorProcess, error) {
 		p, err := origStart(ctx, executable, args, env, dir)
@@ -364,7 +389,7 @@ func TestStdioUnknownCleanupQuarantinesAndKeepsReservation(t *testing.T) {
 	if !quarantined.Load() {
 		t.Fatal("uncertain cleanup discarded credential quarantine")
 	}
-	if _, e = os.Stat(filepath.Join(connector.OwnerDir(), "owner.json")); e != nil {
+	if _, e = os.Stat(filepath.Join(ownerDir, "owner.json")); e != nil {
 		t.Fatal("uncertain cleanup removed durable reservation", e)
 	}
 	if !waitOwnedDone(ctx, startedProc.done) {
