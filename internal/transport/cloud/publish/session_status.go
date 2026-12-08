@@ -14,10 +14,12 @@ import (
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
+// SessionNoMovementSecondsLimit is the fleet-list policy for recent record
+// movement. It says nothing about the quality or completion of the work.
 const SessionNoMovementSecondsLimit = 1800
 
-// SessionStatus is the complete allowlist for ss/.
-type SessionStatus struct {
+// SessionStatusIdentity holds the routing and scope identifiers for ss/.
+type SessionStatusIdentity struct {
 	MachineID           string `json:"machine_id"`
 	SessionID           string `json:"session_id"`
 	ExecutionGeneration string `json:"execution_generation,omitempty"`
@@ -28,16 +30,17 @@ type SessionStatus struct {
 	ParentSessionID     string `json:"parent_session_id,omitempty"`
 	MachineScope        bool   `json:"machine_scope,omitempty"`
 	CoordinatorBound    bool   `json:"coordinator_bound,omitempty"`
-	State               string `json:"state"`
-	Source              struct {
-		Provenance string `json:"provenance"`
-		ObservedAt int64  `json:"observed_at"`
-		Freshness  string `json:"freshness"`
-	} `json:"source"`
-	InventoryComplete    bool   `json:"inventory_complete"`
-	ProjectedAt          int64  `json:"projected_at"`
-	LastMovementAt       int64  `json:"last_movement_at,omitempty"`
-	LastReplyAt          int64  `json:"last_reply_at,omitempty"`
+}
+
+// SessionStatusSource holds the observation provenance and freshness metadata.
+type SessionStatusSource struct {
+	Provenance string `json:"provenance"`
+	ObservedAt int64  `json:"observed_at"`
+	Freshness  string `json:"freshness"`
+}
+
+// SessionStatusSignals holds the scalar progress and agent counts for ss/.
+type SessionStatusSignals struct {
 	NoProgressAfterMS    int64  `json:"no_progress_after_ms"`
 	NoMovement           *bool  `json:"no_movement,omitempty"`
 	WaitingForReply      bool   `json:"waiting_for_reply,omitempty"`
@@ -48,8 +51,31 @@ type SessionStatus struct {
 	FailedAgentCount     *int64 `json:"failed_agent_count,omitempty"`
 	RunningAgentCount    *int64 `json:"running_agent_count,omitempty"`
 	AgentCountUnknown    bool   `json:"agent_count_unknown,omitempty"`
-	ContextPercent       *int64 `json:"context_percent,omitempty"`
-	ShellCount           *int64 `json:"shell_count,omitempty"`
+	// ContextPercent is how full the conversation's context window is, 0…100,
+	// absent when the local row could not state it.
+	ContextPercent *int64 `json:"context_percent,omitempty"`
+	// ShellCount is how many shells and daemon callbacks the local row lists,
+	// absent when that list could not be read.
+	ShellCount *int64 `json:"shell_count,omitempty"`
+}
+
+// SessionStatus is the complete allowlist for ss/. Neither its type nor the
+// constructor has a field for transcript, screen, menu, shell, Git, labels,
+// working directory, or any text derived from a session's content.
+type SessionStatus struct {
+	SessionStatusIdentity
+	State             string              `json:"state"`
+	Source            SessionStatusSource `json:"source"`
+	InventoryComplete bool                `json:"inventory_complete"`
+	ProjectedAt       int64               `json:"projected_at"`
+	LastMovementAt    int64               `json:"last_movement_at,omitempty"`
+	// LastReplyAt is the row's activity.reply_at: the newest person message
+	// or assistant answer, a time and nothing of its words. Unlike
+	// LastMovementAt it is not coalesced, so an open conversation on a
+	// status-only page moves when an answer lands while the row still says
+	// working.
+	LastReplyAt int64 `json:"last_reply_at,omitempty"`
+	SessionStatusSignals
 }
 
 func projectSessionBackendAndMode(row map[string]any) (string, string) {
@@ -169,9 +195,14 @@ func projectSessionCounts(row map[string]any, out *SessionStatus) {
 
 // ProjectSessionStatus copies scalar facts from a full local row into ss/.
 func ProjectSessionStatus(machine, id string, row map[string]any, complete bool, at int64) SessionStatus {
-	out := SessionStatus{MachineID: machine, SessionID: id, State: "unknown", InventoryComplete: complete,
-		ProjectedAt: at, NoProgressAfterMS: SessionNoMovementSecondsLimit * 1000}
-	out.Source.Freshness = "missing"
+	out := SessionStatus{
+		SessionStatusIdentity: SessionStatusIdentity{MachineID: machine, SessionID: id},
+		State:                 "unknown",
+		Source:                SessionStatusSource{Freshness: "missing"},
+		InventoryComplete:     complete,
+		ProjectedAt:           at,
+		SessionStatusSignals:  SessionStatusSignals{NoProgressAfterMS: SessionNoMovementSecondsLimit * 1000},
+	}
 	if row == nil {
 		out.InventoryComplete = false
 		return out
@@ -202,11 +233,21 @@ func statusRowKey(id string) string { return "ss/" + id }
 
 var statusMarkerKey = statusRowKey(InventorySessionID)
 
+// The pass id used to be a fresh random value, and every row carried it, so a
+// pass had to restate the whole set: one row's clock moving re-sent nine rows
+// that said exactly what the viewer already held (266 status frames per
+// Session-hour in the replay). Derived, it changes only when the thing it
+// names changes, which is what lets a row be left alone.
 func statusGeneration(value any) string {
 	sum := sha256.Sum256(mustJSON(value))
 	return hex.EncodeToString(sum[:16])
 }
 
+// The viewer fetches one pinned list per machine when the presentation id
+// changes. Include the original row's display facts in that id, but never
+// in ss/: a line or shell update must wake the list without disclosing its
+// words to a read_sessions-only viewer. The working clock is not news here
+// either (WithoutElapsed).
 func statusDisplayDigestInput(row map[string]any) map[string]any {
 	line, _ := row["line"].(string)
 	if row["state"] == "working" {
@@ -251,6 +292,11 @@ func (p *Publisher) statusRowsForPass(reading sessionReading, ids []string) map[
 	return rows
 }
 
+// publishStatuses uses its own failure lane: an older relay that does not yet
+// accept ss/ must not prevent the existing s/ inventory marker from moving.
+// The shared inventory retained unverified ids because their source could not
+// establish absence; their display ancestry is kept without advancing time or
+// actionable facts.
 func (p *Publisher) publishStatuses(ctx context.Context, reading sessionReading, ids []string) {
 	if p.Publish == nil {
 		return

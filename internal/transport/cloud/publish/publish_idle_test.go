@@ -189,3 +189,67 @@ func TestMayHaveSessionViewerUsesFreshEvidenceForTheTarget(t *testing.T) {
 		t.Fatal("a new connection needs its own audience receipt")
 	}
 }
+
+func TestResetGenerationClearsStaleAudienceAndCacheAcrossRotation(t *testing.T) {
+	now := time.Now()
+	router := newPathRouter(
+		`{"at":1,"sessions":[]}`,
+		tasksBody(map[string]any{"id": taskID(1), "state": "running", "title": "old"}),
+	)
+	var published []cloudport.SnapshotFrame
+	p := &Publisher{
+		Descriptor: Descriptor{MachineID: "machine"},
+		Router:     router,
+		Publish: func(_ context.Context, frame cloudport.SnapshotFrame) error {
+			published = append(published, frame)
+			return nil
+		},
+		Now: func() time.Time { return now },
+	}
+
+	p.pass(context.Background())
+	p.RichRowAcked("s/machine/target", 1, 0)
+	if p.MayHaveSessionViewer("target", time.Minute) {
+		t.Fatal("generation 1 zero-fanout receipt should report unwatched")
+	}
+	if len(p.tasks.tasks) != 1 {
+		t.Fatalf("generation 1 tasks = %d, want 1", len(p.tasks.tasks))
+	}
+	if got := p.tasks.reads.Load(); got != 1 {
+		t.Fatalf("generation 1 task reads = %d, want 1", got)
+	}
+	now = now.Add(10 * time.Second)
+	if r := p.TaskListReading(); r.Used != 10 {
+		t.Fatalf("generation 1 TaskListReading.Used = %d, want 10", r.Used)
+	}
+
+	p.TaskListChanged()
+	p.ResetGeneration()
+
+	if !p.MayHaveSessionViewer("target", time.Minute) {
+		t.Fatal("ResetGeneration left stale zero-fanout receipt from previous generation")
+	}
+	if len(p.tasks.tasks) != 0 || len(p.index.statusRows) != 0 || len(p.index.listed) != 0 {
+		t.Fatal("ResetGeneration did not clear prior generation caches")
+	}
+	if !p.tasks.moved.Load() {
+		t.Fatal("ResetGeneration cleared pending TaskListChanged dirty bit")
+	}
+	if got := p.tasks.reads.Load(); got != 0 {
+		t.Fatalf("post-reset task reads = %d, want 0", got)
+	}
+	if r := p.TaskListReading(); r.Used != 0 {
+		t.Fatalf("post-reset TaskListReading.Used = %d, want 0", r.Used)
+	}
+
+	router.mu.Lock()
+	router.status["/v1/orchestrator/tasks"] = 503
+	router.mu.Unlock()
+	published = nil
+	p.pass(context.Background())
+	for _, f := range published {
+		if f.Channel == "orch/machine" && strings.Contains(string(f.Payload), taskID(1)) {
+			t.Fatalf("generation 2 emitted stale task from generation 1: %s", f.Payload)
+		}
+	}
+}

@@ -23,6 +23,29 @@ func (l *Link) currentPublishIngress() cloudport.PublishIngress {
 	return p
 }
 
+// startPublishGeneration resets per-connection publisher receipts and caches
+// synchronously before the transport opens, then launches Publisher.Run once
+// the handshake is ready. The returned stop function cancels and waits.
+func (l *Link) startPublishGeneration(ctx context.Context) func() {
+	if pub := l.currentPublishIngress(); pub != nil {
+		pub.ResetGeneration()
+	}
+	pubCtx, stopPub := context.WithCancel(ctx)
+	pubDone := make(chan struct{})
+	go func() {
+		defer close(pubDone)
+		select {
+		case <-pubCtx.Done():
+			return
+		case <-l.transport.Ready():
+		}
+		if pub := l.currentPublishIngress(); pub != nil {
+			_ = pub.Run(pubCtx)
+		}
+	}()
+	return func() { stopPub(); <-pubDone }
+}
+
 func (l *Link) publishTransport(fingerprint string, tr *adaptercloud.Transport) {
 	l.mu.Lock()
 	l.fingerprint = fingerprint
@@ -36,12 +59,15 @@ func (l *Link) publishTransport(fingerprint string, tr *adaptercloud.Transport) 
 func (l *Link) PublishHost() cloudport.PublishHost { return linkPublishHost{link: l} }
 
 // PublishSpec returns the non-adapter configuration needed to build a Publisher
-// for this Link. ok is false when the Link has no usable identity.
+// for this Link. ok is false when the Link is disabled, unsigned, or failed to
+// finish wiring its relay.
 func (l *Link) PublishSpec() (cloudport.PublishSpec, bool) {
 	l.mu.Lock()
 	id, settings := l.identity, l.settings
+	wired := l.openErr == nil && l.relay != nil
+	readContent := l.service.Bridge.TranscriptAuthority != nil
 	l.mu.Unlock()
-	if !settings.Enabled || !id.Valid() {
+	if !settings.Enabled || !id.Valid() || !wired {
 		return cloudport.PublishSpec{}, false
 	}
 	return cloudport.PublishSpec{
@@ -50,7 +76,7 @@ func (l *Link) PublishSpec() (cloudport.PublishSpec, bool) {
 		Platform:         runtime.GOOS,
 		Version:          l.opts.Version,
 		APILevel:         l.opts.APILevel,
-		ReadContentV1:    true,
+		ReadContentV1:    readContent,
 		SessionCarrierV1: settings.TerminalDirect,
 		Router:           Router{Handler: l.opts.Handler, Authorize: l.opts.Authorize, AppOrigin: settings.AppOrigin},
 		Sessions:         l.opts.Sessions,

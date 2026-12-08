@@ -326,32 +326,15 @@ func refreshWorkAutoCloseViewer(s *Server, ctx context.Context, row session.Sess
 	if s.ext != nil && s.ext.cloudPublish != nil {
 		s.ext.cloudPublish.ProbeSessionViewer(ctx, row.ID, lease)
 	}
-	if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
-		if probe, ok := line.(interface {
-			ProbeSessionViewer(context.Context, string, time.Duration)
-		}); ok {
-			probe.ProbeSessionViewer(ctx, row.ID, lease)
-		}
-	}
 }
 
 func externalWorkViewerRefusal(s *Server, ctx context.Context, row session.Session, lease time.Duration) string {
 	if s.ext != nil && s.ext.cloudPublish != nil {
-		if watching, wired := s.ext.cloudPublish.MayHaveSessionViewer(row.ID, lease); wired {
-			if watching {
-				return "cloud_viewer_present_or_unknown"
-			}
-		} else if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
-			if presence, known := line.(interface {
-				MayHaveSessionViewer(string, time.Duration) bool
-			}); !known || presence.MayHaveSessionViewer(row.ID, lease) {
-				return "cloud_viewer_present_or_unknown"
-			}
+		if watching, known := s.ext.cloudPublish.MayHaveSessionViewer(row.ID, lease); !known || watching {
+			return "cloud_viewer_present_or_unknown"
 		}
-	} else if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
-		if presence, known := line.(interface {
-			MayHaveSessionViewer(string, time.Duration) bool
-		}); !known || presence.MayHaveSessionViewer(row.ID, lease) {
+	} else if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok && !httptransport.CloudRuntimeBlocked(line) {
+		if st := line.Status(); st.Enabled && st.Configured {
 			return "cloud_viewer_present_or_unknown"
 		}
 	}

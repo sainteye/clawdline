@@ -103,14 +103,8 @@ func tasksBody(rows ...map[string]any) string {
 // is taken, so a test that forgets to signal a write sees a stale list rather
 // than a read nobody asked for.
 func newTaskPublisher(router cloudops.LocalRouter, out *collector) (*Publisher, func()) {
-	moved := false
 	publisher := newPublisher(router, out)
-	publisher.TaskListMoved = func() bool {
-		was := moved
-		moved = false
-		return was
-	}
-	return publisher, func() { moved = true }
+	return publisher, publisher.TaskListChanged
 }
 
 // Fixture ids: one hex digit is most of each, so none of them can be a real

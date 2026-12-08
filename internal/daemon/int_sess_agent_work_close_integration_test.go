@@ -17,13 +17,18 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
+	"github.com/sainteye/clawdline/internal/daemon/cloudwiring"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
@@ -55,12 +60,14 @@ func (p intSessAutoClosePane) SessionAttached(context.Context, session.Session) 
 
 type intSessAutoCloseCloud struct{ watchedSession string }
 
-func (c intSessAutoCloseCloud) Status() cloudtransport.Status {
-	return cloudtransport.Status{Enabled: true}
+func (c intSessAutoCloseCloud) TaskListChanged() {}
+func (c intSessAutoCloseCloud) TaskListReading() capacity.Reading {
+	return capacity.Reading{Known: true}
 }
 func (c intSessAutoCloseCloud) MayHaveSessionViewer(id string, _ time.Duration) bool {
 	return c.watchedSession == id
 }
+func (c intSessAutoCloseCloud) ProbeSessionViewer(context.Context, string, time.Duration) {}
 
 func intSessAutoCloseGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
@@ -178,13 +185,44 @@ func TestIntSessWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 		{name: "local console", want: "console_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *intSessPane, _ string) {
 			viewWorkSession(s, p.s.ID, time.Now())
 		}},
-		{name: "cloud phone", want: "cloud_viewer_present_or_unknown", merge: true, change: func(t *testing.T, s *Server, p *intSessPane, _ string) {
-			httptransport.SetCloudLine(s.cfg.Dir, intSessAutoCloseCloud{watchedSession: p.s.ID})
+		{name: "cloud disabled real link", want: "landed_and_safe", merge: true, change: func(t *testing.T, s *Server, _ *intSessPane, _ string) {
+			link, _, err := cloudwiring.OpenLink(cloudtransport.LinkOptions{Dir: t.TempDir()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			httptransport.SetCloudLine(s.cfg.Dir, link)
+			s.ext.cloudPublish = cloudhttp.New(cloudhttp.Options{StateDir: s.cfg.Dir})
 			t.Cleanup(func() { httptransport.SetCloudLine(s.cfg.Dir, nil) })
 		}},
-		{name: "cloud phone viewing another Session", want: "landed_and_safe", merge: true, change: func(t *testing.T, s *Server, _ *intSessPane, _ string) {
-			httptransport.SetCloudLine(s.cfg.Dir, intSessAutoCloseCloud{watchedSession: "other-pane"})
+		{name: "cloud enabled but unsigned real link", want: "landed_and_safe", merge: true, change: func(t *testing.T, s *Server, _ *intSessPane, _ string) {
+			cloudDir := t.TempDir()
+			if _, err := nextconfig.Open(cloudDir).Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
+				t.Fatal(err)
+			}
+			link, _, err := cloudwiring.OpenLink(cloudtransport.LinkOptions{Dir: cloudDir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			httptransport.SetCloudLine(s.cfg.Dir, link)
+			s.ext.cloudPublish = cloudhttp.New(cloudhttp.Options{StateDir: s.cfg.Dir})
 			t.Cleanup(func() { httptransport.SetCloudLine(s.cfg.Dir, nil) })
+		}},
+		{name: "cloud update gated unavailable", want: "landed_and_safe", merge: true, change: func(t *testing.T, s *Server, _ *intSessPane, _ string) {
+			httptransport.SetCloudUnavailable(s.cfg.Dir)
+			s.ext.cloudPublish = cloudhttp.New(cloudhttp.Options{StateDir: s.cfg.Dir})
+			t.Cleanup(func() { httptransport.SetCloudLine(s.cfg.Dir, nil) })
+		}},
+		{name: "cloud phone", want: "cloud_viewer_present_or_unknown", merge: true, change: func(t *testing.T, s *Server, p *intSessPane, _ string) {
+			cloudSvc := cloudhttp.New(cloudhttp.Options{StateDir: s.cfg.Dir})
+			cloudSvc.SetPublishService(intSessAutoCloseCloud{watchedSession: p.s.ID})
+			s.ext.cloudPublish = cloudSvc
+			t.Cleanup(func() { cloudSvc.SetPublishService(nil) })
+		}},
+		{name: "cloud phone viewing another Session", want: "landed_and_safe", merge: true, change: func(t *testing.T, s *Server, _ *intSessPane, _ string) {
+			cloudSvc := cloudhttp.New(cloudhttp.Options{StateDir: s.cfg.Dir})
+			cloudSvc.SetPublishService(intSessAutoCloseCloud{watchedSession: "other-pane"})
+			s.ext.cloudPublish = cloudSvc
+			t.Cleanup(func() { cloudSvc.SetPublishService(nil) })
 		}},
 		{name: "native attachment", want: "terminal_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *intSessPane, _ string) {
 			intSessAutoCloseBind(s, intSessAutoClosePane{intSessPane: p, attached: true})
@@ -742,8 +780,9 @@ type intSessAutoCloseProbingCloud struct {
 	probedID   string
 }
 
-func (c *intSessAutoCloseProbingCloud) Status() cloudtransport.Status {
-	return cloudtransport.Status{Enabled: true}
+func (c *intSessAutoCloseProbingCloud) TaskListChanged() {}
+func (c *intSessAutoCloseProbingCloud) TaskListReading() capacity.Reading {
+	return capacity.Reading{Known: true}
 }
 
 func (c *intSessAutoCloseProbingCloud) MayHaveSessionViewer(_ string, _ time.Duration) bool {
@@ -779,8 +818,10 @@ func TestIntSessWorkAutoCloseProbesStaleCloudViewerBeforeClosing(t *testing.T) {
 			}}
 			intSessAutoCloseGit(t, repo, "merge", "--ff-only", intSessAutoCloseBranch)
 			cloud := &intSessAutoCloseProbingCloud{watching: true, afterProbe: tc.afterProbe}
-			httptransport.SetCloudLine(s.cfg.Dir, cloud)
-			t.Cleanup(func() { httptransport.SetCloudLine(s.cfg.Dir, nil) })
+			cloudSvc := cloudhttp.New(cloudhttp.Options{StateDir: s.cfg.Dir})
+			cloudSvc.SetPublishService(cloud)
+			s.ext.cloudPublish = cloudSvc
+			t.Cleanup(func() { cloudSvc.SetPublishService(nil) })
 			if tc.viaBot {
 				key := pa.BotKey{MachineID: "m", BotID: "fixture-bot"}
 				scope := pa.ProjectScope{MachineID: "m", ProjectID: "proj", CanonicalID: "canon", Kind: pa.RepositoryProject}

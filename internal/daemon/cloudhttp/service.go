@@ -138,13 +138,23 @@ func (s *Service) TaskListChanged() {
 	}
 }
 
-// MayHaveSessionViewer reports whether the active publisher knows a Cloud viewer
-// may be watching id. The second return is false when no publisher is wired.
+// MayHaveSessionViewer reports whether a Cloud viewer may be watching id.
+// Disabled, unconfigured, or update-gated lines report (false, true); an
+// enabled, configured line with no wired publisher (reload or wire failure)
+// fails closed with (true, true).
 func (s *Service) MayHaveSessionViewer(id string, maxAge time.Duration) (bool, bool) {
 	if pub := s.publishService(); pub != nil {
 		return pub.MayHaveSessionViewer(id, maxAge), true
 	}
-	return false, false
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
+	if !ok || httptransport.CloudRuntimeBlocked(line) {
+		return false, true
+	}
+	st := line.Status()
+	if !st.Enabled || !st.Configured {
+		return false, true
+	}
+	return true, true
 }
 
 // ProbeSessionViewer refreshes one Session's rich-row audience receipt when a
