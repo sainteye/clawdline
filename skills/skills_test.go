@@ -3,55 +3,19 @@ package skills
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/manifest"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 )
 
 // routeInGuide is a path as the guides write one: from /v1/ up to the first
 // character that cannot be in a path or a placeholder.
 var routeInGuide = regexp.MustCompile(`/v1/[A-Za-z0-9_./<>{}%-]*`)
-
-// registered is every pattern a ServeMux in the transport registers, read from
-// its source: a row of the route table (`Route{"*", "…"}`, server.go) and the
-// `mux.HandleFunc("…"` and `mux.Handle("…"` left outside it.
-var registered = regexp.MustCompile(`(?:mux\.Handle(?:Func)?\(|Route\{"[^"]*", )"([^"]+)"`)
-
-// transportPatterns reads the patterns the daemon serves. The catch-all "/"
-// is left out: it is the fallback that proxies or refuses, not a route.
-func transportPatterns(t *testing.T) []string {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join("..", "internal", "transport", "http", "*.go"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no transport sources found: %v", err)
-	}
-	seen := map[string]bool{}
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		data, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range registered.FindAllSubmatch(data, -1) {
-			if p := string(m[1]); p != "/" {
-				seen[p] = true
-			}
-		}
-	}
-	out := make([]string, 0, len(seen))
-	for p := range seen {
-		out = append(out, p)
-	}
-	sort.Strings(out)
-	return out
-}
 
 // served is ServeMux's rule: a pattern ending in "/" is a prefix, any other is
 // the exact path. A guide that names a prefix itself ("everything under
@@ -85,13 +49,19 @@ func guideRoutes(text []byte) []string {
 }
 
 // Every route a guide names is one this daemon registers. A route renamed or
-// removed in internal/transport/http turns this red until the guide follows;
+// removed from the operation manifest turns this red until the guide follows;
 // that is the whole reason the guide is compiled into the binary it
 // describes.
 func TestTheGuideNamesOnlyRoutesThisDaemonServes(t *testing.T) {
-	patterns := transportPatterns(t)
+	routes := manifest.HTTPRoutes()
+	patterns := make([]string, 0, len(routes))
+	for _, route := range routes {
+		if route.Pattern != "/" {
+			patterns = append(patterns, route.Pattern)
+		}
+	}
 	if len(patterns) < 50 {
-		t.Fatalf("only %d patterns read from the transport; the reader is broken", len(patterns))
+		t.Fatalf("operation manifest lists only %d HTTP patterns", len(patterns))
 	}
 	for _, topic := range Topics() {
 		text, err := Guide(topic)
