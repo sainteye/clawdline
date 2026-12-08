@@ -176,7 +176,7 @@ func New(ctx context.Context, o Options) (*Host, error) {
 		if err = serverstore.InstallCatalog(ctx, o.Database); err != nil {
 			return nil, err
 		}
-		if err = h.makeService(); err != nil {
+		if err = h.makeService(ctx); err != nil {
 			return nil, err
 		}
 		if err = h.store.RecoverWorkingExchanges(ctx, o.MachineID, o.Clock()); err != nil {
@@ -241,15 +241,17 @@ func (h *Host) Status(ctx context.Context) (pa.FeatureState, error) {
 	return pa.FeatureState{Enabled: enabled, HasData: has}, err
 }
 
-func (h *Host) makeService() error {
-	if h.service != nil {
+func (h *Host) makeService(ctx context.Context) error {
+	h.mu.Lock()
+	ready := h.service != nil
+	h.mu.Unlock()
+	if ready {
 		return nil
 	}
-	h.store = featurestore.New(h.o.Database).WithReader(h.o.Reader)
+	st := featurestore.New(h.o.Database).WithReader(h.o.Reader)
 	if h.o.Broker.Store != nil {
-		h.store.PersonIntent = h.o.Broker.BotPersonMessageIntent
-		h.store.DecisionIntent = h.o.Broker.BotDecisionIntent
-		h.o.Broker.AttachBotPermission(h.store.Permission)
+		st.PersonIntent = h.o.Broker.BotPersonMessageIntent
+		st.DecisionIntent = h.o.Broker.BotDecisionIntent
 	}
 	views := h.o.ReadViews
 	if views == nil && h.o.Reader != nil {
@@ -264,14 +266,14 @@ func (h *Host) makeService() error {
 	if err != nil {
 		return err
 	}
-	rooms, err := app.NewRoomDriver(app.RoomDriverOptions{Rooms: groups, Bots: h.store, Limits: app.DefaultRoomLimits(), ID: h.o.ID, Pictures: roomPictures(h.o), Authorize: func(ctx context.Context, key pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
+	rooms, err := app.NewRoomDriver(app.RoomDriverOptions{Rooms: groups, Bots: st, Limits: app.DefaultRoomLimits(), ID: h.o.ID, Pictures: roomPictures(h.o), Authorize: func(ctx context.Context, key pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
 		return h.background(ctx, key, true)
 	}})
 	if err != nil {
 		return err
 	}
 	rooms.Attach(runtimeFacade{h})
-	team, err := app.NewTeamCoordinator(app.TeamCoordinatorOptions{Repository: h.store, Projects: h.o.Projects, Clock: h.o.Clock, ID: h.o.ID, Check: func(ctx context.Context, fence pa.Fence, turn string) (teampolicy.ManagerContext, error) {
+	team, err := app.NewTeamCoordinator(app.TeamCoordinatorOptions{Repository: st, Projects: h.o.Projects, Clock: h.o.Clock, ID: h.o.ID, Check: func(ctx context.Context, fence pa.Fence, turn string) (teampolicy.ManagerContext, error) {
 		h.mu.Lock()
 		r := h.engine
 		h.mu.Unlock()
@@ -289,18 +291,34 @@ func (h *Host) makeService() error {
 	if err != nil {
 		return err
 	}
-	h.groups, h.rooms, h.team = groups, rooms, team
+	var profiles app.LoginProfiles
 	if h.o.LoginProfiles != nil {
-		h.profiles, err = h.o.LoginProfiles(context.Background())
+		profiles, err = h.o.LoginProfiles(ctx)
 		if err != nil {
 			return err
 		}
 	}
-	s, err := app.NewService(app.ServiceOptions{NetworkAccount: h.networkAccount, NetworkSettings: h.store, NetworkCapabilities: h.o.Network.Capabilities, Extensions: h.o.Extensions, LoginProfiles: h.profiles, ProjectMemory: h.o.ProjectMemory.ProjectMemory, Configuration: h.configuration, Groups: groups, Rooms: rooms, Repository: h.store, Dreams: featurestore.NewDreamStore(h.store), Handoffs: featurestore.NewHandoffStore(h.store), ReadViews: views, ReadViewByteLimit: h.o.ReadViewByteLimit, Memory: h.store, Events: h.store, Runtime: runtimeFacade{h}, Projects: h.o.Projects, Rules: h.o.Rules, SourceRules: hostSourceRules{h}, DevServers: hostDevServers{h}, Commands: newTranscriptCommands(), Deleter: hostBotDeleter{h}, Authorize: h.human, Clock: h.o.Clock, ID: h.o.ID})
-	if err == nil {
-		h.service = s
+	s, err := app.NewService(app.ServiceOptions{NetworkAccount: h.networkAccount, NetworkSettings: st, NetworkCapabilities: h.o.Network.Capabilities, Extensions: h.o.Extensions, LoginProfiles: profiles, ProjectMemory: h.o.ProjectMemory.ProjectMemory, Configuration: h.configuration, Groups: groups, Rooms: rooms, Repository: st, Dreams: featurestore.NewDreamStore(st), Handoffs: featurestore.NewHandoffStore(st), ReadViews: views, ReadViewByteLimit: h.o.ReadViewByteLimit, Memory: st, Events: st, Runtime: runtimeFacade{h}, Projects: h.o.Projects, Rules: h.o.Rules, SourceRules: hostSourceRules{h}, DevServers: hostDevServers{h}, Commands: newTranscriptCommands(), Deleter: hostBotDeleter{h}, Authorize: h.human, Clock: h.o.Clock, ID: h.o.ID})
+	if err != nil {
+		if profiles != nil {
+			_ = profiles.Close(context.Background())
+		}
+		return err
 	}
-	return err
+	h.mu.Lock()
+	if h.service != nil {
+		h.mu.Unlock()
+		if profiles != nil {
+			_ = profiles.Close(context.Background())
+		}
+		return nil
+	}
+	if h.o.Broker.Store != nil {
+		h.o.Broker.AttachBotPermission(st.Permission)
+	}
+	h.store, h.groups, h.rooms, h.team, h.profiles, h.service = st, groups, rooms, team, profiles, s
+	h.mu.Unlock()
+	return nil
 }
 
 func (h *Host) Service() (*app.Service, error) {
@@ -545,11 +563,10 @@ func (h *Host) Enable(ctx context.Context) error {
 	if err := h.makeServers(ctx); err != nil {
 		return err
 	}
-	h.mu.Lock()
-	if err := h.makeService(); err != nil {
-		h.mu.Unlock()
+	if err := h.makeService(ctx); err != nil {
 		return err
 	}
+	h.mu.Lock()
 	if err := connect(h); err != nil {
 		h.mu.Unlock()
 		return err

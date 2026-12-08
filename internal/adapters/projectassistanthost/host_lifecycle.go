@@ -64,11 +64,17 @@ func (h *Host) resumeInterrupted(parent context.Context) {
 		return
 	}
 	for _, key := range keys {
+		if ctx.Err() != nil {
+			return
+		}
 		if err := r.Recover(ctx, key); err != nil {
 			log.Printf("bots: could not recover chat work: %v", err)
 		}
 	}
 	for _, key := range replySenders {
+		if ctx.Err() != nil {
+			return
+		}
 		r.ResumeExchangeReplies(key)
 	}
 }
@@ -79,6 +85,9 @@ func (h *Host) reconcileSettledWork(parent context.Context) {
 	h.mu.Lock()
 	bridge := h.bridge
 	h.mu.Unlock()
+	if bridge == nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(parent, h.o.Limits.CleanupTimeout)
 	defer cancel()
 	after := ""
@@ -93,7 +102,7 @@ func (h *Host) reconcileSettledWork(parent context.Context) {
 		for _, id := range ids {
 			record, _, err := h.o.Broker.Record(ctx, id)
 			if err == nil {
-				err = syncWork(h, ctx, orchestrator.AssistantWorkSnapshotOf(record))
+				err = syncWork(ctx, h, orchestrator.AssistantWorkSnapshotOf(record))
 			}
 			if err != nil && ctx.Err() == nil {
 				log.Printf("bots: cannot reconcile settled work %s: %s", id, pa.Code(err))
@@ -148,6 +157,7 @@ func (h *Host) stop(ctx context.Context, closeHost bool) error {
 	serverRegistry := h.serverRegistry
 	serverBoot := h.serverBoot
 	rooms := h.rooms
+	profiles := h.profiles
 	stop, done := h.routineStop, h.routineDone
 	h.cleanupPending = h.store != nil
 	h.mu.Unlock()
@@ -155,11 +165,11 @@ func (h *Host) stop(ctx context.Context, closeHost bool) error {
 	if extensions, ok := h.o.Extensions.(interface{ Suspend(context.Context) error }); ok {
 		result = errors.Join(result, extensions.Suspend(ctx))
 	}
-	if h.profiles != nil {
+	if profiles != nil {
 		if closeHost {
-			result = errors.Join(result, h.profiles.Close(ctx))
+			result = errors.Join(result, profiles.Close(ctx))
 		} else {
-			result = errors.Join(result, h.profiles.Suspend(ctx))
+			result = errors.Join(result, profiles.Suspend(ctx))
 		}
 	}
 	if rooms != nil {
@@ -404,8 +414,7 @@ func (f runtimeFacade) Disable(ctx context.Context, p pa.ProjectSelection) error
 
 // The enabled Host owns one tick and stops it before actor teardown. It never
 // constructs a native provider when there are no due or pending definitions.
-func (h *Host) routineTick(ctx context.Context, done chan struct{}) {
-	defer close(done)
+func (h *Host) routineTick(ctx context.Context) {
 	ticker := time.NewTicker(time.Duration(pa.MaxRoutineTickMilliseconds) * time.Millisecond)
 	defer ticker.Stop()
 	ticks := 0
@@ -470,8 +479,17 @@ func (h *Host) routineTick(ctx context.Context, done chan struct{}) {
 // AgentRests reads the machine-owned default identities without starting a provider.
 func (h *Host) AgentRests(ctx context.Context) ([]pa.AgentRest, error) {
 	rests := []pa.AgentRest{}
+	if h == nil {
+		return rests, nil
+	}
+	h.mu.Lock()
+	st := h.store
+	h.mu.Unlock()
+	if st == nil {
+		return rests, nil
+	}
 	for _, agent := range []pa.Agent{pa.ClaudeCode, pa.Codex} {
-		rest, err := h.store.AgentRest(ctx, h.o.MachineID, agent)
+		rest, err := st.AgentRest(ctx, h.o.MachineID, agent)
 		if err != nil {
 			return nil, err
 		}

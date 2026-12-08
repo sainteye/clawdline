@@ -3,6 +3,7 @@ package projectassistanthost
 import (
 	"context"
 	"log"
+	"sync"
 	"time"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -16,16 +17,39 @@ func (h *Host) StartBackgroundWork() {
 		return
 	}
 	tickCtx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
 	h.routineStop = stop
-	h.routineDone = make(chan struct{})
-	go h.routineTick(tickCtx, h.routineDone)
-	if h.o.Lead.Dream != nil {
-		go h.dreamTick(tickCtx)
-	}
+	h.routineDone = done
+
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
+		h.routineTick(tickCtx)
+	}()
+	if h.o.Lead.Dream != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			h.dreamTick(tickCtx)
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
 		h.resumeInterrupted(tickCtx)
+		if tickCtx.Err() != nil {
+			return
+		}
 		h.reconcileSettledWork(tickCtx)
+		if tickCtx.Err() != nil {
+			return
+		}
 		h.ReconcileAffectedWork(tickCtx)
+	}()
+	go func() {
+		wg.Wait()
+		close(done)
 	}()
 }
 

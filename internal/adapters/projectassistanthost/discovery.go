@@ -36,27 +36,50 @@ func (w NativeWork) Discovery(ctx context.Context, q app.DiscoveryRequest) (any,
 	return w.discovery(ctx, q)
 }
 
-func (s *toolScope) bindDiscoveryTool(tools *NativeWork) {
+func (s *toolScope) bindDiscoveryTool(tools *NativeWork) error {
 	h, owner := s.h, s.taskOwner
-	if h.o.Discovery == nil || !pa.DirectUserTurn(s.turn) || s.turn.Room != nil || s.turn.RestartAttempts > 0 {
-		return
+	if h.o.Discovery == nil || !pa.DirectUserTurn(s.turn) || s.turn.Room != nil || pa.RestartReadOnlyTurn(s.turn) {
+		return nil
+	}
+	if owner.BotID == "" && s.q.Bot.Hidden && s.turnID == pa.BackgroundBriefTurnID(s.q.Binding.Fence.ConversationID) {
+		// Hidden background-brief worker without its owning task record:
+		// fail closed rather than exposing ordinary Bot tools.
+		return failure(pa.NotFound, "background_task")
 	}
 	if owner.BotID != "" {
+		if s.turnID != pa.BackgroundBriefTurnID(s.q.Binding.Fence.ConversationID) {
+			return nil
+		}
 		round, err := featurestore.NewDiscoveryStore(h.store).DiscoveryTask(s.openCtx, owner, s.q.Binding.Fence.ConversationID)
-		if err != nil || s.turnID != pa.BackgroundBriefTurnID(round.ID) {
-			return
+		if err != nil {
+			if isOrdinaryBackgroundTask(round, s.q.Binding.Fence.ConversationID, err) {
+				return nil
+			}
+			// Fail closed so a DB/decode error or missing task record never
+			// falls back to exposing ordinary tools on a Discovery worker.
+			return err
+		}
+		if s.turnID != pa.BackgroundBriefTurnID(round.ID) {
+			return failure(pa.Invalid, "discovery_round")
 		}
 		tools.discoveryWorker = true
 		tools.discovery = s.discoveryCall(func(ctx context.Context, q app.DiscoveryRequest) (any, error) {
 			return s.recordDiscovery(ctx, round, q)
 		})
-		return
+		return nil
 	}
 	if !s.q.Bot.ToolEnabled(pa.ToolDiscovery) {
 		tools.discoveryOff = true
-		return
+		return nil
 	}
 	tools.discovery = s.discoveryCall(s.manageDiscovery)
+	return nil
+}
+
+func isOrdinaryBackgroundTask(task pa.BackgroundTask, taskID string, err error) bool {
+	var typed *pa.Failure
+	return errors.As(err, &typed) && typed.Code == pa.NotFound && typed.Field == "discovery_round" &&
+		task.ID != "" && task.ID == taskID && task.Discovery == nil
 }
 
 func (s *toolScope) discoveryCall(call func(context.Context, app.DiscoveryRequest) (any, error)) func(context.Context, app.DiscoveryRequest) (any, error) {

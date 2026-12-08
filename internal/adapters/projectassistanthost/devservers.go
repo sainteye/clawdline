@@ -379,8 +379,6 @@ func (d *boundDevServers) call(ctx context.Context, request app.DevServerRequest
 		return app.DevServerResult{}, err
 	}
 	defer done()
-	stop := context.AfterFunc(d.scope.life.sealed, done)
-	defer stop()
 	d.scope.h.mu.Lock()
 	r := d.scope.h.serverRegistry
 	d.scope.h.mu.Unlock()

@@ -30,8 +30,7 @@ func (w NativeWork) ManageProjectCharter(ctx context.Context, q app.LeadCharterR
 	if err != nil {
 		return app.LeadCharterResult{}, err
 	}
-	stop := context.AfterFunc(s.life.sealed, done)
-	defer func() { stop(); done() }()
+	defer done()
 	if err := store.RequireLeadCharter(ctx, fence, turnID); err != nil {
 		return app.LeadCharterResult{}, err
 	}
@@ -97,8 +96,7 @@ func (w NativeWork) ManageProjectMemory(ctx context.Context, q app.LeadProjectMe
 	if err != nil {
 		return app.LeadProjectMemoryResult{}, err
 	}
-	stop := context.AfterFunc(s.life.sealed, done)
-	defer func() { stop(); done() }()
+	defer done()
 	if err := store.RequireLeadCharter(ctx, fence, turnID); err != nil {
 		return app.LeadProjectMemoryResult{}, err
 	}

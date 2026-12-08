@@ -22,7 +22,7 @@ func botCallbackGrant(bot pa.Bot, dispatchAllowed bool) (bool, string) {
 // person-initiated (or person-steered) turn of this Bot, while refusing
 // peer-Bot requests, routines without a grant, and restart-recovery turns.
 func (h *Host) callbackTurnProvenance(ctx context.Context, active pa.Turn, turns []pa.Turn, links []pa.WorkLink, roomPerson bool) (bool, string) {
-	if active.RestartAttempts > 0 {
+	if pa.RestartReadOnlyTurn(active) {
 		return false, "callback_restart_recovery"
 	}
 	if pa.IsPeerRequest(active.Origin) || active.MainPeerRequest || active.Network != nil {

@@ -144,8 +144,7 @@ func (w NativeWork) ReportCharterConflict(ctx context.Context, r app.CharterConf
 	if err != nil {
 		return pa.CharterConflict{}, err
 	}
-	stop := context.AfterFunc(s.life.sealed, done)
-	defer func() { stop(); done() }()
+	defer done()
 	if _, err = w.currentCharterVersion(ctx); err != nil {
 		return pa.CharterConflict{}, err
 	}
@@ -200,8 +199,7 @@ func (w NativeWork) submitCharterProposal(ctx context.Context, tool string, p pa
 	if err != nil {
 		return pa.CharterProposal{}, err
 	}
-	stop := context.AfterFunc(s.life.sealed, done)
-	defer func() { stop(); done() }()
+	defer done()
 	store := charterStore(s.h)
 	actor, err := store.CharterProposalActor(ctx, s.q.Binding.Fence, s.turnID)
 	if err != nil {

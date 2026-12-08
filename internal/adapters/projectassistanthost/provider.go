@@ -115,7 +115,7 @@ func (w NativeWork) ToolVisible(name string) bool {
 	}
 	if w.restartReadOnly {
 		switch name {
-		case "work_status", "read_memory", "list_artifacts":
+		case "work_status", "read_memory", "search_memory", "list_artifacts":
 			return true
 		default:
 			return false
@@ -386,6 +386,36 @@ func (s *ownedSession) Steer(ctx context.Context, q app.PromptRequest) (app.Stee
 	}
 	return "", app.SteerRefused(failure(pa.Unsupported, app.SteeringField))
 }
+func (s *ownedSession) UsesHookSteering() bool {
+	if s.life.closed.Load() {
+		return false
+	}
+	hs, ok := s.ProviderSession.(app.HookSteeringSession)
+	return ok && hs.UsesHookSteering()
+}
+
+func (s *ownedSession) SetSteerPuller(fn func(context.Context) ([]app.PromptRequest, error)) {
+	hs, ok := s.ProviderSession.(app.HookSteeringSession)
+	if !ok {
+		return
+	}
+	if fn == nil {
+		hs.SetSteerPuller(nil)
+		return
+	}
+	hs.SetSteerPuller(func(ctx context.Context) ([]app.PromptRequest, error) {
+		if s.life.closed.Load() {
+			return nil, nil
+		}
+		if s.life.extensions != nil {
+			if e := s.life.extensions(ctx); e != nil {
+				return nil, e
+			}
+		}
+		return fn(ctx)
+	})
+}
+
 func (s *ownedSession) Close(ctx context.Context) error {
 	s.life.invalidate()
 	return s.ProviderSession.Close(ctx)
