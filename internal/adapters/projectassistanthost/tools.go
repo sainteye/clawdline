@@ -52,17 +52,21 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 		turnID:    s.turnID,
 		turnFence: q.Binding.Fence,
 	}
-	s.bindDiscoveryTool(&tools)
+	if err := s.bindDiscoveryTool(&tools); err != nil {
+		s.life.invalidate()
+		return nil, NativeWork{}, err
+	}
 	if tools.discoveryWorker {
 		s.bindOutputTool(&tools)
 		s.bindBrowserTools(&tools)
 		return s.life, tools, nil
 	}
 	turn := s.turn
-	if turn.RestartAttempts > 0 {
+	if pa.RestartReadOnlyTurn(turn) {
 		return s.life, NativeWork{
 			scope:           s,
 			restartReadOnly: true,
+			peerRequest:     pa.IsPeerRequest(turn.Origin),
 			turnID:          s.turnID,
 			turnFence:       q.Binding.Fence,
 			caps: nativeWorkCaps{
@@ -141,7 +145,7 @@ func (h *Host) openToolScope(openCtx context.Context, q app.OpenRequest) (*toolS
 	// it does not consider current) still runs as chat: the work tools then
 	// carry no capability and the broker refuses them, which is logged.
 	operations := []pa.ActorOperation{pa.ReadWork}
-	if turn.RestartAttempts == 0 {
+	if !pa.RestartReadOnlyTurn(turn) {
 		operations = append(operations, pa.DispatchWork)
 	}
 	actor, err := a.IssueForTurn(openCtx, c.Fence, operations, turnID, life.sealed)
@@ -735,7 +739,7 @@ func (w NativeWork) dispatchWork(ctx context.Context, id, title, brief string, c
 		}
 		if !c.ProjectDispatchAllowed {
 			ask := dispatchAsk{Fence: q.Binding.Fence, TurnID: turnID, MemoryRevision: q.Binding.MemoryRevision, BotName: q.Bot.Name, Key: id, Title: title, Claims: claims, Target: resolved}
-			if err = askDispatch(h, ctx, r, ask); err != nil {
+			if err = askDispatch(ctx, h, r, ask); err != nil {
 				return pa.WorkLink{}, err
 			}
 		}
@@ -865,16 +869,11 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 		hide("send_message", "ask_person")
 	}
 	s.hideRoutineTools(tools, hide)
-	if !tools.caps.team {
-		hide("list_bots")
-	}
-	if !tools.caps.team || turn.Origin == pa.NetworkRequestOrigin {
+	if turn.Origin == pa.NetworkRequestOrigin {
 		hide("message_bot")
 	}
 	if !s.c.DispatchAllowed && !s.c.ProjectDispatchAllowed && !s.c.ProjectDispatchAskable || turn.Origin == pa.NetworkRequestOrigin {
 		hide("dispatch_work", "list_projects")
-	} else if !tools.caps.dispatch {
-		hide("list_projects")
 	}
 	if (pa.IsPeerRequest(turn.Origin) || s.taskOwner.BotID != "") && !tools.memoryCard {
 		hide("edit_memory")

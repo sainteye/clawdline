@@ -40,7 +40,7 @@ func (h *Host) ReconcileAffectedWork(parent context.Context) {
 				continue
 			}
 			snapshot := orchestrator.AssistantWorkSnapshotOf(record)
-			if err := syncWork(h, ctx, snapshot); err != nil {
+			if err := syncWork(ctx, h, snapshot); err != nil {
 				if ctx.Err() == nil {
 					log.Printf("bots: cannot reconcile affected work %s: %s", id, pa.Code(err))
 				}
@@ -49,7 +49,7 @@ func (h *Host) ReconcileAffectedWork(parent context.Context) {
 			if !reconcileOwesReview(record) {
 				continue
 			}
-			if err := reconcileCompleteLink(h, ctx, snapshot.Link, snapshot.Owner.ContinueOnCompletion); err != nil && ctx.Err() == nil {
+			if err := reconcileCompleteLink(ctx, h, snapshot.Link, snapshot.Owner.ContinueOnCompletion); err != nil && ctx.Err() == nil {
 				log.Printf("bots: cannot deliver reconciled review for work %s: %s", id, pa.Code(err))
 			}
 		}

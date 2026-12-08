@@ -92,12 +92,18 @@ func (c *ComputerAccess) leave(actor computer.Actor) {
 // not granted.
 func (h *Host) ComputerBotPolicy(actorID string) (computer.BotPolicy, bool) {
 	id, ok := strings.CutPrefix(actorID, ComputerActorPrefix)
-	if h == nil || !ok || id == "" || h.store == nil {
+	if h == nil || !ok || id == "" {
+		return computer.BotPolicy{}, false
+	}
+	h.mu.Lock()
+	st := h.store
+	h.mu.Unlock()
+	if st == nil {
 		return computer.BotPolicy{}, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), computerPolicyTimeout)
 	defer cancel()
-	bot, err := h.store.Bot(ctx, pa.BotKey{MachineID: h.o.MachineID, BotID: id})
+	bot, err := st.Bot(ctx, pa.BotKey{MachineID: h.o.MachineID, BotID: id})
 	if err != nil {
 		return computer.BotPolicy{}, false
 	}

@@ -180,7 +180,7 @@ type dispatchAsk struct {
 // destination: by a saved rule, or by answering this call's card. A resent
 // call with the same key reads that card's stored answer instead of asking
 // again. An unanswered card keeps the turn waiting; expiry never dispatches.
-func askDispatch(h *Host, ctx context.Context, r *app.Engine, q dispatchAsk) error {
+func askDispatch(ctx context.Context, h *Host, r *app.Engine, q dispatchAsk) error {
 	key := q.Fence.Key
 	rules, err := dispatchRules(ctx, h.o.Database, key)
 	if err != nil {
@@ -207,7 +207,7 @@ func askDispatch(h *Host, ctx context.Context, r *app.Engine, q dispatchAsk) err
 		case pa.PermissionResolved:
 			for _, option := range stored.Options {
 				if option.ID == stored.SelectedOptionID {
-					return dispatchChoice(h, ctx, key, id, option, q.Target)
+					return dispatchChoice(ctx, h, key, id, option, q.Target)
 				}
 			}
 			return failure(pa.OutcomeUnknown, "dispatch_permission")
@@ -234,10 +234,10 @@ func askDispatch(h *Host, ctx context.Context, r *app.Engine, q dispatchAsk) err
 	if err != nil {
 		return err
 	}
-	return dispatchChoice(h, ctx, key, id, option, q.Target)
+	return dispatchChoice(ctx, h, key, id, option, q.Target)
 }
 
-func dispatchChoice(h *Host, ctx context.Context, key pa.BotKey, id string, option pa.PermissionOption, target pa.ProjectResolution) error {
+func dispatchChoice(ctx context.Context, h *Host, key pa.BotKey, id string, option pa.PermissionOption, target pa.ProjectResolution) error {
 	switch option.ID {
 	case dispatchAllowAlways:
 		// The visible, revocable rule is durable before the dispatch it allows.

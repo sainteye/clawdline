@@ -14,28 +14,28 @@ import (
 // the result before queuing a turn that refers to it. A Bot whose work review
 // setting is off only publishes the result unless the dispatch asked for the
 // turn explicitly.
-func completeWork(h *Host, ctx context.Context, completion orchestrator.AssistantWorkSnapshot) error {
+func completeWork(ctx context.Context, h *Host, completion orchestrator.AssistantWorkSnapshot) error {
 	if err := h.bridge.Sync(ctx, completion); err != nil {
 		return err
 	}
-	return completeLink(h, ctx, completion.Link, completion.Owner.ContinueOnCompletion, completion.LastAttempt)
+	return completeLink(ctx, h, completion.Link, completion.Owner.ContinueOnCompletion, completion.LastAttempt)
 }
 
 // completeLink queues the review turn for a persisted link, unless the Bot's
 // work review setting is off and the dispatch did not ask for one.
-func completeLink(h *Host, ctx context.Context, link pa.WorkLink, requested, lastAttempt bool) error {
-	return completeLinkWithOptions(h, ctx, link, requested, lastAttempt, true)
+func completeLink(ctx context.Context, h *Host, link pa.WorkLink, requested, lastAttempt bool) error {
+	return completeLinkWithOptions(ctx, h, link, requested, lastAttempt, true)
 }
 
 // reconcileCompleteLink delivers a pending review turn during startup or
 // on-demand reconciliation without appending chat refusal notices for
 // historical tasks whose originating turn is already stale, revoked, or absent.
-func reconcileCompleteLink(h *Host, ctx context.Context, link pa.WorkLink, requested bool) error {
-	return completeLinkWithOptions(h, ctx, link, requested, false, false)
+func reconcileCompleteLink(ctx context.Context, h *Host, link pa.WorkLink, requested bool) error {
+	return completeLinkWithOptions(ctx, h, link, requested, false, false)
 }
 
-func completeLinkWithOptions(h *Host, ctx context.Context, link pa.WorkLink, requested, lastAttempt, postStaleRefusal bool) error {
-	if handled, err := wakePeerDispatchReview(h, ctx, link); handled || err != nil {
+func completeLinkWithOptions(ctx context.Context, h *Host, link pa.WorkLink, requested, lastAttempt, postStaleRefusal bool) error {
+	if handled, err := wakePeerDispatchReview(ctx, h, link); handled || err != nil {
 		return err
 	}
 	key := link.Fence.Key
@@ -71,7 +71,7 @@ func completeLinkWithOptions(h *Host, ctx context.Context, link pa.WorkLink, req
 	return err
 }
 
-func wakePeerDispatchReview(h *Host, ctx context.Context, link pa.WorkLink) (bool, error) {
+func wakePeerDispatchReview(ctx context.Context, h *Host, link pa.WorkLink) (bool, error) {
 	peer, err := h.store.PeerDispatchReview(ctx, link)
 	if err != nil || !peer {
 		return peer, err
@@ -83,11 +83,11 @@ func wakePeerDispatchReview(h *Host, ctx context.Context, link pa.WorkLink) (boo
 	return true, err
 }
 
-func syncWork(h *Host, ctx context.Context, completion orchestrator.AssistantWorkSnapshot) error {
+func syncWork(ctx context.Context, h *Host, completion orchestrator.AssistantWorkSnapshot) error {
 	if err := h.bridge.Sync(ctx, completion); err != nil {
 		return err
 	}
-	_, err := wakePeerDispatchReview(h, ctx, completion.Link)
+	_, err := wakePeerDispatchReview(ctx, h, completion.Link)
 	return err
 }
 
@@ -95,21 +95,21 @@ func syncWork(h *Host, ctx context.Context, completion orchestrator.AssistantWor
 // delivery: the result lands in its chat as the Root's report, and the
 // Bot's work review setting decides whether one review turn follows, as for
 // any dispatched work. The broker calls this once per Root.
-func rootDelivered(h *Host, ctx context.Context, d orchestrator.AssistantRootDelivery) error {
+func rootDelivered(ctx context.Context, h *Host, d orchestrator.AssistantRootDelivery) error {
 	link, err := h.bridge.SyncRootDelivery(ctx, d)
 	if err != nil {
 		return err
 	}
-	return completeLink(h, ctx, link, false, d.LastAttempt)
+	return completeLink(ctx, h, link, false, d.LastAttempt)
 }
 
 // rootClosed settles a Bot-opened Root's WorkLink when its Session closes
 // without reporting delivery. A linked peer request still needs its final reply.
-func rootClosed(h *Host, ctx context.Context, c orchestrator.AssistantRootClosure) error {
+func rootClosed(ctx context.Context, h *Host, c orchestrator.AssistantRootClosure) error {
 	if err := h.bridge.SyncRootClosure(ctx, c); err != nil {
 		return err
 	}
-	_, err := wakePeerDispatchReview(h, ctx, pa.WorkLink{
+	_, err := wakePeerDispatchReview(ctx, h, pa.WorkLink{
 		Fence: c.Owner.Fence, TurnID: c.Owner.TurnID, TaskID: c.AssignmentID, State: pa.WorkFailed,
 	})
 	return err
@@ -123,11 +123,11 @@ type hostAssistantBridge struct {
 }
 
 func (b *hostAssistantBridge) WorkChanged(ctx context.Context, snap orchestrator.AssistantWorkSnapshot) error {
-	return syncWork(b.host, ctx, snap)
+	return syncWork(ctx, b.host, snap)
 }
 
 func (b *hostAssistantBridge) WorkCompleted(ctx context.Context, snap orchestrator.AssistantWorkSnapshot) error {
-	return completeWork(b.host, ctx, snap)
+	return completeWork(ctx, b.host, snap)
 }
 
 func (b *hostAssistantBridge) WorkCloseBlocked(ctx context.Context, blocked orchestrator.WorkCloseBlocked) error {
@@ -143,7 +143,7 @@ func (b *hostAssistantBridge) RootChanged(ctx context.Context, assignmentID stri
 }
 
 func (b *hostAssistantBridge) RootDelivered(ctx context.Context, delivery orchestrator.AssistantRootDelivery) error {
-	return rootDelivered(b.host, ctx, delivery)
+	return rootDelivered(ctx, b.host, delivery)
 }
 
 func (b *hostAssistantBridge) RootReminded(ctx context.Context, reminder orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
@@ -151,7 +151,7 @@ func (b *hostAssistantBridge) RootReminded(ctx context.Context, reminder orchest
 }
 
 func (b *hostAssistantBridge) RootClosed(ctx context.Context, closure orchestrator.AssistantRootClosure) error {
-	return rootClosed(b.host, ctx, closure)
+	return rootClosed(ctx, b.host, closure)
 }
 
 func (b *hostAssistantBridge) LegacyRootOpener(ctx context.Context, owner orchestrator.RootBotOwner) (pa.Turn, error) {
@@ -159,7 +159,7 @@ func (b *hostAssistantBridge) LegacyRootOpener(ctx context.Context, owner orches
 }
 
 func (b *hostAssistantBridge) IsPeerOriginTurn(ctx context.Context, key pa.BotKey, turnID string) bool {
-	return isPeerOriginTurn(b.host, ctx, key, turnID)
+	return isPeerOriginTurn(ctx, b.host, key, turnID)
 }
 
 func connect(h *Host) error {
@@ -202,11 +202,17 @@ func lockWorkProjection(h *Host, key pa.BotKey) func() {
 	return r.LockWorkProjection(key)
 }
 
-func isPeerOriginTurn(h *Host, ctx context.Context, key pa.BotKey, turnID string) bool {
-	if h.store == nil || key.BotID == "" || turnID == "" {
+func isPeerOriginTurn(ctx context.Context, h *Host, key pa.BotKey, turnID string) bool {
+	if h == nil || key.BotID == "" || turnID == "" {
 		return false
 	}
-	turn, err := h.store.Turn(ctx, key, turnID)
+	h.mu.Lock()
+	st := h.store
+	h.mu.Unlock()
+	if st == nil {
+		return false
+	}
+	turn, err := st.Turn(ctx, key, turnID)
 	if err != nil {
 		return false
 	}
@@ -217,7 +223,16 @@ func isPeerOriginTurn(h *Host, ctx context.Context, key pa.BotKey, turnID string
 // A missing or failed review is not an approval. Reviewing can be disabled
 // only when this dispatch did not itself request a review.
 func (h *Host) WorkReviewSettled(ctx context.Context, link pa.WorkLink, requested bool) bool {
-	x, err := h.store.Export(ctx, link.Fence.Key)
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	st := h.store
+	h.mu.Unlock()
+	if st == nil {
+		return false
+	}
+	x, err := st.Export(ctx, link.Fence.Key)
 	if err != nil || x.Conversation.ID != link.Fence.ConversationID {
 		return false
 	}
@@ -226,7 +241,7 @@ func (h *Host) WorkReviewSettled(ctx context.Context, link pa.WorkLink, requeste
 			return turn.State == pa.TurnSucceeded
 		}
 	}
-	peer, err := h.store.PeerDispatchReview(ctx, link)
+	peer, err := st.PeerDispatchReview(ctx, link)
 	if err != nil || peer {
 		return false
 	}

@@ -177,7 +177,7 @@ func TestWorkReviewWakesUnrequestedWorkForEveryEnding(t *testing.T) {
 			}
 			// Replaying the delivery finds the receipt and queues nothing.
 			r, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
-			if err := completeWork(n.f.h, ctx, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
+			if err := completeWork(ctx, n.f.h, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
 				t.Fatal(err)
 			}
 			if wakes, results := workTurns(t, n); wakes != 1 || results != 1 {
@@ -387,7 +387,7 @@ func TestWorkWaitingForAPersonIsTheOnlyReview(t *testing.T) {
 	}
 	waiting := orchestrator.AssistantWorkSnapshotOf(r)
 	waiting.Link.State = pa.WorkWaitingForPerson
-	if err := completeWork(n.f.h, ctx, waiting); err != nil {
+	if err := completeWork(ctx, n.f.h, waiting); err != nil {
 		t.Fatal(err)
 	}
 	wake := fixtureReceive(t, n.f.p.sent)
@@ -479,7 +479,7 @@ func TestAChildsReportingRequestStillWakesTheBotAfterLaterTurns(t *testing.T) {
 	}
 	r, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
 	// A replayed delivery reaches the host the way the broker hands it over.
-	if err := completeWork(n.f.h, ctx, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
+	if err := completeWork(ctx, n.f.h, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
 		t.Fatal(err)
 	}
 	if wakes, results := workTurns(t, n); wakes != 1 || results != 1 {
@@ -536,7 +536,7 @@ func TestWorkReviewSurvivesNewSession(t *testing.T) {
 	if review.q.Resume || wake.Handoff == nil || len(wake.Handoff.Continuation) != 0 || wake.Handoff.Recap != nil {
 		t.Fatalf("review must start fresh without earlier chat: resume=%v handoff=%+v", review.q.Resume, wake.Handoff)
 	}
-	if err = completeWork(f.h, ctx, orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
+	if err = completeWork(ctx, f.h, orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
 		t.Fatal(err)
 	}
 	review.reply <- app.PromptResult{FinalText: "Reviewed the completed work."}
@@ -578,7 +578,7 @@ func TestARefusedWakeTellsThePersonInTheChatOnce(t *testing.T) {
 	}
 	n.f.revoked.Store(false)
 	record, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
-	if err := completeWork(n.f.h, ctx, orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
+	if err := completeWork(ctx, n.f.h, orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
 		t.Fatal(err)
 	}
 	if wakes, _ := workTurns(t, n); wakes != 0 {
@@ -600,7 +600,7 @@ func TestAFullBotStillTakesTheWorkOverWhenCapacityReturns(t *testing.T) {
 	}
 	record, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
 	snapshot := orchestrator.AssistantWorkSnapshotOf(record)
-	if err := completeWork(n.f.h, ctx, snapshot); pa.Code(err) != pa.CapacityFull {
+	if err := completeWork(ctx, n.f.h, snapshot); pa.Code(err) != pa.CapacityFull {
 		t.Fatalf("a full Bot answered %v, want capacity_full", err)
 	}
 	x, err := n.f.h.store.Export(ctx, n.bot.Key)
@@ -613,7 +613,7 @@ func TestAFullBotStillTakesTheWorkOverWhenCapacityReturns(t *testing.T) {
 		}
 	}
 	n.f.capacityFull.Store(false)
-	if err := completeWork(n.f.h, ctx, snapshot); err != nil {
+	if err := completeWork(ctx, n.f.h, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	if wakes, _ := workTurns(t, n); wakes != 1 {
@@ -633,7 +633,7 @@ func TestAFullBotAtTheEndOfTheRetryWindowTellsThePerson(t *testing.T) {
 	record, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
 	snapshot := orchestrator.AssistantWorkSnapshotOf(record)
 	snapshot.LastAttempt = true
-	if err := completeWork(n.f.h, ctx, snapshot); pa.Code(err) != pa.CapacityFull {
+	if err := completeWork(ctx, n.f.h, snapshot); pa.Code(err) != pa.CapacityFull {
 		t.Fatalf("a full Bot answered %v, want capacity_full", err)
 	}
 	x, err := n.f.h.store.Export(ctx, n.bot.Key)
