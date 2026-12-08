@@ -1,8 +1,11 @@
 package cloudwiring
 
 import (
+	"time"
+
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/publish"
+	cloudterminal "github.com/sainteye/clawdline/internal/transport/cloud/terminal"
 )
 
 // NewPublisher assembles a snapshot Publisher wired to link's live PublishHost.
@@ -36,7 +39,7 @@ func NewPublisher(link *cloudtransport.Link) *publish.Publisher {
 		DirectWatching:  host.DirectWatching,
 		ConnectionState: host.ConnectionState,
 		WatchesTerminal: host.WatchesTerminal,
-		ProbeAckTimeout: spec.ProbeAckTimeout,
+		ProbeAckTimeout: cloudterminal.CloudTerminalDirectAckSecondsLimit * time.Second,
 		Log:             spec.Log,
 		Now:             spec.Now,
 	}

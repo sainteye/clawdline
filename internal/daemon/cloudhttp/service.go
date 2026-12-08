@@ -37,6 +37,12 @@ type PublishService interface {
 	ProbeSessionViewer(ctx context.Context, id string, maxAge time.Duration)
 }
 
+// TerminalService is the wired terminal and direct-carrier subsystem injected
+// directly by the daemon without forwarding through cloud.Link.
+type TerminalService interface {
+	Capacity(name string) capacity.Reading
+}
+
 // PeerService is the wired machine-peer subsystem injected directly by the
 // daemon without forwarding through cloud.Link.
 type PeerService interface {
@@ -92,6 +98,23 @@ type Service struct {
 
 	publishMu sync.RWMutex
 	publish   PublishService
+
+	terminalMu sync.RWMutex
+	terminal   TerminalService
+}
+
+// SetTerminalService binds or clears the live terminal subsystem for this daemon.
+func (s *Service) SetTerminalService(t TerminalService) {
+	s.terminalMu.Lock()
+	s.terminal = t
+	s.terminalMu.Unlock()
+}
+
+func (s *Service) terminalService() TerminalService {
+	s.terminalMu.RLock()
+	t := s.terminal
+	s.terminalMu.RUnlock()
+	return t
 }
 
 // SetPublishService binds or clears the live snapshot publisher for this daemon.

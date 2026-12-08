@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 // The content-free trace of one direct attempt (docs/cloud-terminal-wire.md,
 // Direct attempt trace).
@@ -313,17 +313,17 @@ func logToken(s string) string {
 }
 
 // logDirectTrace writes the attempt's line once, when it ends.
-func (l *Link) logDirectTrace(t *directTrace, opened, timeout bool) {
+func (s *Service) logDirectTrace(t *directTrace, opened, timeout bool) {
 	if t == nil {
 		return
 	}
 	if line := t.line(opened, timeout); line != "" {
-		l.logf("%s", line)
+		s.logf("%s", line)
 	}
 }
 
 // refuseDirectTrace ends an attempt that never had an answer to send.
-func (l *Link) refuseDirectTrace(t *directTrace, err error) {
+func (s *Service) refuseDirectTrace(t *directTrace, err error) {
 	if t == nil {
 		return
 	}
@@ -333,5 +333,5 @@ func (l *Link) refuseDirectTrace(t *directTrace, err error) {
 		t.refused = string(code)
 	}
 	t.mu.Unlock()
-	l.logDirectTrace(t, false, false)
+	s.logDirectTrace(t, false, false)
 }

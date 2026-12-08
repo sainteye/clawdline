@@ -9,6 +9,7 @@ import (
 	"time"
 
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	cloudterminal "github.com/sainteye/clawdline/internal/transport/cloud/terminal"
 )
 
 func TestNewPublisherWiresHostAndIngressToLink(t *testing.T) {
@@ -35,8 +36,8 @@ func TestNewPublisherWiresHostAndIngressToLink(t *testing.T) {
 	if pub.Publish == nil || pub.ConnectionState == nil || pub.WatchesTerminal == nil || pub.DirectWatching == nil || pub.OperationAccess == nil {
 		t.Fatal("NewPublisher omitted required live PublishHost callbacks")
 	}
-	if pub.ProbeAckTimeout != cloudtransport.CloudTerminalDirectAckSecondsLimit*time.Second {
-		t.Fatalf("ProbeAckTimeout = %v, want %v", pub.ProbeAckTimeout, cloudtransport.CloudTerminalDirectAckSecondsLimit*time.Second)
+	if pub.ProbeAckTimeout != cloudterminal.CloudTerminalDirectAckSecondsLimit*time.Second {
+		t.Fatalf("ProbeAckTimeout = %v, want %v", pub.ProbeAckTimeout, cloudterminal.CloudTerminalDirectAckSecondsLimit*time.Second)
 	}
 	// Disabled/unconfigured link returns nil publisher.
 	disabledLink, _, err := OpenLink(cloudtransport.LinkOptions{Dir: t.TempDir()})

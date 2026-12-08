@@ -53,7 +53,6 @@ type PublishSpec struct {
 	PromptChanges    <-chan struct{}
 	Fresh            func(context.Context) ([]byte, bool)
 	Look             func(id string)
-	ProbeAckTimeout  time.Duration
 	Log              func(format string, args ...any)
 	Now              func() time.Time
 }

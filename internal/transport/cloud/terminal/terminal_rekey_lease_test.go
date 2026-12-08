@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 import (
 	"context"
@@ -14,12 +14,12 @@ import (
 
 // rekeyedPair is the fixture's connection as the old one, and a new one
 // rekeyed from it that has published its first frame.
-func rekeyedPair(t *testing.T) (*Link, *terminals.Service, *terminalConnection, *terminalConnection) {
+func rekeyedPair(t *testing.T) (*Service, *terminals.Service, *terminalConnection, *terminalConnection) {
 	t.Helper()
 	l, _, old, svc, _ := terminalLifecycleFixture(t)
 	c := &terminalConnection{viewer: old.viewer, id: "AQEBAQEBAQEBAQEBAQEBAQ", keyID: old.keyID, key: old.key,
 		expires: time.Now().Add(time.Minute), terminalID: old.terminalID, client: old.client,
-		receipts: map[string][]byte{}, rekeyPending: true, publishedFrameSeq: 1}
+		receipts: receiptWindow{items: map[string][]byte{}}, rekeyPending: true, frames: framePipeline{publishedSeq: 1}}
 	l.terminals.mu.Lock()
 	l.terminals.connections[terminalConnectionID(c.viewer, c.id)] = c
 	l.terminals.mu.Unlock()

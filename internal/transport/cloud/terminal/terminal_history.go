@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 import (
 	"encoding/json"

@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 import (
 	"context"
@@ -12,27 +12,23 @@ import (
 	"fmt"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/terminals"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
 type directFixture struct {
-	l       *Link
-	spool   *adaptercloud.Spool
+	s       *Service
+	h       *fakeTerminalHost
+	spool   *fakeTerminalHost
 	signer  domaincloud.DeviceKey
 	viewer  domaincloud.DeviceKey
 	master  domaincloud.ContentKey
@@ -48,47 +44,33 @@ func newDirectFixture(t *testing.T) *directFixture {
 	t.Helper()
 	f := &directFixture{inbound: make(chan []byte, 8), retired: make(chan string, 8),
 		p: terminals.Principal{Device: "viewer", Cloud: true}}
+	f.h = newFakeTerminalHost(t)
+	f.spool = f.h
+	f.signer = f.h.signer
+	f.master = f.h.master
 	var err error
-	if f.spool, err = adaptercloud.NewSpool(adaptercloud.DefaultSpoolLimits(), nil, time.Now); err != nil {
-		t.Fatal(err)
-	}
-	if f.signer, err = domaincloud.NewDeviceKey(rand.Reader); err != nil {
-		t.Fatal(err)
-	}
 	if f.viewer, err = domaincloud.NewDeviceKey(rand.Reader); err != nil {
-		t.Fatal(err)
-	}
-	if f.master, err = domaincloud.NewContentKey(rand.Reader); err != nil {
 		t.Fatal(err)
 	}
 	if f.key, err = domaincloud.NewContentKey(rand.Reader); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := adaptercloud.New(adaptercloud.Options{RelayURL: "wss://relay.invalid", Token: &adaptercloud.TokenSource{},
-		Identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "credential"},
-		Signer:   f.signer, Replay: domaincloud.NewReplayWindow(64), ContentKey: f.master,
-		PublicKeyFor: func(sender string) (ed25519.PublicKey, bool) {
-			return f.viewer.PublicKey(), sender == "viewer"
-		},
-		Inbound: func(_ domaincloud.Envelope, plain []byte, _ ed25519.PublicKey) { f.inbound <- plain },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.h.viewerPubKeys["viewer"] = f.viewer.PublicKey()
+	f.h.onDirectIn = func(_ domaincloud.Envelope, plain []byte, _ ed25519.PublicKey) { f.inbound <- plain }
 	f.c = &terminalConnection{viewer: "viewer", id: testConnection, keyID: testKeyID, key: f.key,
-		expires: time.Now().Add(time.Minute), receipts: map[string][]byte{}, terminalID: terminal.NewID()}
-	f.l = &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now},
-		settings: cloudport.Settings{TerminalDirect: true}, transport: tr, direct: directCarrier{loopback: true, noSTUN: true},
-		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): f.c}}}
-	f.l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: f.spool, MachineID: "machine", Signer: f.signer,
-		Secret: f.master, KeyID: domaincloud.MasterKeyID}
-	f.l.terminals.metadata = func(_ context.Context, action string, c *terminalConnection) error {
+		expires: time.Now().Add(time.Minute), receipts: receiptWindow{items: map[string][]byte{}}, terminalID: terminal.NewID()}
+	f.s = New(f.h)
+	f.s.direct.loopback = true
+	f.s.direct.noSTUN = true
+	f.s.terminals.connections = map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): f.c}
+	f.s.terminals.metadata = func(_ context.Context, action string, c *terminalConnection) error {
 		if action == "retire" {
 			f.retired <- c.id
 		}
 		return nil
 	}
 	f.svc = terminals.New(nil, func(terminals.Principal) error { return nil })
+	f.h.terminalSvcFn = func() (*terminals.Service, error) { return f.svc, nil }
 	return f
 }
 
@@ -192,14 +174,14 @@ func TestFixedDirectPortPublishesOnlyTheConfiguredPublicCandidate(t *testing.T) 
 	port := probe.LocalAddr().(*net.UDPAddr).Port
 	_ = probe.Close()
 	f := newDirectFixture(t)
-	f.l.settings.DirectUDPPort = port
-	f.l.settings.DirectPublicIP = "198.51.100.10"
-	t.Cleanup(func() { f.l.closeAllDirectPeers(); f.l.closeDirectMux() })
+	f.h.directSettings.DirectUDPPort = port
+	f.h.directSettings.DirectPublicIP = "198.51.100.10"
+	t.Cleanup(func() { f.s.closeAllDirectPeers(); f.s.CloseMux() })
 	_, offer := newTestBrowser(t)
-	if err := f.l.directOfferAdmitted("viewer"); err != nil {
+	if err := f.s.directOfferAdmitted("viewer"); err != nil {
 		t.Fatal(err)
 	}
-	answer, err := f.l.answerDirectOffer("viewer", testConnection, false, testConnection, offer)
+	answer, err := f.s.answerDirectOffer("viewer", testConnection, false, testConnection, offer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,10 +189,10 @@ func TestFixedDirectPortPublishesOnlyTheConfiguredPublicCandidate(t *testing.T) 
 		t.Fatalf("fixed ICE candidate missing or an ephemeral STUN candidate leaked: %s", answer)
 	}
 	_, secondOffer := newTestBrowser(t)
-	if err := f.l.directOfferAdmitted("second-viewer"); err != nil {
+	if err := f.s.directOfferAdmitted("second-viewer"); err != nil {
 		t.Fatal(err)
 	}
-	secondAnswer, err := f.l.answerDirectOffer("second-viewer", testConnection, false, testConnection, secondOffer)
+	secondAnswer, err := f.s.answerDirectOffer("second-viewer", testConnection, false, testConnection, secondOffer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +271,7 @@ func (f *directFixture) viewerEnvelope(t *testing.T, seq uint64, payload string)
 func (f *directFixture) connected(t *testing.T) *testBrowser {
 	t.Helper()
 	b, offer := newTestBrowser(t)
-	f.l.handleDirectOffer(context.Background(), f.svc, f.p, f.c, terminalRequest{RequestID: testRequestID,
+	f.s.handleDirectOffer(context.Background(), f.svc, f.p, f.c, terminalRequest{RequestID: testRequestID,
 		Operation: "direct_offer", Connection: testConnection, Body: sealDirectOffer(t, f.key, testConnection, offer)})
 	receipt := f.receiptAt(t, 0)
 	result, _ := receipt["result"].(map[string]any)
@@ -306,7 +288,7 @@ func (f *directFixture) connected(t *testing.T) *testBrowser {
 		t.Fatal("the data channel did not open")
 	}
 	deadline := time.Now().Add(2 * time.Second)
-	for !f.l.directPeerOpen("viewer") {
+	for !f.s.directPeerOpen("viewer") {
 		if time.Now().After(deadline) {
 			t.Fatal("the machine did not see the channel open")
 		}
@@ -318,15 +300,15 @@ func (f *directFixture) connected(t *testing.T) *testBrowser {
 func TestDirectCarrierCarriesFramesAndInputOffTheRelay(t *testing.T) {
 	f := newDirectFixture(t)
 	b := f.connected(t)
-	f.l.terminals.mu.Lock()
-	f.c.carrier = carrierDirect
-	f.l.terminals.mu.Unlock()
+	f.s.terminals.mu.Lock()
+	f.c.probe.carrier = carrierDirect
+	f.s.terminals.mu.Unlock()
 
 	ctx := context.Background()
-	if err := f.l.sendTerminalFrame(ctx, f.svc, f.p, f.c, f.c.terminalID, terminal.Frame{Rev: "a", At: time.Now(), Lines: []string{"$ "}}); err != nil {
+	if err := f.s.sendTerminalFrame(ctx, f.svc, f.p, f.c, f.c.terminalID, terminal.Frame{Rev: "a", At: time.Now(), Lines: []string{"$ "}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.l.sendTerminalFrame(ctx, f.svc, f.p, f.c, f.c.terminalID, terminal.Frame{Rev: "b", At: time.Now(), Lines: []string{"$ l"}}); !errors.Is(err, terminals.ErrFrameDeferred) {
+	if err := f.s.sendTerminalFrame(ctx, f.svc, f.p, f.c, f.c.terminalID, terminal.Frame{Rev: "b", At: time.Now(), Lines: []string{"$ l"}}); !errors.Is(err, terminals.ErrFrameDeferred) {
 		t.Fatalf("a second frame went out before the viewer's ack: %v", err)
 	}
 	env, frame := f.open(t, b.next(t))
@@ -342,9 +324,9 @@ func TestDirectCarrierCarriesFramesAndInputOffTheRelay(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		f.l.terminals.mu.Lock()
-		pending := f.c.framePending
-		f.l.terminals.mu.Unlock()
+		f.s.terminals.mu.Lock()
+		pending := f.c.frames.pending
+		f.s.terminals.mu.Unlock()
 		if !pending {
 			break
 		}
@@ -359,7 +341,7 @@ func TestDirectCarrierCarriesFramesAndInputOffTheRelay(t *testing.T) {
 	for i := range lines {
 		lines[i] = fmt.Sprintf("%04d %s", i, strings.Repeat("x", 120))
 	}
-	if err := f.l.sendTerminalFrame(ctx, f.svc, f.p, f.c, f.c.terminalID, terminal.Frame{Rev: "c", At: time.Now(), Lines: lines}); err != nil {
+	if err := f.s.sendTerminalFrame(ctx, f.svc, f.p, f.c, f.c.terminalID, terminal.Frame{Rev: "c", At: time.Now(), Lines: lines}); err != nil {
 		t.Fatal(err)
 	}
 	env, frame = f.open(t, b.next(t))
@@ -391,16 +373,16 @@ func TestDirectCarrierCarriesFramesAndInputOffTheRelay(t *testing.T) {
 			t.Fatalf("input %s did not arrive", want)
 		}
 	}
-	if f.l.TerminalCapacity("cloud.terminal_direct_peers").Used != 1 {
+	if f.s.Capacity("cloud.terminal_direct_peers").Used != 1 {
 		t.Fatal("the open peer is not counted")
 	}
 
 	// A viewer that asked for them gets its typing's receipts on the channel,
 	// so typing costs the relay nothing; a read's receipt still takes the relay.
-	f.l.terminals.mu.Lock()
-	f.c.directReceipts = true
-	f.l.terminals.mu.Unlock()
-	if err := f.l.sendTerminalReceipt(ctx, f.c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: "input-1",
+	f.s.terminals.mu.Lock()
+	f.c.receipts.direct = true
+	f.s.terminals.mu.Unlock()
+	if err := f.s.sendTerminalReceipt(ctx, f.c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: "input-1",
 		Connection: testConnection, Operation: "input", TerminalID: string(f.c.terminalID), Status: "ok"}); err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +393,7 @@ func TestDirectCarrierCarriesFramesAndInputOffTheRelay(t *testing.T) {
 	if _, ok := f.spool.Row(1); ok {
 		t.Fatal("a direct receipt was also put on the relay")
 	}
-	if err := f.l.sendTerminalReceipt(ctx, f.c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: "read-1",
+	if err := f.s.sendTerminalReceipt(ctx, f.c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: "read-1",
 		Connection: testConnection, Operation: "read", TerminalID: string(f.c.terminalID), Status: "refused", Error: "terminal_invalid"}); err != nil {
 		t.Fatal(err)
 	}
@@ -429,19 +411,19 @@ func TestARelayBusyRefusalDelaysAReceiptOrProbeInsteadOfRetiring(t *testing.T) {
 	now := time.Now()
 	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
 	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
-	gone := func(f *directFixture) bool { return f.l.getTerminalConnection("viewer", testConnection) == nil }
+	gone := func(f *directFixture) bool { return f.s.getTerminalConnection("viewer", testConnection) == nil }
 
 	f := newDirectFixture(t)
 	var timers []func()
 	var delays []time.Duration
-	f.l.terminals.after = func(d time.Duration, fn func()) { delays = append(delays, d); timers = append(timers, fn) }
+	f.s.terminals.after = func(d time.Duration, fn func()) { delays = append(delays, d); timers = append(timers, fn) }
 	channel := terminalReceiptChannel("machine", f.c)
-	if err := f.l.sendTerminalReceipt(context.Background(), f.c, terminalReceipt{V: 1, Type: "terminal_receipt",
+	if err := f.s.sendTerminalReceipt(context.Background(), f.c, terminalReceipt{V: 1, Type: "terminal_receipt",
 		RequestID: "input-1", Connection: testConnection, Operation: "input", TerminalID: string(f.c.terminalID), Status: "ok"}); err != nil {
 		t.Fatal(err)
 	}
 	for attempt := 1; attempt <= CloudTerminalReceiptBusyRetriesLimit; attempt++ {
-		f.l.terminalReceiptSettled(channel, uint64(attempt-1), adaptercloud.SettleRateLimited)
+		f.s.ReceiptSettled(channel, uint64(attempt-1), cloudport.SettleRateLimited)
 		if gone(f) || len(timers) != attempt || delays[attempt-1] != CloudTerminalReceiptBusyRetrySecondsLimit*time.Second {
 			t.Fatalf("attempt %d: gone=%v timers=%d", attempt, gone(f), len(timers))
 		}
@@ -450,48 +432,48 @@ func TestARelayBusyRefusalDelaysAReceiptOrProbeInsteadOfRetiring(t *testing.T) {
 			t.Fatalf("attempt %d sent %v", attempt, got)
 		}
 	}
-	f.l.terminalReceiptSettled(channel, uint64(CloudTerminalReceiptBusyRetriesLimit), adaptercloud.SettleRateLimited)
+	f.s.ReceiptSettled(channel, uint64(CloudTerminalReceiptBusyRetriesLimit), cloudport.SettleRateLimited)
 	if !gone(f) || len(timers) != CloudTerminalReceiptBusyRetriesLimit {
 		t.Fatal("a receipt the relay kept refusing kept the connection")
 	}
 
 	f = newDirectFixture(t)
-	f.l.opts.Now = clock
+	f.h.nowFn = clock
 	f.c.expires = clock().Add(time.Hour)
-	f.c.carrier = carrierDirect
-	f.c.probeAt = clock()
+	f.c.probe.carrier = carrierDirect
+	f.c.probe.at = clock()
 	channel = terminalReceiptChannel("machine", f.c)
 	for i := 0; i < 3; i++ {
 		advance(CloudTerminalDirectProbeSecondsLimit * time.Second)
-		f.l.sweepDirect(f.c)
-		if gone(f) || !f.c.probePending {
-			t.Fatalf("probe %d: gone=%v pending=%v", i, gone(f), f.c.probePending)
+		f.s.sweepDirect(f.c)
+		if gone(f) || !f.c.probe.pending {
+			t.Fatalf("probe %d: gone=%v pending=%v", i, gone(f), f.c.probe.pending)
 		}
-		f.l.terminalReceiptSettled(channel, f.c.probeSeq, adaptercloud.SettleRateLimited)
-		if gone(f) || f.c.probePending {
+		f.s.ReceiptSettled(channel, f.c.probe.seq, cloudport.SettleRateLimited)
+		if gone(f) || f.c.probe.pending {
 			t.Fatalf("a busy probe %d retired the connection or stayed pending", i)
 		}
 	}
 	advance(CloudTerminalDirectProbeSecondsLimit * time.Second)
-	f.l.sweepDirect(f.c)
+	f.s.sweepDirect(f.c)
 	if !gone(f) {
 		t.Fatal("a relay that never delivered a probe kept the connection")
 	}
 
 	// A delivered probe clears the bound.
 	f = newDirectFixture(t)
-	f.l.opts.Now = clock
+	f.h.nowFn = clock
 	f.c.expires = clock().Add(time.Hour)
-	f.c.carrier = carrierDirect
-	f.c.probeAt = clock()
+	f.c.probe.carrier = carrierDirect
+	f.c.probe.at = clock()
 	for i := 0; i < 6; i++ {
 		advance(CloudTerminalDirectProbeSecondsLimit * time.Second)
-		f.l.sweepDirect(f.c)
-		kind := adaptercloud.SettleRateLimited
+		f.s.sweepDirect(f.c)
+		kind := cloudport.SettleRateLimited
 		if i%2 == 1 {
-			kind = adaptercloud.SettleDelivered
+			kind = cloudport.SettleDelivered
 		}
-		f.l.terminalReceiptSettled(terminalReceiptChannel("machine", f.c), f.c.probeSeq, kind)
+		f.s.ReceiptSettled(terminalReceiptChannel("machine", f.c), f.c.probe.seq, kind)
 	}
 	if gone(f) {
 		t.Fatal("a relay delivering every other probe lost the connection")
@@ -515,39 +497,39 @@ func TestDirectOfferRefusals(t *testing.T) {
 	})
 	t.Run("admission", func(t *testing.T) {
 		f := newDirectFixture(t)
-		f.l.settings.TerminalDirect = false
-		if err := f.l.directOfferAdmitted("viewer"); codeOf(err) != terminal.CodeDirectDisabled {
+		f.h.directSettings.TerminalDirect = false
+		if err := f.s.directOfferAdmitted("viewer"); codeOf(err) != terminal.CodeDirectDisabled {
 			t.Fatalf("switched off: %v", err)
 		}
-		f.l.settings.TerminalDirect = true
-		if err := f.l.directOfferAdmitted("viewer"); err != nil {
+		f.h.directSettings.TerminalDirect = true
+		if err := f.s.directOfferAdmitted("viewer"); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.l.directOfferAdmitted("viewer"); codeOf(err) != terminal.CodeBusy {
+		if err := f.s.directOfferAdmitted("viewer"); codeOf(err) != terminal.CodeBusy {
 			t.Fatalf("second offer while one is held: %v", err)
 		}
 		for i := 1; i < CloudTerminalDirectPeersLimit; i++ {
-			if err := f.l.directOfferAdmitted(fmt.Sprint("v", i)); err != nil {
+			if err := f.s.directOfferAdmitted(fmt.Sprint("v", i)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := f.l.directOfferAdmitted("one-too-many"); codeOf(err) != terminal.CodeBusy {
+		if err := f.s.directOfferAdmitted("one-too-many"); codeOf(err) != terminal.CodeBusy {
 			t.Fatalf("peer bound: %v", err)
 		}
 		g := newDirectFixture(t)
 		for i := 0; i < CloudTerminalDirectOffersPerMinuteLimit; i++ {
-			if err := g.l.directOfferAdmitted("viewer"); err != nil {
+			if err := g.s.directOfferAdmitted("viewer"); err != nil {
 				t.Fatal(err)
 			}
-			g.l.releaseDirectReservation("viewer")
+			g.s.direct.releaseReservation("viewer")
 		}
-		if err := g.l.directOfferAdmitted("viewer"); codeOf(err) != terminal.CodeBusy {
+		if err := g.s.directOfferAdmitted("viewer"); codeOf(err) != terminal.CodeBusy {
 			t.Fatalf("offer rate: %v", err)
 		}
 	})
 	t.Run("candidates", func(t *testing.T) {
 		f := newDirectFixture(t)
-		f.l.direct.loopback = false
+		f.s.direct.loopback = false
 		// Built rather than written, so that no address literal outside the
 		// documentation ranges sits in the repository.
 		linkLocal, multicast := net.IPv4(169, 254, 1, 1).String(), net.IPv4(224, 0, 0, 1).String()
@@ -567,7 +549,7 @@ func TestDirectOfferRefusals(t *testing.T) {
 			"a=candidate:8 1 udp 1 " + office + " 5000 typ host",
 			"a=candidate:9 1 udp 1 " + ula + " 5000 typ host",
 		}, "\r\n")
-		got, err := f.l.filterDirectOffer(sdp)
+		got, err := f.s.filterDirectOffer(sdp)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -579,7 +561,7 @@ func TestDirectOfferRefusals(t *testing.T) {
 		if !strings.Contains(got, "192.0.2.7 5000") {
 			t.Error("dropped the public address")
 		}
-		answer := f.l.filterDirectAnswer(strings.Join([]string{
+		answer := f.s.filterDirectAnswer(strings.Join([]string{
 			"v=0",
 			"a=candidate:1 1 udp 1 " + home + " 6000 typ host",
 			"a=candidate:2 1 udp 1 198.51.100.4 6000 typ srflx raddr " + home + " rport 6000",
@@ -593,7 +575,7 @@ func TestDirectOfferRefusals(t *testing.T) {
 		for i := 0; i <= CloudTerminalDirectCandidatesLimit; i++ {
 			many = append(many, fmt.Sprintf("a=candidate:%d 1 udp 1 192.0.2.%d 5000 typ host", i, i))
 		}
-		if _, err := f.l.filterDirectOffer(strings.Join(many, "\r\n")); codeOf(err) != terminal.CodeInvalid {
+		if _, err := f.s.filterDirectOffer(strings.Join(many, "\r\n")); codeOf(err) != terminal.CodeInvalid {
 			t.Fatalf("too many candidates: %v", err)
 		}
 	})
@@ -606,12 +588,12 @@ func TestDirectOfferRefusals(t *testing.T) {
 		} {
 			f := newDirectFixture(t)
 			setup(f)
-			f.l.handleDirectOffer(context.Background(), f.svc, f.p, f.c, terminalRequest{RequestID: testRequestID,
+			f.s.handleDirectOffer(context.Background(), f.svc, f.p, f.c, terminalRequest{RequestID: testRequestID,
 				Operation: "direct_offer", Connection: testConnection, Body: sealDirectOffer(t, f.key, testConnection, "v=0")})
 			if got := f.receiptAt(t, 0); got["status"] != "refused" {
 				t.Errorf("%s: %v", name, got)
 			}
-			if f.l.direct.hasViewer("viewer") {
+			if f.s.direct.hasViewer("viewer") {
 				t.Errorf("%s: a peer place was reserved", name)
 			}
 		}
@@ -625,52 +607,52 @@ func TestDirectConnectionRetiresWhenItsAckOrTheRelayProbeIsLate(t *testing.T) {
 	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
 	fresh := func() *directFixture {
 		f := newDirectFixture(t)
-		f.l.opts.Now = clock
+		f.h.nowFn = clock
 		f.c.expires = clock().Add(time.Hour)
-		f.c.carrier = carrierDirect
-		f.c.probeAt = clock()
+		f.c.probe.carrier = carrierDirect
+		f.c.probe.at = clock()
 		return f
 	}
-	gone := func(f *directFixture) bool { return f.l.getTerminalConnection("viewer", testConnection) == nil }
+	gone := func(f *directFixture) bool { return f.s.getTerminalConnection("viewer", testConnection) == nil }
 
 	f := fresh()
-	f.c.framePending, f.c.framePendingChannel, f.c.framePendingAt = true, carrierDirect, clock()
+	f.c.frames.pending, f.c.frames.pendingChannel, f.c.frames.pendingAt = true, carrierDirect, clock()
 	advance(CloudTerminalDirectAckSecondsLimit*time.Second - time.Millisecond)
-	f.c.probeAt = clock()
-	f.l.sweepDirect(f.c)
+	f.c.probe.at = clock()
+	f.s.sweepDirect(f.c)
 	if gone(f) {
 		t.Fatal("retired before the ack deadline")
 	}
 	advance(time.Millisecond)
-	f.l.sweepDirect(f.c)
+	f.s.sweepDirect(f.c)
 	if !gone(f) {
 		t.Fatal("an unacknowledged direct frame kept the connection")
 	}
 
 	f = fresh()
 	advance(CloudTerminalDirectProbeSecondsLimit * time.Second)
-	f.l.sweepDirect(f.c)
+	f.s.sweepDirect(f.c)
 	probe := f.receiptAt(t, 0)
-	if probe["type"] != "terminal_carrier_probe" || !f.c.probePending {
+	if probe["type"] != "terminal_carrier_probe" || !f.c.probe.pending {
 		t.Fatalf("no probe on the relay: %v", probe)
 	}
-	f.l.terminalReceiptSettled(terminalReceiptChannel("machine", f.c), f.c.probeSeq, adaptercloud.SettleDelivered)
-	if f.c.probePending || gone(f) {
+	f.s.ReceiptSettled(terminalReceiptChannel("machine", f.c), f.c.probe.seq, cloudport.SettleDelivered)
+	if f.c.probe.pending || gone(f) {
 		t.Fatal("a delivered probe did not settle")
 	}
 	advance(CloudTerminalDirectProbeSecondsLimit * time.Second)
-	f.l.sweepDirect(f.c)
+	f.s.sweepDirect(f.c)
 	advance(CloudTerminalDirectProbeUnsettledSecondsLimit * time.Second)
-	f.l.sweepDirect(f.c)
+	f.s.sweepDirect(f.c)
 	if !gone(f) {
 		t.Fatal("a probe the relay never settled kept the connection")
 	}
 
-	for _, kind := range []adaptercloud.SettleKind{adaptercloud.SettlePeerError, adaptercloud.SettleViewerOffline} {
+	for _, kind := range []cloudport.SettleKind{cloudport.SettlePeerError, cloudport.SettleViewerOffline} {
 		f = fresh()
 		advance(CloudTerminalDirectProbeSecondsLimit * time.Second)
-		f.l.sweepDirect(f.c)
-		f.l.terminalReceiptSettled(terminalReceiptChannel("machine", f.c), f.c.probeSeq, kind)
+		f.s.sweepDirect(f.c)
+		f.s.ReceiptSettled(terminalReceiptChannel("machine", f.c), f.c.probe.seq, kind)
 		if !gone(f) {
 			t.Fatalf("a probe settled %s kept the connection", kind)
 		}
@@ -685,59 +667,27 @@ func TestALateAckClosesThePeerEvenBeforeActivation(t *testing.T) {
 	now := time.Now()
 	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
 	f := newDirectFixture(t)
-	f.l.opts.Now = clock
+	f.h.nowFn = clock
 	f.c.expires = clock().Add(time.Hour)
-	f.c.carrier = carrierDirect
-	f.c.probeAt = clock()
+	f.c.probe.carrier = carrierDirect
+	f.c.probe.at = clock()
 	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := &directPeer{l: f.l, viewer: "viewer", owner: "AAAAAAAAAAAAAAAAAAAAAB", pc: pc, open: true}
-	f.l.direct.peers = map[string]*directPeer{"viewer": peer}
-	f.c.framePending, f.c.framePendingChannel, f.c.framePendingAt = true, carrierDirect, clock()
+	peer := &directPeer{s: f.s, viewer: "viewer", owner: "AAAAAAAAAAAAAAAAAAAAAB", pc: pc, open: true}
+	f.s.direct.peers = map[string]*directPeer{"viewer": peer}
+	f.c.frames.pending, f.c.frames.pendingChannel, f.c.frames.pendingAt = true, carrierDirect, clock()
 	mu.Lock()
 	now = now.Add(CloudTerminalDirectAckSecondsLimit * time.Second)
 	mu.Unlock()
-	f.c.probeAt = clock()
-	f.l.sweepDirect(f.c)
-	if f.l.getTerminalConnection("viewer", testConnection) != nil {
+	f.c.probe.at = clock()
+	f.s.sweepDirect(f.c)
+	if f.s.getTerminalConnection("viewer", testConnection) != nil {
 		t.Fatal("an unacknowledged direct frame kept the connection")
 	}
-	if !peer.closed || f.l.direct.peer("viewer") != nil {
+	if !peer.closed || f.s.direct.peer("viewer") != nil {
 		t.Fatal("the peer stayed open after its rekeyed connection was retired, so the browser never learns")
-	}
-}
-
-func TestTerminalRosterReadIsDatedFromItsStart(t *testing.T) {
-	pub, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var mu sync.Mutex
-	now := time.Now()
-	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	var reads atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reads.Add(1)
-		mu.Lock()
-		now = now.Add(1500 * time.Millisecond) // the read is slow
-		mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"devices": []adaptercloud.RosterDevice{{ID: "viewer",
-			PublicKey: base64.StdEncoding.EncodeToString(pub), Caps: []string{"send_prompt"}}}})
-	}))
-	defer server.Close()
-	l := &Link{opts: LinkOptions{Now: clock}, roster: adaptercloud.NewRoster(server.URL, "credential", clock)}
-	if !l.rosterFresh() {
-		t.Fatal("first read failed")
-	}
-	// 1.5 s into the cache's life by the read's end; 2.1 s since it began.
-	mu.Lock()
-	now = now.Add(600 * time.Millisecond)
-	mu.Unlock()
-	l.rosterFresh()
-	if reads.Load() != 2 {
-		t.Fatalf("a read that began %v ago was still trusted", CloudTerminalRosterRefreshLimit*time.Second+100*time.Millisecond)
 	}
 }
 
@@ -748,29 +698,29 @@ func TestDirectPeerFollowsItsOwnerAndClosesWithIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := &terminalConnection{viewer: "viewer", id: "BBBBBBBBBBBBBBBBBBBBBB", key: f.key,
-		expires: time.Now().Add(time.Minute), carrier: carrierDirect}
-	f.c.carrier = carrierDirect
-	f.l.terminals.connections[terminalConnectionID("viewer", second.id)] = second
-	peer := &directPeer{l: f.l, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
-	f.l.direct.peers = map[string]*directPeer{"viewer": peer}
+		expires: time.Now().Add(time.Minute), probe: carrierProbe{carrier: carrierDirect}}
+	f.c.probe.carrier = carrierDirect
+	f.s.terminals.connections[terminalConnectionID("viewer", second.id)] = second
+	peer := &directPeer{s: f.s, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
+	f.s.direct.peers = map[string]*directPeer{"viewer": peer}
 
-	f.l.closeTerminalConnection(f.c) // a direct→direct rotation retires the old one
+	f.s.closeTerminalConnection(f.c) // a direct→direct rotation retires the old one
 	if peer.closed || peer.owner != second.id {
 		t.Fatalf("the peer did not move to the live direct connection: closed=%v owner=%s", peer.closed, peer.owner)
 	}
-	f.l.closeTerminalConnection(second)
-	if !peer.closed || f.l.direct.peer("viewer") != nil {
+	f.s.closeTerminalConnection(second)
+	if !peer.closed || f.s.direct.peer("viewer") != nil {
 		t.Fatal("the peer outlived its last direct connection")
 	}
 
 	// Closing a peer retires its viewer's direct connections, so the browser falls back.
 	g := newDirectFixture(t)
 	pc2, _ := webrtc.NewPeerConnection(webrtc.Configuration{})
-	g.c.carrier = carrierDirect
-	peer2 := &directPeer{l: g.l, viewer: "viewer", owner: g.c.id, pc: pc2, open: true}
-	g.l.direct.peers = map[string]*directPeer{"viewer": peer2}
-	g.l.closeDirectPeer(peer2, "test")
-	if g.l.getTerminalConnection("viewer", testConnection) != nil {
+	g.c.probe.carrier = carrierDirect
+	peer2 := &directPeer{s: g.s, viewer: "viewer", owner: g.c.id, pc: pc2, open: true}
+	g.s.direct.peers = map[string]*directPeer{"viewer": peer2}
+	g.s.closeDirectPeer(peer2, "test")
+	if g.s.getTerminalConnection("viewer", testConnection) != nil {
 		t.Fatal("a closed peer left its direct connection live")
 	}
 }
@@ -793,8 +743,8 @@ func TestDirectChunkViolationsCloseThePeer(t *testing.T) {
 	} {
 		f := newDirectFixture(t)
 		pc, _ := webrtc.NewPeerConnection(webrtc.Configuration{})
-		peer := &directPeer{l: f.l, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
-		f.l.direct.peers = map[string]*directPeer{"viewer": peer}
+		peer := &directPeer{s: f.s, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
+		f.s.direct.peers = map[string]*directPeer{"viewer": peer}
 		for _, m := range msgs {
 			peer.receive(m)
 		}
@@ -805,8 +755,8 @@ func TestDirectChunkViolationsCloseThePeer(t *testing.T) {
 
 	f := newDirectFixture(t)
 	pc, _ := webrtc.NewPeerConnection(webrtc.Configuration{})
-	peer := &directPeer{l: f.l, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
-	f.l.direct.peers = map[string]*directPeer{"viewer": peer}
+	peer := &directPeer{s: f.s, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
+	f.s.direct.peers = map[string]*directPeer{"viewer": peer}
 	peer.receive(text(directMessage{T: "chunk", ID: 1, I: 0, N: 2, D: "a"}))
 	time.Sleep(CloudTerminalDirectChunkSecondsLimit*time.Second + 200*time.Millisecond)
 	peer.mu.Lock()
@@ -826,15 +776,6 @@ func codeOf(err error) terminal.RefusalCode {
 // the machine has it switched off or the viewer has no open channel, and the
 // browser stays on the relay.
 func TestDirectRekeyRefusesWithoutAnOpenChannel(t *testing.T) {
-	pub, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"devices": []adaptercloud.RosterDevice{{ID: "viewer",
-			PublicKey: base64.StdEncoding.EncodeToString(pub), Caps: []string{"send_prompt"}}}})
-	}))
-	defer server.Close()
 	for _, tc := range []struct {
 		name    string
 		enabled bool
@@ -844,23 +785,13 @@ func TestDirectRekeyRefusesWithoutAnOpenChannel(t *testing.T) {
 		{"no channel", true, terminal.CodeDirectUnavailable},
 	} {
 		f := newDirectFixture(t)
-		file := nextconfig.Open(t.TempDir())
-		if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
-			t.Fatal(err)
-		}
-		f.l.readSettings = testReadSettingsFile(file)
-		f.l.settings = cloudport.Settings{Enabled: true, TerminalDirect: tc.enabled}
-		f.l.pinned = adaptercloud.NewPinnedStore(t.TempDir())
-		if err := f.l.pinned.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
-			t.Fatal(err)
-		}
-		f.l.roster = adaptercloud.NewRoster(server.URL, "credential", time.Now)
+		f.h.directSettings.TerminalDirect = tc.enabled
 		next, err := domaincloud.NewContentKey(rand.Reader)
 		if err != nil {
 			t.Fatal(err)
 		}
 		body, _ := json.Marshal(map[string]any{"old_connection": testConnection, "carrier": "direct"})
-		f.l.openTerminalConnection(context.Background(), f.svc, f.p, terminalRequest{RequestID: testRequestID,
+		f.s.openTerminalConnection(context.Background(), f.svc, f.p, terminalRequest{RequestID: testRequestID,
 			Operation: "rekey_connection", Connection: "BBBBBBBBBBBBBBBBBBBBBB", KeyID: "rk-AgICAgICAgICAgICAgICAg",
 			Key: base64.StdEncoding.EncodeToString(next.Bytes()), Body: body})
 		f.key = next
@@ -901,8 +832,10 @@ func TestSameNetworkCandidatesFollowTheSetting(t *testing.T) {
 		"a=candidate:4 1 udp 1 198.51.100.4 6000 typ srflx raddr " + home + " rport 6000",
 		"a=end-of-candidates",
 	}, "\r\n")
-	link := func(local bool) *Link {
-		return &Link{opts: LinkOptions{Now: time.Now}, settings: cloudport.Settings{TerminalDirect: true, DirectLocalNetwork: local}}
+	link := func(local bool) *Service {
+		h := newFakeTerminalHost(t)
+		h.directSettings = cloudport.DirectSettings{TerminalDirect: true, DirectLocalNetwork: local}
+		return New(h)
 	}
 
 	t.Run("off is what the filters always answered", func(t *testing.T) {
@@ -981,24 +914,22 @@ func TestSameNetworkCandidatesFollowTheSetting(t *testing.T) {
 }
 
 func TestPersistedSameNetworkEnableReachesTheNextOfferWithoutReload(t *testing.T) {
-	file := nextconfig.Open(t.TempDir())
-	l := &Link{readSettings: testReadSettingsFile(file)}
+	h := newFakeTerminalHost(t)
+	enabled := false
+	h.directLocalNet = func() bool { return enabled }
+	l := New(h)
 	home := net.IPv4(192, 168, 1, 2).String()
 	sdp := "v=0\r\na=candidate:1 1 udp 2122260223 " + home + " 5000 typ host\r\n"
 	if strings.Contains(l.filterDirectAnswer(sdp), home) {
 		t.Fatal("private candidate escaped before opt-in")
 	}
-	if err := adaptercloud.SetDirectLocalNetwork(file, true); err != nil {
-		t.Fatal(err)
-	}
+	enabled = true
 	answer := l.filterDirectAnswer(sdp)
 	offer, err := l.filterDirectOffer(sdp)
 	if err != nil || !strings.Contains(answer, home) || !strings.Contains(offer, home) {
 		t.Fatalf("persisted enable did not reach next negotiation: %q %q %v", answer, offer, err)
 	}
-	if err := adaptercloud.SetDirectLocalNetwork(file, false); err != nil {
-		t.Fatal(err)
-	}
+	enabled = false
 	if strings.Contains(l.filterDirectAnswer(sdp), home) {
 		t.Fatal("revoked policy kept private candidates")
 	}

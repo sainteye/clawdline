@@ -15,13 +15,21 @@ import (
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"github.com/sainteye/clawdline/internal/transport/cloud/publish"
+	cloudterminal "github.com/sainteye/clawdline/internal/transport/cloud/terminal"
 )
+
+type stubWatchTerminalIngress struct {
+	cloudport.TerminalIngress
+	watching string
+}
+
+func (s *stubWatchTerminalIngress) WatchesTerminal(id string) bool { return s.watching == id }
 
 func bindPublisherHost(l *Link, p *publish.Publisher) {
 	host := l.PublishHost()
 	p.ConnectionState = host.ConnectionState
 	p.WatchesTerminal = host.WatchesTerminal
-	p.ProbeAckTimeout = CloudTerminalDirectAckSecondsLimit * time.Second
+	p.ProbeAckTimeout = cloudterminal.CloudTerminalDirectAckSecondsLimit * time.Second
 	l.SetPublishIngress(p)
 }
 
@@ -29,23 +37,22 @@ func TestMayHaveSessionViewerProtectsCloudTerminalWatch(t *testing.T) {
 	now := time.Now()
 	p := &publish.Publisher{Descriptor: publish.Descriptor{MachineID: "machine"}, Now: func() time.Time { return now }}
 	p.RichRowAcked("s/machine/target", 1, 0)
+	watch := &stubWatchTerminalIngress{watching: "other"}
 	l := &Link{
 		opts: LinkOptions{Now: p.Now}, state: adaptercloud.StateConnected,
 		settings: cloudport.Settings{Enabled: true},
 		identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "fixture"},
-		terminals: terminalManager{connections: map[string]*terminalConnection{
-			"watch": {terminalID: "other", expires: now.Add(time.Minute)},
-		}},
 	}
+	l.SetTerminalIngress(watch)
 	bindPublisherHost(l, p)
 	if p.MayHaveSessionViewer("target", time.Minute) {
 		t.Fatal("another terminal's watch kept the target open")
 	}
-	l.terminals.connections["watch"].terminalID = "target"
+	watch.watching = "target"
 	if !p.MayHaveSessionViewer("target", time.Minute) {
 		t.Fatal("a terminal watch must hold its Session even with no rich subscribers")
 	}
-	l.terminals.connections["watch"].expires = now
+	watch.watching = ""
 	if p.MayHaveSessionViewer("target", time.Minute) {
 		t.Fatal("an expired watch kept the target open")
 	}

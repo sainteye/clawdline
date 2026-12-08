@@ -4,6 +4,8 @@ package cloud
 import (
 	"bufio"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha1"
@@ -13,7 +15,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"io"
 	"net"
 	"net/http"
@@ -28,9 +29,14 @@ import (
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
+
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/app/terminals"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
+	cloudterminal "github.com/sainteye/clawdline/internal/transport/cloud/terminal"
 )
 
 type browserFixtureViewer struct {
@@ -119,16 +125,7 @@ func (f *browserFixture) close() {
 	f.wg.Wait()
 	for _, v := range viewers {
 		if v.direct != nil {
-			d := v.direct
-			d.mu.Lock()
-			d.closed = true
-			peers := append([]*webrtc.PeerConnection(nil), d.peers...)
-			d.mu.Unlock()
-			d.l.closeAllDirectPeers()
-			for _, pc := range peers {
-				_ = pc.GracefulClose()
-			}
-			d.l.closeDirectMux()
+			v.direct.close()
 		}
 	}
 }
@@ -248,7 +245,7 @@ func (f *browserFixture) serve(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "no synthetic direct peer", 409)
 				return
 			}
-			v.direct.l.closeDirectPeerOf(q.ID, "fixture controlled peer loss")
+			v.direct.term.CloseDirectPeerOf(q.ID, "fixture controlled peer loss")
 			f.count("direct_peer_drops", 1)
 		case "disconnect":
 			f.mu.Lock()
@@ -809,25 +806,36 @@ func TestBrowserEfficiencyFixtureSmoke(t *testing.T) {
 		t.Fatalf("unexpected counters: %v", counters)
 	}
 	t.Logf("GO PEER ONLY: handshake, decrypt, duplicate, revoke/restore, same-viewer reconnect, collector and origin/path negatives passed; counters=%v", counters)
-	// Pion-to-Pion smoke exercises the isolated production Link. This is not Chrome.
+	// Pion-to-Pion smoke exercises the isolated production terminal service. This is not Chrome.
 	d := f.viewers[id].direct
 	connectionKey, err := domaincloud.NewContentKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := terminalRequest{V: 1, Type: "terminal_request", RequestID: testRequestID, Connection: testConnection, Operation: "open_connection", KeyID: testKeyID, Key: base64.StdEncoding.EncodeToString(connectionKey.Bytes())}
-	requestBytes, _ := json.Marshal(req)
-	d.request(requestBytes)
+	reqBody := func(op, reqID, conn string, body any) []byte {
+		m := map[string]any{"v": 1, "type": "terminal_request", "request_id": reqID, "connection": conn, "operation": op}
+		if op == "open_connection" || op == "rekey_connection" {
+			m["key_id"] = testKeyID
+			m["key"] = base64.StdEncoding.EncodeToString(connectionKey.Bytes())
+		}
+		if op == "read" || op == "control" {
+			m["terminal_id"] = d.terminal
+			m["client"] = "synthetic-go-tab"
+		}
+		if body != nil {
+			m["body"] = body
+		}
+		raw, _ := json.Marshal(m)
+		return raw
+	}
+	d.request(reqBody("open_connection", testRequestID, testConnection, nil))
 	receipt := read(c)
 	if string(receipt["type"]) != `"envelope"` {
 		t.Fatal("terminal registration receipt missing")
 	}
-	browser, offer := newTestBrowser(t)
-	body := sealDirectOffer(t, connectionKey, testConnection, offer)
-	req.Operation = "direct_offer"
-	req.Body = body
-	requestBytes, _ = json.Marshal(req)
-	d.request(requestBytes)
+	browser, offer := newFixtureBrowserPeer(t)
+	sealedOffer := sealFixtureDirectOffer(t, connectionKey, testConnection, offer)
+	d.request(reqBody("direct_offer", "c6000001-0000-4000-8000-000000000011", testConnection, sealedOffer))
 	envAnswer, err := domaincloud.DecodeEnvelope(read(c)["envelope"])
 	if err != nil {
 		t.Fatal(err)
@@ -857,15 +865,19 @@ func TestBrowserEfficiencyFixtureSmoke(t *testing.T) {
 		t.Fatal("Pion peer did not open")
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	for !d.l.directPeerOpen(id) {
+	for !d.term.DirectWatching() {
 		if time.Now().After(deadline) {
 			t.Fatal("server peer did not open")
 		}
 		time.Sleep(time.Millisecond)
 	}
-	terminalConnection := d.l.getTerminalConnection(id, testConnection)
-	terminalConnection.carrier = carrierDirect
-	d.frame(terminalConnection)
+	// Read on the initial connection to start watching, then rekey onto the open direct carrier.
+	d.request(reqBody("read", "c6000001-0000-4000-8000-000000000012", testConnection, nil))
+	_ = read(c) // read receipt
+	_ = read(c) // initial relay frame
+	const directConn = "AQEBAQEBAQEBAQEBAQEBAQ"
+	d.request(reqBody("rekey_connection", "c6000001-0000-4000-8000-000000000013", directConn, map[string]any{"old_connection": testConnection, "carrier": "direct"}))
+	_ = read(c) // rekey receipt
 	message := browser.next(t)
 	if message.T != "env" {
 		t.Fatal("native direct envelope missing")
@@ -876,23 +888,21 @@ func TestBrowserEfficiencyFixtureSmoke(t *testing.T) {
 	}
 	directPlain, err := directEnvelope.Open(connectionKey, func(string) (ed25519.PublicKey, bool) { return f.signer.PublicKey(), true })
 	if err != nil || !strings.Contains(string(directPlain), "canary-native-direct") {
-		t.Fatal("direct canary not decrypted")
+		t.Fatalf("direct canary not decrypted: %v %s", err, directPlain)
 	}
-	req = terminalRequest{V: 1, Type: "terminal_request", RequestID: "c6000001-0000-4000-8000-000000000002", Connection: testConnection, Operation: "control", TerminalID: d.terminal, Client: "synthetic-go-tab"}
-	requestBytes, _ = json.Marshal(req)
+	requestBytes := reqBody("control", "c6000001-0000-4000-8000-000000000002", directConn, map[string]any{"action": "acquire"})
 	inbound, err := domaincloud.Seal(requestBytes, domaincloud.SealParams{Ch: "termi/synthetic-machine/" + id, Seq: 2, Ts: uint64(time.Now().UnixMilli()), Class: domaincloud.ClassCtl, KeyID: "ms-1", Sender: id, Key: f.key, Signer: signer})
 	if err != nil {
 		t.Fatal(err)
 	}
 	inboundRaw, _ := inbound.CanonicalJSON()
-	wire, _ := json.Marshal(directMessage{T: "env", E: inboundRaw})
+	wire, _ := json.Marshal(fixtureDirectMessage{T: "env", E: inboundRaw})
 	if err := browser.dc.SendText(string(wire)); err != nil {
 		t.Fatal(err)
 	}
 	if string(read(c)["type"]) != `"envelope"` {
 		t.Fatal("native direct request did not produce receipt")
 	}
-	browser.next(t)
 	if d.l.transport.AcceptDirect(id, inboundRaw) {
 		t.Fatal("production direct admission accepted duplicate sequence")
 	}
@@ -902,203 +912,264 @@ func TestBrowserEfficiencyFixtureSmoke(t *testing.T) {
 	if nativeRequests != 1 {
 		t.Fatalf("direct native request count %d", nativeRequests)
 	}
-	d.l.closeDirectPeerOf(id, "Go smoke controlled loss")
-	if d.l.directPeerOpen(id) {
+	d.term.CloseDirectPeerOf(id, "Go smoke controlled loss")
+	if d.term.DirectWatching() {
 		t.Fatal("controlled peer loss ineffective")
 	}
 	t.Log("GO PION ONLY: production Link loopback ICE, sealed offer/answer, direct canary and controlled peer loss passed; native browser fallback remains unexecuted")
+}
 
+type fixtureDirectMessage struct {
+	T          string          `json:"t"`
+	E          json.RawMessage `json:"e,omitempty"`
+	Connection string          `json:"connection,omitempty"`
+	FrameSeq   uint64          `json:"frame_seq,omitempty"`
+}
+
+type fixtureBrowserPeer struct {
+	pc     *webrtc.PeerConnection
+	dc     *webrtc.DataChannel
+	opened chan struct{}
+	msgs   chan []byte
+}
+
+func newFixtureBrowserPeer(t *testing.T) (*fixtureBrowserPeer, string) {
+	t.Helper()
+	se := webrtc.SettingEngine{}
+	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	se.SetIncludeLoopbackCandidate(true)
+	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	api := webrtc.NewAPI(webrtc.WithSettingEngine(se))
+	pc, err := api.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	dc, err := pc.CreateDataChannel("clawdline-terminal-v1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &fixtureBrowserPeer{pc: pc, dc: dc, opened: make(chan struct{}), msgs: make(chan []byte, 32)}
+	dc.OnOpen(func() { close(b.opened) })
+	dc.OnMessage(func(m webrtc.DataChannelMessage) { b.msgs <- append([]byte(nil), m.Data...) })
+	offer, err := pc.CreateOffer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gathered := webrtc.GatheringCompletePromise(pc)
+	if err := pc.SetLocalDescription(offer); err != nil {
+		t.Fatal(err)
+	}
+	<-gathered
+	return b, pc.LocalDescription().SDP
+}
+
+func (b *fixtureBrowserPeer) next(t *testing.T) fixtureDirectMessage {
+	t.Helper()
+	select {
+	case raw := <-b.msgs:
+		var m fixtureDirectMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for direct message")
+		return fixtureDirectMessage{}
+	}
+}
+
+func sealFixtureDirectOffer(t *testing.T, key domaincloud.ContentKey, connection, sdp string) map[string]string {
+	t.Helper()
+	block, err := aes.NewCipher(key.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := make([]byte, 12)
+	if _, err := rand.Read(nonce); err != nil {
+		t.Fatal(err)
+	}
+	sealed := gcm.Seal(nonce, nonce, []byte(sdp), []byte("clawdline-direct-offer-v1/"+connection))
+	return map[string]string{"sealed": base64.StdEncoding.EncodeToString(sealed)}
+}
+
+type browserFixtureOwnedTerminals struct {
+	ports.OwnedTerminals
+	id   terminal.ID
+	line func() string
+}
+
+func (h browserFixtureOwnedTerminals) List(context.Context) ([]terminal.Terminal, error) {
+	return []terminal.Terminal{{ID: h.id, Cols: 80, Rows: 1}}, nil
+}
+func (h browserFixtureOwnedTerminals) Frame(context.Context, terminal.ID) (terminal.Frame, error) {
+	return terminal.Frame{Rev: "1", At: time.Now(), Cols: 80, Rows: 1, Lines: []string{h.line()}}, nil
+}
+func (h browserFixtureOwnedTerminals) Changed(context.Context, terminal.ID) (<-chan struct{}, func(), error) {
+	return make(chan struct{}), func() {}, nil
+}
+
+type browserFixtureHost struct {
+	cloudport.TerminalHost
+	d *browserFixtureDirect
+}
+
+func (h browserFixtureHost) TerminalAuthority(string, bool) (cloudport.TerminalVerdict, string) {
+	return cloudport.TerminalAllowed, ""
+}
+func (h browserFixtureHost) TerminalViewerAccess(string) error { return nil }
+func (h browserFixtureHost) TerminalConnection(context.Context, string, string, string, time.Time) error {
+	return nil
+}
+func (h browserFixtureHost) Publish(ctx context.Context, out cloudport.TerminalOutbound) error {
+	_, err := h.PublishTracked(ctx, out)
+	return err
+}
+func (h browserFixtureHost) PublishTracked(_ context.Context, out cloudport.TerminalOutbound) (uint64, error) {
+	h.d.mu.Lock()
+	h.d.seq++
+	seq := h.d.seq
+	h.d.mu.Unlock()
+	key := out.Key
+	keyID := out.KeyID
+	if keyID == "" {
+		key = h.d.f.key
+		keyID = domaincloud.MasterKeyID
+	}
+	class := domaincloud.Class(out.Class)
+	if class == "" {
+		class = domaincloud.ClassCtl
+	}
+	env, err := domaincloud.Seal(out.Payload, domaincloud.SealParams{
+		Ch: out.Channel, Seq: seq, Ts: uint64(time.Now().UnixMilli()), Class: class,
+		KeyID: keyID, Sender: "synthetic-machine", Key: key, Signer: h.d.f.signer,
+	})
+	if err != nil {
+		return 0, err
+	}
+	encoded, err := env.CanonicalJSON()
+	if err != nil {
+		return 0, err
+	}
+	h.d.f.mu.Lock()
+	p := h.d.f.viewers[h.d.id].peer
+	h.d.f.mu.Unlock()
+	if p == nil {
+		return 0, fmt.Errorf("fixture socket lost")
+	}
+	if err := h.d.f.send(p, map[string]any{"type": "envelope", "envelope": json.RawMessage(encoded)}); err != nil {
+		return 0, err
+	}
+	if strings.HasPrefix(out.Channel, "term/") {
+		h.d.f.count("terminal_relay_frames_delivered", 1)
+	}
+	// Settle asynchronously after sendTerminalReceipt finishes recording watch/rekey seq.
+	time.AfterFunc(5*time.Millisecond, func() {
+		h.d.term.ReceiptSettled(out.Channel, seq, cloudport.SettleDelivered)
+	})
+	return seq, nil
 }
 
 // The remote terminal inventory/control replies are synthetic fixture service.
-// The direct carrier, Pion peer, envelope admission and DC sealing are production Link code.
+// The direct carrier, Pion peer, envelope admission and DC sealing are production terminal.Service code.
 // No OS terminal, account roster or production metadata endpoint is used.
 type browserFixtureDirect struct {
 	closed   bool
-	peers    []*webrtc.PeerConnection
 	mu       sync.Mutex
 	f        *browserFixture
 	id       string
 	l        *Link
-	frames   map[string]uint64
+	term     *cloudterminal.Service
+	stop     context.CancelFunc
+	wait     func()
 	seq      uint64
 	terminal string
 }
 
 func (f *browserFixture) newDirect(id string, v *browserFixtureViewer) *browserFixtureDirect {
-	d := &browserFixtureDirect{f: f, id: id, frames: map[string]uint64{}, terminal: v.terminal}
-	d.l = &Link{identity: adaptercloud.Identity{MachineID: "synthetic-machine"}, opts: LinkOptions{Now: time.Now}, settings: cloudport.Settings{TerminalDirect: true}, direct: directCarrier{loopback: true, noSTUN: true}, terminals: terminalManager{connections: map[string]*terminalConnection{}, metadata: func(context.Context, string, *terminalConnection) error { return nil }}}
+	d := &browserFixtureDirect{f: f, id: id, terminal: v.terminal}
+	svc := terminals.New(browserFixtureOwnedTerminals{
+		id: terminal.ID(v.terminal),
+		line: func() string {
+			if d.term != nil && d.term.DirectWatching() {
+				return "canary-native-direct"
+			}
+			return "canary-native-relay"
+		},
+	}, func(terminals.Principal) error { return nil })
+	d.l = &Link{
+		identity: adaptercloud.Identity{MachineID: "synthetic-machine"},
+		opts: LinkOptions{
+			Now:             time.Now,
+			TerminalService: func() (*terminals.Service, error) { return svc, nil },
+		},
+		settings: cloudport.Settings{TerminalDirect: true},
+	}
+	d.l.relay = &Relay{Signer: f.signer, Secret: f.key, MachineID: "synthetic-machine"}
 	se := webrtc.SettingEngine{}
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetIncludeLoopbackCandidate(true)
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	se.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
-	d.l.direct.api = webrtc.NewAPI(webrtc.WithSettingEngine(se))
-	d.l.relay = &Relay{Signer: f.signer, Secret: f.key, MachineID: "synthetic-machine"}
-	tr, e := adaptercloud.New(adaptercloud.Options{RelayURL: "wss://synthetic.invalid", Token: &adaptercloud.TokenSource{}, Identity: adaptercloud.Identity{AccountID: "synthetic-account", MachineID: "synthetic-machine", MachineCredential: "synthetic-credential"}, Signer: f.signer, Replay: domaincloud.NewReplayWindow(64), ContentKey: f.key, PublicKeyFor: func(sender string) (ed25519.PublicKey, bool) { return v.public, sender == id }, Inbound: func(_ domaincloud.Envelope, plain []byte, _ ed25519.PublicKey) {
-		f.count("direct_native_requests", 1)
-		d.request(plain)
-	}})
+	api := webrtc.NewAPI(webrtc.WithSettingEngine(se))
+	d.term = cloudterminal.NewLoopback(browserFixtureHost{TerminalHost: d.l.TerminalHost(), d: d}, api)
+	d.l.SetTerminalIngress(d.term)
+	tr, e := adaptercloud.New(adaptercloud.Options{
+		RelayURL: "wss://synthetic.invalid", Token: &adaptercloud.TokenSource{},
+		Identity: adaptercloud.Identity{AccountID: "synthetic-account", MachineID: "synthetic-machine", MachineCredential: "synthetic-credential"},
+		Signer:   f.signer, Replay: domaincloud.NewReplayWindow(64), ContentKey: f.key,
+		PublicKeyFor: func(sender string) (ed25519.PublicKey, bool) { return v.public, sender == id },
+		Inbound: func(_ domaincloud.Envelope, plain []byte, _ ed25519.PublicKey) {
+			f.count("direct_native_requests", 1)
+			d.request(plain)
+		},
+	})
 	if e != nil {
 		f.t.Fatal(e)
 	}
 	d.l.transport = tr
+	ctx, cancel := context.WithCancel(context.Background())
+	d.stop = cancel
+	d.wait = d.term.Start(ctx)
 	return d
 }
-func (d *browserFixtureDirect) relay(c *terminalConnection, kind string, payload any) error {
-	d.seq++
-	raw, _ := json.Marshal(payload)
-	class := domaincloud.ClassCtl
-	if kind == "term" {
-		class = domaincloud.ClassStream
-	}
-	env, e := domaincloud.Seal(raw, domaincloud.SealParams{Ch: kind + "/synthetic-machine/" + d.id + "/" + c.id, Seq: d.seq, Ts: uint64(time.Now().UnixMilli()), Class: class, KeyID: c.keyID, Sender: "synthetic-machine", Key: c.key, Signer: d.f.signer})
-	if e != nil {
-		return e
-	}
-	d.f.mu.Lock()
-	p := d.f.viewers[d.id].peer
-	d.f.mu.Unlock()
-	if p == nil {
-		return fmt.Errorf("fixture socket lost")
-	}
-	encoded, e := env.CanonicalJSON()
-	if e != nil {
-		return e
-	}
-	return d.f.send(p, map[string]any{"type": "envelope", "envelope": json.RawMessage(encoded)})
-}
-func (d *browserFixtureDirect) frame(c *terminalConnection) {
-	d.frames[c.id]++
-	canary := "canary-native-relay"
-	if c.carrier == carrierDirect {
-		canary = "canary-native-direct"
-	}
-	now := float64(time.Now().UnixMilli()) / 1000
-	payload := map[string]any{"v": 1, "type": "terminal_frame", "connection": c.id, "terminal_id": d.terminal, "frame_seq": d.frames[c.id], "captured_at": now, "frame": map[string]any{"rev": fmt.Sprint(d.frames[c.id]), "at": now, "cols": 80, "rows": 1, "lines": []string{canary}, "cursor": map[string]any{"x": 0, "y": 0, "visible": true}, "modes": map[string]any{"app_cursor": false, "app_keypad": false, "mouse_sgr": false, "alt": false, "mouse": "none"}}}
-	if c.carrier == carrierDirect {
-		b, _ := json.Marshal(payload)
-		if d.l.sendDirectEnvelope(c, "term/synthetic-machine/"+d.id+"/"+c.id, domaincloud.ClassStream, b) == nil {
-			d.f.count("direct_frames_delivered", 1)
-		}
-	} else {
-		if d.relay(c, "term", payload) == nil {
-			d.f.count("terminal_relay_frames_delivered", 1)
-		}
-	}
-}
-func (d *browserFixtureDirect) request(plain []byte) {
+
+func (d *browserFixtureDirect) close() {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	if d.closed {
+		d.mu.Unlock()
 		return
 	}
-	req, e := decodeTerminalRequest(plain)
-	if e != nil {
-		d.f.count("terminal_malformed", 1)
+	d.closed = true
+	stop, wait := d.stop, d.wait
+	d.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	if wait != nil {
+		wait()
+	}
+	if d.term != nil {
+		d.term.CloseMux()
+	}
+}
+
+func (d *browserFixtureDirect) request(plain []byte) {
+	d.mu.Lock()
+	closed := d.closed
+	d.mu.Unlock()
+	if closed {
 		return
 	}
 	d.f.count("terminal_requests", 1)
-	c := d.l.getTerminalConnection(d.id, req.Connection)
-	var result any = map[string]any{}
-	status, code := "ok", ""
-	sendFrame := false
-	switch req.Operation {
-	case "open_connection", "rekey_connection":
-		key, e := parseConnectionKey(req)
-		if e != nil {
-			return
-		}
-		c = &terminalConnection{viewer: d.id, id: req.Connection, keyID: req.KeyID, key: key, expires: time.Now().Add(5 * time.Minute), terminalID: terminal.ID(d.terminal), receipts: map[string][]byte{}}
-		var body struct {
-			Carrier string `json:"carrier"`
-			Old     string `json:"old_connection"`
-		}
-		json.Unmarshal(req.Body, &body)
-		if body.Carrier == "direct" {
-			if !d.l.directPeerOpen(d.id) {
-				status = "refused"
-				code = "terminal_direct_unavailable"
-			} else {
-				c.carrier = carrierDirect
-			}
-		}
-		d.l.terminals.mu.Lock()
-		d.l.terminals.connections[terminalConnectionID(d.id, c.id)] = c
-		d.l.terminals.mu.Unlock()
-		result = map[string]any{"connection": c.id, "key_id": c.keyID, "expires_at": float64(c.expires.UnixMilli()) / 1000, "machine_incarnation": "synthetic-incarnation"}
-		if c.carrier == carrierDirect {
-			result.(map[string]any)["carrier"] = "direct"
-		}
-		sendFrame = req.Operation == "rekey_connection"
-	case "direct_offer":
-		if c == nil {
-			return
-		}
-		sdp, e := openDirectOffer(c, req.Body)
-		if e != nil {
-			status = "refused"
-			code = "terminal_invalid"
-		} else if e = d.l.directOfferAdmitted(d.id); e != nil {
-			status = "refused"
-			code = "terminal_busy"
-		} else {
-			lines := []string{}
-			for _, line := range strings.Split(sdp, "\n") {
-				if strings.HasPrefix(line, "a=candidate:") {
-					fields := strings.Fields(line)
-					if len(fields) < 5 || net.ParseIP(fields[4]) == nil || !net.ParseIP(fields[4]).IsLoopback() {
-						continue
-					}
-				}
-				lines = append(lines, line)
-			}
-			sdp = strings.Join(lines, "\n")
-			answer, e := d.l.answerDirectOffer(d.id, c.id, false, c.id, sdp)
-			if e != nil {
-				status = "refused"
-				code = "terminal_direct_unavailable"
-			} else {
-				if peer := d.l.direct.peer(d.id); peer != nil {
-					d.peers = append(d.peers, peer.pc)
-				}
-				d.l.directAnswerSent(d.id)
-				result = map[string]any{"sdp": answer, "direct_receipts": false}
-				d.f.count("native_direct_offers", 1)
-			}
-		}
-	case "read", "capture", "control":
-		if c == nil {
-			return
-		}
-		result = map[string]any{"control": map[string]any{"held": true, "holder": map[string]any{"same_client": true, "same_device": true}, "epoch": 1, "applied_through": 0, "expires_at": float64(time.Now().Add(time.Minute).UnixMilli()) / 1000}, "machine_incarnation": "synthetic-incarnation"}
-		sendFrame = true
-	case "activate_connection":
-		if c == nil {
-			return
-		}
-		var body struct {
-			Old string `json:"old_connection"`
-		}
-		json.Unmarshal(req.Body, &body)
-		result = map[string]any{"connection": c.id, "retired_connection": body.Old}
-		if c.carrier == carrierDirect {
-			d.l.moveDirectOwner(d.id, c.id)
-		}
-	case "release_connection":
-		if c == nil {
-			return
-		}
-	default:
-		status = "refused"
-		code = "terminal_unsupported"
-	}
-	if c == nil {
-		return
-	}
-	receipt := terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID, Connection: req.Connection, Operation: req.Operation, TerminalID: req.TerminalID, Status: status, Error: code, Result: result}
-	d.relay(c, "termr", receipt)
-	if sendFrame && status == "ok" {
-		d.frame(c)
-	}
+	d.term.Deliver(cloudport.TerminalInbound{
+		Channel:   "termi/synthetic-machine/" + d.id,
+		Class:     string(domaincloud.ClassCtl),
+		Sender:    d.id,
+		Plaintext: plain,
+	})
 }

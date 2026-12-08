@@ -39,6 +39,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 // How many decrypted requests may wait for the bridge is the capacity
@@ -119,15 +120,6 @@ type Relay struct {
 // this fills only when the relay is sending nothing at all, and then one more
 // busy answer would not leave either.
 const refusalLane = 16
-
-// ErrRelayNotReady is what Publish answers before Start has run.
-var ErrRelayNotReady = errors.New("this relay has no queue yet")
-
-// ErrNoDirectCarrier is what Publish answers for an answer owed to a carrier
-// this machine no longer has. Nothing is retried onto the relay: the page that
-// asked over its carrier is not subscribed to the answer's relay channel, and
-// it asks again there itself when the carrier goes.
-var ErrNoDirectCarrier = errors.New("this viewer has no direct carrier for its answer")
 
 func (r *Relay) start() {
 	r.once.Do(func() {
@@ -281,7 +273,7 @@ func (r *Relay) Publish(ctx context.Context, out Outbound) error {
 // retire its relay registration only after that specific receipt is settled.
 func (r *Relay) PublishTracked(ctx context.Context, out Outbound) (uint64, error) {
 	if r.Transport == nil || r.Spool == nil {
-		return 0, ErrRelayNotReady
+		return 0, cloudport.ErrRelayNotReady
 	}
 	classes, ok := domaincloud.ChannelClasses(out.Channel)
 	if !ok || len(classes) == 0 {
@@ -303,7 +295,7 @@ func (r *Relay) PublishTracked(ctx context.Context, out Outbound) (uint64, error
 	// the carrier's, and no relay receipt stands for a direct answer.
 	if out.Direct {
 		if r.Direct == nil || out.Reply.Sender == "" {
-			return 0, ErrNoDirectCarrier
+			return 0, cloudport.ErrNoDirectCarrier
 		}
 		h := connectionhealth.StartCarried(ctx, connectionhealth.StageHandlerCompleted, connectionhealth.LocRelayDirect)
 		err := r.Direct(out.Reply.Sender, out.Channel, class, out.Payload)

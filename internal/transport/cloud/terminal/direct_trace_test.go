@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 import (
 	"fmt"
@@ -43,7 +43,8 @@ var traceSecrets = []string{
 }
 
 func TestDirectTraceCarriesNoAddressPortOrSDP(t *testing.T) {
-	l := &Link{opts: LinkOptions{Now: time.Now}}
+	h := newFakeTerminalHost(t)
+	l := New(h)
 	trace := newDirectTrace("conn-aaaaaaaaaaaaaaaaaaaa", false, time.Now)
 	kept, err := l.filterDirectOfferTraced(traceOffer, trace)
 	if err != nil {
@@ -124,21 +125,21 @@ func TestADirectAttemptThatOpensIsTracedOnce(t *testing.T) {
 	f := newDirectFixture(t)
 	var mu sync.Mutex
 	var lines []string
-	f.l.opts.Log = func(format string, args ...any) {
+	f.h.logFn = func(format string, args ...any) {
 		mu.Lock()
 		lines = append(lines, fmt.Sprintf(format, args...))
 		mu.Unlock()
 	}
-	t.Cleanup(f.l.closeAllDirectPeers)
+	t.Cleanup(f.s.closeAllDirectPeers)
 	browser, offer := newTestBrowser(t)
-	if err := f.l.directOfferAdmitted("viewer"); err != nil {
+	if err := f.s.directOfferAdmitted("viewer"); err != nil {
 		t.Fatal(err)
 	}
-	answer, err := f.l.answerDirectOffer("viewer", testConnection, false, testConnection, offer)
+	answer, err := f.s.answerDirectOffer("viewer", testConnection, false, testConnection, offer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.l.directAnswerSent("viewer")
+	f.s.directAnswerSent("viewer")
 	if err := browser.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +163,7 @@ func TestADirectAttemptThatOpensIsTracedOnce(t *testing.T) {
 	for len(traced()) == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	f.l.closeDirectPeerOf("viewer", "test over")
+	f.s.CloseDirectPeerOf("viewer", "test over")
 	mu.Lock()
 	var closeLine string
 	for _, line := range lines {

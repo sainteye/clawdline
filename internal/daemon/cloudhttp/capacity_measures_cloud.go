@@ -243,15 +243,14 @@ func (s *Service) cloudBotFollowMeasure() capacity.Reading {
 }
 
 func (s *Service) terminalCapacity(name string) capacity.Reading {
-	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
-	if !ok {
+	if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
 		return capacity.Reading{Known: true, Note: "Cloud terminal line is off"}
 	}
-	reader, ok := line.(interface{ TerminalCapacity(string) capacity.Reading })
-	if !ok {
+	reader := s.terminalService()
+	if reader == nil {
 		return capacity.Unmeasured("Cloud line does not report terminal capacity")
 	}
-	return reader.TerminalCapacity(name)
+	return reader.Capacity(name)
 }
 
 // spoolReadings are the Cloud spool's two rows. A line that is off, or was

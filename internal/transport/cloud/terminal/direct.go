@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 // The terminal's direct carrier (docs/cloud-terminal-wire.md, Direct carrier;
 // docs/terminal-direct-path.md for why).
@@ -16,6 +16,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net"
 	"strings"
 	"sync"
@@ -53,7 +54,7 @@ const (
 
 // directSTUN are the public STUN servers both ends use. They learn each
 // end's public address and nothing else (docs/design-decisions.md).
-var directSTUN = []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}
+var directSTUN = []string{"stun:stun.cloudflare.com:3478", "stun:stun.s.google.com:19302"}
 
 // directPeer is one viewer's data channel.
 //
@@ -67,7 +68,7 @@ var directSTUN = []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.c
 // `rekey_connection` with `carrier:"direct"` already asks for: it requires
 // only that this viewer have an open peer.
 type directPeer struct {
-	l       *Link
+	s       *Service
 	viewer  string
 	owner   string
 	carrier bool
@@ -133,12 +134,8 @@ type directMessage struct {
 // binds the local interfaces — that asks nothing — because the public address
 // is learned through them. The explicit same-network opt-in widens the
 // candidate filters to private IPv4 hosts; it may trigger that system prompt.
-func (l *Link) directAPI() (*webrtc.API, error) {
-	return l.direct.getAPI(l.settings.DirectUDPPort, l.settings.DirectPublicIP)
-}
-
-func (l *Link) closeDirectMux() {
-	l.direct.closeMux()
+func (s *Service) directAPI() (*webrtc.API, error) {
+	return s.direct.getAPI(s.host.DirectSettings().DirectUDPPort, s.host.DirectSettings().DirectPublicIP)
 }
 
 // directAddressAllowed is the rule for every address this machine will
@@ -167,21 +164,10 @@ func directLocalNetworkAllowed(ip net.IP, typ string) bool {
 	return typ == "host" && ip.To4() != nil && directAddressAllowed(ip) && ip.IsPrivate()
 }
 
-// directLocalNetworkEnabled reads the opt-in for each new candidate exchange.
-// Remote enablement must not tear down the relay carrying its own receipt.
-// An unreadable policy fails closed; test-only links without a file use settings.
-func (l *Link) directLocalNetworkEnabled() bool {
-	if l.readSettings == nil {
-		return l.settings.DirectLocalNetwork
-	}
-	settings, err := l.readSettings()
-	return err == nil && settings.DirectLocalNetwork
-}
-
 // directCandidateAllowed is the whole rule for one candidate this machine
 // would send to (an offer's) or tell the viewer about (its own answer's).
-func (l *Link) directCandidateAllowed(ip net.IP, typ string, local bool) bool {
-	return directRemoteAllowed(ip) || (l.direct.loopback && ip.IsLoopback()) ||
+func (s *Service) directCandidateAllowed(ip net.IP, typ string, local bool) bool {
+	return directRemoteAllowed(ip) || (s.direct.loopback && ip.IsLoopback()) ||
 		(local && directLocalNetworkAllowed(ip, typ))
 }
 
@@ -189,15 +175,15 @@ func (l *Link) directCandidateAllowed(ip net.IP, typ string, local bool) bool {
 // directCandidateAllowed — never an mDNS name, which would be resolved by a
 // multicast query — and refuses an offer with more candidate lines than the
 // bound.
-func (l *Link) filterDirectOffer(sdp string) (string, error) {
-	return l.filterDirectOfferTraced(sdp, nil)
+func (s *Service) filterDirectOffer(sdp string) (string, error) {
+	return s.filterDirectOfferTraced(sdp, nil)
 }
 
 // filterDirectOfferTraced is filterDirectOffer that also counts, in trace,
 // the shape of every candidate it kept and why it removed each other one.
 // Counting changes nothing about which candidates are kept.
-func (l *Link) filterDirectOfferTraced(sdp string, trace *directTrace) (string, error) {
-	local := l.directLocalNetworkEnabled()
+func (s *Service) filterDirectOfferTraced(sdp string, trace *directTrace) (string, error) {
+	local := s.host.DirectLocalNetworkEnabled()
 	lines := strings.Split(sdp, "\n")
 	out := make([]string, 0, len(lines))
 	candidates := 0
@@ -222,7 +208,7 @@ func (l *Link) filterDirectOfferTraced(sdp string, trace *directTrace) (string, 
 			trace.offerCandidate(shape, "name")
 			continue
 		}
-		if !l.directCandidateAllowed(ip, directCandidateTyp(fields), local) {
+		if !s.directCandidateAllowed(ip, directCandidateTyp(fields), local) {
 			trace.offerCandidate(shape, "private")
 			continue
 		}
@@ -258,14 +244,14 @@ func directDropReason(short bool, protocol string) string {
 // addresses out of the answer, so the viewer has no local address to send
 // to; the public address STUN found stays. With same-network connections on,
 // the RFC 1918 IPv4 host addresses stay too (directLocalNetworkAllowed).
-func (l *Link) filterDirectAnswer(sdp string) string {
-	return l.filterDirectAnswerTraced(sdp, nil)
+func (s *Service) filterDirectAnswer(sdp string) string {
+	return s.filterDirectAnswerTraced(sdp, nil)
 }
 
 // filterDirectAnswerTraced is filterDirectAnswer that counts, in trace, the
 // shape of what this machine gathered and offers, and what it left out.
-func (l *Link) filterDirectAnswerTraced(sdp string, trace *directTrace) string {
-	local := l.directLocalNetworkEnabled()
+func (s *Service) filterDirectAnswerTraced(sdp string, trace *directTrace) string {
+	local := s.host.DirectLocalNetworkEnabled()
 	lines := strings.Split(sdp, "\n")
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {
@@ -275,7 +261,7 @@ func (l *Link) filterDirectAnswerTraced(sdp string, trace *directTrace) string {
 			_, shape := directCandidateShape(fields)
 			if len(fields) >= 5 {
 				ip := net.ParseIP(fields[4])
-				if ip == nil || !l.directCandidateAllowed(ip, directCandidateTyp(fields), local) {
+				if ip == nil || !s.directCandidateAllowed(ip, directCandidateTyp(fields), local) {
 					trace.answerCandidate(shape, "private")
 					continue
 				}
@@ -315,23 +301,23 @@ func openDirectOffer(c *terminalConnection, body json.RawMessage) (string, error
 	return string(plain), nil
 }
 
-func (l *Link) directOfferAdmitted(viewer string) error {
-	_, err := l.reserveDirectOffer(viewer, false)
+func (s *Service) directOfferAdmitted(viewer string) error {
+	_, err := s.reserveDirectOffer(viewer, false)
 	return err
 }
 
 // reserveDirectOffer checks the offer budget and reserves a slot as one
 // operation. A carrier offer can reuse its own viewer's slot, but only after
 // admission succeeds. Keep pending offers and terminal-owned peers in place.
-func (l *Link) reserveDirectOffer(viewer string, replaceCarrier bool) (*directPeer, error) {
-	if !l.directEnabled() {
+func (s *Service) reserveDirectOffer(viewer string, replaceCarrier bool) (*directPeer, error) {
+	if !s.directEnabled() {
 		return nil, terminal.Refuse(terminal.CodeDirectDisabled, "this machine does not offer direct terminal connections")
 	}
-	return l.direct.reserveOffer(viewer, replaceCarrier, l.opts.Now())
+	return s.direct.reserveOffer(viewer, replaceCarrier, s.now())
 }
 
-func (l *Link) directEnabled() bool {
-	return l.settings.TerminalDirect && l.transport != nil
+func (s *Service) directEnabled() bool {
+	return s.host.DirectSettings().TerminalDirect && s.host.HasTransport()
 }
 
 // answerDirectOffer makes this machine's answer to one admitted offer. The
@@ -343,22 +329,22 @@ func (l *Link) directEnabled() bool {
 // An attempt that fails here is traced at once; one that has an answer is
 // traced when its channel opens or its peer ends (closeDirectPeer). The caller
 // says when the answer has left this machine (directAnswerSent).
-func (l *Link) answerDirectOffer(viewer, owner string, carrier bool, attempt, sdp string) (answerSDP string, err error) {
-	trace := newDirectTrace(attempt, carrier, l.opts.Now)
+func (s *Service) answerDirectOffer(viewer, owner string, carrier bool, attempt, sdp string) (answerSDP string, err error) {
+	trace := newDirectTrace(attempt, carrier, s.now)
 	defer func() {
 		if err != nil {
-			l.refuseDirectTrace(trace, err)
+			s.refuseDirectTrace(trace, err)
 		}
 	}()
-	sdp, err = l.filterDirectOfferTraced(sdp, trace)
+	sdp, err = s.filterDirectOfferTraced(sdp, trace)
 	if err != nil {
 		return "", err
 	}
 	servers := []webrtc.ICEServer{{URLs: directSTUN}}
-	if l.direct.noSTUN || l.settings.DirectUDPPort != 0 {
+	if s.direct.noSTUN || s.host.DirectSettings().DirectUDPPort != 0 {
 		servers = nil
 	}
-	api, err := l.directAPI()
+	api, err := s.directAPI()
 	if err != nil {
 		return "", terminal.Refuse(terminal.CodeUnreachable, err.Error())
 	}
@@ -366,7 +352,7 @@ func (l *Link) answerDirectOffer(viewer, owner string, carrier bool, attempt, sd
 	if err != nil {
 		return "", terminal.Refuse(terminal.CodeUnreachable, "the direct connection could not be created")
 	}
-	peer := &directPeer{l: l, viewer: viewer, owner: owner, carrier: carrier, pc: pc, trace: trace}
+	peer := &directPeer{s: s, viewer: viewer, owner: owner, carrier: carrier, pc: pc, trace: trace}
 	pc.OnICEConnectionStateChange(func(s webrtc.ICEConnectionState) { trace.iceState(s.String()) })
 	if sctp := pc.SCTP(); sctp != nil && sctp.Transport() != nil && sctp.Transport().ICETransport() != nil {
 		sctp.Transport().ICETransport().OnSelectedCandidatePairChange(trace.selectedPair)
@@ -390,20 +376,20 @@ func (l *Link) answerDirectOffer(viewer, owner string, carrier bool, attempt, sd
 			opened := peer.open
 			peer.mu.Unlock()
 			if opened {
-				l.logDirectTrace(trace, true, false)
+				s.logDirectTrace(trace, true, false)
 			}
 			if carrier {
-				l.logf("cloud carrier=direct opened for a viewer's Session reads")
+				s.logf("cloud carrier=direct opened for a viewer's Session reads")
 			} else {
-				l.logf("cloud terminal carrier=direct opened")
+				s.logf("cloud terminal carrier=direct opened")
 			}
 		})
-		dc.OnClose(func() { l.closeDirectPeer(peer, "the data channel closed") })
+		dc.OnClose(func() { s.closeDirectPeer(peer, "the data channel closed") })
 		dc.OnMessage(func(m webrtc.DataChannelMessage) { peer.receive(m) })
 	})
-	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
-		if s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed {
-			l.closeDirectPeer(peer, "the peer connection "+s.String())
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
+			s.closeDirectPeer(peer, "the peer connection "+state.String())
 		}
 	})
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: sdp}); err != nil {
@@ -431,7 +417,7 @@ func (l *Link) answerDirectOffer(viewer, owner string, carrier bool, attempt, sd
 		_ = pc.Close()
 		return "", terminal.Refuse(terminal.CodeUnreachable, "the answer could not be prepared")
 	}
-	if !l.direct.installPeer(viewer, peer) {
+	if !s.direct.installPeer(viewer, peer) {
 		_ = pc.Close()
 		return "", terminal.Refuse(terminal.CodeBusy, "this device already has a direct connection")
 	}
@@ -440,31 +426,27 @@ func (l *Link) answerDirectOffer(viewer, owner string, carrier bool, attempt, sd
 		open := peer.open
 		peer.mu.Unlock()
 		if !open {
-			l.closeDirectPeer(peer, directWhyOpenTimeout)
+			s.closeDirectPeer(peer, directWhyOpenTimeout)
 		}
 	})
 	trace.answerMade()
-	return l.filterDirectAnswerTraced(local.SDP, trace), nil
+	return s.filterDirectAnswerTraced(local.SDP, trace), nil
 }
 
 // directAnswerSent records that the answer to viewer's current attempt has
 // left this machine.
-func (l *Link) directAnswerSent(viewer string) {
-	peer := l.direct.peer(viewer)
+func (s *Service) directAnswerSent(viewer string) {
+	peer := s.direct.peer(viewer)
 	if peer != nil && peer.trace != nil {
 		peer.trace.answerSent()
 	}
 }
 
 // releaseDirectReservation gives back a viewer's place when no peer was made.
-func (l *Link) releaseDirectReservation(viewer string) {
-	l.direct.releaseReservation(viewer)
-}
-
 // handleDirectOffer answers `direct_offer` off the terminal lane: gathering
 // candidates can take seconds, and typing into other terminals must not wait
 // for it. Its receipt is an ordinary keyed receipt on the relay.
-func (l *Link) handleDirectOffer(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) handleDirectOffer(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	c *terminalConnection, req terminalRequest) {
 	refuse := func(err error) {
 		code, known := terminal.CodeOf(err)
@@ -472,12 +454,12 @@ func (l *Link) handleDirectOffer(ctx context.Context, svc *terminals.Service, p 
 			code = terminal.CodeUnreachable
 		}
 		if code == terminal.CodeBusy {
-			l.logTerminalBusy(c.viewer, req.Operation, err.Error())
+			s.logTerminalBusy(c.viewer, req.Operation, err.Error())
 		}
-		l.sendTerminalReceipt(ctx, c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID,
+		s.sendTerminalReceipt(ctx, c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID,
 			Connection: req.Connection, Operation: req.Operation, Status: "refused", Error: string(code)})
 	}
-	live := l.terminals.isLive(c, l.opts.Now)
+	live := s.terminals.isLive(c, s.now)
 	if !live {
 		refuse(terminal.Refuse(terminal.CodeInvalid, "the connection is not live"))
 		return
@@ -494,30 +476,30 @@ func (l *Link) handleDirectOffer(ctx context.Context, svc *terminals.Service, p 
 		refuse(err)
 		return
 	}
-	if err := l.directOfferAdmitted(c.viewer); err != nil {
+	if err := s.directOfferAdmitted(c.viewer); err != nil {
 		refuse(err)
 		return
 	}
 	go func() {
-		answer, err := l.answerDirectOffer(c.viewer, c.id, false, c.id, sdp)
+		answer, err := s.answerDirectOffer(c.viewer, c.id, false, c.id, sdp)
 		if err != nil {
-			l.releaseDirectReservation(c.viewer)
+			s.direct.releaseReservation(c.viewer)
 			refuse(err)
 			return
 		}
-		if l.sendTerminalReceipt(context.Background(), c, terminalReceipt{V: 1, Type: "terminal_receipt",
+		if s.sendTerminalReceipt(context.Background(), c, terminalReceipt{V: 1, Type: "terminal_receipt",
 			RequestID: req.RequestID, Connection: req.Connection, Operation: req.Operation, Status: "ok",
 			Result: map[string]any{"sdp": answer, "direct_receipts": true}}) != nil {
-			l.closeDirectPeerOf(c.viewer, "the answer could not be sent")
+			s.CloseDirectPeerOf(c.viewer, "the answer could not be sent")
 			return
 		}
-		l.directAnswerSent(c.viewer)
+		s.directAnswerSent(c.viewer)
 	}()
 }
 
 // directPeerOpen reports whether viewer has a peer whose channel is open.
-func (l *Link) directPeerOpen(viewer string) bool {
-	peer := l.direct.peer(viewer)
+func (s *Service) directPeerOpen(viewer string) bool {
+	peer := s.direct.peer(viewer)
 	if peer == nil {
 		return false
 	}
@@ -530,15 +512,11 @@ func (l *Link) directPeerOpen(viewer string) bool {
 // connection whose activation the machine has just accepted. A carrier peer
 // is the viewer's own and is only borrowed by a terminal, so it keeps no
 // owner: the terminal's connections come and go while the carrier stays.
-func (l *Link) moveDirectOwner(viewer, connection string) {
-	l.direct.moveOwner(viewer, connection)
-}
-
 // directOwnerRetired runs after c left the connection table. A peer owned by
 // c moves to another live direct connection of the same viewer (a rekey in
 // flight), or closes. A carrier peer has no owner and outlives every terminal.
-func (l *Link) directOwnerRetired(c *terminalConnection) {
-	peer := l.direct.peer(c.viewer)
+func (s *Service) directOwnerRetired(c *terminalConnection) {
+	peer := s.direct.peer(c.viewer)
 	if peer == nil {
 		return
 	}
@@ -548,23 +526,23 @@ func (l *Link) directOwnerRetired(c *terminalConnection) {
 	if !owned {
 		return
 	}
-	if next := l.terminals.nextDirectOwner(c.viewer); next != "" {
-		l.moveDirectOwner(c.viewer, next)
+	if next := s.terminals.nextDirectOwner(c.viewer); next != "" {
+		s.direct.moveOwner(c.viewer, next)
 		return
 	}
-	l.closeDirectPeer(peer, "its connection was retired")
+	s.closeDirectPeer(peer, "its connection was retired")
 }
 
-func (l *Link) closeDirectPeerOf(viewer, why string) {
-	if peer := l.direct.peer(viewer); peer != nil {
-		l.closeDirectPeer(peer, why)
+func (s *Service) CloseDirectPeerOf(viewer, why string) {
+	if peer := s.direct.peer(viewer); peer != nil {
+		s.closeDirectPeer(peer, why)
 	}
 }
 
 // closeDirectPeer ends a peer and retires every direct connection of its
 // viewer: their frames have nowhere else to go, and the browser falls back
 // to the relay by rekeying (docs/cloud-terminal-wire.md, Fallback).
-func (l *Link) closeDirectPeer(peer *directPeer, why string) {
+func (s *Service) closeDirectPeer(peer *directPeer, why string) {
 	peer.mu.Lock()
 	if peer.closed {
 		peer.mu.Unlock()
@@ -576,25 +554,25 @@ func (l *Link) closeDirectPeer(peer *directPeer, why string) {
 		peer.partTimer.Stop()
 	}
 	peer.mu.Unlock()
-	l.direct.removeIfMatch(peer)
-	l.logDirectTrace(peer.trace, false, why == directWhyOpenTimeout)
+	s.direct.removeIfMatch(peer)
+	s.logDirectTrace(peer.trace, false, why == directWhyOpenTimeout)
 	if peer.trace != nil {
 		timeline, pair := peer.trace.closeFacts()
-		l.logf("cloud terminal carrier=direct closed: %s attempt=%s kind=%s ice=%s pc=%s ice_timeline=%s pair=%s",
+		s.logf("cloud terminal carrier=direct closed: %s attempt=%s kind=%s ice=%s pc=%s ice_timeline=%s pair=%s",
 			why, logToken(peer.trace.attempt), peer.trace.kind, peer.pc.ICEConnectionState(),
 			peer.pc.ConnectionState(), timeline, pair)
 	} else {
-		l.logf("cloud terminal carrier=direct closed: %s", why)
+		s.logf("cloud terminal carrier=direct closed: %s", why)
 	}
 	go func() { _ = peer.pc.Close() }()
-	for _, c := range l.terminals.directConnectionsFor(peer.viewer) {
-		l.closeTerminalConnection(c)
+	for _, c := range s.terminals.directConnectionsFor(peer.viewer) {
+		s.closeTerminalConnection(c)
 	}
 }
 
-func (l *Link) closeAllDirectPeers() {
-	for _, peer := range l.direct.drainPeers() {
-		l.closeDirectPeer(peer, "the relay connection ended")
+func (s *Service) closeAllDirectPeers() {
+	for _, peer := range s.direct.drainPeers() {
+		s.closeDirectPeer(peer, "the relay connection ended")
 	}
 }
 
@@ -602,15 +580,16 @@ func (l *Link) closeAllDirectPeers() {
 // writes it to the viewer's data channel. The outer sequence is the
 // connection's own counter, which is what the browser's per-connection
 // sequence check reads.
-func (l *Link) sendDirectEnvelope(c *terminalConnection, channel string, class domaincloud.Class, payload []byte) error {
-	peer := l.direct.peer(c.viewer)
-	if peer == nil || l.relay == nil {
+func (s *Service) sendDirectEnvelope(c *terminalConnection, channel string, class domaincloud.Class, payload []byte) error {
+	peer := s.direct.peer(c.viewer)
+	signer, ok := s.host.SealSigner()
+	if peer == nil || !ok {
 		return errDirectClosed
 	}
-	seq := l.terminals.nextDirectSeq(c)
+	seq := s.terminals.nextDirectSeq(c)
 	envelope, err := domaincloud.Seal(payload, domaincloud.SealParams{
-		Ch: channel, Seq: seq, Ts: uint64(l.opts.Now().UnixMilli()), Class: class,
-		KeyID: c.keyID, Sender: l.identity.MachineID, Key: c.key, Signer: l.relay.Signer,
+		Ch: channel, Seq: seq, Ts: uint64(s.now().UnixMilli()), Class: class,
+		KeyID: c.keyID, Sender: s.host.MachineID(), Key: c.key, Signer: signer,
 	})
 	if err != nil {
 		return err
@@ -631,10 +610,7 @@ var errDirectClosed = errors.New("the direct terminal channel is not open")
 // send writes one message, in chunks when it is long, with no other message
 // between its chunks.
 func (p *directPeer) send(data []byte) error {
-	if p.l.contentEpoch == nil {
-		return p.sendWithinEpoch(data)
-	}
-	return p.l.contentEpoch.Use(func(state domaincloud.ContentKeyState) error {
+	used, err := p.s.host.UseContentKey(func(state domaincloud.ContentKeyState) error {
 		var msg directMessage
 		var env struct {
 			KeyID string `json:"key_id"`
@@ -649,6 +625,10 @@ func (p *directPeer) send(data []byte) error {
 		}
 		return p.sendWithinEpoch(data)
 	})
+	if used {
+		return err
+	}
+	return p.sendWithinEpoch(data)
 }
 
 // Caller owns the epoch fence, including the final socket enqueue.
@@ -670,16 +650,8 @@ func (p *directPeer) sendWithinEpoch(data []byte) error {
 	if !open {
 		return errDirectClosed
 	}
-	if p.l.contentEpoch != nil {
-		if refused, err := p.l.pinned.Refused(p.viewer); err != nil || refused {
-			return domaincloud.ErrRekey
-		}
-		// A legacy viewer already authenticated with the current content key
-		// may use the roster fallback, just as it does on the relay. Local
-		// revocations and unreadable pins still take precedence.
-		if _, ok := p.l.publicKeyFor(p.viewer); !ok {
-			return domaincloud.ErrRekey
-		}
+	if err := p.s.host.DirectContentAdmitted(p.viewer); err != nil {
+		return err
 	}
 	if len(data) <= directChunkUnits {
 		return dc.SendText(string(data))
@@ -707,12 +679,12 @@ func (p *directPeer) sendWithinEpoch(data []byte) error {
 // beyond the timer, which closes the peer.
 func (p *directPeer) receive(m webrtc.DataChannelMessage) {
 	if !m.IsString || len(m.Data) > CloudTerminalDirectMessageBytesLimit {
-		p.l.closeDirectPeer(p, "a message was not text or was too large")
+		p.s.closeDirectPeer(p, "a message was not text or was too large")
 		return
 	}
 	var msg directMessage
 	if err := json.Unmarshal(m.Data, &msg); err != nil {
-		p.l.closeDirectPeer(p, "a message was not JSON")
+		p.s.closeDirectPeer(p, "a message was not JSON")
 		return
 	}
 	switch msg.T {
@@ -720,41 +692,41 @@ func (p *directPeer) receive(m webrtc.DataChannelMessage) {
 		p.receiveChunk(msg)
 	case "env", "ack":
 		if p.partCount != 0 {
-			p.l.closeDirectPeer(p, "a message arrived inside another one's chunks")
+			p.s.closeDirectPeer(p, "a message arrived inside another one's chunks")
 			return
 		}
 		p.deliver(msg)
 	default:
-		p.l.closeDirectPeer(p, "a message of an unknown kind arrived")
+		p.s.closeDirectPeer(p, "a message of an unknown kind arrived")
 	}
 }
 
 func (p *directPeer) receiveChunk(msg directMessage) {
 	if msg.N < 2 || msg.I < 0 || msg.I >= msg.N || len(msg.D) > directChunkUnits*3 ||
 		msg.N > CloudTerminalDirectMessageBytesLimit/directChunkUnits+1 {
-		p.l.closeDirectPeer(p, "a chunk was malformed")
+		p.s.closeDirectPeer(p, "a chunk was malformed")
 		return
 	}
 	if p.partCount == 0 {
 		if msg.I != 0 {
-			p.l.closeDirectPeer(p, "a message began in the middle")
+			p.s.closeDirectPeer(p, "a message began in the middle")
 			return
 		}
 		p.partID, p.partCount, p.partNext, p.partBytes = msg.ID, msg.N, 0, 0
 		p.part.Reset()
 		p.mu.Lock()
 		p.partTimer = time.AfterFunc(CloudTerminalDirectChunkSecondsLimit*time.Second, func() {
-			p.l.closeDirectPeer(p, "a chunked message did not complete in time")
+			p.s.closeDirectPeer(p, "a chunked message did not complete in time")
 		})
 		p.mu.Unlock()
 	}
 	if msg.ID != p.partID || msg.N != p.partCount || msg.I != p.partNext {
-		p.l.closeDirectPeer(p, "a chunk arrived out of order")
+		p.s.closeDirectPeer(p, "a chunk arrived out of order")
 		return
 	}
 	p.partBytes += len(msg.D)
 	if p.partBytes > CloudTerminalDirectMessageBytesLimit {
-		p.l.closeDirectPeer(p, "a chunked message was too large")
+		p.s.closeDirectPeer(p, "a chunked message was too large")
 		return
 	}
 	p.part.WriteString(msg.D)
@@ -773,7 +745,7 @@ func (p *directPeer) receiveChunk(msg directMessage) {
 	p.partCount, p.partNext, p.partBytes = 0, 0, 0
 	var inner directMessage
 	if err := json.Unmarshal([]byte(whole), &inner); err != nil || inner.T != "env" {
-		p.l.closeDirectPeer(p, "a chunked message was not an envelope")
+		p.s.closeDirectPeer(p, "a chunked message was not an envelope")
 		return
 	}
 	p.deliver(inner)
@@ -782,58 +754,51 @@ func (p *directPeer) receiveChunk(msg directMessage) {
 func (p *directPeer) deliver(msg directMessage) {
 	switch msg.T {
 	case "env":
-		if len(msg.E) == 0 || p.l.transport == nil {
-			p.l.closeDirectPeer(p, "an envelope message was empty")
+		if len(msg.E) == 0 || !p.s.host.HasTransport() {
+			p.s.closeDirectPeer(p, "an envelope message was empty")
 			return
 		}
 		// An envelope that fails the ladder is dropped and counted there,
 		// exactly as on the relay; it does not close the channel.
-		p.l.transport.AcceptDirect(p.viewer, msg.E)
+		p.s.host.AcceptDirect(p.viewer, msg.E)
 	case "ack":
-		p.l.directFrameAcked(p.viewer, msg.Connection, msg.FrameSeq)
+		p.s.terminals.ackDirectFrame(p.viewer, msg.Connection, msg.FrameSeq)
 	}
-}
-
-// directFrameAcked settles a direct connection's in-flight frame on the
-// viewer's carrier acknowledgement, as a relay `delivered` ack settles one on
-// the relay path.
-func (l *Link) directFrameAcked(viewer, connection string, frameSeq uint64) {
-	l.terminals.ackDirectFrame(viewer, connection, frameSeq)
 }
 
 // sweepDirect is the part of the terminal sweep that only direct
 // connections need: a frame whose ack never came, and the relay probe that
 // keeps the relay the authority (docs/cloud-terminal-wire.md, The relay
 // stays the authority).
-func (l *Link) sweepDirect(c *terminalConnection) {
-	ackLate, probeLate, probeDue := l.terminals.directSweepCheck(c, l.opts.Now)
+func (s *Service) sweepDirect(c *terminalConnection) {
+	ackLate, probeLate, probeDue := s.terminals.directSweepCheck(c, s.now)
 	// The peer goes too, even when a rekey not yet activated leaves it owned by
 	// another connection: otherwise the browser keeps waiting on a channel the
 	// machine no longer feeds, instead of falling back to the relay.
 	switch {
 	case ackLate:
-		l.logf("cloud terminal carrier=direct retired: a frame was not acknowledged in time")
-		l.closeTerminalConnection(c)
-		l.closeDirectPeerOf(c.viewer, "a frame was not acknowledged in time")
+		s.logf("cloud terminal carrier=direct retired: a frame was not acknowledged in time")
+		s.closeTerminalConnection(c)
+		s.CloseDirectPeerOf(c.viewer, "a frame was not acknowledged in time")
 	case probeLate:
-		l.logf("cloud terminal carrier=direct retired: the relay did not settle a probe in time")
-		l.closeTerminalConnection(c)
-		l.closeDirectPeerOf(c.viewer, "the relay did not settle a probe in time")
+		s.logf("cloud terminal carrier=direct retired: the relay did not settle a probe in time")
+		s.closeTerminalConnection(c)
+		s.CloseDirectPeerOf(c.viewer, "the relay did not settle a probe in time")
 	case probeDue:
-		l.sendDirectProbe(c)
+		s.sendDirectProbe(c)
 	}
 }
 
-func (l *Link) sendDirectProbe(c *terminalConnection) {
-	if l.relay == nil {
+func (s *Service) sendDirectProbe(c *terminalConnection) {
+	if !s.host.HasRelay() {
 		return
 	}
-	l.terminals.sendDirectProbe(c, l.opts.Now, func(n uint64) (uint64, error) {
+	s.terminals.sendDirectProbe(c, s.now, func(n uint64) (uint64, error) {
 		data, err := json.Marshal(map[string]any{"v": 1, "type": "terminal_carrier_probe", "connection": c.id, "n": n})
 		if err != nil {
 			return 0, err
 		}
-		return l.relay.PublishTracked(context.Background(), Outbound{Channel: terminalReceiptChannel(l.identity.MachineID, c),
+		return s.host.PublishTracked(context.Background(), cloudport.TerminalOutbound{Channel: terminalReceiptChannel(s.host.MachineID(), c),
 			Class: string(domaincloud.ClassCtl), Payload: data, Key: c.key, KeyID: c.keyID})
 	})
 }
