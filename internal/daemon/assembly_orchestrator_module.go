@@ -84,10 +84,10 @@ func machineCoordinator(s *Server) *app.Coordinator {
 }
 
 func CloseTaskResources(s *Server) error {
-	if s.broker != nil && s.broker.Resources.Managed != nil {
-		return s.broker.ResourceService().Close()
+	if s == nil || s.broker == nil || s.broker.TaskLedger == nil || s.broker.Resources.Managed == nil {
+		return nil
 	}
-	return nil
+	return s.broker.ResourceService().Close()
 }
 
 func orchestratorHooks(s *Server) daemonports.OrchestratorHooks {

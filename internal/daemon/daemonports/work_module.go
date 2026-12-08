@@ -41,7 +41,7 @@ type WorkBroker interface {
 	LiveCaller(context.Context, string) (session.Session, error)
 	WhoAmI(context.Context, string) (orchestrator.Identity, error)
 	RunRecorded(context.Context, []int64) []outboxsvc.Result
-	BrokerStore() brokerstate.BrokerStorePort
+	RootSweepJournal() botsvc.RootSweepJournal
 	Now() time.Time
 	ProcessStartTime(int) time.Time
 	ClearBotChildClose(ctx context.Context, id string, reportAt time.Time) error

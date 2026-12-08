@@ -806,7 +806,7 @@
 | `iterm.stall_step_seconds` | 30 | `seconds` | `refuse` | `diagnostics` | — |
 | `iterm.viewer_concurrent` | 1 | `rows` | `refuse` | `diagnostics, log` | — |
 | `iterm.viewer_open_seconds` | 20 | `seconds` | `refuse` | `diagnostics, log` | — |
-| `leases.queue` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `leases.queue` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `log.daemon` | 10485760 | `bytes` | `rotate` | `diagnostics, notice` | — |
 | `log.service_bytes` | 10485760 | `bytes` | `rotate` | `diagnostics` | — |
 | `memory.archive_entries` | 512 | `rows` | `refuse` | `diagnostics, health` | — |
