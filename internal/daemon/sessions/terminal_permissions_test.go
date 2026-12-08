@@ -42,8 +42,7 @@ type scopeTerminalLine struct {
 func (l scopeTerminalLine) Status() cloudtransport.Status {
 	return cloudtransport.Status{Enabled: true}
 }
-func (l scopeTerminalLine) PinnedTerminalViewer(string) (string, bool) { return "synthetic", true }
-func (l scopeTerminalLine) TerminalViewerAccess(string) error          { return nil }
+func (l scopeTerminalLine) TerminalViewerAccess(string) error { return nil }
 func (l scopeTerminalLine) TerminalViewerOperate(device string) error {
 	scope, err := l.pins.ViewerScope(device)
 	if err != nil || scope != domaincloud.ScopeOperate {

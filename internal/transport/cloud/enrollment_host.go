@@ -54,10 +54,15 @@ func (l *Link) EnrollmentInfo() (EnrollmentInfo, bool) {
 			MachineCredential: l.identity.MachineCredential, Name: l.identity.Name,
 			RelayURL: l.settings.RelayURL, APIBase: l.settings.APIBase,
 		},
-		AppOrigin:     l.settings.AppOrigin,
-		KeysDir:       l.keys.Dir(),
-		Pinned:        l.pinned,
-		OnRevoke:      l.revokeTerminalViewer,
+		AppOrigin: l.settings.AppOrigin,
+		KeysDir:   l.keys.Dir(),
+		Pinned:    l.pinned,
+		OnRevoke: func(viewer string) error {
+			if t := l.currentTerminalIngress(); t != nil {
+				return t.RevokeViewer(viewer)
+			}
+			return nil
+		},
 		OnScopeChange: l.viewerScopeChanged,
 	}
 	if l.opts.ContentKeyRuntime {
@@ -103,22 +108,22 @@ func (h linkRekeyHost) RetireContent(old, next domaincloud.ContentKeyState) erro
 	if err := h.link.relay.Spool.RetireForCutover(old, next); err != nil {
 		return err
 	}
-	var closeErr error
-	for _, peer := range h.link.direct.retireAll() {
-		if peer.pc != nil {
-			if err := peer.pc.Close(); err != nil && closeErr == nil {
-				closeErr = err
-			}
-		}
+	if t := h.link.currentTerminalIngress(); t != nil {
+		return t.RetireDirectPeers()
 	}
-	return closeErr
+	return nil
 }
 
 func (h linkRekeyHost) RevokeTerminalViewer(viewer string) error {
-	return h.link.revokeTerminalViewer(viewer)
+	if t := h.link.currentTerminalIngress(); t != nil {
+		return t.RevokeViewer(viewer)
+	}
+	return nil
 }
 func (h linkRekeyHost) CloseDirectPeerOf(viewer, reason string) {
-	h.link.closeDirectPeerOf(viewer, reason)
+	if t := h.link.currentTerminalIngress(); t != nil {
+		t.CloseDirectPeerOf(viewer, reason)
+	}
 }
 func (h linkRekeyHost) RestateContentKey() {
 	if pub := h.link.currentPublishIngress(); pub != nil {

@@ -23,7 +23,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -279,17 +278,10 @@ type Link struct {
 	// authority and Session content reads behind its own lock.
 	rosterReads rosterCache
 
-	// direct owns WebRTC peers, offer rate window, API, and UDP mux behind
-	// direct.mu (order: terminals.mu -> direct.mu -> peer.mu; never nest with Link.mu).
-	direct             directCarrier
-	terminals          terminalManager
-	machineIncarnation string
-	peerGen            uint64
-	peerIngress        cloudport.PeerIngress
-	publishIngress     cloudport.PublishIngress
-	terminalRequests   chan Inbound
-	terminalLists      chan Inbound
-	terminalRefusals   chan Inbound
+	peerGen         uint64
+	peerIngress     cloudport.PeerIngress
+	publishIngress  cloudport.PublishIngress
+	terminalIngress cloudport.TerminalIngress
 }
 
 // SetPeerIngress attaches the peer subsystem that receives inbound peer frames
@@ -328,10 +320,6 @@ const (
 	// machine for that long, and this gap keeps a control plane that answers
 	// instantly with an error from being asked on every frame.
 	CloudTerminalRosterRetrySecondsLimit = 1
-	// CloudTerminalUnverifiedRetireSecondsLimit is how long a registered
-	// connection is kept paused (no frames, no input) while its viewer's
-	// authority cannot be verified, before it is retired without a revocation.
-	CloudTerminalUnverifiedRetireSecondsLimit = 10
 )
 
 // TerminalVerdict is a Cloud viewer's terminal authority at one moment.
@@ -372,17 +360,10 @@ func (l *Link) accessPolicy() accessPolicy {
 		readSettings:     l.readSettings,
 		pinned:           pinned,
 		roster:           roster,
-		authenticatedKey: l.terminals.authenticatedKey,
+		authenticatedKey: l.authenticatedTerminalKey,
 		rosterFresh:      l.rosterRead,
 		logf:             l.logf,
 	}
-}
-
-// PinnedTerminalViewer names a locally pinned, unrevoked Cloud viewer for the
-// local-only grant page. An account roster row alone never creates a grantable
-// device here.
-func (l *Link) PinnedTerminalViewer(device string) (string, bool) {
-	return l.accessPolicy().pinnedTerminalViewer(device)
 }
 
 // TerminalViewerAccess is what the terminal service asks before each effect,
@@ -390,12 +371,6 @@ func (l *Link) PinnedTerminalViewer(device string) (string, bool) {
 // holds says no, or a retryable terminal_busy refusal when it cannot tell.
 func (l *Link) TerminalViewerAccess(device string) error {
 	return l.accessPolicy().terminalViewerAccess(device)
-}
-
-// TerminalViewerAllowed is TerminalViewerAccess as a yes or no.
-func (l *Link) TerminalViewerAllowed(device string) bool {
-	verdict, _ := l.terminalAuthority(device, true)
-	return verdict == TerminalAllowed
 }
 
 // terminalAuthority is the three-way terminal answer. With withKey false it
@@ -472,11 +447,6 @@ func Open(opts LinkOptions) (*Link, error) {
 		return nil, err
 	}
 	link := &Link{opts: opts, readSettings: readSettings, settings: settings, state: StateOff}
-	incarnation := make([]byte, 16)
-	if _, err := rand.Read(incarnation); err != nil {
-		return nil, err
-	}
-	link.machineIncarnation = base64.RawURLEncoding.EncodeToString(incarnation)
 	if !settings.Enabled {
 		return link, nil
 	}
@@ -624,9 +594,9 @@ func (l *Link) wire() error {
 		PeerDiscoveryInbound:   l.enqueuePeerFrame,
 		PeerDiscoveryStatus:    l.enqueuePeerAckFrame,
 		PeerTaskEventAck:       l.enqueuePeerAckFrame,
-		OnDisconnect:           l.closeAllTerminalConnections,
-		TerminalConnectionGone: l.terminalConnectionGone,
-		OnSettled:              l.terminalReceiptSettled,
+		OnDisconnect:           l.onTerminalDisconnect,
+		TerminalConnectionGone: l.onTerminalConnectionGone,
+		OnSettled:              l.onTerminalSettled,
 		OnAck:                  l.publicationAcked,
 		PublicKeyFor:           l.publicKeyFor,
 		ContentKey:             secret,
@@ -668,14 +638,19 @@ func (l *Link) wire() error {
 		Log:       opts.Log,
 		OnRefusal: opts.OnRefusal,
 	}
+	l.bindServiceCallbacks()
+	return nil
+}
+
+func (l *Link) bindServiceCallbacks() {
 	l.relay.Audience = func(device string) {
 		if pub := l.currentPublishIngress(); pub != nil {
 			pub.Seen(device)
 		}
 	}
-	l.relay.Terminal = l.deliverTerminal
-	l.relay.Direct = l.sendCarrierEnvelope
-	l.relay.MirrorStatus = l.mirrorStatusRow
+	l.relay.Terminal = l.deliverTerminalIngress
+	l.relay.Direct = l.sendCarrierIngress
+	l.relay.MirrorStatus = l.mirrorStatusIngress
 	starting := func() (cloudops.SessionsStated, *cloudops.Refusal) {
 		return cloudops.SessionsStated{}, &cloudops.Refusal{Status: 503, Code: "cloud_starting",
 			Message: "This machine has not started publishing its Sessions yet; try again shortly."}
@@ -703,7 +678,6 @@ func (l *Link) wire() error {
 			pub.Settle()
 		}
 	}
-	return nil
 }
 
 func (l *Link) publicationAcked(frame adaptercloud.AckFrame) {
@@ -767,7 +741,11 @@ func (l *Link) Run(ctx context.Context) error {
 	if !l.settings.Enabled {
 		return ErrDisabledLink
 	}
-	defer l.closeDirectMux()
+	defer func() {
+		if t := l.currentTerminalIngress(); t != nil {
+			t.CloseMux()
+		}
+	}()
 	for {
 		if l.transport == nil {
 			return errors.New("the cloud line could not be opened: " + l.lastError())
@@ -805,18 +783,11 @@ func (l *Link) runOnce(ctx context.Context) error {
 		waitPeer := peer.Start(peerCtx)
 		defer func() { stopPeer(); waitPeer() }()
 	}
-	l.terminalRequests = make(chan Inbound, CloudTerminalIngressLimit)
-	l.terminalLists = make(chan Inbound, CloudTerminalListIngressLimit)
-	l.terminalRefusals = make(chan Inbound, CloudTerminalRefusalsLimit)
-	terminalCtx, stopTerminal := context.WithCancel(ctx)
-	terminalDone := make(chan struct{})
-	go func() { defer close(terminalDone); l.runTerminal(terminalCtx) }()
-	defer func() {
-		stopTerminal()
-		<-terminalDone
-		l.closeAllDirectPeers()
-		l.closeAllTerminalConnections()
-	}()
+	if term := l.currentTerminalIngress(); term != nil {
+		termCtx, stopTerm := context.WithCancel(ctx)
+		waitTerm := term.Start(termCtx)
+		defer func() { stopTerm(); waitTerm() }()
+	}
 	// The roster is fetched once before the socket opens, so that a viewer's
 	// first envelope is not dropped as `unknown_sender` while the first lookup
 	// is still in flight.
@@ -1042,11 +1013,12 @@ func (l *Link) SpoolRefusalReading() (capacity.Reading, bool) {
 
 // Status is what the status route answers.
 func (l *Link) Status() Status {
+	directLocal := l.directLocalNetwork()
 	l.mu.Lock()
 	out := Status{
 		Enabled:            l.settings.Enabled,
 		TerminalDirect:     l.settings.TerminalDirect,
-		DirectLocalNetwork: l.directLocalNetworkEnabled(),
+		DirectLocalNetwork: directLocal,
 		State:              l.state,
 		RelayURL:           l.settings.RelayURL,
 		APIBase:            l.settings.APIBase,

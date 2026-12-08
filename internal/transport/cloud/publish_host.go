@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"runtime"
-	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
@@ -58,7 +57,6 @@ func (l *Link) PublishSpec() (cloudport.PublishSpec, bool) {
 		PromptChanges:    l.opts.PromptChanges,
 		Fresh:            l.opts.SessionsFresh,
 		Look:             l.opts.SessionLook,
-		ProbeAckTimeout:  CloudTerminalDirectAckSecondsLimit * time.Second,
 		Log:              l.opts.Log,
 		Now:              l.opts.Now,
 	}, true
@@ -91,11 +89,17 @@ func (h linkPublishHost) ConnectionState() (enabled, connected bool) {
 }
 
 func (h linkPublishHost) WatchesTerminal(id string) bool {
-	return h.link.terminals.watchesTerminal(id, h.link.opts.Now)
+	if t := h.link.currentTerminalIngress(); t != nil {
+		return t.WatchesTerminal(id)
+	}
+	return false
 }
 
 func (h linkPublishHost) DirectWatching() bool {
-	return h.link.direct.watching()
+	if t := h.link.currentTerminalIngress(); t != nil {
+		return t.DirectWatching()
+	}
+	return false
 }
 
 func (h linkPublishHost) OperationAccess() (bool, bool) {

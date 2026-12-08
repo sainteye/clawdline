@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 import (
 	"context"
@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 func TestTerminalManagerAdmissionLimitsAndExistingLookup(t *testing.T) {
@@ -143,19 +143,21 @@ func TestTerminalManagerDropIfExpiredAtomic(t *testing.T) {
 	base := time.Unix(1_700_000_000, 0)
 	ready := make(chan struct{})
 	c := &terminalConnection{
-		viewer:               "v1",
-		id:                   "c1",
-		expires:              base.Add(time.Minute),
-		watchReceiptPending:  true,
-		watchReceiptSeq:      5,
-		watchReceiptDeadline: base.Add(5 * time.Second),
-		watchReady:           ready,
+		viewer:  "v1",
+		id:      "c1",
+		expires: base.Add(time.Minute),
+		receipts: receiptWindow{
+			watchPending:  true,
+			watchSeq:      5,
+			watchDeadline: base.Add(5 * time.Second),
+		},
+		watchReady: ready,
 	}
 	m.admitOrExisting(c, "")
 
 	// Settling the watch receipt clears watchReceiptDeadline so sweeping after 10s must not drop it.
 	ch := terminalReceiptChannel("mac", c)
-	m.settleReceipt("mac", ch, 5, adaptercloud.SettleDelivered)
+	m.settleReceipt("mac", ch, 5, cloudport.SettleDelivered)
 	if present, dropped, _ := m.dropIfExpired(c, func() time.Time { return base.Add(10 * time.Second) }); !present || dropped {
 		t.Fatalf("settled watch connection dropIfExpired = (present=%v, dropped=%v), want (true, false)", present, dropped)
 	}
@@ -170,8 +172,9 @@ func TestTerminalManagerDropIfExpiredAtomic(t *testing.T) {
 
 func TestPublishTerminalFrameRejectsStaleTerminalID(t *testing.T) {
 	base := time.Unix(1_700_000_000, 0)
-	link := &Link{}
-	link.opts.Now = func() time.Time { return base }
+	h := newFakeTerminalHost(t)
+	h.nowFn = func() time.Time { return base }
+	link := New(h)
 	c := &terminalConnection{
 		viewer:     "v1",
 		id:         "c1",
@@ -184,12 +187,12 @@ func TestPublishTerminalFrameRejectsStaleTerminalID(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled for stale terminalID, got %v", err)
 	}
-	if c.framePending || c.publishedFrameSeq != 0 {
-		t.Fatalf("stale frame must not mutate framePending or publishedFrameSeq: pending=%v seq=%d", c.framePending, c.publishedFrameSeq)
+	if c.frames.pending || c.frames.publishedSeq != 0 {
+		t.Fatalf("stale frame must not mutate framePending or publishedFrameSeq: pending=%v seq=%d", c.frames.pending, c.frames.publishedSeq)
 	}
 
 	// Also reject an expired connection even when terminalID matches.
-	link.opts.Now = func() time.Time { return base.Add(2 * time.Minute) }
+	h.nowFn = func() time.Time { return base.Add(2 * time.Minute) }
 	err = link.publishTerminalFrame(context.Background(), c, terminal.ID("term-2"), 2, "term/m/v1/c1", []byte("{}"), terminal.Frame{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled for expired connection, got %v", err)
@@ -223,7 +226,7 @@ func TestTerminalManagerReceiptEvictionAndExpiry(t *testing.T) {
 	later := now.Add(CloudTerminalReceiptSecondsLimit*time.Second + time.Second)
 	m.mu.Lock()
 	m.expireReceiptsLocked(c, later)
-	remaining := len(c.receiptOrder)
+	remaining := len(c.receipts.order)
 	m.mu.Unlock()
 	if remaining != 0 {
 		t.Fatalf("expected all expired receipts to be cleared, remaining=%d", remaining)
@@ -235,27 +238,29 @@ func TestTerminalManagerSettleTransitionsAndRetireTarget(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	oldConn := &terminalConnection{viewer: "v1", id: "old", expires: now.Add(time.Minute)}
 	c := &terminalConnection{
-		viewer:                 "v1",
-		id:                     "new",
-		expires:                now.Add(time.Minute),
-		rekeyPending:           true,
-		activateReceiptPending: true,
-		activateReceiptSeq:     7,
-		activateOld:            oldConn,
-		receiptRetries: map[uint64]receiptRetry{
-			9: {receipt: terminalReceipt{RequestID: "req-9", Operation: "input"}, attempt: 1},
+		viewer:       "v1",
+		id:           "new",
+		expires:      now.Add(time.Minute),
+		rekeyPending: true,
+		receipts: receiptWindow{
+			activatePending: true,
+			activateSeq:     7,
+			activateOld:     oldConn,
+			retries: map[uint64]receiptRetry{
+				9: {receipt: terminalReceipt{RequestID: "req-9", Operation: "input"}, attempt: 1},
+			},
 		},
 	}
 	m.admitOrExisting(oldConn, "")
 	m.admitOrExisting(c, "")
 
 	ch := terminalReceiptChannel("mac", c)
-	out := m.settleReceipt("mac", ch, 9, adaptercloud.SettleRateLimited)
+	out := m.settleReceipt("mac", ch, 9, cloudport.SettleRateLimited)
 	if out.resend != c || out.again.attempt != 2 || out.failed != nil {
 		t.Fatalf("rate-limited receipt should schedule retry attempt 2: %+v", out)
 	}
 
-	out = m.settleReceipt("mac", ch, 7, adaptercloud.SettleDelivered)
+	out = m.settleReceipt("mac", ch, 7, cloudport.SettleDelivered)
 	if out.retireOld != oldConn || c.rekeyPending {
 		t.Fatalf("delivered activate receipt should retire old connection and clear rekeyPending: %+v", out)
 	}
@@ -263,7 +268,7 @@ func TestTerminalManagerSettleTransitionsAndRetireTarget(t *testing.T) {
 	m.mu.Lock()
 	m.recordRetireAfterReceiptLocked(terminalReceiptSettleID(ch, 11), c)
 	m.mu.Unlock()
-	out = m.settleReceipt("mac", ch, 11, adaptercloud.SettleDelivered)
+	out = m.settleReceipt("mac", ch, 11, cloudport.SettleDelivered)
 	if out.retireTarget != c {
 		t.Fatalf("expected retireTarget=%v, got %v", c, out.retireTarget)
 	}

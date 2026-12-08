@@ -424,43 +424,43 @@ func cloudBounds() []Entry {
 			Name: CloudTerminalUnverifiedRetire, Class: Cache, Unit: Seconds,
 			Limit: 10, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalUnverifiedRetireSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalUnverifiedRetireSecondsLimit"},
 		},
 		{
 			Name: CloudTerminalConnections, Class: Buffer, Unit: Rows,
 			Limit: 64, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalConnectionsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalConnectionsLimit"},
 		},
 		{
 			Name: CloudTerminalViewerConnections, Class: Buffer, Unit: Rows,
 			Limit: 16, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalViewerConnectionsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalViewerConnectionsLimit"},
 		},
 		{
 			Name: CloudTerminalRequestBytes, Class: Buffer, Unit: Bytes,
 			Limit: 6<<20 + 4<<10, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalRequestBytesLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalRequestBytesLimit"},
 		},
 		{
 			Name: CloudTerminalHistoryReceipt, Class: Buffer, Unit: Bytes,
 			Limit: 8 << 10, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalHistoryReceiptBytesLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalHistoryReceiptBytesLimit"},
 		},
 		{
 			Name: CloudTerminalHistoryLine, Class: Buffer, Unit: Bytes,
 			Limit: 4 << 10, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalHistoryLineBytesLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalHistoryLineBytesLimit"},
 		},
 		{
 			Name: CloudTerminalHistoryCapture, Class: Buffer, Unit: Bytes,
 			Limit: 4 << 20, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalHistoryCaptureBytesLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalHistoryCaptureBytesLimit"},
 		},
 		{
 			// Receipts kept per connection for a re-sent request id; each goes after CloudTerminalReceiptSeconds, and at the limit the oldest goes early so the new request is answered.
@@ -469,43 +469,43 @@ func cloudBounds() []Entry {
 			Deviation: "limits §4.2 has an idempotency row refuse new requests rather than evict inside its window. Decided 2026-10-07: refusing here refused every key of a key held down past 12.8 s (40 a second against 512 in 15 s), while the bound exists only for memory and the viewer never resends a request id itself (cloud-terminal-wire.md); the oldest receipt, the least likely to be asked for again, goes instead, counted as Evicted and logged as stage receipt_evicted.",
 			Told:      []Channel{Diagnostics, Log},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/cloud.CloudTerminalReceiptsLimit"},
+			Sources:   []string{"internal/transport/cloud/terminal.CloudTerminalReceiptsLimit"},
 		},
 		{
 			Name: CloudTerminalKeySeconds, Class: Cache, Unit: Seconds,
 			Limit: 600, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalKeySecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalKeySecondsLimit"},
 		},
 		{
 			Name: CloudTerminalIngress, Class: Buffer, Unit: Rows,
 			Limit: 16, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalIngressLimit", "internal/transport/cloud.(*Link).runOnce:chan(CloudTerminalIngressLimit)"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalIngressLimit", "internal/transport/cloud/terminal.(*Service).Start:chan(CloudTerminalIngressLimit)"},
 		},
 		{
 			Name: CloudTerminalListIngress, Class: Buffer, Unit: Rows,
 			Limit: 16, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalListIngressLimit", "internal/transport/cloud.(*Link).runOnce:chan(CloudTerminalListIngressLimit)"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalListIngressLimit", "internal/transport/cloud/terminal.(*Service).Start:chan(CloudTerminalListIngressLimit)"},
 		},
 		{
 			Name: CloudTerminalRefusals, Class: Buffer, Unit: Rows,
 			Limit: 16, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Log}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalRefusalsLimit", "internal/transport/cloud.(*Link).runOnce:chan(CloudTerminalRefusalsLimit)"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalRefusalsLimit", "internal/transport/cloud/terminal.(*Service).Start:chan(CloudTerminalRefusalsLimit)"},
 		},
 		{
 			Name: CloudTerminalRevocationRetire, Class: Cache, Unit: Seconds,
 			Limit: 3, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalRevocationRetireSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalRevocationRetireSecondsLimit"},
 		},
 		{
 			Name: CloudTerminalFrameHeartbeat, Class: Cache, Unit: Seconds,
 			Limit: 3, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalFrameHeartbeatSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalFrameHeartbeatSecondsLimit"},
 		},
 		{
 			// A browser keeps only the newest verified complete frame that
@@ -527,7 +527,7 @@ func cloudBounds() []Entry {
 			Name: CloudTerminalObservationRows, Class: Observation, Unit: Rows,
 			Limit: 128, AtLimit: EvictOldest,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalObservationRowsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalObservationRowsLimit"},
 		},
 		{
 			// A browser retries a rate-limited terminal list read once after
@@ -553,98 +553,98 @@ func cloudBounds() []Entry {
 			Name: CloudTerminalUnconfirmed, Class: Cache, Unit: Seconds,
 			Limit: 15, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalUnconfirmedSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalUnconfirmedSecondsLimit"},
 		},
 		{
 			// A machine holds at most this many viewers' direct data channels; a further offer is refused `terminal_busy` and that viewer stays on the relay.
 			Name: CloudTerminalDirectPeers, Class: Buffer, Unit: Rows,
 			Limit: 8, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectPeersLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectPeersLimit"},
 		},
 		{
 			// Direct offers one viewer may make in a minute; more are refused `terminal_busy`. It also bounds the connectivity checks an offer can point this machine at.
 			Name: CloudTerminalDirectOffers, Class: Buffer, Unit: Rows,
 			Limit: 6, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectOffersPerMinuteLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectOffersPerMinuteLimit"},
 		},
 		{
 			// One opened offer SDP; larger is refused `terminal_invalid` before it is parsed.
 			Name: CloudTerminalDirectSDP, Class: Buffer, Unit: Bytes,
 			Limit: 16 << 10, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectSDPBytesLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectSDPBytesLimit"},
 		},
 		{
 			// Candidate lines in one offer; more are refused `terminal_invalid`.
 			Name: CloudTerminalDirectCandidates, Class: Buffer, Unit: Rows,
 			Limit: 32, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectCandidatesLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectCandidatesLimit"},
 		},
 		{
 			// From the answer to an open data channel; a peer that has not opened by then is closed and the terminal stays on the relay.
 			Name: CloudTerminalDirectNegotiate, Class: Cache, Unit: Seconds,
 			Limit: 5, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectNegotiateSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectNegotiateSecondsLimit"},
 		},
 		{
 			// Once a previously working ICE path becomes disconnected, keep its candidates this long before marking it failed.
 			Name: CloudTerminalDirectICERecovery, Class: Cache, Unit: Seconds,
 			Limit: 25, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectICERecoverySecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectICERecoverySecondsLimit"},
 		},
 		{
 			// How long the machine gathers its own candidates before answering with those it has.
 			Name: CloudTerminalDirectGather, Class: Cache, Unit: Seconds,
 			Limit: 3, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectGatherSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectGatherSecondsLimit"},
 		},
 		{
 			// One reassembled data-channel message; a larger one closes the channel, and the terminal falls back to the relay.
 			Name: CloudTerminalDirectMessage, Class: Buffer, Unit: Bytes,
 			Limit: 9 << 20, AtLimit: Disconnect,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectMessageBytesLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectMessageBytesLimit"},
 		},
 		{
 			// A partly received chunked message held longer than this closes the channel.
 			Name: CloudTerminalDirectChunk, Class: Buffer, Unit: Seconds,
 			Limit: 2, AtLimit: Disconnect,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectChunkSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectChunkSecondsLimit"},
 		},
 		{
 			// A direct frame not acknowledged by the viewer in this time retires the connection.
 			Name: CloudTerminalDirectAck, Class: Cache, Unit: Seconds,
 			Limit: 3, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectAckSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectAckSecondsLimit"},
 		},
 		{
 			// Interval between relay probes of one direct connection; one is in flight at a time.
 			Name: CloudTerminalDirectProbe, Class: Cache, Unit: Seconds,
 			Limit: 1, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectProbeSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectProbeSecondsLimit"},
 		},
 		{
 			// A relay probe unsettled for this long retires the direct connection, so a relay that stops answering cannot leave a direct terminal unchecked.
 			Name: CloudTerminalDirectProbeUnsettled, Class: Cache, Unit: Seconds,
 			Limit: 2, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalDirectProbeUnsettledSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalDirectProbeUnsettledSecondsLimit"},
 		},
 		{
 			// Every Cloud terminal connection is re-checked this often: authority, deadlines, and a direct connection's ack and probe.
 			Name: CloudTerminalSweep, Class: Cache, Unit: Seconds,
 			Limit: 1, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalSweepSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalSweepSecondsLimit"},
 		},
 		{
 			// A receipt the relay refused with rate_limited (its account terminal budget was spent)
@@ -652,21 +652,21 @@ func cloudBounds() []Entry {
 			Name: CloudTerminalReceiptBusyRetries, Class: Buffer, Unit: Rows,
 			Limit: 3, AtLimit: Disconnect,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalReceiptBusyRetriesLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalReceiptBusyRetriesLimit"},
 		},
 		{
 			// How long a terminal receipt is kept for its request id: past the viewer's ten-second wait, after which it never sends that id again.
 			Name: CloudTerminalReceiptSeconds, Class: Idempotency, Unit: Seconds,
 			Limit: 15, AtLimit: Expire,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalReceiptSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalReceiptSecondsLimit"},
 		},
 		{
 			// The wait before such a receipt is published again; the relay refreshes the budget every two seconds.
 			Name: CloudTerminalReceiptBusyRetry, Class: Cache, Unit: Seconds,
 			Limit: 2, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.CloudTerminalReceiptBusyRetrySecondsLimit"},
+			Sources: []string{"internal/transport/cloud/terminal.CloudTerminalReceiptBusyRetrySecondsLimit"},
 		},
 	}...)...)
 }

@@ -1,15 +1,15 @@
-package cloud
+package terminal
 
 import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"math/bits"
 	"sync"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
@@ -77,8 +77,8 @@ func (m *terminalManager) capacity(name string, ingress, listIngress, refusals i
 		}
 	case capacity.CloudTerminalReceipts:
 		for _, c := range m.connections {
-			if int64(len(c.receiptOrder)) > r.Used {
-				r.Used = int64(len(c.receiptOrder))
+			if int64(len(c.receipts.order)) > r.Used {
+				r.Used = int64(len(c.receipts.order))
 			}
 		}
 		r.Counters = capacity.Counters{Evicted: m.receiptsEvicted, LastActionAt: m.receiptEvictedAt}
@@ -304,8 +304,8 @@ func (m *terminalManager) closeAll() []*terminalConnection {
 	m.authenticated = nil
 	retired := make([]*terminalConnection, 0, len(m.connections))
 	for id, c := range m.connections {
-		c.frameBase = nil
-		c.frameCandidate = nil
+		c.frames.base = nil
+		c.frames.candidate = nil
 		if c.watchCancel != nil {
 			c.watchCancel()
 		}
@@ -321,8 +321,8 @@ func (m *terminalManager) dropLocked(c *terminalConnection) bool {
 	if m.connections[id] != c {
 		return false
 	}
-	c.frameBase = nil
-	c.frameCandidate = nil
+	c.frames.base = nil
+	c.frames.candidate = nil
 	delete(m.connections, id)
 	for pendingID, pending := range m.retireAfterReceipt {
 		if pending == c {
@@ -355,7 +355,7 @@ func (m *terminalManager) dropIfExpired(c *terminalConnection, now func() time.T
 	t := sampleNow(now)
 	if !c.expires.After(t) ||
 		(!c.unconfirmedDeadline.IsZero() && !c.unconfirmedDeadline.After(t)) ||
-		(!c.watchReceiptDeadline.IsZero() && !c.watchReceiptDeadline.After(t)) ||
+		(!c.receipts.watchDeadline.IsZero() && !c.receipts.watchDeadline.After(t)) ||
 		(c.denied && !c.deniedAt.Add(CloudTerminalRevocationRetireSecondsLimit*time.Second).After(t)) {
 		return true, m.dropLocked(c), false
 	}
@@ -369,8 +369,8 @@ func (m *terminalManager) markDeniedForRefusal(c *terminalConnection, now func()
 		return false
 	}
 	c.denied = true
-	c.frameBase = nil
-	c.frameCandidate = nil
+	c.frames.base = nil
+	c.frames.candidate = nil
 	if c.deniedAt.IsZero() {
 		c.deniedAt = sampleNow(now)
 	}
@@ -392,8 +392,8 @@ func (m *terminalManager) markDeniedForRevocation(c *terminalConnection, now fun
 		return false
 	}
 	c.denied = true
-	c.frameBase = nil
-	c.frameCandidate = nil
+	c.frames.base = nil
+	c.frames.candidate = nil
 	c.deniedAt = sampleNow(now)
 	if c.watchCancel != nil {
 		c.watchCancel()
@@ -424,74 +424,74 @@ func (m *terminalManager) publishTrackedRetire(channel string, c *terminalConnec
 func (m *terminalManager) receipt(c *terminalConnection, requestID string) []byte {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return append([]byte(nil), c.receipts[requestID]...)
+	return append([]byte(nil), c.receipts.items[requestID]...)
 }
 
 func (m *terminalManager) claimReceiptSlot(c *terminalConnection, requestID string) (previous []byte, busy bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if c.pendingReceipts == nil {
-		c.pendingReceipts = map[string]bool{}
+	if c.receipts.pending == nil {
+		c.receipts.pending = map[string]bool{}
 	}
-	if prev := c.receipts[requestID]; prev != nil {
+	if prev := c.receipts.items[requestID]; prev != nil {
 		return append([]byte(nil), prev...), false
 	}
-	if c.pendingReceipts[requestID] {
+	if c.receipts.pending[requestID] {
 		return nil, true
 	}
-	c.pendingReceipts[requestID] = true
+	c.receipts.pending[requestID] = true
 	return nil, false
 }
 
 func (m *terminalManager) releaseReceiptSlot(c *terminalConnection, requestID string) {
 	m.mu.Lock()
-	delete(c.pendingReceipts, requestID)
+	delete(c.receipts.pending, requestID)
 	m.mu.Unlock()
 }
 
 func (m *terminalManager) expireReceiptsLocked(c *terminalConnection, now time.Time) {
 	cutoff := now.Add(-CloudTerminalReceiptSecondsLimit * time.Second)
 	gone := 0
-	for gone < len(c.receiptOrder) && gone < len(c.receiptTimes) && !c.receiptTimes[gone].After(cutoff) {
-		delete(c.receipts, c.receiptOrder[gone])
+	for gone < len(c.receipts.order) && gone < len(c.receipts.times) && !c.receipts.times[gone].After(cutoff) {
+		delete(c.receipts.items, c.receipts.order[gone])
 		gone++
 	}
 	if gone > 0 {
-		c.receiptOrder = append(c.receiptOrder[:0], c.receiptOrder[gone:]...)
-		c.receiptTimes = append(c.receiptTimes[:0], c.receiptTimes[gone:]...)
+		c.receipts.order = append(c.receipts.order[:0], c.receipts.order[gone:]...)
+		c.receipts.times = append(c.receipts.times[:0], c.receipts.times[gone:]...)
 	}
 }
 
 func (m *terminalManager) rememberReceiptLocked(c *terminalConnection, requestID string, data []byte, now time.Time) string {
 	m.expireReceiptsLocked(c, now)
-	if _, present := c.receipts[requestID]; present {
-		c.receipts[requestID] = data
+	if _, present := c.receipts.items[requestID]; present {
+		c.receipts.items[requestID] = data
 		return ""
 	}
 	stage := ""
-	if len(c.receiptOrder) >= CloudTerminalReceiptsLimit {
-		gone := len(c.receiptOrder) - CloudTerminalReceiptsLimit + 1
-		for _, id := range c.receiptOrder[:gone] {
-			delete(c.receipts, id)
+	if len(c.receipts.order) >= CloudTerminalReceiptsLimit {
+		gone := len(c.receipts.order) - CloudTerminalReceiptsLimit + 1
+		for _, id := range c.receipts.order[:gone] {
+			delete(c.receipts.items, id)
 		}
-		c.receiptOrder = append(c.receiptOrder[:0], c.receiptOrder[gone:]...)
-		c.receiptTimes = append(c.receiptTimes[:0], c.receiptTimes[gone:]...)
+		c.receipts.order = append(c.receipts.order[:0], c.receipts.order[gone:]...)
+		c.receipts.times = append(c.receipts.times[:0], c.receipts.times[gone:]...)
 		m.receiptsEvicted += int64(gone)
 		m.receiptEvictedAt = now
-		before := c.receiptsEvicted
-		c.receiptsEvicted += gone
+		before := c.receipts.evicted
+		c.receipts.evicted += gone
 		c.stageLines++
-		if bits.Len(uint(before)) != bits.Len(uint(c.receiptsEvicted)) {
+		if bits.Len(uint(before)) != bits.Len(uint(c.receipts.evicted)) {
 			stage = fmt.Sprintf("cloud terminal stage n=%d stage=receipt_evicted op=- outcome=evicted evicted=%d",
-				c.stageLines, c.receiptsEvicted)
+				c.stageLines, c.receipts.evicted)
 		}
 	}
-	if c.receipts == nil {
-		c.receipts = map[string][]byte{}
+	if c.receipts.items == nil {
+		c.receipts.items = map[string][]byte{}
 	}
-	c.receiptOrder = append(c.receiptOrder, requestID)
-	c.receiptTimes = append(c.receiptTimes, now)
-	c.receipts[requestID] = data
+	c.receipts.order = append(c.receipts.order, requestID)
+	c.receipts.times = append(c.receipts.times, now)
+	c.receipts.items[requestID] = data
 	return stage
 }
 
@@ -518,13 +518,13 @@ func (m *terminalManager) logStage(c *terminalConnection, stage, operation, outc
 	return m.stageLocked(c, stage, operation, outcome)
 }
 
-func (m *terminalManager) settleReceipt(machineID, channel string, seq uint64, kind adaptercloud.SettleKind) receiptSettlementOutcome {
+func (m *terminalManager) settleReceipt(machineID, channel string, seq uint64, kind cloudport.SettleKind) receiptSettlementOutcome {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out receiptSettlementOutcome
 	for _, connection := range m.connections {
 		if settleFrameLocked(connection, channel, seq, kind) {
-			if kind != adaptercloud.SettleDelivered && kind != adaptercloud.SettleRateLimited && kind != adaptercloud.SettleBurned {
+			if kind != cloudport.SettleDelivered && kind != cloudport.SettleRateLimited && kind != cloudport.SettleBurned {
 				out.failed = connection
 			}
 			break
@@ -540,44 +540,44 @@ func (m *terminalManager) settleReceipt(machineID, channel string, seq uint64, k
 	return out
 }
 
-func settleFrameLocked(c *terminalConnection, channel string, seq uint64, kind adaptercloud.SettleKind) bool {
-	if channel != c.framePendingChannel || !c.framePending || c.framePendingSeq != seq {
+func settleFrameLocked(c *terminalConnection, channel string, seq uint64, kind cloudport.SettleKind) bool {
+	if channel != c.frames.pendingChannel || !c.frames.pending || c.frames.pendingSeq != seq {
 		return false
 	}
-	c.framePending = false
+	c.frames.pending = false
 	// A burned frame got no answer (the relay went quiet past the spool's
 	// attempt window): like a rate-limited one it does not become the delta
 	// base, and the next screen goes out.
-	if kind == adaptercloud.SettleDelivered {
-		c.frameBase = c.frameCandidate
-		c.frameBaseSeq = c.frameCandidateSeq
-		c.frameBaseTerminalID = c.frameCandidateTerminalID
+	if kind == cloudport.SettleDelivered {
+		c.frames.base = c.frames.candidate
+		c.frames.baseSeq = c.frames.candidateSeq
+		c.frames.baseTerminalID = c.frames.candidateTerminalID
 	}
-	c.frameCandidate = nil
-	c.framePendingChannel = ""
+	c.frames.candidate = nil
+	c.frames.pendingChannel = ""
 	return true
 }
 
-func (m *terminalManager) settleReceiptChannelLocked(c *terminalConnection, seq uint64, kind adaptercloud.SettleKind, out *receiptSettlementOutcome) {
-	if c.probePending && c.probeSeq == seq {
-		c.probePending = false
-		if kind == adaptercloud.SettleDelivered {
-			c.probeSince = time.Time{}
+func (m *terminalManager) settleReceiptChannelLocked(c *terminalConnection, seq uint64, kind cloudport.SettleKind, out *receiptSettlementOutcome) {
+	if c.probe.pending && c.probe.seq == seq {
+		c.probe.pending = false
+		if kind == cloudport.SettleDelivered {
+			c.probe.since = time.Time{}
 		}
 		// The relay refused it for its own load, or never answered it, which
 		// says nothing about this viewer: the next probe asks again, and
 		// probeSince bounds it.
-		if kind == adaptercloud.SettleRateLimited || kind == adaptercloud.SettleBurned {
+		if kind == cloudport.SettleRateLimited || kind == cloudport.SettleBurned {
 			return
 		}
 	}
-	if operation, ok := c.receiptOps[seq]; ok {
-		delete(c.receiptOps, seq)
+	if operation, ok := c.receipts.ops[seq]; ok {
+		delete(c.receipts.ops, seq)
 		out.stage = m.stageLocked(c, "receipt_settled", operation, string(kind))
 	}
-	retry, retrying := c.receiptRetries[seq]
-	delete(c.receiptRetries, seq)
-	if kind == adaptercloud.SettleRateLimited && retrying && retry.attempt < CloudTerminalReceiptBusyRetriesLimit {
+	retry, retrying := c.receipts.retries[seq]
+	delete(c.receipts.retries, seq)
+	if kind == cloudport.SettleRateLimited && retrying && retry.attempt < CloudTerminalReceiptBusyRetriesLimit {
 		out.resend = c
 		out.again = receiptRetry{receipt: retry.receipt, attempt: retry.attempt + 1}
 		return
@@ -587,27 +587,27 @@ func (m *terminalManager) settleReceiptChannelLocked(c *terminalConnection, seq 
 	// next control query. One a handshake waits on (rekey, activate, watch)
 	// fails the connection, as an undelivered one does, because nothing else
 	// would end that wait.
-	if kind == adaptercloud.SettleBurned &&
-		!(c.rekeyReceiptPending && c.rekeyReceiptSeq == seq) &&
-		!(c.activateReceiptPending && c.activateReceiptSeq == seq) &&
-		!(c.watchReceiptPending && c.watchReceiptSeq == seq) {
+	if kind == cloudport.SettleBurned &&
+		!(c.receipts.rekeyPending && c.receipts.rekeySeq == seq) &&
+		!(c.receipts.activatePending && c.receipts.activateSeq == seq) &&
+		!(c.receipts.watchPending && c.receipts.watchSeq == seq) {
 		return
 	}
-	if kind != adaptercloud.SettleDelivered {
+	if kind != cloudport.SettleDelivered {
 		out.failed = c
 		return
 	}
-	if c.rekeyReceiptPending && c.rekeyReceiptSeq == seq {
-		c.rekeyReceiptPending = false
+	if c.receipts.rekeyPending && c.receipts.rekeySeq == seq {
+		c.receipts.rekeyPending = false
 		out.startRekey = c
-	} else if c.activateReceiptPending && c.activateReceiptSeq == seq {
-		c.activateReceiptPending = false
+	} else if c.receipts.activatePending && c.receipts.activateSeq == seq {
+		c.receipts.activatePending = false
 		c.rekeyPending = false
-		out.retireOld = c.activateOld
-		c.activateOld = nil
-	} else if c.watchReceiptPending && c.watchReceiptSeq == seq {
-		c.watchReceiptPending = false
-		c.watchReceiptDeadline = time.Time{}
+		out.retireOld = c.receipts.activateOld
+		c.receipts.activateOld = nil
+	} else if c.receipts.watchPending && c.receipts.watchSeq == seq {
+		c.receipts.watchPending = false
+		c.receipts.watchDeadline = time.Time{}
 		if c.watchReady != nil {
 			close(c.watchReady)
 			c.watchReady = nil
@@ -619,7 +619,7 @@ func (m *terminalManager) nextDirectOwner(viewer string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, other := range m.connections {
-		if other.viewer == viewer && other.carrier == carrierDirect && !other.denied {
+		if other.viewer == viewer && other.probe.carrier == carrierDirect && !other.denied {
 			return other.id
 		}
 	}
@@ -631,7 +631,7 @@ func (m *terminalManager) directConnectionsFor(viewer string) []*terminalConnect
 	defer m.mu.Unlock()
 	var out []*terminalConnection
 	for _, c := range m.connections {
-		if c.viewer == viewer && c.carrier == carrierDirect {
+		if c.viewer == viewer && c.probe.carrier == carrierDirect {
 			out = append(out, c)
 		}
 	}
@@ -641,61 +641,61 @@ func (m *terminalManager) directConnectionsFor(viewer string) []*terminalConnect
 func (m *terminalManager) nextDirectSeq(c *terminalConnection) uint64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	c.directSeq++
-	return c.directSeq
+	c.probe.directSeq++
+	return c.probe.directSeq
 }
 
 func (m *terminalManager) ackDirectFrame(viewer, connection string, frameSeq uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := m.connections[terminalConnectionID(viewer, connection)]
-	if c == nil || c.carrier != carrierDirect || !c.framePending || c.frameCandidateSeq != frameSeq {
+	if c == nil || c.probe.carrier != carrierDirect || !c.frames.pending || c.frames.candidateSeq != frameSeq {
 		return
 	}
-	c.framePending = false
-	c.frameBase = c.frameCandidate
-	c.frameBaseSeq = c.frameCandidateSeq
-	c.frameBaseTerminalID = c.frameCandidateTerminalID
-	c.frameCandidate = nil
-	c.framePendingChannel = ""
-	c.framePendingAt = time.Time{}
+	c.frames.pending = false
+	c.frames.base = c.frames.candidate
+	c.frames.baseSeq = c.frames.candidateSeq
+	c.frames.baseTerminalID = c.frames.candidateTerminalID
+	c.frames.candidate = nil
+	c.frames.pendingChannel = ""
+	c.frames.pendingAt = time.Time{}
 }
 
 func (m *terminalManager) directSweepCheck(c *terminalConnection, now func() time.Time) (ackLate, probeLate, probeDue bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if c.carrier != carrierDirect || c.denied || m.connections[terminalConnectionID(c.viewer, c.id)] != c {
+	if c.probe.carrier != carrierDirect || c.denied || m.connections[terminalConnectionID(c.viewer, c.id)] != c {
 		return false, false, false
 	}
 	t := sampleNow(now)
-	ackLate = c.framePending && !c.framePendingAt.IsZero() &&
-		t.Sub(c.framePendingAt) >= CloudTerminalDirectAckSecondsLimit*time.Second
+	ackLate = c.frames.pending && !c.frames.pendingAt.IsZero() &&
+		t.Sub(c.frames.pendingAt) >= CloudTerminalDirectAckSecondsLimit*time.Second
 	// A probe the relay refused for its own load is asked again; the relay has
 	// still to deliver one within a probe interval more than the unsettled bound.
-	probeLate = (c.probePending && t.Sub(c.probeAt) >= CloudTerminalDirectProbeUnsettledSecondsLimit*time.Second) ||
-		(!c.probeSince.IsZero() && t.Sub(c.probeSince) >=
+	probeLate = (c.probe.pending && t.Sub(c.probe.at) >= CloudTerminalDirectProbeUnsettledSecondsLimit*time.Second) ||
+		(!c.probe.since.IsZero() && t.Sub(c.probe.since) >=
 			(CloudTerminalDirectProbeUnsettledSecondsLimit+CloudTerminalDirectProbeSecondsLimit)*time.Second)
-	probeDue = !c.probePending && t.Sub(c.probeAt) >= CloudTerminalDirectProbeSecondsLimit*time.Second
+	probeDue = !c.probe.pending && t.Sub(c.probe.at) >= CloudTerminalDirectProbeSecondsLimit*time.Second
 	return ackLate, probeLate, probeDue
 }
 
 func (m *terminalManager) sendDirectProbe(c *terminalConnection, now func() time.Time, publish func(n uint64) (uint64, error)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	c.probeN++
-	seq, err := publish(c.probeN)
-	c.probeAt = sampleNow(now)
-	if c.probeSince.IsZero() {
-		c.probeSince = c.probeAt
+	c.probe.n++
+	seq, err := publish(c.probe.n)
+	c.probe.at = sampleNow(now)
+	if c.probe.since.IsZero() {
+		c.probe.since = c.probe.at
 	}
 	if err != nil {
 		// Unsent is unsettled: the deadline above retires the connection.
-		c.probePending = true
-		c.probeSeq = 0
+		c.probe.pending = true
+		c.probe.seq = 0
 		return
 	}
-	c.probePending = true
-	c.probeSeq = seq
+	c.probe.pending = true
+	c.probe.seq = seq
 }
 
 func (m *terminalManager) clearUnverified(c *terminalConnection) {

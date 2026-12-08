@@ -9661,7 +9661,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalConnectionsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalConnectionsLimit"
     ]
   },
   {
@@ -9681,7 +9681,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectAckSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectAckSecondsLimit"
     ]
   },
   {
@@ -9701,7 +9701,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectCandidatesLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectCandidatesLimit"
     ]
   },
   {
@@ -9721,7 +9721,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectChunkSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectChunkSecondsLimit"
     ]
   },
   {
@@ -9741,7 +9741,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectGatherSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectGatherSecondsLimit"
     ]
   },
   {
@@ -9761,7 +9761,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectICERecoverySecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectICERecoverySecondsLimit"
     ]
   },
   {
@@ -9781,7 +9781,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectMessageBytesLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectMessageBytesLimit"
     ]
   },
   {
@@ -9801,7 +9801,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectNegotiateSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectNegotiateSecondsLimit"
     ]
   },
   {
@@ -9821,7 +9821,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectOffersPerMinuteLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectOffersPerMinuteLimit"
     ]
   },
   {
@@ -9841,7 +9841,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectPeersLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectPeersLimit"
     ]
   },
   {
@@ -9861,7 +9861,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectProbeSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectProbeSecondsLimit"
     ]
   },
   {
@@ -9881,7 +9881,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectProbeUnsettledSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectProbeUnsettledSecondsLimit"
     ]
   },
   {
@@ -9901,7 +9901,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalDirectSDPBytesLimit"
+      "internal/transport/cloud/terminal.CloudTerminalDirectSDPBytesLimit"
     ]
   },
   {
@@ -9938,7 +9938,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalFrameHeartbeatSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalFrameHeartbeatSecondsLimit"
     ]
   },
   {
@@ -9958,7 +9958,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalHistoryCaptureBytesLimit"
+      "internal/transport/cloud/terminal.CloudTerminalHistoryCaptureBytesLimit"
     ]
   },
   {
@@ -9978,7 +9978,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalHistoryLineBytesLimit"
+      "internal/transport/cloud/terminal.CloudTerminalHistoryLineBytesLimit"
     ]
   },
   {
@@ -9998,7 +9998,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalHistoryReceiptBytesLimit"
+      "internal/transport/cloud/terminal.CloudTerminalHistoryReceiptBytesLimit"
     ]
   },
   {
@@ -10018,8 +10018,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalIngressLimit",
-      "internal/transport/cloud.(*Link).runOnce:chan(CloudTerminalIngressLimit)"
+      "internal/transport/cloud/terminal.CloudTerminalIngressLimit",
+      "internal/transport/cloud/terminal.(*Service).Start:chan(CloudTerminalIngressLimit)"
     ]
   },
   {
@@ -10039,7 +10039,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalKeySecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalKeySecondsLimit"
     ]
   },
   {
@@ -10059,8 +10059,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalListIngressLimit",
-      "internal/transport/cloud.(*Link).runOnce:chan(CloudTerminalListIngressLimit)"
+      "internal/transport/cloud/terminal.CloudTerminalListIngressLimit",
+      "internal/transport/cloud/terminal.(*Service).Start:chan(CloudTerminalListIngressLimit)"
     ]
   },
   {
@@ -10096,7 +10096,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalObservationRowsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalObservationRowsLimit"
     ]
   },
   {
@@ -10116,7 +10116,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalReceiptBusyRetriesLimit"
+      "internal/transport/cloud/terminal.CloudTerminalReceiptBusyRetriesLimit"
     ]
   },
   {
@@ -10136,7 +10136,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalReceiptBusyRetrySecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalReceiptBusyRetrySecondsLimit"
     ]
   },
   {
@@ -10155,7 +10155,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalReceiptSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalReceiptSecondsLimit"
     ]
   },
   {
@@ -10175,7 +10175,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalReceiptsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalReceiptsLimit"
     ]
   },
   {
@@ -10195,8 +10195,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalRefusalsLimit",
-      "internal/transport/cloud.(*Link).runOnce:chan(CloudTerminalRefusalsLimit)"
+      "internal/transport/cloud/terminal.CloudTerminalRefusalsLimit",
+      "internal/transport/cloud/terminal.(*Service).Start:chan(CloudTerminalRefusalsLimit)"
     ]
   },
   {
@@ -10216,7 +10216,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalRequestBytesLimit"
+      "internal/transport/cloud/terminal.CloudTerminalRequestBytesLimit"
     ]
   },
   {
@@ -10236,7 +10236,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalRevocationRetireSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalRevocationRetireSecondsLimit"
     ]
   },
   {
@@ -10316,7 +10316,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalSweepSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalSweepSecondsLimit"
     ]
   },
   {
@@ -10336,7 +10336,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalUnconfirmedSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalUnconfirmedSecondsLimit"
     ]
   },
   {
@@ -10356,7 +10356,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalUnverifiedRetireSecondsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalUnverifiedRetireSecondsLimit"
     ]
   },
   {
@@ -10376,7 +10376,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.CloudTerminalViewerConnectionsLimit"
+      "internal/transport/cloud/terminal.CloudTerminalViewerConnectionsLimit"
     ]
   },
   {

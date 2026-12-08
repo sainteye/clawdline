@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 import (
 	"context"
@@ -6,25 +6,25 @@ import (
 	"strings"
 	"testing"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 // The daemon half of the browser's terminal timeline: publication and relay
 // settlement of a receipt, in fixed words only.
 func TestTerminalReceiptStagesAreContentFreeAndBounded(t *testing.T) {
-	l, _, c, _, _ := terminalLifecycleFixture(t)
+	l, h, c, _, _ := terminalLifecycleFixture(t)
 	var lines []string
-	l.opts.Log = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+	h.logFn = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 	if err := l.sendTerminalReceipt(context.Background(), c, terminalReceipt{V: 1, Type: "terminal_receipt",
 		RequestID: testRequestID, Connection: c.id, Operation: "capture", TerminalID: string(c.terminalID),
 		Status: "ok", Result: map[string]any{"lines": []string{"secret screen"}}}); err != nil {
 		t.Fatal(err)
 	}
 	var seq uint64
-	for s := range c.receiptOps {
+	for s := range c.receipts.ops {
 		seq = s
 	}
-	l.terminalReceiptSettled(terminalReceiptChannel("machine", c), seq, adaptercloud.SettleDelivered)
+	l.ReceiptSettled(terminalReceiptChannel("machine", c), seq, cloudport.SettleDelivered)
 	want := []string{
 		"cloud terminal stage n=1 stage=receipt_published op=capture outcome=ok",
 		"cloud terminal stage n=2 stage=receipt_settled op=capture outcome=delivered",
@@ -37,7 +37,7 @@ func TestTerminalReceiptStagesAreContentFreeAndBounded(t *testing.T) {
 			t.Fatalf("stage lines carry %q", secret)
 		}
 	}
-	if len(c.receiptOps) != 0 {
+	if len(c.receipts.ops) != 0 {
 		t.Fatal("a settled receipt kept its operation")
 	}
 

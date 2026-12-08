@@ -15,10 +15,8 @@ type CloudLine interface {
 }
 
 // CloudTerminalLine is the local terminal admission half of a running Cloud
-// link. The HTTP grant route can recognize a locally pinned Cloud device, but
-// only signed-envelope ingress can produce a Cloud terminal principal.
+// link. Only signed-envelope ingress can produce a Cloud terminal principal.
 type CloudTerminalLine interface {
-	PinnedTerminalViewer(device string) (name string, ok bool)
 	// TerminalViewerAccess is nil, a terminal_forbidden refusal when a fact
 	// the machine holds says no, or a retryable terminal_busy refusal when it
 	// cannot verify the viewer right now (the account roster is unreadable).

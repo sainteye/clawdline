@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 // answerPayload is the shape every answer on this transport has.
@@ -109,7 +110,7 @@ func TestACommandWhoseReplyDoesNotFitSaysTheReplyWasLost(t *testing.T) {
 // somebody back to a card that will not change.
 func TestOnlyAFullChannelIsAnsweredAsOne(t *testing.T) {
 	fake := NewFake(1)
-	fake.Fail = ErrRelayNotReady
+	fake.Fail = cloudport.ErrRelayNotReady
 	var lines []string
 	service := Service{MachineID: "mac-01", Bridge: answering(t), Transport: fake,
 		Log: func(f string, a ...any) { lines = append(lines, sprintf(f, a...)) }}

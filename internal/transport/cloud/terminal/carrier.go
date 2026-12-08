@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 // The viewer's shared direct carrier (docs/cloud-terminal-wire.md, Session
 // reads on the carrier).
@@ -24,6 +24,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
@@ -55,7 +56,7 @@ type carrierOfferBody struct {
 // Gathering candidates takes a round trip to a STUN server, so the answer is
 // made on a goroutine of its own: a read waiting in the ordinary Cloud queue
 // must not wait behind it, and neither must someone typing into a terminal.
-func (l *Link) handleCarrierOffer(ctx context.Context, svc *terminals.Service, p terminals.Principal, req terminalRequest) {
+func (s *Service) handleCarrierOffer(ctx context.Context, svc *terminals.Service, p terminals.Principal, req terminalRequest) {
 	viewer := p.Device
 	refuse := func(err error) {
 		code, known := terminal.CodeOf(err)
@@ -63,7 +64,7 @@ func (l *Link) handleCarrierOffer(ctx context.Context, svc *terminals.Service, p
 			code = terminal.CodeUnreachable
 		}
 		if code == terminal.CodeBusy {
-			l.logTerminalBusy(viewer, req.Operation, err.Error())
+			s.logTerminalBusy(viewer, req.Operation, err.Error())
 		}
 		status := 503
 		switch code {
@@ -72,7 +73,7 @@ func (l *Link) handleCarrierOffer(ctx context.Context, svc *terminals.Service, p
 		case terminal.CodeInvalid:
 			status = 400
 		}
-		l.publishCarrierAnswer(ctx, req.RequestID, nil, status, string(code))
+		s.publishCarrierAnswer(ctx, req.RequestID, nil, status, string(code))
 	}
 	key, err := parseConnectionKey(req)
 	if err != nil {
@@ -91,7 +92,7 @@ func (l *Link) handleCarrierOffer(ctx context.Context, svc *terminals.Service, p
 		refuse(terminal.Refuse(terminal.CodeForbidden, "this device may not open a direct carrier to this machine"))
 		return
 	}
-	previous, err := l.reserveDirectOffer(viewer, true)
+	previous, err := s.reserveDirectOffer(viewer, true)
 	if err != nil {
 		refuse(err)
 		return
@@ -100,20 +101,20 @@ func (l *Link) handleCarrierOffer(ctx context.Context, svc *terminals.Service, p
 	// replaceable. The reservation above is already in place, so neither
 	// closing the old channel nor another offer can take its slot.
 	if previous != nil {
-		l.closeDirectPeer(previous, "its viewer offered a new carrier")
+		s.closeDirectPeer(previous, "its viewer offered a new carrier")
 	}
 	go func() {
-		answer, err := l.answerDirectOffer(viewer, "", true, req.Connection, body.SDP)
+		answer, err := s.answerDirectOffer(viewer, "", true, req.Connection, body.SDP)
 		if err != nil {
-			l.releaseDirectReservation(viewer)
+			s.direct.releaseReservation(viewer)
 			refuse(err)
 			return
 		}
-		peer := l.direct.peer(viewer)
+		peer := s.direct.peer(viewer)
 		sealed, err := sealCarrierAnswer(key, req.Connection, answer)
 		if err != nil {
 			if peer != nil {
-				l.closeDirectPeer(peer, "the carrier answer could not be sealed")
+				s.closeDirectPeer(peer, "the carrier answer could not be sealed")
 			}
 			refuse(terminal.Refuse(terminal.CodeUnreachable, "the carrier answer could not be sealed"))
 			return
@@ -121,29 +122,29 @@ func (l *Link) handleCarrierOffer(ctx context.Context, svc *terminals.Service, p
 		// `direct_receipts` is the same offer the terminal's own `direct_offer`
 		// makes: a terminal that borrows this carrier may ask for its everyday
 		// receipts on the channel rather than the relay.
-		if l.publishCarrierAnswer(context.Background(), req.RequestID,
-			map[string]any{"carrier": req.Connection, "sdp_sealed": sealed, "direct_receipts": true, "direct_local_network": l.directLocalNetworkEnabled()},
+		if s.publishCarrierAnswer(context.Background(), req.RequestID,
+			map[string]any{"carrier": req.Connection, "sdp_sealed": sealed, "direct_receipts": true, "direct_local_network": s.host.DirectLocalNetworkEnabled()},
 			200, "") != nil {
 			if peer != nil {
-				l.closeDirectPeer(peer, "the carrier answer could not be sent")
+				s.closeDirectPeer(peer, "the carrier answer could not be sent")
 			}
 			return
 		}
-		l.directAnswerSent(viewer)
+		s.directAnswerSent(viewer)
 	}()
 }
 
 // publishCarrierAnswer puts one carrier answer on this machine's reply channel
 // in the exact shape of every other read answer, so the page's existing read
 // machinery settles it without a new rule (`cloudops.Bridge.contentReadAnswer`).
-func (l *Link) publishCarrierAnswer(ctx context.Context, request string, body map[string]any, status int, code string) error {
-	if l.relay == nil {
-		return ErrRelayNotReady
+func (s *Service) publishCarrierAnswer(ctx context.Context, request string, body map[string]any, status int, code string) error {
+	if !s.host.HasRelay() {
+		return cloudport.ErrRelayNotReady
 	}
 	answer := map[string]any{
 		"read":       "read:" + request,
 		"status":     status,
-		"machine_id": l.identity.MachineID,
+		"machine_id": s.host.MachineID(),
 		"session_id": cloudops.MachineReplySession,
 	}
 	if code != "" {
@@ -156,15 +157,15 @@ func (l *Link) publishCarrierAnswer(ctx context.Context, request string, body ma
 	if err != nil {
 		return err
 	}
-	channel := AnswerChannel(l.identity.MachineID, cloudops.MachineReplySession)
+	channel := answerChannel(s.host.MachineID(), cloudops.MachineReplySession)
 	if err := domaincloud.ProducibleChannel(channel); err != nil {
 		return err
 	}
-	err = l.relay.Publish(ctx, Outbound{Channel: channel, Class: string(domaincloud.ClassStream),
+	err = s.host.Publish(ctx, cloudport.TerminalOutbound{Channel: channel, Class: string(domaincloud.ClassStream),
 		Payload: payload, Headroom: true,
-		Reply: Reply{Name: "read:" + request, Status: status, Code: code}})
+		Reply: cloudport.TerminalReply{Name: "read:" + request, Status: status, Code: code}})
 	if err != nil {
-		l.logf("cloud carrier: a carrier answer was not delivered: %v", err)
+		s.logf("cloud carrier: a carrier answer was not delivered: %v", err)
 	}
 	return err
 }
@@ -189,6 +190,10 @@ func sealCarrierAnswer(key domaincloud.ContentKey, connection, sdp string) (stri
 	return base64.StdEncoding.EncodeToString(append(nonce, sealed...)), nil
 }
 
+func answerChannel(machine, session string) string {
+	return "t/" + machine + "/" + session
+}
+
 // sendCarrierEnvelope seals one Session answer for a viewer's carrier and
 // writes it to the data channel. This is `Relay.Direct`.
 //
@@ -197,29 +202,32 @@ func sealCarrierAnswer(key domaincloud.ContentKey, connection, sdp string) (stri
 // the carrier's own is the envelope sequence: the browser reads a sender's
 // sequence as strictly increasing, and an answer that travelled the short way
 // must not be able to sit in front of a relay answer's number.
-func (l *Link) sendCarrierEnvelope(viewer, channel string, class domaincloud.Class, payload []byte) error {
-	if l.contentEpoch != nil {
-		return l.contentEpoch.Use(func(state domaincloud.ContentKeyState) error {
-			return l.sendCarrierAtEpoch(viewer, channel, class, payload, state.Key, state.KeyID)
-		})
+func (s *Service) SendCarrierEnvelope(viewer, channel string, class domaincloud.Class, payload []byte) error {
+	used, err := s.host.UseContentKey(func(state domaincloud.ContentKeyState) error {
+		return s.sendCarrierAtEpoch(viewer, channel, class, payload, state.Key, state.KeyID)
+	})
+	if used {
+		return err
 	}
-	if l.relay == nil {
-		return ErrNoDirectCarrier
+	_, secret, keyID, ok := s.host.SealCarrierMaterial()
+	if !ok {
+		return cloudport.ErrNoDirectCarrier
 	}
-	return l.sendCarrierAtEpoch(viewer, channel, class, payload, l.relay.Secret, l.relay.keyID())
+	return s.sendCarrierAtEpoch(viewer, channel, class, payload, secret, keyID)
 }
 
-func (l *Link) sendCarrierAtEpoch(viewer, channel string, class domaincloud.Class, payload []byte, key domaincloud.ContentKey, keyID string) error {
+func (s *Service) sendCarrierAtEpoch(viewer, channel string, class domaincloud.Class, payload []byte, key domaincloud.ContentKey, keyID string) error {
 	if !strings.HasPrefix(channel, "t/") {
 		// Only a read's answer travels this way. A status row or an
 		// orchestrator snapshot is the relay's retained value, and moving one
 		// here would leave a reconnecting page realigning from a row this
 		// machine never published there.
-		return ErrNoDirectCarrier
+		return cloudport.ErrNoDirectCarrier
 	}
-	peer := l.direct.peer(viewer)
-	if peer == nil || l.relay == nil {
-		return ErrNoDirectCarrier
+	peer := s.direct.peer(viewer)
+	signer, ok := s.host.SealSigner()
+	if peer == nil || !ok {
+		return cloudport.ErrNoDirectCarrier
 	}
 	peer.carrierSendMu.Lock()
 	defer peer.carrierSendMu.Unlock()
@@ -227,30 +235,25 @@ func (l *Link) sendCarrierAtEpoch(viewer, channel string, class domaincloud.Clas
 	peer.mu.Lock()
 	if !peer.open || peer.closed {
 		peer.mu.Unlock()
-		return ErrNoDirectCarrier
+		return cloudport.ErrNoDirectCarrier
 	}
 	// This DTLS channel was authenticated by the signed carrier offer/answer.
 	// A fixed refusal carries no content or authority and needs no content key.
-	if l.contentEpoch != nil {
-		refused, pinErr := l.pinned.Refused(viewer)
-		_, pinned, keyErr := l.pinned.PublicKeyFor(viewer)
-		_, admitted := l.publicKeyFor(viewer)
-		if pinErr == nil && keyErr == nil && !refused && !pinned && !admitted {
-			dc := peer.dc
-			peer.mu.Unlock()
-			peer.sendMu.Lock()
-			err := dc.SendText(`{"t":"read_error","code":"machine_pairing_required"}`)
-			peer.sendMu.Unlock()
-			l.logf("cloud: carrier read refused: code=machine_pairing_required sender=%s control_delivered=%t", viewer, err == nil)
-			return domaincloud.ErrRekey
-		}
+	if s.host.CarrierPairingRequired(viewer) {
+		dc := peer.dc
+		peer.mu.Unlock()
+		peer.sendMu.Lock()
+		err := dc.SendText(`{"t":"read_error","code":"machine_pairing_required"}`)
+		peer.sendMu.Unlock()
+		s.logf("cloud: carrier read refused: code=machine_pairing_required sender=%s control_delivered=%t", viewer, err == nil)
+		return domaincloud.ErrRekey
 	}
 	peer.mu.Unlock()
 
 	peer.carrierSeq++
 	envelope, err := domaincloud.Seal(payload, domaincloud.SealParams{
-		Ch: channel, Seq: peer.carrierSeq, Ts: uint64(l.opts.Now().UnixMilli()), Class: class,
-		KeyID: keyID, Sender: l.identity.MachineID, Key: key, Signer: l.relay.Signer,
+		Ch: channel, Seq: peer.carrierSeq, Ts: uint64(s.now().UnixMilli()), Class: class,
+		KeyID: keyID, Sender: s.host.MachineID(), Key: key, Signer: signer,
 	})
 	if err != nil {
 		return err
@@ -282,12 +285,12 @@ func (l *Link) sendCarrierAtEpoch(viewer, channel string, class domaincloud.Clas
 // to ask for it. Nothing is spooled here and nothing is retried: a data
 // channel either delivers the row or is gone, and the page that loses one is
 // the page that goes back to the relay for it.
-func (l *Link) mirrorStatusRow(channel string, sealed []byte) {
+func (s *Service) MirrorStatusRow(channel string, sealed []byte) {
 	data, err := json.Marshal(directMessage{T: "env", E: sealed})
 	if err != nil {
 		return
 	}
-	for _, peer := range l.direct.snapshotPeers(false) {
+	for _, peer := range s.direct.snapshotPeers(false) {
 		// A channel that will not take it is not a failure of this publish:
 		// the row is on the relay, where that page reads it.
 		_ = peer.sendWithinEpoch(data)
@@ -303,10 +306,10 @@ func (l *Link) mirrorStatusRow(channel string, sealed []byte) {
 // "Cannot tell right now" closes nothing. The roster being unreadable is not a
 // revocation, and tearing down a working channel over it would move every read
 // back onto the relay for as long as the account API is unreachable.
-func (l *Link) sweepDirectCarriers() {
-	for _, peer := range l.direct.snapshotPeers(true) {
-		if verdict, why := l.terminalAuthority(peer.viewer, true); verdict == TerminalDenied {
-			l.closeDirectPeer(peer, "the carrier's device may no longer read this machine: "+why)
+func (s *Service) sweepDirectCarriers() {
+	for _, peer := range s.direct.snapshotPeers(true) {
+		if verdict, why := s.host.TerminalAuthority(peer.viewer, true); verdict == cloudport.TerminalDenied {
+			s.closeDirectPeer(peer, "the carrier's device may no longer read this machine: "+why)
 		}
 	}
 }

@@ -461,10 +461,11 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 	reload := func() error {
 		mu.Lock()
 		defer mu.Unlock()
-		// Close enrollment and publisher entry points before retiring the previous
-		// line or publishing a replacement Link.
+		// Close enrollment, publisher, and terminal entry points before retiring
+		// the previous line or publishing a replacement Link.
 		cloud.SetEnrollment(nil)
 		cloud.SetPublishService(nil)
+		cloud.SetTerminalService(nil)
 		if stop != nil {
 			stop()
 			for _, w := range []struct {
@@ -541,6 +542,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		cloud.SetPeerService(nil)
 		cloud.SetEnrollment(nil)
 		cloud.SetPublishService(nil)
+		cloud.SetTerminalService(nil)
 		if stop != nil {
 			stop()
 		}
@@ -574,6 +576,7 @@ func syncCloudSubsystems(link *cloudtransport.Link, enroll *cloudwiring.Enrollme
 		cloud.SetPeerService(nil)
 		cloud.SetEnrollment(nil)
 		cloud.SetPublishService(nil)
+		cloud.SetTerminalService(nil)
 		return
 	}
 	if link.Enabled() && enroll != nil {
@@ -591,6 +594,9 @@ func syncCloudSubsystems(link *cloudtransport.Link, enroll *cloudwiring.Enrollme
 		link.SetPublishIngress(nil)
 		cloud.SetPublishService(nil)
 	}
+	termSvc := cloudwiring.NewTerminalService(link)
+	link.SetTerminalIngress(termSvc)
+	cloud.SetTerminalService(termSvc)
 	peerSvc := cloudwiring.NewPeerService(link.PeerRuntime(), cloudport.PeerHooks{
 		Receipts: cloud.PeerReceipts(), AdmitTarget: srv.AdmitExecutionTarget,
 		Execute: cloud.PeerExecute, TaskStartOpen: cloud.PeerTaskStartOpen,

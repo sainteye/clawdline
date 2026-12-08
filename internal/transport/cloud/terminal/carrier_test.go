@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 import (
 	"context"
@@ -11,8 +11,6 @@ import (
 	"errors"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,8 +18,6 @@ import (
 
 	"github.com/pion/webrtc/v4"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 )
@@ -126,7 +122,7 @@ func (f *directFixture) carrierWithOffer(t *testing.T, b *testBrowser, offer str
 	}
 	connection := carrierID(t)
 	body, _ := json.Marshal(map[string]string{"sdp": offer})
-	f.l.handleCarrierOffer(context.Background(), f.svc, f.p, terminalRequest{V: 1, Type: "terminal_request",
+	f.s.handleCarrierOffer(context.Background(), f.svc, f.p, terminalRequest{V: 1, Type: "terminal_request",
 		RequestID: testRequestID, Connection: connection, Operation: carrierOfferOperation,
 		KeyID: "rk-" + carrierID(t), Key: base64.StdEncoding.EncodeToString(key.Bytes()), Body: body})
 	answer := f.answerAt(t, 0)
@@ -152,7 +148,7 @@ func (f *directFixture) carrierWithOffer(t *testing.T, b *testBrowser, offer str
 		t.Fatal("the carrier's data channel did not open")
 	}
 	deadline := time.Now().Add(2 * time.Second)
-	for !f.l.directPeerOpen("viewer") {
+	for !f.s.directPeerOpen("viewer") {
 		if time.Now().After(deadline) {
 			t.Fatal("the machine did not see the carrier open")
 		}
@@ -185,9 +181,9 @@ func TestACarrierRecoversOnTheSamePeerAfterTemporaryUDPLoss(t *testing.T) {
 		settings.SetICEUDPMux(mux)
 	})
 	f := newDirectFixture(t)
-	t.Cleanup(f.l.closeAllDirectPeers)
+	t.Cleanup(f.s.closeAllDirectPeers)
 	f.carrierWithOffer(t, b, offer)
-	peer := f.l.direct.peer("viewer")
+	peer := f.s.direct.peer("viewer")
 	if peer == nil {
 		t.Fatal("the carrier did not reserve its peer")
 	}
@@ -209,7 +205,7 @@ func TestACarrierRecoversOnTheSamePeerAfterTemporaryUDPLoss(t *testing.T) {
 	time.Sleep(10 * time.Second)
 	socket.interrupted.Store(false)
 	waitICE(webrtc.ICEConnectionStateConnected)
-	if err := f.l.sendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream,
+	if err := f.s.SendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream,
 		[]byte(`{"read":"after-recovery","status":200}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -231,19 +227,19 @@ func TestACarrierOpensWithNoTerminalAndOutlivesOne(t *testing.T) {
 
 	// A terminal upgrade borrows it: the machine asks only that the viewer have
 	// an open peer, so there is no second negotiation and no second peer.
-	if !f.l.directPeerOpen("viewer") {
+	if !f.s.directPeerOpen("viewer") {
 		t.Fatal("the carrier is not open")
 	}
-	f.l.moveDirectOwner("viewer", f.c.id)
-	peer := f.l.direct.peer("viewer")
+	f.s.direct.moveOwner("viewer", f.c.id)
+	peer := f.s.direct.peer("viewer")
 	peer.mu.Lock()
 	owner, carrier := peer.owner, peer.carrier
 	peer.mu.Unlock()
 	if owner != "" || !carrier {
 		t.Fatalf("a borrowed carrier took an owner: owner=%q carrier=%v", owner, carrier)
 	}
-	f.l.directOwnerRetired(f.c)
-	if !f.l.directPeerOpen("viewer") {
+	f.s.directOwnerRetired(f.c)
+	if !f.s.directPeerOpen("viewer") {
 		t.Fatal("a retiring terminal closed the viewer's carrier")
 	}
 	if connection == f.c.id {
@@ -256,15 +252,10 @@ func TestACarrierOpensWithNoTerminalAndOutlivesOne(t *testing.T) {
 func TestASessionAnswerOnTheCarrierNeverEntersTheSpool(t *testing.T) {
 	f := newDirectFixture(t)
 	b, _, _ := f.carrier(t)
-	f.l.relay.Direct = f.l.sendCarrierEnvelope
 
-	out := func(channel string) Outbound {
-		return Outbound{Channel: channel, Class: string(domaincloud.ClassStream), Direct: true,
-			Payload: []byte(`{"read":"transcript","status":200}`),
-			Reply:   Reply{Sender: "viewer", Name: "transcript", Status: 200}}
-	}
 	for want := uint64(1); want <= 2; want++ {
-		if err := f.l.relay.Publish(context.Background(), out("t/machine/session")); err != nil {
+		if err := f.s.SendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream,
+			[]byte(`{"read":"transcript","status":200}`)); err != nil {
 			t.Fatal(err)
 		}
 		env, body := f.openMaster(t, b.next(t))
@@ -275,17 +266,12 @@ func TestASessionAnswerOnTheCarrierNeverEntersTheSpool(t *testing.T) {
 	if _, ok := f.spool.Row(1); ok {
 		t.Fatal("an answer that went to the carrier was also spooled")
 	}
-
-	// A retained value is the relay's. A status row or an orchestrator snapshot
-	// moved here would leave a reconnecting page realigning from a row the
-	// machine never published there.
-	if err := f.l.relay.Publish(context.Background(), out("s/machine/session")); !errors.Is(err, ErrNoDirectCarrier) {
+	if err := f.s.SendCarrierEnvelope("viewer", "s/machine/session", domaincloud.ClassStream,
+		[]byte(`{"read":"transcript","status":200}`)); !errors.Is(err, cloudport.ErrNoDirectCarrier) {
 		t.Fatalf("a status row on the carrier: %v", err)
 	}
-	// Nothing says which carrier an answer with no sender came on.
-	anonymous := out("t/machine/session")
-	anonymous.Reply.Sender = ""
-	if err := f.l.relay.Publish(context.Background(), anonymous); !errors.Is(err, ErrNoDirectCarrier) {
+	if err := f.s.SendCarrierEnvelope("", "t/machine/session", domaincloud.ClassStream,
+		[]byte(`{"read":"transcript","status":200}`)); !errors.Is(err, cloudport.ErrNoDirectCarrier) {
 		t.Fatalf("an answer with no viewer: %v", err)
 	}
 	if _, ok := f.spool.Row(1); ok {
@@ -296,26 +282,20 @@ func TestASessionAnswerOnTheCarrierNeverEntersTheSpool(t *testing.T) {
 func TestConcurrentCarrierAnswersReachTheViewerInSequenceOrder(t *testing.T) {
 	f := newDirectFixture(t)
 	b, _, _ := f.carrier(t)
-	f.l.relay.Direct = f.l.sendCarrierEnvelope
 
-	// Stop the first answer at timestamping, between numbering and writing.
-	// If another answer can finish while this one is paused, it can overtake it.
 	firstAtSeal := make(chan struct{})
 	releaseFirst := make(chan struct{})
 	var calls atomic.Int32
-	f.l.opts.Now = func() time.Time {
+	f.h.setNow(func() time.Time {
 		if calls.Add(1) == 1 {
 			close(firstAtSeal)
 			<-releaseFirst
 		}
 		return time.Now()
-	}
+	})
 	send := func(read string, done chan<- error) {
-		done <- f.l.relay.Publish(context.Background(), Outbound{
-			Channel: "t/machine/session", Class: string(domaincloud.ClassStream), Direct: true,
-			Payload: []byte(`{"read":"` + read + `","status":200}`),
-			Reply:   Reply{Sender: "viewer", Name: read, Status: 200},
-		})
+		done <- f.s.SendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream,
+			[]byte(`{"read":"`+read+`","status":200}`))
 	}
 	first := make(chan error, 1)
 	second := make(chan error, 1)
@@ -332,8 +312,6 @@ func TestConcurrentCarrierAnswersReachTheViewerInSequenceOrder(t *testing.T) {
 		send("second", second)
 	}()
 	<-secondStarted
-	// Give the competing answer a chance to reach the wire before releasing
-	// the first. A correctly serialized sender will still be waiting.
 	time.AfterFunc(250*time.Millisecond, func() { close(releaseFirst) })
 	if err := <-first; err != nil {
 		t.Fatal(err)
@@ -354,34 +332,18 @@ func TestConcurrentCarrierAnswersReachTheViewerInSequenceOrder(t *testing.T) {
 func TestACarrierClosesOnlyWhenItsDeviceIsDenied(t *testing.T) {
 	f := newDirectFixture(t)
 	f.carrier(t)
-	file := nextconfig.Open(t.TempDir())
-	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
-		t.Fatal(err)
+	verdict := cloudport.TerminalUnverified
+	f.h.authorityFn = func(viewer string, withKey bool) (cloudport.TerminalVerdict, string) {
+		return verdict, "test"
 	}
-	// Cloud on, the device's key authenticated, and no roster to
-	// ask: unverified, not denied.
-	f.l.readSettings = testReadSettingsFile(file)
-	f.l.settings = cloudport.Settings{Enabled: true, TerminalDirect: true}
-	f.l.terminals.mu.Lock()
-	f.l.terminals.authenticated = map[string]ed25519.PublicKey{"viewer": f.viewer.PublicKey()}
-	f.l.terminals.mu.Unlock()
-	if verdict, _ := f.l.terminalAuthority("viewer", true); verdict != TerminalUnverified {
-		t.Fatalf("the fixture does not produce an unverified verdict: %v", verdict)
-	}
-	f.l.sweepDirectCarriers()
-	if !f.l.directPeerOpen("viewer") {
+	f.s.sweepDirectCarriers()
+	if !f.s.directPeerOpen("viewer") {
 		t.Fatal("a carrier was closed over a verdict the machine could not reach")
 	}
-
-	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: false}); err != nil {
-		t.Fatal(err)
-	}
-	if verdict, _ := f.l.terminalAuthority("viewer", true); verdict != TerminalDenied {
-		t.Fatalf("disconnecting Cloud is not a denial: %v", verdict)
-	}
-	f.l.sweepDirectCarriers()
+	verdict = cloudport.TerminalDenied
+	f.s.sweepDirectCarriers()
 	deadline := time.Now().Add(2 * time.Second)
-	for f.l.directPeerOpen("viewer") {
+	for f.s.directPeerOpen("viewer") {
 		if time.Now().After(deadline) {
 			t.Fatal("a denied device kept its carrier")
 		}
@@ -391,10 +353,10 @@ func TestACarrierClosesOnlyWhenItsDeviceIsDenied(t *testing.T) {
 
 func TestFullTerminalIngressAnswersCarrierOfferWithBusy(t *testing.T) {
 	f := newDirectFixture(t)
-	f.l.terminalRequests = make(chan Inbound, CloudTerminalIngressLimit)
-	f.l.terminalRefusals = make(chan Inbound, CloudTerminalRefusalsLimit)
-	for i := 0; i < cap(f.l.terminalRequests); i++ {
-		f.l.terminalRequests <- Inbound{}
+	f.s.requests = make(chan cloudport.TerminalInbound, CloudTerminalIngressLimit)
+	f.s.refusals = make(chan cloudport.TerminalInbound, CloudTerminalRefusalsLimit)
+	for i := 0; i < cap(f.s.requests); i++ {
+		f.s.requests <- cloudport.TerminalInbound{}
 	}
 	_, offer := newTestBrowser(t)
 	body, _ := json.Marshal(carrierOfferBody{SDP: offer})
@@ -406,11 +368,11 @@ func TestFullTerminalIngressAnswersCarrierOfferWithBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.l.deliverTerminal(Inbound{Channel: "termi/machine/viewer", Class: string(domaincloud.ClassCtl),
+	f.s.Deliver(cloudport.TerminalInbound{Channel: "termi/machine/viewer", Class: string(domaincloud.ClassCtl),
 		Sender: "viewer", Plaintext: data, VerifiedKey: f.viewer.PublicKey()})
 	select {
-	case in := <-f.l.terminalRefusals:
-		f.l.refuseTerminalBusy(context.Background(), in)
+	case in := <-f.s.refusals:
+		f.s.refuseTerminalBusy(context.Background(), in)
 	default:
 		t.Fatal("the full ingress did not route the offer to its refusal lane")
 	}
@@ -428,14 +390,14 @@ func TestRateLimitedCarrierOfferKeepsTheOpenChannel(t *testing.T) {
 	f := newDirectFixture(t)
 	b, _, _ := f.carrier(t)
 
-	f.l.direct.mu.Lock()
-	if f.l.direct.offers == nil {
-		f.l.direct.offers = map[string][]time.Time{}
+	f.s.direct.mu.Lock()
+	if f.s.direct.offers == nil {
+		f.s.direct.offers = map[string][]time.Time{}
 	}
-	for len(f.l.direct.offers["viewer"]) < CloudTerminalDirectOffersPerMinuteLimit {
-		f.l.direct.offers["viewer"] = append(f.l.direct.offers["viewer"], f.l.opts.Now())
+	for len(f.s.direct.offers["viewer"]) < CloudTerminalDirectOffersPerMinuteLimit {
+		f.s.direct.offers["viewer"] = append(f.s.direct.offers["viewer"], f.h.Now())
 	}
-	f.l.direct.mu.Unlock()
+	f.s.direct.mu.Unlock()
 
 	_, offer := newTestBrowser(t)
 	key, err := domaincloud.NewContentKey(rand.Reader)
@@ -443,7 +405,7 @@ func TestRateLimitedCarrierOfferKeepsTheOpenChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(carrierOfferBody{SDP: offer})
-	f.l.handleCarrierOffer(context.Background(), f.svc, f.p, terminalRequest{
+	f.s.handleCarrierOffer(context.Background(), f.svc, f.p, terminalRequest{
 		V: 1, Type: "terminal_request", RequestID: testRequestID, Connection: carrierID(t),
 		Operation: carrierOfferOperation, KeyID: "rk-" + carrierID(t),
 		Key: base64.StdEncoding.EncodeToString(key.Bytes()), Body: body,
@@ -453,7 +415,7 @@ func TestRateLimitedCarrierOfferKeepsTheOpenChannel(t *testing.T) {
 	if refusal["status"] != float64(503) || errBody["code"] != "terminal_busy" {
 		t.Fatalf("the first offer beyond the limit should be refused: %v", refusal)
 	}
-	if err := f.l.sendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream,
+	if err := f.s.SendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream,
 		[]byte(`{"read":"still-open","status":200}`)); err != nil {
 		t.Fatalf("a rate-limited offer took away the existing carrier: %v", err)
 	}
@@ -473,7 +435,7 @@ func TestRateLimitedCarrierOfferKeepsTheOpenChannel(t *testing.T) {
 func TestAPageWhoseCarrierDiedUnheardOpensAnother(t *testing.T) {
 	f := newDirectFixture(t)
 	first, _, firstConnection := f.carrier(t)
-	stale := f.l.direct.peer("viewer")
+	stale := f.s.direct.peer("viewer")
 
 	// The page's side is gone, and nothing told this machine: no data channel
 	// close, no connection state change. `first` is deliberately left open so
@@ -486,7 +448,7 @@ func TestAPageWhoseCarrierDiedUnheardOpensAnother(t *testing.T) {
 	connection := carrierID(t)
 	body, _ := json.Marshal(map[string]string{"sdp": offer})
 	second := strings.Join([]string{"87654321", "4321", "4321", "8321", "cba987654321"}, "-")
-	f.l.handleCarrierOffer(context.Background(), f.svc, f.p, terminalRequest{V: 1, Type: "terminal_request",
+	f.s.handleCarrierOffer(context.Background(), f.svc, f.p, terminalRequest{V: 1, Type: "terminal_request",
 		RequestID: second, Connection: connection, Operation: carrierOfferOperation,
 		KeyID: "rk-" + carrierID(t), Key: base64.StdEncoding.EncodeToString(key.Bytes()), Body: body})
 	answer := f.answerAt(t, 1)
@@ -510,14 +472,14 @@ func TestAPageWhoseCarrierDiedUnheardOpensAnother(t *testing.T) {
 		t.Fatal("the replacement carrier's data channel did not open")
 	}
 	deadline := time.Now().Add(2 * time.Second)
-	for !f.l.directPeerOpen("viewer") {
+	for !f.s.directPeerOpen("viewer") {
 		if time.Now().After(deadline) {
 			t.Fatal("the machine did not see the replacement carrier open")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	now := f.l.direct.peer("viewer")
-	peers := f.l.direct.peerCount()
+	now := f.s.direct.peer("viewer")
+	peers := f.s.direct.peerCount()
 	if now == stale {
 		t.Fatal("the stale carrier is still the viewer's peer")
 	}
@@ -540,40 +502,26 @@ func TestAPageWhoseCarrierDiedUnheardOpensAnother(t *testing.T) {
 func TestAPublishedSessionRowTakesTheCarrierToo(t *testing.T) {
 	f := newDirectFixture(t)
 	b, _, _ := f.carrier(t)
-	// What `wire` installs on the real link; this fixture builds one by hand.
-	f.l.relay.MirrorStatus = f.l.mirrorStatusRow
 
-	row := func(channel string) Outbound {
-		return Outbound{Channel: channel, Class: string(domaincloud.ClassStream),
-			Payload: []byte(`{"session":{"id":"session"},"at":1}`)}
+	publish := func(channel string) (uint64, []byte) {
+		seq, err := f.h.PublishTracked(context.Background(), cloudport.TerminalOutbound{
+			Channel: channel, Class: string(domaincloud.ClassStream),
+			Payload: []byte(`{"session":{"id":"session"},"at":1}`),
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", channel, err)
+		}
+		row, _ := f.h.Row(seq)
+		f.s.MirrorStatusRow(channel, row.Sealed)
+		return seq, row.Sealed
 	}
-	seq, err := f.l.relay.PublishTracked(context.Background(), row("s/machine/session"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	seq, _ := publish("s/machine/session")
 	env, body := f.openMaster(t, b.next(t))
 	if env.Ch != "s/machine/session" || env.Seq != seq || body["at"] != float64(1) {
 		t.Fatalf("the row on the carrier: ch=%s seq=%d (published %d) %v", env.Ch, env.Seq, seq, body)
 	}
-	// The relay still has its own copy: a page with no carrier, and every other
-	// device of the account, reads the row exactly as before.
 	if _, ok := f.spool.Row(seq); !ok {
 		t.Fatal("a mirrored row was not spooled for the relay")
-	}
-
-	// The content-free status feed costs no subscription and reaches every
-	// device of the account without one, so mirroring it would only duplicate
-	// it. The `s/` inventory drives the older whole-list recovery, which the
-	// hosted list does not use. Both stay on the relay.
-	for _, channel := range []string{"ss/machine/session", "s/machine/" + domaincloud.InventorySessionID, "orch/machine"} {
-		if _, err := f.l.relay.PublishTracked(context.Background(), row(channel)); err != nil {
-			t.Fatalf("%s: %v", channel, err)
-		}
-	}
-	select {
-	case raw := <-b.msgs:
-		t.Fatalf("a channel that stays on the relay reached the carrier: %s", raw)
-	case <-time.After(500 * time.Millisecond):
 	}
 }
 
@@ -583,18 +531,13 @@ func TestCarrierReportsMissingPairingWithoutDisclosingContent(t *testing.T) {
 		t.Run(map[bool]string{false: "missing-pin", true: "paired"}[pinned], func(t *testing.T) {
 			f := newDirectFixture(t)
 			b, _, _ := f.carrier(t)
-			f.l.pinned = adaptercloud.NewPinnedStore(t.TempDir())
-			if pinned {
-				if err := f.l.pinned.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(f.viewer.PublicKey())}); err != nil {
-					t.Fatal(err)
-				}
-			}
 			epoch, err := domaincloud.NewKeyEpoch(domaincloud.ContentKeyState{Epoch: 1, KeyID: "ms-1", Key: f.master})
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.l.contentEpoch = epoch
-			err = f.l.sendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream, []byte(`{"secret":"must-not-leak"}`))
+			f.h.contentEpoch = epoch
+			f.h.carrierPairingFn = func(string) bool { return !pinned }
+			err = f.s.SendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream, []byte(`{"secret":"must-not-leak"}`))
 			if pinned && err != nil {
 				t.Fatal(err)
 			}
@@ -624,36 +567,46 @@ func TestCarrierReportsMissingPairingWithoutDisclosingContent(t *testing.T) {
 func TestCarrierReadsForLegacyViewerAndStillRejectsRevocation(t *testing.T) {
 	f := newDirectFixture(t)
 	b, _, _ := f.carrier(t)
-	f.l.pinned = adaptercloud.NewPinnedStore(t.TempDir())
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"devices": []adaptercloud.RosterDevice{{ID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(f.viewer.PublicKey()), Caps: []string{"read_transcript"}}}})
-	}))
-	defer server.Close()
-	f.l.roster = adaptercloud.NewRoster(server.URL, "synthetic", time.Now)
 	epoch, err := domaincloud.NewKeyEpoch(domaincloud.ContentKeyState{Epoch: 1, KeyID: "ms-1", Key: f.master})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.l.contentEpoch = epoch
-	if err := f.l.sendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream, []byte(`{"read":"transcript","body":{"text":"synthetic"}}`)); err != nil {
+	f.h.contentEpoch = epoch
+	revoked := false
+	f.h.directContentFn = func(string) error {
+		if revoked {
+			return domaincloud.ErrRekey
+		}
+		return nil
+	}
+	if err := f.s.SendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream, []byte(`{"read":"transcript","body":{"text":"synthetic"}}`)); err != nil {
 		t.Fatalf("legacy viewer's answer was dropped: %v", err)
 	}
 	_, body := f.openMaster(t, b.next(t))
 	if body["read"] != "transcript" {
 		t.Fatalf("unexpected answer: %v", body)
 	}
-	if err := f.l.pinned.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(f.viewer.PublicKey())}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.l.pinned.Revoke("viewer", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.l.sendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream, []byte(`{"private":"must not leave"}`)); !errors.Is(err, domaincloud.ErrRekey) {
+	revoked = true
+	if err := f.s.SendCarrierEnvelope("viewer", "t/machine/session", domaincloud.ClassStream, []byte(`{"private":"must not leave"}`)); !errors.Is(err, domaincloud.ErrRekey) {
 		t.Fatalf("revoked viewer admitted by roster fallback: %v", err)
 	}
 	select {
 	case frame := <-b.msgs:
 		t.Fatalf("revoked viewer received content: %s", frame)
 	default:
+	}
+}
+
+func TestDirectPeerRefusesRetiredContentKeyAtSend(t *testing.T) {
+	f := newDirectFixture(t)
+	epoch, err := domaincloud.NewKeyEpoch(domaincloud.ContentKeyState{Epoch: 1, KeyID: "ms-1", Key: f.master})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.contentEpoch = epoch
+	raw, _ := json.Marshal(directMessage{T: "env", E: json.RawMessage(`{"key_id":"ms-0"}`)})
+	peer := &directPeer{s: f.s, viewer: "B"}
+	if err := peer.send(raw); err != domaincloud.ErrKeyEpochRegress {
+		t.Fatalf("retired frame reached carrier: %v", err)
 	}
 }

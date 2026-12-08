@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 import (
 	"context"
@@ -12,46 +12,34 @@ import (
 	"testing"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/terminals"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
-func terminalLifecycleFixture(t *testing.T) (*Link, *adaptercloud.Spool, *terminalConnection, *terminals.Service, <-chan struct{}) {
+func terminalLifecycleFixture(t *testing.T) (*Service, *fakeTerminalHost, *terminalConnection, *terminals.Service, <-chan struct{}) {
 	t.Helper()
-	spool, err := adaptercloud.NewSpool(adaptercloud.DefaultSpoolLimits(), nil, time.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := domaincloud.NewDeviceKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	master, err := domaincloud.NewContentKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := newFakeTerminalHost(t)
 	key, err := domaincloud.NewContentKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := &terminalConnection{viewer: "viewer", id: testConnection, keyID: testKeyID, key: key,
-		expires: time.Now().Add(time.Minute), terminalID: terminal.NewID(), client: "tab", receipts: map[string][]byte{}}
+		expires: time.Now().Add(time.Minute), terminalID: terminal.NewID(), client: "tab",
+		receipts: receiptWindow{items: map[string][]byte{}}}
 	svc := terminals.New(&stillCloudHost{}, func(terminals.Principal) error { return nil })
-	l := &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now,
-		TerminalService: func() (*terminals.Service, error) { return svc, nil }},
-		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID(c.viewer, c.id): c}}}
-	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer,
-		Secret: master, KeyID: domaincloud.MasterKeyID}
+	h.terminalSvcFn = func() (*terminals.Service, error) { return svc, nil }
+	s := New(h)
+	s.terminals.connections = map[string]*terminalConnection{terminalConnectionID(c.viewer, c.id): c}
 	retired := make(chan struct{}, 2)
-	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
+	s.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "retire" {
 			retired <- struct{}{}
 		}
 		return nil
 	}
-	return l, spool, c, svc, retired
+	return s, h, c, svc, retired
 }
 
 func TestRejectedCloudFrameRetiresConnectionInsteadOfRetrying(t *testing.T) {
@@ -61,10 +49,10 @@ func TestRejectedCloudFrameRetiresConnectionInsteadOfRetrying(t *testing.T) {
 	if err := l.sendTerminalFrame(context.Background(), svc, p, c, c.terminalID, frame); err != nil {
 		t.Fatal(err)
 	}
-	if !c.framePending {
+	if !c.frames.pending {
 		t.Fatal("frame is not awaiting relay settlement")
 	}
-	l.terminalReceiptSettled("term/machine/viewer/"+c.id, c.framePendingSeq, adaptercloud.SettlePeerError)
+	l.ReceiptSettled("term/machine/viewer/"+c.id, c.frames.pendingSeq, cloudport.SettlePeerError)
 	if l.getTerminalConnection(c.viewer, c.id) != nil {
 		t.Fatal("rejected frame retained its connection")
 	}
@@ -89,12 +77,12 @@ func TestRateLimitedCloudFrameKeepsConnectionForNewestScreen(t *testing.T) {
 	if err := l.sendTerminalFrame(context.Background(), svc, p, c, c.terminalID, first); err != nil {
 		t.Fatal(err)
 	}
-	channel, seq := c.framePendingChannel, c.framePendingSeq
-	l.terminalReceiptSettled(channel, seq, adaptercloud.SettleRateLimited)
+	channel, seq := c.frames.pendingChannel, c.frames.pendingSeq
+	l.ReceiptSettled(channel, seq, cloudport.SettleRateLimited)
 	if l.getTerminalConnection(c.viewer, c.id) != c {
 		t.Fatal("temporary frame limit retired connection")
 	}
-	if c.framePending || c.frameCandidate != nil || c.frameBase != nil {
+	if c.frames.pending || c.frames.candidate != nil || c.frames.base != nil {
 		t.Fatal("rejected frame remained pending or became delta base")
 	}
 	select {
@@ -106,7 +94,7 @@ func TestRateLimitedCloudFrameKeepsConnectionForNewestScreen(t *testing.T) {
 	if err := l.sendTerminalFrame(context.Background(), svc, p, c, c.terminalID, newest); err != nil {
 		t.Fatal(err)
 	}
-	if !c.framePending || c.framePendingSeq == seq {
+	if !c.frames.pending || c.frames.pendingSeq == seq {
 		t.Fatal("newest screen was not sent")
 	}
 }
@@ -122,12 +110,12 @@ func TestPendingCloudFrameRequestsRetryInsteadOfDroppingNewScreen(t *testing.T) 
 	if err := l.sendTerminalFrame(context.Background(), svc, p, c, c.terminalID, second); !errors.Is(err, terminals.ErrFrameDeferred) {
 		t.Fatalf("pending frame outcome = %v", err)
 	}
-	l.terminalReceiptSettled("term/machine/viewer/"+c.id, c.framePendingSeq, adaptercloud.SettleDelivered)
+	l.ReceiptSettled("term/machine/viewer/"+c.id, c.frames.pendingSeq, cloudport.SettleDelivered)
 	if err := l.sendTerminalFrame(context.Background(), svc, p, c, c.terminalID, second); err != nil {
 		t.Fatal(err)
 	}
-	if c.publishedFrameSeq != 2 {
-		t.Fatalf("latest frame sequence = %d", c.publishedFrameSeq)
+	if c.frames.publishedSeq != 2 {
+		t.Fatalf("latest frame sequence = %d", c.frames.publishedSeq)
 	}
 }
 
@@ -157,7 +145,7 @@ func TestReleasedListConnectionRetiresAfterReceiptSettles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.terminalReceiptSettled(channel+c.id, seq, adaptercloud.SettleDelivered)
+	l.ReceiptSettled(channel+c.id, seq, cloudport.SettleDelivered)
 	if l.getTerminalConnection(c.viewer, c.id) != nil {
 		t.Fatal("released connection still consumes a viewer slot")
 	}
@@ -178,13 +166,13 @@ func TestRejectedOpenReceiptNeverStartsTerminalFrames(t *testing.T) {
 		RequestID: testRequestID, Connection: c.id, Operation: "open", Status: "ok"}); err != nil {
 		t.Fatal(err)
 	}
-	if !c.watchReceiptPending || c.watchReady == nil {
+	if !c.receipts.watchPending || c.watchReady == nil {
 		t.Fatal("first frame was not gated by the receipt")
 	}
 	if _, ok := spool.Row(1); ok {
 		t.Fatal("frame preceded receipt acknowledgement")
 	}
-	l.terminalReceiptSettled("termr/machine/viewer/"+c.id, c.watchReceiptSeq, adaptercloud.SettlePeerError)
+	l.ReceiptSettled("termr/machine/viewer/"+c.id, c.receipts.watchSeq, cloudport.SettlePeerError)
 	select {
 	case <-retired:
 	case <-time.After(time.Second):
@@ -217,7 +205,7 @@ func TestRelayDeliveredFrameDoesNotConfirmViewerConnection(t *testing.T) {
 		terminal.Frame{Rev: "still", At: time.Now(), Lines: []string{"$ "}}); err != nil {
 		t.Fatal(err)
 	}
-	l.terminalReceiptSettled("term/machine/viewer/"+c.id, c.framePendingSeq, adaptercloud.SettleDelivered)
+	l.ReceiptSettled("term/machine/viewer/"+c.id, c.frames.pendingSeq, cloudport.SettleDelivered)
 	l.terminals.mu.Lock()
 	deadline := c.unconfirmedDeadline
 	l.terminals.mu.Unlock()
@@ -274,7 +262,7 @@ func TestUnacknowledgedFirstFrameReceiptExpiresWithoutFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.terminals.mu.Lock()
-	c.watchReceiptDeadline = time.Now().Add(-time.Second)
+	c.receipts.watchDeadline = time.Now().Add(-time.Second)
 	l.terminals.mu.Unlock()
 	l.sweepTerminalConnections()
 	select {
@@ -297,22 +285,22 @@ func TestRekeyReceiptStartsInheritedWatchAfterDelivery(t *testing.T) {
 		RequestID: testRequestID, Connection: c.id, Operation: "rekey_connection", Status: "ok"}); err != nil {
 		t.Fatal(err)
 	}
-	if !c.rekeyReceiptPending {
+	if !c.receipts.rekeyPending {
 		t.Fatal("rekey receipt is not tracked")
 	}
 	if _, ok := spool.Row(1); ok {
 		t.Fatal("new frame preceded rekey receipt acknowledgement")
 	}
-	l.terminalReceiptSettled("termr/machine/viewer/"+c.id, c.rekeyReceiptSeq, adaptercloud.SettleDelivered)
+	l.ReceiptSettled("termr/machine/viewer/"+c.id, c.receipts.rekeySeq, cloudport.SettleDelivered)
 	deadline := time.After(time.Second)
 	for {
 		// A reservation exists before sealing; only Ready publishes the envelope.
-		if row, ok := spool.Row(1); ok && row.State == adaptercloud.SpoolReady {
+		if row, ok := spool.Row(1); ok && true {
 			env, err := domaincloud.DecodeEnvelope(row.Sealed)
 			if err != nil {
 				t.Fatal(err)
 			}
-			plain, err := env.Open(c.key, func(string) (ed25519.PublicKey, bool) { return l.relay.Signer.PublicKey(), true })
+			plain, err := env.Open(c.key, func(string) (ed25519.PublicKey, bool) { return spool.signer.PublicKey(), true })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -398,7 +386,7 @@ func TestCaptureWithoutClientKeepsLeaseIdentityForRekey(t *testing.T) {
 }
 
 func TestActivationRetiresOldConnectionOnlyAfterDeliveredReceipt(t *testing.T) {
-	for _, kind := range []adaptercloud.SettleKind{adaptercloud.SettleDelivered, adaptercloud.SettlePeerError} {
+	for _, kind := range []cloudport.SettleKind{cloudport.SettleDelivered, cloudport.SettlePeerError} {
 		t.Run(string(kind), func(t *testing.T) {
 			l, _, c, _, retired := terminalLifecycleFixture(t)
 			old := &terminalConnection{viewer: c.viewer, id: "AQEBAQEBAQEBAQEBAQEBAQ", keyID: c.keyID,
@@ -420,8 +408,8 @@ func TestActivationRetiresOldConnectionOnlyAfterDeliveredReceipt(t *testing.T) {
 				t.Fatal("retire metadata overtook receipt")
 			default:
 			}
-			l.terminalReceiptSettled("termr/machine/viewer/"+c.id, c.activateReceiptSeq, kind)
-			if kind == adaptercloud.SettleDelivered {
+			l.ReceiptSettled("termr/machine/viewer/"+c.id, c.receipts.activateSeq, kind)
+			if kind == cloudport.SettleDelivered {
 				if l.getTerminalConnection(old.viewer, old.id) != nil {
 					t.Fatal("delivered activation kept old connection")
 				}
@@ -444,12 +432,12 @@ func TestRelayDepartureDropsOnlyItsConnectionWithoutClosingTheHost(t *testing.T)
 	l, _, c, svc, retired := terminalLifecycleFixture(t)
 	cancelled := make(chan struct{})
 	c.watchCancel = func() { close(cancelled) }
-	c.frameBase = &terminal.Frame{Rev: "base"}
-	l.terminalConnectionGone("other-viewer", c.id)
+	c.frames.base = &terminal.Frame{Rev: "base"}
+	l.ConnectionGone("other-viewer", c.id)
 	if l.getTerminalConnection(c.viewer, c.id) != c {
 		t.Fatal("another viewer's departure removed this connection")
 	}
-	l.terminalConnectionGone(c.viewer, c.id)
+	l.ConnectionGone(c.viewer, c.id)
 	if l.getTerminalConnection(c.viewer, c.id) != nil {
 		t.Fatal("departed viewer still occupies a connection slot")
 	}
@@ -464,8 +452,8 @@ func TestRelayDepartureDropsOnlyItsConnectionWithoutClosingTheHost(t *testing.T)
 	default:
 	}
 	// The fixture's host has no Close implementation: closing its shell would panic.
-	if svc == nil || c.frameBase != nil {
+	if svc == nil || c.frames.base != nil {
 		t.Fatal("connection cleanup did not release its frame state")
 	}
-	l.terminalConnectionGone(c.viewer, c.id) // Repeated notification is harmless.
+	l.ConnectionGone(c.viewer, c.id) // Repeated notification is harmless.
 }

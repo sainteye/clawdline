@@ -1,4 +1,4 @@
-package cloud
+package terminal
 
 import (
 	"bytes"
@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"io"
 	"strings"
 	"time"
@@ -19,9 +20,9 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
-func (l *Link) terminalOperation(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) terminalOperation(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	c *terminalConnection, req terminalRequest) (any, error) {
-	if err := l.verifyTerminalOperationScope(p, req); err != nil {
+	if err := s.verifyTerminalOperationScope(p, req); err != nil {
 		return nil, err
 	}
 	id := terminal.ID(req.TerminalID)
@@ -30,27 +31,27 @@ func (l *Link) terminalOperation(ctx context.Context, svc *terminals.Service, p 
 	}
 	switch req.Operation {
 	case "activate_connection":
-		return l.terminalOpActivate(p, c, req)
+		return s.terminalOpActivate(p, c, req)
 	case "list":
-		return l.terminalOpList(ctx, svc, p, req)
+		return s.terminalOpList(ctx, svc, p, req)
 	case "open":
-		return l.terminalOpOpen(ctx, svc, p, c, req)
+		return s.terminalOpOpen(ctx, svc, p, c, req)
 	case "read", "capture":
-		return l.terminalOpReadOrCapture(ctx, svc, p, c, id, req)
+		return s.terminalOpReadOrCapture(ctx, svc, p, c, id, req)
 	case "history":
-		return l.terminalOpHistory(ctx, svc, p, id, req)
+		return s.terminalOpHistory(ctx, svc, p, id, req)
 	case "control":
-		return l.terminalOpControl(ctx, svc, p, c, id, req)
+		return s.terminalOpControl(ctx, svc, p, c, id, req)
 	case "input", "paste":
-		return l.terminalOpInputOrPaste(ctx, svc, p, id, req)
+		return s.terminalOpInputOrPaste(ctx, svc, p, id, req)
 	case "resize":
-		return l.terminalOpResize(ctx, svc, p, id, req)
+		return s.terminalOpResize(ctx, svc, p, id, req)
 	case "close":
-		return l.terminalOpClose(ctx, svc, p, id, req)
+		return s.terminalOpClose(ctx, svc, p, id, req)
 	case "renew_connection":
 		// The connection key has an absolute ten-minute lifetime. Renewal is
 		// an authenticated liveness query, not a way to extend that lifetime.
-		return l.connectionResult(c), nil
+		return s.connectionResult(c), nil
 	case "release_connection":
 		return map[string]any{"released": true}, nil
 	default:
@@ -67,7 +68,7 @@ func operationOmitsTerminalID(op string) bool {
 	}
 }
 
-func (l *Link) verifyTerminalOperationScope(p terminals.Principal, req terminalRequest) error {
+func (s *Service) verifyTerminalOperationScope(p terminals.Principal, req terminalRequest) error {
 	// Carrier choice does not grant operation authority. The shared service
 	// repeats this check after its lane waits; this check also protects custom
 	// in-process terminal providers that predate the operation callback.
@@ -81,10 +82,13 @@ func (l *Link) verifyTerminalOperationScope(p terminals.Principal, req terminalR
 			effect = body.Action != ""
 		}
 	}
-	if !effect || l.pinned == nil {
+	if !effect {
 		return nil
 	}
-	scope, err := l.pinned.ViewerScope(p.Device)
+	scope, enforced, err := s.host.ViewerScope(p.Device)
+	if !enforced {
+		return nil
+	}
 	if err != nil {
 		return terminal.Refuse(terminal.CodeForbidden, "the viewer grant cannot be verified")
 	}
@@ -94,7 +98,7 @@ func (l *Link) verifyTerminalOperationScope(p terminals.Principal, req terminalR
 	return nil
 }
 
-func (l *Link) terminalOpActivate(p terminals.Principal, c *terminalConnection, req terminalRequest) (any, error) {
+func (s *Service) terminalOpActivate(p terminals.Principal, c *terminalConnection, req terminalRequest) (any, error) {
 	var body struct {
 		OldConnection string `json:"old_connection"`
 		FirstFrameSeq uint64 `json:"first_frame_seq"`
@@ -102,14 +106,14 @@ func (l *Link) terminalOpActivate(p terminals.Principal, c *terminalConnection, 
 	if !strictTerminalBody(req.Body, &body) || !validConnection(body.OldConnection) || body.OldConnection == c.id || body.FirstFrameSeq == 0 {
 		return nil, refuseWithReason("activation_body", terminal.CodeInvalid, "activation body is invalid")
 	}
-	old := l.getTerminalConnection(p.Device, body.OldConnection)
+	old := s.getTerminalConnection(p.Device, body.OldConnection)
 	if old == nil {
 		return nil, refuseWithReason("activation_old_gone", terminal.CodeInvalid, "old connection is unavailable")
 	}
 	// Activation moves this viewer's frames and receipts from the old key to the
 	// new one; it types nothing. The lease is judged on every input, so it is
 	// not asked here.
-	l.terminals.mu.Lock()
+	s.terminals.mu.Lock()
 	reason := ""
 	switch {
 	case !c.rekeyPending:
@@ -118,22 +122,22 @@ func (l *Link) terminalOpActivate(p terminals.Principal, c *terminalConnection, 
 		reason = "activation_other_terminal"
 	case c.client == "" || old.client != c.client:
 		reason = "activation_other_client"
-	case body.FirstFrameSeq > c.publishedFrameSeq:
+	case body.FirstFrameSeq > c.frames.publishedSeq:
 		reason = "activation_frame_unpublished"
 	}
-	l.terminals.mu.Unlock()
+	s.terminals.mu.Unlock()
 	if reason != "" {
 		return nil, refuseWithReason(reason, terminal.CodeInvalid, "the new connection's terminal, client or frame is unverified")
 	}
-	if c.carrier == carrierDirect {
+	if c.probe.carrier == carrierDirect {
 		// Before the receipt: settling it closes the old connection, and the
 		// peer must not go with it.
-		l.moveDirectOwner(p.Device, c.id)
+		s.direct.moveOwner(p.Device, c.id)
 	}
 	return map[string]any{"connection": c.id, "retired_connection": old.id}, nil
 }
 
-func (l *Link) terminalOpList(ctx context.Context, svc *terminals.Service, p terminals.Principal, req terminalRequest) (any, error) {
+func (s *Service) terminalOpList(ctx context.Context, svc *terminals.Service, p terminals.Principal, req terminalRequest) (any, error) {
 	rows, err := svc.List(ctx, p, req.ProjectID)
 	if err != nil {
 		return nil, err
@@ -145,16 +149,16 @@ func (l *Link) terminalOpList(ctx context.Context, svc *terminals.Service, p ter
 	return map[string]any{"terminals": out}, nil
 }
 
-func (l *Link) terminalOpOpen(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) terminalOpOpen(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	c *terminalConnection, req terminalRequest) (any, error) {
 	var body struct {
 		Cols int `json:"cols"`
 		Rows int `json:"rows"`
 	}
-	if !strictTerminalBody(req.Body, &body) || body.Cols <= 0 || body.Rows <= 0 || l.opts.TerminalProject == nil {
+	if !strictTerminalBody(req.Body, &body) || body.Cols <= 0 || body.Rows <= 0 {
 		return nil, terminal.Refuse(terminal.CodeInvalid, "open needs project_id, cols and rows")
 	}
-	dir, ok := l.opts.TerminalProject(ctx, req.ProjectID)
+	dir, ok := s.host.TerminalProject(ctx, req.ProjectID)
 	if !ok {
 		return nil, terminal.Refuse(terminal.CodeInvalid, "project_id is unknown")
 	}
@@ -166,19 +170,19 @@ func (l *Link) terminalOpOpen(ctx context.Context, svc *terminals.Service, p ter
 	if err != nil {
 		return nil, err
 	}
-	if err := l.watchTerminal(ctx, svc, p, c, t.ID, req.Client); err != nil {
+	if err := s.watchTerminal(ctx, svc, p, c, t.ID, req.Client); err != nil {
 		return nil, err
 	}
 	return cloudWireTerminal(row, p, req.Client), nil
 }
 
-func (l *Link) terminalOpReadOrCapture(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) terminalOpReadOrCapture(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	c *terminalConnection, id terminal.ID, req terminalRequest) (any, error) {
 	row, err := svc.Find(ctx, p, id)
 	if err != nil {
 		return nil, err
 	}
-	if err := l.watchTerminal(ctx, svc, p, c, id, req.Client); err != nil {
+	if err := s.watchTerminal(ctx, svc, p, c, id, req.Client); err != nil {
 		return nil, err
 	}
 	if req.Operation == "capture" {
@@ -187,7 +191,7 @@ func (l *Link) terminalOpReadOrCapture(ctx context.Context, svc *terminals.Servi
 	return cloudWireTerminal(row, p, req.Client), nil
 }
 
-func (l *Link) terminalOpHistory(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) terminalOpHistory(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	id terminal.ID, req terminalRequest) (any, error) {
 	var body struct {
 		Lines int `json:"lines"`
@@ -205,7 +209,7 @@ func (l *Link) terminalOpHistory(ctx context.Context, svc *terminals.Service, p 
 	return boundedCloudHistory(lines, req)
 }
 
-func (l *Link) terminalOpControl(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) terminalOpControl(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	c *terminalConnection, id terminal.ID, req terminalRequest) (any, error) {
 	if req.Client == "" {
 		return nil, terminal.Refuse(terminal.CodeInvalid, "control needs client")
@@ -231,17 +235,17 @@ func (l *Link) terminalOpControl(ctx context.Context, svc *terminals.Service, p 
 	}
 	unknown := control.Held && control.Holder.Device == p.Device && control.Client == req.Client && control.Unknown
 	if control.Held && control.Holder.Device == p.Device && control.Client == req.Client {
-		l.terminals.mu.Lock()
-		if l.terminals.connections[terminalConnectionID(c.viewer, c.id)] == c {
+		s.terminals.mu.Lock()
+		if s.terminals.connections[terminalConnectionID(c.viewer, c.id)] == c {
 			c.client = req.Client
 		}
-		l.terminals.mu.Unlock()
+		s.terminals.mu.Unlock()
 	}
-	return map[string]any{"machine_incarnation": l.machineIncarnation,
+	return map[string]any{"machine_incarnation": s.machineIncarnation,
 		"control": cloudWireControl(control, p, req.Client), "input_state_unknown": unknown}, nil
 }
 
-func (l *Link) terminalOpInputOrPaste(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) terminalOpInputOrPaste(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	id terminal.ID, req terminalRequest) (any, error) {
 	if req.Client == "" || req.Epoch == 0 || req.Seq == 0 {
 		return nil, terminal.Refuse(terminal.CodeInvalid, "input needs client, epoch and seq")
@@ -274,7 +278,7 @@ func (l *Link) terminalOpInputOrPaste(ctx context.Context, svc *terminals.Servic
 	return map[string]any{"applied_through": applied, "duplicate": dup}, nil
 }
 
-func (l *Link) terminalOpResize(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) terminalOpResize(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	id terminal.ID, req terminalRequest) (any, error) {
 	var body struct {
 		Cols int `json:"cols"`
@@ -289,7 +293,7 @@ func (l *Link) terminalOpResize(ctx context.Context, svc *terminals.Service, p t
 	return map[string]any{"ok": true}, nil
 }
 
-func (l *Link) terminalOpClose(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) terminalOpClose(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	id terminal.ID, req terminalRequest) (any, error) {
 	if req.Client == "" || req.Epoch == 0 {
 		return nil, terminal.Refuse(terminal.CodeInvalid, "close needs client and epoch")
@@ -380,10 +384,10 @@ func terminalScreenHash(lines []string) (string, bool) {
 }
 
 func terminalDeltaPayload(id terminal.ID, c *terminalConnection, seq uint64, frame terminal.Frame) ([]byte, bool) {
-	base := c.frameBase
-	if base == nil || !c.frameDeltaV1 || base.Cols != frame.Cols || base.Rows != frame.Rows ||
-		base.Modes.Alt != frame.Modes.Alt || len(base.Lines) != len(frame.Lines) || c.frameBaseSeq == 0 ||
-		c.frameBaseTerminalID != id ||
+	base := c.frames.base
+	if base == nil || !c.frames.deltaV1 || base.Cols != frame.Cols || base.Rows != frame.Rows ||
+		base.Modes.Alt != frame.Modes.Alt || len(base.Lines) != len(frame.Lines) || c.frames.baseSeq == 0 ||
+		c.frames.baseTerminalID != id ||
 		frame.At.Sub(base.At) >= CloudTerminalFrameHeartbeatSecondsLimit*time.Second {
 		return nil, false
 	}
@@ -399,30 +403,30 @@ func terminalDeltaPayload(id terminal.ID, c *terminalConnection, seq uint64, fra
 	}
 	wire := cloudWireFrame(frame)
 	payload, err := json.Marshal(map[string]any{"v": 1, "type": "terminal_frame_delta", "terminal_id": string(id),
-		"connection": c.id, "frame_seq": seq, "base_seq": c.frameBaseSeq, "base_rev": base.Rev,
+		"connection": c.id, "frame_seq": seq, "base_seq": c.frames.baseSeq, "base_rev": base.Rev,
 		"captured_at": wire.At, "rev": wire.Rev, "at": wire.At, "cols": wire.Cols, "rows": wire.Rows,
 		"dead": wire.Dead, "cursor": wire.Cursor, "modes": wire.Modes,
 		"changed_rows": changed, "screen_hash": hash})
 	return payload, err == nil
 }
 
-func (l *Link) watchTerminal(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) watchTerminal(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	c *terminalConnection, id terminal.ID, client string) error {
 	if client == "" {
-		l.terminals.mu.Lock()
+		s.terminals.mu.Lock()
 		if c.terminalID == id {
 			client = c.client
 		}
-		l.terminals.mu.Unlock()
+		s.terminals.mu.Unlock()
 	}
 	watch, err := svc.Watch(ctx, p, id, client)
 	if err != nil {
 		return err
 	}
 	watchCtx, cancel := context.WithCancel(context.Background())
-	l.terminals.mu.Lock()
-	if l.terminals.connections[terminalConnectionID(c.viewer, c.id)] != c || c.denied {
-		l.terminals.mu.Unlock()
+	s.terminals.mu.Lock()
+	if s.terminals.connections[terminalConnectionID(c.viewer, c.id)] != c || c.denied {
+		s.terminals.mu.Unlock()
 		watch.Stop()
 		cancel()
 		return context.Canceled
@@ -432,7 +436,7 @@ func (l *Link) watchTerminal(ctx context.Context, svc *terminals.Service, p term
 	}
 	ready := make(chan struct{})
 	c.watchCancel, c.watchReady, c.terminalID, c.client = cancel, ready, id, client
-	l.terminals.mu.Unlock()
+	s.terminals.mu.Unlock()
 	go func() {
 		defer watch.Stop()
 		select {
@@ -444,109 +448,110 @@ func (l *Link) watchTerminal(ctx context.Context, svc *terminals.Service, p term
 			if e.Kind != terminals.EventFrame {
 				return nil
 			}
-			return l.sendTerminalFrame(watchCtx, svc, p, c, id, e.Frame)
+			return s.sendTerminalFrame(watchCtx, svc, p, c, id, e.Frame)
 		})
 	}()
 	return nil
 }
 
-func (l *Link) sendTerminalFrame(ctx context.Context, svc *terminals.Service, p terminals.Principal,
+func (s *Service) sendTerminalFrame(ctx context.Context, svc *terminals.Service, p terminals.Principal,
 	c *terminalConnection, id terminal.ID, frame terminal.Frame) error {
 	if err := svc.Allow(p); terminals.Unverified(err) {
 		return terminals.ErrFrameDeferred
 	} else if err != nil {
-		l.revokeRegisteredTerminal(ctx, c)
+		s.revokeRegisteredTerminal(ctx, c)
 		return err
 	}
-	l.terminals.mu.Lock()
-	if l.terminals.connections[terminalConnectionID(c.viewer, c.id)] != c || c.terminalID != id ||
-		!c.expires.After(l.opts.Now()) || c.denied {
-		l.terminals.mu.Unlock()
+	s.terminals.mu.Lock()
+	if s.terminals.connections[terminalConnectionID(c.viewer, c.id)] != c || c.terminalID != id ||
+		!c.expires.After(s.now()) || c.denied {
+		s.terminals.mu.Unlock()
 		return context.Canceled
 	}
-	if c.framePending {
-		l.terminals.mu.Unlock()
+	if c.frames.pending {
+		s.terminals.mu.Unlock()
 		return terminals.ErrFrameDeferred
 	}
-	c.frameSeq++
-	seq := c.frameSeq
-	deltaState := terminalConnection{id: c.id, frameDeltaV1: c.frameDeltaV1,
-		frameBase: c.frameBase, frameBaseSeq: c.frameBaseSeq, frameBaseTerminalID: c.frameBaseTerminalID}
-	l.terminals.mu.Unlock()
+	c.frames.seq++
+	seq := c.frames.seq
+	deltaState := terminalConnection{id: c.id, frames: framePipeline{
+		deltaV1: c.frames.deltaV1, base: c.frames.base, baseSeq: c.frames.baseSeq, baseTerminalID: c.frames.baseTerminalID,
+	}}
+	s.terminals.mu.Unlock()
 	payload, err := json.Marshal(map[string]any{"v": 1, "type": "terminal_frame",
 		"terminal_id": string(id), "connection": c.id, "frame_seq": seq,
 		"captured_at": float64(frame.At.UnixMilli()) / 1000, "frame": cloudWireFrame(frame)})
 	if err != nil {
 		return err
 	}
-	channel := "term/" + l.identity.MachineID + "/" + c.viewer + "/" + c.id
+	channel := "term/" + s.host.MachineID() + "/" + c.viewer + "/" + c.id
 	if delta, ok := terminalDeltaPayload(id, &deltaState, seq, frame); ok && len(delta) < len(payload) {
 		payload = delta
-		channel = "termd/" + l.identity.MachineID + "/" + c.viewer + "/" + c.id
+		channel = "termd/" + s.host.MachineID() + "/" + c.viewer + "/" + c.id
 	}
 	if err := svc.Allow(p); terminals.Unverified(err) {
 		return terminals.ErrFrameDeferred
 	} else if err != nil {
-		l.revokeRegisteredTerminal(ctx, c)
+		s.revokeRegisteredTerminal(ctx, c)
 		return err
 	}
-	return l.publishTerminalFrame(ctx, c, id, seq, channel, payload, frame)
+	return s.publishTerminalFrame(ctx, c, id, seq, channel, payload, frame)
 }
 
-func (l *Link) publishTerminalFrame(ctx context.Context, c *terminalConnection, id terminal.ID,
+func (s *Service) publishTerminalFrame(ctx context.Context, c *terminalConnection, id terminal.ID,
 	seq uint64, channel string, payload []byte, frame terminal.Frame) error {
-	l.terminals.mu.Lock()
-	if l.terminals.connections[terminalConnectionID(c.viewer, c.id)] != c || c.terminalID != id ||
-		!c.expires.After(l.opts.Now()) || c.denied {
-		l.terminals.mu.Unlock()
+	s.terminals.mu.Lock()
+	if s.terminals.connections[terminalConnectionID(c.viewer, c.id)] != c || c.terminalID != id ||
+		!c.expires.After(s.now()) || c.denied {
+		s.terminals.mu.Unlock()
 		return context.Canceled
 	}
-	if c.framePending {
-		l.terminals.mu.Unlock()
+	if c.frames.pending {
+		s.terminals.mu.Unlock()
 		return terminals.ErrFrameDeferred
 	}
-	if c.carrier == carrierDirect {
+	if c.probe.carrier == carrierDirect {
 		candidate := frame
 		candidate.Lines = append([]string(nil), frame.Lines...)
-		c.framePending = true
-		c.framePendingChannel = carrierDirect
-		c.framePendingAt = l.opts.Now()
-		c.frameCandidate = &candidate
-		c.frameCandidateSeq = seq
-		c.frameCandidateTerminalID = id
-		c.publishedFrameSeq = seq
-		l.terminals.mu.Unlock()
-		if err := l.sendDirectEnvelope(c, channel, domaincloud.ClassStream, payload); err != nil {
-			go l.closeTerminalConnection(c)
+		c.frames.pending = true
+		c.frames.pendingChannel = carrierDirect
+		c.frames.pendingAt = s.now()
+		c.frames.candidate = &candidate
+		c.frames.candidateSeq = seq
+		c.frames.candidateTerminalID = id
+		c.frames.publishedSeq = seq
+		s.terminals.mu.Unlock()
+		if err := s.sendDirectEnvelope(c, channel, domaincloud.ClassStream, payload); err != nil {
+			go s.closeTerminalConnection(c)
 			return err
 		}
 		return nil
 	}
-	if l.relay == nil {
-		l.terminals.mu.Unlock()
-		return ErrRelayNotReady
+	if !s.host.HasRelay() {
+		s.terminals.mu.Unlock()
+		return cloudport.ErrRelayNotReady
 	}
-	envelopeSeq, err := l.relay.PublishTracked(ctx, Outbound{Channel: channel,
+	envelopeSeq, err := s.host.PublishTracked(ctx, cloudport.TerminalOutbound{Channel: channel,
 		Class: string(domaincloud.ClassStream), Payload: payload, Key: c.key, KeyID: c.keyID})
 	if err != nil && strings.HasPrefix(channel, "termd/") {
 		payload, _ = json.Marshal(map[string]any{"v": 1, "type": "terminal_frame",
 			"terminal_id": string(id), "connection": c.id, "frame_seq": seq,
 			"captured_at": float64(frame.At.UnixMilli()) / 1000, "frame": cloudWireFrame(frame)})
-		channel = "term/" + l.identity.MachineID + "/" + c.viewer + "/" + c.id
-		envelopeSeq, err = l.relay.PublishTracked(ctx, Outbound{Channel: channel,
+		channel = "term/" + s.host.MachineID() + "/" + c.viewer + "/" + c.id
+		envelopeSeq, err = s.host.PublishTracked(ctx, cloudport.TerminalOutbound{Channel: channel,
 			Class: string(domaincloud.ClassStream), Payload: payload, Key: c.key, KeyID: c.keyID})
 	}
 	if err == nil {
-		c.framePending = true
-		c.framePendingSeq = envelopeSeq
-		c.framePendingChannel = channel
+		c.frames.pending = true
+		c.frames.pendingSeq = envelopeSeq
+		c.frames.pendingChannel = channel
 		candidate := frame
 		candidate.Lines = append([]string(nil), frame.Lines...)
-		c.frameCandidate = &candidate
-		c.frameCandidateSeq = seq
-		c.frameCandidateTerminalID = id
-		c.publishedFrameSeq = seq
+		c.frames.candidate = &candidate
+		c.frames.candidateSeq = seq
+		c.frames.candidateTerminalID = id
+		c.frames.publishedSeq = seq
 	}
-	l.terminals.mu.Unlock()
+	s.terminals.mu.Unlock()
 	return err
 }

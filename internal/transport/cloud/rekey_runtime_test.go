@@ -431,10 +431,14 @@ func TestRuntimeRetiredDirectFrameIsRefusedAtSend(t *testing.T) {
 	if _, err := rc.RevokeViewer("A"); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(directMessage{T: "env", E: json.RawMessage(`{"key_id":"` + old.KeyID + `"}`)})
-	peer := &directPeer{l: l, viewer: "B"}
-	if err := peer.send(raw); err != domaincloud.ErrKeyEpochRegress {
-		t.Fatalf("retired frame reached carrier: %v", err)
+	used, err := l.TerminalHost().UseContentKey(func(state domaincloud.ContentKeyState) error {
+		if state.Sendable(old.KeyID) {
+			return errors.New("retired key remained sendable")
+		}
+		return domaincloud.ErrKeyEpochRegress
+	})
+	if !used || err != domaincloud.ErrKeyEpochRegress {
+		t.Fatalf("retired frame reached carrier: used=%v err=%v", used, err)
 	}
 }
 

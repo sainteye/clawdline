@@ -20,12 +20,6 @@ import (
 type cloudTerminalGrantStub struct{ allowed, unverified bool }
 
 func (s *cloudTerminalGrantStub) Status() cloud.Status { return cloud.Status{Enabled: true} }
-func (s *cloudTerminalGrantStub) PinnedTerminalViewer(device string) (string, bool) {
-	if s.allowed && device == "cloud-viewer" {
-		return "Cloud viewer", true
-	}
-	return "", false
-}
 func (s *cloudTerminalGrantStub) TerminalViewerAccess(device string) error {
 	if s.unverified {
 		return terminal.Refuse(terminal.CodeBusy, "the device roster could not be read")

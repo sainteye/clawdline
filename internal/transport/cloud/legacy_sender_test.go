@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
+	cloudterminal "github.com/sainteye/clawdline/internal/transport/cloud/terminal"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -48,10 +49,11 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := &Link{readSettings: testReadSettingsFile(file), settings: cloudport.Settings{Enabled: true}, opts: LinkOptions{Now: time.Now},
-		pinned:           adaptercloud.NewPinnedStore(t.TempDir()),
-		roster:           adaptercloud.NewRoster(server.URL, "credential", time.Now),
-		identity:         adaptercloud.Identity{MachineID: "machine"},
-		terminalRequests: make(chan Inbound, 2), terminalRefusals: make(chan Inbound, 2)}
+		pinned:   adaptercloud.NewPinnedStore(t.TempDir()),
+		roster:   adaptercloud.NewRoster(server.URL, "credential", time.Now),
+		identity: adaptercloud.Identity{MachineID: "machine"}}
+	termSvc := cloudterminal.New(l.TerminalHost())
+	l.SetTerminalIngress(termSvc)
 	if err := l.roster.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +65,7 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 		PublicKeyFor: l.publicKeyFor,
 		Inbound: func(env domaincloud.Envelope, plain []byte, verifiedKey ed25519.PublicKey) {
 			opened++
-			l.deliverTerminal(Inbound{Channel: env.Ch, Class: string(env.Class), Sender: env.Sender,
+			termSvc.Deliver(cloudport.TerminalInbound{Channel: env.Ch, Class: string(env.Class), Sender: env.Sender,
 				Sequence: env.Seq, Plaintext: plain, VerifiedKey: verifiedKey})
 		},
 	})
@@ -95,8 +97,8 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 	if l.authority(context.Background(), "viewer", nil, true).RosterAllowsSender {
 		t.Fatal("account membership without an envelope's verified key granted a command")
 	}
-	if !l.TerminalViewerAllowed("viewer") {
-		t.Fatal("the decrypted legacy terminal envelope did not grant terminal authority")
+	if err := l.TerminalViewerAccess("viewer"); err != nil {
+		t.Fatalf("the decrypted legacy terminal envelope did not grant terminal authority: %v", err)
 	}
 	if transport.AcceptDirect("viewer", seal(2, otherSecret)) || opened != 1 {
 		t.Fatal("account login without this machine's content key reached its commands")
