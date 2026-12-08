@@ -50,8 +50,6 @@ func (p *lazyProvider) Open(ctx context.Context, q app.OpenRequest, sink func(co
 	return provider.Open(ctx, q, sink)
 }
 
-// NativeWork carries private functions only. There is no serializable actor,
-// credential or arbitrary-Fence signing entry point in the composition callback.
 type nativeWorkCaps struct {
 	leadBots          bool
 	sharedMemory      bool
@@ -69,16 +67,13 @@ type nativeWorkCaps struct {
 	artifacts         bool
 	background        bool
 	dispatch          bool
-	workStatus        bool
+	workRead          bool
+	workControl       bool
 	browser           bool
 }
 
-type boundDevServers struct {
-	available func(context.Context) error
-	call      func(context.Context, app.DevServerRequest) (app.DevServerResult, error)
-	publish   func(context.Context, func() error) error
-}
-
+// NativeWork binds one opened turn's allowed host tool surface without exposing
+// a serializable actor, credential, or arbitrary-Fence signing entry point.
 type NativeWork struct {
 	scope           *toolScope
 	turnID          string
@@ -130,21 +125,21 @@ func (w NativeWork) ToolVisible(name string) bool {
 }
 
 func (w NativeWork) DevServersAvailable(ctx context.Context) error {
-	if w.devServers == nil || w.devServers.available == nil {
+	if w.devServers == nil {
 		return failure(pa.Unsupported, "server_tools")
 	}
 	return w.devServers.available(ctx)
 }
 
 func (w NativeWork) PublishDevServers(ctx context.Context, publish func() error) error {
-	if w.devServers == nil || w.devServers.publish == nil {
+	if w.devServers == nil {
 		return failure(pa.Unsupported, "server_publication")
 	}
 	return w.devServers.publish(ctx, publish)
 }
 
 func (w NativeWork) DevServers(ctx context.Context, q app.DevServerRequest) (app.DevServerResult, error) {
-	if w.devServers == nil || w.devServers.call == nil {
+	if w.devServers == nil {
 		return app.DevServerResult{}, failure(pa.Unsupported, "server_tools")
 	}
 	return w.devServers.call(ctx, q)

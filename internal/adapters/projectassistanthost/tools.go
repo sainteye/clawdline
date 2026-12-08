@@ -66,7 +66,7 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 			turnID:          s.turnID,
 			turnFence:       q.Binding.Fence,
 			caps: nativeWorkCaps{
-				workStatus: true,
+				workRead:   true,
 				memoryRead: true,
 				artifacts:  true,
 			},
@@ -82,7 +82,7 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 	s.bindLeadCharterTools(&tools)
 	s.bindCharterConflictTool(&tools)
 	s.bindSourceApproval(&tools)
-	if err := h.bindServerTools(q, s.life, &tools, s.bound, s.journal); err != nil {
+	if err := s.bindServerTools(&tools); err != nil {
 		s.life.invalidate()
 		return nil, NativeWork{}, err
 	}
@@ -514,9 +514,6 @@ func (w NativeWork) MemoryIndex(ctx context.Context) (app.MemoryIndex, error) {
 }
 
 func (w NativeWork) Memory(ctx context.Context) ([]pa.MemoryEntry, error) {
-	if !w.caps.memoryRead || w.scope == nil {
-		return nil, failure(pa.Disabled, "native_memory")
-	}
 	index, e := w.MemoryIndex(ctx)
 	return index.Entries, e
 }
@@ -768,13 +765,14 @@ func (w NativeWork) dispatchWork(ctx context.Context, id, title, brief string, c
 	return r.DispatchWork(ctx, request)
 }
 
-// bindWorkStatusTools enables the tools that observe and message dispatched work.
+// bindWorkStatusTools enables the tools that observe and control dispatched work.
 func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
-	tools.caps.workStatus = true
+	tools.caps.workRead = true
+	tools.caps.workControl = true
 }
 
 func (w NativeWork) Status(ctx context.Context, taskID string) (pa.WorkLink, error) {
-	if !w.caps.workStatus || w.scope == nil {
+	if !w.caps.workRead || w.scope == nil {
 		return pa.WorkLink{}, failure(pa.Disabled, "native_work")
 	}
 	s := w.scope
@@ -790,7 +788,7 @@ func (w NativeWork) Status(ctx context.Context, taskID string) (pa.WorkLink, err
 }
 
 func (w NativeWork) WorkStatusWithSession(ctx context.Context, taskID string) (app.WorkStatusView, error) {
-	if !w.caps.workStatus || w.scope == nil {
+	if !w.caps.workRead || w.scope == nil {
 		return app.WorkStatusView{}, failure(pa.Disabled, "native_work")
 	}
 	s := w.scope
@@ -806,7 +804,7 @@ func (w NativeWork) WorkStatusWithSession(ctx context.Context, taskID string) (a
 }
 
 func (w NativeWork) WorkReceipt(ctx context.Context, idempotencyKey string) (app.WorkReceipt, error) {
-	if !w.caps.workStatus || w.scope == nil {
+	if !w.caps.workRead || w.scope == nil {
 		return app.WorkReceipt{}, failure(pa.Disabled, "native_work")
 	}
 	s := w.scope

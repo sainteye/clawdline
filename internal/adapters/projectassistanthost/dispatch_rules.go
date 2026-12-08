@@ -3,6 +3,7 @@ package projectassistanthost
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"path/filepath"
 	"strings"
@@ -113,17 +114,17 @@ func (g *dispatchGrants) approved(key pa.BotKey, turnID string) []string {
 	return out
 }
 
-func dispatchRuleTable(h *Host, ctx context.Context) error {
-	_, err := h.o.Database.ExecContext(ctx, dispatchRuleSchema)
+func dispatchRuleTable(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, dispatchRuleSchema)
 	return err
 }
 
 // dispatchRules returns this Bot's saved destination Project IDs and folders.
-func dispatchRules(h *Host, ctx context.Context, key pa.BotKey) (map[string]string, error) {
-	if err := dispatchRuleTable(h, ctx); err != nil {
+func dispatchRules(ctx context.Context, db *sql.DB, key pa.BotKey) (map[string]string, error) {
+	if err := dispatchRuleTable(ctx, db); err != nil {
 		return nil, err
 	}
-	rows, err := h.o.Database.QueryContext(ctx, `SELECT project, folder FROM project_assistant_dispatch_rules WHERE machine=? AND bot=? ORDER BY project LIMIT ?`, key.MachineID, key.BotID, capacity.MaximumBotDispatchRules)
+	rows, err := db.QueryContext(ctx, `SELECT project, folder FROM project_assistant_dispatch_rules WHERE machine=? AND bot=? ORDER BY project LIMIT ?`, key.MachineID, key.BotID, capacity.MaximumBotDispatchRules)
 	if err != nil {
 		return nil, err
 	}
@@ -140,27 +141,27 @@ func dispatchRules(h *Host, ctx context.Context, key pa.BotKey) (map[string]stri
 }
 
 // saveDispatchRule commits the exact rule before the dispatch it allows.
-func saveDispatchRule(h *Host, ctx context.Context, key pa.BotKey, target pa.ProjectResolution) error {
-	if err := dispatchRuleTable(h, ctx); err != nil {
+func saveDispatchRule(ctx context.Context, db *sql.DB, key pa.BotKey, target pa.ProjectResolution) error {
+	if err := dispatchRuleTable(ctx, db); err != nil {
 		return err
 	}
-	rules, err := dispatchRules(h, ctx, key)
+	rules, err := dispatchRules(ctx, db, key)
 	if err != nil {
 		return err
 	}
 	if _, ok := rules[target.Scope.ProjectID]; !ok && len(rules) >= capacity.MaximumBotDispatchRules {
 		return failure(pa.CapacityFull, "dispatch_rules")
 	}
-	_, err = h.o.Database.ExecContext(ctx, `INSERT INTO project_assistant_dispatch_rules(machine,bot,project,folder) VALUES(?,?,?,?) ON CONFLICT(machine,bot,project) DO UPDATE SET folder=excluded.folder`,
+	_, err = db.ExecContext(ctx, `INSERT INTO project_assistant_dispatch_rules(machine,bot,project,folder) VALUES(?,?,?,?) ON CONFLICT(machine,bot,project) DO UPDATE SET folder=excluded.folder`,
 		key.MachineID, key.BotID, target.Scope.ProjectID, filepath.Base(target.Directory))
 	return err
 }
 
-func removeDispatchRule(h *Host, ctx context.Context, key pa.BotKey, projectID string) error {
-	if err := dispatchRuleTable(h, ctx); err != nil {
+func removeDispatchRule(ctx context.Context, db *sql.DB, key pa.BotKey, projectID string) error {
+	if err := dispatchRuleTable(ctx, db); err != nil {
 		return err
 	}
-	_, err := h.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_dispatch_rules WHERE machine=? AND bot=? AND project=?`, key.MachineID, key.BotID, projectID)
+	_, err := db.ExecContext(ctx, `DELETE FROM project_assistant_dispatch_rules WHERE machine=? AND bot=? AND project=?`, key.MachineID, key.BotID, projectID)
 	return err
 }
 
@@ -181,7 +182,7 @@ type dispatchAsk struct {
 // again. An unanswered card keeps the turn waiting; expiry never dispatches.
 func askDispatch(h *Host, ctx context.Context, r *app.Engine, q dispatchAsk) error {
 	key := q.Fence.Key
-	rules, err := dispatchRules(h, ctx, key)
+	rules, err := dispatchRules(ctx, h.o.Database, key)
 	if err != nil {
 		return err
 	}
@@ -240,7 +241,7 @@ func dispatchChoice(h *Host, ctx context.Context, key pa.BotKey, id string, opti
 	switch option.ID {
 	case dispatchAllowAlways:
 		// The visible, revocable rule is durable before the dispatch it allows.
-		if err := saveDispatchRule(h, ctx, key, target); err != nil {
+		if err := saveDispatchRule(ctx, h.o.Database, key, target); err != nil {
 			return err
 		}
 		fallthrough
