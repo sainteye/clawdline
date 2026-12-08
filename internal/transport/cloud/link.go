@@ -20,36 +20,37 @@ import (
 
 // LinkOptions is everything the wiring needs from the daemon.
 type LinkOptions struct {
-	ContentKeyRuntime bool
-	Dir               string
-	ForeignDirs       []string
-	Handler           http.Handler
-	Receipts          receipt.Store
-	AdmitExecution    func(context.Context, string, string, string) error
-	Sessions          func(context.Context) ([]byte, bool)
-	SessionsFresh     func(context.Context) ([]byte, bool)
-	PromptChanges     <-chan struct{}
-	SessionLook       func(id string)
-	TerminalService   func() (*terminals.Service, error)
-	TerminalProject   func(context.Context, string) (string, bool)
-	OpenSettings      cloudport.SettingsOpener
-	OpenKeys          cloudport.KeyStoreOpener
-	Backend           cloudport.LinkBackend
-	OnContentEpoch    func(cloudport.RekeyHost) (rawRekey func([]byte) error, resume func(domaincloud.RevocationIntent) error, authorityMu *sync.Mutex)
-	Authorize         func(*http.Request)
-	Version           string
-	APILevel          int
-	Log               func(format string, args ...any)
-	Now               func() time.Time
-	QueueDepth        int
-	ReadQueueDepth    int
-	RefusalQueueDepth int
-	SpoolRows         int
-	SpoolBytes        int
-	SpoolChannelBytes int
-	SpoolReceipts     int
-	Health            *connectionhealth.Tracker
-	OnRefusal         func(status int, code, operation, layer, field string)
+	ContentKeyRuntime     bool
+	Dir                   string
+	ForeignDirs           []string
+	Handler               http.Handler
+	Receipts              receipt.Store
+	AdmitExecution        func(context.Context, string, string, string) error
+	Sessions              func(context.Context) ([]byte, bool)
+	SessionsFresh         func(context.Context) ([]byte, bool)
+	PromptChanges         <-chan struct{}
+	SessionLook           func(id string)
+	TerminalService       func() (*terminals.Service, error)
+	TerminalProject       func(context.Context, string) (string, bool)
+	OpenSettings          cloudport.SettingsOpener
+	OpenKeys              cloudport.KeyStoreOpener
+	Backend               cloudport.LinkBackend
+	OnContentEpoch        func(cloudport.RekeyHost) (rawRekey func([]byte) error, resume func(domaincloud.RevocationIntent) error, authorityMu *sync.Mutex)
+	Authorize             func(*http.Request)
+	Version               string
+	APILevel              int
+	Log                   func(format string, args ...any)
+	Now                   func() time.Time
+	QueueDepth            int
+	ReadQueueDepth        int
+	RefusalQueueDepth     int
+	SpoolRows             int
+	SpoolBytes            int
+	SpoolChannelBytes     int
+	SpoolReceipts         int
+	Health                *connectionhealth.Tracker
+	OnRefusal             func(status int, code, operation, layer, field string)
+	OnTransportGeneration func(ctx context.Context, rawTransport any) <-chan struct{}
 }
 
 type linkGeneration struct {
@@ -57,21 +58,24 @@ type linkGeneration struct {
 	authorityMu  *sync.Mutex
 	transport    cloudport.WireTransport
 	relay        *Relay
-	status       cloudport.StatusRecorder
+	service      Service
 	fingerprint  string
 	peerGen      uint64
 }
 
 type linkLifecycle struct {
-	state     string
-	lastErr   string
-	lastErrAt time.Time
-	lastKind  string
-	openErr   error
-	answered  int
-	refused   int
-	stopRun   context.CancelFunc
-	rotated   bool
+	state          string
+	lastErr        string
+	lastErrAt      time.Time
+	lastKind       string
+	openErr        error
+	answered       int
+	refused        int
+	stopRun        context.CancelFunc
+	running        bool
+	signingVersion uint64
+	wiredVersion   uint64
+	recovery       *linkGeneration
 }
 
 type linkIngress struct {
@@ -105,13 +109,12 @@ type Link struct {
 	settings     cloudport.Settings
 	identity     cloudport.Identity
 	keys         cloudport.KeyStore
-	deviceID     string
 	pinned       cloudport.LinkPinnedStore
 	roster       cloudport.Roster
-	service      Service
 	readLane     readLaneLimiter
 	rosterReads  rosterCache
 
+	rotateMu  sync.Mutex
 	mu        sync.Mutex
 	gen       linkGeneration
 	lifecycle linkLifecycle
@@ -133,7 +136,7 @@ const (
 	TerminalDenied
 )
 
-var errRosterReadWait = errors.New("the device roster did not answer in time")
+var errRosterReadWait = errors.New("the device roster read did not finish within its deadline")
 
 // ErrDisabledLink is Run's answer for a link whose switch is off.
 var ErrDisabledLink = errors.New("the cloud line is off in this app's settings")
@@ -164,12 +167,15 @@ func Open(opts LinkOptions) (*Link, error) {
 	if opts.OpenKeys == nil {
 		return link.failOpen(errors.New("cloud key store opener is not configured")), nil
 	}
-	if opts.Backend == nil {
+	if cloudport.IsNilInterface(opts.Backend) {
 		return link.failOpen(errors.New("cloud link backend is not configured")), nil
 	}
 	keys, err := opts.OpenKeys(opts.Dir, opts.ForeignDirs...)
 	if err != nil {
 		return link.failOpen(err), nil
+	}
+	if cloudport.IsNilInterface(keys) {
+		return link.failOpen(errors.New("cloud key store is not configured")), nil
 	}
 	link.keys = keys
 	identity, found, err := opts.Backend.LoadIdentity(keys.Dir())
@@ -233,45 +239,75 @@ func (l *Link) TerminalViewerOperate(device string) error {
 
 // wire builds everything downstream of the keys: the spool, transport, relay,
 // and service callbacks, publishing one consistent generation under l.mu.
+// If another signing-key rotation finishes while wiring, wire rebuilds for the
+// newest persisted signer before publishing l.gen.
 func (l *Link) wire() error {
-	keys, identity, settings, opts := l.keys, l.identity, l.settings, l.opts
 	backend := l.backend()
-	if backend == nil {
+	if cloudport.IsNilInterface(backend) {
 		return errors.New("cloud link backend is not configured")
 	}
+	for {
+		l.mu.Lock()
+		targetVer := l.lifecycle.signingVersion
+		l.mu.Unlock()
+		committed, err := l.wireOnce(backend, targetVer)
+		if err != nil {
+			return err
+		}
+		if committed {
+			return nil
+		}
+	}
+}
+
+func (l *Link) wireContentKey(authorityMu *sync.Mutex) (domaincloud.ContentKey, string, *domaincloud.KeyEpoch, error) {
+	if !l.opts.ContentKeyRuntime {
+		secret, err := domaincloud.LoadOrCreateMasterSecret(l.keys, rand.Reader)
+		return secret, domaincloud.MasterKeyID, nil, err
+	}
+	if authorityMu != nil {
+		authorityMu.Lock()
+		defer authorityMu.Unlock()
+	}
+	if epoch := l.currentGeneration().contentEpoch; epoch != nil {
+		var secret domaincloud.ContentKey
+		keyID := domaincloud.MasterKeyID
+		if state, err := epoch.Current(); err == nil {
+			secret, keyID = state.Key, state.KeyID
+		}
+		return secret, keyID, epoch, nil
+	}
+	state, err := l.keys.LoadOrCreateContentKey(rand.Reader)
+	if errors.Is(err, domaincloud.ErrContentKeyPending) {
+		state, err = l.keys.RecoverContentKey()
+	}
+	if err != nil {
+		return domaincloud.ContentKey{}, "", nil, err
+	}
+	epoch, err := domaincloud.NewKeyEpoch(state)
+	if err != nil {
+		return domaincloud.ContentKey{}, "", nil, err
+	}
+	return state.Key, state.KeyID, epoch, nil
+}
+
+func (l *Link) wireOnce(backend cloudport.LinkBackend, targetVer uint64) (bool, error) {
+	keys, identity, settings, opts := l.keys, l.identity, l.settings, l.opts
 	key, err := domaincloud.LoadOrCreateDeviceKey(keys, rand.Reader)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var (
-		secret           domaincloud.ContentKey
-		epoch            *domaincloud.KeyEpoch
 		rawRekey         func([]byte) error
 		resumeRevocation func(domaincloud.RevocationIntent) error
 		authorityMu      *sync.Mutex
 	)
-	keyID := domaincloud.MasterKeyID
-	if opts.ContentKeyRuntime {
-		state, loadErr := keys.LoadOrCreateContentKey(rand.Reader)
-		if errors.Is(loadErr, domaincloud.ErrContentKeyPending) {
-			state, loadErr = keys.RecoverContentKey()
-		}
-		if loadErr != nil {
-			return loadErr
-		}
-		epoch, err = domaincloud.NewKeyEpoch(state)
-		if err != nil {
-			return err
-		}
-		secret, keyID = state.Key, state.KeyID
-		if opts.OnContentEpoch != nil {
-			rawRekey, resumeRevocation, authorityMu = opts.OnContentEpoch(l.RekeyHost())
-		}
-	} else {
-		secret, err = domaincloud.LoadOrCreateMasterSecret(keys, rand.Reader)
-		if err != nil {
-			return err
-		}
+	if opts.ContentKeyRuntime && opts.OnContentEpoch != nil {
+		rawRekey, resumeRevocation, authorityMu = opts.OnContentEpoch(l.RekeyHost())
+	}
+	secret, keyID, epoch, err := l.wireContentKey(authorityMu)
+	if err != nil {
+		return false, err
 	}
 
 	spool, err := backend.NewSpool(keys.Dir(), identity.MachineID, cloudport.SpoolLimits{
@@ -281,7 +317,10 @@ func (l *Link) wire() error {
 		ReceiptCap:       opts.SpoolReceipts,
 	}, opts.Now)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if cloudport.IsNilInterface(spool) {
+		return false, errors.New("cloud spool is not configured")
 	}
 	status := backend.NewStatusRecorder(opts.Now(), identity, settings.RelayURL)
 	if l.roster == nil {
@@ -354,37 +393,56 @@ func (l *Link) wire() error {
 		Health:        opts.Health,
 	})
 	if err != nil {
-		return err
+		return false, err
+	}
+	if cloudport.IsNilInterface(transport) {
+		return false, errors.New("cloud transport is not configured")
 	}
 	relay.Transport = transport
-
-	l.mu.Lock()
-	l.gen = linkGeneration{
+	candidate := linkGeneration{
 		contentEpoch: epoch,
 		authorityMu:  authorityMu,
 		transport:    transport,
 		relay:        relay,
-		status:       status,
+		service:      buildRelayAndService(l, relay),
 		fingerprint:  key.Fingerprint(),
-		peerGen:      l.gen.peerGen + 1,
 	}
-	l.mu.Unlock()
+	return l.commitGeneration(candidate, targetVer, resumeRevocation)
+}
 
-	if epoch != nil && resumeRevocation != nil {
-		if r, pending, err := keys.PendingRevocation(); err != nil {
-			return err
+func (l *Link) commitGeneration(candidate linkGeneration, targetVer uint64, resumeRevocation func(domaincloud.RevocationIntent) error) (bool, error) {
+	if candidate.authorityMu != nil {
+		candidate.authorityMu.Lock()
+		defer candidate.authorityMu.Unlock()
+	}
+	if candidate.contentEpoch != nil && resumeRevocation != nil {
+		if r, pending, err := l.keys.PendingRevocation(); err != nil {
+			return false, err
 		} else if pending {
-			if err := resumeRevocation(r); err != nil {
-				return err
+			l.mu.Lock()
+			l.lifecycle.recovery = &candidate
+			l.mu.Unlock()
+			err = resumeRevocation(r)
+			l.mu.Lock()
+			l.lifecycle.recovery = nil
+			l.mu.Unlock()
+			if err != nil {
+				return false, err
 			}
 		}
 	}
-
-	bindRelayAndService(l, relay)
-	return nil
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lifecycle.signingVersion != targetVer {
+		return false, nil
+	}
+	candidate.peerGen = l.gen.peerGen + 1
+	l.gen = candidate
+	l.lifecycle.wiredVersion = targetVer
+	return true, nil
 }
 
-func bindRelayAndService(l *Link, relay *Relay) {
+func buildRelayAndService(l *Link, relay *Relay) Service {
 	opts, identity, settings := l.opts, l.identity, l.settings
 	relay.Audience = func(sender string) {
 		if pub := l.ingress.publishOf(&l.mu); pub != nil {
@@ -414,7 +472,7 @@ func bindRelayAndService(l *Link, relay *Relay) {
 		return cloudops.SessionsStated{}, &cloudops.Refusal{Status: 503, Code: "cloud_starting",
 			Message: "This machine has not started publishing its Sessions yet; try again shortly."}
 	}
-	l.service = Service{
+	return Service{
 		MachineID: identity.MachineID,
 		Bridge: cloudops.Bridge{
 			MachineID:              identity.MachineID,
@@ -471,9 +529,11 @@ func bindRelayAndService(l *Link, relay *Relay) {
 func (l *Link) Enabled() bool { return l.settings.Enabled }
 
 // MachineCredentials returns this machine's enrolled identity and API base when
-// Cloud is enabled and enrolled, for daemon-side control-plane clients.
+// Cloud is enabled and enrolled, for daemon-side control-plane adapters only.
+// The machine credential must stay captured by those adapters and never be
+// exposed to HTTP handlers, status JSON, or logs.
 func (l *Link) MachineCredentials() (cloudport.Identity, bool) {
-	if !l.settings.Enabled || !l.identity.Valid() {
+	if !l.settings.Enabled || !l.identity.Valid() || l.settings.APIBase == "" {
 		return cloudport.Identity{}, false
 	}
 	return linkPortIdentity(l.identity, l.settings), true
@@ -498,8 +558,8 @@ func (l *Link) Run(ctx context.Context) error {
 			t.CloseMux()
 		}
 	}()
-	if l.currentGeneration().transport == nil {
-		l.mu.Lock()
+	l.mu.Lock()
+	if l.gen.transport == nil && l.lifecycle.wiredVersion == l.lifecycle.signingVersion {
 		msg := l.lifecycle.lastErr
 		l.mu.Unlock()
 		if msg == "" {
@@ -507,11 +567,33 @@ func (l *Link) Run(ctx context.Context) error {
 		}
 		return errors.New("the cloud line could not be opened: " + msg)
 	}
+	l.lifecycle.running = true
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		l.lifecycle.running = false
+		l.lifecycle.stopRun = nil
+		l.mu.Unlock()
+	}()
 	for {
+		l.mu.Lock()
+		needsWire := l.lifecycle.wiredVersion != l.lifecycle.signingVersion || l.gen.transport == nil
+		l.mu.Unlock()
+		if needsWire {
+			if err := l.wire(); err != nil {
+				l.fail(err)
+				return err
+			}
+			l.logf("cloud: the line is coming back on the rotated key %s", l.Fingerprint())
+		}
 		runCtx, stop := context.WithCancel(ctx)
 		l.mu.Lock()
+		if l.lifecycle.wiredVersion != l.lifecycle.signingVersion {
+			l.mu.Unlock()
+			stop()
+			continue
+		}
 		l.lifecycle.stopRun = stop
-		l.lifecycle.rotated = false
 		l.mu.Unlock()
 
 		err := l.runOnce(runCtx)
@@ -519,18 +601,12 @@ func (l *Link) Run(ctx context.Context) error {
 
 		l.mu.Lock()
 		l.lifecycle.stopRun = nil
-		rotated := l.lifecycle.rotated
-		l.lifecycle.rotated = false
+		needsRewire := l.lifecycle.wiredVersion != l.lifecycle.signingVersion
 		l.mu.Unlock()
 
-		if !rotated || ctx.Err() != nil {
+		if !needsRewire || ctx.Err() != nil {
 			return err
 		}
-		if err := l.wire(); err != nil {
-			l.fail(err)
-			return err
-		}
-		l.logf("cloud: the line is coming back on the rotated key %s", l.Fingerprint())
 	}
 }
 
@@ -549,6 +625,16 @@ func (l *Link) runOnce(ctx context.Context) error {
 		waitTerm := term.Start(termCtx)
 		defer func() { stopTerm(); waitTerm() }()
 	}
+	if l.opts.OnTransportGeneration != nil {
+		botCtx, stopBot := context.WithCancel(ctx)
+		botDone := l.opts.OnTransportGeneration(botCtx, gen.transport.Raw())
+		defer func() {
+			stopBot()
+			if botDone != nil {
+				<-botDone
+			}
+		}()
+	}
 	if err := l.roster.Refresh(ctx); err != nil {
 		l.logf("cloud: the device roster could not be read: %v", err)
 		l.fail(err)
@@ -557,7 +643,7 @@ func (l *Link) runOnce(ctx context.Context) error {
 	answers := make(chan struct{})
 	go func() {
 		defer close(answers)
-		_ = l.runService(ctx)
+		_ = l.runServiceGeneration(ctx, gen)
 	}()
 	go func() {
 		ticker := time.NewTicker(cloudport.RosterRefresh)
@@ -586,7 +672,11 @@ func (l *Link) runOnce(ctx context.Context) error {
 }
 
 func (l *Link) runService(ctx context.Context) error {
-	return newLinkIngressScheduler(l).run(ctx)
+	return l.runServiceGeneration(ctx, l.currentGeneration())
+}
+
+func (l *Link) runServiceGeneration(ctx context.Context, gen linkGeneration) error {
+	return newLinkIngressSchedulerFor(l, gen).run(ctx)
 }
 
 func (l *Link) ReadLaneReadings() (active, waiting capacity.Reading) {
@@ -640,7 +730,7 @@ func (l *Link) fail(err error) {
 		return
 	}
 	var text, kind string
-	if backend := l.backend(); backend != nil {
+	if backend := l.backend(); !cloudport.IsNilInterface(backend) {
 		f := backend.DescribeFailure(err)
 		text, kind = f.Message, f.Kind
 	}

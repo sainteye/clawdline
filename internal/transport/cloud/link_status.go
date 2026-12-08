@@ -197,10 +197,16 @@ func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutc
 		return RotationOutcome{Repair: cost}, ErrRotationUnconfirmed
 	}
 	backend := l.backend()
-	if backend == nil {
+	if cloudport.IsNilInterface(backend) {
 		return RotationOutcome{Repair: cost}, errors.New("cloud link backend is not configured")
 	}
+	l.rotateMu.Lock()
+	defer l.rotateMu.Unlock()
+
 	previous := l.Fingerprint()
+	if cur, found, err := l.keys.DeviceKey(); err == nil && found {
+		previous = cur.Fingerprint()
+	}
 	fresh, err := domaincloud.NewDeviceKey(rand.Reader)
 	if err != nil {
 		return RotationOutcome{Repair: cost}, err
@@ -211,9 +217,11 @@ func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutc
 		return RotationOutcome{Repair: cost}, err
 	}
 	if err := l.keys.SaveDeviceKey(fresh); err != nil {
-		return RotationOutcome{Repair: cost}, fmt.Errorf(
+		saveErr := fmt.Errorf(
 			"the control plane accepted the new key but this machine could not store it, "+
 				"so it is now signing with a key the account has replaced: %w", err)
+		l.fail(saveErr)
+		return RotationOutcome{Repair: cost}, saveErr
 	}
 	l.logf("cloud: this machine's signing key is now %s (was %s)", fresh.Fingerprint(), previous)
 
@@ -225,17 +233,16 @@ func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutc
 		Repair:        cost,
 	}
 	l.mu.Lock()
+	l.lifecycle.signingVersion++
 	l.gen.peerGen++
 	l.gen.transport = nil
 	stop := l.lifecycle.stopRun
-	if stop != nil {
-		l.lifecycle.rotated = true
-	}
+	running := l.lifecycle.running
 	l.mu.Unlock()
 	if stop != nil {
-		outcome.Reconnected = true
 		stop()
 	}
+	outcome.Reconnected = running
 	return outcome, nil
 }
 

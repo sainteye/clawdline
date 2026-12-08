@@ -259,18 +259,22 @@ func (s *ingressScheduler) answerTraced(ctx context.Context, service Service, re
 }
 
 func newLinkIngressScheduler(l *Link) *ingressScheduler {
+	return newLinkIngressSchedulerFor(l, l.currentGeneration())
+}
+
+func newLinkIngressSchedulerFor(l *Link, gen linkGeneration) *ingressScheduler {
 	s := &ingressScheduler{
 		readLane:          &l.readLane,
 		queueDepth:        int(capacity.Default(capacity.CloudRelayQueue)),
 		readQueueDepth:    l.opts.ReadQueueDepth,
 		refusalQueueDepth: l.opts.RefusalQueueDepth,
-		currentService:    func() Service { return l.service },
+		currentService:    func() Service { return gen.service },
 		health:            l.opts.Health,
 		logf:              l.logf,
 		answer: func(ctx context.Context, service Service, request Inbound) bool {
-			if mu := l.currentGeneration().authorityMu; mu != nil && !cloudops.IsRead(request.Plaintext) && !cloudops.AsksForSessions(request.Plaintext) {
-				mu.Lock()
-				defer mu.Unlock()
+			if gen.authorityMu != nil && !cloudops.IsRead(request.Plaintext) && !cloudops.AsksForSessions(request.Plaintext) {
+				gen.authorityMu.Lock()
+				defer gen.authorityMu.Unlock()
 			}
 			answer := service.Answer(ctx, request)
 			l.mu.Lock()
@@ -297,11 +301,11 @@ func newLinkIngressScheduler(l *Link) *ingressScheduler {
 			return true
 		},
 	}
-	if relay := l.currentGeneration().relay; relay != nil {
-		s.queueDepth = relay.QueueDepth()
-		s.requests = relay.Requests()
-		s.ingressRefusals = relay.Refused()
-		s.ingressUnanswered = relay.Unanswered
+	if gen.relay != nil {
+		s.queueDepth = gen.relay.QueueDepth()
+		s.requests = gen.relay.Requests()
+		s.ingressRefusals = gen.relay.Refused()
+		s.ingressUnanswered = gen.relay.Unanswered
 	}
 	return s
 }

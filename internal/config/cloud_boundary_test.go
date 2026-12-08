@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,6 +33,29 @@ func TestCloudSubpackagesDoNotImportAdaptersOrRoot(t *testing.T) {
 		dir := filepath.Join(root, filepath.FromSlash(spec.pkg))
 		if violations := findForbiddenCloudImports(t, dir, spec.includeTests); len(violations) > 0 {
 			t.Errorf("%s has forbidden imports:\n%s", spec.pkg, strings.Join(violations, "\n"))
+		}
+	}
+}
+
+// TestCloudPackagesHaveNoTransitiveAdaptersCloudDep guards against any package
+// under internal/transport/cloud/... transitively importing internal/adapters/cloud.
+func TestCloudPackagesHaveNoTransitiveAdaptersCloudDep(t *testing.T) {
+	cmd := exec.Command("go", "list", "-f", `{{.ImportPath}} {{join .Deps ","}}`, "./internal/transport/cloud/...")
+	cmd.Dir = filepath.Join("..", "..")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list deps failed: %v\n%s", err, out)
+	}
+	const forbidden = "github.com/sainteye/clawdline/internal/adapters/cloud"
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		pkg, deps, _ := strings.Cut(line, " ")
+		for _, dep := range strings.Split(deps, ",") {
+			if dep == forbidden {
+				t.Errorf("%s transitively depends on %s", pkg, forbidden)
+			}
 		}
 	}
 }

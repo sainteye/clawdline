@@ -29,6 +29,10 @@ const MasterKeyID = "ms-1"
 // InvitationLifetime is how long this machine will keep polling one invitation.
 const InvitationLifetime = 10 * time.Minute
 
+// RosterRefresh is how stale a cached viewer roster may become before the next
+// lookup or periodic refresh fetches it again.
+const RosterRefresh = 60 * time.Second
+
 // Viewer authority scopes enforced locally on the machine.
 const (
 	ScopeReadOnly = "readonly"

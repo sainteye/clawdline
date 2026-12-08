@@ -92,8 +92,10 @@ func laneLink(t *testing.T, router cloudops.LocalRouter) (*Link, *Fake) {
 	fake := NewFake(1)
 	bridge := cloudops.Bridge{MachineID: "mac-01", AllowCommands: func() bool { return true }, Router: router}
 	return &Link{
-		gen:     linkGeneration{relay: &Relay{Depth: 64}},
-		service: Service{MachineID: "mac-01", Bridge: bridge, Transport: fake, Log: func(string, ...any) {}},
+		gen: linkGeneration{
+			relay:   &Relay{Depth: 64},
+			service: Service{MachineID: "mac-01", Bridge: bridge, Transport: fake, Log: func(string, ...any) {}},
+		},
 	}, fake
 }
 
