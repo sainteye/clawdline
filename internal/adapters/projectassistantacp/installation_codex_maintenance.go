@@ -155,7 +155,7 @@ func (p *installedCodexMaintenance) Open(ctx context.Context, q app.OpenRequest,
 		cleanup()
 		return refused(err)
 	}
-	c.adapterVersion = caps.AdapterVersion
+	c.caps.adapterVersion = caps.AdapterVersion
 	s := &codexMaintenanceSession{
 		isolatedNativeSession: &isolatedNativeSession{ProviderSession: c, cleanup: cleanup},
 		check:                 func(ctx context.Context) error { return p.checkProfile(ctx, q.Bot) },

@@ -19,26 +19,26 @@ var _ app.NativeContextReader = (*Client)(nil)
 func (c *Client) NativeContext() app.NativeContextState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	state := app.NativeContextState{Fence: c.fence, NativeSessionID: c.sessionID}
-	if c.sessionID == "" || c.failure != nil || c.cancelled {
+	state := app.NativeContextState{Fence: c.fence, NativeSessionID: c.session.id}
+	if c.session.id == "" || c.session.failure != nil || c.session.cancelled {
 		return state
 	}
-	state.Model = c.observedModel
-	if c.nativeContext.NativeSessionID != c.sessionID {
+	state.Model = c.session.observedModel
+	if c.session.nativeContext.NativeSessionID != c.session.id {
 		return state
 	}
-	state.CommandsKnown = c.nativeContext.CommandsKnown
-	state.CompactAdvertised = c.nativeContext.CompactAdvertised
-	state.UsageKnown = c.nativeContext.UsageKnown
-	state.UsedTokens = c.nativeContext.UsedTokens
-	state.WindowTokens = c.nativeContext.WindowTokens
-	if c.observed.count > 0 {
-		state.CompactedTurnID, state.Compactions = c.observed.turnID, c.observed.count
-		state.CompactedBefore, state.CompactedAfter = c.observed.before, c.observed.after
+	state.CommandsKnown = c.session.nativeContext.CommandsKnown
+	state.CompactAdvertised = c.session.nativeContext.CompactAdvertised
+	state.UsageKnown = c.session.nativeContext.UsageKnown
+	state.UsedTokens = c.session.nativeContext.UsedTokens
+	state.WindowTokens = c.session.nativeContext.WindowTokens
+	if c.session.observed.count > 0 {
+		state.CompactedTurnID, state.Compactions = c.session.observed.turnID, c.session.observed.count
+		state.CompactedBefore, state.CompactedAfter = c.session.observed.before, c.session.observed.after
 	}
 	// A completed compaction with no reading after it: the last reading is
 	// the compaction call's own (Codex sends it first), not the context left.
-	if c.observed.awaitUsage {
+	if c.session.observed.awaitUsage {
 		state.UsageKnown, state.UsedTokens, state.WindowTokens = false, 0, 0
 	}
 	return state
@@ -80,11 +80,11 @@ func (c *Client) updateObservedModel(sessionID string, params json.RawMessage) e
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if sessionID == "" || (c.sessionID != "" && sessionID != c.sessionID) {
+	if sessionID == "" || (c.session.id != "" && sessionID != c.session.id) {
 		return refusal(pa.StaleGeneration, "native_session")
 	}
-	if c.sessionID == sessionID && c.failure == nil && !c.cancelled {
-		c.observedModel = model
+	if c.session.id == sessionID && c.session.failure == nil && !c.session.cancelled {
+		c.session.observedModel = model
 	}
 	return nil
 }
@@ -92,19 +92,19 @@ func (c *Client) updateObservedModel(sessionID string, params json.RawMessage) e
 func (c *Client) updateNativeContext(sessionID, kind string, commands, used, size json.RawMessage) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if sessionID == "" || (c.sessionID != "" && c.sessionID != sessionID) {
+	if sessionID == "" || (c.session.id != "" && c.session.id != sessionID) {
 		return refusal(pa.StaleGeneration, "native_session")
 	}
 	// One Client opens one session. Before its reply, never combine metadata
 	// from two identities or let optional reports establish the session ID.
-	if c.sessionID == "" && c.nativeContext.NativeSessionID != "" && c.nativeContext.NativeSessionID != sessionID {
+	if c.session.id == "" && c.session.nativeContext.NativeSessionID != "" && c.session.nativeContext.NativeSessionID != sessionID {
 		return refusal(pa.StaleGeneration, "native_session")
 	}
-	if c.failure != nil || c.cancelled {
+	if c.session.failure != nil || c.session.cancelled {
 		return nil
 	}
-	if c.nativeContext.NativeSessionID != sessionID {
-		c.nativeContext = app.NativeContextState{NativeSessionID: sessionID}
+	if c.session.nativeContext.NativeSessionID != sessionID {
+		c.session.nativeContext = app.NativeContextState{NativeSessionID: sessionID}
 	}
 	switch kind {
 	case "available_commands_update":
@@ -119,18 +119,18 @@ func (c *Client) updateNativeContext(sessionID, kind string, commands, used, siz
 			}
 			compact = compact || command.Name == "compact"
 		}
-		c.nativeContext.CommandsKnown = known
-		c.nativeContext.CompactAdvertised = known && compact
+		c.session.nativeContext.CommandsKnown = known
+		c.session.nativeContext.CompactAdvertised = known && compact
 	case "usage_update":
 		var usedTokens, windowTokens *int64
 		known := json.Unmarshal(used, &usedTokens) == nil && json.Unmarshal(size, &windowTokens) == nil && usedTokens != nil && windowTokens != nil && *usedTokens >= 0 && *windowTokens > 0
 		if known {
-			c.observeUsageLocked(c.nativeContext.UsageKnown, c.nativeContext.UsedTokens, *usedTokens)
+			c.observeUsageLocked(c.session.nativeContext.UsageKnown, c.session.nativeContext.UsedTokens, *usedTokens)
 		}
-		c.nativeContext.UsageKnown = known
-		c.nativeContext.UsedTokens, c.nativeContext.WindowTokens = 0, 0
+		c.session.nativeContext.UsageKnown = known
+		c.session.nativeContext.UsedTokens, c.session.nativeContext.WindowTokens = 0, 0
 		if known {
-			c.nativeContext.UsedTokens, c.nativeContext.WindowTokens = *usedTokens, *windowTokens
+			c.session.nativeContext.UsedTokens, c.session.nativeContext.WindowTokens = *usedTokens, *windowTokens
 		}
 	}
 	return nil
@@ -170,23 +170,23 @@ func (c *Client) refreshGrokContext(ctx context.Context) {
 	used, total := reply.Result.Context.Used, reply.Result.Context.Total
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.sessionID != sid || c.failure != nil || c.cancelled {
+	if c.session.id != sid || c.session.failure != nil || c.session.cancelled {
 		return
 	}
-	if c.nativeContext.NativeSessionID != sid {
-		c.nativeContext = app.NativeContextState{NativeSessionID: sid}
+	if c.session.nativeContext.NativeSessionID != sid {
+		c.session.nativeContext = app.NativeContextState{NativeSessionID: sid}
 	}
-	c.nativeContext.UsageKnown = valid && used != nil && total != nil && *used >= 0 && *total > 0
-	c.nativeContext.UsedTokens, c.nativeContext.WindowTokens = 0, 0
-	if c.nativeContext.UsageKnown {
-		c.nativeContext.UsedTokens, c.nativeContext.WindowTokens = *used, *total
+	c.session.nativeContext.UsageKnown = valid && used != nil && total != nil && *used >= 0 && *total > 0
+	c.session.nativeContext.UsedTokens, c.session.nativeContext.WindowTokens = 0, 0
+	if c.session.nativeContext.UsageKnown {
+		c.session.nativeContext.UsedTokens, c.session.nativeContext.WindowTokens = *used, *total
 	}
 }
 
 // Grok's session/update reports the same occupancy as its session info, but
 // omits the window size. Pair it with the window of this session's snapshot.
 func (c *Client) applyGrokUsageLocked(sid string, meta json.RawMessage) {
-	if c.nativeContext.NativeSessionID != sid || !c.nativeContext.UsageKnown || c.failure != nil || c.cancelled {
+	if c.session.nativeContext.NativeSessionID != sid || !c.session.nativeContext.UsageKnown || c.session.failure != nil || c.session.cancelled {
 		return
 	}
 	var update struct {
@@ -194,7 +194,7 @@ func (c *Client) applyGrokUsageLocked(sid string, meta json.RawMessage) {
 		Replay bool   `json:"isReplay"`
 	}
 	if json.Unmarshal(meta, &update) == nil && update.Used != nil && *update.Used >= 0 && !update.Replay {
-		c.nativeContext.UsedTokens = *update.Used
+		c.session.nativeContext.UsedTokens = *update.Used
 	}
 }
 

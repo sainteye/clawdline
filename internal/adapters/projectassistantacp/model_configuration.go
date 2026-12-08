@@ -303,12 +303,12 @@ func probeConfiguration(ctx context.Context, config Configuration, caps pa.Capab
 	if len(faults) > 0 {
 		defer faults[0](c)
 	}
-	c.adapterVersion = caps.AdapterVersion
-	c.geminiSettings = config.geminiSettings
-	c.discovery = true
-	c.discoveryApply = len(bot.RuntimeSettings.Options) > 0
+	c.caps.adapterVersion = caps.AdapterVersion
+	c.caps.geminiSettings = config.geminiSettings
+	c.caps.discovery = true
+	c.caps.discoveryApply = len(bot.RuntimeSettings.Options) > 0
 	err = c.initialize(ctx, app.OpenRequest{Bot: bot, Binding: pa.ExecutionBinding{Fence: fence, Agent: bot.Agent, InstructionRevision: bot.Instructions.Revision}, Directory: dir})
-	return c.configuration, err
+	return c.caps.configuration, err
 }
 
 func (p *Provider) Configuration(ctx context.Context, bot pa.Bot, dir, model string) (pa.ConfigurationCatalog, error) {

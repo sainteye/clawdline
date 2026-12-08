@@ -565,7 +565,7 @@ func openLimitedTestClient(t *testing.T, mode string, sink func(context.Context,
 		q.Bot.Agent = pa.Codex
 	}
 	if mode == "steer-image-rejected" {
-		c.adapterVersion = CodexAdapterVersion
+		c.caps.adapterVersion = CodexAdapterVersion
 	}
 	if err = c.initialize(context.Background(), q); err != nil {
 		t.Fatal(err)
@@ -1230,7 +1230,7 @@ func TestACPNativeOutputStopsRemainTyped(t *testing.T) {
 
 func TestConversationTraceKeepsNativeStepsAndTextSegments(t *testing.T) {
 	var events []app.ProtocolEvent
-	c := &Client{sessionID: "trace-session", turnID: "trace-turn", ctx: context.Background(), sink: func(_ context.Context, e app.ProtocolEvent) error {
+	c := &Client{session: clientSessionState{id: "trace-session"}, turn: clientTurnState{id: "trace-turn"}, life: clientLifecycle{ctx: context.Background()}, sink: func(_ context.Context, e app.ProtocolEvent) error {
 		events = append(events, e)
 		return nil
 	}}
@@ -1265,14 +1265,14 @@ func TestConversationTraceKeepsNativeStepsAndTextSegments(t *testing.T) {
 	if events[4].Trace.Text+events[5].Trace.Text != "First finding." || events[5].Trace.ID != events[4].Trace.ID || events[7].Trace.ID == events[5].Trace.ID {
 		t.Fatal("narration segments collapsed")
 	}
-	if strings.Contains(c.partial, "Check the source") || strings.Contains(c.partial, "Source found") {
+	if strings.Contains(c.turn.partial, "Check the source") || strings.Contains(c.turn.partial, "Source found") {
 		t.Fatal("thought or tool output leaked into fallback reply")
 	}
 }
 
 func TestNativeTerminalOutputMetadataStaysWithItsTool(t *testing.T) {
 	var events []app.ProtocolEvent
-	c := &Client{sessionID: "s", turnID: "t", ctx: context.Background(), sink: func(_ context.Context, e app.ProtocolEvent) error { events = append(events, e); return nil }}
+	c := &Client{session: clientSessionState{id: "s"}, turn: clientTurnState{id: "t"}, life: clientLifecycle{ctx: context.Background()}, sink: func(_ context.Context, e app.ProtocolEvent) error { events = append(events, e); return nil }}
 	update := func(fields map[string]any) {
 		t.Helper()
 		if err := c.handle(frame{Method: "session/update", Params: raw(map[string]any{"sessionId": "s", "update": fields})}); err != nil {
@@ -1297,7 +1297,7 @@ func TestNativeTerminalOutputMetadataStaysWithItsTool(t *testing.T) {
 
 func TestACPPlanUpdatesReplaceOneVisibleStep(t *testing.T) {
 	var updates []pa.Trace
-	c := &Client{sessionID: "plan-session", turnID: "plan-turn", ctx: t.Context(), sink: func(_ context.Context, e app.ProtocolEvent) error {
+	c := &Client{session: clientSessionState{id: "plan-session"}, turn: clientTurnState{id: "plan-turn"}, life: clientLifecycle{ctx: t.Context()}, sink: func(_ context.Context, e app.ProtocolEvent) error {
 		if e.Trace != nil {
 			updates = append(updates, *e.Trace)
 		}

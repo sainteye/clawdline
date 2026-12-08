@@ -60,13 +60,13 @@ func (c *Client) traceUpdate(u nativeTraceUpdate) error {
 			c.mu.Unlock()
 			return nil
 		}
-		if c.traceSegment.Category != category || c.traceSegment.ID == "" {
-			c.traceSegment = pa.Trace{ID: "segment-" + e.ID, TurnID: e.TurnID, Category: category}
+		if c.turn.traceSegment.Category != category || c.turn.traceSegment.ID == "" {
+			c.turn.traceSegment = pa.Trace{ID: "segment-" + e.ID, TurnID: e.TurnID, Category: category}
 		}
-		trace = c.traceSegment
+		trace = c.turn.traceSegment
 		trace.Text = block.Text
 	case "plan":
-		c.traceSegment = pa.Trace{}
+		c.turn.traceSegment = pa.Trace{}
 		entries := u.Entries[:0]
 		allComplete := true
 		for _, entry := range u.Entries {
@@ -97,7 +97,7 @@ func (c *Client) traceUpdate(u nativeTraceUpdate) error {
 	case "tool_call", "tool_call_update":
 		hasNativeID := u.ToolCallID != ""
 		if category == "tool_call" {
-			c.traceSegment = pa.Trace{}
+			c.turn.traceSegment = pa.Trace{}
 		}
 		chunk := u.Meta.Delta
 		if chunk == nil {
@@ -113,10 +113,10 @@ func (c *Client) traceUpdate(u nativeTraceUpdate) error {
 		if u.ToolCallID == "" {
 			u.ToolCallID = "event-" + e.ID
 		}
-		if c.traceTools == nil {
-			c.traceTools = make(map[string]nativeToolTrace)
+		if c.turn.traceTools == nil {
+			c.turn.traceTools = make(map[string]nativeToolTrace)
 		}
-		t := c.traceTools[u.ToolCallID]
+		t := c.turn.traceTools[u.ToolCallID]
 		if u.Title != "" {
 			t.Title = u.Title
 		}
@@ -127,7 +127,7 @@ func (c *Client) traceUpdate(u nativeTraceUpdate) error {
 			switch {
 			case t.Status == "completed" || t.Status == "failed":
 				t.Approval = codexApprovalReview{}
-			case category == "tool_call" && hasNativeID && e.TurnID != "" && e.TurnID == c.turnID:
+			case category == "tool_call" && hasNativeID && e.TurnID != "" && e.TurnID == c.turn.id:
 				t.Approval = codexToolApprovalReview(u)
 			}
 		}
@@ -167,7 +167,7 @@ func (c *Client) traceUpdate(u nativeTraceUpdate) error {
 		if chunk != nil {
 			t.Output += chunk.Data
 		}
-		c.traceTools[u.ToolCallID] = t
+		c.turn.traceTools[u.ToolCallID] = t
 		parts := []string{t.Title}
 		if t.Status != "" {
 			parts = append(parts, t.Status)
@@ -185,5 +185,5 @@ func (c *Client) traceUpdate(u nativeTraceUpdate) error {
 	}
 	c.mu.Unlock()
 	e.Trace = &trace
-	return c.sink(c.ctx, e)
+	return c.sink(c.life.ctx, e)
 }

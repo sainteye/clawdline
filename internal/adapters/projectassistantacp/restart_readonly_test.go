@@ -181,7 +181,7 @@ func TestRestartReadOnlyPermissionAndSendMessageRefusalsDoNotKillSession(t *test
 				_ = stdout.Close()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				if !waitOwnedDone(ctx, c.workerDone) {
+				if !waitOwnedDone(ctx, c.life.workerDone) {
 					t.Error("client consumer did not stop")
 				}
 				select {

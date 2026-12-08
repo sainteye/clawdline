@@ -6,7 +6,7 @@ import (
 )
 
 func TestAgentCompactionUpdateIsRecordedOnceWithUsage(t *testing.T) {
-	c := &Client{fence: testFence(), sessionID: "own-session", turnID: "turn-1"}
+	c := &Client{fence: testFence(), session: clientSessionState{id: "own-session"}, turn: clientTurnState{id: "turn-1"}}
 	for _, u := range []string{
 		`{"sessionUpdate":"usage_update","used":180000,"size":200000}`,
 		`{"sessionUpdate":"compaction_update","compactionId":"c1","status":"in_progress"}`,
@@ -24,7 +24,7 @@ func TestAgentCompactionUpdateIsRecordedOnceWithUsage(t *testing.T) {
 }
 
 func TestUsageDropIsACompactionOnlyForAgentsWithoutCompactionUpdates(t *testing.T) {
-	c := &Client{fence: testFence(), sessionID: "own-session", turnID: "turn-1"}
+	c := &Client{fence: testFence(), session: clientSessionState{id: "own-session"}, turn: clientTurnState{id: "turn-1"}}
 	for _, u := range []string{
 		`{"sessionUpdate":"usage_update","used":15000,"size":200000}`,
 		`{"sessionUpdate":"usage_update","used":5000,"size":200000}`, // below the floor
@@ -39,7 +39,7 @@ func TestUsageDropIsACompactionOnlyForAgentsWithoutCompactionUpdates(t *testing.
 	if s := c.NativeContext(); s.Compactions != 1 || s.CompactedBefore != 70000 || s.CompactedAfter != 20000 {
 		t.Fatalf("usage drop misread: %+v", s)
 	}
-	r := &Client{fence: testFence(), sessionID: "own-session", turnID: "turn-1"}
+	r := &Client{fence: testFence(), session: clientSessionState{id: "own-session"}, turn: clientTurnState{id: "turn-1"}}
 	for _, u := range []string{
 		`{"sessionUpdate":"compaction_update","compactionId":"c1","status":"in_progress"}`,
 		`{"sessionUpdate":"usage_update","used":150000,"size":200000}`,

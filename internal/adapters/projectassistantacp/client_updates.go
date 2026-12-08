@@ -44,7 +44,7 @@ func (c *Client) handleSessionUpdate(params json.RawMessage) error {
 		return refusal(pa.StaleGeneration, "native_session")
 	}
 	c.mu.Lock()
-	active := c.turnID != ""
+	active := c.turn.id != ""
 	if active && c.agent == pa.Grok {
 		c.applyGrokUsageLocked(p.SessionID, p.Meta)
 	}
@@ -54,14 +54,14 @@ func (c *Client) handleSessionUpdate(params json.RawMessage) error {
 	}
 	if p.Update.SessionUpdate == "tool_call" {
 		c.mu.Lock()
-		c.segmentClosed, c.toolSinceText = true, true
+		c.turn.segmentClosed, c.turn.toolSinceText = true, true
 		c.mu.Unlock()
 		return c.traceUpdate(p.Update.nativeTraceUpdate)
 	}
 	if p.Update.SessionUpdate != "agent_message_chunk" {
 		if p.Update.SessionUpdate == "agent_thought_chunk" || p.Update.SessionUpdate == "plan" {
 			c.mu.Lock()
-			c.segmentClosed = true
+			c.turn.segmentClosed = true
 			c.mu.Unlock()
 		}
 		return c.traceUpdate(p.Update.nativeTraceUpdate)
@@ -75,25 +75,25 @@ func (c *Client) handleSessionUpdate(params json.RawMessage) error {
 	}
 	if content.Type == "text" {
 		c.mu.Lock()
-		if p.Update.MessageID != "" && c.messageID != "" && p.Update.MessageID != c.messageID {
-			c.segmentClosed = true
-			c.traceSegment = pa.Trace{}
+		if p.Update.MessageID != "" && c.turn.messageID != "" && p.Update.MessageID != c.turn.messageID {
+			c.turn.segmentClosed = true
+			c.turn.traceSegment = pa.Trace{}
 		}
 		if p.Update.MessageID != "" {
-			c.messageID = p.Update.MessageID
+			c.turn.messageID = p.Update.MessageID
 		}
-		if c.segmentClosed {
-			c.traceSegment = pa.Trace{}
-			c.closeSegment()
-			if strings.TrimSpace(c.partial) != "" {
-				c.partial += "\n\n"
+		if c.turn.segmentClosed {
+			c.turn.traceSegment = pa.Trace{}
+			c.turn.closeSegment()
+			if strings.TrimSpace(c.turn.partial) != "" {
+				c.turn.partial += "\n\n"
 			}
-			c.segmentStart = len(c.partial)
+			c.turn.segmentStart = len(c.turn.partial)
 		}
-		if c.toolSinceText {
-			c.answerStart, c.toolSinceText = c.segmentStart, false
+		if c.turn.toolSinceText {
+			c.turn.answerStart, c.turn.toolSinceText = c.turn.segmentStart, false
 		}
-		c.partial += content.Text
+		c.turn.partial += content.Text
 		c.mu.Unlock()
 		return c.traceUpdate(p.Update.nativeTraceUpdate)
 	}

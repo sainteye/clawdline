@@ -35,27 +35,27 @@ func (c *Client) BeginCompaction(ctx context.Context, fence pa.Fence) (app.Pendi
 		c.mu.Unlock()
 		return nil, err
 	}
-	if c.failure != nil {
-		err := c.failure
+	if c.session.failure != nil {
+		err := c.session.failure
 		c.mu.Unlock()
 		return nil, err
 	}
-	if c.cancelled || c.permissionsSealed || c.compaction != nil {
+	if c.session.cancelled || c.perms.sealed || c.session.compaction != nil {
 		c.mu.Unlock()
 		return nil, refusal(pa.Revoked, "compaction_lifetime")
 	}
-	if c.turnID != "" {
+	if c.turn.id != "" {
 		c.mu.Unlock()
 		return nil, refusal(pa.CapacityFull, "active_prompt")
 	}
-	sid := c.sessionID
-	if sid == "" || c.nativeContext.NativeSessionID != sid || !c.nativeContext.CommandsKnown || !c.nativeContext.CompactAdvertised {
+	sid := c.session.id
+	if sid == "" || c.session.nativeContext.NativeSessionID != sid || !c.session.nativeContext.CommandsKnown || !c.session.nativeContext.CompactAdvertised {
 		c.mu.Unlock()
 		return nil, refusal(pa.Unsupported, "native_compaction")
 	}
 	// Reserve the whole client lifetime before the external write. Even a
 	// failed or uncertain attempt cannot become a second maintenance write.
-	c.compaction = &nativeCompaction{result: app.NativeCompactionResult{Fence: fence, NativeSessionID: sid, State: app.NativeCompactionUnknown}}
+	c.session.compaction = &nativeCompaction{result: app.NativeCompactionResult{Fence: fence, NativeSessionID: sid, State: app.NativeCompactionUnknown}}
 	c.mu.Unlock()
 	// The adapter recognizes only a bare command. No instructions, memory,
 	// handoff, attachments or arbitrary caller text enter this maintenance RPC.
@@ -69,16 +69,16 @@ func (c *Client) BeginCompaction(ctx context.Context, fence pa.Fence) (app.Pendi
 func (c *Client) updateNativeCompaction(sessionID, id, status string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if sessionID == "" || c.sessionID != "" && sessionID != c.sessionID {
+	if sessionID == "" || c.session.id != "" && sessionID != c.session.id {
 		return refusal(pa.StaleGeneration, "native_session")
 	}
-	op := c.compaction
+	op := c.session.compaction
 	if op == nil {
 		// Not Clawdline's maintenance write: the agent compacted by itself.
 		c.observeCompletedCompactionLocked(status)
 		return nil
 	}
-	if c.cancelled || c.failure != nil || op.terminal {
+	if c.session.cancelled || c.session.failure != nil || op.terminal {
 		return nil
 	}
 	if id == "" || op.started && id != op.result.ID {
@@ -109,8 +109,8 @@ func (p *pendingCompaction) Wait(ctx context.Context) (app.NativeCompactionResul
 func (p *pendingCompaction) wait(ctx context.Context) (app.NativeCompactionResult, error) {
 	b, err := p.rpc.waitResult(ctx)
 	p.c.mu.Lock()
-	op := *p.c.compaction
-	cancelled := p.c.cancelled
+	op := *p.c.session.compaction
+	cancelled := p.c.session.cancelled
 	p.c.mu.Unlock()
 	var reply struct {
 		StopReason string `json:"stopReason"`

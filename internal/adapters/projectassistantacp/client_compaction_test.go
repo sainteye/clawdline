@@ -26,7 +26,7 @@ func TestNativeCompactionRefusesUnqualifiedCapabilitiesBeforeTransport(t *testin
 	for _, commands := range []string{"", `[]`, `null`, `[{"name":"other"}]`} {
 		t.Run(commands, func(t *testing.T) {
 			// No process exists: a refusal must precede any transport access.
-			c := &Client{fence: testFence(), sessionID: "own-session"}
+			c := &Client{fence: testFence(), session: clientSessionState{id: "own-session"}}
 			if commands != "" {
 				if err := contextUpdate(t, c, "own-session", `{"sessionUpdate":"available_commands_update","availableCommands":`+commands+`}`); err != nil {
 					t.Fatal(err)
@@ -41,7 +41,7 @@ func TestNativeCompactionRefusesUnqualifiedCapabilitiesBeforeTransport(t *testin
 }
 
 func TestNativeCompactionRefusesForeignAuthorityAndBusySessions(t *testing.T) {
-	c := &Client{fence: testFence(), sessionID: "own-session"}
+	c := &Client{fence: testFence(), session: clientSessionState{id: "own-session"}}
 	if err := contextUpdate(t, c, "own-session", `{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact"}]}`); err != nil {
 		t.Fatal(err)
 	}
@@ -59,12 +59,12 @@ func TestNativeCompactionRefusesForeignAuthorityAndBusySessions(t *testing.T) {
 			t.Fatal("foreign authority entered maintenance transport", f, p, err)
 		}
 	}
-	c.turnID = "actual-prompt"
+	c.turn.id = "actual-prompt"
 	if p, err := port.BeginCompaction(context.Background(), testFence()); pa.Code(err) != pa.CapacityFull || p != nil {
 		t.Fatal("a busy session entered maintenance transport", p, err)
 	}
-	c.turnID = ""
-	c.cancelled = true
+	c.turn.id = ""
+	c.session.cancelled = true
 	if p, err := port.BeginCompaction(context.Background(), testFence()); pa.Code(err) != pa.Revoked || p != nil {
 		t.Fatal("a cancelled session entered maintenance transport", p, err)
 	}
@@ -137,7 +137,7 @@ func TestNativeCompactionWireTerminalsAndUnknownNeverReplay(t *testing.T) {
 			}
 			requireOneCompactionWrite(t, log)
 			c.mu.Lock()
-			turn := c.turnID
+			turn := c.turn.id
 			c.mu.Unlock()
 			if turn != "" {
 				t.Fatal("maintenance fabricated a prompt turn", turn)
@@ -204,7 +204,7 @@ func TestNativeCompactionAndChatClaimOneClientLifetime(t *testing.T) {
 }
 
 func TestNativeCompactionIsolationKeepsUnsupportedExplicit(t *testing.T) {
-	c := &Client{fence: testFence(), sessionID: "own-session"}
+	c := &Client{fence: testFence(), session: clientSessionState{id: "own-session"}}
 	for _, session := range []app.ProviderSession{c, struct{ app.ProviderSession }{c}} {
 		wrapped := &isolatedNativeSession{ProviderSession: session}
 		if p, err := nativeCompactor(t, wrapped).BeginCompaction(context.Background(), testFence()); p != nil || pa.Code(err) != pa.Unsupported {

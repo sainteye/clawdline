@@ -54,8 +54,8 @@ func TestALargeActionIsShortenedWithinItsBound(t *testing.T) {
 func TestCodexApprovalRecoversCommandFromItsToolCall(t *testing.T) {
 	var offers []*pa.PermissionOffer
 	c := &Client{
-		ctx: context.Background(), agent: pa.Codex, sessionID: "session", turnID: "turn",
-		permissions: make(map[string]nativePermission),
+		life: clientLifecycle{ctx: context.Background()}, agent: pa.Codex, session: clientSessionState{id: "session"}, turn: clientTurnState{id: "turn"},
+		perms: clientPermissionState{pending: make(map[string]nativePermission)},
 		sink: func(_ context.Context, event app.ProtocolEvent) error {
 			if event.Permission != nil {
 				offers = append(offers, event.Permission)
@@ -98,8 +98,8 @@ func TestCodexApprovalRecoversCommandFromItsToolCall(t *testing.T) {
 func TestCodexMCPApprovalShowsTheReferencedToolBeforeAnswering(t *testing.T) {
 	var offer *pa.PermissionOffer
 	c := &Client{
-		ctx: context.Background(), agent: pa.Codex, sessionID: "session", turnID: "turn",
-		permissions: make(map[string]nativePermission),
+		life: clientLifecycle{ctx: context.Background()}, agent: pa.Codex, session: clientSessionState{id: "session"}, turn: clientTurnState{id: "turn"},
+		perms: clientPermissionState{pending: make(map[string]nativePermission)},
 		sink: func(_ context.Context, event app.ProtocolEvent) error {
 			if event.Permission != nil {
 				offer = event.Permission
