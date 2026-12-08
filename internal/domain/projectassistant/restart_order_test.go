@@ -59,3 +59,22 @@ func TestOrderQueueMovesOnlyAheadOfHeldAutomaticWork(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartReadOnlyTurnCoversBothRecoveryPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		turn Turn
+		want bool
+	}{
+		{"plain user turn", Turn{ID: "u1", Origin: UserOrigin, IdempotencyKey: "k1"}, false},
+		{"in-place restart retry", Turn{ID: "u2", Origin: UserOrigin, RestartAttempts: 1}, true},
+		{"host-notice continuation", Turn{ID: "c1", Origin: HostNoticeOrigin, IdempotencyKey: RestartContinuationPrefix + "u1"}, true},
+		{"continuation prefix on user origin is ignored", Turn{ID: "u3", Origin: UserOrigin, IdempotencyKey: RestartContinuationPrefix + "u1"}, false},
+		{"continuation in routine is ignored", Turn{ID: "r1", Origin: HostNoticeOrigin, RoutineRunID: "run-1", IdempotencyKey: RestartContinuationPrefix + "u1"}, false},
+		{"continuation in room is ignored", Turn{ID: "rm1", Origin: HostNoticeOrigin, Room: &RoomTicket{}, IdempotencyKey: RestartContinuationPrefix + "u1"}, false},
+	} {
+		if got := RestartReadOnlyTurn(tc.turn); got != tc.want {
+			t.Errorf("%s: RestartReadOnlyTurn = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

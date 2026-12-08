@@ -61,6 +61,15 @@ func RestartSourceTurn(turn Turn) string {
 	return id
 }
 
+// RestartReadOnlyTurn reports whether a turn is a daemon-restart recovery
+// attempt (either an in-place retry with RestartAttempts > 0 or a
+// runtime-resume-* host-notice continuation) and must therefore stay read-only
+// across native session mode, tool binding, broker actor signing, callbacks,
+// and runtime event handling.
+func RestartReadOnlyTurn(turn Turn) bool {
+	return turn.RestartAttempts > 0 || RestartSourceTurn(turn) != ""
+}
+
 // QueuedChatRestartWork is already admitted work whose original execution
 // has not begun. Other origins have their own recovery and authority rules.
 func QueuedChatRestartWork(turn Turn) bool {
