@@ -85,7 +85,7 @@ func newServerHostFixture(t *testing.T, observers ...func(context.Context) ([]se
 	f := newHostFixture(t)
 	count := &atomic.Int32{}
 	started := make(chan *hostServerProcess, 10)
-	f.o.ServerLaunch = func(ctx context.Context, spec servers.Spec, project pa.ProjectResolution) (servers.Process, error) {
+	f.o.Servers.Launch = func(ctx context.Context, spec servers.Spec, project pa.ProjectResolution) (servers.Process, error) {
 		if spec.Key.MachineID != "source" || spec.Project != project.Scope || spec.Directory != f.repo {
 			t.Error("source identity was not resolved", spec, project)
 		}

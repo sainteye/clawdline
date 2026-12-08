@@ -7,41 +7,84 @@ import (
 )
 
 func (w NativeWork) ListBots(ctx context.Context, q pa.BotDirectoryQuery) (pa.BotDirectoryPage, error) {
-	if w.listBots == nil {
+	if !w.caps.team || w.scope == nil {
 		return pa.BotDirectoryPage{}, failure(pa.Disabled, "collaboration_tools")
 	}
-	return w.listBots(ctx, q)
+	s := w.scope
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return pa.BotDirectoryPage{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "listBots"); e != nil {
+		return pa.BotDirectoryPage{}, e
+	}
+	return s.r.ListBots(ctx, s.q.Binding.Fence, s.turnID, q)
 }
+
 func (w NativeWork) MessageBot(ctx context.Context, q pa.BotMessageRequest) (pa.Exchange, error) {
-	if w.messageBot == nil {
+	if !w.caps.team || w.scope == nil {
 		return pa.Exchange{}, failure(pa.Disabled, "collaboration_tools")
 	}
-	return w.messageBot(ctx, q)
+	s := w.scope
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return pa.Exchange{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "messageBot"); e != nil {
+		return pa.Exchange{}, e
+	}
+	return s.r.MessageBot(ctx, s.q.Binding.Fence, s.turnID, q)
 }
 
 // AskPerson only creates a decision offer; nothing on this surface answers one.
 func (w NativeWork) AskPerson(ctx context.Context, q pa.AskPersonRequest) (pa.PermissionOffer, error) {
-	if w.askPerson == nil {
+	if !w.caps.team || w.scope == nil {
 		return pa.PermissionOffer{}, failure(pa.Disabled, "decision_tools")
 	}
-	return w.askPerson(ctx, q)
+	s := w.scope
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return pa.PermissionOffer{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "askPerson"); e != nil {
+		return pa.PermissionOffer{}, e
+	}
+	return s.r.AskPerson(ctx, s.q.Binding.Fence, s.turnID, q)
 }
 
 // ListQuestions lists the open questions in this Bot's visible chat.
 func (w NativeWork) ListQuestions(ctx context.Context) ([]pa.PendingQuestion, error) {
-	if w.listQuestions == nil {
+	if !w.caps.team || w.scope == nil {
 		return nil, failure(pa.Disabled, "decision_tools")
 	}
-	return w.listQuestions(ctx)
+	s := w.scope
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return nil, e
+	}
+	defer cancel()
+	return s.r.ListQuestions(ctx, s.q.Binding.Fence, s.turnID)
 }
 
 // WithdrawQuestion withdraws one of this Bot's open questions; it never
 // answers one.
 func (w NativeWork) WithdrawQuestion(ctx context.Context, q pa.WithdrawQuestionRequest) (pa.PermissionOffer, error) {
-	if w.withdrawQuestion == nil {
+	if !w.caps.team || w.scope == nil {
 		return pa.PermissionOffer{}, failure(pa.Disabled, "decision_tools")
 	}
-	return w.withdrawQuestion(ctx, q)
+	s := w.scope
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return pa.PermissionOffer{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "withdrawQuestion"); e != nil {
+		return pa.PermissionOffer{}, e
+	}
+	return s.r.WithdrawQuestion(ctx, s.q.Binding.Fence, s.turnID, q)
 }
 
 func (h *Host) CollaborationUsage(ctx context.Context) (int64, int64, error) {

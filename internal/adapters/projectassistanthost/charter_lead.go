@@ -8,119 +8,120 @@ import (
 )
 
 func (w NativeWork) LeadCharterAvailable(ctx context.Context) error {
-	if w.leadCharterAvailable == nil {
+	if !w.caps.leadCharter || w.scope == nil {
 		return failure(pa.ScopeDenied, "lead_user_turn")
 	}
-	return w.leadCharterAvailable(ctx)
+	s := w.scope
+	ctx, done, err := s.bound(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	return charterStore(s.h).RequireLeadCharter(ctx, s.q.Binding.Fence, s.turnID)
 }
 
 func (w NativeWork) ManageProjectCharter(ctx context.Context, q app.LeadCharterRequest) (app.LeadCharterResult, error) {
-	if w.manageProjectCharter == nil {
+	if !w.caps.leadCharter || w.scope == nil {
 		return app.LeadCharterResult{}, failure(pa.ScopeDenied, "lead_user_turn")
 	}
-	return w.manageProjectCharter(ctx, q)
+	s := w.scope
+	store, fence, turnID := charterStore(s.h), s.q.Binding.Fence, s.turnID
+	ctx, done, err := s.bound(ctx)
+	if err != nil {
+		return app.LeadCharterResult{}, err
+	}
+	stop := context.AfterFunc(s.life.sealed, done)
+	defer func() { stop(); done() }()
+	if err := store.RequireLeadCharter(ctx, fence, turnID); err != nil {
+		return app.LeadCharterResult{}, err
+	}
+	if err := q.Validate(); err != nil {
+		return app.LeadCharterResult{}, err
+	}
+	q.Project, err = resolveLeadCharterProject(ctx, s.h.o.Projects, fence.Key.MachineID, q.Project)
+	if err != nil {
+		return app.LeadCharterResult{}, err
+	}
+	if err := s.journal(ctx, "manageProjectCharter"); err != nil {
+		return app.LeadCharterResult{}, err
+	}
+	if q.Action == "read" {
+		v, err := store.ReadLeadCharter(ctx, fence, turnID, q.Project)
+		if err != nil {
+			return app.LeadCharterResult{}, err
+		}
+		return leadCharterSnapshot(q, v)
+	}
+	if q.Action == "list_proposals" || q.Action == "dismiss_proposal" {
+		state := "pending"
+		if q.Action == "dismiss_proposal" {
+			if err := store.DismissLeadCharterProposal(ctx, fence, turnID, q.Project, q.ProposalID); err != nil {
+				return app.LeadCharterResult{}, err
+			}
+			state = "dismissed"
+		}
+		pending, err := store.LeadCharterProposals(ctx, fence, turnID, q.Project)
+		if err != nil {
+			return app.LeadCharterResult{}, err
+		}
+		v, err := store.ReadLeadCharter(ctx, fence, turnID, q.Project)
+		if err != nil {
+			return app.LeadCharterResult{}, err
+		}
+		return leadCharterProposals(q.Project, v.Version, state, pending), nil
+	}
+	v, err := store.SaveLeadCharter(ctx, fence, turnID, q, s.h.o.Clock())
+	return app.LeadCharterResult{ProjectID: q.Project, Version: v.Version, State: "saved"}, err
 }
 
 // LeadProjectMemoryAvailable is LeadCharterAvailable for a turn whose Host
 // was given the shared memory store.
 func (w NativeWork) LeadProjectMemoryAvailable(ctx context.Context) error {
-	if w.manageProjectMemory == nil {
+	if !w.caps.leadProjectMemory || w.scope == nil {
 		return failure(pa.ScopeDenied, "lead_user_turn")
 	}
 	return w.LeadCharterAvailable(ctx)
 }
 
 func (w NativeWork) ManageProjectMemory(ctx context.Context, q app.LeadProjectMemoryRequest) (app.LeadProjectMemoryResult, error) {
-	if w.manageProjectMemory == nil {
+	if !w.caps.leadProjectMemory || w.scope == nil {
 		return app.LeadProjectMemoryResult{}, failure(pa.ScopeDenied, "lead_user_turn")
 	}
-	return w.manageProjectMemory(ctx, q)
+	s := w.scope
+	shared := s.h.o.ProjectMemory.SharedProjectMemory
+	if shared == nil {
+		return app.LeadProjectMemoryResult{}, failure(pa.ScopeDenied, "lead_user_turn")
+	}
+	store, fence, turnID := charterStore(s.h), s.q.Binding.Fence, s.turnID
+	ctx, done, err := s.bound(ctx)
+	if err != nil {
+		return app.LeadProjectMemoryResult{}, err
+	}
+	stop := context.AfterFunc(s.life.sealed, done)
+	defer func() { stop(); done() }()
+	if err := store.RequireLeadCharter(ctx, fence, turnID); err != nil {
+		return app.LeadProjectMemoryResult{}, err
+	}
+	if err := q.Validate(); err != nil {
+		return app.LeadProjectMemoryResult{}, err
+	}
+	id, resolved, err := resolveLeadProject(ctx, s.h.o.Projects, fence.Key.MachineID, q.Project, "project_memory_project")
+	if err != nil {
+		return app.LeadProjectMemoryResult{}, err
+	}
+	if err := s.journal(ctx, "manageProjectMemory"); err != nil {
+		return app.LeadProjectMemoryResult{}, err
+	}
+	return leadProjectMemory(shared, id, resolved.Directory, q)
 }
 
 func (s *toolScope) bindLeadCharterTools(tools *NativeWork) {
 	if !s.q.Bot.Lead || s.taskOwner.BotID != "" || !pa.DirectUserTurn(s.turn) {
 		return
 	}
-	store, fence, turnID := charterStore(s.h), s.q.Binding.Fence, s.turnID
-	tools.leadCharterAvailable = func(ctx context.Context) error {
-		ctx, done, err := s.bound(ctx)
-		if err != nil {
-			return err
-		}
-		defer done()
-		return store.RequireLeadCharter(ctx, fence, turnID)
-	}
-	tools.manageProjectCharter = func(ctx context.Context, q app.LeadCharterRequest) (app.LeadCharterResult, error) {
-		ctx, done, err := s.bound(ctx)
-		if err != nil {
-			return app.LeadCharterResult{}, err
-		}
-		stop := context.AfterFunc(s.life.sealed, done)
-		defer func() { stop(); done() }()
-		if err := store.RequireLeadCharter(ctx, fence, turnID); err != nil {
-			return app.LeadCharterResult{}, err
-		}
-		if err := q.Validate(); err != nil {
-			return app.LeadCharterResult{}, err
-		}
-		q.Project, err = resolveLeadCharterProject(ctx, s.h.o.Projects, fence.Key.MachineID, q.Project)
-		if err != nil {
-			return app.LeadCharterResult{}, err
-		}
-		if err := s.journal(ctx, "manageProjectCharter"); err != nil {
-			return app.LeadCharterResult{}, err
-		}
-		if q.Action == "read" {
-			v, err := store.ReadLeadCharter(ctx, fence, turnID, q.Project)
-			if err != nil {
-				return app.LeadCharterResult{}, err
-			}
-			return leadCharterSnapshot(q, v)
-		}
-		if q.Action == "list_proposals" || q.Action == "dismiss_proposal" {
-			state := "pending"
-			if q.Action == "dismiss_proposal" {
-				if err := store.DismissLeadCharterProposal(ctx, fence, turnID, q.Project, q.ProposalID); err != nil {
-					return app.LeadCharterResult{}, err
-				}
-				state = "dismissed"
-			}
-			pending, err := store.LeadCharterProposals(ctx, fence, turnID, q.Project)
-			if err != nil {
-				return app.LeadCharterResult{}, err
-			}
-			v, err := store.ReadLeadCharter(ctx, fence, turnID, q.Project)
-			if err != nil {
-				return app.LeadCharterResult{}, err
-			}
-			return leadCharterProposals(q.Project, v.Version, state, pending), nil
-		}
-		v, err := store.SaveLeadCharter(ctx, fence, turnID, q, s.h.o.Clock())
-		return app.LeadCharterResult{ProjectID: q.Project, Version: v.Version, State: "saved"}, err
-	}
-	if shared := s.h.o.SharedProjectMemory; shared != nil {
-		tools.manageProjectMemory = func(ctx context.Context, q app.LeadProjectMemoryRequest) (app.LeadProjectMemoryResult, error) {
-			ctx, done, err := s.bound(ctx)
-			if err != nil {
-				return app.LeadProjectMemoryResult{}, err
-			}
-			stop := context.AfterFunc(s.life.sealed, done)
-			defer func() { stop(); done() }()
-			if err := store.RequireLeadCharter(ctx, fence, turnID); err != nil {
-				return app.LeadProjectMemoryResult{}, err
-			}
-			if err := q.Validate(); err != nil {
-				return app.LeadProjectMemoryResult{}, err
-			}
-			id, resolved, err := resolveLeadProject(ctx, s.h.o.Projects, fence.Key.MachineID, q.Project, "project_memory_project")
-			if err != nil {
-				return app.LeadProjectMemoryResult{}, err
-			}
-			if err := s.journal(ctx, "manageProjectMemory"); err != nil {
-				return app.LeadProjectMemoryResult{}, err
-			}
-			return leadProjectMemory(shared, id, resolved.Directory, q)
-		}
+	tools.caps.leadCharter = true
+	if s.h.o.ProjectMemory.SharedProjectMemory != nil {
+		tools.caps.leadProjectMemory = true
 	}
 }
 

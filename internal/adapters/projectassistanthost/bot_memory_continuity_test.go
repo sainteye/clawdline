@@ -108,7 +108,7 @@ func TestPeerRequestDefaultsToMainChatWithMemoryAndFreshContinuation(t *testing.
 func TestBackgroundWorkerInheritsOwnerMemoryPromptAndTools(t *testing.T) {
 	ctx := t.Context()
 	f := newHostFixture(t)
-	f.o.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared machine rule.\n" }
+	f.o.Lead.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared machine rule.\n" }
 	f.start(t)
 	f.enable(t)
 	requester, owner := f.create(t, "requester"), f.create(t, "owner")
@@ -201,7 +201,7 @@ func TestIsolatedRoutineReceivesBotAndSharedMemoryOpening(t *testing.T) {
 	f := newHostFixture(t)
 	now := time.Date(2026, time.December, 2, 14, 0, 0, 0, time.UTC)
 	f.o.Clock = func() time.Time { return now }
-	f.o.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared routine note.\n" }
+	f.o.Lead.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared routine note.\n" }
 	f.start(t)
 	f.enable(t)
 	bot := f.create(t, "reviewer")

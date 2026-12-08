@@ -36,8 +36,8 @@ func (h *Host) dreamAll(ctx context.Context) {
 	if st == nil {
 		return
 	}
-	loc, err := time.LoadLocation(h.o.LeadTimeZone)
-	if err != nil || h.o.LeadTimeZone == "" {
+	loc, err := time.LoadLocation(h.o.Lead.TimeZone)
+	if err != nil || h.o.Lead.TimeZone == "" {
 		loc = time.Local
 	}
 	query := pa.ListBots{MachineID: h.o.MachineID, PageSize: pa.MaxPageRows}
@@ -50,7 +50,7 @@ func (h *Host) dreamAll(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			out, run, err := app.DreamBot(ctx, app.CombineDreamStore(st, featurestore.NewDreamStore(st)), h.o.Dream, b.Bot.Key, app.DreamOptions{Now: h.o.Clock(), Location: loc, ID: h.o.ID(), QuotaNear: h.o.LeadQuotaNear})
+			out, run, err := app.DreamBot(ctx, app.CombineDreamStore(st, featurestore.NewDreamStore(st)), h.o.Lead.Dream, b.Bot.Key, app.DreamOptions{Now: h.o.Clock(), Location: loc, ID: h.o.ID(), QuotaNear: h.o.Lead.QuotaNear})
 			switch {
 			case err != nil:
 				// Only the code: a model's answer can quote the person.

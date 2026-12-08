@@ -38,7 +38,7 @@ func fixtureOpening(t *testing.T, q app.PromptRequest) string {
 func TestCharterOpensFreshSessionsAndReachesResumedSessionsOnce(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
-	f.o.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared synthetic fact.\n" }
+	f.o.Lead.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared synthetic fact.\n" }
 	f.start(t)
 	f.enable(t)
 	b := f.create(t, "bot")
@@ -99,7 +99,7 @@ func TestBotRequestWorkerWithOnlyACharterFinishes(t *testing.T) {
 			ctx := context.Background()
 			f := newHostFixture(t)
 			if shared {
-				f.o.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared synthetic fact.\n" }
+				f.o.Lead.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared synthetic fact.\n" }
 			}
 			f.start(t)
 			f.enable(t)
@@ -151,8 +151,8 @@ func TestCharterChangeRequestLetsTheLeadPropose(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
 	f.o.Projects = leadDispatchResolver{fixtureResolver: fixtureResolver{f}, personal: t.TempDir()}
-	f.o.DefaultLeadAgent = func(time.Time) pa.Agent { return pa.Codex }
-	f.o.LeadTimeZone = "UTC"
+	f.o.Lead.DefaultAgent = func(time.Time) pa.Agent { return pa.Codex }
+	f.o.Lead.TimeZone = "UTC"
 	f.start(t)
 	f.enable(t)
 	member := f.create(t, "member")

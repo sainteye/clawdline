@@ -46,7 +46,7 @@ func TestAgentCallerDispatchesThroughTheTurnsDispatchWork(t *testing.T) {
 	h := &Host{}
 	const id = "20000000-0000-4000-8000-000000000001"
 	var got []string
-	tools := NativeWork{dispatch: func(_ context.Context, key, title, brief string, claims []string, project, persona, board string, cont bool) (pa.WorkLink, error) {
+	tools := NativeWork{dispatchHook: func(_ context.Context, key, title, brief string, claims []string, project, persona, board string, cont bool) (pa.WorkLink, error) {
 		got = append(got, key, title, brief, strings.Join(claims, ","), project, persona, board, fmt.Sprint(cont))
 		return pa.WorkLink{TaskID: "task"}, nil
 	}}

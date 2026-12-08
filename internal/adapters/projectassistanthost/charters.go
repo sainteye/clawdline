@@ -107,52 +107,62 @@ func (c hostCharters) CharterChecked(ctx context.Context, bot pa.Bot, turnID str
 // background helper reports for the Bot it works for. A report changes
 // nothing until the person chooses on the charter page.
 func (s *toolScope) bindCharterConflictTool(tools *NativeWork) {
-	h, q, turnID, taskOwner, life, bound, journal := s.h, s.q, s.turnID, s.taskOwner, s.life, s.bound, s.journal
 	if s.turn.Origin == pa.CompactOrigin {
 		return
 	}
-	reporter := q.Bot.Key
-	if taskOwner.BotID != "" {
-		reporter = taskOwner
+	tools.caps.conflicts = true
+}
+
+func (w NativeWork) currentCharterVersion(ctx context.Context) (int64, error) {
+	project := w.scope.q.Bot.Project
+	v, err := charterStore(w.scope.h).Charter(ctx, project.MachineID, project.ProjectID)
+	if err == nil && v.Version <= 0 {
+		err = failure(pa.NotFound, "charter")
 	}
-	project := q.Bot.Project
-	charters := charterStore(h)
-	current := func(ctx context.Context) (int64, error) {
-		v, err := charters.Charter(ctx, project.MachineID, project.ProjectID)
-		if err == nil && v.Version <= 0 {
-			err = failure(pa.NotFound, "charter")
-		}
-		return v.Version, err
+	return v.Version, err
+}
+
+func (w NativeWork) CharterConflictAvailable(ctx context.Context) error {
+	if !w.caps.conflicts || w.scope == nil {
+		return failure(pa.ScopeDenied, "charter")
 	}
-	tools.conflictsAvailable = func(ctx context.Context) error {
-		ctx, done, err := bound(ctx)
-		if err != nil {
-			return err
-		}
-		defer done()
-		_, err = current(ctx)
+	ctx, done, err := w.scope.bound(ctx)
+	if err != nil {
 		return err
 	}
-	tools.reportConflict = func(ctx context.Context, r app.CharterConflictReport) (pa.CharterConflict, error) {
-		ctx, done, err := bound(ctx)
-		if err != nil {
-			return pa.CharterConflict{}, err
-		}
-		stop := context.AfterFunc(life.sealed, done)
-		defer func() { stop(); done() }()
-		if _, err = current(ctx); err != nil {
-			return pa.CharterConflict{}, err
-		}
-		c := pa.CharterConflict{ProjectID: project.ProjectID, BotID: reporter.BotID, TurnID: turnID, Version: r.CharterVersion, Source: pa.CharterConflictSource(r.Source),
-			Path: r.Path, MemoryEntryID: r.MemoryEntryID, BotSentence: r.BotSentence, CharterSentence: r.CharterSentence, Section: r.Section, Suggested: r.Suggested, CreatedAt: h.o.Clock()}
-		if err = pa.ValidateCharterConflict(c); err != nil {
-			return pa.CharterConflict{}, err
-		}
-		if err = journal(ctx, "reportCharterConflict"); err != nil {
-			return pa.CharterConflict{}, err
-		}
-		return charters.ReportCharterConflict(ctx, project.MachineID, c)
+	defer done()
+	_, err = w.currentCharterVersion(ctx)
+	return err
+}
+
+func (w NativeWork) ReportCharterConflict(ctx context.Context, r app.CharterConflictReport) (pa.CharterConflict, error) {
+	if !w.caps.conflicts || w.scope == nil {
+		return pa.CharterConflict{}, failure(pa.ScopeDenied, "charter")
 	}
+	s := w.scope
+	ctx, done, err := s.bound(ctx)
+	if err != nil {
+		return pa.CharterConflict{}, err
+	}
+	stop := context.AfterFunc(s.life.sealed, done)
+	defer func() { stop(); done() }()
+	if _, err = w.currentCharterVersion(ctx); err != nil {
+		return pa.CharterConflict{}, err
+	}
+	reporter := s.q.Bot.Key
+	if s.taskOwner.BotID != "" {
+		reporter = s.taskOwner
+	}
+	project := s.q.Bot.Project
+	c := pa.CharterConflict{ProjectID: project.ProjectID, BotID: reporter.BotID, TurnID: s.turnID, Version: r.CharterVersion, Source: pa.CharterConflictSource(r.Source),
+		Path: r.Path, MemoryEntryID: r.MemoryEntryID, BotSentence: r.BotSentence, CharterSentence: r.CharterSentence, Section: r.Section, Suggested: r.Suggested, CreatedAt: s.h.o.Clock()}
+	if err = pa.ValidateCharterConflict(c); err != nil {
+		return pa.CharterConflict{}, err
+	}
+	if err = s.journal(ctx, "reportCharterConflict"); err != nil {
+		return pa.CharterConflict{}, err
+	}
+	return charterStore(s.h).ReportCharterConflict(ctx, project.MachineID, c)
 }
 
 // Charter proposals are bound to the Bot's own Project. A Lead in a direct
@@ -161,54 +171,74 @@ func (s *toolScope) bindCharterTool(tools *NativeWork) {
 	if s.turn.Origin != pa.BotRequestOrigin && (s.taskOwner.BotID != "" || !pa.DirectUserTurn(s.turn)) {
 		return
 	}
-	store, fence, turnID := charterStore(s.h), s.q.Binding.Fence, s.turnID
-	tools.charterAvailable = func(ctx context.Context) error {
-		ctx, done, err := s.bound(ctx)
-		if err != nil {
-			return err
-		}
-		defer done()
-		actor, err := store.CharterProposalActor(ctx, fence, turnID)
-		if err == nil && actor.Project.Kind == pa.PersonalWorkspace && !actor.Lead {
-			return failure(pa.ScopeDenied, "charter_project")
-		}
+	tools.caps.charter = true
+	if s.q.Binding.Fence.Project.Kind != pa.PersonalWorkspace {
+		s.bindPlaybookTools(tools)
+	}
+}
+
+func (w NativeWork) CharterProposalAvailable(ctx context.Context) error {
+	if !w.caps.charter || w.scope == nil {
+		return failure(pa.ScopeDenied, "lead_user_turn")
+	}
+	s := w.scope
+	ctx, done, err := s.bound(ctx)
+	if err != nil {
 		return err
 	}
-	submit := func(ctx context.Context, tool string, p pa.CharterProposal) (pa.CharterProposal, error) {
-		ctx, done, err := s.bound(ctx)
-		if err != nil {
-			return pa.CharterProposal{}, err
-		}
-		stop := context.AfterFunc(s.life.sealed, done)
-		defer func() { stop(); done() }()
-		actor, err := store.CharterProposalActor(ctx, fence, turnID)
-		if err != nil {
-			return pa.CharterProposal{}, err
-		}
-		if err := s.authorizeCharterProposal(ctx, actor, p.ProjectID); err != nil {
-			return pa.CharterProposal{}, err
-		}
-		if err := s.journal(ctx, tool); err != nil {
-			return pa.CharterProposal{}, err
-		}
-		p.BotID, p.TurnID, p.CreatedAt = actor.Key.BotID, turnID, s.h.o.Clock()
-		return store.ProposeCharter(ctx, actor.Key.MachineID, p)
+	defer done()
+	actor, err := charterStore(s.h).CharterProposalActor(ctx, s.q.Binding.Fence, s.turnID)
+	if err == nil && actor.Project.Kind == pa.PersonalWorkspace && !actor.Lead {
+		return failure(pa.ScopeDenied, "charter_project")
 	}
-	tools.proposeCharter = func(ctx context.Context, p app.CharterEditProposal) (pa.CharterProposal, error) {
-		return submit(ctx, "proposeCharter", pa.CharterProposal{ProjectID: p.Project, BaseVersion: p.BaseVersion, Text: p.NewText, Summary: p.Summary})
+	return err
+}
+
+func (w NativeWork) submitCharterProposal(ctx context.Context, tool string, p pa.CharterProposal) (pa.CharterProposal, error) {
+	s := w.scope
+	ctx, done, err := s.bound(ctx)
+	if err != nil {
+		return pa.CharterProposal{}, err
 	}
-	tools.proposeWorkflow = func(ctx context.Context, p app.CharterWorkflowProposal) (pa.CharterProposal, error) {
-		return submit(ctx, "proposeCharterWorkflow", pa.CharterProposal{ProjectID: p.Project, BaseVersion: p.BaseVersion, Kind: pa.CharterProposalWorkflow, Workflow: &p.Workflow, Summary: p.Summary})
+	stop := context.AfterFunc(s.life.sealed, done)
+	defer func() { stop(); done() }()
+	store := charterStore(s.h)
+	actor, err := store.CharterProposalActor(ctx, s.q.Binding.Fence, s.turnID)
+	if err != nil {
+		return pa.CharterProposal{}, err
 	}
-	if fence.Project.Kind != pa.PersonalWorkspace {
-		s.bindPlaybookTools(tools)
-		tools.proposePlaybook = func(ctx context.Context, edit app.PlaybookEdit) (pa.CharterProposal, error) {
-			return submit(ctx, "proposePlaybookEdit", pa.CharterProposal{
-				ProjectID: fence.Project.ProjectID, BaseVersion: edit.BaseVersion, Kind: pa.CharterProposalPlaybook,
-				Playbook: &pa.CharterPlaybook{ID: edit.ID, Title: edit.Title, Text: edit.Text}, Summary: edit.Reason,
-			})
-		}
+	if err := s.authorizeCharterProposal(ctx, actor, p.ProjectID); err != nil {
+		return pa.CharterProposal{}, err
 	}
+	if err := s.journal(ctx, tool); err != nil {
+		return pa.CharterProposal{}, err
+	}
+	p.BotID, p.TurnID, p.CreatedAt = actor.Key.BotID, s.turnID, s.h.o.Clock()
+	return store.ProposeCharter(ctx, actor.Key.MachineID, p)
+}
+
+func (w NativeWork) ProposeCharterEdit(ctx context.Context, q app.CharterEditProposal) (pa.CharterProposal, error) {
+	if !w.caps.charter || w.scope == nil {
+		return pa.CharterProposal{}, failure(pa.ScopeDenied, "lead_user_turn")
+	}
+	return w.submitCharterProposal(ctx, "proposeCharter", pa.CharterProposal{ProjectID: q.Project, BaseVersion: q.BaseVersion, Text: q.NewText, Summary: q.Summary})
+}
+
+func (w NativeWork) ProposeCharterWorkflow(ctx context.Context, q app.CharterWorkflowProposal) (pa.CharterProposal, error) {
+	if !w.caps.charter || w.scope == nil {
+		return pa.CharterProposal{}, failure(pa.ScopeDenied, "lead_user_turn")
+	}
+	return w.submitCharterProposal(ctx, "proposeCharterWorkflow", pa.CharterProposal{ProjectID: q.Project, BaseVersion: q.BaseVersion, Kind: pa.CharterProposalWorkflow, Workflow: &q.Workflow, Summary: q.Summary})
+}
+
+func (w NativeWork) ProposePlaybookEdit(ctx context.Context, edit app.PlaybookEdit) (pa.CharterProposal, error) {
+	if !w.caps.playbooks || w.scope == nil {
+		return pa.CharterProposal{}, failure(pa.ScopeDenied, "charter_project")
+	}
+	return w.submitCharterProposal(ctx, "proposePlaybookEdit", pa.CharterProposal{
+		ProjectID: w.scope.q.Binding.Fence.Project.ProjectID, BaseVersion: edit.BaseVersion, Kind: pa.CharterProposalPlaybook,
+		Playbook: &pa.CharterPlaybook{ID: edit.ID, Title: edit.Title, Text: edit.Text}, Summary: edit.Reason,
+	})
 }
 
 func (s *toolScope) authorizeCharterProposal(ctx context.Context, actor pa.Bot, project string) error {

@@ -117,9 +117,9 @@ func TestHostServerRestartDoesNotCarryAuthorityOrRestartStoppedWork(t *testing.T
 			case "revoked":
 				f.revoked.Store(true)
 			case "boot-changed":
-				f.o.ServerBootID = func(context.Context) (string, error) { return "different-synthetic-boot", nil }
+				f.o.Servers.BootID = func(context.Context) (string, error) { return "different-synthetic-boot", nil }
 			case "boot-unknown":
-				f.o.ServerBootID = func(context.Context) (string, error) { return "", errors.New("synthetic boot read denied") }
+				f.o.Servers.BootID = func(context.Context) (string, error) { return "", errors.New("synthetic boot read denied") }
 			case "project-changed":
 				f.scope.CanonicalID = "replacement-project"
 			}

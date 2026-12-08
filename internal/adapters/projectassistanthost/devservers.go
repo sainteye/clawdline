@@ -81,7 +81,7 @@ func (h *Host) makeServers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	launch, adopt := h.o.ServerLaunch, h.o.ServerAdopt
+	launch, adopt := h.o.Servers.Launch, h.o.Servers.Adopt
 	if launch == nil {
 		launcher, err := process.New(acp.SourceProcessLimits(), os.Environ())
 		if err != nil {
@@ -131,7 +131,7 @@ func (h *Host) makeServers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	readBoot := h.o.ServerBootID
+	readBoot := h.o.Servers.BootID
 	if readBoot == nil {
 		readBoot = bootid.Read
 	}
@@ -160,20 +160,8 @@ func serverInfoOf(saved servers.SavedServer, unconfirmed bool) app.DevServerInfo
 	return app.DevServerInfo{Fingerprint: fingerprint, Revision: saved.Attempt.Version, ID: saved.ID, Name: saved.Spec.Name, Command: saved.Spec.Command, Folder: saved.Spec.Directory, Attempt: saved.Attempt.Identity.AttemptID, State: state, Failure: saved.Attempt.Failure, Unconfirmed: unconfirmed, Ports: []app.DevServerPort{}}
 }
 
-func (h *Host) bindServerTools(q app.OpenRequest, life *workLifetime, tools *NativeWork, bound func(context.Context) (context.Context, context.CancelFunc, error), journal func(context.Context, string) error) error {
-	check := func(ctx context.Context) error {
-		ctx, done, err := bound(ctx)
-		if err != nil {
-			return err
-		}
-		defer done()
-		return h.serverMemory(ctx, servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, ForgottenThrough: q.Binding.ForgottenThrough}, func() error { return nil })
-	}
-	caller, err := servers.NewCaller(life.sealed, check)
-	if err != nil {
-		return err
-	}
-	tools.serverPublish = func(ctx context.Context, publish func() error) error {
+func (h *Host) serverPublishGuard(q app.OpenRequest, bound func(context.Context) (context.Context, context.CancelFunc, error)) func(context.Context, func() error) error {
+	return func(ctx context.Context, publish func() error) error {
 		if publish == nil {
 			return failure(pa.Invalid, "server_publication")
 		}
@@ -191,7 +179,23 @@ func (h *Host) bindServerTools(q app.OpenRequest, life *workLifetime, tools *Nat
 			return publish()
 		})
 	}
-	tools.serverAvailable = func(ctx context.Context) error {
+}
+
+func (h *Host) bindServerTools(q app.OpenRequest, life *workLifetime, tools *NativeWork, bound func(context.Context) (context.Context, context.CancelFunc, error), journal func(context.Context, string) error) error {
+	check := func(ctx context.Context) error {
+		ctx, done, err := bound(ctx)
+		if err != nil {
+			return err
+		}
+		defer done()
+		return h.serverMemory(ctx, servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, ForgottenThrough: q.Binding.ForgottenThrough}, func() error { return nil })
+	}
+	caller, err := servers.NewCaller(life.sealed, check)
+	if err != nil {
+		return err
+	}
+	ds := &boundDevServers{publish: h.serverPublishGuard(q, bound)}
+	ds.available = func(ctx context.Context) error {
 		if runtime.GOOS == "windows" {
 			return failure(pa.Unsupported, "server_platform")
 		}
@@ -207,8 +211,8 @@ func (h *Host) bindServerTools(q app.OpenRequest, life *workLifetime, tools *Nat
 		return nil
 	}
 	review := serverReview(tools.approveSource)
-	tools.servers = func(ctx context.Context, request app.DevServerRequest) (app.DevServerResult, error) {
-		if err := tools.serverAvailable(ctx); err != nil {
+	ds.call = func(ctx context.Context, request app.DevServerRequest) (app.DevServerResult, error) {
+		if err := ds.available(ctx); err != nil {
 			return app.DevServerResult{}, err
 		}
 		ctx, done, err := bound(ctx)
@@ -389,6 +393,7 @@ func (h *Host) bindServerTools(q app.OpenRequest, life *workLifetime, tools *Nat
 		}
 		return result, nil
 	}
+	tools.devServers = ds
 	return nil
 }
 

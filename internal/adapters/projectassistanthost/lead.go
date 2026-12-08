@@ -11,7 +11,7 @@ import (
 )
 
 func (h *Host) ensureLead(ctx context.Context) error {
-	if h.o.DefaultLeadAgent == nil {
+	if h.o.Lead.DefaultAgent == nil {
 		return nil
 	}
 	needed, err := h.store.LeadSetupNeeded(ctx, h.o.MachineID)
@@ -19,7 +19,7 @@ func (h *Host) ensureLead(ctx context.Context) error {
 		return err
 	}
 	now := h.o.Clock()
-	agent := h.o.DefaultLeadAgent(now)
+	agent := h.o.Lead.DefaultAgent(now)
 	if agent == "" {
 		return nil
 	}
@@ -51,7 +51,7 @@ func (h *Host) ensureLead(ctx context.Context) error {
 		Version:    1, CreatedAt: now, UpdatedAt: now,
 	}
 	conversation := pa.Conversation{Key: key, ID: bot.ConversationID, MemoryRevision: 1, Version: 1}
-	trigger := pa.RoutineTrigger{Type: "cron", Expression: "0 9,18 * * *", TimeZone: h.o.LeadTimeZone}
+	trigger := pa.RoutineTrigger{Type: "cron", Expression: "0 9,18 * * *", TimeZone: h.o.Lead.TimeZone}
 	next, err := trigger.Next(now)
 	if err != nil {
 		return err

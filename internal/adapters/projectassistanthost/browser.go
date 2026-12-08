@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"strconv"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -73,16 +74,64 @@ func (b *BrowserAccess) available(turn pa.Turn) bool {
 		(!scopedBrowserTurn(turn) || b.ScopedCommand != nil)
 }
 
+func (w NativeWork) browserTarget() (*BrowserAccess, string, bool) {
+	s := w.scope
+	owner := BrowserOwner(s.q.Binding.Fence, s.q.Binding.ForgottenThrough)
+	scoped := scopedBrowserTurn(s.turn) || w.discoveryWorker
+	if scoped {
+		owner = scopedBrowserOwner(s.q.Binding)
+	}
+	return s.h.o.Browser, owner, scoped
+}
+
 func (w NativeWork) BrowserStatus(ctx context.Context) (app.BrowserStatus, error) {
-	if w.browserStatus == nil {
+	if !w.caps.browser || w.scope == nil {
 		return app.BrowserStatus{}, failure(pa.Disabled, "browser_tools")
 	}
-	return w.browserStatus(ctx)
+	s := w.scope
+	if e := browserScope(s.q.Binding, s.turn); e != nil {
+		return app.BrowserStatus{}, e
+	}
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return app.BrowserStatus{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "browserStatus"); e != nil {
+		return app.BrowserStatus{}, e
+	}
+	browser, owner, _ := w.browserTarget()
+	return browser.Status(ctx, owner)
 }
 
 func (w NativeWork) BrowserCommand(ctx context.Context, command app.BrowserCommand) (app.BrowserResult, error) {
-	if w.browserCommand == nil {
+	if !w.caps.browser || w.scope == nil {
 		return app.BrowserResult{}, failure(pa.Disabled, "browser_tools")
 	}
-	return w.browserCommand(ctx, command)
+	s := w.scope
+	if e := browserScope(s.q.Binding, s.turn); e != nil {
+		return app.BrowserResult{}, e
+	}
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return app.BrowserResult{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "browserCommand"); e != nil {
+		return app.BrowserResult{}, e
+	}
+	browser, owner, scoped := w.browserTarget()
+	// A Bot hands a page to the person by keeping its tab: release would
+	// drop the Bot as owner, and the person could no longer reach the tab
+	// from the Bot's chat. Close still ends a tab the Bot is done with.
+	if command.Op == "release" {
+		if scoped {
+			return app.BrowserResult{Value: json.RawMessage(`{"kept":true,"closes_at_end":true}`)}, nil
+		}
+		return app.BrowserResult{Value: botTabKept}, nil
+	}
+	if scoped {
+		return browser.ScopedCommand(ctx, s.life.sealed, owner, command)
+	}
+	return browser.Command(ctx, owner, command)
 }

@@ -48,7 +48,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 	snapshot := orchestrator.AssistantWorkSnapshotOf(settled)
 	// The review is queued behind the recovering source turn and starts
 	// only after that turn is resumed.
-	if err = f.h.completeWork(ctx, snapshot); err != nil {
+	if err = completeWork(f.h, ctx, snapshot); err != nil {
 		t.Fatalf("result review was not queued behind its source turn: %v", err)
 	}
 	select {
@@ -61,7 +61,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 		old, err := f.h.store.Turn(ctx, n.bot.Key, n.prompt.Turn.ID)
 		return err == nil && old.State == pa.TurnSucceeded
 	})
-	if err = f.h.completeWork(ctx, snapshot); err != nil {
+	if err = completeWork(f.h, ctx, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	review := fixtureReceive(t, f.p.sent)
@@ -69,7 +69,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 		t.Fatalf("review did not quote the existing result: %+v", review)
 	}
 	reviewSession := fixtureReceive(t, f.p.sessions)
-	if err = f.h.completeWork(ctx, snapshot); err != nil {
+	if err = completeWork(f.h, ctx, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	reviewSession.reply <- app.PromptResult{FinalText: "Reviewed."}
