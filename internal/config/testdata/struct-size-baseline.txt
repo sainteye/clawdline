@@ -1,6 +1,6 @@
 # Production Go types exceeding 40 struct fields or 100 distinct coupled methods.
 # Measurements include inline struct fields, same-package embedded methods, and
-# same-package top-level functions taking *T in any parameter position.
+# same-package functions, func vars, and cross-type methods taking *T.
 # Format: pkg<TAB>type<TAB>fields_ceiling<TAB>methods_ceiling
 # Each dimension's ceiling is max(measured, global limit), so an under-limit
 # dimension may grow up to the global limit (40 fields / 100 methods) while

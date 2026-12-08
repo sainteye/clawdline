@@ -136,6 +136,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -176,6 +178,38 @@ jobs:
       - name: Check that every console test file is run
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: node tools/check-console-tests.mjs
+
+      - name: Test baseline monotonicity guard
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: node --test tools/check-baseline-monotonicity.test.mjs
+
+      - name: Check baseline monotonicity
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        run: |
+          # On pull requests, walk every first-parent commit against the base branch.
+          # On main / release runs, walk every first-parent commit from the more recent
+          # of the previous release tag and the ratchet activation commit (e7465c6ad,
+          # where Card 0 introduced this guard and tightened *T coupled struct counting).
+          if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
+            node tools/check-baseline-monotonicity.mjs --first-parent-from "origin/${GITHUB_BASE_REF}"
+          else
+            ratchet_epoch="e7465c6adf83cab6f93c577b0482d9acb231324d"
+            prev_tag=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+            from=""
+            if [[ -n "$prev_tag" ]] && git merge-base --is-ancestor "$ratchet_epoch" "$prev_tag" 2>/dev/null; then
+              from="$prev_tag"
+            elif git merge-base --is-ancestor "$ratchet_epoch" HEAD 2>/dev/null; then
+              from="$ratchet_epoch"
+            elif [[ -n "$prev_tag" ]]; then
+              from="$prev_tag"
+            fi
+            if [[ -n "$from" ]]; then
+              node tools/check-baseline-monotonicity.mjs --first-parent-from "$from"
+            else
+              node tools/check-baseline-monotonicity.mjs
+            fi
+          fi
 
       - name: Run console tests
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

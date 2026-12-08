@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -9,6 +9,8 @@ import {
   BASELINES,
   checkBaselineDelta,
   checkRepoBaselines,
+  parseCLIArgs,
+  resolveBaseCommit,
 } from './check-baseline-monotonicity.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -176,6 +178,231 @@ test('checkRepoBaselines catches branch growth, staged-only growth, symlinks, de
     writeFileSync(join(dir, rel), '# all retired\n');
     const retired = checkRepoBaselines(dir, { env: {} });
     assert.equal(retired.status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkBaselineDelta propagates base.errors on tab and set baselines and validates set columns strictly', () => {
+  const tabSpec = { path: 'internal/config/testdata/file-size-baseline.txt', format: 'tab', keyCols: 1, numCols: [1] };
+  const badBaseTab = 'internal/app/a.go\tnotanumber\n';
+  const vTab = checkBaselineDelta(badBaseTab, 'internal/app/a.go\t1050\n', tabSpec);
+  assert.ok(vTab.some((v) => v.includes('base ') && v.includes('non-integer ceiling')));
+
+  const spaceSetSpec = { path: 'internal/config/testdata/layer-baseline.txt', format: 'set', separator: 'space', cols: 2 };
+  const vSpaceBase = checkBaselineDelta('only-one-col\n', '', spaceSetSpec);
+  assert.ok(vSpaceBase.some((v) => v.includes('base ') && v.includes('expected 2 whitespace-separated columns')));
+  const vSpaceCur = checkBaselineDelta(
+    'internal/app internal/adapters/store\n',
+    ' internal/app internal/adapters/store\ninternal/app internal/adapters/store extra\n',
+    spaceSetSpec,
+  );
+  assert.ok(vSpaceCur.some((v) => /whitespace-padded entry/u.test(v)));
+  assert.ok(vSpaceCur.some((v) => /expected 2 whitespace-separated columns/u.test(v)));
+
+  const tabSetSpec = { path: 'web/legacy-imports-baseline.txt', format: 'set', separator: 'tab', cols: 2 };
+  const vTabSetBase = checkBaselineDelta('web/a.ts\tweb/b.js\textra\n', '', tabSetSpec);
+  assert.ok(vTabSetBase.some((v) => v.includes('base ') && v.includes('expected 2 tab-separated columns')));
+  const vTabSetCur = checkBaselineDelta(
+    'web/a.ts\tweb/b.js\n',
+    'web/a.ts \tweb/b.js\nweb/only-one.ts\n',
+    tabSetSpec,
+  );
+  assert.ok(vTabSetCur.some((v) => /whitespace-padded key/u.test(v)));
+  assert.ok(vTabSetCur.some((v) => /expected 2 tab-separated columns/u.test(v)));
+});
+
+test('parseCLIArgs supports --flag=value and rejects missing or conflicting arguments cleanly', () => {
+  const ok1 = parseCLIArgs(['--base=origin/main', '--root=/tmp/r'], '/default');
+  assert.equal(ok1.error, '');
+  assert.equal(ok1.explicitBase, 'origin/main');
+  assert.equal(ok1.root, resolve('/tmp/r'));
+
+  const ok2 = parseCLIArgs(['--first-parent-from=v3.7.0'], '/default');
+  assert.equal(ok2.error, '');
+  assert.equal(ok2.firstParentFrom, 'v3.7.0');
+
+  for (const args of [['--base'], ['--base='], ['--first-parent-from'], ['--first-parent-from='], ['--root'], ['--root=']]) {
+    const res = parseCLIArgs(args, '/default');
+    assert.match(res.error, /missing (argument|value) for --/u, `args=${JSON.stringify(args)}`);
+  }
+
+  const conflict = parseCLIArgs(['--base', 'main', '--first-parent-from', 'v3.7.0'], '/default');
+  assert.match(conflict.error, /cannot combine/u);
+
+  // CLI exits 2 with a clear message on missing argument.
+  const cli = spawnSync(process.execPath, [join(REPO_ROOT, 'tools/check-baseline-monotonicity.mjs'), '--base'], { encoding: 'utf8' });
+  assert.equal(cli.status, 2);
+  assert.match(cli.stderr, /missing argument for --base/u);
+});
+
+test('resolveBaseCommit picks more recent merge-base when local main is stale behind origin/main', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clawdline-baseline-stale-main-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+    git('init', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    const rel = 'internal/config/testdata/struct-size-baseline.txt';
+    mkdirSync(join(dir, 'internal/config/testdata'), { recursive: true });
+
+    // c0: stale local main with ceiling 200.
+    writeFileSync(join(dir, rel), 'internal/app/x\tBig\t40\t200\n');
+    git('add', '.');
+    git('commit', '-m', 'c0');
+    const c0 = git('rev-parse', 'HEAD').trim();
+
+    // c1: newer origin/main lowered ceiling to 150 (local main stays stale at c0).
+    git('checkout', '--detach', 'HEAD');
+    writeFileSync(join(dir, rel), 'internal/app/x\tBig\t40\t150\n');
+    git('add', '.');
+    git('commit', '-m', 'c1');
+    const c1 = git('rev-parse', 'HEAD').trim();
+    git('update-ref', 'refs/remotes/origin/main', c1);
+
+    // Feature branch cut from origin/main raises ceiling from 150 to 180 (still < stale main 200!).
+    git('checkout', '-b', 'feature', c1);
+    writeFileSync(join(dir, rel), 'internal/app/x\tBig\t40\t180\n');
+    git('add', '.');
+    git('commit', '-m', 'regress above origin/main');
+
+    const resolved = resolveBaseCommit(dir, { env: {} });
+    assert.equal(resolved.error, '');
+    assert.equal(resolved.base, c1, 'must pick newer origin/main merge-base over stale local main');
+
+    const res = checkRepoBaselines(dir, { env: {} });
+    assert.equal(res.status, 1);
+    assert.ok(res.violations.some((v) => v.includes('from 150 to 180')));
+
+    // Reverse: local main is ahead of origin/main; feature cut from local main picks local main.
+    git('checkout', 'main');
+    git('reset', '--hard', c1);
+    writeFileSync(join(dir, rel), 'internal/app/x\tBig\t40\t150\ninternal/app/y\tTightened\t40\t105\n');
+    git('add', '.');
+    git('commit', '-m', 'card0 metric tightening on local main');
+    const c2 = git('rev-parse', 'HEAD').trim();
+    git('update-ref', 'refs/remotes/origin/main', c0);
+
+    git('checkout', '-b', 'feature-from-local-main', c2);
+    writeFileSync(join(dir, rel), 'internal/app/x\tBig\t40\t150\ninternal/app/y\tTightened\t40\t102\n');
+    git('add', '.');
+    git('commit', '-m', 'shrink on local-main branch');
+
+    const localAhead = checkRepoBaselines(dir, { env: {} });
+    assert.equal(localAhead.status, 0);
+    assert.equal(localAhead.base, c2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('first-parent-from catches earlier commit growth (510 -> 530 -> empty) and drop-then-reraise (510 -> 490 -> 505)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clawdline-baseline-first-parent-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+    git('init', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    const rel = 'internal/config/testdata/file-size-baseline.txt';
+    mkdirSync(join(dir, 'internal/config/testdata'), { recursive: true });
+
+    // c0: 510
+    writeFileSync(join(dir, rel), 'internal/app/big.go\t510\n');
+    git('add', '.');
+    git('commit', '-m', 'c0');
+    const c0 = git('rev-parse', 'HEAD').trim();
+
+    // c1: grew to 530
+    writeFileSync(join(dir, rel), 'internal/app/big.go\t530\n');
+    git('add', '.');
+    git('commit', '-m', 'c1 grow');
+
+    // c2: empty commit at tip
+    git('commit', '--allow-empty', '-m', 'c2 empty');
+
+    const grownRange = checkRepoBaselines(dir, { firstParentFrom: c0, env: { CI: 'true' } });
+    assert.equal(grownRange.status, 1);
+    assert.equal(grownRange.commitsChecked, 2);
+    assert.ok(grownRange.violations.some((v) => v.includes('from 510 to 530')));
+
+    // Drop then re-raise (510 -> 490 -> 505): still <= 510 end-to-end, but caught by first-parent walk!
+    git('checkout', '-b', 'drop-reraise', c0);
+    writeFileSync(join(dir, rel), 'internal/app/big.go\t490\n');
+    git('add', '.');
+    git('commit', '-m', 'shrink to 490');
+    writeFileSync(join(dir, rel), 'internal/app/big.go\t505\n');
+    git('add', '.');
+    git('commit', '-m', 'reraise to 505');
+
+    const reraise = checkRepoBaselines(dir, { firstParentFrom: c0, env: { CI: 'true' } });
+    assert.equal(reraise.status, 1);
+    assert.ok(reraise.violations.some((v) => v.includes('from 490 to 505')));
+
+    // Strictly shrinking history passes.
+    git('checkout', '-b', 'clean-shrink', c0);
+    writeFileSync(join(dir, rel), 'internal/app/big.go\t500\n');
+    git('add', '.');
+    git('commit', '-m', 'shrink to 500');
+    writeFileSync(join(dir, rel), 'internal/app/big.go\t490\n');
+    git('add', '.');
+    git('commit', '-m', 'shrink to 490');
+
+    const clean = checkRepoBaselines(dir, { firstParentFrom: c0, env: { CI: 'true' } });
+    assert.equal(clean.status, 0);
+    assert.equal(clean.commitsChecked, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CI mode fails closed on base == HEAD or missing history, rejects leading-dash refs, and resolves previous tag', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clawdline-baseline-ci-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+    git('init', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    const rel = 'internal/config/testdata/file-size-baseline.txt';
+    mkdirSync(join(dir, 'internal/config/testdata'), { recursive: true });
+
+    // Single commit: CI with no tag and no parent fails closed with status 2.
+    writeFileSync(join(dir, rel), 'internal/app/big.go\t510\n');
+    git('add', '.');
+    git('commit', '-m', 'initial');
+    const c0 = git('rev-parse', 'HEAD').trim();
+
+    const singleCommitCI = checkRepoBaselines(dir, { env: { CI: 'true' } });
+    assert.equal(singleCommitCI.status, 2);
+
+    // Explicit --base HEAD or GITHUB_BASE_REF resolving to HEAD fails closed in CI.
+    const explicitHeadCI = checkRepoBaselines(dir, { explicitBase: 'HEAD', env: { CI: 'true' } });
+    assert.equal(explicitHeadCI.status, 2);
+    assert.match(explicitHeadCI.error, /base == HEAD/u);
+
+    const ghHeadCI = checkRepoBaselines(dir, { env: { GITHUB_ACTIONS: 'true', GITHUB_BASE_REF: 'main' } });
+    assert.equal(ghHeadCI.status, 2);
+    assert.match(ghHeadCI.error, /base == HEAD/u);
+
+    const fpHeadCI = checkRepoBaselines(dir, { firstParentFrom: 'HEAD', env: { CI: 'true' } });
+    assert.equal(fpHeadCI.status, 2);
+    assert.match(fpHeadCI.error, /base == HEAD/u);
+
+    // Leading-dash ref rejected cleanly.
+    const dashRef = checkRepoBaselines(dir, { explicitBase: '--all', env: {} });
+    assert.equal(dashRef.status, 2);
+    assert.match(dashRef.error, /must not start with "-"/u);
+
+    // Tag v1.0.0 at c0, then grow at c1, then empty commit c2 -> CI auto-resolves v1.0.0 and catches growth!
+    git('tag', 'v1.0.0', c0);
+    writeFileSync(join(dir, rel), 'internal/app/big.go\t530\n');
+    git('add', '.');
+    git('commit', '-m', 'grow to 530');
+    git('commit', '--allow-empty', '-m', 'empty tip');
+
+    const ciTagRes = checkRepoBaselines(dir, { env: { GITHUB_ACTIONS: 'true' } });
+    assert.equal(ciTagRes.status, 1);
+    assert.equal(ciTagRes.base, c0);
+    assert.ok(ciTagRes.violations.some((v) => v.includes('from 510 to 530')));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
