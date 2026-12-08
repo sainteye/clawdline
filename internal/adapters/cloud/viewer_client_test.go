@@ -19,7 +19,7 @@ func TestViewerClientRechecksRosterBeforeUsingAnyLocalPin(t *testing.T) {
 	secretB, _ := domain.NewContentKey(nil)
 	pin := func(id string, machine domain.DeviceKey, secret domain.ContentKey) ViewerMachinePin {
 		return ViewerMachinePin{MachineID: id, MachineSigningKey: base64.StdEncoding.EncodeToString(machine.PublicKey()),
-			MachineFingerprint: machine.Fingerprint(), MasterSecret: base64.StdEncoding.EncodeToString(secret.Bytes()), KeyID: MasterKeyID}
+			MachineFingerprint: machine.Fingerprint(), MasterSecret: base64.StdEncoding.EncodeToString(secret.Bytes()), KeyID: domain.MasterKeyID}
 	}
 	a := pin("machine-a", machineA, secretA)
 	b := pin("machine-b", machineB, secretB)

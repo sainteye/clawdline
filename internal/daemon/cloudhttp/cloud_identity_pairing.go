@@ -6,16 +6,9 @@ import (
 	"io"
 	"net/http"
 
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
-
-// CloudIdentityPairingLine is a Cloud link that can run the content-key
-// handover (identity pairing). It is its own interface so that a link built
-// before the identity loads, or a test line, still answers the legacy routes.
-type CloudIdentityPairingLine interface {
-	IdentityPairing() *cloudtransport.IdentityPairing
-}
 
 // maxIdentityDecisionBody bounds the decision body: a pairing id and a bool.
 const maxIdentityDecisionBody = 1 << 10
@@ -89,35 +82,27 @@ func (s *Service) cloudIdentityPairingDecisionRoute(w http.ResponseWriter, r *ht
 	httptransport.WriteJSON(w, state)
 }
 
-func (s *Service) cloudIdentityPairing(w http.ResponseWriter) (*cloudtransport.IdentityPairing, bool) {
-	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
-	if !ok {
+func (s *Service) cloudIdentityPairing(w http.ResponseWriter) (*enrollment.IdentityPairing, bool) {
+	if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_off", "The Cloud line is off in this app's settings.")
 		return nil, false
 	}
-	holder, ok := line.(CloudIdentityPairingLine)
-	if !ok {
-		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_off", "This Cloud line cannot pair.")
-		return nil, false
-	}
-	pairing := holder.IdentityPairing()
-	if pairing == nil {
+	enroll := s.enrollment()
+	if enroll == nil || enroll.Identity == nil {
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_not_signed_in",
 			"This machine is not connected to a Clawdline Cloud account. Run `clawdline cloud login` first.")
 		return nil, false
 	}
-	return pairing, true
+	return enroll.Identity, true
 }
 
-// writeCloudIdentityPairingError answers a typed refusal with the run's state
-// beside it, so the page can show the stable error code the run recorded.
-func writeCloudIdentityPairingError(w http.ResponseWriter, state cloudtransport.IdentityPairingState, err error) {
+func writeCloudIdentityPairingError(w http.ResponseWriter, state enrollment.IdentityPairingState, err error) {
 	switch {
-	case errors.Is(err, cloudtransport.ErrPairingUnavailable):
+	case errors.Is(err, enrollment.ErrPairingUnavailable):
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_not_signed_in", err.Error())
-	case errors.Is(err, cloudtransport.ErrIdentityPairingUnknown):
+	case errors.Is(err, enrollment.ErrIdentityPairingUnknown):
 		httptransport.WriteAuthRefusal(w, http.StatusNotFound, "unknown_pairing", err.Error())
-	case errors.Is(err, cloudtransport.ErrIdentityPairingNotWaiting):
+	case errors.Is(err, enrollment.ErrIdentityPairingNotWaiting):
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "pairing_not_waiting", err.Error())
 	default:
 		code := state.Error

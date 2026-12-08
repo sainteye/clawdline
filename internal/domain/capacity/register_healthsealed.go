@@ -129,7 +129,7 @@ func healthSealedBounds() []Entry {
 			Name: "cloud.identity_pairing_run_seconds", Class: Buffer, Unit: Seconds,
 			Limit: 660, AtLimit: Disconnect,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.IdentityPairingLifetimeLimit"},
+			Sources: []string{"internal/transport/cloud/enrollment.IdentityPairingLifetimeLimit"},
 		},
 		{
 			// Browser invitations live on one machine at once; the next start
@@ -137,14 +137,14 @@ func healthSealedBounds() []Entry {
 			Name: "cloud.browser_invites_live", Class: Buffer, Unit: Rows,
 			Limit: 3, AtLimit: Refuse,
 			Told: []Channel{Sender, Diagnostics}, EvictedBy: Person,
-			Sources: []string{"internal/transport/cloud.BrowserInvitesLiveLimit"},
+			Sources: []string{"internal/transport/cloud/enrollment.BrowserInvitesLiveLimit"},
 		},
 		{
 			// Finished invitations kept for the status route; the oldest goes.
 			Name: "cloud.browser_invite_history", Class: Progress, Unit: Rows,
 			Limit: 8, AtLimit: EvictOldest,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.BrowserInviteHistoryLimit"},
+			Sources: []string{"internal/transport/cloud/enrollment.BrowserInviteHistoryLimit"},
 		},
 		{
 			// The name an invited browser asks to be shown by; a longer one is
@@ -152,7 +152,7 @@ func healthSealedBounds() []Entry {
 			Name: "cloud.browser_invite_name_characters", Class: Buffer, Unit: Characters,
 			Limit: 64, AtLimit: Refuse,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.BrowserInviteNameLimit"},
+			Sources: []string{"internal/transport/cloud/enrollment.BrowserInviteNameLimit"},
 		},
 		{
 			Name: "cloud.browser_invite_request_bytes", Class: Buffer, Unit: Bytes,

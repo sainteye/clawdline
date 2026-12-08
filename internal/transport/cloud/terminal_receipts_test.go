@@ -47,7 +47,7 @@ func receiptTestLink(t *testing.T, now func() time.Time) (*Link, *terminalConnec
 		TerminalService: func() (*terminals.Service, error) { return svc, nil }},
 		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer,
-		Secret: master, KeyID: adaptercloud.MasterKeyID}
+		Secret: master, KeyID: domaincloud.MasterKeyID}
 	return l, c
 }
 

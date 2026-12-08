@@ -17,6 +17,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/contract"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -40,7 +41,11 @@ func (s *Service) cloudStatusRoute(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteJSON(w, cloudtransport.Status{Enabled: false, State: cloudtransport.StateOff})
 		return
 	}
-	httptransport.WriteJSON(w, line.Status())
+	status := line.Status()
+	if enroll := s.enrollment(); enroll != nil && enroll.Pairing != nil {
+		status.Pairing = enroll.Pairing.State()
+	}
+	httptransport.WriteJSON(w, status)
 }
 
 // MARK: pairing
@@ -244,7 +249,7 @@ func rotationConfirmationWire(err error, repair any) map[string]any {
 
 // cloudPairing answers the link's pairing, or writes the refusal that says why
 // there is none.
-func (s *Service) cloudPairing(w http.ResponseWriter) (*cloudtransport.Pairing, bool) {
+func (s *Service) cloudPairing(w http.ResponseWriter) (*enrollment.Pairing, bool) {
 	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if cloudRuntimeUnavailable(w, line) {
 		return nil, false
@@ -254,18 +259,13 @@ func (s *Service) cloudPairing(w http.ResponseWriter) (*cloudtransport.Pairing, 
 			"The Cloud line is off in this app's settings.")
 		return nil, false
 	}
-	holder, ok := line.(httptransport.CloudPairingLine)
-	if !ok {
-		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_off", "This Cloud line cannot pair.")
-		return nil, false
-	}
-	pairing := holder.Pairing()
-	if pairing == nil {
+	enroll := s.enrollment()
+	if enroll == nil || enroll.Pairing == nil {
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_not_signed_in",
 			"This machine is not connected to a Clawdline Cloud account. Run `clawdline cloud login` first.")
 		return nil, false
 	}
-	return pairing, true
+	return enroll.Pairing, true
 }
 
 // requireCloudLocal never mistakes the router's local bearer for the viewer.

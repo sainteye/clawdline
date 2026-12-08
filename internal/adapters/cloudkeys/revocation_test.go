@@ -3,6 +3,7 @@ package cloudkeys
 import (
 	"crypto/rand"
 	"errors"
+	"github.com/sainteye/clawdline/internal/domain/cloud"
 	"testing"
 )
 
@@ -19,7 +20,7 @@ func TestRevocationJournalFailureBoundaries(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				var intent RevocationIntent
+				var intent cloud.RevocationIntent
 				if phase == "complete" {
 					intent, err = f.BeginRevocation("A", initial.Epoch)
 					if err != nil {

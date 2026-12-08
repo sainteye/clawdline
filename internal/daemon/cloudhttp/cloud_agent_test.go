@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 
 	"net/http"
 	"net/http/httptest"
@@ -26,11 +27,11 @@ import (
 )
 
 // pairingOnlyLine is a Cloud line that has an identity and nothing else.
-type pairingOnlyLine struct{ pairing *cloudtransport.Pairing }
+type pairingOnlyLine struct{ pairing *enrollment.Pairing }
 
-func (l pairingOnlyLine) Status() cloudtransport.Status    { return cloudtransport.Status{Enabled: true} }
-func (l pairingOnlyLine) Pairing() *cloudtransport.Pairing { return l.pairing }
-func (l pairingOnlyLine) RotationCost() []string           { return nil }
+func (l pairingOnlyLine) Status() cloudtransport.Status { return cloudtransport.Status{Enabled: true} }
+func (l pairingOnlyLine) Pairing() *enrollment.Pairing  { return l.pairing }
+func (l pairingOnlyLine) RotationCost() []string        { return nil }
 func (l pairingOnlyLine) RotateSigningKey(context.Context, bool) (cloudtransport.RotationOutcome, error) {
 	return cloudtransport.RotationOutcome{}, nil
 }
@@ -79,14 +80,16 @@ func newPairAgentHarness(t *testing.T) *pairAgentHarness {
 		h.dispatched = append(h.dispatched, run)
 		return orchestrator.Dispatched{Record: orchestrator.Record{ID: run.TaskID}}, nil
 	}
-	httptransport.SetCloudLine(dir, pairingOnlyLine{pairing: &cloudtransport.Pairing{
+	pairing := &enrollment.Pairing{
 		AccountID: "usr_test", MachineID: "mac_this-one", Credential: "machine-credential",
 		Client: adaptercloud.NewAccountClient(plane.URL),
 		Keys: func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) {
 			return key, secret, nil
 		},
 		Pinned: h.pinned,
-	}})
+	}
+	h.s.SetEnrollment(&Enrollment{Pairing: pairing})
+	httptransport.SetCloudLine(dir, pairingOnlyLine{pairing: pairing})
 	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
 	return h
 }
@@ -171,7 +174,7 @@ func TestAPairingHandOffToThisMachineCompletesItDirectly(t *testing.T) {
 		Phase string `json:"phase"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	if out.Mode != "direct" || out.Phase != cloudtransport.PairingPaired {
+	if out.Mode != "direct" || out.Phase != enrollment.PairingPaired {
 		t.Fatalf("answered %s", rec.Body.String())
 	}
 	if len(h.dispatched) != 0 || h.completed != 1 {
@@ -393,27 +396,27 @@ func TestAPairingHandOffProgressAnswersOnlyForAHandOff(t *testing.T) {
 // the limit; only an explicit operate from this machine raises it.
 func TestAPairingHandOffToThisMachineKeepsAReadonlyCeiling(t *testing.T) {
 	h := newPairAgentHarness(t)
-	if err := h.pinned.Pin("usr_test", adaptercloud.PinnedDevice{DeviceID: h.offer.ViewerDeviceID,
+	if err := h.pinned.Pin("usr_test", domaincloud.PinnedDevice{DeviceID: h.offer.ViewerDeviceID,
 		PublicKey: h.offer.ViewerSigningKey, Fingerprint: h.offer.ViewerFingerprint,
-		Scope: adaptercloud.ScopeReadOnly}); err != nil {
+		Scope: domaincloud.ScopeReadOnly}); err != nil {
 		t.Fatal(err)
 	}
 	body := map[string]any{"offer": h.offer.Fragment(), "machine_id": "mac_this-one"}
 	if rec := h.post(t, body, true); rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	if got, err := h.pinned.ViewerScope(h.offer.ViewerDeviceID); err != nil || got != adaptercloud.ScopeReadOnly {
+	if got, err := h.pinned.ViewerScope(h.offer.ViewerDeviceID); err != nil || got != domaincloud.ScopeReadOnly {
 		t.Fatalf("the agent route promoted a readonly device: %q %v", got, err)
 	}
 	body["scope"] = "admin"
 	if rec := h.post(t, body, true); rec.Code != http.StatusBadRequest || refusalCode(rec) != "invalid_viewer_scope" {
 		t.Fatalf("an unknown scope: %d %s", rec.Code, rec.Body.String())
 	}
-	body["scope"] = adaptercloud.ScopeOperate
+	body["scope"] = domaincloud.ScopeOperate
 	if rec := h.post(t, body, true); rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	if got, err := h.pinned.ViewerScope(h.offer.ViewerDeviceID); err != nil || got != adaptercloud.ScopeOperate {
+	if got, err := h.pinned.ViewerScope(h.offer.ViewerDeviceID); err != nil || got != domaincloud.ScopeOperate {
 		t.Fatalf("an explicit operate did not raise: %q %v", got, err)
 	}
 }
@@ -423,7 +426,7 @@ func TestAPairingHandOffToThisMachineKeepsAReadonlyCeiling(t *testing.T) {
 func TestAPairingHandOffToAnotherMachineRefusesAScopeItCannotCarry(t *testing.T) {
 	h := newPairAgentHarness(t)
 	rec := h.post(t, map[string]any{"offer": h.offer.Fragment(), "machine_id": "mac_other",
-		"scope": adaptercloud.ScopeReadOnly}, true)
+		"scope": domaincloud.ScopeReadOnly}, true)
 	if rec.Code != http.StatusBadRequest || refusalCode(rec) != "invalid_viewer_scope" {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}

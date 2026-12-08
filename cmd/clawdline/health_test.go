@@ -539,7 +539,7 @@ func sealedMachine(t *testing.T, base string, withEpoch int64) (string, []byte) 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := nextconfig.Open(dir).Set(map[string]any{adaptercloud.KeyEnabled: true, adaptercloud.KeyAPIBase: base,
+	if _, err := nextconfig.Open(dir).Set(map[string]any{domaincloud.KeyEnabled: true, domaincloud.KeyAPIBase: base,
 		healthsealed.SettingKey: true}); err != nil {
 		t.Fatal(err)
 	}

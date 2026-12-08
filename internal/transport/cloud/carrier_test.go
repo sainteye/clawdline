@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -354,13 +355,13 @@ func TestACarrierClosesOnlyWhenItsDeviceIsDenied(t *testing.T) {
 	f := newDirectFixture(t)
 	f.carrier(t)
 	file := nextconfig.Open(t.TempDir())
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	// Cloud on, the device's key authenticated, and no roster to
 	// ask: unverified, not denied.
-	f.l.file = file
-	f.l.settings = adaptercloud.Settings{Enabled: true, TerminalDirect: true}
+	f.l.readSettings = testReadSettingsFile(file)
+	f.l.settings = cloudport.Settings{Enabled: true, TerminalDirect: true}
 	f.l.terminals.mu.Lock()
 	f.l.terminals.authenticated = map[string]ed25519.PublicKey{"viewer": f.viewer.PublicKey()}
 	f.l.terminals.mu.Unlock()
@@ -372,7 +373,7 @@ func TestACarrierClosesOnlyWhenItsDeviceIsDenied(t *testing.T) {
 		t.Fatal("a carrier was closed over a verdict the machine could not reach")
 	}
 
-	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: false}); err != nil {
+	if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	if verdict, _ := f.l.terminalAuthority("viewer", true); verdict != TerminalDenied {
@@ -584,7 +585,7 @@ func TestCarrierReportsMissingPairingWithoutDisclosingContent(t *testing.T) {
 			b, _, _ := f.carrier(t)
 			f.l.pinned = adaptercloud.NewPinnedStore(t.TempDir())
 			if pinned {
-				if err := f.l.pinned.Pin("account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(f.viewer.PublicKey())}); err != nil {
+				if err := f.l.pinned.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(f.viewer.PublicKey())}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -641,7 +642,7 @@ func TestCarrierReadsForLegacyViewerAndStillRejectsRevocation(t *testing.T) {
 	if body["read"] != "transcript" {
 		t.Fatalf("unexpected answer: %v", body)
 	}
-	if err := f.l.pinned.Pin("account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(f.viewer.PublicKey())}); err != nil {
+	if err := f.l.pinned.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(f.viewer.PublicKey())}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.l.pinned.Revoke("viewer", time.Now()); err != nil {

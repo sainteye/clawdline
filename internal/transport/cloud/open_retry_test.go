@@ -51,7 +51,7 @@ func TestALineWhoseKeysCannotBeOpenedSaysSoToItsStarter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, cloudkeys.DirName), []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	link, err := Open(LinkOptions{Dir: dir})
+	link, err := openTestLinkOnly(LinkOptions{Dir: dir})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestALineWhoseKeysCannotBeOpenedSaysSoToItsStarter(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, cloudkeys.DirName)); err != nil {
 		t.Fatal(err)
 	}
-	again, err := Open(LinkOptions{Dir: dir})
+	again, err := openTestLinkOnly(LinkOptions{Dir: dir})
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}

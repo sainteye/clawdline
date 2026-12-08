@@ -5,6 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	board "github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/work"
 	"image"
 	"image/color"
 	"image/png"
@@ -16,14 +23,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	board "github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/cloudops"
-	app "github.com/sainteye/clawdline/internal/app/projectassistant"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 type discoveryFixtureSession struct {
@@ -293,7 +292,7 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 		t.Fatalf("finding leaked into ordinary Board inbox: %v, %v", existing, err)
 	}
 
-	f.pin(t, "discovery-owner", adaptercloud.ScopeOperate, false)
+	f.pin(t, "discovery-owner", domaincloud.ScopeOperate, false)
 	bridge := cloudops.Bridge{MachineID: f.key.MachineID, AllowCommands: func() bool { return true }, Router: f.cloudRouter()}
 	wire := func(sequence uint64, fields map[string]any) cloudops.Answer {
 		t.Helper()

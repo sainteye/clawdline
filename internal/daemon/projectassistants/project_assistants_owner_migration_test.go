@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"net/http"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func legacyContentHash(t *testing.T, principal string, key pa.BotKey, operation 
 
 func TestOwnerReaderUpgradeMigratesLegacyCursorsReactionsAndPreservesReplay(t *testing.T) {
 	f, provider := groupsManagerFixture(t, false)
-	f.pin(t, "owner-cloud", adaptercloud.ScopeOperate, false)
+	f.pin(t, "owner-cloud", domaincloud.ScopeOperate, false)
 
 	// Create a second Bot that only a read-only device has read, to verify
 	// read-only cursors are never promoted into the owner reader.

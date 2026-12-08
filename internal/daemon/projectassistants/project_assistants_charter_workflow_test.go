@@ -3,16 +3,15 @@ package projectassistants
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"maps"
 	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/contract"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 func httpWorkflow(bot string) map[string]any {
@@ -100,8 +99,8 @@ func TestCharterWorkflowRoutes(t *testing.T) {
 func TestCharterWorkflowCloudWords(t *testing.T) {
 	c := newConflictFixture(t, "Synthetic fixture")
 	project := c.bot.Project.ProjectID
-	c.pin(t, "owner", adaptercloud.ScopeOperate, false)
-	c.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+	c.pin(t, "owner", domaincloud.ScopeOperate, false)
+	c.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 	bridge := cloudops.Bridge{MachineID: c.identity.MachineID, AllowCommands: func() bool { return true }, Router: c.cloudRouter()}
 	sequence := uint64(0)
 	word := func(sender, op, request string, fields map[string]any) cloudops.Answer {

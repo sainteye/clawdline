@@ -8,6 +8,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	store "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,13 +22,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	store "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
-	"github.com/sainteye/clawdline/internal/app/cloudops"
-	app "github.com/sainteye/clawdline/internal/app/projectassistant"
-	"github.com/sainteye/clawdline/internal/contract"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 func saveHookRoutine(t *testing.T, f *paServerFixture, server *httptest.Server, trigger contract.ProjectAssistantRoutineTrigger) (contract.ProjectAssistantRoutineDefinition, contract.ProjectAssistantRoutineListResponse, string) {
@@ -50,8 +49,8 @@ func saveHookRoutine(t *testing.T, f *paServerFixture, server *httptest.Server, 
 func TestRoutineHookCloudBridgeKeepsVersionKeyAndWriteAuthority(t *testing.T) {
 	f, _, server := newRoutineHumanFixture(t)
 	d, page, key := saveHookRoutine(t, f, server, contract.ProjectAssistantRoutineTrigger{Type: "webhook"})
-	f.pin(t, "hook-writer", adaptercloud.ScopeOperate, false)
-	f.pin(t, "hook-reader", adaptercloud.ScopeReadOnly, false)
+	f.pin(t, "hook-writer", domaincloud.ScopeOperate, false)
+	f.pin(t, "hook-reader", domaincloud.ScopeReadOnly, false)
 	bridge := cloudops.Bridge{MachineID: f.identity.MachineID, Router: f.cloudRouter(), AllowCommands: func() bool { return true }}
 	for _, sender := range []string{"hook-writer", "hook-reader"} {
 		q := contract.ProjectAssistantRoutineHookRequest{Command: f.command(pa.EditOperation, sender), Fence: page.Fence, ID: d.ID, ExpectedRevision: d.Version}

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"io"
 	"net/url"
 	"os"
@@ -29,7 +30,7 @@ import (
 
 type paJointFixture struct {
 	f            *paServerFixture
-	pins         map[string]adaptercloud.PinnedDevice
+	pins         map[string]domaincloud.PinnedDevice
 	old, current pa.Fence
 	work         pa.WorkLink
 }
@@ -39,9 +40,9 @@ func newPAJointFixture(t *testing.T) *paJointFixture {
 	f := newPAServerFixture(t, true)
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
-	return &paJointFixture{f: f, pins: map[string]adaptercloud.PinnedDevice{
-		"owner":  f.pin(t, "owner", adaptercloud.ScopeOperate, false),
-		"reader": f.pin(t, "reader", adaptercloud.ScopeReadOnly, false),
+	return &paJointFixture{f: f, pins: map[string]domaincloud.PinnedDevice{
+		"owner":  f.pin(t, "owner", domaincloud.ScopeOperate, false),
+		"reader": f.pin(t, "reader", domaincloud.ScopeReadOnly, false),
 	}}
 }
 

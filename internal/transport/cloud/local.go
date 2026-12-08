@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"io"
 	"net/http"
 	"net/url"
@@ -176,7 +177,7 @@ type viewerGrantKey struct{}
 func CloudViewerGrant(ctx context.Context, account string) (adaptercloud.AssistantViewerGrant, error) {
 	resolve, _ := ctx.Value(viewerGrantKey{}).(func(context.Context, string) (adaptercloud.AssistantViewerGrant, error))
 	if resolve == nil {
-		return adaptercloud.AssistantViewerGrant{}, adaptercloud.ErrViewerNotPinned
+		return adaptercloud.AssistantViewerGrant{}, domaincloud.ErrViewerNotPinned
 	}
 	return resolve(ctx, account)
 }

@@ -98,7 +98,7 @@ func TestBotCloudPrivateSourceSpine(t *testing.T) {
 		if e = cloud.NewIdentityStore(keys.Dir()).Save(f.identity); e != nil {
 			t.Fatal(e)
 		}
-		if _, e = f.s.settingsFile().Set(map[string]any{cloud.KeyEnabled: true, cloud.KeyAPIBase: fixture.APIBase, cloud.KeyRelayURL: fixture.RelayURL}); e != nil {
+		if _, e = f.s.settingsFile().Set(map[string]any{domaincloud.KeyEnabled: true, domaincloud.KeyAPIBase: fixture.APIBase, domaincloud.KeyRelayURL: fixture.RelayURL}); e != nil {
 			t.Fatal(e)
 		}
 		f.s.projectAssistants.provider = func() (app.Provider, error) {

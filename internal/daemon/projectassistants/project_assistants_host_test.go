@@ -395,7 +395,7 @@ func TestProjectAssistantServerFreshLocalLeadSurvivesCloudSignInAndRestart(t *te
 	if after := readLead(f.h); before.Bot.Key != after.Bot.Key || before.Bot.ConversationID != after.Bot.ConversationID {
 		t.Fatalf("Cloud sign-in replaced the local lead: %+v", after.Bot)
 	}
-	f.pin(t, "cloud-owner", adaptercloud.ScopeOperate, false)
+	f.pin(t, "cloud-owner", domaincloud.ScopeOperate, false)
 	if answer := f.cloud(t, "cloud-owner", "GET", "/v1/project-assistants/status", nil); answer.Status != http.StatusForbidden {
 		t.Fatalf("Cloud can see local-first Bots: %d %s", answer.Status, answer.Body)
 	}
@@ -521,13 +521,13 @@ func TestProjectAssistantServerCleanupFailurePersistsFalseAndUnknown(t *testing.
 	}
 }
 
-func (f *paServerFixture) pin(t *testing.T, sender, scope string, invited bool) adaptercloud.PinnedDevice {
+func (f *paServerFixture) pin(t *testing.T, sender, scope string, invited bool) domaincloud.PinnedDevice {
 	t.Helper()
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pin := adaptercloud.PinnedDevice{DeviceID: sender, PublicKey: base64.StdEncoding.EncodeToString(pub), Fingerprint: domaincloud.Fingerprint(pub), PairedAt: time.Now().Unix(), Scope: scope, Invited: invited}
+	pin := domaincloud.PinnedDevice{DeviceID: sender, PublicKey: base64.StdEncoding.EncodeToString(pub), Fingerprint: domaincloud.Fingerprint(pub), PairedAt: time.Now().Unix(), Scope: scope, Invited: invited}
 	if err := adaptercloud.NewPinnedStore(filepath.Join(f.s.cfg.Dir, cloudkeys.DirName)).Pin(f.identity.AccountID, pin); err != nil {
 		t.Fatal(err)
 	}
@@ -577,9 +577,9 @@ func TestProjectAssistantServerCloudFreshPinAndMetadataThroughGate(t *testing.T)
 	f := newPAServerFixture(t, true)
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
-	f.pin(t, "owner", adaptercloud.ScopeOperate, false)
-	f.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
-	f.pin(t, "guest", adaptercloud.ScopeOperate, true)
+	f.pin(t, "owner", domaincloud.ScopeOperate, false)
+	f.pin(t, "reader", domaincloud.ScopeReadOnly, false)
+	f.pin(t, "guest", domaincloud.ScopeOperate, true)
 	path := "/v1/project-assistants/" + f.key.BotID + "?machine_id=" + f.key.MachineID
 	for _, sender := range []string{"owner", "reader", "guest"} {
 		if r := f.cloud(t, sender, "GET", path, nil); r.Status != 200 {

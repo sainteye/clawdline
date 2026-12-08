@@ -41,21 +41,6 @@ const (
 	maxEpochRecordBytes = 4 << 10
 )
 
-// Identity pairing failures a caller branches on.
-var (
-	ErrIdentityPollExhausted = errors.New("the identity pairing phase did not arrive before the poll bound")
-	ErrIdentityGrantMissing  = errors.New("Cloud did not record the content_key_grant this machine attested")
-	ErrIdentityNoMaster      = errors.New("this machine holds no account master secret to hand over")
-)
-
-// CloudRefusal is a typed Cloud error: status and stable code, never the message.
-type CloudRefusal struct {
-	Status int
-	Code   string
-}
-
-func (e *CloudRefusal) Error() string { return fmt.Sprintf("cloud refused: %d %s", e.Status, e.Code) }
-
 // IdentityStartReceipt is Cloud's `start` answer, the parts this side uses.
 type IdentityStartReceipt struct {
 	QR       json.RawMessage `json:"qr"`
@@ -100,7 +85,7 @@ type IdentityClient struct {
 func (c *IdentityClient) post(ctx context.Context, path string, body []byte, out any) (int, error) {
 	cred, err := c.Credential(ctx)
 	if err != nil || cred == "" {
-		return 0, &CloudRefusal{Status: 401, Code: "no_machine_credential"}
+		return 0, &cloud.CloudRefusal{Status: 401, Code: "no_machine_credential"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, IdentityRequestTimeout)
 	defer cancel()
@@ -133,7 +118,7 @@ func (c *IdentityClient) post(ctx context.Context, path string, body []byte, out
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(raw, &r)
-		return res.StatusCode, &CloudRefusal{Status: res.StatusCode, Code: r.Error.Code}
+		return res.StatusCode, &cloud.CloudRefusal{Status: res.StatusCode, Code: r.Error.Code}
 	}
 	return res.StatusCode, json.Unmarshal(raw, out)
 }
@@ -272,7 +257,7 @@ type MachineIdentityPairing struct {
 	Authorize    func(context.Context, func() error) error
 	ContentState func() (cloud.ContentKeyState, error)
 	Reserve      func(cloud.IdentityOffer) error
-	Complete     func(IdentityPairingResult) error
+	Complete     func(cloud.IdentityPairingResult) error
 	Client       *IdentityClient
 	MachineKey   cloud.DeviceKey
 	// Master reads the account master secret (cloudkeys.Files.MasterSecret).
@@ -287,16 +272,6 @@ type MachineIdentityPairing struct {
 	Now     func() time.Time
 	Rand    io.Reader
 	Sleep   func(ctx context.Context, d time.Duration) error
-}
-
-// IdentityPairingResult is what a completed run proved.
-type IdentityPairingResult struct {
-	PairingID         string
-	ViewerDeviceID    string
-	ViewerFingerprint string
-	ViewerSigningKey  string
-	ContentKeyEpoch   int64
-	IdentityEpoch     int64
 }
 
 func (m *MachineIdentityPairing) now() time.Time {
@@ -343,12 +318,12 @@ func (m *MachineIdentityPairing) poll(ctx context.Context, q cloud.IdentityPairi
 			return cloud.PairingWrapper{}, "", err
 		}
 	}
-	return cloud.PairingWrapper{}, "", ErrIdentityPollExhausted
+	return cloud.PairingWrapper{}, "", cloud.ErrIdentityPollExhausted
 }
 
 // Run performs start → (offer) → grant → (activate) → attested confirm and
 // records the epoch only from Cloud's grant receipt.
-func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (IdentityPairingResult, error) {
+func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (cloud.IdentityPairingResult, error) {
 	var master []byte
 	var epoch int64
 	var known bool
@@ -377,7 +352,7 @@ func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (Ide
 			return err
 		}
 		if !ok || len(master) != cloud.ContentKeyBytes {
-			return ErrIdentityNoMaster
+			return cloud.ErrIdentityNoMaster
 		}
 		epoch, known, err = m.Epochs.Load(accountID, master)
 		if err == nil && !known {
@@ -387,7 +362,7 @@ func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (Ide
 	})
 	defer clear(master)
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	// A state reader cannot silently change the selected key mid-transcript.
 	guarded := func(fn func() error) error {
@@ -406,36 +381,36 @@ func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (Ide
 	}
 	ephemeral, err := cloud.NewX25519Private(m.Rand)
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	defer clear(ephemeral)
 	ephemeralPublic, err := cloud.X25519PublicKey(ephemeral)
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	pairingNonce, err := m.random(cloud.PairingNonceBytes)
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	keyID, err := cloud.ContentKeyID(master)
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	startBody, err := cloud.IdentityStartBody(m.MachineKey, ephemeralPublic, pairingNonce, epoch, "ck-"+keyID[:16])
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	var start IdentityStartReceipt
 	if _, err := m.Client.post(ctx, "/v1/pairing/identity/start", startBody, &start); err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	q, err := cloud.DecodeIdentityPairingQR(start.QR, m.now().UnixMilli())
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	if q.AccountID != accountID || q.MachineSigningKey != base64.StdEncoding.EncodeToString(m.MachineKey.PublicKey()) ||
 		q.MachineEphemeralKey != base64.StdEncoding.EncodeToString(ephemeralPublic) {
-		return IdentityPairingResult{}, cloud.ErrIdentityTranscript
+		return cloud.IdentityPairingResult{}, cloud.ErrIdentityTranscript
 	}
 	// The signed invitation expires independently of the wrapper's lifetime.
 	var cancel context.CancelFunc
@@ -447,28 +422,28 @@ func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (Ide
 
 	offerWrapper, offerDigest, err := m.poll(ctx, q, cloud.IdentityPhaseOffer)
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	if cloud.PhaseDigest(offerWrapper) != offerDigest {
-		return IdentityPairingResult{}, cloud.ErrIdentityPhaseDigest
+		return cloud.IdentityPairingResult{}, cloud.ErrIdentityPhaseDigest
 	}
 	offerClear, err := cloud.OpenIdentityPhase(q, offerWrapper, cloud.IdentityPhaseOffer, offerWrapper.SenderDeviceID, offerWrapper.EphemeralKey, ephemeral)
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	offer, err := cloud.DecodeIdentityOffer(offerClear, q, offerWrapper)
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	if m.Approve == nil {
-		return IdentityPairingResult{}, cloud.ErrPairingNotApproved
+		return cloud.IdentityPairingResult{}, cloud.ErrPairingNotApproved
 	}
 	approved, err := m.Approve(ctx, offer.ViewerFingerprint, q.ShortCode(offer.ViewerSigningKey, offer.ViewerEphKey))
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	if !approved {
-		return IdentityPairingResult{}, cloud.ErrPairingNotApproved
+		return cloud.IdentityPairingResult{}, cloud.ErrPairingNotApproved
 	}
 
 	var grantReceipt IdentityPhaseReceipt
@@ -508,14 +483,14 @@ func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (Ide
 		return nil
 	})
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 
 	activateWrapper, activateDigest, err := m.poll(ctx, q, cloud.IdentityPhaseActivate)
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
-	var result IdentityPairingResult
+	var result cloud.IdentityPairingResult
 	err = guarded(func() error {
 		confirmNonce, err := m.random(cloud.NonceBytes)
 		if err != nil {
@@ -539,7 +514,7 @@ func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (Ide
 		g := confirmReceipt.ContentKeyGrant
 		if g == nil || g.Status != "recorded" || g.ViewerDeviceID != offer.ViewerDeviceID || g.ContentKeyEpoch != epoch ||
 			g.IdentityEpoch != start.Identity.IdentityEpoch {
-			return ErrIdentityGrantMissing
+			return cloud.ErrIdentityGrantMissing
 		}
 		if !known || m.ContentState != nil {
 			if err := m.Epochs.Save(ContentEpoch{V: 1, ContentKeyEpoch: epoch, KeyID: keyID, AccountID: q.AccountID,
@@ -547,7 +522,7 @@ func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (Ide
 				return err
 			}
 		}
-		result = IdentityPairingResult{PairingID: q.PairingID, ViewerDeviceID: offer.ViewerDeviceID,
+		result = cloud.IdentityPairingResult{PairingID: q.PairingID, ViewerDeviceID: offer.ViewerDeviceID,
 			ViewerFingerprint: offer.ViewerFingerprint, ViewerSigningKey: offer.ViewerSigningKey,
 			ContentKeyEpoch: epoch, IdentityEpoch: start.Identity.IdentityEpoch}
 		if m.Complete != nil {
@@ -556,7 +531,7 @@ func (m *MachineIdentityPairing) Run(ctx context.Context, accountID string) (Ide
 		return nil
 	})
 	if err != nil {
-		return IdentityPairingResult{}, err
+		return cloud.IdentityPairingResult{}, err
 	}
 	return result, nil
 }

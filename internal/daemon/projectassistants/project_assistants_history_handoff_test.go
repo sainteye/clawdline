@@ -5,19 +5,18 @@ import (
 	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
+	store "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	store "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
-	"github.com/sainteye/clawdline/internal/app/cloudops"
-	app "github.com/sainteye/clawdline/internal/app/projectassistant"
-	"github.com/sainteye/clawdline/internal/contract"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 func TestReadOnlyMaintenanceHistoryIsComposedByServer(t *testing.T) {
@@ -148,7 +147,7 @@ func TestHandoffHistoryRechecksViewerBeforeOpen(t *testing.T) {
 	probe := &handoffSourceProbe{}
 	var armed atomic.Bool
 	revoked := make(chan error, 1)
-	matrix := &paMatrix{paServerFixture: f, pins: map[string]adaptercloud.PinnedDevice{}, privs: map[string]ed25519.PrivateKey{},
+	matrix := &paMatrix{paServerFixture: f, pins: map[string]domaincloud.PinnedDevice{}, privs: map[string]ed25519.PrivateKey{},
 		bridge: cloudops.Bridge{MachineID: f.key.MachineID, Router: f.cloudRouter(), AllowCommands: func() bool { return true }}}
 	f.s.projectAssistants.provider = func() (app.Provider, error) {
 		p, err := probe.provider()
@@ -179,7 +178,7 @@ func TestHandoffHistoryRechecksViewerBeforeOpen(t *testing.T) {
 	waitInputTurn(t, f)
 	establishedHandoffJournal(t, f.s.cfg.Dir)
 	card := handoffPrepare(t, f, "prepare-revocation")
-	matrix.pair(t, "handoff-viewer", adaptercloud.ScopeOperate, false)
+	matrix.pair(t, "handoff-viewer", domaincloud.ScopeOperate, false)
 	armed.Store(true)
 	// Revoke after admission while capability discovery is still before Open.
 	// Publication may report unknown; it must never replay or open the Agent.

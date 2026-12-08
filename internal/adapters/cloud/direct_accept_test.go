@@ -39,7 +39,7 @@ func TestAcceptDirectUsesTheRelayLadderAndItsReplayWindow(t *testing.T) {
 	seal := func(ch, sender string, signer domain.DeviceKey, seq uint64) []byte {
 		t.Helper()
 		env, err := domain.Seal([]byte(`{"v":1}`), domain.SealParams{Ch: ch, Seq: seq, Ts: uint64(time.Now().UnixMilli()),
-			Class: domain.ClassCtl, KeyID: MasterKeyID, Sender: sender, Key: master, Signer: signer})
+			Class: domain.ClassCtl, KeyID: domain.MasterKeyID, Sender: sender, Key: master, Signer: signer})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +111,7 @@ func TestAdmissionUsesOneSenderKeyThroughVerificationAndDecryption(t *testing.T)
 		Inbound: func(_ domain.Envelope, _ []byte, key ed25519.PublicKey) { delivered = key },
 	}}
 	env, err := domain.Seal([]byte(`{"v":1}`), domain.SealParams{Ch: "termi/machine/viewer",
-		Seq: 1, Ts: uint64(time.Now().UnixMilli()), Class: domain.ClassCtl, KeyID: MasterKeyID,
+		Seq: 1, Ts: uint64(time.Now().UnixMilli()), Class: domain.ClassCtl, KeyID: domain.MasterKeyID,
 		Sender: "viewer", Key: master, Signer: viewer})
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestTheCarrierCarriesReadsAndNotCommands(t *testing.T) {
 	seal := func(ch string, seq uint64) []byte {
 		t.Helper()
 		env, err := domain.Seal([]byte(`{"v":1}`), domain.SealParams{Ch: ch, Seq: seq,
-			Ts: uint64(time.Now().UnixMilli()), Class: domain.ClassCtl, KeyID: MasterKeyID,
+			Ts: uint64(time.Now().UnixMilli()), Class: domain.ClassCtl, KeyID: domain.MasterKeyID,
 			Sender: "viewer", Key: master, Signer: viewer})
 		if err != nil {
 			t.Fatal(err)

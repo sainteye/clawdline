@@ -43,7 +43,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -57,7 +57,7 @@ var cloudMachineID = regexp.MustCompile(`^mac_[A-Za-z0-9_-]{1,200}$`)
 // nothing to reach, so the offer is completed here, as `/offer` would.
 type pairAgentDirect struct {
 	Mode string `json:"mode"`
-	cloudtransport.PairingState
+	enrollment.PairingState
 }
 
 func (s *Service) cloudPairingAgentRoute(w http.ResponseWriter, r *http.Request) {

@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,7 +44,7 @@ type pushStandIn struct {
 
 func newPushStandIn(t *testing.T) *pushStandIn {
 	t.Helper()
-	return newPushStandInFor(t, adaptercloud.DefaultAppOrigin)
+	return newPushStandInFor(t, domaincloud.DefaultAppOrigin)
 }
 
 // newPushStandInFor is the same machine answering for a named console, which
@@ -284,9 +285,9 @@ func TestEachCloudViewerKeepsItsOwnSubscription(t *testing.T) {
 		t.Fatalf("the rows are not owned apart: viewer a %q, viewer b %q, console %q", a, b, local)
 	}
 	for _, row := range rows {
-		if row.Device != local && row.Origin != adaptercloud.DefaultAppOrigin {
+		if row.Device != local && row.Origin != domaincloud.DefaultAppOrigin {
 			t.Fatalf("the stored origin is %q, want the hosted console's %q",
-				row.Origin, adaptercloud.DefaultAppOrigin)
+				row.Origin, domaincloud.DefaultAppOrigin)
 		}
 	}
 }
@@ -446,9 +447,9 @@ func TestACloudSubscriptionOpensTheHostedConsole(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("one registration wrote %d subscriptions", len(rows))
 	}
-	if rows[0].Origin != adaptercloud.DefaultAppOrigin {
+	if rows[0].Origin != domaincloud.DefaultAppOrigin {
 		t.Errorf("the stored origin is %q, want the hosted console's %q",
-			rows[0].Origin, adaptercloud.DefaultAppOrigin)
+			rows[0].Origin, domaincloud.DefaultAppOrigin)
 	}
 
 	message, _, ok := adapterpush.Build(adapterpush.Notification{
@@ -467,7 +468,7 @@ func TestACloudSubscriptionOpensTheHostedConsole(t *testing.T) {
 	if err := json.Unmarshal(message.Plaintext, &declared); err != nil {
 		t.Fatalf("the declarative payload does not parse: %v", err)
 	}
-	if want := adaptercloud.DefaultAppOrigin + "/"; declared.Notification.Navigate != want {
+	if want := domaincloud.DefaultAppOrigin + "/"; declared.Notification.Navigate != want {
 		t.Errorf("tapping the notification opens %q, want %q", declared.Notification.Navigate, want)
 	}
 }

@@ -34,8 +34,6 @@ import (
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/terminals"
 	"github.com/sainteye/clawdline/internal/domain/botroutinehooks"
@@ -45,6 +43,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 )
 
 // Status is what the status route answers: enough to tell "the switch is off"
@@ -124,7 +123,7 @@ type Status struct {
 	Commandset []string `json:"commandset,omitempty"`
 
 	// Pairing is the handover in progress, if there is one.
-	Pairing PairingState `json:"pairing"`
+	Pairing enrollment.PairingState `json:"pairing"`
 	// PinnedReadable is false when the local paired-device file could not be
 	// read. An unreadable pin file is not an empty one: see `pinned.go`.
 	PinnedReadable bool `json:"pinned_readable"`
@@ -197,6 +196,11 @@ type LinkOptions struct {
 	TerminalProject func(context.Context, string) (string, bool)
 	// PeerIngress connects the external peer subsystem's inbound workers.
 	PeerIngress cloudport.PeerIngress
+	// OpenSettings and OpenKeys inject adapter-backed config and key stores.
+	OpenSettings cloudport.SettingsOpener
+	OpenKeys     cloudport.KeyStoreOpener
+	// OnContentEpoch wires external rekey and revocation recovery when ContentKeyRuntime is enabled.
+	OnContentEpoch func(cloudport.RekeyHost) (rawRekey func([]byte) error, resume func(domaincloud.RevocationIntent) error, authorityMu *sync.Mutex)
 	// Authorize stamps the credential the gate judges an in-process request by.
 	Authorize func(*http.Request)
 	// Version is this build, for the machine registration record.
@@ -235,19 +239,16 @@ type LinkOptions struct {
 
 // Link is one machine's Cloud line.
 type Link struct {
-	contentEpoch     *domaincloud.KeyEpoch
-	contentAuthority *runtimeAuthority
-	opts             LinkOptions
-	file             *nextconfig.File
-	settings         adaptercloud.Settings
+	contentEpoch *domaincloud.KeyEpoch
+	authorityMu  *sync.Mutex
+	opts         LinkOptions
+	readSettings cloudport.SettingsReader
+	settings     cloudport.Settings
 
-	identity        adaptercloud.Identity
-	keys            *cloudkeys.Files
-	deviceID        string
-	pinned          *adaptercloud.PinnedStore
-	pairing         *Pairing
-	identityPairing *IdentityPairing
-	browserInvites  *BrowserInvites
+	identity adaptercloud.Identity
+	keys     cloudport.KeyStore
+	deviceID string
+	pinned   *adaptercloud.PinnedStore
 
 	transport *adaptercloud.Transport
 	relay     *Relay
@@ -379,7 +380,7 @@ func (l *Link) accessPolicy() accessPolicy {
 	}
 	return accessPolicy{
 		enabledOnBoot:    l.settings.Enabled,
-		readSettings:     func() (adaptercloud.Settings, error) { return adaptercloud.ReadSettings(l.file) },
+		readSettings:     l.readSettings,
 		pinned:           pinned,
 		roster:           roster,
 		authenticatedKey: l.terminals.authenticatedKey,
@@ -473,12 +474,15 @@ func Open(opts LinkOptions) (*Link, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	file := nextconfig.Open(opts.Dir, opts.ForeignDirs...)
-	settings, err := adaptercloud.ReadSettings(file)
+	if opts.OpenSettings == nil {
+		return nil, errors.New("cloud settings opener is not configured")
+	}
+	readSettings := opts.OpenSettings(opts.Dir, opts.ForeignDirs...)
+	settings, err := readSettings()
 	if err != nil {
 		return nil, err
 	}
-	link := &Link{opts: opts, file: file, settings: settings, state: StateOff}
+	link := &Link{opts: opts, readSettings: readSettings, settings: settings, state: StateOff}
 	incarnation := make([]byte, 16)
 	if _, err := rand.Read(incarnation); err != nil {
 		return nil, err
@@ -487,8 +491,10 @@ func Open(opts LinkOptions) (*Link, error) {
 	if !settings.Enabled {
 		return link, nil
 	}
-	// Past this line the switch is on, so key material may be opened.
-	keys, err := cloudkeys.Open(opts.Dir, opts.ForeignDirs...)
+	if opts.OpenKeys == nil {
+		return link.failOpen(errors.New("cloud key store opener is not configured")), nil
+	}
+	keys, err := opts.OpenKeys(opts.Dir, opts.ForeignDirs...)
 	if err != nil {
 		return link.failOpen(err), nil
 	}
@@ -496,64 +502,17 @@ func Open(opts LinkOptions) (*Link, error) {
 	identity, found, err := adaptercloud.NewIdentityStore(keys.Dir()).Load()
 	switch {
 	case err != nil:
-		// An identity that exists and cannot be read is reported as itself.
-		// Saying "not enrolled" here is how a permission error turns into a
-		// second machine registration.
 		return link.failOpen(err), nil
 	case !found:
 		return link.failOpen(adaptercloud.ErrNoIdentity), nil
 	}
-	if err := adaptercloud.CheckEnvironment(identity, settings); err != nil {
+	if err := adaptercloud.CheckEnvironment(identity, adaptercloud.Settings{
+		APIBase: settings.APIBase, RelayURL: settings.RelayURL, AppOrigin: settings.AppOrigin,
+	}); err != nil {
 		return link.failOpen(err), nil
 	}
 	link.identity = identity
 	link.pinned = adaptercloud.NewPinnedStore(keys.Dir())
-	link.pairing = &Pairing{
-		AccountID:  identity.AccountID,
-		MachineID:  identity.MachineID,
-		Credential: identity.MachineCredential,
-		AppOrigin:  settings.AppOrigin,
-		Client:     adaptercloud.NewAccountClient(settings.APIBase),
-		// Read from the store rather than captured, so that a rotation
-		// between two pairings cannot hand the second browser the first
-		// browser's key.
-		Keys:          link.pairingKeys,
-		Pinned:        link.pinned,
-		OnRevoke:      link.revokeTerminalViewer,
-		OnScopeChange: link.viewerScopeChanged,
-		Now:           opts.Now,
-		Log:           opts.Log,
-	}
-	// The identity pairing hands the master secret over with a recorded
-	// content-key epoch; its epoch record sits beside the key files.
-	link.identityPairing = &IdentityPairing{
-		AccountID: identity.AccountID,
-		AppOrigin: settings.AppOrigin,
-		Client: &adaptercloud.IdentityClient{BaseURL: settings.APIBase,
-			Credential: func(context.Context) (string, error) { return identity.MachineCredential, nil }},
-		Keys:   link.pairingKeys,
-		Epochs: adaptercloud.ContentEpochStore{Dir: keys.Dir()},
-		Now:    opts.Now,
-		Log:    opts.Log,
-	}
-	// Browser invitations admit a browser with no account to this machine
-	// alone; they share the pairing's client, keys, pins and revocation.
-	link.browserInvites = &BrowserInvites{
-		AccountID:  identity.AccountID,
-		MachineID:  identity.MachineID,
-		Credential: identity.MachineCredential,
-		Client:     link.pairing.Client,
-		Keys:       link.pairingKeys,
-		Pinned:     link.pinned,
-		Revoke:     link.pairing.Revoke,
-		Now:        opts.Now,
-		Log:        opts.Log,
-	}
-	link.pairing.OnInvitedRevoke = func(device string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), adaptercloud.OpeningTimeout)
-		defer cancel()
-		return link.pairing.Client.RevokeInvitedBrowser(ctx, identity.MachineCredential, device)
-	}
 	if err := link.wire(); err != nil {
 		return link.failOpen(err), nil
 	}
@@ -583,7 +542,9 @@ func (l *Link) wire() error {
 	}
 	var secret domaincloud.ContentKey
 	var epoch *domaincloud.KeyEpoch
-	keyID := adaptercloud.MasterKeyID
+	var rawRekey func([]byte) error
+	var resumeRevocation func(domaincloud.RevocationIntent) error
+	keyID := domaincloud.MasterKeyID
 	if opts.ContentKeyRuntime {
 		state, loadErr := keys.LoadOrCreateContentKey(rand.Reader)
 		if errors.Is(loadErr, domaincloud.ErrContentKeyPending) {
@@ -598,20 +559,8 @@ func (l *Link) wire() error {
 		}
 		secret, keyID = state.Key, state.KeyID
 		l.contentEpoch = epoch
-		if l.contentAuthority == nil {
-			l.contentAuthority = &runtimeAuthority{}
-		}
-		l.pairing.Authority = &l.contentAuthority.mu
-		l.pairing.Generation = &l.contentAuthority.generation
-		l.pairing.ContentState = epoch.Current
-		l.pairing.RevokeContent = l.revokeContentViewer
-		l.identityPairing.Authority = &l.contentAuthority.mu
-		l.identityPairing.Generation = &l.contentAuthority.generation
-		l.identityPairing.ContentState = epoch.Current
-		l.identityPairing.Pinned = l.pinned
-		if l.browserInvites != nil {
-			l.browserInvites.Authority = &l.contentAuthority.mu
-			l.browserInvites.ContentState = epoch.Current
+		if opts.OnContentEpoch != nil {
+			rawRekey, resumeRevocation, l.authorityMu = opts.OnContentEpoch(l.RekeyHost())
 		}
 	} else {
 		secret, err = domaincloud.LoadOrCreateMasterSecret(keys, rand.Reader)
@@ -694,7 +643,7 @@ func (l *Link) wire() error {
 		PublicKeyFor:           l.publicKeyFor,
 		ContentKey:             secret,
 		KeyEpoch:               epoch,
-		RawRekeyOffer:          l.rawRekeyCallback(),
+		RawRekeyOffer:          rawRekey,
 		Log:                    func(line string) { l.logf("%s", line) },
 		Now:                    opts.Now,
 		Health:                 opts.Health,
@@ -704,11 +653,11 @@ func (l *Link) wire() error {
 	}
 	l.setTransport(transport)
 	l.relay.Transport = transport
-	if epoch != nil {
+	if epoch != nil && resumeRevocation != nil {
 		if r, pending, err := keys.PendingRevocation(); err != nil {
 			return err
 		} else if pending {
-			if err := l.resumeRevocation(r); err != nil {
+			if err := resumeRevocation(r); err != nil {
 				return err
 			}
 		}
@@ -803,7 +752,7 @@ func (l *Link) publicationAcked(frame adaptercloud.AckFrame) {
 //
 // The rungs below the two names are `MachineName`'s, shared with the name
 // login registers (name.go).
-func machineName(identity adaptercloud.Identity, settings adaptercloud.Settings, host, goos string) string {
+func machineName(identity adaptercloud.Identity, settings cloudport.Settings, host, goos string) string {
 	return MachineName(host, goos, settings.MachineName, identity.Name)
 }
 
@@ -1073,9 +1022,9 @@ func (l *Link) answer(ctx context.Context, service Service, request Inbound) boo
 	// Read routes recheck authority before returning content; publication owns
 	// the epoch fence. Holding the mutation lock during a read serializes all
 	// eight read slots, including slow local routes and roster I/O.
-	if l.contentAuthority != nil && !cloudops.IsRead(request.Plaintext) && !cloudops.AsksForSessions(request.Plaintext) {
-		l.contentAuthority.mu.Lock()
-		defer l.contentAuthority.mu.Unlock()
+	if l.authorityMu != nil && !cloudops.IsRead(request.Plaintext) && !cloudops.AsksForSessions(request.Plaintext) {
+		l.authorityMu.Lock()
+		defer l.authorityMu.Unlock()
 	}
 	answer := service.Answer(ctx, request)
 	l.mu.Lock()
@@ -1102,35 +1051,6 @@ func (l *Link) operationAccess() (bool, bool) {
 // publicKeyFor is who this machine will verify an envelope against.
 func (l *Link) publicKeyFor(sender string) (ed25519.PublicKey, bool) {
 	return l.accessPolicy().publicKeyFor(sender)
-}
-
-// Pairing is the handover this link drives, for the routes that start one.
-func (l *Link) Pairing() *Pairing { return l.pairing }
-
-// IdentityPairing is the content-key handover, nil before the identity loads.
-func (l *Link) IdentityPairing() *IdentityPairing { return l.identityPairing }
-
-// BrowserInvites admits browsers with no account, nil before the identity loads.
-func (l *Link) BrowserInvites() *BrowserInvites { return l.browserInvites }
-
-// pairingKeys reads the two keys a handover carries, from the store, now.
-func (l *Link) pairingKeys() (domaincloud.DeviceKey, domaincloud.ContentKey, error) {
-	if l.keys == nil {
-		return domaincloud.DeviceKey{}, domaincloud.ContentKey{}, ErrPairingUnavailable
-	}
-	key, err := domaincloud.LoadOrCreateDeviceKey(l.keys, rand.Reader)
-	if err != nil {
-		return domaincloud.DeviceKey{}, domaincloud.ContentKey{}, err
-	}
-	if l.contentEpoch != nil {
-		state, err := l.contentEpoch.Current()
-		return key, state.Key, err
-	}
-	secret, err := domaincloud.LoadOrCreateMasterSecret(l.keys, rand.Reader)
-	if err != nil {
-		return domaincloud.DeviceKey{}, domaincloud.ContentKey{}, err
-	}
-	return key, secret, nil
 }
 
 // authority is cloudops' re-read at the point of no return.
@@ -1217,11 +1137,7 @@ func (l *Link) Status() Status {
 	out.PinnedReadable = viewers.PinnedReadable
 	out.PinnedError = viewers.PinnedError
 	out.RosterReadable = viewers.RosterReadable
-	if l.pairing != nil {
-		out.Pairing = l.pairing.State()
-	} else {
-		out.Pairing = PairingState{Phase: PairingIdle}
-	}
+	out.Pairing = enrollment.PairingState{Phase: enrollment.PairingIdle}
 	if l.transport != nil {
 		out.State = l.transport.State()
 		snapshot := l.transport.Status()
@@ -1442,7 +1358,7 @@ func (l *Link) RotationCost() []string {
 // of — which looks exactly like a machine that was revoked.
 func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutcome, error) {
 	if l.keys == nil || !l.identity.Valid() {
-		return RotationOutcome{}, ErrPairingUnavailable
+		return RotationOutcome{}, domaincloud.ErrPairingUnavailable
 	}
 	cost := l.RotationCost()
 	if !confirm {

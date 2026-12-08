@@ -8,13 +8,15 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 type pinnedDeviceStore interface {
 	Refused(sender string) (bool, error)
 	PublicKeyFor(sender string) (ed25519.PublicKey, bool, error)
-	Devices() ([]adaptercloud.PinnedDevice, error)
+	Devices() ([]domaincloud.PinnedDevice, error)
 	IsInvited(sender string) bool
 	ViewerScope(sender string) (string, error)
 }
@@ -25,12 +27,9 @@ type deviceRoster interface {
 	PublicKeyFor(sender string) (ed25519.PublicKey, bool)
 }
 
-// accessPolicy evaluates local Cloud viewer authorization independently of the
-// live WebSocket lifecycle, combining local pins, local revocations, settings
-// gates, and account roster freshness.
 type accessPolicy struct {
 	enabledOnBoot    bool
-	readSettings     func() (adaptercloud.Settings, error)
+	readSettings     cloudport.SettingsReader
 	pinned           pinnedDeviceStore
 	roster           deviceRoster
 	authenticatedKey func(device string) ed25519.PublicKey
@@ -99,7 +98,7 @@ func (p accessPolicy) terminalViewerOperate(device string) error {
 		if err != nil {
 			return terminal.Refuse(terminal.CodeForbidden, "the viewer grant cannot be verified")
 		}
-		if scope != adaptercloud.ScopeOperate {
+		if scope != domaincloud.ScopeOperate {
 			return terminal.Refuse(terminal.CodeViewerReadOnly, "This device may read, and not send.")
 		}
 	}
@@ -299,7 +298,7 @@ func (p accessPolicy) authority(_ context.Context, sender string, verifiedKey ed
 				a.RosterAllowsSender = false
 				return a
 			}
-			a.ViewerReadOnly = scope != adaptercloud.ScopeOperate
+			a.ViewerReadOnly = scope != domaincloud.ScopeOperate
 		}
 		return a
 	}

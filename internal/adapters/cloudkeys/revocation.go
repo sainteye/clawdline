@@ -10,23 +10,16 @@ import (
 
 const revocationFile = "content-key-revocation-v1"
 
-// RevocationIntent is a fixed-size single-operation journal, not an audit log.
+// cloud.RevocationIntent is a fixed-size single-operation journal, not an audit log.
 // A new intent may replace only a completed one. Files has one daemon owner.
-type RevocationIntent struct {
-	Viewer        string `json:"viewer"`
-	Operation     string `json:"operation"`
-	ExpectedEpoch uint64 `json:"expected_epoch"`
-	Complete      bool   `json:"complete"`
-}
-
-func (f *Files) PendingRevocation() (RevocationIntent, bool, error) {
+func (f *Files) PendingRevocation() (cloud.RevocationIntent, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.revocationLocked()
 }
 
-func (f *Files) revocationLocked() (RevocationIntent, bool, error) {
-	var r RevocationIntent
+func (f *Files) revocationLocked() (cloud.RevocationIntent, bool, error) {
+	var r cloud.RevocationIntent
 	found, err := f.readJSON(revocationFile, &r)
 	if err != nil || !found {
 		return r, false, err
@@ -40,7 +33,7 @@ func (f *Files) revocationLocked() (RevocationIntent, bool, error) {
 	return r, !r.Complete, nil
 }
 
-func (f *Files) BeginRevocation(viewer string, epoch uint64) (RevocationIntent, error) {
+func (f *Files) BeginRevocation(viewer string, epoch uint64) (cloud.RevocationIntent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r, pending, err := f.revocationLocked()
@@ -60,11 +53,11 @@ func (f *Files) BeginRevocation(viewer string, epoch uint64) (RevocationIntent, 
 	if _, err := rand.Read(nonce); err != nil {
 		return r, err
 	}
-	r = RevocationIntent{Viewer: viewer, Operation: hex.EncodeToString(nonce), ExpectedEpoch: epoch}
+	r = cloud.RevocationIntent{Viewer: viewer, Operation: hex.EncodeToString(nonce), ExpectedEpoch: epoch}
 	return r, f.writeJSON(revocationFile, r)
 }
 
-func (f *Files) CompleteRevocation(r RevocationIntent) error {
+func (f *Files) CompleteRevocation(r cloud.RevocationIntent) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	current, pending, err := f.revocationLocked()

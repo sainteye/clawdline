@@ -22,7 +22,7 @@ func TestMachineAdmitsOnlyItsOwnSignedReadChannel(t *testing.T) {
 		t.Helper()
 		e, err := domain.Seal(plaintext, domain.SealParams{
 			Ch: channel, Seq: seq, Ts: uint64(time.Now().UnixMilli()),
-			Class: domain.ClassCtl, KeyID: MasterKeyID, Sender: "viewer-1",
+			Class: domain.ClassCtl, KeyID: domain.MasterKeyID, Sender: "viewer-1",
 			Key: line.secret, Signer: line.key,
 		})
 		if err != nil {

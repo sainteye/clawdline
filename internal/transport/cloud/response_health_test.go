@@ -110,7 +110,7 @@ func (r *responseRig) request(t *testing.T) Inbound {
 	env, err := domaincloud.Seal(plaintext(t, map[string]any{"type": "git", "session": "%19", "machine_id": "mac-01",
 		"expected_generation": "0123456789abcdef0123456789abcdef"}),
 		domaincloud.SealParams{Ch: "r/mac-01", Seq: 7, Ts: uint64(time.Now().UnixMilli()), Class: domaincloud.ClassCtl,
-			KeyID: adaptercloud.MasterKeyID, Sender: "viewer", Key: r.secret, Signer: r.viewer})
+			KeyID: domaincloud.MasterKeyID, Sender: "viewer", Key: r.secret, Signer: r.viewer})
 	if err != nil {
 		t.Fatal(err)
 	}

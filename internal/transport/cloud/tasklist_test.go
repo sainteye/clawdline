@@ -671,7 +671,7 @@ func TestTheLinkTellsItsPublisherWhenTheTaskListMoved(t *testing.T) {
 	// reach `wire`. Nothing here dials: that is `Run`.
 	writeSettings(t, dir, `{"cloud_enabled":true}`)
 	writeIdentity(t, dir, "")
-	link, err := Open(LinkOptions{Dir: dir})
+	link, err := openTestLinkOnly(LinkOptions{Dir: dir})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

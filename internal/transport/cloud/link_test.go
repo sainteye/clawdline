@@ -43,7 +43,7 @@ func TestALineIsOffUntilSomebodySaysOtherwise(t *testing.T) {
 					t.Fatalf("write: %v", err)
 				}
 			}
-			link, err := Open(LinkOptions{Dir: dir})
+			link, err := openTestLinkOnly(LinkOptions{Dir: dir})
 			if config.name == "the switch written as a string" {
 				// A malformed switch is a refusal, not a default: the
 				// alternative is a daemon that decides for itself.
@@ -551,7 +551,7 @@ func TestALineThatIsOnWithNoIdentitySaysWhy(t *testing.T) {
 		[]byte(`{"cloud_enabled":true,"cloud_api_base":"http://127.0.0.1:9","cloud_relay_url":"ws://127.0.0.1:9/v1/connect"}`), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	link, err := Open(LinkOptions{Dir: dir})
+	link, err := openTestLinkOnly(LinkOptions{Dir: dir})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -577,7 +577,7 @@ func TestTheSettingsRefuseARelayURLThisBuildWillNotDial(t *testing.T) {
 	// A path this build does not recognise is refused rather than rewritten,
 	// and the refusal must reach the caller rather than falling back to the
 	// production relay.
-	if _, err := Open(LinkOptions{Dir: dir}); err == nil {
+	if _, err := openTestLinkOnly(LinkOptions{Dir: dir}); err == nil {
 		t.Fatal("a relay URL with a path this build will not dial was accepted")
 	}
 }
@@ -612,7 +612,7 @@ func TestTheCloudRouterCarriesThisMachinesOwnCredentials(t *testing.T) {
 
 func TestTheStatusRouteShapeIsWhatTheSettingsPageReads(t *testing.T) {
 	dir := t.TempDir()
-	link, err := Open(LinkOptions{Dir: dir})
+	link, err := openTestLinkOnly(LinkOptions{Dir: dir})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

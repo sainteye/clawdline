@@ -3,18 +3,17 @@ package projectassistants
 import (
 	"context"
 	"encoding/json"
-	"maps"
-	"strings"
-	"testing"
-	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
+	"maps"
+	"strings"
+	"testing"
+	"time"
 )
 
 type conflictFixture struct {
@@ -196,8 +195,8 @@ func TestChangeCharterAndDismissOverHTTPAndCloud(t *testing.T) {
 
 	// The same choice as Cloud words: an operating pinned device resolves, a
 	// read-only one only reads.
-	c.pin(t, "owner", adaptercloud.ScopeOperate, false)
-	c.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+	c.pin(t, "owner", domaincloud.ScopeOperate, false)
+	c.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 	bridge := cloudops.Bridge{MachineID: c.identity.MachineID, AllowCommands: func() bool { return true }, Router: c.cloudRouter()}
 	sequence := uint64(0)
 	word := func(sender, op, request string, fields map[string]any) cloudops.Answer {

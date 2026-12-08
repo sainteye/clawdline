@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -221,15 +222,15 @@ func TestProjectAssistantTargetsKnownProjectRegistration(t *testing.T) {
 	if got, reason := readKnown(); got != path || reason != "not_registered" {
 		t.Fatal("known Project must carry its registration path and reason")
 	}
-	pins := map[string]adaptercloud.PinnedDevice{
-		"catalog-reader":   f.pin(t, "catalog-reader", adaptercloud.ScopeReadOnly, true),
-		"catalog-operator": f.pin(t, "catalog-operator", adaptercloud.ScopeOperate, true),
+	pins := map[string]domaincloud.PinnedDevice{
+		"catalog-reader":   f.pin(t, "catalog-reader", domaincloud.ScopeReadOnly, true),
+		"catalog-operator": f.pin(t, "catalog-operator", domaincloud.ScopeOperate, true),
 	}
 	bridge := cloudops.Bridge{MachineID: f.key.MachineID, Router: f.cloudRouter(), AllowCommands: func() bool { return true }}
 	bridge.Authority = func(_ context.Context, sender string, _ ed25519.PublicKey, write bool) cloudops.Authority {
 		pin, paired := pins[sender]
 		return cloudops.Authority{ClockReady: true, RosterReadable: true, RosterAllowsSender: paired,
-			WriteGateAllows: true, ViewerReadOnly: write && pin.Scope == adaptercloud.ScopeReadOnly}
+			WriteGateAllows: true, ViewerReadOnly: write && pin.Scope == domaincloud.ScopeReadOnly}
 	}
 	ask := func(sender, word string, fields map[string]any) cloudops.Answer {
 		t.Helper()
@@ -497,8 +498,8 @@ func TestProjectAssistantTargetsCloudGrantsAndPublicationFence(t *testing.T) {
 			f := newPAServerFixture(t, true)
 			f.enable(t)
 			paTargetsRegistry(t, f, paTargetsRows(t, 3))
-			f.pin(t, "viewer", adaptercloud.ScopeOperate, true)
-			f.pin(t, "reader", adaptercloud.ScopeReadOnly, true)
+			f.pin(t, "viewer", domaincloud.ScopeOperate, true)
+			f.pin(t, "reader", domaincloud.ScopeReadOnly, true)
 			path := paTargetsURL(f.key.MachineID, "", 1)
 			reader := f.cloud(t, "reader", "GET", path, nil)
 			if reader.Status != 200 || !bytes.Contains(reader.Body, []byte(`"writable":false`)) {
@@ -522,7 +523,7 @@ func TestProjectAssistantTargetsCloudGrantsAndPublicationFence(t *testing.T) {
 						t.Fatal(err)
 					}
 				case "grant-downgrade":
-					f.pin(t, "viewer", adaptercloud.ScopeReadOnly, true)
+					f.pin(t, "viewer", domaincloud.ScopeReadOnly, true)
 				case "catalog-change":
 					paTargetsRegistry(t, f, paTargetsRows(t, 2))
 				case "identity-change":
@@ -559,8 +560,8 @@ func TestProjectAssistantTargetsCloudCursorGrantsAndRetainedHistory(t *testing.T
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	paTargetsRegistry(t, f, paTargetsRows(t, 3))
-	f.pin(t, "guest-a", adaptercloud.ScopeOperate, true)
-	f.pin(t, "guest-b", adaptercloud.ScopeOperate, true)
+	f.pin(t, "guest-a", domaincloud.ScopeOperate, true)
+	f.pin(t, "guest-b", domaincloud.ScopeOperate, true)
 	first := f.cloud(t, "guest-a", "GET", paTargetsURL(f.key.MachineID, "", 1), nil)
 	var page contract.ProjectAssistantProjectsResponse
 	if first.Status != 200 || json.Unmarshal(first.Body, &page) != nil || page.NextCursor == "" {
@@ -570,7 +571,7 @@ func TestProjectAssistantTargetsCloudCursorGrantsAndRetainedHistory(t *testing.T
 	if other := f.cloud(t, "guest-b", "GET", path, nil); other.Status != 410 {
 		t.Fatal("another principal reused cursor")
 	}
-	f.pin(t, "guest-a", adaptercloud.ScopeReadOnly, true)
+	f.pin(t, "guest-a", domaincloud.ScopeReadOnly, true)
 	if downgraded := f.cloud(t, "guest-a", "GET", path, nil); downgraded.Status != 410 {
 		t.Fatal("downgraded grant reused cursor")
 	}

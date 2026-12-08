@@ -8,7 +8,9 @@ import (
 	"errors"
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"path/filepath"
@@ -23,18 +25,20 @@ func syntheticViewerPin(t *testing.T) *adaptercloud.PinnedStore {
 		t.Fatal(err)
 	}
 	pins := adaptercloud.NewPinnedStore(filepath.Join(t.TempDir(), "pins"))
-	if err := pins.Pin("synthetic-account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
+	if err := pins.Pin("synthetic-account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
 		t.Fatal(err)
 	}
 	return pins
 }
 
 func TestCloudViewerGrantRequiresTheMachineTokenAndRejectsRouterLocalBearer(t *testing.T) {
-	f := newRouteHarness(t, New(Options{StateDir: t.TempDir()}))
+	svc := New(Options{StateDir: t.TempDir()})
+	f := newRouteHarness(t, svc)
 	pins := syntheticViewerPin(t)
-	pair := &cloudtransport.Pairing{Pinned: pins}
+	pair := &enrollment.Pairing{Pinned: pins}
+	svc.SetEnrollment(&Enrollment{Pairing: pair})
 	httptransport.SetCloudLine(f.dir, pairingOnlyLine{pairing: pair})
-	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil) })
+	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil); svc.SetEnrollment(nil) })
 	remote := f.phone
 	path := "/v1/cloud/devices/grant"
 	for _, token := range []string{"", remote} {
@@ -43,7 +47,7 @@ func TestCloudViewerGrantRequiresTheMachineTokenAndRejectsRouterLocalBearer(t *t
 			t.Fatalf("remote grant: %d %s", got.Code, got.Body)
 		}
 	}
-	for _, scope := range []string{adaptercloud.ScopeReadOnly, adaptercloud.ScopeOperate} {
+	for _, scope := range []string{domaincloud.ScopeReadOnly, domaincloud.ScopeOperate} {
 		got := f.do(http.MethodPost, path, f.local, `{"device":"viewer","scope":"`+scope+`"}`)
 		if got.Code != 200 {
 			t.Fatalf("local grant: %d %s", got.Code, got.Body)
@@ -70,7 +74,7 @@ func TestCloudViewerGrantRequiresTheMachineTokenAndRejectsRouterLocalBearer(t *t
 	if got := f.do(http.MethodPost, path, f.local, `{"device":"viewer","scope":"readonly"}`); got.Code != 503 || !strings.Contains(got.Body.String(), "viewer_scope_applied_cleanup_failed") {
 		t.Fatalf("partial grant: %d %s", got.Code, got.Body)
 	}
-	if scope, err := pins.ViewerScope("viewer"); err != nil || scope != adaptercloud.ScopeReadOnly {
+	if scope, err := pins.ViewerScope("viewer"); err != nil || scope != domaincloud.ScopeReadOnly {
 		t.Fatalf("partial grant elevated: %q %v", scope, err)
 	}
 

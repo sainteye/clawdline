@@ -14,27 +14,25 @@ func noteReading(note string) func() capacity.Reading {
 }
 
 func (s *Service) cloudRekeyPendingMeasure() capacity.Reading {
-	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
-	if !ok {
+	if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
 		return capacity.Reading{Known: true, Note: "Cloud key runtime is inactive"}
 	}
-	if reader, ok := line.(interface{ RekeyPendingReading() capacity.Reading }); ok {
-		return reader.RekeyPendingReading()
+	if enroll := s.enrollment(); enroll != nil && enroll.Rekey != nil {
+		return enroll.Rekey.PendingReading()
 	}
 	return capacity.Unmeasured("Cloud link does not expose raw key exchange usage")
 }
 
 func (s *Service) cloudBrowserInviteMeasure(history bool) func() capacity.Reading {
 	return func() capacity.Reading {
-		line, ok := httptransport.RegisteredCloudLine(s.stateDir)
-		if !ok {
+		if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
 			if history {
 				return capacity.Reading{Known: true, Note: "Cloud line is off; nothing is kept"}
 			}
 			return capacity.Reading{Known: true, Note: "Cloud line is off; no browser invitation can be live"}
 		}
-		if holder, ok := line.(CloudBrowserInviteLine); ok && holder.BrowserInvites() != nil {
-			used, kept := holder.BrowserInvites().Counts()
+		if enroll := s.enrollment(); enroll != nil && enroll.Invites != nil {
+			used, kept := enroll.Invites.Counts()
 			if history {
 				return capacity.Reading{Known: true, Used: int64(kept)}
 			}

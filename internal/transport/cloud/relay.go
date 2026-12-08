@@ -456,7 +456,7 @@ func (r *Relay) keyID() string {
 	if r.KeyID != "" {
 		return r.KeyID
 	}
-	return adaptercloud.MasterKeyID
+	return domaincloud.MasterKeyID
 }
 
 func (r *Relay) now() time.Time {

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/terminals"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -89,7 +88,7 @@ func (l *Link) verifyTerminalOperationScope(p terminals.Principal, req terminalR
 	if err != nil {
 		return terminal.Refuse(terminal.CodeForbidden, "the viewer grant cannot be verified")
 	}
-	if scope != adaptercloud.ScopeOperate {
+	if scope != domaincloud.ScopeOperate {
 		return terminal.Refuse(terminal.CodeViewerReadOnly, "This device may read, and not send.")
 	}
 	return nil

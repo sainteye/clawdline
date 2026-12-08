@@ -27,7 +27,7 @@ func TestSessionAndTerminalShareViewerAuthorization(t *testing.T) {
 	}{
 		{name: "operator"},
 		{name: "read-only browser", change: func(t *testing.T, f *unverifiedFixture) {
-			if err := f.l.pinned.SetScope("viewer", adaptercloud.ScopeReadOnly); err != nil {
+			if err := f.l.pinned.SetScope("viewer", domaincloud.ScopeReadOnly); err != nil {
 				t.Fatal(err)
 			}
 		}, sendCode: "viewer_read_only", terminalOperate: terminal.CodeViewerReadOnly},
@@ -180,8 +180,8 @@ func TestSessionsAndBotsShareLegacyViewerAuthorization(t *testing.T) {
 	check(key, false, false)
 	f.set(func(f *unverifiedFixture) { f.row.Caps = []string{"read_transcript", "send_prompt"} })
 	f.advance(CloudTerminalRosterRefreshLimit * time.Second)
-	pin := adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(key),
-		Fingerprint: domaincloud.Fingerprint(key), Scope: adaptercloud.ScopeReadOnly}
+	pin := domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(key),
+		Fingerprint: domaincloud.Fingerprint(key), Scope: domaincloud.ScopeReadOnly}
 	if err := f.l.pinned.Pin("account", pin); err != nil {
 		t.Fatal(err)
 	}

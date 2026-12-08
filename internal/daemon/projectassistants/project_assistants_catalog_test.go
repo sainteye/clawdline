@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -55,9 +56,9 @@ func TestProjectAssistantCatalogBridgeThroughServerAndRegistry(t *testing.T) {
 	if len(rows) != 3 {
 		t.Fatalf("registered fixture has %d choices", len(rows))
 	}
-	pins := map[string]adaptercloud.PinnedDevice{
-		"owner":  f.pin(t, "owner", adaptercloud.ScopeOperate, false),
-		"reader": f.pin(t, "reader", adaptercloud.ScopeReadOnly, false),
+	pins := map[string]domaincloud.PinnedDevice{
+		"owner":  f.pin(t, "owner", domaincloud.ScopeOperate, false),
+		"reader": f.pin(t, "reader", domaincloud.ScopeReadOnly, false),
 	}
 	router := &paCatalogBridgeRouter{local: f.cloudRouter()}
 	bridge := cloudops.Bridge{MachineID: f.key.MachineID, Router: router,

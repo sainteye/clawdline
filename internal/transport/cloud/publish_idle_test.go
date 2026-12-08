@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"crypto/rand"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -218,7 +219,7 @@ func TestMayHaveSessionViewerProtectsCloudTerminalWatch(t *testing.T) {
 	p.richRowAcked("s/machine/target", 1, 0)
 	l := &Link{
 		opts: LinkOptions{Now: p.Now}, publisher: p, state: adaptercloud.StateConnected,
-		settings: adaptercloud.Settings{Enabled: true},
+		settings: cloudport.Settings{Enabled: true},
 		identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "fixture"},
 		terminals: terminalManager{connections: map[string]*terminalConnection{
 			"watch": {terminalID: "other", expires: now.Add(time.Minute)},
@@ -290,7 +291,7 @@ func TestMayHaveSessionViewerReadsLiveTransportState(t *testing.T) {
 		publisher: p,
 		transport: tr,
 		state:     adaptercloud.StateIdle,
-		settings:  adaptercloud.Settings{Enabled: true},
+		settings:  cloudport.Settings{Enabled: true},
 		identity:  adaptercloud.Identity{AccountID: "usr_test", MachineID: "mac-01", MachineCredential: "credential"},
 	}
 	if l.MayHaveSessionViewer("pane-target", 2*time.Minute) {
@@ -361,7 +362,7 @@ func TestProbeSessionViewerRefreshesExpiredReceipt(t *testing.T) {
 				opts:      LinkOptions{Now: clock},
 				publisher: p,
 				state:     adaptercloud.StateConnected,
-				settings:  adaptercloud.Settings{Enabled: true},
+				settings:  cloudport.Settings{Enabled: true},
 				identity:  adaptercloud.Identity{AccountID: "usr_test", MachineID: "mac-01", MachineCredential: "credential"},
 			}
 			// Fresh receipt must not trigger an extra probe publication.

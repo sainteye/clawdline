@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -77,10 +78,10 @@ func newDirectFixture(t *testing.T) *directFixture {
 	f.c = &terminalConnection{viewer: "viewer", id: testConnection, keyID: testKeyID, key: f.key,
 		expires: time.Now().Add(time.Minute), receipts: map[string][]byte{}, terminalID: terminal.NewID()}
 	f.l = &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now},
-		settings: adaptercloud.Settings{TerminalDirect: true}, transport: tr, direct: directCarrier{loopback: true, noSTUN: true},
+		settings: cloudport.Settings{TerminalDirect: true}, transport: tr, direct: directCarrier{loopback: true, noSTUN: true},
 		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): f.c}}}
 	f.l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: f.spool, MachineID: "machine", Signer: f.signer,
-		Secret: f.master, KeyID: adaptercloud.MasterKeyID}
+		Secret: f.master, KeyID: domaincloud.MasterKeyID}
 	f.l.terminals.metadata = func(_ context.Context, action string, c *terminalConnection) error {
 		if action == "retire" {
 			f.retired <- c.id
@@ -272,7 +273,7 @@ func (f *directFixture) open(t *testing.T, m directMessage) (domaincloud.Envelop
 func (f *directFixture) viewerEnvelope(t *testing.T, seq uint64, payload string) []byte {
 	t.Helper()
 	env, err := domaincloud.Seal([]byte(payload), domaincloud.SealParams{Ch: "termi/machine/viewer", Seq: seq,
-		Ts: uint64(time.Now().UnixMilli()), Class: domaincloud.ClassCtl, KeyID: adaptercloud.MasterKeyID,
+		Ts: uint64(time.Now().UnixMilli()), Class: domaincloud.ClassCtl, KeyID: domaincloud.MasterKeyID,
 		Sender: "viewer", Key: f.master, Signer: f.viewer})
 	if err != nil {
 		t.Fatal(err)
@@ -844,13 +845,13 @@ func TestDirectRekeyRefusesWithoutAnOpenChannel(t *testing.T) {
 	} {
 		f := newDirectFixture(t)
 		file := nextconfig.Open(t.TempDir())
-		if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {
+		if _, err := file.Set(map[string]any{domaincloud.KeyEnabled: true}); err != nil {
 			t.Fatal(err)
 		}
-		f.l.file = file
-		f.l.settings = adaptercloud.Settings{Enabled: true, TerminalDirect: tc.enabled}
+		f.l.readSettings = testReadSettingsFile(file)
+		f.l.settings = cloudport.Settings{Enabled: true, TerminalDirect: tc.enabled}
 		f.l.pinned = adaptercloud.NewPinnedStore(t.TempDir())
-		if err := f.l.pinned.Pin("account", adaptercloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
+		if err := f.l.pinned.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
 			t.Fatal(err)
 		}
 		f.l.roster = adaptercloud.NewRoster(server.URL, "credential", time.Now)
@@ -901,7 +902,7 @@ func TestSameNetworkCandidatesFollowTheSetting(t *testing.T) {
 		"a=end-of-candidates",
 	}, "\r\n")
 	link := func(local bool) *Link {
-		return &Link{opts: LinkOptions{Now: time.Now}, settings: adaptercloud.Settings{TerminalDirect: true, DirectLocalNetwork: local}}
+		return &Link{opts: LinkOptions{Now: time.Now}, settings: cloudport.Settings{TerminalDirect: true, DirectLocalNetwork: local}}
 	}
 
 	t.Run("off is what the filters always answered", func(t *testing.T) {
@@ -981,7 +982,7 @@ func TestSameNetworkCandidatesFollowTheSetting(t *testing.T) {
 
 func TestPersistedSameNetworkEnableReachesTheNextOfferWithoutReload(t *testing.T) {
 	file := nextconfig.Open(t.TempDir())
-	l := &Link{file: file}
+	l := &Link{readSettings: testReadSettingsFile(file)}
 	home := net.IPv4(192, 168, 1, 2).String()
 	sdp := "v=0\r\na=candidate:1 1 udp 2122260223 " + home + " 5000 typ host\r\n"
 	if strings.Contains(l.filterDirectAnswer(sdp), home) {

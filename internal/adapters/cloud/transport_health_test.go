@@ -79,7 +79,7 @@ func TestABlockedInboundCallbackIsFoundWithItsStageAndLocation(t *testing.T) {
 		Health: tr,
 	}}
 	env, err := domain.Seal([]byte(`{"v":1}`), domain.SealParams{Ch: "ctl/machine", Seq: 1, Ts: uint64(time.Now().UnixMilli()),
-		Class: domain.ClassCtl, KeyID: MasterKeyID, Sender: "viewer", Key: master, Signer: viewer})
+		Class: domain.ClassCtl, KeyID: domain.MasterKeyID, Sender: "viewer", Key: master, Signer: viewer})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestAHangingSenderLookupIsItsOwnLocation(t *testing.T) {
 		Health:       tr,
 	}}
 	env, _ := domain.Seal([]byte(`{}`), domain.SealParams{Ch: "ctl/machine", Seq: 1, Ts: uint64(time.Now().UnixMilli()),
-		Class: domain.ClassCtl, KeyID: MasterKeyID, Sender: "viewer", Key: master, Signer: viewer})
+		Class: domain.ClassCtl, KeyID: domain.MasterKeyID, Sender: "viewer", Key: master, Signer: viewer})
 	raw, _ := env.CanonicalJSON()
 	frame, _ := json.Marshal(EnvelopeFrame{Type: FrameEnvelope, Envelope: raw})
 	done := make(chan error)

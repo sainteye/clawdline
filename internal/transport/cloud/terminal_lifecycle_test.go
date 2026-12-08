@@ -43,7 +43,7 @@ func terminalLifecycleFixture(t *testing.T) (*Link, *adaptercloud.Spool, *termin
 		TerminalService: func() (*terminals.Service, error) { return svc, nil }},
 		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID(c.viewer, c.id): c}}}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer,
-		Secret: master, KeyID: adaptercloud.MasterKeyID}
+		Secret: master, KeyID: domaincloud.MasterKeyID}
 	retired := make(chan struct{}, 2)
 	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "retire" {

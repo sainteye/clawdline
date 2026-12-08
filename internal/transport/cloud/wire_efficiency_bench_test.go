@@ -525,7 +525,7 @@ func TestWireEfficiencyAdmissionControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	seal := func(seq uint64) []byte {
-		env, err := domaincloud.Seal([]byte(`{"type":"sessions"}`), domaincloud.SealParams{Ch: "r/mac-01", Seq: seq, Ts: uint64(time.Now().UnixMilli()), Class: domaincloud.ClassCtl, KeyID: adaptercloud.MasterKeyID, Sender: "viewer-1", Key: key, Signer: signer})
+		env, err := domaincloud.Seal([]byte(`{"type":"sessions"}`), domaincloud.SealParams{Ch: "r/mac-01", Seq: seq, Ts: uint64(time.Now().UnixMilli()), Class: domaincloud.ClassCtl, KeyID: domaincloud.MasterKeyID, Sender: "viewer-1", Key: key, Signer: signer})
 		if err != nil {
 			t.Fatal(err)
 		}

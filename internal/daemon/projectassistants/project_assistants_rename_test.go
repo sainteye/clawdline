@@ -5,17 +5,16 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
-	"reflect"
-	"strings"
-	"testing"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	store "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
 )
 
 func TestProjectAssistantArtifactRename(t *testing.T) {
@@ -146,7 +145,7 @@ func TestProjectAssistantArtifactRename(t *testing.T) {
 func TestProjectAssistantArtifactRenameCloud(t *testing.T) {
 	f := libraryUIFixture(t)
 	got := f.get(t, f.local)
-	pin := f.pin(t, "rename-controller", adaptercloud.ScopeOperate, false)
+	pin := f.pin(t, "rename-controller", domaincloud.ScopeOperate, false)
 	public, _ := base64.StdEncoding.DecodeString(pin.PublicKey)
 	bridge := cloudops.Bridge{MachineID: f.key.MachineID, Router: f.cloudRouter(), AllowCommands: func() bool { return true }}
 	q := contract.ProjectAssistantRenameArtifactRequest{Command: f.command(pa.RenameArtifactOperation, "cloud-rename"), Fence: contract.ProjectAssistantFence{Key: got.Bot.Key, Project: got.Bot.Project, ConversationID: got.Conversation.ID, BindingID: got.Conversation.BindingID, Generation: got.Conversation.Generation}, ArtifactID: "library-artifact", ExpectedOutputID: "artifact-v2", ExpectedVersion: 1, Title: "Cloud title"}

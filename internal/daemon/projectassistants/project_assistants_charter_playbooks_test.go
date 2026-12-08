@@ -2,16 +2,15 @@ package projectassistants
 
 import (
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/contract"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"maps"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/contract"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 func (c *conflictFixture) playbook(t *testing.T, expected int64, playbook map[string]any, key string) contract.ProjectAssistantCharterResponse {
@@ -150,8 +149,8 @@ func TestPlaybookConflictsAndCloudWords(t *testing.T) {
 		t.Fatalf("the playbook after follow_charter: %+v %v", after, err)
 	}
 
-	c.pin(t, "owner", adaptercloud.ScopeOperate, false)
-	c.pin(t, "reader", adaptercloud.ScopeReadOnly, false)
+	c.pin(t, "owner", domaincloud.ScopeOperate, false)
+	c.pin(t, "reader", domaincloud.ScopeReadOnly, false)
 	bridge := cloudops.Bridge{MachineID: c.identity.MachineID, AllowCommands: func() bool { return true }, Router: c.cloudRouter()}
 	sequence := uint64(0)
 	word := func(sender, op, request string, fields map[string]any) cloudops.Answer {

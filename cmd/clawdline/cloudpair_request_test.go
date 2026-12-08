@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/config"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 func TestPairRequestUsesVerifiedInstalledDaemonWhenShellStateHasNoToken(t *testing.T) {
@@ -70,7 +70,7 @@ func TestCloudReadonlyPairingOutputNamesTheMachineGrantInBothLanguages(t *testin
 	for language, want := range map[string]string{"en": "operating this machine is disabled", "zh-Hant": "不能操作這台機器"} {
 		commandLanguage = language
 		out := captureCloudStream(t, &os.Stdout, func() {
-			printPairingState(cloudtransport.PairingState{Phase: cloudtransport.PairingPaired, Scope: "readonly", ViewerDeviceID: "synthetic-viewer"})
+			printPairingState(enrollment.PairingState{Phase: enrollment.PairingPaired, Scope: "readonly", ViewerDeviceID: "synthetic-viewer"})
 		})
 		if !strings.Contains(out, want) || !strings.Contains(out, "synthetic-viewer") {
 			t.Fatalf("%s: %s", language, out)

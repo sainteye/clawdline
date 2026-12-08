@@ -266,7 +266,7 @@ func TestLiveHandshakeAndDedupe(t *testing.T) {
 	}
 	envelope, err := domain.Seal([]byte(`{"type":"orch","v":1,"tasks":[]}`), domain.SealParams{
 		Ch: "orch/" + identity.MachineID, Seq: seq, Ts: uint64(time.Now().UnixMilli()),
-		Class: domain.ClassStream, KeyID: MasterKeyID, Sender: identity.MachineID,
+		Class: domain.ClassStream, KeyID: domain.MasterKeyID, Sender: identity.MachineID,
 		Key: secret, Signer: machineKey, Rand: rand.Reader,
 	})
 	if err != nil {
@@ -297,7 +297,7 @@ func TestLiveHandshakeAndDedupe(t *testing.T) {
 
 	command, err := domain.Seal([]byte(`{"type":"send","v":1,"text":"hello"}`), domain.SealParams{
 		Ch: "ctl/" + identity.MachineID, Seq: 4242, Ts: uint64(time.Now().UnixMilli()),
-		Class: domain.ClassCtl, KeyID: MasterKeyID, Sender: viewerID,
+		Class: domain.ClassCtl, KeyID: domain.MasterKeyID, Sender: viewerID,
 		Key: secret, Signer: viewerKey, Rand: rand.Reader,
 	})
 	if err != nil {

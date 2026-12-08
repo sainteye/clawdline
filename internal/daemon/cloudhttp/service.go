@@ -13,9 +13,19 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	cloudpeer "github.com/sainteye/clawdline/internal/transport/cloud/peer"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+// Enrollment holds the wired pairing, browser-invite, and rekey services
+// injected directly by the daemon without forwarding through cloud.Link.
+type Enrollment struct {
+	Pairing  *enrollment.Pairing
+	Identity *enrollment.IdentityPairing
+	Invites  *enrollment.BrowserInvites
+	Rekey    *enrollment.RekeyController
+}
 
 // PeerService is the wired machine-peer subsystem injected directly by the
 // daemon without forwarding through cloud.Link.
@@ -66,6 +76,23 @@ type Service struct {
 
 	peerMu sync.RWMutex
 	peer   PeerService
+
+	enrollmentMu sync.RWMutex
+	enroll       *Enrollment
+}
+
+// SetEnrollment binds or clears the live Cloud enrollment services for this daemon.
+func (s *Service) SetEnrollment(e *Enrollment) {
+	s.enrollmentMu.Lock()
+	s.enroll = e
+	s.enrollmentMu.Unlock()
+}
+
+func (s *Service) enrollment() *Enrollment {
+	s.enrollmentMu.RLock()
+	e := s.enroll
+	s.enrollmentMu.RUnlock()
+	return e
 }
 
 // SetPeerService binds or clears the live machine-peer service for this daemon.

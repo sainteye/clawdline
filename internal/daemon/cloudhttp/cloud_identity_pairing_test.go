@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
+	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 
 	"net/http"
 	"net/http/httptest"
@@ -12,19 +14,16 @@ import (
 	"testing"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type identityPairingLine struct {
 	pairingOnlyLine
-	identity *cloudtransport.IdentityPairing
+	identity *enrollment.IdentityPairing
 }
 
-func (l identityPairingLine) IdentityPairing() *cloudtransport.IdentityPairing { return l.identity }
+func (l identityPairingLine) IdentityPairing() *enrollment.IdentityPairing { return l.identity }
 
 // newIdentityRouteHarness runs the real IdentityPairing with a scripted run
 // that shows a QR and asks for the decision the way the adapter's run does.
@@ -39,11 +38,10 @@ func newIdentityRouteHarness(t *testing.T) (*routeHarness, chan error) {
 		t.Fatal(err)
 	}
 	outcome := make(chan error, 1)
-	identity := &cloudtransport.IdentityPairing{
+	identity := &enrollment.IdentityPairing{
 		AccountID: "usr_test", AppOrigin: "https://app.example.test",
-		Client: &adaptercloud.IdentityClient{BaseURL: "http://127.0.0.1:1"},
-		Keys:   func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) { return key, secret, nil },
-		Run: func(ctx context.Context, m *adaptercloud.MachineIdentityPairing, _ string) (adaptercloud.IdentityPairingResult, error) {
+		Keys: func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) { return key, secret, nil },
+		Run: func(ctx context.Context, m cloudport.IdentityPairingRun) (domaincloud.IdentityPairingResult, error) {
 			m.Show(testIdentityQR(t, key).Fragment())
 			ok, err := m.Approve(ctx, "AAAA-BBBB", "123456")
 			if err == nil && !ok {
@@ -51,13 +49,15 @@ func newIdentityRouteHarness(t *testing.T) (*routeHarness, chan error) {
 			}
 			outcome <- err
 			if err != nil {
-				return adaptercloud.IdentityPairingResult{}, err
+				return domaincloud.IdentityPairingResult{}, err
 			}
-			return adaptercloud.IdentityPairingResult{PairingID: "pr_1", ViewerDeviceID: "dev_v", ContentKeyEpoch: 1}, nil
+			return domaincloud.IdentityPairingResult{PairingID: "pr_1", ViewerDeviceID: "dev_v", ContentKeyEpoch: 1}, nil
 		},
 	}
 	dir := t.TempDir()
-	s := newRouteHarness(t, New(Options{StateDir: dir}))
+	svc := New(Options{StateDir: dir})
+	svc.SetEnrollment(&Enrollment{Identity: identity})
+	s := newRouteHarness(t, svc)
 	httptransport.SetCloudLine(dir, identityPairingLine{identity: identity})
 	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
 	return s, outcome
@@ -85,15 +85,15 @@ func TestIdentityPairingNeedsTheLocalDecision(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("begin answered %d: %s", rec.Code, rec.Body)
 	}
-	var state cloudtransport.IdentityPairingState
+	var state enrollment.IdentityPairingState
 	_ = json.Unmarshal(rec.Body.Bytes(), &state)
 	if !strings.HasPrefix(state.Link, "https://app.example.test/#pairid=") || state.PairingID != "pr_1" || state.ExpiresAt == 0 {
 		t.Fatalf("begin state = %+v", state)
 	}
 	waitFor(t, func() bool {
-		var st cloudtransport.IdentityPairingState
+		var st enrollment.IdentityPairingState
 		_ = json.Unmarshal(identityRequest(s, true, http.MethodGet, "/v1/cloud/pairing/identity", "").Body.Bytes(), &st)
-		return st.Phase == cloudtransport.IdentityPairingConfirm && st.Code == "123456"
+		return st.Phase == enrollment.IdentityPairingConfirm && st.Code == "123456"
 	})
 	for _, body := range []string{`{"pairing_id":"pr_1"}`, `{"approve":true}`, `{"pairing_id":"pr_1","approve":true,"auto":1}`} {
 		if rec := identityRequest(s, true, http.MethodPost, "/v1/cloud/pairing/identity/decision", body); rec.Code != http.StatusBadRequest {
@@ -119,21 +119,21 @@ func TestIdentityPairingApprovedAndDeniedOnThisMachine(t *testing.T) {
 		s, outcome := newIdentityRouteHarness(t)
 		identityRequest(s, true, http.MethodPost, "/v1/cloud/pairing/identity", "")
 		waitFor(t, func() bool {
-			var st cloudtransport.IdentityPairingState
+			var st enrollment.IdentityPairingState
 			_ = json.Unmarshal(identityRequest(s, true, http.MethodGet, "/v1/cloud/pairing/identity", "").Body.Bytes(), &st)
-			return st.Phase == cloudtransport.IdentityPairingConfirm
+			return st.Phase == enrollment.IdentityPairingConfirm
 		})
 		body := `{"pairing_id":"pr_1","approve":false}`
-		want := cloudtransport.IdentityPairingDenied
+		want := enrollment.IdentityPairingDenied
 		if approve {
-			body, want = `{"pairing_id":"pr_1","approve":true}`, cloudtransport.IdentityPairingPaired
+			body, want = `{"pairing_id":"pr_1","approve":true}`, enrollment.IdentityPairingPaired
 		}
 		if rec := identityRequest(s, true, http.MethodPost, "/v1/cloud/pairing/identity/decision", body); rec.Code != http.StatusOK {
 			t.Fatalf("decision answered %d: %s", rec.Code, rec.Body)
 		}
 		<-outcome
 		waitFor(t, func() bool {
-			var st cloudtransport.IdentityPairingState
+			var st enrollment.IdentityPairingState
 			_ = json.Unmarshal(identityRequest(s, true, http.MethodGet, "/v1/cloud/pairing/identity", "").Body.Bytes(), &st)
 			return st.Phase == want && st.Code == ""
 		})

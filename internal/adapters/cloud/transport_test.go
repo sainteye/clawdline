@@ -309,7 +309,7 @@ func TestAnInboundReplayIsDroppedAndCounted(t *testing.T) {
 
 	envelope, err := domain.Seal([]byte(`{"type":"probe","v":1}`), domain.SealParams{
 		Ch: "ctl/mac_test", Seq: 9, Ts: uint64(time.Now().UnixMilli()),
-		Class: domain.ClassCtl, KeyID: MasterKeyID, Sender: "viewer-1",
+		Class: domain.ClassCtl, KeyID: domain.MasterKeyID, Sender: "viewer-1",
 		Key: line.secret, Signer: line.key, Rand: rand.Reader,
 	})
 	if err != nil {
@@ -346,7 +346,7 @@ func TestAnUnknownSenderIsDropped(t *testing.T) {
 
 	envelope, err := domain.Seal([]byte(`{"type":"probe","v":1}`), domain.SealParams{
 		Ch: "ctl/mac_test", Seq: 1, Ts: uint64(time.Now().UnixMilli()),
-		Class: domain.ClassCtl, KeyID: MasterKeyID, Sender: "a-stranger",
+		Class: domain.ClassCtl, KeyID: domain.MasterKeyID, Sender: "a-stranger",
 		Key: line.secret, Signer: line.key, Rand: rand.Reader,
 	})
 	if err != nil {
@@ -368,7 +368,7 @@ func TestAnEnvelopeForAnotherMachineIsDropped(t *testing.T) {
 
 	envelope, err := domain.Seal([]byte(`{"type":"probe","v":1}`), domain.SealParams{
 		Ch: "ctl/mac_somebody_else", Seq: 1, Ts: uint64(time.Now().UnixMilli()),
-		Class: domain.ClassCtl, KeyID: MasterKeyID, Sender: "viewer-1",
+		Class: domain.ClassCtl, KeyID: domain.MasterKeyID, Sender: "viewer-1",
 		Key: line.secret, Signer: line.key, Rand: rand.Reader,
 	})
 	if err != nil {
@@ -417,7 +417,7 @@ func (l *testLine) seal(t *testing.T, channel string, class domain.Class, wantSe
 	}
 	envelope, err := domain.Seal([]byte(`{"type":"probe","v":1}`), domain.SealParams{
 		Ch: channel, Seq: seq, Ts: uint64(time.Now().UnixMilli()),
-		Class: class, KeyID: MasterKeyID, Sender: l.identity.MachineID,
+		Class: class, KeyID: domain.MasterKeyID, Sender: l.identity.MachineID,
 		Key: l.secret, Signer: l.key, Rand: rand.Reader,
 	})
 	if err != nil {

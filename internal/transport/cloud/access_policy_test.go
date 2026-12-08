@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"testing"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
@@ -18,7 +20,7 @@ type fakePinnedStore struct {
 	refusedErr   error
 	keys         map[string]ed25519.PublicKey
 	keysErr      error
-	devices      []adaptercloud.PinnedDevice
+	devices      []domaincloud.PinnedDevice
 	devicesErr   error
 	invited      map[string]bool
 	scopes       map[string]string
@@ -41,7 +43,7 @@ func (f *fakePinnedStore) PublicKeyFor(sender string) (ed25519.PublicKey, bool, 
 	return k, ok, nil
 }
 
-func (f *fakePinnedStore) Devices() ([]adaptercloud.PinnedDevice, error) {
+func (f *fakePinnedStore) Devices() ([]domaincloud.PinnedDevice, error) {
 	if f.devicesErr != nil {
 		return nil, f.devicesErr
 	}
@@ -62,7 +64,7 @@ func (f *fakePinnedStore) ViewerScope(sender string) (string, error) {
 	if f.defaultScope != "" {
 		return f.defaultScope, nil
 	}
-	return adaptercloud.ScopeOperate, nil
+	return domaincloud.ScopeOperate, nil
 }
 
 type fakeDeviceRoster struct {
@@ -179,14 +181,14 @@ func TestAccessPolicyTerminalAuthorityAndOperate(t *testing.T) {
 	otherPub, otherB64 := mustTestPubKey(t)
 	revokedAt := "2026-12-01T00:00:00Z"
 
-	enabledSettings := func() (adaptercloud.Settings, error) {
-		return adaptercloud.Settings{Enabled: true}, nil
+	enabledSettings := func() (cloudport.Settings, error) {
+		return cloudport.Settings{Enabled: true}, nil
 	}
-	disabledSettings := func() (adaptercloud.Settings, error) {
-		return adaptercloud.Settings{Enabled: false}, nil
+	disabledSettings := func() (cloudport.Settings, error) {
+		return cloudport.Settings{Enabled: false}, nil
 	}
-	brokenSettings := func() (adaptercloud.Settings, error) {
-		return adaptercloud.Settings{}, errors.New("broken settings")
+	brokenSettings := func() (cloudport.Settings, error) {
+		return cloudport.Settings{}, errors.New("broken settings")
 	}
 
 	cases := []struct {
@@ -316,7 +318,7 @@ func TestAccessPolicyTerminalAuthorityAndOperate(t *testing.T) {
 		p := accessPolicy{
 			enabledOnBoot: true,
 			readSettings:  enabledSettings,
-			pinned:        &fakePinnedStore{scopes: map[string]string{"v1": adaptercloud.ScopeReadOnly}},
+			pinned:        &fakePinnedStore{scopes: map[string]string{"v1": domaincloud.ScopeReadOnly}},
 			roster:        &fakeDeviceRoster{},
 			rosterFresh:   func() error { return errors.New("roster down") },
 		}
@@ -331,8 +333,8 @@ func TestAccessPolicyTerminalAuthorityAndOperate(t *testing.T) {
 func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 	pub, pubB64 := mustTestPubKey(t)
 	otherPub, _ := mustTestPubKey(t)
-	enabledSettings := func() (adaptercloud.Settings, error) {
-		return adaptercloud.Settings{Enabled: true}, nil
+	enabledSettings := func() (cloudport.Settings, error) {
+		return cloudport.Settings{Enabled: true}, nil
 	}
 
 	t.Run("write gate enforces key match, write gate setting, and viewer scope", func(t *testing.T) {
@@ -341,7 +343,7 @@ func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 			readSettings:  enabledSettings,
 			pinned: &fakePinnedStore{
 				keys:   map[string]ed25519.PublicKey{"v1": pub},
-				scopes: map[string]string{"v1": adaptercloud.ScopeReadOnly},
+				scopes: map[string]string{"v1": domaincloud.ScopeReadOnly},
 			},
 			roster: &fakeDeviceRoster{
 				readable: true,
@@ -357,8 +359,8 @@ func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 			t.Fatalf("expected key mismatch to fail write gate authority: %+v", mismatch)
 		}
 		disabled := p
-		disabled.readSettings = func() (adaptercloud.Settings, error) {
-			return adaptercloud.Settings{Enabled: false}, nil
+		disabled.readSettings = func() (cloudport.Settings, error) {
+			return cloudport.Settings{Enabled: false}, nil
 		}
 		gotDisabled := disabled.authority(context.Background(), "v1", pub, true)
 		if !gotDisabled.RosterAllowsSender || gotDisabled.WriteGateAllows {
@@ -367,7 +369,7 @@ func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 	})
 
 	t.Run("nil roster reports unreadable and denies authority", func(t *testing.T) {
-		l := &Link{settings: adaptercloud.Settings{Enabled: true}}
+		l := &Link{settings: cloudport.Settings{Enabled: true}}
 		got := l.authority(context.Background(), "v1", pub, true)
 		if got.RosterReadable || got.RosterAllowsSender || got.WriteGateAllows {
 			t.Fatalf("nil roster must fail closed: %+v", got)
@@ -430,7 +432,7 @@ func TestAccessPolicyViewerSummaryMergesPinsAndRoster(t *testing.T) {
 	revokedAt := "2026-12-01T00:00:00Z"
 	p := accessPolicy{
 		pinned: &fakePinnedStore{
-			devices: []adaptercloud.PinnedDevice{
+			devices: []domaincloud.PinnedDevice{
 				{DeviceID: "v1", Name: "Old Name", Fingerprint: "FP1", PairedAt: 100},
 			},
 		},
