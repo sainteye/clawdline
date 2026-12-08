@@ -1,6 +1,5 @@
 import type { Health } from "@clawdline/contract"
 import type { CarriedWord } from "./carry.js"
-import { usageOverviewQuery } from "./carry.ts"
 import type { CloudReadClient } from "./cloud-client-contract.js"
 import type { RelayReader } from "./relay-reader.ts"
 import { MAX_SQUAD_EVENT_CONVERSATIONS, MAX_SQUAD_SNAPSHOT_CONVERSATIONS } from "../session/skill-event-bounds.ts"
@@ -396,12 +395,6 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
       ...(q.until === undefined ? {} : { until: q.until }),
     }, unopenedMachine(init) ?? undefined)
   },
-  "/v1/usage/overview": (req) => {
-    const { url } = req
-    const body = usageOverviewQuery(url.searchParams)
-    if (!body) return req.refuse(400, "invalid_query", "Usage overview accepts days=7 or days=28 and one project.")
-    return req.read("usage.overview", body)
-  },
   "/v1/tool-library": machineRead("tools.catalog"),
   "/v1/squad/catalog": machineRead("squad.catalog"),
   "/v1/squad/scopes": machineRead("squad.scopes"),
@@ -473,7 +466,6 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
   "/v1/snippets": handleSnippetsRead,
   "/v1/transcript": handleTranscriptRead,
   "/v1/health": handleHealthRead,
-  "/v1/update": machineRead("update"),
   "/v1/push/key": async (req) => {
     const { ctx } = req
     const client = ctx.connected()

@@ -174,6 +174,30 @@ test("legacy import guard matches Vite resolution order, root/directory imports,
   ])
 })
 
+test("the legacy guard catches ancestor globs and concatenated dynamic imports", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "check-legacy-pattern-"))
+  const from = "console/src/pages/ops.tsx"
+  const legacy = join(tmp, "console", "src", "legacy")
+  try {
+    mkdirSync(join(legacy, "js"), { recursive: true })
+    writeFileSync(join(legacy, "js", "fixture.js"), "export {}")
+    const { legacyImports } = scanSource(ts, "web/" + from, from, [
+      `const relative = import.meta.glob("../**/*.js")`,
+      `const rooted = import.meta.glob("/src/**/fixture.js")`,
+      `const part = name => import("../" + ("legacy/" + name))`,
+      `const modern = import.meta.glob("../components/**/*.js")`,
+      `const styles = import.meta.glob("/src/**/*.css")`,
+    ].join("\n"), tmp)
+    assert.deepEqual([...legacyImports], [
+      "web/console/src/pages/ops.tsx\tweb/console/src/**/*.js",
+      "web/console/src/pages/ops.tsx\tweb/console/src/**/fixture.js",
+      "web/console/src/pages/ops.tsx\tweb/console/src/legacy/*",
+    ])
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
 test("pageCatalogProblems passes on the real tree and catches missing or drifted page metadata", () => {
   const realWeb = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
   assert.deepEqual(pageCatalogProblems(ts, realWeb), [])

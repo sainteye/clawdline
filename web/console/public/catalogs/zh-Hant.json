@@ -3691,6 +3691,8 @@
   "computer.typeLabel": "在電腦上輸入",
   "computer.unknown": "不明",
   "computer.waiters": "另有 {count} 個在排隊",
+  "computer.why.cloud_not_carried": "這項電腦操作無法透過 Clawdline Cloud 執行",
+  "computer.why.cloud_reconnecting": "正在重新連線到 Cloud",
   "computer.why.computer_app_not_allowed": "這個應用程式未列入白名單",
   "computer.why.computer_approval_denied": "本人拒絕了這次電腦操作",
   "computer.why.computer_approval_timeout": "沒有人及時同意這次電腦操作",

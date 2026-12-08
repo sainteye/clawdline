@@ -2,7 +2,6 @@ import {
   bodyOf,
   failure,
   headerOf,
-  machineAction,
   rejectAnyQuery,
   requireMachineRequest,
   resolvePlace,

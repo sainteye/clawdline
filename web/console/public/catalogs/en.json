@@ -3691,6 +3691,8 @@
   "computer.typeLabel": "Type on the computer",
   "computer.unknown": "Unknown",
   "computer.waiters": "{count} waiting",
+  "computer.why.cloud_not_carried": "this computer operation is unavailable through Clawdline Cloud",
+  "computer.why.cloud_reconnecting": "the Cloud connection is reconnecting",
   "computer.why.computer_app_not_allowed": "the app is outside the allowed list",
   "computer.why.computer_approval_denied": "the person denied this computer action",
   "computer.why.computer_approval_timeout": "nobody approved the computer action in time",

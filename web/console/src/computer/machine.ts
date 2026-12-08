@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { apiClient, captureApiTarget } from "../api-client.js"
 import { onMachineChanged } from "../cloud/machine-switch.js"
+import { terminalHost } from "../cloud/terminal-host.js"
 import type { ApiTransport } from "@clawdline/core"
 import type { SourceClient } from "../project-assistants/client.js"
 import type { ComputerFetch } from "./api.js"
@@ -27,24 +28,25 @@ function wrongMachine(): Response {
   return Response.json({ ok: false, code: "computer_wrong_machine" }, { status: 409 })
 }
 
+function unreachableComputer(): Response {
+  return Response.json({ ok: false, code: "computer_unreachable" }, { status: 503 })
+}
+
 export function botComputerFetch(machineID: string, source: BotSource | undefined): ComputerFetch {
   const target = captureApiTarget()
   const local = target.mode === "local" && source?.browserRemote !== true
   let pinned: Promise<ApiTransport> | undefined
 
   return async (path, init) => {
-    if (!source || !machineID || source.machineID !== machineID || source.current?.() === false) {
-      return wrongMachine()
-    }
-    if (local) return target.current() ? target.fetch(path, init) : wrongMachine()
-    // A remote Bot must never fall through to requests on the local computer.
-    if (!pinned && !apiClient.isCloud()) {
-      return Response.json({ ok: false, code: "computer_unreachable" }, { status: 503 })
-    }
+    if (!source || !machineID || source.machineID !== machineID) return wrongMachine()
+    if (local) return target.current() && source.current?.() !== false ? target.fetch(path, init) : wrongMachine()
+    // There is no viewer to bind to while the Cloud connection renews.
+    const viewer = terminalHost()?.client
+    if (!apiClient.isCloud() || !viewer?.deviceID || !("account" in viewer) || !viewer.account) return unreachableComputer()
+    if (source.current?.() === false) return wrongMachine()
     const transport = await (pinned ??= apiClient.forMachine(machineID))
     if (source.current?.() === false) return wrongMachine()
     const captured = transport.captureTarget()
-    return captured.current() ? captured.fetch(path, init)
-      : Response.json({ ok: false, code: "computer_unreachable" }, { status: 503 })
+    return captured.current() ? captured.fetch(path, init) : unreachableComputer()
   }
 }

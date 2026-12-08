@@ -68,7 +68,7 @@ export const UNANSWERED = new Set([
   "cloud_read_settled",
 ])
 
-export const FRESHNESS_ONLY: readonly (readonly string[])[] = [
+const FRESHNESS_ONLY: readonly (readonly string[])[] = [
   ["line"],
   ["source", "observed_at"],
   ["closeability", "observed_at"],
@@ -186,6 +186,12 @@ export class AbandonedRead extends Error {
   }
 }
 
+export function isRelayAbort(error: unknown, signal?: AbortSignal | null): boolean {
+  const failure = error as { name?: unknown; code?: unknown } | null | undefined
+  return failure?.name === "AbortError" || failure?.code === "cloud_read_abandoned" ||
+    (signal?.aborted === true && error === signal.reason)
+}
+
 export function abandonable<T>(asked: Promise<T>, signal: AbortSignal | null | undefined, word: string,
   onAbort?: () => void): Promise<T> {
   if (!signal) return asked
@@ -239,14 +245,7 @@ export function relayRequestURL(input: RequestInfo | URL, origin = "http://relay
   return new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, origin)
 }
 
-export function readFailureWord(input: RequestInfo | URL, init?: RequestInit): { word: string; session: string | null; machine?: string } | null {
-  try {
-    const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase()
-    return method === "GET" ? readFailureRoute(relayRequestURL(input)) : null
-  } catch { return null }
-}
-
-export function readFailureRoute(url: URL): ReturnType<typeof readFailureWord> {
+export function readFailureRoute(url: URL): { word: string; session: string | null; machine?: string } | null {
   const path = url.pathname
   if (path === "/v1/transcript") return { word: url.searchParams.has("before") ? "transcript_page" : "transcript",
     session: url.searchParams.get("session") }

@@ -94,7 +94,8 @@ export async function executeWritePolicy(ctx: WriteContext, route: { word: Carri
   const body = queryFields ?? await packetBody(ctx, policy, route)
   const machine = scopedMachine(ctx, policy.scope) ?? ctx.machine
   if (policy.kind === "direct-action") return ask(machine, route.word, body, "action")
-  return policy.kind === "read" && policy.signal
-    ? ask(machine, route.word, body, "read", undefined, { signal: ctx.init?.signal ?? undefined })
+  const signal = policy.kind === "read" && policy.signal !== false ? ctx.init?.signal : undefined
+  return signal
+    ? ask(machine, route.word, body, "read", undefined, { signal })
     : ask(machine, route.word, body, "read")
 }

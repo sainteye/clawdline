@@ -9,7 +9,7 @@ import {
   type CloudRow,
   type CloudWriteClient,
 } from "./cloud-client-contract.ts"
-import type { SeamRow } from "./relay-read-helpers.js"
+import { isRelayAbort, type SeamRow } from "./relay-read-helpers.ts"
 import {
   CARRIED_READS,
   COMPUTER_INSTALL_REPLY_TIMEOUT_MS,
@@ -134,6 +134,7 @@ export class RelayWriter {
       try {
         client = this.host.connected()
       } catch (error) {
+        if (isRelayAbort(error, init?.signal)) throw error
         return this.refuse(route, method, path, started, spelling, error as CloudFailureLike)
       }
     }
@@ -156,6 +157,7 @@ export class RelayWriter {
       const response = json(200, cleanAnswer(body))
       return protectWriteReply(response, route)
     } catch (error) {
+      if (isRelayAbort(error, init?.signal)) throw error
       return this.refuse(route, method, path, started, spelling, error as CloudFailureLike)
     }
   }

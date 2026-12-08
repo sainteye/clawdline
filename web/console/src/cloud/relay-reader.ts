@@ -16,7 +16,7 @@ import { TranscriptReadCache } from "./transcript-cache.ts"
 import {
   AbandonedRead, FEATURE_WAIT_MS, HEADER_CODES, MACHINE_LACKS_WORD, NotConnected,
   QUESTION_RESTATE_MS, RECONNECT_WAIT_MS, ROW_RESTATE_MS, STATUS_MARKER_FRESH_S, UNANSWERED,
-  abandonable, consoleRow, connectionState, descriptorObject, failureCode, json, keyOf,
+  abandonable, consoleRow, connectionState, descriptorObject, failureCode, isRelayAbort, json, keyOf,
   machineApp, machineWordPending, presentsEvery, readFailureRoute, relayRequestURL, waitForRelay,
   recordHeaderRead, transcriptPage, viewerEvents, statusEnvelope,
   type HeaderReadDiagnostic, type PresentationWant, type SeamRow,
@@ -247,7 +247,17 @@ export class RelayReader {
   /** Preserve caller cancellation and report failed reads to the paired machine. */
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const started = this.now()
-    const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase()
+    if (input instanceof Request) {
+      init = {
+        ...init,
+        method: init?.method ?? input.method,
+        headers: init?.headers ?? input.headers,
+        signal: init?.signal === undefined ? input.signal : init.signal,
+        cache: init?.cache ?? input.cache,
+        body: init?.body === undefined ? input.body : init.body,
+      }
+    }
+    const method = (init?.method ?? "GET").toUpperCase()
     const url = relayRequestURL(input)
     const read = method === "GET" ? readFailureRoute(url) : null
     let cause: unknown
@@ -260,7 +270,7 @@ export class RelayReader {
       return answer
     } catch (error) {
       cause = error
-      answer = this.fetchFailure(method, url.pathname, error)
+      answer = this.fetchFailure(method, url.pathname, error, init?.signal)
       return answer
     } finally {
       if (read && (!answer || answer.status >= 400)) this.reportReadFailure(read, started, cause, answer)
@@ -295,9 +305,9 @@ export class RelayReader {
     }
   }
 
-  private fetchFailure(method: string, path: string, error: unknown): Response {
-    if (error instanceof AbandonedRead) {
-      this.note(method, path, "unanswered", error.code, { word: error.word })
+  private fetchFailure(method: string, path: string, error: unknown, signal?: AbortSignal | null): Response {
+    if (isRelayAbort(error, signal)) {
+      this.note(method, path, "unanswered", "cloud_read_abandoned", error instanceof AbandonedRead ? { word: error.word } : undefined)
       throw error
     }
     const failure = error as { code?: unknown; status?: unknown; message?: unknown }
@@ -364,12 +374,13 @@ export class RelayReader {
       return this.snapshot()
     }
     if (!signal) return this.snapshot()
-    if (!this.initialSnapshotFlight) {
-      this.initialSnapshotFlight = this.waitForInitialSnapshot(signal).finally(() => {
-        this.initialSnapshotDelivered = true
-        this.initialSnapshotFlight = null
-      })
-    }
+    if (this.initialSnapshotFlight) return abandonable(this.initialSnapshotFlight, signal, "sessions.snapshot")
+    this.initialSnapshotFlight = this.waitForInitialSnapshot(signal).then((snapshot) => {
+      if (!signal.aborted) this.initialSnapshotDelivered = true
+      return snapshot
+    }).finally(() => {
+      this.initialSnapshotFlight = null
+    })
     return this.initialSnapshotFlight
   }
 
@@ -651,7 +662,7 @@ export class RelayReader {
     const client = await this.connectedFor(signal)
     if (!client) {
       mark(signal?.aborted ? "caller_canceled" : "connection_unavailable", signal?.aborted ? "cloud_read_abandoned" : "cloud_reconnecting")
-      if (signal?.aborted) throw new NotConnected()
+      if (signal?.aborted) throw new AbandonedRead(word)
       // The viewer is reconnecting; the target machine has not been asked.
       return this.reconnecting(method, path)
     }

@@ -10,6 +10,9 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import type { TranscriptPage } from "@clawdline/contract"
+import { ApiClient, LocalHttpTransport } from "../../../core/src/api-client.ts"
+import { TransportError } from "../../../core/src/refusal.ts"
+import { CloudRelayTransport } from "./api-transport.ts"
 import { RelayReader, TRANSCRIPT_EXPECT_MS, TRANSCRIPT_EXPECT_REREAD_MS, type CloudEvent, type CloudIdentity, type CloudRow } from "./relay-reader.ts"
 import { CARRIED_READS, RelayWriter, writeRoute, type CloudWriteClient } from "./relay-writer.ts"
 import { runCopilotTool, toolTrace } from "../realtime/copilot-tools.ts"
@@ -207,6 +210,108 @@ function seam(client: FakeClient, clock = { t: 1_000 }, fleet = false, featureWa
   reader.attach(client)
   return { reader, clock }
 }
+
+test("the typed client keys every lifecycle action on Local HTTP and Cloud", async () => {
+  const client = new FakeClient()
+  client.rows = ["interrupt", "close", "archive"].map((id) => row(id, { closeability: { version: "cv" } }))
+  const { reader } = seam(client)
+  const localKeys: string[] = []
+  const local = new LocalHttpTransport(() => async (_input, init) => {
+    localKeys.push(new Headers(init?.headers).get("Idempotency-Key") ?? "")
+    return Response.json({ ok: true })
+  })
+  const cloud = new CloudRelayTransport(reader, () => client)
+  const run = async (api: ApiClient) => {
+    assert.equal((await api.interrupt("interrupt")).ok, true)
+    assert.equal((await api.close("close")).ok, true)
+    assert.equal((await api.archive("archive")).ok, true)
+    assert.equal((await api.interrupt("interrupt", "caller-key")).ok, true)
+  }
+  await run(new ApiClient({ transport: local }))
+  await run(new ApiClient({ transport: cloud }))
+  const actions = client.calls.filter(([call]) => call === "_read")
+  assert.deepEqual(actions.map(([, , word]) => word), ["interrupt", "end", "archive-session", "interrupt"])
+  for (const keys of [localKeys, actions.map(([, , , fields]) => (fields as { request: string }).request)]) {
+    for (const key of keys.slice(0, 3)) assert.match(key, /^web-[a-f0-9]{32}$/)
+    assert.equal(new Set(keys).size, 4)
+    assert.equal(keys[3], "caller-key")
+  }
+})
+
+test("a default Cloud read forwards caller aborts through the writer", { timeout: 1500 }, async () => {
+  const client = new FakeClient()
+  const { reader } = seam(client)
+  for (const failure of [
+    new DOMException("Canceled", "AbortError"),
+    Object.assign(new Error("Canceled"), { code: "cloud_read_abandoned" }),
+  ]) {
+    const controller = new AbortController()
+    let requested = () => {}
+    const started = new Promise<void>((resolve) => { requested = resolve })
+    client._machineRequest = (...args: Parameters<NonNullable<CloudWriteClient["_machineRequest"]>>) => {
+      assert.equal(args[1], "update")
+      const signal = args[5]?.signal
+      requested()
+      if (signal !== controller.signal) return Promise.reject(new Error("caller signal missing"))
+      return new Promise((_, reject) => signal.addEventListener("abort", () => reject(failure), { once: true }))
+    }
+    const request = assert.rejects(reader.fetch("/v1/update", { signal: controller.signal }), (error) => error === failure)
+    await started
+    controller.abort()
+    await request
+  }
+})
+
+test("ApiClient timeoutMs abandons a pending Cloud read", { timeout: 1500 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const client = new FakeClient()
+  const { reader } = seam(client)
+  let received = () => {}
+  const started = new Promise<void>((resolve) => { received = resolve })
+  client._machineRequest = (...args: Parameters<NonNullable<CloudWriteClient["_machineRequest"]>>) => {
+    const signal = args[5]?.signal
+    received()
+    if (!signal) return Promise.resolve({ ok: true })
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
+  }
+  const api = new ApiClient({ transport: new CloudRelayTransport(reader, () => client), timeoutMs: 10 })
+  const stopped = assert.rejects(api.providerQuotas(), (error) =>
+    error instanceof TransportError && (error.cause as Error)?.name === "AbortError")
+  await started
+  t.mock.timers.tick(10)
+  await stopped
+})
+
+test("a Cloud Request carries its action key, JSON body and cancellation together", { timeout: 1500 }, async () => {
+  const client = new FakeClient()
+  const { reader } = seam(client)
+  const controller = new AbortController()
+  const input = new Request("https://fixture.invalid/v1/computer/control", {
+    method: "POST",
+    body: JSON.stringify({ action: "takeover", panel_id: "fixture-panel" }),
+    headers: { "Idempotency-Key": "fixture-key", "Content-Type": "application/json" },
+    signal: controller.signal,
+    cache: "no-store",
+  })
+  let received: (args: unknown[]) => void = () => {}
+  const sent = new Promise<unknown[]>((resolve) => { received = resolve })
+  client._machineRequestAs = (...args: Parameters<NonNullable<CloudWriteClient["_machineRequestAs"]>>) => {
+    received(args)
+    const signal = args[6]?.signal
+    if (!signal) return Promise.resolve({ ok: true })
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
+  }
+  const pending = reader.fetch(input, { body: undefined })
+  const fields = await sent
+  const canceled = assert.rejects(pending, { name: "AbortError" })
+  controller.abort()
+  await canceled
+  assert.deepEqual(fields, [
+    "fixture-key", "mac-a", "computer-control", { item: { action: "takeover", panel_id: "fixture-panel" } },
+    "action", undefined, { signal: input.signal },
+  ])
+  assert.equal(input.signal.aborted, true)
+})
 
 const post = (body: unknown, headers: Record<string, string> = {}): RequestInit => ({
   method: "POST",
@@ -2809,31 +2914,16 @@ test("usage overview carries a validated period and opaque project to the select
 })
 
 
-test("usage overview also reads without the writer adapter and stays on its selected machine", async () => {
-  const client = new FakeClient()
-  const plain = new RelayReader("mac-b")
-  plain.attach(client)
-  const response = await plain.fetch("/v1/usage/overview?days=7")
-  assert.equal(response.status, 200)
-  assert.deepEqual(client.calls.pop(), ["_machineRequest", "mac-b", "usage.overview", { days: "7" }, "read"])
-  const count = client.calls.length
-  assert.equal((await plain.fetch("/v1/usage/overview?days=28&project=a&project=b")).status, 400)
-  assert.equal(client.calls.length, count)
-})
-
 test("usage overview browser bodies match the fixtures accepted by the daemon decoder", async () => {
   const fixtures = JSON.parse(readFileSync(new URL("../../../../internal/app/cloudops/testdata/usage-overview-browser.json", import.meta.url), "utf8")) as { query: string; body: Record<string, string> }[]
-  for (const writer of [true, false]) {
-    const client = new FakeClient()
-    const reader = writer ? seam(client).reader : new RelayReader("mac-b")
-    if (!writer) reader.attach(client)
-    for (const fixture of fixtures) {
-      const response = await reader.fetch("/v1/usage/overview?" + fixture.query)
-      assert.equal(response.status, 200)
-      const call = client.calls.pop()
-      assert.equal(call?.[2], "usage.overview")
-      assert.deepEqual(JSON.parse(JSON.stringify(call?.[3])), fixture.body, "browser wire must be accepted by the real daemon fixture")
-    }
+  const client = new FakeClient()
+  const { reader } = seam(client)
+  for (const fixture of fixtures) {
+    const response = await reader.fetch("/v1/usage/overview?" + fixture.query)
+    assert.equal(response.status, 200)
+    const call = client.calls.pop()
+    assert.equal(call?.[2], "usage.overview")
+    assert.deepEqual(JSON.parse(JSON.stringify(call?.[3])), fixture.body, "browser wire must be accepted by the real daemon fixture")
   }
 })
 

@@ -34,19 +34,29 @@ export function relayWithWrites(machine: string, options: RelayReaderOptions, al
   return reader
 }
 
+function pinnedRefusal(input: RequestInfo | URL, status: 501 | 503): Response {
+  const code = status === 501 ? "cloud_not_carried" : "cloud_reconnecting"
+  let computer = false
+  try { computer = relayRequestURL(input).pathname.startsWith("/v1/computer/") } catch { /* Invalid URL. */ }
+  if (!computer) return Response.json({ error: code }, { status })
+  const error = status === 501 ? "This computer route is not carried over Clawdline Cloud."
+    : "This page's own Cloud connection is renewing; the machine was not asked."
+  return Response.json({ ok: false, code, error }, { status, headers: { "Cache-Control": "no-store" } })
+}
+
 export class CloudRelayTransport implements ApiTransport {
   readonly mode = "cloud"
   private attached: CloudReadClient | null = null
   private readonly reader: RelayReader
   private readonly connection: CloudConnection
   private readonly fleet?: StreamTransport
-  private readonly accept?: (input: RequestInfo | URL) => boolean
+  private readonly accept?: (input: RequestInfo | URL, init?: RequestInit) => boolean
 
   constructor(
     reader: RelayReader,
     connection: CloudConnection,
     fleet?: StreamTransport,
-    accept?: (input: RequestInfo | URL) => boolean,
+    accept?: (input: RequestInfo | URL, init?: RequestInit) => boolean,
   ) {
     this.reader = reader
     this.connection = connection
@@ -56,8 +66,8 @@ export class CloudRelayTransport implements ApiTransport {
 
   async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (!this.accept) return this.reader.fetch(input, init)
-    if (!this.accept(input)) return Response.json({ error: "cloud_not_carried" }, { status: 501 })
-    if (!this.connectReader()) return Response.json({ error: "cloud_reconnecting" }, { status: 503 })
+    if (!this.accept(input, init)) return pinnedRefusal(input, 501)
+    if (!this.connectReader()) return pinnedRefusal(input, 503)
     return this.reader.fetch(input, init)
   }
 
@@ -96,10 +106,14 @@ export class CloudRelayTransport implements ApiTransport {
     // Only carry routes whose relay address comes from the pinned reader.
     // Fleet discovery and actions with their own machine address use the active transport.
     const origin = globalThis.location?.origin ?? "http://relay.invalid"
-    return new CloudRelayTransport(reader, connected, undefined, (input) => {
+    return new CloudRelayTransport(reader, connected, undefined, (input, init) => {
       try {
         const url = relayRequestURL(input, origin)
-        return url.origin === origin && (url.pathname.startsWith("/v1/computer/") || PINNED_MACHINE_PATHS.has(url.pathname))
+        if (url.origin !== origin) return false
+        if (PINNED_MACHINE_PATHS.has(url.pathname)) return true
+        const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
+        const route = url.pathname.startsWith("/v1/computer/") ? writeRoute(method, url.pathname) : null
+        return route?.op === "computer-read" || route?.op === "computer-write"
       } catch { return false }
     })
   }

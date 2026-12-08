@@ -7,7 +7,7 @@ import { wireRecord } from "./cloud-wire-shared.ts"
 const base = "/v1/project-assistants"
 export const chartersPath = "/v1/project-assistant-charters"
 
-export interface AssistantRelayDescriptor {
+interface AssistantRelayDescriptor {
   word: string
   kind: "read" | "action"
   fields: Record<string, unknown>
@@ -84,9 +84,9 @@ export const PROJECT_ASSISTANTS_COMMANDS_API_LEVEL = 136
 export const PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL = 135
 export const PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL = 143
 
-export const commandRoute = /^\/v1\/project-assistants\/([^/]+)\/commands(?:\/([^/]+))?$/
+const commandRoute = /^\/v1\/project-assistants\/([^/]+)\/commands(?:\/([^/]+))?$/
 
-export function commandRelayRequest(url: URL, method: string, init?: RequestInit) {
+function commandRelayRequest(url: URL, method: string, init?: RequestInit) {
   const route = commandRoute.exec(url.pathname)
   const bot = route ? decodeURIComponent(route[1]) : "", id = route?.[2] ? decodeURIComponent(route[2]) : ""
   if (!bot || method !== "GET") throw failure("pa_invalid")
@@ -149,7 +149,7 @@ export function registeredProjectID(answer: W.PlaceRegistryAnswer) {
   return ids[0]
 }
 
-export function catalogRelayRequest(url: URL, method: string, init?: RequestInit) {
+function catalogRelayRequest(url: URL, method: string, init?: RequestInit) {
   if (url.pathname === "/v1/places" && method === "POST") {
     let body: RegisterBotProject
     try { body = JSON.parse(String(init?.body)) } catch { throw failure("pa_invalid") }
@@ -171,7 +171,7 @@ function queryFlags(q: Query, flags: readonly string[]): Record<string, true> {
   }))
 }
 
-export function discoveryRelayRequest(url: URL, method: string, init?: RequestInit) {
+function discoveryRelayRequest(url: URL, method: string, init?: RequestInit) {
   const match = discoveryRoute.exec(url.pathname)
   if (!match) return
   const bot_id = decodeURIComponent(match[1])

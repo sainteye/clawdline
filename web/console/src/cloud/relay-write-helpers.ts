@@ -69,13 +69,6 @@ export function resolveLocalPlace(
   return place
 }
 
-/** Execute an admitted action with the key held by its caller, if the route accepts one. */
-export function machineAction(
-  ctx: WriteContext, route: { word: CarriedWord }, body: Record<string, unknown>, machine?: string,
-): Promise<unknown> {
-  return ctx.machineWorkV2(ctx.client, route.word, body, headerOf(ctx.init, "idempotency-key"), machine)
-}
-
 export function rejectAnyQuery(url: URL, suffix = ""): void {
   for (const [key] of url.searchParams) {
     throw failure("cloud_not_carried", `${url.pathname}?${key}= is not carried over Clawdline Cloud${suffix}.`, 501)

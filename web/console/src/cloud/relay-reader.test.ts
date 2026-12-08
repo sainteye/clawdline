@@ -346,24 +346,6 @@ test("the list keeps each selected row's document identity", async () => {
   assert.deepEqual(documentIdentityForSession(snap.sessions, "s1", "cloud"), { machine: "mac-a", session: "s1" })
 })
 
-test("Cloud update status reads the selected machine and preserves its answer", async () => {
-  const client = new FakeClient()
-  const status = {
-    state: "update_available",
-    running: { version: "v0.10.0", stamp: "old" },
-    latest: { version: "v0.11.0", stamp: "new" },
-    apply: { state: "idle" },
-  }
-  client.readAnswer = async (word) => word === "update" ? status : { read: word }
-  const r = reader(client, { t: 1000 })
-  assert.deepEqual(await body(await r.fetch("/v1/update")), status)
-  assert.deepEqual(client.reads, [{ machine: "mac-a", word: "update", body: {} }])
-  const extra = await r.fetch("/v1/update?machine=mac-b")
-  assert.equal(extra.status, 501, "a query must not silently read another machine")
-  assert.equal((await body<{ error: string }>(extra)).error, "cloud_not_carried")
-  assert.equal(client.reads.length, 1)
-})
-
 test("the original page keeps rich titles only for current executions named by ss", async () => {
   const client = new FakeClient()
   const generation = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -1208,6 +1190,59 @@ test("reopening a complete list reads the relay once without restating every Ses
   assert.equal(client.reads.length, 0)
 })
 
+test("a failed initial Session inventory retries the initial read", async () => {
+  const client = new FakeClient()
+  const r = reader(client, { t: 1000 })
+  const first = client.sessions
+  client.sessions = async () => { throw new Error("initial read failed") }
+  assert.equal((await r.fetch("/v1/sessions", { signal: new AbortController().signal })).status, 502)
+  client.sessions = first
+  client.rows = [row("mac-a", "s1")]
+  client.sessionInventoryByMachine.set("mac-a", inventory("mac-a", "s1"))
+  const snapshot = await body<SessionsSnapshot>(await r.fetch("/v1/sessions", { signal: new AbortController().signal }))
+  assert.deepEqual(snapshot.sessions.map(({ id }) => id), ["s1"])
+  assert.equal(snapshot.scan.complete, true)
+  assert.deepEqual(client.reads, [], "retrying the initial inventory does not restate Sessions")
+})
+
+test("a joined initial Session read can cancel without ending the original read", { timeout: 1500 }, async () => {
+  const client = new FakeClient()
+  const r = reader(client, { t: 1000 })
+  const original = new AbortController()
+  const joining = new AbortController()
+  try {
+    const first = r.fetch("/v1/sessions", { signal: original.signal })
+    const canceled = assert.rejects(r.fetch("/v1/sessions", { signal: joining.signal }),
+      { name: "AbortError", code: "cloud_read_abandoned" })
+    joining.abort()
+    await canceled
+    client.rows = [row("mac-a", "s1")]
+    client.sessionInventoryByMachine.set("mac-a", inventory("mac-a", "s1"))
+    client.emit({ type: "sessions", identity: { machine: "mac-a", session: "s1" } })
+    const snapshot = await body<SessionsSnapshot>(await first)
+    assert.deepEqual(snapshot.sessions.map(({ id }) => id), ["s1"])
+    assert.equal(snapshot.scan.complete, true)
+  } finally {
+    original.abort()
+  }
+})
+
+test("aborting a machine read during viewer renewal throws an abandoned read", { timeout: 1500 }, async () => {
+  const client = new FakeClient()
+  client.ready = false
+  let waiting = () => {}
+  const started = new Promise<void>((resolve) => { waiting = resolve })
+  Object.assign(client, { lifecycle: () => { waiting(); return true } })
+  const r = reader(client, { t: 1000 })
+  const controller = new AbortController()
+  const canceled = assert.rejects(r.fetch("/v1/work/v2/session-todos/fixture", { signal: controller.signal }),
+    { name: "AbortError", code: "cloud_read_abandoned" })
+  await started
+  controller.abort()
+  await canceled
+  assert.deepEqual(client.reads, [])
+})
+
 test("reopening an incomplete list still asks the machine for missing rows", async () => {
   const client = new FakeClient()
   client.rows = [row("mac-a", "s1")]
@@ -1685,7 +1720,7 @@ test("a fresh read is never handed an answer asked before it", async () => {
   }
   const polling = r.fetch("/v1/transcript?session=s1&limit=200")
   await new Promise((resolve) => setTimeout(resolve, 0))
-  const fresh = r.fetch("/v1/transcript?session=s1&limit=200", { cache: "no-store" })
+  const fresh = r.fetch(new Request("https://fixture.invalid/v1/transcript?session=s1&limit=200", { cache: "no-store" }))
   await new Promise((resolve) => setTimeout(resolve, 0))
   release(stale)
   await polling

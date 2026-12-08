@@ -2,7 +2,7 @@ import { nativeEventSourceTransport, type StreamTransport } from "./stream.ts"
 
 export { ClawdlineClient as ApiClient } from "./client.ts"
 
-export type ApiTransportMode = "local" | "cloud"
+type ApiTransportMode = "local" | "cloud"
 
 export interface ApiTransportCapabilities {
   readonly mode: ApiTransportMode

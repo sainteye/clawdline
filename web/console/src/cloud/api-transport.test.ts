@@ -2,8 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
-// The console suite discovers tests under src, including the shared client's contract cases.
-import "../../../core/src/api-client.test.ts"
+import { computerApi, ComputerRefusal } from "../computer/api.ts"
 import { ApiClient, LocalHttpTransport } from "../../../core/src/api-client.ts"
 import { RefusalError } from "../../../core/src/refusal.ts"
 import { SESSION_INVENTORY_ID } from "./client-identity.ts"
@@ -76,6 +75,57 @@ test("a machine pinned without an authenticated identity cannot adopt a later co
   const authenticated = await active.forMachine("pinned")
   assert.equal((await authenticated.fetch(settings)).status, 200)
   assert.equal(requests, 1)
+  connection = null
+  const api = computerApi((path, init) => authenticated.fetch(path, init))
+  await assert.rejects(api.settings(), (error) => error instanceof ComputerRefusal &&
+    error.status === 503 && error.code === "cloud_reconnecting" && /renewing/.test(error.message))
+  const uncarried = await authenticated.fetch("/v1/computer/not-carried")
+  assert.equal(uncarried.status, 501)
+  assert.deepEqual(await uncarried.json(), {
+    ok: false, code: "cloud_not_carried", error: "This computer route is not carried over Clawdline Cloud.",
+  })
+})
+
+test("the same Bot computer fetch resumes after a disconnect and refuses a changed viewer", async () => {
+  const { outputFiles } = await build({
+    stdin: {
+      contents: `
+        export { botComputerFetch } from "./computer/machine.ts"
+        export { readThroughRelay } from "./cloud/install.ts"
+        export { setTerminalHost } from "./cloud/terminal-host.ts"
+        export { relayWithWrites } from "./cloud/api-transport.ts"
+      `,
+      resolveDir: fileURLToPath(new URL("../", import.meta.url)),
+    },
+    bundle: true, format: "esm", write: false,
+  })
+  const fixture = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"))
+  const fetchBefore = globalThis.fetch
+  const calls: string[] = []
+  const viewer = {
+    account: "fixture-account", deviceID: "fixture-viewer", ready: true,
+    _machineRequest: async (machine: string) => { calls.push(machine); return { ok: true } },
+  }
+  let current = true
+  try {
+    fixture.setTerminalHost({ machine: "selected", client: viewer })
+    fixture.readThroughRelay(fixture.relayWithWrites("selected", {}))
+    const fetchBot = fixture.botComputerFetch("bot-host", { machineID: "bot-host", browserRemote: true, current: () => current })
+    fixture.setTerminalHost(null)
+    current = false
+    assert.equal((await fetchBot(settings)).status, 503)
+    fixture.setTerminalHost({ machine: "selected", client: { ...viewer } })
+    current = true
+    assert.equal((await fetchBot(settings)).status, 200)
+    fixture.setTerminalHost({ machine: "selected", client: { ...viewer, account: "other-account" } })
+    assert.equal((await fetchBot(settings)).status, 503)
+    fixture.setTerminalHost({ machine: "selected", client: viewer })
+    current = false
+    assert.equal((await fetchBot(settings)).status, 409)
+    assert.deepEqual(calls, ["bot-host"])
+  } finally {
+    globalThis.fetch = fetchBefore
+  }
 })
 
 test("the Cloud API transport refuses offline, reconnecting, and uncarried requests without fallback", async () => {

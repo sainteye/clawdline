@@ -59,7 +59,9 @@ fi
 
 # 4. The JavaScript is not a copy: editing it is not drift.
 cp "$root/web/console/src/legacy/tokens.css" "$work/web/console/src/legacy/tokens.css"
-printf '\n' >>"$work/web/console/src/legacy/js/core/esc.js"
+owned_js="$work/web/console/src/legacy/js/core/env.js"
+[ -f "$owned_js" ] || exit 1
+printf '\n' >>"$owned_js"
 set +e
 ( cd "$work" && CLAWDLINE_WEB_SOURCE_TREE="$missing" tools/check-legacy-css.sh ) >"$tmp/owned.out" 2>&1
 owned=$?

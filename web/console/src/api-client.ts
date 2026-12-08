@@ -6,7 +6,6 @@ const local = new LocalHttpTransport(() => networkFetch ?? globalThis.fetch.bind
 
 export const apiClient = new ApiClient({ transport: local })
 export const captureApiTarget = () => apiClient.captureTarget()
-export const apiTransportCapabilities = () => apiClient.capabilities()
 
 /** Keep existing same-origin API callers on the same transport as the typed client. */
 export function installCloudTransport(transport: ApiTransport & { readonly mode: "cloud" }): void {

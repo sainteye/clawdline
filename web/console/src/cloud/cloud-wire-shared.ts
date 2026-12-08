@@ -121,7 +121,7 @@ export function holdReadSubscription(
   return null
 }
 
-export type WirePublishHost = Pick<CatalogCloudClient, "closedFailure" | "readWaiters" | "pendingBySequence" | "_send">
+type WirePublishHost = Pick<CatalogCloudClient, "closedFailure" | "readWaiters" | "pendingBySequence" | "_send">
 export type WireCommandHost = WirePublishHost &
   Pick<CatalogCloudClient, "deviceID" | "devicePrivateKey" | "nextSequence" | "_offlineRefusal" | "_outboundMachinePairing"> &
   Partial<Pick<CatalogCloudClient, "ready">>

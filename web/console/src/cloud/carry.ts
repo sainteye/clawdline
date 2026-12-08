@@ -79,9 +79,8 @@ export function decodedRelayPath(path: string): string[] | null {
 export function uncarriedWordOf(method: string, path: string): string {
   const segments = decodedRelayPath(path)
   if (!segments) return ""
-  const [head, a, b] = segments
+  const [head, a] = segments
   if (head === "diagnostics" && a === "report") return "diagnostics.report"
-  if (head === "sessions" && a && b === "skills") return "skills"
   return ""
 }
 

@@ -400,15 +400,6 @@ export function localFleetTransport(): StreamTransport | undefined {
   }
 }
 
-/**
- * Whether the page reads its machine through Clawdline Cloud. There, this
- * origin's `/v1/events` is the static host's and not the machine's, so a panel
- * that would open its own EventSource asks the machine instead.
- */
-export function followsRelay(): boolean {
-  return apiClient.isCloud()
-}
-
 /** Screen observations only exist on the machine's own event stream. */
 export function watchLocalScreen(onFrame: (data: string) => void, onOpen?: () => void, onError?: () => void): StreamHandle | undefined {
   if (!apiClient.capabilities().supportsLocalScreen()) return undefined

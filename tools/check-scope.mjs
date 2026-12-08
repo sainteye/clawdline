@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { changedPaths, classify } from './check-plan.mjs';
+import { suiteFiles } from './console-tests.mjs';
 
 export function decodePackages(text) {
   const values = [];
@@ -123,7 +124,7 @@ function filesBelow(root, dir) {
 export async function selectWeb(paths, root) {
   const { default: ts } = await import('../web/node_modules/typescript/lib/typescript.js');
   const files = ['web/console/src', 'web/console/tools', 'web/core/src', 'web/contract/src'].flatMap(p => filesBelow(root, p));
-  const tests = files.filter(p => p.startsWith('web/console/') && /\.test\.(ts|mjs)$/.test(p));
+  const tests = suiteFiles(join(root, 'web')).map(file => 'web/' + file);
   // Catalogs, configuration and fixtures can be read without an import. Keep
   // their runtime coverage broad rather than guess about those dependencies.
   if (paths.some(p => p.startsWith('web/') && !/^web\/console\/public\/(catalogs|strings|view-plugins)\//.test(p) && (!/\.(ts|tsx|js|mjs|css)$/.test(p) || !files.includes(p)))) return { tests, broad: true };

@@ -15,10 +15,10 @@ import { isWorkV2ItemActionWord, matchWorkV2ItemAction, type WorkV2ItemActionRou
 /** Ties a route's Cloud command word to the generated CARRIED vocabulary at compile time. */
 type Carried<K extends CarriedWord> = K
 
-export type ComputerWord = Extract<CarriedWord, `computer-${string}`>
+type ComputerWord = Extract<CarriedWord, `computer-${string}`>
 export type ComputerRoute = { op: "computer-read"; word: ComputerWord } | { op: "computer-write"; word: ComputerWord }
 
-export const COMPUTER_ROUTES = new Map<string, ComputerWord>(Object.entries(CARRIED).flatMap(([word, route]) =>
+const COMPUTER_ROUTES = new Map<string, ComputerWord>(Object.entries(CARRIED).flatMap(([word, route]) =>
   word.startsWith("computer-") ? [[route, word as ComputerWord] as const] : []))
 
 // The daemon allows three minutes for installation. Leave time for its relay reply.
@@ -38,7 +38,7 @@ type ExtendedRoute =
 
 export type WriteRoute = ExtendedRoute | TableRoute
 
-export function computerRoute(method: "GET" | "POST", path: string): ComputerRoute | null {
+function computerRoute(method: "GET" | "POST", path: string): ComputerRoute | null {
   const word = COMPUTER_ROUTES.get(`${method} ${path}`)
   return word ? { op: method === "GET" ? "computer-read" : "computer-write", word } : null
 }
@@ -192,26 +192,26 @@ const ROUTES = [
     "chrome-stop", "chrome-remind",
   ], { flat: true, policy: machineBodyAction }),
   route("GET", "voice/source", "voice", { op: "voice-source" }),
-  route("GET", "usage/overview", "usage.overview", { op: "usage-overview", flat: true, policy: { kind: "read", signal: true, queryFields: usageOverview } }),
+  route("GET", "usage/overview", "usage.overview", { op: "usage-overview", flat: true, policy: { kind: "read", queryFields: usageOverview } }),
   route("GET", "usage/compare-compaction", "usage.compare-compaction", { op: "usage-compare", flat: true, policy: { kind: "read", body: usageWindow() } }),
   route("GET", "usage/compare-handoff", "usage.compare-handoff", { op: "usage-compare", flat: true, policy: { kind: "read", body: usageWindow() } }),
   route("GET", "usage/work-units", "usage.work-units", { op: "usage-compare", flat: true, policy: { kind: "read", body: usageWindow() } }),
   route("GET", "usage/work-samples", "usage.work-samples", { op: "usage-work-samples", flat: true, policy: { kind: "read", body: usageWindow(true) } }),
-  route("GET", "browser/status", "chrome-tab-status", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeSelector("conversation") } }),
-  route("GET", "browser/screenshot", "chrome-tab-screenshot", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeScreenshot } }),
-  route("GET", "browser/activity", "chrome-tab-activity", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeActivity } }),
-  route("GET", "browser/settings", "chrome-settings", { flat: true, policy: { kind: "read", queryFields: chromeSettingsQuery, signal: true } }),
-  route("GET", "browser/audit", "chrome-audit", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeAudit } }),
-  route("GET", "browser/setup", "chrome-setup", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeSelector("browser_mode") } }),
+  route("GET", "browser/status", "chrome-tab-status", { flat: true, policy: { kind: "read", queryFields: chromeSelector("conversation") } }),
+  route("GET", "browser/screenshot", "chrome-tab-screenshot", { flat: true, policy: { kind: "read", queryFields: chromeScreenshot } }),
+  route("GET", "browser/activity", "chrome-tab-activity", { flat: true, policy: { kind: "read", queryFields: chromeActivity } }),
+  route("GET", "browser/settings", "chrome-settings", { flat: true, policy: { kind: "read", queryFields: chromeSettingsQuery } }),
+  route("GET", "browser/audit", "chrome-audit", { flat: true, policy: { kind: "read", queryFields: chromeAudit } }),
+  route("GET", "browser/setup", "chrome-setup", { flat: true, policy: { kind: "read", queryFields: chromeSelector("browser_mode") } }),
   route("GET", "settings/copilot", "copilot-settings", { flat: true, policy: { ...machineReadPolicy, scope: "voice-call" } }),
   route("GET", "integrations/github", "github-connection", { op: "issue-tracker-read", flat: true, policy: machineReadPolicy }),
   route("GET", "integrations/jira", "jira-connection", { op: "issue-tracker-read", flat: true, policy: machineReadPolicy }),
   route("GET", "integrations/jira/projects", "jira-projects", { op: "issue-tracker-read", flat: true, policy: machineReadPolicy }),
   route("GET", "sessions/restorable", "restorable-sessions", { op: "restorable", flat: true, policy: machineReadPolicy }),
   route("GET", "sessions/archived", "archived-sessions", { op: "archived", flat: true, policy: machineReadPolicy }),
-  route("GET", "voice/copilot-work", "copilot-work", { flat: true, policy: { kind: "read", signal: true, scope: "call", queryFields: voiceWorkQuery } }),
-  route("GET", "api-performance", "api-performance", { policy: { kind: "read", signal: true, queryFields: historyStats("api-performance") } }),
-  route("GET", "refusal-stats", "refusal-stats", { policy: { kind: "read", signal: true, queryFields: historyStats("refusal-stats") } }),
+  route("GET", "voice/copilot-work", "copilot-work", { flat: true, policy: { kind: "read", scope: "call", queryFields: voiceWorkQuery } }),
+  route("GET", "api-performance", "api-performance", { policy: { kind: "read", queryFields: historyStats("api-performance") } }),
+  route("GET", "refusal-stats", "refusal-stats", { policy: { kind: "read", queryFields: historyStats("refusal-stats") } }),
   route("GET", "machine/usage", "machine-usage", { op: "machine-read", policy: machineReadPolicy }),
   route("GET", "model-catalog", "model-catalog", { op: "machine-read", policy: machineReadPolicy }),
   route("GET", "places", "places"),

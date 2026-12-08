@@ -155,8 +155,7 @@ function isLegacyPath(target) {
   return target === "console/src/legacy" || target.startsWith("console/src/legacy/")
 }
 
-function normalizeSpecifierPath(fromWebRelative, rawPath) {
-  const clean = rawPath.split(/[?#]/, 1)[0]
+function normalizeSpecifierPath(fromWebRelative, clean) {
   if (clean.startsWith(".")) {
     return posix.normalize(posix.join(dirname(fromWebRelative).split(sep).join("/"), clean))
   }
@@ -202,7 +201,7 @@ function resolveLegacyOnDisk(webDir, target) {
  */
 export function legacyImportTarget(fromWebRelative, specifier, webDir = null) {
   if (!fromWebRelative.startsWith("console/src/") || fromWebRelative.startsWith("console/src/legacy/")) return ""
-  const raw = normalizeSpecifierPath(fromWebRelative, specifier)
+  const raw = normalizeSpecifierPath(fromWebRelative, specifier.split(/[?#]/, 1)[0])
   if (!raw || !isLegacyPath(raw)) return ""
   let resolved = ""
   if (webDir) {
@@ -226,30 +225,32 @@ export function legacyImportTarget(fromWebRelative, specifier, webDir = null) {
 
 /**
  * Returns a repo-relative pattern label if a Vite `import.meta.glob(...)` or
- * dynamic template `import(\`...\`)` pattern from a modern console file can
+ * dynamic import pattern from a modern console file can
  * target `web/console/src/legacy/`, else "".
  */
-export function legacyDynamicPatternTarget(fromWebRelative, pattern) {
+export function legacyDynamicPatternTarget(fromWebRelative, pattern, webDir = null) {
   if (!fromWebRelative.startsWith("console/src/") || fromWebRelative.startsWith("console/src/legacy/")) return ""
   if (!pattern || pattern.startsWith("!")) return ""
-  const clean = pattern.split(/[?#]/, 1)[0]
-  if (!clean.startsWith(".") && !clean.startsWith("/src/")) return ""
-  // Split at the first glob metacharacter to check both static prefix and glob segments.
-  const metaAt = clean.search(/[*?[{]/)
-  const staticPrefix = metaAt >= 0 ? clean.slice(0, metaAt) : clean
-  if (staticPrefix && staticPrefix !== "." && staticPrefix !== "./") {
-    const normalized = normalizeSpecifierPath(fromWebRelative, staticPrefix.replace(/\/+$/, ""))
-    if (normalized && isLegacyPath(normalized)) {
-      if (LEGACY_STATIC_ASSET.test(clean)) return ""
-      return "web/" + normalizeSpecifierPath(fromWebRelative, clean)
-    }
+  const full = normalizeSpecifierPath(fromWebRelative, pattern)
+  if (!full || LEGACY_STATIC_ASSET.test(full)) return ""
+  if (isLegacyPath(full)) return "web/" + full
+  // An ancestor glob can include modules in legacy without naming that directory.
+  const legacy = webDir && join(webDir, "console/src/legacy")
+  if (!legacy || !existsSync(legacy)) return ""
+  const files = []
+  walk(legacy, files, /\.(?:[cm]?[jt]sx?|json)$/i)
+  return files.some((file) =>
+    posix.matchesGlob(relative(webDir, file).split(sep).join("/"), full)) ? "web/" + full : ""
+}
+
+function importPattern(ts, arg) {
+  const expr = unwrapExpr(ts, arg)
+  if (ts.isStringLiteralLike(expr)) return expr.text
+  if (ts.isTemplateExpression(expr)) return expr.head.text + "*" + expr.templateSpans.map((span) => span.literal.text).join("*")
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return importPattern(ts, expr.left) + importPattern(ts, expr.right)
   }
-  // Catch broad globs anchored above or inside console/src/ that match legacy/ (e.g. `./**/legacy/**` or `../**`).
-  const full = normalizeSpecifierPath(fromWebRelative, clean)
-  if (full && !LEGACY_STATIC_ASSET.test(clean) && (isLegacyPath(full) || /(?:^|\/)legacy(?:\/|$)/.test(full))) {
-    return "web/" + full
-  }
-  return ""
+  return "*"
 }
 
 /**
@@ -275,24 +276,19 @@ export function scanSource(ts, repoRelative, webRelative, text, webDir = null) {
   const checkDynamicArg = (arg) => {
     if (!arg) return
     const unwrapped = unwrapExpr(ts, arg)
-    if (!unwrapped) return
     if (ts.isStringLiteralLike(unwrapped)) {
       checkSpecifier(arg, unwrapped)
       return
     }
-    if (ts.isTemplateExpression(unwrapped)) {
-      const head = unwrapped.head.text
-      const tail = unwrapped.templateSpans.map((s) => s.literal.text).join("*")
-      const legacyTarget = legacyDynamicPatternTarget(webRelative, `${head}*${tail}`)
-      if (legacyTarget) legacyImports.add(`${repoRelative}\t${legacyTarget}`)
-    }
+    const legacyTarget = legacyDynamicPatternTarget(webRelative, importPattern(ts, unwrapped), webDir)
+    if (legacyTarget) legacyImports.add(`${repoRelative}\t${legacyTarget}`)
   }
   const checkGlobArg = (arg) => {
     if (!arg) return
     const unwrapped = unwrapExpr(ts, arg)
     if (!unwrapped) return
     if (ts.isStringLiteralLike(unwrapped)) {
-      const legacyTarget = legacyDynamicPatternTarget(webRelative, unwrapped.text)
+      const legacyTarget = legacyDynamicPatternTarget(webRelative, unwrapped.text, webDir)
       if (legacyTarget) legacyImports.add(`${repoRelative}\t${legacyTarget}`)
     } else if (ts.isArrayLiteralExpression(unwrapped)) {
       for (const el of unwrapped.elements) checkGlobArg(el)
@@ -329,13 +325,13 @@ export function scanSource(ts, repoRelative, webRelative, text, webDir = null) {
   return { imports, legacyImports, functions }
 }
 
-function walk(dir, out) {
+function walk(dir, out, extension = SOURCE) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith(".")) continue
     const path = join(dir, entry.name)
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) walk(path, out)
-    } else if (SOURCE.test(entry.name) && !NOT_PRODUCTION.test(entry.name)) {
+      if (!SKIP_DIRS.has(entry.name)) walk(path, out, extension)
+    } else if (extension.test(entry.name) && !NOT_PRODUCTION.test(entry.name)) {
       out.push(path)
     }
   }

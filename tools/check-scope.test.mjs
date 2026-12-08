@@ -52,6 +52,8 @@ test('real TypeScript resolution follows .js imports, keeps filesystem readers a
     write('web/console/src/related.test.ts', 'import {leaf} from "./middle.js";');
     write('web/console/src/other.test.ts', 'export {};');
     write('web/console/tools/read.test.mjs', 'import {readFileSync} from "node:fs";');
+    write('web/core/src/refusal.ts', 'export const refusal=1;');
+    write('web/core/src/refusal.test.mjs', 'import "./refusal.ts";');
     let result = await selectWeb(['web/console/src/leaf.ts'], root);
     assert.equal(result.broad, false);
     assert.deepEqual(result.tests, ['web/console/src/related.test.ts', 'web/console/tools/read.test.mjs']);
@@ -60,7 +62,10 @@ test('real TypeScript resolution follows .js imports, keeps filesystem readers a
     assert.deepEqual(result.tests, ['web/console/tools/read.test.mjs']);
     result = await selectWeb(['web/package-lock.json'], root);
     assert.equal(result.broad, true);
-    assert.equal(result.tests.length, 3);
+    assert.equal(result.tests.length, 4);
+    assert.ok(result.tests.includes('web/core/src/refusal.test.mjs'));
+    result = await selectWeb(['web/core/src/refusal.ts'], root);
+    assert.deepEqual(result.tests, ['web/console/tools/read.test.mjs', 'web/core/src/refusal.test.mjs']);
     write('web/console/src/dynamic.ts', 'export const load=(name:string)=>import(name);');
     result = await selectWeb(['web/console/src/leaf.ts'], root);
     assert.equal(result.broad, true);

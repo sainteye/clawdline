@@ -25,6 +25,13 @@ import { LocalHttpTransport, type ApiTarget, type ApiTransport, type ApiTranspor
 import { RefusalError, TransportError, isRefusal } from "./refusal.ts"
 import { routes, sessionRoutes } from "./routes.ts"
 
+function lifecycleActionHeaders(request?: string): Record<string, string> {
+  if (request?.trim()) return { "Idempotency-Key": request }
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  const key = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+  return { "Idempotency-Key": "web-" + key }
+}
+
 /**
  * What this package needs from its host. `fetch` is the whole list, and both a
  * browser and React Native have it, which is why the client works on either
@@ -185,8 +192,8 @@ export class ClawdlineClient {
     return this.post(`/v1/sessions/${encodeURIComponent(id)}/native-terminal`, input, { "Idempotency-Key": request })
   }
 
-  interrupt(id: string): Promise<ActionResult> {
-    return this.post(sessionRoutes.interrupt(id), {})
+  interrupt(id: string, request?: string): Promise<ActionResult> {
+    return this.post(sessionRoutes.interrupt(id), {}, lifecycleActionHeaders(request))
   }
 
   /** Gives a session a durable local display name; an empty string clears it. */
@@ -210,7 +217,7 @@ export class ClawdlineClient {
    * a choice between never knowing and closing something twice.
    */
   close(id: string, force = false, request?: string, expectedCloseabilityVersion?: string): Promise<ActionResult> {
-    return this.post(sessionRoutes.close(id), { force, expected_closeability_version: expectedCloseabilityVersion }, request ? { "Idempotency-Key": request } : undefined)
+    return this.post(sessionRoutes.close(id), { force, expected_closeability_version: expectedCloseabilityVersion }, lifecycleActionHeaders(request))
   }
 
   /**
@@ -222,7 +229,7 @@ export class ClawdlineClient {
    * close's does. `request` is the decision's key, as it is for `close`.
    */
   archive(id: string, force = false, request?: string, expectedCloseabilityVersion?: string): Promise<ArchiveAnswer> {
-    return this.post(sessionRoutes.archive(id), { force, expected_closeability_version: expectedCloseabilityVersion }, request ? { "Idempotency-Key": request } : undefined)
+    return this.post(sessionRoutes.archive(id), { force, expected_closeability_version: expectedCloseabilityVersion }, lifecycleActionHeaders(request))
   }
 
   /** The archived conversations, most recently archived first. */
