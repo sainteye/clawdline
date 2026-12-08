@@ -159,8 +159,12 @@ func decodeInviteBody(w http.ResponseWriter, r *http.Request, out any) bool {
 }
 
 func (s *Service) cloudBrowserInvites(w http.ResponseWriter) (*enrollment.BrowserInvites, bool) {
-	if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
+	if !ok {
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_off", "The Cloud line is off in this app's settings.")
+		return nil, false
+	}
+	if cloudRuntimeUnavailable(w, line) {
 		return nil, false
 	}
 	enroll := s.enrollment()

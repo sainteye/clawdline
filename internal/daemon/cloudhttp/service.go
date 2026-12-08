@@ -81,11 +81,21 @@ type Service struct {
 	enroll       *Enrollment
 }
 
-// SetEnrollment binds or clears the live Cloud enrollment services for this daemon.
+// SetEnrollment binds or clears the live Cloud enrollment services for this daemon,
+// cancelling any superseded in-flight pairing attempts.
 func (s *Service) SetEnrollment(e *Enrollment) {
 	s.enrollmentMu.Lock()
+	prev := s.enroll
 	s.enroll = e
 	s.enrollmentMu.Unlock()
+	if prev != nil && prev != e {
+		if prev.Pairing != nil {
+			prev.Pairing.Cancel()
+		}
+		if prev.Identity != nil {
+			prev.Identity.Cancel()
+		}
+	}
 }
 
 func (s *Service) enrollment() *Enrollment {

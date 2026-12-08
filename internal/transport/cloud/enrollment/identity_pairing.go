@@ -86,7 +86,7 @@ func (p *IdentityPairing) State() IdentityPairingState {
 
 func (p *IdentityPairing) Begin(ctx context.Context) (IdentityPairingState, error) {
 	if p == nil || p.Run == nil || p.Keys == nil || p.AccountID == "" {
-		return IdentityPairingState{}, ErrPairingUnavailable
+		return IdentityPairingState{}, domaincloud.ErrPairingUnavailable
 	}
 	var authorityGen uint64
 	if p.Generation != nil {
@@ -97,7 +97,7 @@ func (p *IdentityPairing) Begin(ctx context.Context) (IdentityPairingState, erro
 		return IdentityPairingState{}, err
 	}
 	if !key.Valid() {
-		return IdentityPairingState{}, ErrPairingUnavailable
+		return IdentityPairingState{}, domaincloud.ErrPairingUnavailable
 	}
 
 	gen, runCtx, cancel, decide := p.resetRun(ctx, key.Fingerprint())
@@ -233,7 +233,7 @@ func (p *IdentityPairing) completePin(result domaincloud.IdentityPairingResult) 
 
 func (p *IdentityPairing) Decide(pairingID string, approve bool) (IdentityPairingState, error) {
 	if p == nil {
-		return IdentityPairingState{}, ErrPairingUnavailable
+		return IdentityPairingState{}, domaincloud.ErrPairingUnavailable
 	}
 	p.mu.Lock()
 	if p.state.PairingID == "" || p.state.PairingID != pairingID {

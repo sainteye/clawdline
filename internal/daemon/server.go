@@ -106,7 +106,6 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 	if err != nil {
 		return nil, nil, err
 	}
-	srv.cloud = cloud
 	srv.lifecycle = lifecycle
 	srv.bootID = bootid.Read
 	srv.agents = subagents.New(home)

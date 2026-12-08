@@ -440,10 +440,10 @@ func TestRevokingIsLocalAndImmediate(t *testing.T) {
 
 func TestAPairingWithNoIdentityRefusesRatherThanFails(t *testing.T) {
 	var pairing Pairing
-	if _, err := pairing.Begin(context.Background()); err != ErrPairingUnavailable {
+	if _, err := pairing.Begin(context.Background()); err != domaincloud.ErrPairingUnavailable {
 		t.Fatalf("a link with no identity answered %v", err)
 	}
-	if _, err := pairing.Complete(context.Background(), "x"); err != ErrPairingUnavailable {
+	if _, err := pairing.Complete(context.Background(), "x"); err != domaincloud.ErrPairingUnavailable {
 		t.Fatalf("a link with no identity answered %v", err)
 	}
 }

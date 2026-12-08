@@ -60,8 +60,16 @@ func (l *Link) EnrollmentInfo() (EnrollmentInfo, bool) {
 		OnRevoke:      l.revokeTerminalViewer,
 		OnScopeChange: l.viewerScopeChanged,
 	}
-	if l.contentEpoch != nil {
-		info.ContentState = l.contentEpoch.Current
+	if l.opts.ContentKeyRuntime {
+		info.ContentState = func() (domaincloud.ContentKeyState, error) {
+			l.mu.Lock()
+			epoch := l.contentEpoch
+			l.mu.Unlock()
+			if epoch == nil {
+				return domaincloud.ContentKeyState{}, domaincloud.ErrPairingUnavailable
+			}
+			return epoch.Current()
+		}
 	}
 	return info, true
 }
@@ -83,8 +91,13 @@ func (h linkRekeyHost) Pinned() cloudport.PinnedStore {
 	}
 	return h.link.pinned
 }
-func (h linkRekeyHost) ContentEpoch() *domaincloud.KeyEpoch { return h.link.contentEpoch }
-func (h linkRekeyHost) Now() time.Time                      { return h.link.opts.Now() }
+func (h linkRekeyHost) ContentEpoch() *domaincloud.KeyEpoch {
+	h.link.mu.Lock()
+	epoch := h.link.contentEpoch
+	h.link.mu.Unlock()
+	return epoch
+}
+func (h linkRekeyHost) Now() time.Time { return h.link.opts.Now() }
 
 func (h linkRekeyHost) RetireContent(old, next domaincloud.ContentKeyState) error {
 	if err := h.link.relay.Spool.RetireForCutover(old, next); err != nil {

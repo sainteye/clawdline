@@ -10,8 +10,8 @@ import (
 
 const revocationFile = "content-key-revocation-v1"
 
-// cloud.RevocationIntent is a fixed-size single-operation journal, not an audit log.
-// A new intent may replace only a completed one. Files has one daemon owner.
+// PendingRevocation reads the fixed-size single-operation revocation journal
+// (not an audit log). A new intent may replace only a completed one. Files has one daemon owner.
 func (f *Files) PendingRevocation() (cloud.RevocationIntent, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
