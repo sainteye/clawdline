@@ -36,8 +36,9 @@ type DispatchPolicy struct {
 // LeadOptions groups source-owned lead Bot setup, quota, dreaming, and shared
 // memory/management callbacks.
 type LeadOptions struct {
-	DefaultAgent       func(time.Time) pa.Agent
-	TimeZone           string
+	DefaultAgent func(time.Time) pa.Agent
+	TimeZone     string
+	// Dream runs a Bot memory dream's model call; nil leaves dreaming off.
 	Dream              app.DreamPropose
 	QuotaNear          func(pa.Bot, time.Time) bool
 	SharedMemory       func(context.Context, pa.Bot) string
@@ -49,8 +50,12 @@ type LeadOptions struct {
 
 // DevServerOptions groups composition hooks for Bot-managed dev servers.
 type DevServerOptions struct {
+	// Launch is an optional owned-process fixture; production uses the source launcher.
 	Launch func(context.Context, servers.Spec, pa.ProjectResolution) (servers.Process, error)
-	Adopt  func(context.Context, servers.Spec, servers.Mark) (servers.Process, error)
+	// Adopt is the matching optional fixture for adopting a running
+	// process after a restart; production uses the source launcher's.
+	Adopt func(context.Context, servers.Spec, servers.Mark) (servers.Process, error)
+	// BootID is a trusted composition seam; production reads the OS boot identity.
 	BootID func(context.Context) (string, error)
 }
 
@@ -437,7 +442,7 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 			// Another Bot asks the person first. Saved rules and once grants
 			// apply only to a turn the person started by talking to this Bot.
 			if out.ProjectDispatchAskable = canResolve && !b.Lead && person; out.ProjectDispatchAskable {
-				rules, err := dispatchRules(h, ctx, key)
+				rules, err := dispatchRules(ctx, h.o.Database, key)
 				if err != nil {
 					return orchestrator.AssistantCurrent{}, err
 				}

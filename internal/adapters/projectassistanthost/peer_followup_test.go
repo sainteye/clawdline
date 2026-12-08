@@ -408,6 +408,75 @@ func TestMainPeerRestartContinuesBeforeQueuedPersonMessage(t *testing.T) {
 	}
 }
 
+func TestRestartReadOnlyTurnRefusesWorkControlWithoutActivity(t *testing.T) {
+	f := newHostFixture(t)
+	f.start(t)
+	f.enable(t)
+	from := f.create(t, "Requester")
+	target := f.create(t, "Specialist")
+	_, exchange := beginPeerPilotWork(t, f, from, target)
+	if err := f.h.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.start(t)
+	f.enable(t)
+	if err := f.h.Recover(t.Context(), target.Key); err != nil {
+		t.Fatal(err)
+	}
+	recovery := fixtureReceive(t, f.p.sessions)
+	prompt := fixtureReceive(t, f.p.sent)
+	if prompt.Turn.ID != exchange.RequestTurnID || prompt.Turn.RestartAttempts != 1 || !recovery.q.RestartReadOnly {
+		t.Fatalf("expected restart read-only recovery turn, got %+v", prompt.Turn)
+	}
+	tools := recovery.q.Tools.(NativeWork)
+
+	before, err := f.h.store.Export(t.Context(), target.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	countActivities := func(events []pa.Event) int {
+		n := 0
+		for _, ev := range events {
+			if ev.Trace != nil && ev.Trace.TurnID == prompt.Turn.ID && ev.Trace.Category == "tool_activity" {
+				n++
+			}
+		}
+		return n
+	}
+	beforeActivities := countActivities(before.Events)
+
+	checkDisabled := func(name string, err error) {
+		t.Helper()
+		var typed *pa.Failure
+		if !errors.As(err, &typed) || typed.Code != pa.Disabled || typed.Field != "native_work" {
+			t.Fatalf("%s on restart read-only turn got %v, want pa_disabled/native_work", name, err)
+		}
+	}
+	_, err = tools.MessageWork(t.Context(), "task-1", "hello", "key-msg")
+	checkDisabled("MessageWork", err)
+	_, err = tools.CloseWork(t.Context(), "task-1", 1)
+	checkDisabled("CloseWork", err)
+	_, err = tools.CancelWork(t.Context(), "task-1", "stop", "key-cancel")
+	checkDisabled("CancelWork", err)
+
+	after, err := f.h.store.Export(t.Context(), target.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := countActivities(after.Events); got != beforeActivities {
+		t.Fatalf("refused work-control tools recorded activity on restart turn: before=%d after=%d", beforeActivities, got)
+	}
+
+	// Read-only work observation remains enabled (refusal, if any, comes from broker/not-found, never Disabled/native_work).
+	if _, err := tools.Status(t.Context(), "missing-task"); pa.Code(err) == pa.Disabled {
+		t.Fatalf("Status should stay enabled on restart read-only turn, got %v", err)
+	}
+	if _, err := tools.ReadWorkReportFile(t.Context(), "missing-task", "report.md"); pa.Code(err) == pa.Disabled {
+		t.Fatalf("ReadWorkReportFile should stay enabled on restart read-only turn, got %v", err)
+	}
+}
+
 func requirePeerWorkAcknowledged(t *testing.T, f *hostFixture, exchange pa.Exchange, work string) {
 	t.Helper()
 	saved, err := f.h.store.Exchange(t.Context(), exchange.Source.Key, exchange.ID)

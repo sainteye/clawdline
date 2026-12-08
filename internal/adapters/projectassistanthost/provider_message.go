@@ -14,35 +14,6 @@ import (
 var _ app.WorkMessageTools = NativeWork{}
 var _ app.WorkCloseTools = NativeWork{}
 
-// messageWorkTool binds message_work to the execution's own signed actor. The
-// broker then decides from the task record whether this Bot, or another Bot
-// of its Project on this machine, dispatched a work Session that is still
-// open; the model never supplies a terminal, an owner or an identity.
-//
-// On a turn answering another Bot, the text is prefixed with who asked, so the
-// worker reads a relayed request from a peer rather than its dispatcher's own
-// words. Neither is the person's authorization.
-func messageWorkTool(turn pa.Turn, actor pa.AssistantExecutionActor, b *app.BrokerWorkBridge,
-	bound func(context.Context) (context.Context, context.CancelFunc, error),
-	journal func(context.Context, string) error,
-	requester func(context.Context) string,
-) func(context.Context, string, string, string) (pa.WorkMessageReceipt, error) {
-	return func(ctx context.Context, taskID, text, key string) (pa.WorkMessageReceipt, error) {
-		ctx, cancel, e := bound(ctx)
-		if e != nil {
-			return pa.WorkMessageReceipt{}, e
-		}
-		defer cancel()
-		if pa.IsPeerRequest(turn.Origin) {
-			text = relayedWorkMessage(requester(ctx), text)
-		}
-		if e = journal(ctx, "message_work"); e != nil {
-			return pa.WorkMessageReceipt{}, e
-		}
-		return b.Message(ctx, actor, taskID, text, key)
-	}
-}
-
 // relayedWorkMessage names the Bot whose request the dispatcher passes on. A
 // requester on another machine, or one no longer readable, is named generically.
 func relayedWorkMessage(requester, text string) string {
@@ -144,19 +115,35 @@ func (h *Host) productLanguage() string {
 	return h.o.ProductLanguage()
 }
 
+// MessageWork binds message_work to the execution's own signed actor. The
+// broker then decides from the task record whether this Bot, or another Bot
+// of its Project on this machine, dispatched a work Session that is still
+// open; the model never supplies a terminal, an owner or an identity.
+//
+// On a turn answering another Bot, the text is prefixed with who asked, so the
+// worker reads a relayed request from a peer rather than its dispatcher's own
+// words. Neither is the person's authorization.
 func (w NativeWork) MessageWork(ctx context.Context, taskID, text, key string) (pa.WorkMessageReceipt, error) {
-	if !w.caps.workStatus || w.scope == nil {
+	if !w.caps.workControl || w.scope == nil {
 		return pa.WorkMessageReceipt{}, failure(pa.Disabled, "native_work")
 	}
 	s := w.scope
-	fn := messageWorkTool(s.turn, s.actor, s.b, s.bound, s.journal, func(ctx context.Context) string {
-		return s.h.peerRequester(ctx, s.q.Bot.Key, s.turn)
-	})
-	return fn(ctx, taskID, text, key)
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return pa.WorkMessageReceipt{}, e
+	}
+	defer cancel()
+	if pa.IsPeerRequest(s.turn.Origin) {
+		text = relayedWorkMessage(s.h.peerRequester(ctx, s.q.Bot.Key, s.turn), text)
+	}
+	if e = s.journal(ctx, "message_work"); e != nil {
+		return pa.WorkMessageReceipt{}, e
+	}
+	return s.b.Message(ctx, s.actor, taskID, text, key)
 }
 
 func (w NativeWork) CloseWork(ctx context.Context, taskID string, round int) (pa.WorkLink, error) {
-	if !w.caps.workStatus || w.scope == nil {
+	if !w.caps.workControl || w.scope == nil {
 		return pa.WorkLink{}, failure(pa.Disabled, "native_work")
 	}
 	s := w.scope
@@ -172,7 +159,7 @@ func (w NativeWork) CloseWork(ctx context.Context, taskID string, round int) (pa
 }
 
 func (w NativeWork) CancelWork(ctx context.Context, taskID, reason, key string) (pa.WorkLink, error) {
-	if !w.caps.workStatus || w.scope == nil {
+	if !w.caps.workControl || w.scope == nil {
 		return pa.WorkLink{}, failure(pa.Disabled, "native_work")
 	}
 	s := w.scope
@@ -195,7 +182,7 @@ func (w NativeWork) ListProjects(ctx context.Context) ([]app.ListedProject, erro
 }
 
 func (w NativeWork) ReadWorkReportFile(ctx context.Context, taskID, name string) (pa.WorkReportFileContent, error) {
-	if !w.caps.workStatus || w.scope == nil {
+	if !w.caps.workRead || w.scope == nil {
 		return pa.WorkReportFileContent{}, failure(pa.Disabled, "native_work")
 	}
 	s := w.scope

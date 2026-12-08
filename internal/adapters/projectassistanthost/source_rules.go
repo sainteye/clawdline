@@ -55,7 +55,7 @@ func (s hostSourceRules) List(ctx context.Context, key pa.BotKey, project pa.Pro
 	out := []pa.PermissionRule{}
 	// Bot-to-Project dispatch rules belong to the Bot, shown on its own Project.
 	if project == s.h.botProject(ctx, key) {
-		dispatch, err := dispatchRules(s.h, ctx, key)
+		dispatch, err := dispatchRules(ctx, s.h.o.Database, key)
 		if err != nil {
 			return nil, err
 		}
@@ -93,7 +93,7 @@ func (s hostSourceRules) Remove(ctx context.Context, key pa.BotKey, project pa.P
 		if project != s.h.botProject(ctx, key) {
 			return failure(pa.ScopeDenied, "dispatch_rule")
 		}
-		return removeDispatchRule(s.h, ctx, key, id)
+		return removeDispatchRule(ctx, s.h.o.Database, key, id)
 	}
 	rule, err := servers.ParseRule(wire)
 	if err != nil {

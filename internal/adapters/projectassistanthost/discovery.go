@@ -143,7 +143,7 @@ func (s *toolScope) discoveryProject(ctx context.Context, id string) (pa.Project
 		id = bot.Project.ProjectID
 	}
 	if id != bot.Project.ProjectID && !s.c.ProjectDispatchAllowed {
-		rules, err := dispatchRules(s.h, ctx, bot.Key)
+		rules, err := dispatchRules(ctx, s.h.o.Database, bot.Key)
 		if err != nil {
 			return pa.ProjectResolution{}, err
 		}

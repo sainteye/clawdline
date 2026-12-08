@@ -160,241 +160,261 @@ func serverInfoOf(saved servers.SavedServer, unconfirmed bool) app.DevServerInfo
 	return app.DevServerInfo{Fingerprint: fingerprint, Revision: saved.Attempt.Version, ID: saved.ID, Name: saved.Spec.Name, Command: saved.Spec.Command, Folder: saved.Spec.Directory, Attempt: saved.Attempt.Identity.AttemptID, State: state, Failure: saved.Attempt.Failure, Unconfirmed: unconfirmed, Ports: []app.DevServerPort{}}
 }
 
-func (h *Host) serverPublishGuard(q app.OpenRequest, bound func(context.Context) (context.Context, context.CancelFunc, error)) func(context.Context, func() error) error {
-	return func(ctx context.Context, publish func() error) error {
-		if publish == nil {
-			return failure(pa.Invalid, "server_publication")
-		}
-		ctx, done, err := bound(ctx)
-		if err != nil {
-			return err
-		}
-		defer done()
-		return h.serverMemory(ctx, servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, ForgottenThrough: q.Binding.ForgottenThrough}, func() error {
-			_, done, err := bound(ctx)
-			if err != nil {
-				return err
-			}
-			defer done()
-			return publish()
-		})
-	}
+type boundDevServers struct {
+	scope  *toolScope
+	caller *servers.Caller
+	review serverReview
 }
 
-func (h *Host) bindServerTools(q app.OpenRequest, life *workLifetime, tools *NativeWork, bound func(context.Context) (context.Context, context.CancelFunc, error), journal func(context.Context, string) error) error {
-	check := func(ctx context.Context) error {
-		ctx, done, err := bound(ctx)
-		if err != nil {
-			return err
-		}
-		defer done()
-		return h.serverMemory(ctx, servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, ForgottenThrough: q.Binding.ForgottenThrough}, func() error { return nil })
+func (s *toolScope) bindServerTools(tools *NativeWork) error {
+	ds := &boundDevServers{
+		scope:  s,
+		review: serverReview(tools.approveSource),
 	}
-	caller, err := servers.NewCaller(life.sealed, check)
+	caller, err := servers.NewCaller(s.life.sealed, ds.check)
 	if err != nil {
 		return err
 	}
-	ds := &boundDevServers{publish: h.serverPublishGuard(q, bound)}
-	ds.available = func(ctx context.Context) error {
-		if runtime.GOOS == "windows" {
-			return failure(pa.Unsupported, "server_platform")
-		}
-		if err := check(ctx); err != nil {
-			return err
-		}
-		h.mu.Lock()
-		available := h.enabled && !h.closed && h.serverRegistry != nil
-		h.mu.Unlock()
-		if !available {
-			return failure(pa.Disabled, "server_runtime")
-		}
-		return nil
-	}
-	review := serverReview(tools.approveSource)
-	ds.call = func(ctx context.Context, request app.DevServerRequest) (app.DevServerResult, error) {
-		if err := ds.available(ctx); err != nil {
-			return app.DevServerResult{}, err
-		}
-		ctx, done, err := bound(ctx)
-		if err != nil {
-			return app.DevServerResult{}, err
-		}
-		defer done()
-		stop := context.AfterFunc(life.sealed, done)
-		defer stop()
-		h.mu.Lock()
-		r := h.serverRegistry
-		h.mu.Unlock()
-		if r == nil {
-			return app.DevServerResult{}, failure(pa.Disabled, "server_runtime")
-		}
-		inspect := func(ctx context.Context) ([]servers.SavedServer, error) {
-			rows, err := r.Inspect(ctx, q.Bot.Key, q.Bot.Project)
-			if err != nil {
-				return nil, err
-			}
-			current := rows[:0]
-			for _, saved := range rows {
-				if saved.Spec.ForgottenThrough == q.Binding.ForgottenThrough {
-					current = append(current, saved)
-				}
-			}
-			return current, nil
-		}
-		find := func(ctx context.Context) (servers.SavedServer, error) {
-			rows, err := inspect(ctx)
-			if err != nil {
-				return servers.SavedServer{}, err
-			}
-			for _, saved := range rows {
-				if saved.ID == request.ID {
-					return saved, nil
-				}
-			}
-			return servers.SavedServer{}, failure(pa.NotFound, "server")
-		}
-		run := func(ctx context.Context) (json.RawMessage, error) {
-			result := app.DevServerResult{Servers: []app.DevServerInfo{}}
-			switch request.Action {
-			case "start":
-				if request.ID != "" || request.Command == "" || request.Lines != 0 {
-					return nil, failure(pa.Invalid, "server_arguments")
-				}
-				spec := servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, Command: request.Command, Name: request.Name, ForgottenThrough: q.Binding.ForgottenThrough}
-				resolved, err := h.serverProject(ctx, spec)
-				if err != nil {
-					return nil, err
-				}
-				spec.Directory, err = process.ResolveDirectory(resolved, request.Folder)
-				if err != nil {
-					return nil, err
-				}
-				if spec.Name == "" {
-					name := []rune(strings.TrimSpace(spec.Command))
-					if len(name) > pa.MaxNameRunes {
-						name = name[:pa.MaxNameRunes]
-					}
-					spec.Name = string(name)
-				}
-				if err := spec.Validate(); err != nil {
-					return nil, err
-				}
-				if err := journal(ctx, "server-start"); err != nil {
-					return nil, err
-				}
-				saved, err := r.Start(context.WithValue(ctx, serverReviewKey{}, review), spec, h.o.ID())
-				if err != nil {
-					return nil, err
-				}
-				info := h.observedServerInfo(ctx, r, saved)
-				result.Server = &info
-			case "stop":
-				if request.ID == "" || request.Command != "" || request.Name != "" || request.Folder != "" || request.Lines != 0 {
-					return nil, failure(pa.Invalid, "server_arguments")
-				}
-				saved, err := find(ctx)
-				if err != nil {
-					return nil, err
-				}
-				if err := journal(ctx, "server-stop"); err != nil {
-					return nil, err
-				}
-				if saved.Attempt.Identity.AttemptID != "" {
-					if err := r.Stop(ctx, q.Bot.Key, q.Bot.Project, saved.ID, saved.Attempt.Identity.AttemptID); err != nil {
-						return nil, err
-					}
-				}
-				saved, err = find(ctx)
-				if err != nil {
-					return nil, err
-				}
-				info := h.observedServerInfo(ctx, r, saved)
-				result.Server = &info
-			case "list":
-				if request.ID != "" || request.Key != "" || request.Command != "" || request.Name != "" || request.Folder != "" || request.Lines != 0 {
-					return nil, failure(pa.Invalid, "server_arguments")
-				}
-				if err := journal(ctx, "server-list"); err != nil {
-					return nil, err
-				}
-				rows, err := inspect(ctx)
-				if err != nil {
-					return nil, err
-				}
-				result.Servers = []app.DevServerInfo{}
-				for _, saved := range rows {
-					result.Servers = append(result.Servers, h.observedServerInfo(ctx, r, saved))
-				}
-			case "logs":
-				if request.ID == "" || request.Key != "" || request.Command != "" || request.Name != "" || request.Folder != "" || request.Lines < 0 {
-					return nil, failure(pa.Invalid, "server_arguments")
-				}
-				if err := journal(ctx, "server-logs"); err != nil {
-					return nil, err
-				}
-				saved, err := find(ctx)
-				if err != nil {
-					return nil, err
-				}
-				if saved.Attempt.Identity.AttemptID == "" {
-					result.Log = &app.DevServerLog{}
-					break
-				}
-				log, err := r.ReadLog(ctx, q.Bot.Key, q.Bot.Project, saved.ID, saved.Attempt.Identity.AttemptID)
-				if err != nil {
-					return nil, err
-				}
-				text := log.Text
-				if request.Lines > 0 {
-					parts := strings.SplitAfter(text, "\n")
-					if parts[len(parts)-1] == "" {
-						parts = parts[:len(parts)-1]
-					}
-					if len(parts) > request.Lines {
-						text = strings.Join(parts[len(parts)-request.Lines:], "")
-						log.Truncated = true
-					}
-				}
-				result.Log = &app.DevServerLog{Text: text, Truncated: log.Truncated}
-			default:
-				return nil, failure(pa.Unsupported, "server_action")
-			}
-			result, err := boundedServerResult(result)
-			if err != nil {
-				return nil, err
-			}
-			var out json.RawMessage
-			err = h.serverMemory(ctx, servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, ForgottenThrough: q.Binding.ForgottenThrough}, func() error { var err error; out, err = json.Marshal(result); return err })
-			return out, err
-		}
-		var raw json.RawMessage
-		if request.Action == "start" || request.Action == "stop" {
-			if request.Key == "" {
-				return app.DevServerResult{}, failure(pa.Invalid, "server_command")
-			}
-			payload, _ := json.Marshal(struct {
-				Action  string
-				Request app.DevServerRequest
-			}{request.Action, request})
-			sum := sha256.Sum256(payload)
-			raw, err = caller.Do(ctx, request.Key, hex.EncodeToString(sum[:]), run)
-		} else {
-			raw, err = run(ctx)
-		}
-		if err != nil {
-			return app.DevServerResult{}, err
-		}
-		if err := check(ctx); err != nil {
-			return app.DevServerResult{}, err
-		}
-		var result app.DevServerResult
-		if err := json.Unmarshal(raw, &result); err != nil {
-			return result, err
-		}
-		return result, nil
-	}
+	ds.caller = caller
 	tools.devServers = ds
 	return nil
+}
+
+func (d *boundDevServers) check(ctx context.Context) error {
+	ctx, done, err := d.scope.bound(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	q := d.scope.q
+	return d.scope.h.serverMemory(ctx, servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, ForgottenThrough: q.Binding.ForgottenThrough}, func() error { return nil })
+}
+
+func (d *boundDevServers) publish(ctx context.Context, publish func() error) error {
+	if publish == nil {
+		return failure(pa.Invalid, "server_publication")
+	}
+	ctx, done, err := d.scope.bound(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	q := d.scope.q
+	return d.scope.h.serverMemory(ctx, servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, ForgottenThrough: q.Binding.ForgottenThrough}, func() error {
+		_, done, err := d.scope.bound(ctx)
+		if err != nil {
+			return err
+		}
+		defer done()
+		return publish()
+	})
+}
+
+func (d *boundDevServers) available(ctx context.Context) error {
+	if runtime.GOOS == "windows" {
+		return failure(pa.Unsupported, "server_platform")
+	}
+	if err := d.check(ctx); err != nil {
+		return err
+	}
+	d.scope.h.mu.Lock()
+	available := d.scope.h.enabled && !d.scope.h.closed && d.scope.h.serverRegistry != nil
+	d.scope.h.mu.Unlock()
+	if !available {
+		return failure(pa.Disabled, "server_runtime")
+	}
+	return nil
+}
+
+func (d *boundDevServers) inspect(ctx context.Context, r *servers.Registry) ([]servers.SavedServer, error) {
+	q := d.scope.q
+	rows, err := r.Inspect(ctx, q.Bot.Key, q.Bot.Project)
+	if err != nil {
+		return nil, err
+	}
+	current := rows[:0]
+	for _, saved := range rows {
+		if saved.Spec.ForgottenThrough == q.Binding.ForgottenThrough {
+			current = append(current, saved)
+		}
+	}
+	return current, nil
+}
+
+func (d *boundDevServers) find(ctx context.Context, r *servers.Registry, id string) (servers.SavedServer, error) {
+	rows, err := d.inspect(ctx, r)
+	if err != nil {
+		return servers.SavedServer{}, err
+	}
+	for _, saved := range rows {
+		if saved.ID == id {
+			return saved, nil
+		}
+	}
+	return servers.SavedServer{}, failure(pa.NotFound, "server")
+}
+
+func (d *boundDevServers) runAction(ctx context.Context, r *servers.Registry, request app.DevServerRequest) (json.RawMessage, error) {
+	h, q, journal := d.scope.h, d.scope.q, d.scope.journal
+	result := app.DevServerResult{Servers: []app.DevServerInfo{}}
+	switch request.Action {
+	case "start":
+		if request.ID != "" || request.Command == "" || request.Lines != 0 {
+			return nil, failure(pa.Invalid, "server_arguments")
+		}
+		spec := servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, Command: request.Command, Name: request.Name, ForgottenThrough: q.Binding.ForgottenThrough}
+		resolved, err := h.serverProject(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		spec.Directory, err = process.ResolveDirectory(resolved, request.Folder)
+		if err != nil {
+			return nil, err
+		}
+		if spec.Name == "" {
+			name := []rune(strings.TrimSpace(spec.Command))
+			if len(name) > pa.MaxNameRunes {
+				name = name[:pa.MaxNameRunes]
+			}
+			spec.Name = string(name)
+		}
+		if err := spec.Validate(); err != nil {
+			return nil, err
+		}
+		if err := journal(ctx, "server-start"); err != nil {
+			return nil, err
+		}
+		saved, err := r.Start(context.WithValue(ctx, serverReviewKey{}, d.review), spec, h.o.ID())
+		if err != nil {
+			return nil, err
+		}
+		info := h.observedServerInfo(ctx, r, saved)
+		result.Server = &info
+	case "stop":
+		if request.ID == "" || request.Command != "" || request.Name != "" || request.Folder != "" || request.Lines != 0 {
+			return nil, failure(pa.Invalid, "server_arguments")
+		}
+		saved, err := d.find(ctx, r, request.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := journal(ctx, "server-stop"); err != nil {
+			return nil, err
+		}
+		if saved.Attempt.Identity.AttemptID != "" {
+			if err := r.Stop(ctx, q.Bot.Key, q.Bot.Project, saved.ID, saved.Attempt.Identity.AttemptID); err != nil {
+				return nil, err
+			}
+		}
+		saved, err = d.find(ctx, r, request.ID)
+		if err != nil {
+			return nil, err
+		}
+		info := h.observedServerInfo(ctx, r, saved)
+		result.Server = &info
+	case "list":
+		if request.ID != "" || request.Key != "" || request.Command != "" || request.Name != "" || request.Folder != "" || request.Lines != 0 {
+			return nil, failure(pa.Invalid, "server_arguments")
+		}
+		if err := journal(ctx, "server-list"); err != nil {
+			return nil, err
+		}
+		rows, err := d.inspect(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		result.Servers = []app.DevServerInfo{}
+		for _, saved := range rows {
+			result.Servers = append(result.Servers, h.observedServerInfo(ctx, r, saved))
+		}
+	case "logs":
+		if request.ID == "" || request.Key != "" || request.Command != "" || request.Name != "" || request.Folder != "" || request.Lines < 0 {
+			return nil, failure(pa.Invalid, "server_arguments")
+		}
+		if err := journal(ctx, "server-logs"); err != nil {
+			return nil, err
+		}
+		saved, err := d.find(ctx, r, request.ID)
+		if err != nil {
+			return nil, err
+		}
+		if saved.Attempt.Identity.AttemptID == "" {
+			result.Log = &app.DevServerLog{}
+			break
+		}
+		log, err := r.ReadLog(ctx, q.Bot.Key, q.Bot.Project, saved.ID, saved.Attempt.Identity.AttemptID)
+		if err != nil {
+			return nil, err
+		}
+		text := log.Text
+		if request.Lines > 0 {
+			parts := strings.SplitAfter(text, "\n")
+			if parts[len(parts)-1] == "" {
+				parts = parts[:len(parts)-1]
+			}
+			if len(parts) > request.Lines {
+				text = strings.Join(parts[len(parts)-request.Lines:], "")
+				log.Truncated = true
+			}
+		}
+		result.Log = &app.DevServerLog{Text: text, Truncated: log.Truncated}
+	default:
+		return nil, failure(pa.Unsupported, "server_action")
+	}
+	result, err := boundedServerResult(result)
+	if err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err = h.serverMemory(ctx, servers.Spec{Key: q.Bot.Key, Project: q.Bot.Project, ForgottenThrough: q.Binding.ForgottenThrough}, func() error { var err error; out, err = json.Marshal(result); return err })
+	return out, err
+}
+
+func (d *boundDevServers) call(ctx context.Context, request app.DevServerRequest) (app.DevServerResult, error) {
+	if err := d.available(ctx); err != nil {
+		return app.DevServerResult{}, err
+	}
+	ctx, done, err := d.scope.bound(ctx)
+	if err != nil {
+		return app.DevServerResult{}, err
+	}
+	defer done()
+	stop := context.AfterFunc(d.scope.life.sealed, done)
+	defer stop()
+	d.scope.h.mu.Lock()
+	r := d.scope.h.serverRegistry
+	d.scope.h.mu.Unlock()
+	if r == nil {
+		return app.DevServerResult{}, failure(pa.Disabled, "server_runtime")
+	}
+	run := func(ctx context.Context) (json.RawMessage, error) {
+		return d.runAction(ctx, r, request)
+	}
+	var raw json.RawMessage
+	if request.Action == "start" || request.Action == "stop" {
+		if request.Key == "" {
+			return app.DevServerResult{}, failure(pa.Invalid, "server_command")
+		}
+		payload, _ := json.Marshal(struct {
+			Action  string
+			Request app.DevServerRequest
+		}{request.Action, request})
+		sum := sha256.Sum256(payload)
+		raw, err = d.caller.Do(ctx, request.Key, hex.EncodeToString(sum[:]), run)
+	} else {
+		raw, err = run(ctx)
+	}
+	if err != nil {
+		return app.DevServerResult{}, err
+	}
+	if err := d.check(ctx); err != nil {
+		return app.DevServerResult{}, err
+	}
+	var result app.DevServerResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return result, err
+	}
+	return result, nil
 }
 
 type hostBotDeleter struct{ h *Host }
