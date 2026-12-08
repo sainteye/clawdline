@@ -234,9 +234,7 @@ func (s *Service[R]) Finish(ctx context.Context, store EffectStore, hooks Effect
 func (s *Service[R]) RunRecorded(ctx context.Context, store EffectStore, hooks EffectHooks, ids []int64) []Result {
 	out := make([]Result, 0, len(ids))
 	for _, id := range ids {
-		if len(ids) > 0 {
-			s.Fault("committed", ledger.Effect{ID: id})
-		}
+		s.Fault("committed", ledger.Effect{ID: id})
 		res, err := s.Run(ctx, store, hooks, id)
 		if err != nil {
 			res = Result{State: ledger.EffectFailed, Outcome: err.Error(), Err: err}

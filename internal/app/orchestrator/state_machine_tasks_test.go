@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/task"
@@ -82,13 +84,17 @@ func (m *brokerMachine) freshDispatchRequest(slot int) DispatchRequest {
 	return m.prepareDispatchRequest(slot, slot, IsolationNone)
 }
 
-func (m *brokerMachine) prepareDispatchRequest(slot, root int, isolation string) DispatchRequest {
+func (m *brokerMachine) prepareDispatchRequest(slot, root int, isolation string, graphs ...*Graph) DispatchRequest {
 	m.t.Helper()
 	id := machineID('c', slot)
-	writeBrief(m.t, m.broker, id, m.project, map[string]any{
+	brief := map[string]any{
 		"isolation": isolation, "claims": []string{machineClaims[slot]},
 		"root": map[string]any{"session_id": machineID('b', root), "assistant": "claude"},
-	})
+	}
+	if len(graphs) > 0 {
+		brief["graph"] = graphs[0]
+	}
+	writeBrief(m.t, m.broker, id, m.project, brief)
 	inv, err := m.broker.ReadInventory(m.ctx, m.project, nil)
 	// The inventory route currently recognizes slash-rooted repositories.
 	// Dispatch permits a missing receipt when that route cannot read the project.
@@ -311,14 +317,15 @@ func (c *machineAdmissionContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-func (m *brokerMachine) concurrentAdmissions(first, second DispatchRequest, deadline time.Duration) error {
+func concurrentAdmissions[R any](m *brokerMachine, firstID string, first, second R, admit func(context.Context, R) (Dispatched, error), deadline time.Duration, whileWaiting func()) error {
 	t := m.t
 	t.Helper()
 	barrier := &machineAdmissionBarrier{
-		BrokerStorePort: m.broker.Store, firstID: first.TaskID,
+		BrokerStorePort: m.broker.Store, firstID: firstID,
 		atWrite: make(chan struct{}), resume: make(chan struct{}), planned: make(chan struct{}),
 	}
 	m.broker.Store = barrier
+	defer func() { m.broker.Store = barrier.BrokerStorePort }()
 
 	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
 	var running sync.WaitGroup
@@ -329,9 +336,9 @@ func (m *brokerMachine) concurrentAdmissions(first, second DispatchRequest, dead
 		running.Wait()
 	}()
 	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
-	dispatch := func(ctx context.Context, req DispatchRequest, done chan<- error) {
+	dispatch := func(ctx context.Context, req R, done chan<- error) {
 		running.Go(func() {
-			_, err := m.broker.Dispatch(ctx, req)
+			_, err := admit(ctx, req)
 			done <- err
 		})
 	}
@@ -359,6 +366,9 @@ func (m *brokerMachine) concurrentAdmissions(first, second DispatchRequest, dead
 	case <-ctx.Done():
 		t.Fatal("contender never reached admission while the first write was paused")
 	}
+	if whileWaiting != nil {
+		whileWaiting()
+	}
 
 	var err error
 	if deadline > 0 {
@@ -382,7 +392,7 @@ func (m *brokerMachine) concurrentAdmissions(first, second DispatchRequest, dead
 func TestConcurrentSharedClaimsHaveOneAdmission(t *testing.T) {
 	m := newBrokerMachine(t)
 	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
-	m.code(m.concurrentAdmissions(first, second, 0), "workspace_busy")
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, nil), "workspace_busy")
 	m.tasks[0].state = StateSpawning
 	m.check()
 	m.moveTask(opCancel, 0)
@@ -393,19 +403,19 @@ func TestConcurrentSharedClaimsHaveOneAdmission(t *testing.T) {
 func TestDispatchDeadlineWhileAdmissionIsHeld(t *testing.T) {
 	m := newBrokerMachine(t)
 	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
-	if err := m.concurrentAdmissions(first, second, 100*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+	if err := concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 100*time.Millisecond, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("waiting dispatch returned %v, want its own deadline", err)
 	}
 	m.tasks[0].state = StateSpawning
 	m.check()
 }
 
-func TestIsolatedCapacityHasOneConcurrentAdmission(t *testing.T) {
+func TestConcurrentIsolatedCapacityHasOneAdmission(t *testing.T) {
 	m := newBrokerMachine(t)
 	m.broker.MaxChildren = 1
 	first := m.prepareDispatchRequest(0, 0, IsolationWorktree)
 	second := m.prepareDispatchRequest(1, 0, IsolationWorktree)
-	m.code(m.concurrentAdmissions(first, second, 0), "over_capacity")
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, nil), "over_capacity")
 	rows, err := m.broker.LiveTasks(m.ctx)
 	m.must(err)
 	if len(rows) != 1 || rows[0].ID != first.TaskID || rows[0].State != StateSpawning || rows[0].Isolation != IsolationWorktree {
@@ -413,5 +423,66 @@ func TestIsolatedCapacityHasOneConcurrentAdmission(t *testing.T) {
 	}
 	if opens := m.host.Host.Launcher.(*machineLauncher).opens.Load(); opens != 1 {
 		t.Fatalf("opened %d tabs for one isolated slot", opens)
+	}
+}
+
+func TestConcurrentDispatchWaitLeavesTerminalLaneAvailable(t *testing.T) {
+	m := newBrokerMachine(t)
+	m.broker.Lanes = lane.New(2)
+	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, func() {
+		release, err := m.broker.Lanes.Acquire(m.ctx, w2Target)
+		m.must(err)
+		release()
+	}), "workspace_busy")
+
+	// With every terminal slot occupied, a task that cannot use the
+	// workspace must still receive the workspace refusal.
+	for _, terminal := range []string{w2Source, w2Target} {
+		release, err := m.broker.Lanes.Acquire(m.ctx, terminal)
+		m.must(err)
+		defer release()
+	}
+	// Refresh the receipt after the first dispatch changed the inventory.
+	second = m.freshDispatchRequest(1)
+	_, err := m.broker.Dispatch(m.ctx, second)
+	m.code(err, "workspace_busy")
+}
+
+func TestConcurrentGraphWorktreesAdmitOneTaskPerNode(t *testing.T) {
+	m := newBrokerMachine(t)
+	first := m.prepareDispatchRequest(0, 0, IsolationWorktree, w6Graph("a"))
+	second := m.prepareDispatchRequest(1, 1, IsolationWorktree, w6Graph("a"))
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, nil), "graph_node_active")
+	rows, err := m.broker.LiveTasks(m.ctx)
+	m.must(err)
+	if len(rows) != 1 || rows[0].ID != first.TaskID || rows[0].Worktree == nil {
+		t.Fatalf("want one admitted worktree task for this graph node, got %+v", rows)
+	}
+}
+
+func TestConcurrentCallbackCapacityAdmitsOnlyOneContender(t *testing.T) {
+	if !brokerstate.CallbackSupported {
+		t.Skip("callback process groups are unavailable")
+	}
+	m := newBrokerMachine(t)
+	// Leave the recorded start unattended so the winner keeps the last slot.
+	m.ctx = context.WithValue(m.ctx, machineRelayFault{}, opBeforeStart)
+	root := RootRef{SessionID: rootConversation, Assistant: "claude"}
+	for i := 0; i < MaxCallbacksPerRoot-1; i++ {
+		m.must(m.broker.Save(m.ctx, Record{
+			Protocol: Protocol, ID: machineID('d', i), Assistant: "claude",
+			Kind: TaskKindCallback, Title: "A running callback", State: StateBriefed, CreatedAt: m.now,
+			Root: &root, Callback: &Callback{Dir: m.project},
+		}, "", "task.queued"))
+	}
+	first := CallbackRequest{TaskID: machineID('d', MaxCallbacksPerRoot-1), Title: "Run the first callback", Argv: []string{"true"}, Dir: m.project, Root: root}
+	second := first
+	second.TaskID = machineID('d', MaxCallbacksPerRoot)
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.StartCallback, 0, nil), "callback_capacity")
+	rows, err := m.broker.LiveTasks(m.ctx)
+	m.must(err)
+	if len(rows) != MaxCallbacksPerRoot {
+		t.Fatalf("want %d active callbacks, got %d", MaxCallbacksPerRoot, len(rows))
 	}
 }

@@ -43,12 +43,13 @@ func (s *machineEffectStore) FinishEffect(ctx context.Context, id int64, state, 
 }
 
 type machineMessage struct {
-	state     string
-	accepted  time.Time
-	delivered time.Time
-	attempts  int
-	writes    int // Actual terminal writes, including one whose receipt was interrupted.
-	wantWrite int
+	state        string
+	accepted     time.Time
+	delivered    time.Time
+	unattendedAt time.Time
+	attempts     int
+	writes       int // Actual terminal writes, including one whose receipt was interrupted.
+	wantWrite    int
 }
 
 func (s machineMessage) interrupted() bool {
@@ -89,6 +90,22 @@ func (m *brokerMachine) relay(op machineOp, slot int) {
 			return
 		}
 		m.code(err, "request_in_progress")
+		// The store stamps outbox rows with UTC wall time, while the test
+		// advances the broker clock for each operation.
+		effects, err := m.broker.Store.Effects(m.ctx, brokerstate.EffectMessage, w2Target)
+		m.must(err)
+		for _, e := range effects {
+			if e.Receipt == nil || e.Receipt.Key != key {
+				continue
+			}
+			if s.state == ledger.EffectPending {
+				s.unattendedAt = e.CreatedAt.Add(brokerstate.UnattendedPending)
+			} else {
+				s.unattendedAt = e.StartedAt.Add(brokerstate.UnattendedStarted)
+			}
+			return
+		}
+		m.t.Fatalf("interrupted message %s has no outbox row", key)
 	}
 }
 
@@ -97,29 +114,35 @@ func (m *brokerMachine) restart() {
 	m.must(m.db.Close())
 	m.reopen()
 	m.check()
-	want := 0
-	for i := range m.messages {
-		s := &m.messages[i]
-		switch s.state {
-		case ledger.EffectPending:
-			s.state, s.attempts, s.wantWrite, s.delivered = ledger.EffectDone, 1, 1, m.now
-			want++
-		case ledger.EffectStarted:
-			s.state = ledger.EffectUnknown
-			want++
-		}
-	}
+	want := m.settleInterruptedMessages(true)
 	if got := m.broker.RecoverEffects(m.ctx); got != want {
 		m.t.Fatalf("restart settled %d effects, want %d", got, want)
 	}
 }
 
+func (m *brokerMachine) settleInterruptedMessages(adopted bool) int {
+	want := 0
+	for i := range m.messages {
+		s := &m.messages[i]
+		if !s.interrupted() || (!adopted && m.now.Before(s.unattendedAt)) {
+			continue
+		}
+		switch s.state {
+		case ledger.EffectPending:
+			s.state, s.attempts, s.wantWrite, s.delivered = ledger.EffectDone, 1, 1, m.now
+		case ledger.EffectStarted:
+			s.state = ledger.EffectUnknown
+		}
+		want++
+	}
+	return want
+}
+
 func (m *brokerMachine) recoverMessages() {
 	m.t.Helper()
-	// Local interrupted writes are still within their unattended window.
-	// A fresh store handle adopts them immediately, as in restart above.
-	if got := m.broker.RecoverEffects(m.ctx); got != 0 {
-		m.t.Fatalf("recovery settled %d unowned or already settled effects", got)
+	want := m.settleInterruptedMessages(false)
+	if got := m.broker.RecoverEffects(m.ctx); got != want {
+		m.t.Fatalf("same-process recovery settled %d effects, want %d", got, want)
 	}
 }
 

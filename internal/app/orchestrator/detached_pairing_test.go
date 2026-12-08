@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 )
 
 const testPairingOffer = "eyJ2ZXJzaW9uIjoxfQ"
@@ -79,10 +80,10 @@ func TestAPairingHandOffQuotesTheMachineName(t *testing.T) {
 // A title the title rules would refuse falls back rather than refusing the
 // whole hand-off.
 func TestAPairingHandOffTitleSurvivesAnAwkwardName(t *testing.T) {
-	if got := PairingAgentTitle("db: primary"); got != "Cloud browser paired with another machine" {
+	if got := outboxsvc.PairingAgentTitle("db: primary"); got != "Cloud browser paired with another machine" {
 		t.Fatalf("title is %q", got)
 	}
-	if got := PairingAgentTitle(strings.Repeat("a", 80)); len([]rune(got)) > 60 {
+	if got := outboxsvc.PairingAgentTitle(strings.Repeat("a", 80)); len([]rune(got)) > 60 {
 		t.Fatalf("title is %d characters", len([]rune(got)))
 	}
 }

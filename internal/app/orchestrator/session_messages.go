@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -382,8 +383,10 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 		Terminal: terminalID, Conversation: s.ConversationID, After: at, Summary: trimmed,
 		Language: b.notificationLanguage(), Tag: "session-delivery-" + terminalID,
 	})
-	err = b.recordSessionDelivery(ctx, s, brokerstate.RootDeliveryPayload{
-		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close, ReportFiles: reportMeta},
+	rootDelivery := brokerstate.RootDeliveryPayload{
+		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close, ReportFiles: reportMeta,
+	}
+	err = botsvc.RecordSessionDelivery(ctx, b.Store, b.ReportFilesRoot(), b.RunEffects, s, rootDelivery,
 		checkedReports,
 		ledger.Event{Kind: "session.delivered", Subject: terminalID, Payload: payload},
 		ledger.Effect{Kind: brokerstate.EffectSessionDeliveryPush, Subject: terminalID, Payload: push})

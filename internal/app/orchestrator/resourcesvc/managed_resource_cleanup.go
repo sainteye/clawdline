@@ -179,6 +179,9 @@ func (s *Service) StopWorkers(ctx context.Context) error {
 }
 
 func (s *Service) Close() error {
+	if s == nil || s.Managed == nil || s.Managed.FS == nil {
+		return nil
+	}
 	// Allow the existing final-record grace for cancelled work to settle before
 	// closing descriptors. An unknown stop leaves the filesystem handle open.
 	ctx, cancel := s.timing.Record(context.Background())

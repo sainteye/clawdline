@@ -10,6 +10,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -18,11 +20,80 @@ import (
 func TestPartialBrokerRefusesUnavailablePorts(t *testing.T) {
 	ctx := t.Context()
 	var b Broker
-	if _, _, err := b.Record(ctx, machineID('c', 0)); refusalCode(err) != "orchestrator_store_unavailable" {
-		t.Fatalf("zero-value broker returned %v", err)
+	id := machineID('c', 0)
+	r := Record{ID: id, State: StateQueued}
+	for _, ledger := range []*TaskLedger{b.TaskLedger, {}} {
+		_, _, readErr := ledger.Record(ctx, id)
+		_, createErr := ledger.Create(ctx, r, "")
+		saveErr := ledger.Save(ctx, r, "", "task.queued")
+		_, mutateErr := ledger.Mutate(ctx, id, "task.changed", func(*Record) error { return nil })
+		_, liveErr := ledger.LiveTasks(ctx)
+		for op, err := range map[string]error{"read": readErr, "create": createErr, "save": saveErr, "mutate": mutateErr, "live": liveErr} {
+			if refusalCode(err) != "orchestrator_store_unavailable" {
+				t.Errorf("%s without a store returned %v", op, err)
+			}
+		}
+	}
+	if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: id}); refusalCode(err) != "orchestrator_store_unavailable" {
+		t.Fatalf("dispatch on the zero-value broker returned %v", err)
+	}
+	if _, err := b.StartCallback(ctx, CallbackRequest{TaskID: id}); refusalCode(err) != "orchestrator_store_unavailable" {
+		t.Fatalf("callback on the zero-value broker returned %v", err)
 	}
 	if _, err := New(Config{}).ReadInventory(ctx, "/", nil); refusalCode(err) != "bad_request" {
 		t.Fatalf("inventory without Git returned %v", err)
+	}
+	if err := b.CloseTaskResources(); err != nil {
+		t.Fatal(err)
+	}
+	for _, resources := range []*ResourceService{nil, {}, {Managed: &taskresources.Service{}}} {
+		if err := resources.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m := newBrokerMachine(t)
+	m.broker.Resources.Git = nil
+	writeBrief(t, m.broker, id, m.project, nil)
+	got, err := m.broker.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret})
+	m.must(err)
+	if got.Record.State != StateSpawning || got.Record.Repository != "" {
+		t.Fatalf("shared checkout dispatch without Git returned %+v", got.Record)
+	}
+	isolated := machineID('c', 1)
+	writeBrief(t, m.broker, isolated, m.project, map[string]any{"isolation": IsolationWorktree})
+	_, err = m.broker.Dispatch(ctx, DispatchRequest{TaskID: isolated, Secret: w1Secret})
+	m.code(err, "bad_task")
+	_, _, err = m.broker.PlanGateWorktree(ctx, Record{ProjectDir: m.project, Gate: &GateOrigin{}})
+	m.code(err, "gate_repository_mismatch")
+
+	if brokerstate.CallbackSupported {
+		callbackCtx := context.WithValue(ctx, machineRelayFault{}, opBeforeStart)
+		out, err := m.broker.StartCallback(callbackCtx, CallbackRequest{
+			TaskID: machineID('d', 0), Title: "Run without Git", Argv: []string{"true"}, Dir: m.project,
+			Root: RootRef{SessionID: rootConversation, Assistant: "claude"},
+		})
+		m.must(err)
+		if out.Record.State != StateBriefed || out.Record.Repository != "" {
+			t.Fatalf("callback without Git returned %+v", out.Record)
+		}
+	}
+
+	// A standalone ledger can still durably record the effect of a Bot task
+	// settlement without a live publisher or effect runner.
+	standalone := TaskLedger{Store: m.broker.Store}
+	r.ID = machineID('c', 2)
+	r.AssistantOwner = &AssistantOwner{}
+	m.must(standalone.Save(ctx, r, "", "task.queued"))
+	_, err = standalone.Mutate(ctx, r.ID, "task.success", func(current *Record) error {
+		current.State = StateSuccess
+		return nil
+	})
+	m.must(err)
+	effects, err := standalone.Store.Effects(ctx, EffectAssistantWorkCompleted, r.ID)
+	m.must(err)
+	if len(effects) != 1 || effects[0].State != ledger.EffectPending {
+		t.Fatalf("want one durable pending completion effect, got %+v", effects)
 	}
 }
 

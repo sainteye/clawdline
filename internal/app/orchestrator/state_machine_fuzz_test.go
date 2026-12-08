@@ -81,6 +81,9 @@ func FuzzDispatchClaimsAndLeasesStateMachine(f *testing.F) {
 func FuzzOutboxAndReclaimStateMachine(f *testing.F) {
 	// Restart with a lease held and effects interrupted at three boundaries.
 	f.Add([]byte{224 + 5, 0, 1, 0, 2, 1, 3, 2, 0, 3, 4, 0, 0, 0, 0, 1, 0, 2, 0, 3, 5, 0, 224 + 7, 0, 4, 0})
+	// Recover pending and started messages on the same store handle, after
+	// checking that neither is touched while still inside its grace period.
+	f.Add([]byte{1, 0, 2, 1, 3, 2, 5, 0, 13, 0, 5, 0, 13, 2, 5, 0, 5, 0})
 	// The recorded landing and current target ancestry can disagree.
 	f.Add([]byte{6, 0, 11, 0, 7, 0, 11, 0, 13, 3, 11, 0, 9, 0, 11, 0, 13, 3, 11, 0, 10, 0,
 		8, 0, 12, 0, 8, 0, 11, 0, 12, 0, 12, 0})
@@ -174,7 +177,7 @@ func newBrokerMachine(t *testing.T) *brokerMachine {
 	t.Helper()
 	m := &brokerMachine{
 		t: t, ctx: t.Context(), state: t.TempDir(), project: t.TempDir(),
-		now: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+		now: time.Now().UTC().Truncate(time.Second),
 	}
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAWDLINE_NEXT_DIR", m.state)

@@ -70,7 +70,7 @@ func (b *Broker) CollectAssistantReport(ctx context.Context, r brokerstate.Recor
 			return nil, brokerstate.ErrUnchanged
 		}
 		current.Result = &result
-		current.ReportedInputRevision = botsvc.ConfirmReport(current.AssistantReview, result, r.WorkInputRevision, b.Now())
+		current.ReportedInputRevision = botsvc.ConfirmReport(current.AssistantReview, result, current.WorkInputRevision, b.Now())
 		if head.Asked && current.Worktree != nil && current.Worktree.Branch == head.Branch {
 			current.Worktree.Head = head.Commit
 		}
@@ -144,7 +144,7 @@ func (b *Broker) finishAssistantContinuation(ctx context.Context, e ledger.Effec
 // when round is 0. Repeating the same close returns the stored outcome,
 // including after a restart.
 func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecutionActor, id string, round int) (pa.WorkLink, error) {
-	current, err := b.assistantAuthority().Verify(ctx, actor, pa.DispatchWork)
+	current, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -231,7 +231,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 // closes the worker's terminal or owned ACP session, and is idempotent on
 // repeat cancellation by the same owning Bot.
 func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExecutionActor, id, reason, key string) (pa.WorkLink, error) {
-	current, err := b.assistantAuthority().Verify(ctx, actor, pa.DispatchWork)
+	current, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
