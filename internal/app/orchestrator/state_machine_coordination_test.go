@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 )
 
 const (
@@ -29,7 +30,7 @@ type machineWaiter struct {
 func (m *brokerMachine) moveLease(op machineOp, slot int) {
 	m.t.Helper()
 	id := machineID('d', slot)
-	owner := LeaseOwner{Resource: ResourceLanding, Checkout: m.project, RequestID: id}
+	owner := dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceLanding, Checkout: m.project, RequestID: id}
 	l := &m.lease
 	switch op {
 	case opAcquire:
@@ -79,11 +80,11 @@ func (l machineLease) waiter(id string) int {
 	return slices.IndexFunc(l.queue, func(w machineWaiter) bool { return w.id == id })
 }
 
-func (m *brokerMachine) acquireLease(owner LeaseOwner) {
+func (m *brokerMachine) acquireLease(owner dispatchsvc.LeaseOwner) {
 	m.t.Helper()
 	id := owner.RequestID
 	l := &m.lease
-	got, err := m.broker.Acquire(m.ctx, LeaseRequest{
+	got, err := m.broker.Acquire(m.ctx, brokerstate.LeaseRequest{
 		Resource: owner.Resource, Checkout: owner.Checkout, RequestID: id, Holder: id,
 	})
 	if l.holder == id {
@@ -153,7 +154,7 @@ func (m *brokerMachine) moveWait(op machineOp, slot int, release bool) {
 		m.waits[slot] = ""
 		return
 	}
-	got, err := m.broker.RegisterWait(m.ctx, WaitRequest{
+	got, err := m.broker.RegisterWait(m.ctx, dispatchsvc.WaitRequest{
 		Repository: m.project, Owner: rootConversation, Waiter: waiter,
 		Paths: []string{machineClaims[slot]}, Reason: "waiting on a file",
 		ReleaseCondition: fmt.Sprintf("wait %d", slot),

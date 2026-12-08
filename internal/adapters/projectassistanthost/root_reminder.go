@@ -3,11 +3,12 @@ package projectassistanthost
 import (
 	"context"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func (h *Host) legacyRootOpener(ctx context.Context, old orchestrator.RootBotOwner) (pa.Turn, error) {
+func (h *Host) legacyRootOpener(ctx context.Context, old model.RootBotOwner) (pa.Turn, error) {
 	receipt, err := h.store.Receipt(ctx, old.Command)
 	if err != nil {
 		return pa.Turn{}, err
@@ -25,7 +26,7 @@ func (h *Host) legacyRootOpener(ctx context.Context, old orchestrator.RootBotOwn
 	return h.store.Turn(ctx, old.Command.Key, receipt.ResourceID)
 }
 
-func (h *Host) rootReminded(ctx context.Context, d orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
+func (h *Host) rootReminded(ctx context.Context, d botsvc.RootReminder, owner model.RootBotOwner) error {
 	link, id, err := h.bridge.SyncRootReminder(ctx, d, owner)
 	if err != nil || id == "" {
 		return err
@@ -45,7 +46,7 @@ func (h *Host) rootReminded(ctx context.Context, d orchestrator.RootReminder, ow
 	return runtime.WakeRootReminder(ctx, link, id, feature, source)
 }
 
-func (h *Host) workerReminded(ctx context.Context, d orchestrator.WorkerReminder, owner orchestrator.AssistantOwner) error {
+func (h *Host) workerReminded(ctx context.Context, d botsvc.WorkerReminder, owner model.AssistantOwner) error {
 	link, id, err := h.bridge.SyncWorkerReminder(ctx, d, owner)
 	if err != nil || id == "" {
 		return err

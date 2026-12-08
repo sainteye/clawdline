@@ -11,7 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -82,11 +82,11 @@ func openOwnedAssistant(s *Server, ctx context.Context, starter app.Starter, pla
 	return session.Session{}, ownedAntigravityUnavailable()
 }
 
-func openOwnedAntigravityChild(s *Server, ctx context.Context, r orchestrator.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (orchestrator.OwnedChild, error) {
+func openOwnedAntigravityChild(s *Server, ctx context.Context, r brokerstate.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
 	if ag := antigravityService(s); ag != nil {
 		return ag.OpenOwnedChild(ctx, r, cwd, launchID, files, workflow)
 	}
-	return orchestrator.OwnedChild{}, ownedAntigravityUnavailable()
+	return brokerstate.OwnedChild{}, ownedAntigravityUnavailable()
 }
 
 func stopOwnedAntigravityChild(s *Server, ctx context.Context, id, native, cwd string) error {

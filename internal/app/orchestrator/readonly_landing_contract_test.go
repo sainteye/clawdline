@@ -2,6 +2,8 @@ package orchestrator
 
 import (
 	"context"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,19 +12,19 @@ import (
 
 // dispatchShared dispatches a shared-tree task with these claims and settles
 // it, as a test with no terminal does.
-func dispatchShared(t *testing.T, b *Broker, ctx context.Context, repo, id string, claims []string) Dispatched {
+func dispatchShared(t *testing.T, b *Broker, ctx context.Context, repo, id string, claims []string) dispatchsvc.Dispatched {
 	t.Helper()
 	writeBrief(t, b, id, repo, map[string]any{"claims": claims})
 	inv, err := b.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !out.Record.State.Terminal() {
-		if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,15 +84,15 @@ func TestASharedTaskThatCommittedNothingMayRecordNothingToLand(t *testing.T) {
 	repo := gitRepo(t)
 	id := "c0a10000-0000-4000-8000-000000000004"
 	dispatchShared(t, b, ctx, repo, id, []string{"src/"})
-	first, err := land(b, ctx, id, string(LandingNothingToLand), "", "")
+	first, err := land(b, ctx, id, string(model.LandingNothingToLand), "", "")
 	if err != nil {
 		t.Fatalf("nothing_to_land for a shared task with no commit: %v", err)
 	}
-	if first.Landing == nil || first.Landing.State != LandingNothingToLand {
+	if first.Landing == nil || first.Landing.State != model.LandingNothingToLand {
 		t.Fatalf("landing = %+v", first.Landing)
 	}
 	// Idempotent: the same claim again changes nothing and is not refused.
-	again, err := land(b, ctx, id, string(LandingNothingToLand), "", "")
+	again, err := land(b, ctx, id, string(model.LandingNothingToLand), "", "")
 	if err != nil {
 		t.Fatalf("repeating nothing_to_land: %v", err)
 	}
@@ -107,14 +109,14 @@ func TestAReadOnlyWorktreeOpensNoLandingObligation(t *testing.T) {
 	repo := gitRepo(t)
 	id := "c0a10000-0000-4000-8000-000000000007"
 	readOnlyTask(t, b, ctx, repo, id, true)
-	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
-	if l := landingOf(t, b, ctx, id); l.State != LandingNothingToLand || l.Note != landingEmptyNote {
+	if l := landingOf(t, b, ctx, id); l.State != model.LandingNothingToLand || l.Note != landingEmptyNote {
 		t.Fatalf("landing = %s (%q), want nothing_to_land at settlement", l.State, l.Note)
 	}
 	// Idempotent: the root saying it again is a no-op, not a refusal.
-	if _, err := land(b, ctx, id, string(LandingNothingToLand), "", ""); err != nil {
+	if _, err := land(b, ctx, id, string(model.LandingNothingToLand), "", ""); err != nil {
 		t.Fatalf("repeating nothing_to_land: %v", err)
 	}
 }
@@ -145,25 +147,25 @@ func TestAReadOnlyWorktreeThatWroteKeepsItsEvidence(t *testing.T) {
 		{committed, "commit(s)"},
 		{dirty, "uncommitted changes"},
 	} {
-		if _, err := b.Settle(ctx, c.id, StateSuccess, "done", nil); err != nil {
+		if _, err := b.Settle(ctx, c.id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 		l := landingOf(t, b, ctx, c.id)
-		if l.State != LandingPending || !strings.Contains(l.Note, "declared no writes, but") ||
+		if l.State != model.LandingPending || !strings.Contains(l.Note, "declared no writes, but") ||
 			!strings.Contains(l.Note, c.evidence) {
 			t.Fatalf("%s: landing = %s (%q), want pending naming %q", c.id, l.State, l.Note, c.evidence)
 		}
-		if _, err := land(b, ctx, c.id, string(LandingNothingToLand), "", ""); refusalCode(err) != "wrote_to_repository" {
+		if _, err := land(b, ctx, c.id, string(model.LandingNothingToLand), "", ""); refusalCode(err) != "wrote_to_repository" {
 			t.Fatalf("%s: nothing_to_land answered %v, want wrote_to_repository", c.id, err)
 		}
 	}
 
 	cancelled := "c0a10000-0000-4000-8000-000000000008"
 	readOnlyTask(t, b, ctx, repo, cancelled, true)
-	if _, err := b.Settle(ctx, cancelled, StateCancelled, "stopped", nil); err != nil {
+	if _, err := b.Settle(ctx, cancelled, model.StateCancelled, "stopped", nil); err != nil {
 		t.Fatal(err)
 	}
-	if l := landingOf(t, b, ctx, cancelled); l.State != LandingPending {
+	if l := landingOf(t, b, ctx, cancelled); l.State != model.LandingPending {
 		t.Fatalf("a cancelled read-only child: landing = %s, want pending", l.State)
 	}
 }

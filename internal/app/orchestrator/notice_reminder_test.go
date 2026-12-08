@@ -14,6 +14,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -89,22 +94,22 @@ func (y *typings) all(t *testing.T) []typed {
 
 // whole answers whether a typed line is the whole first notice for r: its kind
 // and the full sentence a person reads.
-func whole(b *Broker, r Record, x typed) bool {
-	return x.kind == NoticeKind(r) && x.task == r.ID && x.notice == r.Notice.ID &&
+func whole(b *Broker, r brokerstate.Record, x typed) bool {
+	return x.kind == beatsvc.NoticeKind(r) && x.task == r.ID && x.notice == r.Notice.ID &&
 		x.body == b.FinishedLine(r, r.Notice.ID)
 }
 
 // reminder answers whether a typed line is a short reminder for r: its ids and
 // the one command, and none of the first notice's sentence.
-func reminder(b *Broker, r Record, x typed) bool {
-	return x.kind == ReminderKind && x.task == r.ID && x.notice == r.Notice.ID &&
+func reminder(b *Broker, r brokerstate.Record, x typed) bool {
+	return x.kind == model.ReminderKind && x.task == r.ID && x.notice == r.Notice.ID &&
 		!strings.Contains(x.raw, b.FinishedLine(r, r.Notice.ID)) &&
-		strings.Contains(x.body, ShowCommand(r.ID, r.Notice.ID))
+		strings.Contains(x.body, outboxsvc.ShowCommand(r.ID, r.Notice.ID))
 }
 
 // notMissed is the assertion every test here ends with: the root was shown the
 // whole notice for this event at least once.
-func notMissed(t *testing.T, b *Broker, r Record, lines []typed) {
+func notMissed(t *testing.T, b *Broker, r brokerstate.Record, lines []typed) {
 	t.Helper()
 	for _, x := range lines {
 		if whole(b, r, x) {
@@ -146,7 +151,7 @@ func TestANoticeThatCouldNotBeTypedArrivesWholeWhenItFinallyCan(t *testing.T) {
 		t.Fatalf("after two refusals the first line on the root's screen is %+v, want the whole notice", lines)
 	}
 	after, _, _ := b.Record(ctx, r.ID)
-	if after.Notice.State != NoticeDelivered || after.Notice.Attempts != 3 || !after.Notice.ObservedAt.IsZero() {
+	if after.Notice.State != model.NoticeDelivered || after.Notice.Attempts != 3 || !after.Notice.ObservedAt.IsZero() {
 		t.Fatalf("after the delivery: %+v", after.Notice)
 	}
 	notMissed(t, b, r, lines)
@@ -181,8 +186,8 @@ func TestADeliveredNoticeIsRemindedNotRetyped(t *testing.T) {
 	}
 	// Typing a reminder is a delivery, not an observation.
 	after, _, _ := b.Record(ctx, r.ID)
-	if after.Notice.State != NoticeDelivered || !after.Notice.ObservedAt.IsZero() || !after.Notice.AcknowledgedAt.IsZero() ||
-		after.Notice.Attempts != 2 || after.Notice.NextRetryAt.Sub(now) != AckWaitDelay(2) {
+	if after.Notice.State != model.NoticeDelivered || !after.Notice.ObservedAt.IsZero() || !after.Notice.AcknowledgedAt.IsZero() ||
+		after.Notice.Attempts != 2 || after.Notice.NextRetryAt.Sub(now) != brokerstate.AckWaitDelay(2) {
 		t.Fatalf("after the reminder: %+v", after.Notice)
 	}
 	notMissed(t, b, r, lines)
@@ -210,7 +215,7 @@ func TestALostAckLeavesTheNoticeOnItsLadder(t *testing.T) {
 		t.Fatal("an ACK for another notice was accepted")
 	}
 	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay))
-	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay+AckWaitDelay(2)))
+	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay+brokerstate.AckWaitDelay(2)))
 	lines := y.all(t)
 	if len(lines) != 3 || !whole(b, r, lines[0]) || !reminder(b, r, lines[1]) || !reminder(b, r, lines[2]) {
 		t.Fatalf("with the ACK lost the root was typed %+v, want the notice and two reminders", lines)
@@ -219,7 +224,7 @@ func TestALostAckLeavesTheNoticeOnItsLadder(t *testing.T) {
 		t.Errorf("the reminder after a lost ACK is %d characters against the notice's %d", len(lines[1].raw), len(lines[0].raw))
 	}
 	after, _, _ := b.Record(ctx, r.ID)
-	if after.Notice.State != NoticeDelivered || !after.Notice.ObservedAt.IsZero() || after.Notice.Attempts != 3 {
+	if after.Notice.State != model.NoticeDelivered || !after.Notice.ObservedAt.IsZero() || after.Notice.Attempts != 3 {
 		t.Fatalf("after a lost ACK: %+v", after.Notice)
 	}
 	notMissed(t, b, r, lines)
@@ -236,12 +241,12 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 			t.Fatal(err)
 		}
 		return New(Config{
-			Ledger: &TaskLedger{
+			Ledger: &brokerstate.TaskLedger{
 				Store:     store.NewBrokerStore(st),
-				Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+				Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 				Dir:       dir,
 			},
-			Host: SessionHost{
+			Host: brokerstate.SessionHost{
 				Live: func(context.Context) []session.Session {
 					return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
 				},
@@ -332,13 +337,13 @@ func TestRemindersSpendTheSameBudgetAndEndInDeadLetter(t *testing.T) {
 	termIO(b).OnType = y.typer()
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000008")
 
-	for i := 0; i < AttemptLimit+4; i++ {
+	for i := 0; i < brokerstate.AttemptLimit+4; i++ {
 		b.PumpNotices(ctx)
 		now = now.Add(maxAckWait + time.Second)
 	}
 	lines := y.all(t)
-	if len(lines) != AttemptLimit {
-		t.Fatalf("typed %d lines, want %d", len(lines), AttemptLimit)
+	if len(lines) != brokerstate.AttemptLimit {
+		t.Fatalf("typed %d lines, want %d", len(lines), brokerstate.AttemptLimit)
 	}
 	if !whole(b, r, lines[0]) {
 		t.Fatalf("the first line is not the whole notice: %s", lines[0].raw)
@@ -349,7 +354,7 @@ func TestRemindersSpendTheSameBudgetAndEndInDeadLetter(t *testing.T) {
 		}
 	}
 	after, _, _ := b.Record(ctx, r.ID)
-	if after.Notice.State != NoticeDeadLetter || after.Notice.Attempts != AttemptLimit || !after.Notice.ObservedAt.IsZero() {
+	if after.Notice.State != model.NoticeDeadLetter || after.Notice.Attempts != brokerstate.AttemptLimit || !after.Notice.ObservedAt.IsZero() {
 		t.Fatalf("after the budget: %+v", after.Notice)
 	}
 	notMissed(t, b, r, lines)
@@ -364,38 +369,38 @@ func TestRemindersSpendTheSameBudgetAndEndInDeadLetter(t *testing.T) {
 // the same branch with leftovers comes in at 51% and is held to two thirds.
 func TestTheFirstNoticeAndTheReminderAreShort(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New("/Users/someone/.config/clawdline-next/tasks")},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New("/Users/someone/.config/clawdline-next/tasks")},
 		},
 	})
 	id := "ae000000-0000-4000-8000-000000000009"
-	wt := &Worktree{Branch: "clawdline/task/" + id,
+	wt := &brokerstate.Worktree{Branch: "clawdline/task/" + id,
 		Path: "/Users/someone/.config/clawdline-next/worktrees/clawdline-3b9e26c1/" + id}
 	title := "Settings page keeps the chosen theme after reload"
-	n := &Notice{ID: "ae000000-0000-4000-8000-00000000000a"}
-	carried := &Landing{State: LandingPending, Settlement: SettlementCarried}
+	n := &model.Notice{ID: "ae000000-0000-4000-8000-00000000000a"}
+	carried := &brokerstate.Landing{State: model.LandingPending, Settlement: brokerstate.SettlementCarried}
 	cases := []struct {
 		name string
-		r    Record
+		r    brokerstate.Record
 		v2   int
 		half bool
 	}{
-		{"plain", Record{ID: id, Title: title, State: StateSuccess, Notice: n}, 777, false},
-		{"committed branch", Record{ID: id, Title: title, State: StateSuccess, Notice: n, Worktree: wt,
+		{"plain", brokerstate.Record{ID: id, Title: title, State: model.StateSuccess, Notice: n}, 777, false},
+		{"committed branch", brokerstate.Record{ID: id, Title: title, State: model.StateSuccess, Notice: n, Worktree: wt,
 			Landing: carried}, 1058, true},
-		{"committed branch, 2 leftovers", Record{ID: id, Title: title, State: StateSuccess, Notice: n,
+		{"committed branch, 2 leftovers", brokerstate.Record{ID: id, Title: title, State: model.StateSuccess, Notice: n,
 			Worktree: wt, Landing: carried, Result: &taskdir.Result{Status: "success",
 				Leftovers: []work.Leftover{{Title: "a"}, {Title: "b"}}}}, 1087, false},
-		{"empty branch", Record{ID: id, Title: title, State: StateSuccess, Notice: n, Worktree: wt,
-			Landing: &Landing{State: LandingPending, Settlement: SettlementEmpty}}, 1073, false},
-		{"timeout", Record{ID: id, Title: title, State: StateTimeout, Notice: n, Claims: []string{"a/"}}, 822, false},
+		{"empty branch", brokerstate.Record{ID: id, Title: title, State: model.StateSuccess, Notice: n, Worktree: wt,
+			Landing: &brokerstate.Landing{State: model.LandingPending, Settlement: brokerstate.SettlementEmpty}}, 1073, false},
+		{"timeout", brokerstate.Record{ID: id, Title: title, State: model.StateTimeout, Notice: n, Claims: []string{"a/"}}, 822, false},
 	}
 	for _, c := range cases {
 		wire, err := b.NoticeWire(context.Background(), c.r)
 		if err != nil {
 			t.Fatal(err)
 		}
-		short, err := ReminderWire(c.r)
+		short, err := beatsvc.ReminderWire(c.r)
 		if err != nil {
 			t.Fatal(err)
 		}

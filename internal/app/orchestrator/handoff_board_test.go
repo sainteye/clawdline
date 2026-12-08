@@ -10,6 +10,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
@@ -47,7 +49,7 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 			if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 				return err
 			}
-			return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: tc.id,
+			return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: dispatchsvc.NewUUID(), WorkID: tc.id,
 				Mode: "existing_session", SessionID: rootConversation, TerminalID: "%1", Assistant: "claude",
 				State: "active", HumanActor: "person", CreatedAt: now, UpdatedAt: now})
 		}); err != nil {
@@ -55,16 +57,16 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 		}
 	}
 	if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: pending,
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: dispatchsvc.NewUUID(), WorkID: pending,
 			Mode: "new_session", State: "assigning", HumanActor: "person", CreatedAt: now, UpdatedAt: now})
 	}); err != nil {
 		t.Fatal(err)
 	}
 	id := "7bd00000-0000-4000-8000-000000000010"
-	h := Handoff{ID: id, State: HandoffDelivered, ProjectDir: project, FromSession: rootConversation,
+	h := brokerstate.Handoff{ID: id, State: brokerstate.HandoffDelivered, ProjectDir: project, FromSession: rootConversation,
 		Assistant: "claude", BoardItems: []string{owned, other, closed, verifying, pending},
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
+	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, brokerstate.HandoffDelivered, h, "handoff.delivered", now); err != nil {
 		t.Fatal(err)
 	}
 	to := "7bd00000-0000-4000-8000-000000000020"
@@ -116,9 +118,9 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 func TestFailedHandoffCannotTransferBoardWork(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "7bd00000-0000-4000-8000-000000000030"
-	h := Handoff{ID: id, State: HandoffSpawnFailed, BoardItems: []string{"7bd00000-0000-4000-8000-000000000031"},
+	h := brokerstate.Handoff{ID: id, State: brokerstate.HandoffSpawnFailed, BoardItems: []string{"7bd00000-0000-4000-8000-000000000031"},
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, HandoffSpawnFailed, h, "handoff.spawn_failed", time.Now()); err != nil {
+	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, brokerstate.HandoffSpawnFailed, h, "handoff.spawn_failed", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	to := "7bd00000-0000-4000-8000-000000000020"
@@ -281,10 +283,10 @@ func (f *handoffMessageBoardFixture) open(board string) {
 	f.t.Helper()
 	yes := true
 	summary := "## Goal\nCarry the review forward.\n\n## Verified decisions\nUse the current build.\n\n## Blockers\nNone.\n\n## Evidence\n- docs/acceptance.md\n\n## Next step\nRead the evidence.\n"
-	request := HandoffRequest{ID: "7bd00000-0000-4000-8000-000000000046", ProjectDir: f.project.Key,
+	request := dispatchsvc.HandoffRequest{ID: "7bd00000-0000-4000-8000-000000000046", ProjectDir: f.project.Key,
 		FromSession: rootConversation, Assistant: "codex", Plain: &yes, Milestone: &yes, Summary: &summary}
 	h, _, err := f.b.OpenHandoff(f.ctx, request)
-	if err != nil || h.State != HandoffDelivered {
+	if err != nil || h.State != brokerstate.HandoffDelivered {
 		f.t.Fatalf("handoff: state=%s failure=%s err=%v", h.State, h.Failure, err)
 	}
 	if board == "" {

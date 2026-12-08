@@ -11,7 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -47,7 +47,7 @@ func TestPersonCloseRecordsOnlyTheBoundRootExecutor(t *testing.T) {
 	p := &intOrchPane{item: session.Session{ID: "%4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		State: session.StateIdle, PID: os.Getpid(), TTY: "ttys004", ConversationID: "20000000-0000-4000-8000-000000000002"}}
 	s := intOrchPaneServer(t, p)
-	a := orchestrator.RootAssignment{ID: "10000000-0000-4000-8000-000000000001", State: orchestrator.AssignmentBriefed,
+	a := model.RootAssignment{ID: "10000000-0000-4000-8000-000000000001", State: model.AssignmentBriefed,
 		Assistant: "claude", ProjectDir: t.TempDir(), BriefedAt: start.Unix() + 1,
 		BriefPath: s.broker.AssignmentRoot() + "/brief/ASSIGNMENT.md"}
 	withExecutor := intOrchAsJSON(t, a)

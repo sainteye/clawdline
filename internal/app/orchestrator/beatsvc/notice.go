@@ -328,7 +328,7 @@ func leftoversOf(r brokerstate.Record) []work.Leftover {
 // the pull path: a root reads its own list at every turn boundary, so a line it
 // never saw typed still reaches it at its next one.
 func (b *Service) RootCompletions(ctx context.Context, conversation string) ([]outboxsvc.Completion[brokerstate.Record], error) {
-	all, err := b.runtime.Completions(ctx, false)
+	all, err := b.tasks.Completions(ctx, false)
 	if err != nil {
 		return nil, err
 	}

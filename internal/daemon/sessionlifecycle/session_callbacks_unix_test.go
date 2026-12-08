@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -22,12 +24,12 @@ func TestTheCallbackShellRouteKeepsOwnershipAndCompletionReceipts(t *testing.T) 
 	s.broker.Resources.Git = git.New()
 	ctx := context.Background()
 	id := "c5100000-0000-4000-8000-000000000001"
-	_, err := s.broker.StartCallback(ctx, orchestrator.CallbackRequest{TaskID: id, Title: "Verify background output", Argv: []string{"sh", "-c", "printf 'background ready\\n'"}, Dir: t.TempDir(), TimeoutMinutes: 5, Root: orchestrator.RootRef{SessionID: s.row.ConversationID, Assistant: "claude"}})
+	_, err := s.broker.StartCallback(ctx, dispatchsvc.CallbackRequest{TaskID: id, Title: "Verify background output", Argv: []string{"sh", "-c", "printf 'background ready\\n'"}, Dir: t.TempDir(), TimeoutMinutes: 5, Root: model.RootRef{SessionID: s.row.ConversationID, Assistant: "claude"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	var before orchestrator.Record
+	var before brokerstate.Record
 	for {
 		before, _, err = s.broker.Record(ctx, id)
 		if err != nil {

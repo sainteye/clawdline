@@ -10,6 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -59,7 +64,7 @@ func eventCount(t *testing.T, dir, id, kind string) int {
 }
 
 func refusalReason(err error) string {
-	ref, ok := err.(Refusal)
+	ref, ok := err.(model.Refusal)
 	if !ok {
 		return ""
 	}
@@ -69,19 +74,19 @@ func refusalReason(err error) string {
 
 // isolatedTask stores a briefed isolated task whose delivery branch is cut at
 // the repository's current HEAD, the way planWorktree records one.
-func isolatedTask(t *testing.T, b *Broker, ctx context.Context, repo, id string) Record {
+func isolatedTask(t *testing.T, b *Broker, ctx context.Context, repo, id string) brokerstate.Record {
 	t.Helper()
 	base := gitIn(t, repo, "rev-parse", "HEAD")
-	gitIn(t, repo, "branch", BranchName(id), base)
-	r := Record{
-		Protocol: Protocol, ID: id, Assistant: "claude", Title: "w3", State: StateBriefed,
+	gitIn(t, repo, "branch", resourcesvc.BranchName(id), base)
+	r := brokerstate.Record{
+		Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "w3", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"}, ProjectDir: repo, Repository: repo,
-		Isolation: IsolationWorktree, LeaseScope: LeaseWorktree,
-		Worktree: &Worktree{Repository: repo, Path: filepath.Join(b.Dir, "wt", id), Branch: BranchName(id),
+		Isolation: brokerstate.IsolationWorktree, LeaseScope: brokerstate.LeaseWorktree,
+		Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Dir, "wt", id), Branch: resourcesvc.BranchName(id),
 			Base: base, Head: base},
-		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"},
+		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -96,8 +101,8 @@ func onBranch(t *testing.T, repo, branch, name string) string {
 	return c
 }
 
-func land(b *Broker, ctx context.Context, id, state, target, commit string) (Record, error) {
-	return b.Land(ctx, id, LandingRequest{State: state, Target: target, Commit: commit, Machine: true})
+func land(b *Broker, ctx context.Context, id, state, target, commit string) (brokerstate.Record, error) {
+	return b.Land(ctx, id, brokerstate.LandingRequest{State: state, Target: target, Commit: commit, Machine: true})
 }
 
 // cutover A5 with D51, for an isolated task; D18 on the same record; G17.
@@ -107,35 +112,35 @@ func TestAnIsolatedLandingProvesItsOwnDelivery(t *testing.T) {
 	id := "d3000001-0000-4000-8000-000000000001"
 	r := isolatedTask(t, b, ctx, repo, id)
 	base := r.Worktree.Base
-	delivery := onBranch(t, repo, BranchName(id), "work.go")
+	delivery := onBranch(t, repo, resourcesvc.BranchName(id), "work.go")
 
 	// G17: settling records what the branch holds. Before W3 the head was
 	// written once, as the base, and never again.
-	settled, err := b.Settle(ctx, id, StateSuccess, "done", nil)
+	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if settled.Worktree.Head != delivery {
 		t.Fatalf("settled head = %q, want the branch's commit %q (base %q)", settled.Worktree.Head, delivery, base)
 	}
-	if settled.Landing == nil || settled.Landing.State != LandingPending || settled.Landing.Target != "" {
+	if settled.Landing == nil || settled.Landing.State != model.LandingPending || settled.Landing.Target != "" {
 		t.Fatalf("landing opened as %+v, want pending with no target (D19)", settled.Landing)
 	}
 
 	// A5: a commit the target does not contain is refused. The delivery is
 	// not on main yet.
 	if _, err := land(b, ctx, id, "landed", "main", delivery); refusalCode(err) != "unverified_landing" ||
-		refusalReason(err) != UnverifiedNotOn {
+		refusalReason(err) != beatsvc.UnverifiedNotOn {
 		t.Fatalf("landing a commit main does not contain answered %v, want unverified_landing/not_on_target", err)
 	}
 
-	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", BranchName(id))
+	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", resourcesvc.BranchName(id))
 	merge := gitIn(t, repo, "rev-parse", "HEAD")
 
 	// D51: the base is on main — it always is — and is refused by name. This
 	// is exactly the request the first version accepted.
 	if _, err := land(b, ctx, id, "landed", "main", base); refusalCode(err) != "unverified_landing" ||
-		refusalReason(err) != UnverifiedPredates {
+		refusalReason(err) != beatsvc.UnverifiedPredates {
 		t.Fatalf("landing the task's own base answered %v, want unverified_landing/predates_dispatch", err)
 	}
 	before := rawRecord(t, b.Dir, id)
@@ -146,7 +151,7 @@ func TestAnIsolatedLandingProvesItsOwnDelivery(t *testing.T) {
 		t.Fatalf("the real delivery was refused: %v", err)
 	}
 	l := landed.Landing
-	if l.State != LandingLanded || l.Commit != merge || l.DeliveryHead != delivery || l.Base != base ||
+	if l.State != model.LandingLanded || l.Commit != merge || l.DeliveryHead != delivery || l.Base != base ||
 		l.TargetCommit != merge || l.Target != "main" || l.CorrectedFrom != nil {
 		t.Fatalf("landing = %+v", l)
 	}
@@ -186,7 +191,7 @@ func TestAnIsolatedLandingProvesItsOwnDelivery(t *testing.T) {
 	// D18: a different commit that fails the gate is refused, and the record
 	// is exactly as it was.
 	standing := rawRecord(t, b.Dir, id)
-	if _, err := land(b, ctx, id, "landed", "main", base); refusalReason(err) != UnverifiedPredates {
+	if _, err := land(b, ctx, id, "landed", "main", base); refusalReason(err) != beatsvc.UnverifiedPredates {
 		t.Fatalf("correcting to the base answered %v", err)
 	}
 	if got := rawRecord(t, b.Dir, id); got != standing {
@@ -209,19 +214,19 @@ func TestAnEmptyDeliveryCannotBeLanded(t *testing.T) {
 	repo := gitRepo(t)
 	id := "d3000002-0000-4000-8000-000000000002"
 	r := isolatedTask(t, b, ctx, repo, id)
-	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	other := commitFile(t, repo, "someone-else.go", "x\n")
 
 	_, err := land(b, ctx, id, "landed", "main", other)
-	if refusalReason(err) != UnverifiedNothing {
+	if refusalReason(err) != beatsvc.UnverifiedNothing {
 		t.Fatalf("landing someone else's commit for an empty delivery answered %v, want nothing_delivered", err)
 	}
 	// The control: once the branch carries work and main has it, the same
 	// route with the same target accepts it.
-	delivery := onBranch(t, repo, BranchName(id), "work.go")
-	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", BranchName(id))
+	delivery := onBranch(t, repo, resourcesvc.BranchName(id), "work.go")
+	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", resourcesvc.BranchName(id))
 	merge := gitIn(t, repo, "rev-parse", "HEAD")
 	landed, err := land(b, ctx, id, "landed", "main", merge)
 	if err != nil {
@@ -233,7 +238,7 @@ func TestAnEmptyDeliveryCannotBeLanded(t *testing.T) {
 		t.Fatalf("delivery head %q, worktree head %q, want %q", landed.Landing.DeliveryHead, landed.Worktree.Head, delivery)
 	}
 	// A commit on main that does not carry the delivery is not it.
-	if _, err := land(b, ctx, id, "landed", "main", other); refusalReason(err) != UnverifiedNotCarried {
+	if _, err := land(b, ctx, id, "landed", "main", other); refusalReason(err) != beatsvc.UnverifiedNotCarried {
 		t.Fatalf("correcting to a commit without the delivery answered %v", err)
 	}
 }
@@ -248,23 +253,23 @@ func TestAnIncorporatedLandingIsBackedByAnotherTasksLanding(t *testing.T) {
 	carrierID := "d3000010-0000-4000-8000-000000000010"
 
 	original := isolatedTask(t, b, ctx, repo, originalID)
-	delivery := onBranch(t, repo, BranchName(originalID), "original.go")
-	if _, err := b.Settle(ctx, originalID, StateSuccess, "done", nil); err != nil {
+	delivery := onBranch(t, repo, resourcesvc.BranchName(originalID), "original.go")
+	if _, err := b.Settle(ctx, originalID, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 
 	carrier := isolatedTask(t, b, ctx, repo, carrierID)
-	carrierDelivery := onBranch(t, repo, BranchName(carrierID), "integrated.go")
-	if _, err := b.Settle(ctx, carrierID, StateSuccess, "integrated", nil); err != nil {
+	carrierDelivery := onBranch(t, repo, resourcesvc.BranchName(carrierID), "integrated.go")
+	if _, err := b.Settle(ctx, carrierID, model.StateSuccess, "integrated", nil); err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "integrate", BranchName(carrierID))
+	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "integrate", resourcesvc.BranchName(carrierID))
 	merge := gitIn(t, repo, "rev-parse", "HEAD")
 	if _, err := land(b, ctx, carrierID, "landed", "main", merge); err != nil {
 		t.Fatalf("carrier landing: %v", err)
 	}
 
-	request := LandingRequest{State: "incorporated", Target: "main", Commit: merge,
+	request := brokerstate.LandingRequest{State: "incorporated", Target: "main", Commit: merge,
 		CarrierTask: carrierID, Note: "the integration task resolved both deliveries", Machine: true}
 	untrusted := request
 	untrusted.Machine, untrusted.Secret = false, "s"
@@ -276,7 +281,7 @@ func TestAnIncorporatedLandingIsBackedByAnotherTasksLanding(t *testing.T) {
 		t.Fatalf("incorporated landing: %v", err)
 	}
 	l := got.Landing
-	if l.State != LandingIncorporated || l.CarrierTask != carrierID || l.Commit != merge ||
+	if l.State != model.LandingIncorporated || l.CarrierTask != carrierID || l.Commit != merge ||
 		l.Target != "main" || l.DeliveryHead != delivery || l.Base != original.Worktree.Base ||
 		l.TargetCommit != merge || l.Repo != repo {
 		t.Fatalf("incorporated landing = %+v", l)
@@ -300,26 +305,26 @@ func TestAnIncorporatedLandingIsBackedByAnotherTasksLanding(t *testing.T) {
 	// exact target and commit.
 	badID := "d3000011-0000-4000-8000-000000000011"
 	bad := isolatedTask(t, b, ctx, repo, badID)
-	_ = onBranch(t, repo, BranchName(badID), "pending.go")
-	if _, err := b.Settle(ctx, badID, StateSuccess, "pending", nil); err != nil {
+	_ = onBranch(t, repo, resourcesvc.BranchName(badID), "pending.go")
+	if _, err := b.Settle(ctx, badID, model.StateSuccess, "pending", nil); err != nil {
 		t.Fatal(err)
 	}
 	otherID := "d3000012-0000-4000-8000-000000000012"
 	other := isolatedTask(t, b, ctx, repo, otherID)
-	_ = onBranch(t, repo, BranchName(otherID), "other.go")
-	if _, err := b.Settle(ctx, otherID, StateSuccess, "done", nil); err != nil {
+	_ = onBranch(t, repo, resourcesvc.BranchName(otherID), "other.go")
+	if _, err := b.Settle(ctx, otherID, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
 		name string
-		req  LandingRequest
+		req  brokerstate.LandingRequest
 		want string
 	}{
-		{"missing carrier", LandingRequest{State: "incorporated", Target: "main", Commit: merge, Machine: true}, "carrier_required"},
-		{"self", LandingRequest{State: "incorporated", Target: "main", Commit: merge, CarrierTask: other.ID, Note: "checked", Machine: true}, "carrier_is_delivery"},
-		{"pending carrier", LandingRequest{State: "incorporated", Target: "main", Commit: merge, CarrierTask: bad.ID, Note: "checked", Machine: true}, "carrier_not_landed"},
-		{"wrong target", LandingRequest{State: "incorporated", Target: "release", Commit: merge, CarrierTask: carrier.ID, Note: "checked", Machine: true}, "carrier_target_mismatch"},
-		{"wrong commit", LandingRequest{State: "incorporated", Target: "main", Commit: carrierDelivery, CarrierTask: carrier.ID, Note: "checked", Machine: true}, "carrier_commit_mismatch"},
+		{"missing carrier", brokerstate.LandingRequest{State: "incorporated", Target: "main", Commit: merge, Machine: true}, "carrier_required"},
+		{"self", brokerstate.LandingRequest{State: "incorporated", Target: "main", Commit: merge, CarrierTask: other.ID, Note: "checked", Machine: true}, "carrier_is_delivery"},
+		{"pending carrier", brokerstate.LandingRequest{State: "incorporated", Target: "main", Commit: merge, CarrierTask: bad.ID, Note: "checked", Machine: true}, "carrier_not_landed"},
+		{"wrong target", brokerstate.LandingRequest{State: "incorporated", Target: "release", Commit: merge, CarrierTask: carrier.ID, Note: "checked", Machine: true}, "carrier_target_mismatch"},
+		{"wrong commit", brokerstate.LandingRequest{State: "incorporated", Target: "main", Commit: carrierDelivery, CarrierTask: carrier.ID, Note: "checked", Machine: true}, "carrier_commit_mismatch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := b.Land(ctx, otherID, tc.req); refusalReason(err) != tc.want {
@@ -327,7 +332,7 @@ func TestAnIncorporatedLandingIsBackedByAnotherTasksLanding(t *testing.T) {
 			}
 		})
 	}
-	if _, err := b.Land(ctx, otherID, LandingRequest{State: "incorporated", Target: "main", Commit: merge,
+	if _, err := b.Land(ctx, otherID, brokerstate.LandingRequest{State: "incorporated", Target: "main", Commit: merge,
 		CarrierTask: carrier.ID, Machine: true}); refusalCode(err) != "bad_request" {
 		t.Fatalf("an incorporation with no semantic note answered %v", err)
 	}
@@ -347,7 +352,7 @@ func TestASharedCheckoutLandingMustPostdateItsDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,20 +361,20 @@ func TestASharedCheckoutLandingMustPostdateItsDispatch(t *testing.T) {
 	}
 	if !out.Record.State.Terminal() {
 		// No terminal in a test: the tab does not open and the task settles.
-		if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	for _, stale := range []string{base, earlier} {
-		if _, err := land(b, ctx, id, "landed", "main", stale); refusalReason(err) != UnverifiedPredates {
+		if _, err := land(b, ctx, id, "landed", "main", stale); refusalReason(err) != beatsvc.UnverifiedPredates {
 			t.Fatalf("landing %s, already there at dispatch, answered %v, want predates_dispatch", stale[:7], err)
 		}
 	}
 	gitIn(t, repo, "checkout", "-q", "-b", "side")
 	side := commitFile(t, repo, "side.go", "side\n")
 	gitIn(t, repo, "checkout", "-q", "main")
-	if _, err := land(b, ctx, id, "landed", "main", side); refusalReason(err) != UnverifiedNotOn {
+	if _, err := land(b, ctx, id, "landed", "main", side); refusalReason(err) != beatsvc.UnverifiedNotOn {
 		t.Fatalf("landing a commit main does not contain answered %v, want not_on_target", err)
 	}
 	// The control: a commit made on main after the dispatch.
@@ -389,17 +394,17 @@ func TestALandingWithNoRecordedBaseIsRefused(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	repo := gitRepo(t)
 	id := "d3000004-0000-4000-8000-000000000004"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "pre-W3", State: StateBriefed,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "pre-W3", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"}, ProjectDir: repo, Repository: repo,
-		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	work := commitFile(t, repo, "a.go", "package a // changed\n")
-	if _, err := land(b, ctx, id, "landed", "main", work); refusalReason(err) != UnverifiedBase {
+	if _, err := land(b, ctx, id, "landed", "main", work); refusalReason(err) != beatsvc.UnverifiedBase {
 		t.Fatalf("landing a task with no recorded base answered %v, want base_unknown", err)
 	}
 	// It can still be closed by the states that prove nothing about git.
@@ -414,17 +419,17 @@ func TestASettledDeclarationIsCorrectedNotOverwritten(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "d3000005-0000-4000-8000-000000000005"
 	finished(t, b, ctx, id)
-	if _, err := b.Land(ctx, id, LandingRequest{State: "abandoned", Note: "superseded", Machine: true}); err != nil {
+	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "abandoned", Note: "superseded", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	written := rawRecord(t, b.Dir, id)
-	if _, err := b.Land(ctx, id, LandingRequest{State: "abandoned", Machine: true}); err != nil {
+	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "abandoned", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := rawRecord(t, b.Dir, id); got != written {
 		t.Fatal("an identical resend of a settled declaration wrote the record")
 	}
-	r, err := b.Land(ctx, id, LandingRequest{State: "abandoned", Note: "replaced by d3000006", Machine: true})
+	r, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "abandoned", Note: "replaced by d3000006", Machine: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +440,7 @@ func TestASettledDeclarationIsCorrectedNotOverwritten(t *testing.T) {
 	if n := eventCount(t, b.Dir, id, "landing.corrected"); n != 1 {
 		t.Fatalf("landing.corrected = %d", n)
 	}
-	if _, err := b.Land(ctx, id, LandingRequest{State: "nothing_to_land", Machine: true}); refusalCode(err) != "invalid_transition" {
+	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "nothing_to_land", Machine: true}); refusalCode(err) != "invalid_transition" {
 		t.Fatalf("moving a settled landing to another state answered %v", err)
 	}
 }
@@ -449,23 +454,23 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 	r := isolatedTask(t, b, ctx, repo, id)
 	// The task's checkout, on disk and clean: the case in which the first
 	// version filed a merged branch as droppable.
-	gitIn(t, repo, "worktree", "add", "-q", r.Worktree.Path, BranchName(id))
+	gitIn(t, repo, "worktree", "add", "-q", r.Worktree.Path, resourcesvc.BranchName(id))
 	delivery := commitFile(t, r.Worktree.Path, "work.go", "work\n")
-	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	// Merged into the main checkout's HEAD, which is what the first version
 	// asked about: it filed this row as settled on no decision of anybody's.
-	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", BranchName(id))
+	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", resourcesvc.BranchName(id))
 	merge := gitIn(t, repo, "rev-parse", "HEAD")
 
-	row := func() (InventoryRow, map[string]any) {
+	row := func() (beatsvc.InventoryRow, map[string]any) {
 		t.Helper()
 		inv, err := b.ReadInventory(ctx, repo, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, item := range InventoryPayload(inv)["unlanded"].([]map[string]any) {
+		for _, item := range brokerstate.InventoryPayload(inv)["unlanded"].([]map[string]any) {
 			if item["task"] == id {
 				for _, r := range inv.Unlanded {
 					if r.Task == id {
@@ -475,7 +480,7 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 			}
 		}
 		t.Fatalf("task not unlanded: live %d unlanded %d droppable %d", len(inv.Live), len(inv.Unlanded), len(inv.Droppable))
-		return InventoryRow{}, nil
+		return beatsvc.InventoryRow{}, nil
 	}
 	u, wire := row()
 	if u.Target != "" || u.Merged != nil || wire["target"] != nil || wire["merged"] != nil {
@@ -488,7 +493,7 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 	// The root names a target the delivery is not on: false, and asked of
 	// that branch — not of HEAD, which has it.
 	gitIn(t, repo, "branch", "release", u.Head+"~1")
-	if _, err := b.Land(ctx, id, LandingRequest{State: "pending", Target: "release", Machine: true}); err != nil {
+	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "pending", Target: "release", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	u, wire = row()
@@ -497,7 +502,7 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 	}
 	// Named main, which has it: true — and still unlanded, because the
 	// record says pending and the record is the one answer (D01).
-	if _, err := b.Land(ctx, id, LandingRequest{State: "pending", Target: "main", Machine: true}); err != nil {
+	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "pending", Target: "main", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	u, wire = row()
@@ -528,7 +533,7 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 			t.Fatalf("droppable with no reading of the machine: %+v", d)
 		}
 	}
-	if _, err := b.Mutate(ctx, id, "task.test", func(r *Record) error {
+	if _, err := b.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
 		r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
 		return nil
 	}); err != nil {
@@ -542,7 +547,7 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 	}
 	dropped := false
 	for _, d := range inv.Droppable {
-		dropped = dropped || (d.Task == id && d.Why == WhyMergedClean)
+		dropped = dropped || (d.Task == id && d.Why == beatsvc.WhyMergedClean)
 	}
 	if !dropped {
 		t.Fatalf("a landed, merged, clean checkout is not droppable: %+v", inv.Droppable)
@@ -554,17 +559,17 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 func TestAPendingLandingSaysWhetherItsOwnerIsHere(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "d3000008-0000-4000-8000-000000000008"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"},
-		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	settled, err := b.Settle(ctx, id, StateSuccess, "done", nil)
+	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := b.Obligation(settled); got != ObligationUnknown {
+	if got := b.Obligation(settled); got != model.ObligationUnknown {
 		t.Fatalf("before any reading: %q, want pending_unknown", got)
 	}
 
@@ -575,12 +580,12 @@ func TestAPendingLandingSaysWhetherItsOwnerIsHere(t *testing.T) {
 		name     string
 		sessions []session.Session
 		ps       bool
-		want     Obligation
+		want     model.Obligation
 	}{
-		{"root running", []session.Session{root, other}, false, ObligationLive},
-		{"process table complete, every assistant named, root absent", []session.Session{other}, true, ObligationOrphaned},
-		{"root absent, one assistant nobody can name", []session.Session{other, anonymous}, true, ObligationUnknown},
-		{"root absent, process table incomplete", []session.Session{other}, false, ObligationUnknown},
+		{"root running", []session.Session{root, other}, false, model.ObligationLive},
+		{"process table complete, every assistant named, root absent", []session.Session{other}, true, model.ObligationOrphaned},
+		{"root absent, one assistant nobody can name", []session.Session{other, anonymous}, true, model.ObligationUnknown},
+		{"root absent, process table incomplete", []session.Session{other}, false, model.ObligationUnknown},
 	}
 	stored := rawRecord(t, b.Dir, id)
 	for _, c := range cases {
@@ -600,7 +605,7 @@ func TestAPendingLandingSaysWhetherItsOwnerIsHere(t *testing.T) {
 
 	// A reading that has gone stale answers nothing.
 	b.Clock = func() time.Time { return time.Now().Add(presenceFresh + time.Second) }
-	if got := b.Obligation(settled); got != ObligationUnknown {
+	if got := b.Obligation(settled); got != model.ObligationUnknown {
 		t.Fatalf("stale reading: %q, want pending_unknown", got)
 	}
 	b.Clock = nil
@@ -608,12 +613,12 @@ func TestAPendingLandingSaysWhetherItsOwnerIsHere(t *testing.T) {
 	// No root at all: nothing on this machine owes it.
 	detached := settled
 	detached.Root = nil
-	if got := b.Obligation(detached); got != ObligationOrphaned {
+	if got := b.Obligation(detached); got != model.ObligationOrphaned {
 		t.Fatalf("no root: %q", got)
 	}
 	// Any other landing state is not pending, and has no obligation.
 	done := settled
-	done.Landing = &Landing{State: LandingAbandoned}
+	done.Landing = &brokerstate.Landing{State: model.LandingAbandoned}
 	if got := b.Obligation(done); got != "" {
 		t.Fatalf("abandoned: %q", got)
 	}

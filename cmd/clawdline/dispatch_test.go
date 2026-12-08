@@ -13,6 +13,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 const (
@@ -328,8 +331,8 @@ func TestCLIBriefPassesDaemonProjectAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			broker := orchestrator.New(orchestrator.Config{
-				Ledger: &orchestrator.TaskLedger{
-					Resources: orchestrator.ResourceService{Tasks: taskdir.Root{Dir: w.root}},
+				Ledger: &brokerstate.TaskLedger{
+					Resources: resourcesvc.Service{Tasks: taskdir.Root{Dir: w.root}},
 				},
 			})
 			record, err := broker.ReadDraft(dispatchID)
@@ -340,7 +343,7 @@ func TestCLIBriefPassesDaemonProjectAdmission(t *testing.T) {
 				if record.Root == nil || record.Root.ProjectDir != project {
 					t.Fatalf("admitted root = %+v", record.Root)
 				}
-			} else if ref, ok := err.(orchestrator.Refusal); !ok || ref.Code != tc.want {
+			} else if ref, ok := err.(model.Refusal); !ok || ref.Code != tc.want {
 				t.Fatalf("admission = %v, want %s", err, tc.want)
 			}
 		})

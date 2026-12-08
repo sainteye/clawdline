@@ -20,6 +20,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	appschedules "github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -62,17 +64,17 @@ func cloudStandIn(t *testing.T) *standIn {
 	}
 	t.Cleanup(func() { st.Close() })
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(state), Git: git.New()},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(state), Git: git.New()},
 			Dir:       state,
 		},
-		Host: orchestrator.SessionHost{
+		Host: brokerstate.SessionHost{
 			Launcher: oneTmuxPane{pane: "%99"},
 			Live: func(context.Context) []session.Session {
 				return []session.Session{{ID: "%99", Assistant: session.AssistantClaude}}
 			},
-			TerminalIO: &orchestrator.TerminalPortFuncs{
+			TerminalIO: &brokerstate.TerminalPortFuncs{
 				OnType: func(context.Context, string, string) error { return nil },
 			},
 		},

@@ -7,13 +7,15 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 const workerReminderMessagePrefix = "work-child-reminder-"
 
-func (b *BrokerWorkBridge) SyncWorkerReminder(ctx context.Context, d orchestrator.WorkerReminder, owner orchestrator.AssistantOwner) (pa.WorkLink, string, error) {
+func (b *BrokerWorkBridge) SyncWorkerReminder(ctx context.Context, d botsvc.WorkerReminder, owner model.AssistantOwner) (pa.WorkLink, string, error) {
 	unlock := b.lockProjection(owner.Fence.Key)
 	defer unlock()
 	r, _, err := b.o.Broker.Record(ctx, d.TaskID)
@@ -76,14 +78,14 @@ func (b *BrokerWorkBridge) SyncWorkerReminder(ctx context.Context, d orchestrato
 	return link, id, err
 }
 
-func workerReminderText(d orchestrator.WorkerReminder, title string) string {
+func workerReminderText(d botsvc.WorkerReminder, title string) string {
 	copy := func(key string, args map[string]string) string {
 		return productcopy.Format(d.Language, "worker_reminder."+key, args)
 	}
 	stateKey := string(d.State)
-	if d.Conditions&orchestrator.WorkerUnreportedStuck != 0 {
+	if d.Conditions&model.WorkerUnreportedStuck != 0 {
 		stateKey = "stuck"
-	} else if d.Conditions&orchestrator.WorkerUnreportedEarlyIdle != 0 {
+	} else if d.Conditions&model.WorkerUnreportedEarlyIdle != 0 {
 		stateKey = "early_idle"
 	}
 	if stateKey == "" {
@@ -93,7 +95,7 @@ func workerReminderText(d orchestrator.WorkerReminder, title string) string {
 	lines := []string{copy("notice", map[string]string{
 		"title": title, "id": d.TaskID, "round": strconv.Itoa(d.Round), "state": state,
 	})}
-	if d.DeliveryUnknown || d.Conditions&orchestrator.WorkerUnreportedDeliveryUnknown != 0 {
+	if d.DeliveryUnknown || d.Conditions&model.WorkerUnreportedDeliveryUnknown != 0 {
 		lines = append(lines, copy("delivery_unknown", nil))
 	}
 	if d.Tail != "" {
@@ -113,13 +115,13 @@ func (r *Engine) WakeWorkerReminder(ctx context.Context, link pa.WorkLink, messa
 }
 
 // workerReminderReason names the condition a person most needs to know.
-func workerReminderReason(d orchestrator.WorkerReminder) string {
+func workerReminderReason(d botsvc.WorkerReminder) string {
 	switch {
-	case d.Conditions&orchestrator.WorkerUnreportedStuck != 0:
+	case d.Conditions&model.WorkerUnreportedStuck != 0:
 		return "stuck"
-	case d.DeliveryUnknown || d.Conditions&orchestrator.WorkerUnreportedDeliveryUnknown != 0:
+	case d.DeliveryUnknown || d.Conditions&model.WorkerUnreportedDeliveryUnknown != 0:
 		return "delivery_unknown"
-	case d.Conditions&orchestrator.WorkerUnreportedEarlyIdle != 0:
+	case d.Conditions&model.WorkerUnreportedEarlyIdle != 0:
 		return "early_idle"
 	default:
 		return "idle"

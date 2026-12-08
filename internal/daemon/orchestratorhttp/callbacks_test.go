@@ -12,7 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -67,7 +67,7 @@ func TestTheCallbackRouteStartsACommandForTheOrchestratorTokenOnly(t *testing.T)
 			t.Fatal(err)
 		}
 		if record.State.Terminal() {
-			if record.State != orchestrator.StateSuccess {
+			if record.State != model.StateSuccess {
 				t.Fatalf("callback settled as %s: %s", record.State, record.Verdict)
 			}
 			break

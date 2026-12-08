@@ -19,6 +19,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -28,7 +34,7 @@ func TestBotReviewGetsItsFullWindowAfterLateReport(t *testing.T) {
 	now := time.Now()
 	b.Clock = func() time.Time { return now }
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
-	if _, err := b.Mutate(ctx, r.ID, "test.legacy", func(r *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.legacy", func(r *brokerstate.Record) error {
 		r.TimeoutMinutes = 60
 		return nil
 	}); err != nil {
@@ -59,7 +65,7 @@ func TestBotReviewExpiryDoesNotFollowTheWorkerIntoANewRound(t *testing.T) {
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
 	now = now.Add(pa.WorkDispatcherWaitLimit - time.Second)
 	termIO(b).OnType = func(context.Context, string, string) error { return nil }
-	if receipt, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue the work.", "after-a-long-review"); err != nil || receipt.Stage != StageDelivered {
+	if receipt, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue the work.", "after-a-long-review"); err != nil || receipt.Stage != outboxsvc.StageDelivered {
 		t.Fatalf("review could not continue before its deadline: %+v %v", receipt, err)
 	}
 	now = now.Add(2 * time.Second)
@@ -92,7 +98,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 			worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}
 			b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
 			var wakes []pa.WorkLink
-			testBridge(b).OnWorkCompleted = func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+			testBridge(b).OnWorkCompleted = func(_ context.Context, snapshot botsvc.AssistantWorkSnapshot) error {
 				wakes = append(wakes, snapshot.Link)
 				return nil
 			}
@@ -119,7 +125,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 			if strings.Contains(string(brief), "--report-round 1") {
 				sendAssistantRoundReport(t, b, ctx, r, secret, 1)
 			} else {
-				body, err := json.Marshal(map[string]any{"task_id": id, "clawdline_protocol": Protocol, "status": "success", "summary": "First result", "task_secret": secret})
+				body, err := json.Marshal(map[string]any{"task_id": id, "clawdline_protocol": brokerstate.Protocol, "status": "success", "summary": "First result", "task_secret": secret})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -147,7 +153,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || reply.Stage != StageDelivered || !strings.Contains(typed, "--report-round 2") ||
+			if err != nil || reply.Stage != outboxsvc.StageDelivered || !strings.Contains(typed, "--report-round 2") ||
 				len(wakes) != 1 || wakes[0].State != pa.WorkAwaitingDispatcher || wakes[0].WorkerSession != worker.ConversationID {
 				t.Fatalf("message after default report: %+v %v; typed %q; published %+v", reply, err, typed, wakes)
 			}
@@ -156,7 +162,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 	}
 }
 
-func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.WorkRequest) (Record, string, session.Session) {
+func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.WorkRequest) (brokerstate.Record, string, session.Session) {
 	t.Helper()
 	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": true}); err != nil {
 		t.Fatal(err)
@@ -164,7 +170,7 @@ func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.Wor
 	worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}
 	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
 	if testBridge(b).OnWorkCompleted == nil {
-		testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { return nil }
+		testBridge(b).OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error { return nil }
 	}
 	out, err := b.DispatchAssistant(ctx, q)
 	if err != nil {
@@ -185,10 +191,10 @@ func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.Wor
 	return r, secret, worker
 }
 
-func sendAssistantRoundReport(t *testing.T, b *Broker, ctx context.Context, r Record, secret string, round int) {
+func sendAssistantRoundReport(t *testing.T, b *Broker, ctx context.Context, r brokerstate.Record, secret string, round int) {
 	t.Helper()
 	dir := b.Resources.Tasks.Path(r.ID)
-	draft, err := json.Marshal(map[string]any{"clawdline_protocol": Protocol, "task_id": r.ID, "status": "success", "summary": "Worker result."})
+	draft, err := json.Marshal(map[string]any{"clawdline_protocol": brokerstate.Protocol, "task_id": r.ID, "status": "success", "summary": "Worker result."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +214,7 @@ func sendAssistantRoundReport(t *testing.T, b *Broker, ctx context.Context, r Re
 func TestBotWorkContinuesOnTheSameWorkerAndSettlesReviewOnce(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	var wakes []int
-	testBridge(b).OnWorkCompleted = func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(_ context.Context, snapshot botsvc.AssistantWorkSnapshot) error {
 		wakes = append(wakes, snapshot.Link.ReportRound)
 		return nil
 	}
@@ -238,7 +244,7 @@ func TestBotWorkContinuesOnTheSameWorkerAndSettlesReviewOnce(t *testing.T) {
 			}
 			break
 		}
-		if err != nil || receipt.Stage != StageDelivered || len(typed) != round ||
+		if err != nil || receipt.Stage != outboxsvc.StageDelivered || len(typed) != round ||
 			!strings.Contains(typed[round-1], fmt.Sprintf("--report-round %d", round+1)) {
 			t.Fatalf("continuation %d: %+v %v, typed %v", round, receipt, err, typed)
 		}
@@ -275,7 +281,7 @@ func TestBotWorkContinuesOnTheSameWorkerAndSettlesReviewOnce(t *testing.T) {
 		t.Fatalf("message to retained Session: %v", err)
 	}
 	after, _, err := b.Record(ctx, r.ID)
-	if err != nil || after.Landing == nil || after.Landing.State != LandingPending {
+	if err != nil || after.Landing == nil || after.Landing.State != model.LandingPending {
 		t.Fatalf("landing at close: %+v %v", after.Landing, err)
 	}
 }
@@ -293,7 +299,7 @@ func TestBotWorkUnsentCorrectionKeepsTheReportOpen(t *testing.T) {
 		t.Fatalf("unsent correction advanced the report: %+v %v", current.AssistantReview, err)
 	}
 	termIO(b).OnType = func(context.Context, string, string) error { return nil }
-	if result, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue.", "correction"); err != nil || result.Stage != StageDelivered {
+	if result, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue.", "correction"); err != nil || result.Stage != outboxsvc.StageDelivered {
 		t.Fatalf("safe retry: %+v %v", result, err)
 	}
 }
@@ -349,10 +355,10 @@ func TestBotWorkCloseRequestSettlesWithoutStoppingUnlandedWorker(t *testing.T) {
 func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	wakes := 0
-	testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { wakes++; return nil }
+	testBridge(b).OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error { wakes++; return nil }
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
-	testBridge(b).OnWorkChanged = func(context.Context, AssistantWorkSnapshot) error { return errors.New("temporary failure") }
+	testBridge(b).OnWorkChanged = func(context.Context, botsvc.AssistantWorkSnapshot) error { return errors.New("temporary failure") }
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -366,17 +372,17 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	defer reopened.Close()
 	var latest pa.WorkLink
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(reopened),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
 			Dir:       b.Dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live: b.Live,
 		},
-		Bots: &BotService{AssistantBridge: &AssistantBridgeFuncs{
+		Bots: &botsvc.Service[brokerstate.Record]{AssistantBridge: &botsvc.AssistantBridgeFuncs{
 			OnWorkCompleted: testBridge(b).OnWorkCompleted,
-			OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+			OnWorkChanged: func(_ context.Context, snapshot botsvc.AssistantWorkSnapshot) error {
 				latest = snapshot.Link
 				return nil
 			},
@@ -390,7 +396,7 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 
 func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
-	testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error {
 		return &pa.Failure{Code: pa.CapacityFull, Field: "active_bots"}
 	}
 	r, secret, worker := startAssistantReview(t, b, ctx, q)
@@ -405,19 +411,19 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	defer reopened.Close()
 	var reviews int
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(reopened),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
 			Dir:       b.Dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Launcher: b.Launcher,
 			Live:     b.Live,
 		},
-		Bots: &BotService{AssistantAuthority: b.Bots.AssistantAuthority,
-			AssistantBridge: &AssistantBridgeFuncs{
+		Bots: &botsvc.Service[brokerstate.Record]{AssistantAuthority: b.Bots.AssistantAuthority,
+			AssistantBridge: &botsvc.AssistantBridgeFuncs{
 				OnWorkChanged: testBridge(b).OnWorkChanged,
-				OnWorkCompleted: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+				OnWorkCompleted: func(_ context.Context, snapshot botsvc.AssistantWorkSnapshot) error {
 					reviews++
 					if snapshot.Link.State != pa.WorkAwaitingDispatcher || snapshot.Link.ReportRound != 1 || snapshot.Result != "Worker result." {
 						t.Errorf("recovered report: %+v", snapshot)
@@ -472,8 +478,8 @@ func TestBotWorkReviewDeadlineLeavesTheUnlandedWorkerAndBranch(t *testing.T) {
 	}
 	r, _, err = b.Record(ctx, r.ID)
 	closed := b.Launcher.(*recordingLauncher).closed
-	if err != nil || r.State != StateSuccess || r.AssistantReview.EndReason != assistantReviewTimeout ||
-		r.Landing == nil || r.Landing.State != LandingPending ||
+	if err != nil || r.State != model.StateSuccess || r.AssistantReview.EndReason != assistantReviewTimeout ||
+		r.Landing == nil || r.Landing.State != model.LandingPending ||
 		len(closed) != 0 {
 		t.Fatalf("expired: %+v, closes %v, error %v", r, closed, err)
 	}
@@ -483,7 +489,7 @@ func TestBotWorkReviewDeadlineLeavesTheUnlandedWorkerAndBranch(t *testing.T) {
 	if exists, known := b.Resources.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
 		t.Fatal("unlanded branch was lost")
 	}
-	if owner, err := b.resourceOwner(ctx, "task", r.ID); err != nil || !owner.Complete || !owner.OutputsSaved {
+	if owner, err := b.ResourceService().Owner(ctx, "task", r.ID); err != nil || !owner.Complete || !owner.OutputsSaved {
 		t.Fatalf("cleanup cannot see the saved round report: %+v %v", owner, err)
 	}
 	inv, err = b.ReadInventory(ctx, r.ProjectDir, nil)
@@ -520,7 +526,7 @@ func TestFinishedBotWorkAcceptsLateCloseDecision(t *testing.T) {
 	}
 	dir := b.Resources.Tasks.Path(r.ID)
 	draft, err := json.Marshal(map[string]any{
-		"clawdline_protocol": Protocol, "task_id": r.ID, "status": "success",
+		"clawdline_protocol": brokerstate.Protocol, "task_id": r.ID, "status": "success",
 		"summary": "Nothing else to do.", "close": session.ReportClose{Decision: "ready"},
 	})
 	if err != nil {
@@ -538,14 +544,14 @@ func TestFinishedBotWorkAcceptsLateCloseDecision(t *testing.T) {
 	check := func(want string) {
 		t.Helper()
 		got, _, err := b.Record(ctx, r.ID)
-		if err != nil || got.State != StateSuccess || got.Result.ReportRound != 1 ||
+		if err != nil || got.State != model.StateSuccess || got.Result.ReportRound != 1 ||
 			got.Result.Summary != "Worker result." || got.Result.CloseDecision().Decision != want {
 			t.Fatalf("late close decision did not preserve the settled result: %+v %v", got.Result, err)
 		}
 	}
 	check("ready")
 	keep := session.ReportClose{Decision: "keep", Reason: "Waiting for follow-up."}
-	if _, err := b.ReportSessionDeliveryWithClose(ctx, worker.ID, "Keep the Session for follow-up.", "", SessionDeliveryLanding{}, keep); err == nil {
+	if _, err := b.ReportSessionDeliveryWithClose(ctx, worker.ID, "Keep the Session for follow-up.", "", contract.BrokerSessionDeliveryLanding{}, keep); err == nil {
 		t.Fatal("the machine-wide report changed a task without its credential")
 	}
 	if err := b.AmendWorkerClose(ctx, r.ID, strings.Repeat("0", len(secret)), keep, 0); err == nil {
@@ -587,7 +593,7 @@ func TestDelayedCloseReportCannotCoverNewBotInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := b.CompleteReport(ctx, r.ID, secret, 2)
-	var refusal Refusal
+	var refusal model.Refusal
 	if !errors.As(err, &refusal) || refusal.Extra["field"] != "input_revision" {
 		t.Fatalf("delayed signed report was not refused as stale: %v", err)
 	}

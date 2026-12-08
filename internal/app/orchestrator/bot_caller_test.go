@@ -5,6 +5,9 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -13,11 +16,11 @@ import (
 const botConversation = "20000000-0000-4000-8000-000000000001"
 
 func withBotAgent(b *Broker) {
-	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
+	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (botsvc.BotCaller, bool) {
 		if conversation != botConversation {
-			return BotCaller{}, false
+			return botsvc.BotCaller{}, false
 		}
-		return BotCaller{Name: "Scout", Assistant: "claude", Directory: "/repo"}, true
+		return botsvc.BotCaller{Name: "Scout", Assistant: "claude", Directory: "/repo"}, true
 	}
 }
 
@@ -41,18 +44,18 @@ func TestABotAgentSendsAsTheBot(t *testing.T) {
 		typed++
 		return nil
 	}
-	if _, err := b.Relay(t.Context(), Message{From: botConversation, To: w2Target, Text: "ready"}, "k"); err != nil {
+	if _, err := b.Relay(t.Context(), outboxsvc.Message{From: botConversation, To: w2Target, Text: "ready"}, "k"); err != nil {
 		t.Fatal(err)
 	}
 	if typed != 1 {
 		t.Fatalf("typed %d time(s)", typed)
 	}
-	_, err := b.Relay(t.Context(), Message{From: "20000000-0000-4000-8000-000000000099", To: w2Target, Text: "ready"}, "k2")
+	_, err := b.Relay(t.Context(), outboxsvc.Message{From: "20000000-0000-4000-8000-000000000099", To: w2Target, Text: "ready"}, "k2")
 	if refusalCode(err) != "source_not_found" {
 		t.Fatalf("unknown sender answered %v", err)
 	}
 	// The Bot is never a target: nothing can be typed into it.
-	_, err = b.Relay(t.Context(), Message{From: w2Source, To: botConversation, Text: "ready"}, "k3")
+	_, err = b.Relay(t.Context(), outboxsvc.Message{From: w2Source, To: botConversation, Text: "ready"}, "k3")
 	if refusalCode(err) != "target_not_found" {
 		t.Fatalf("a Bot target answered %v", err)
 	}
@@ -88,14 +91,14 @@ func TestLiveCallerAdmitsARunningBotAgentWithoutATerminal(t *testing.T) {
 
 func TestABotHandlingAPeerRequestCannotRelayToASession(t *testing.T) {
 	b, _ := w2Broker(t, t.TempDir())
-	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
-		return BotCaller{Assistant: "claude", PeerRequest: true}, conversation == botConversation
+	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (botsvc.BotCaller, bool) {
+		return botsvc.BotCaller{Assistant: "claude", PeerRequest: true}, conversation == botConversation
 	}
 	termIO(b).OnType = func(context.Context, string, string) error {
 		t.Fatal("a peer request reached the Session's keyboard")
 		return nil
 	}
-	_, err := b.Relay(t.Context(), Message{From: botConversation, To: w2Target, Text: "ready"}, "peer-relay")
+	_, err := b.Relay(t.Context(), outboxsvc.Message{From: botConversation, To: w2Target, Text: "ready"}, "peer-relay")
 	if refusalCode(err) != "bot_request_relay" {
 		t.Fatalf("peer request relay: %v", err)
 	}
@@ -107,11 +110,11 @@ func TestABotHandlingAPeerRequestCannotRelayToASession(t *testing.T) {
 func TestABotAgentHandoffIsRefusedByName(t *testing.T) {
 	b, _ := w2Broker(t, t.TempDir())
 	withBotAgent(b)
-	_, _, err := b.OpenHandoff(t.Context(), HandoffRequest{ID: "30000000-0000-4000-8000-000000000001", FromSession: botConversation})
+	_, _, err := b.OpenHandoff(t.Context(), dispatchsvc.HandoffRequest{ID: "30000000-0000-4000-8000-000000000001", FromSession: botConversation})
 	if refusalCode(err) != "sender_is_bot" {
 		t.Fatalf("Bot handoff answered %v", err)
 	}
-	_, _, err = b.OpenHandoff(t.Context(), HandoffRequest{ID: "30000000-0000-4000-8000-000000000002", FromSession: "20000000-0000-4000-8000-000000000099"})
+	_, _, err = b.OpenHandoff(t.Context(), dispatchsvc.HandoffRequest{ID: "30000000-0000-4000-8000-000000000002", FromSession: "20000000-0000-4000-8000-000000000099"})
 	if refusalCode(err) != "sender_not_found" {
 		t.Fatalf("unknown handoff sender answered %v", err)
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -12,113 +11,11 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
-	"github.com/sainteye/clawdline/internal/app/ports"
-	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
-// Progress records one material boundary change.
-func (b *Broker) Progress(ctx context.Context, id, secret, note string) (brokerstate.Record, error) {
-	if _, _, err := b.Authenticate(ctx, id, secret); err != nil {
-		return brokerstate.Record{}, err
-	}
-	trimmed := strings.TrimSpace(note)
-	if trimmed == "" || utf8.RuneCountInString(trimmed) > brokerstate.ProgressLimit {
-		return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
-			"note must be a non-empty sentence of at most "+strconv.Itoa(brokerstate.ProgressLimit)+" characters.")
-	}
-	var (
-		stored ledger.BrokerNote
-		added  bool
-	)
-	at := b.Now()
-	record, _, err := b.MutateTx(ctx, id, "task.briefed", func(tx ports.BrokerTaskTx, r *brokerstate.Record) ([]ledger.Effect, error) {
-		if r.State.Terminal() {
-			return nil, model.Refuse(http.StatusConflict, "not_live",
-				"This task is over; what it did belongs in its summary.")
-		}
-		// A repeated sentence is accepted and ignored rather than refused: a
-		// child retrying a note it is unsure landed has done nothing wrong, and
-		// the same sentence twice on a person's screen is noise. The note and
-		// what it proves are one transaction.
-		var err error
-		if stored, added, err = tx.AppendNote(id, trimmed, at); err != nil {
-			return nil, err
-		}
-		// A note proves the child read its briefing, which is the one thing a
-		// spawn cannot prove by itself: bytes reaching a tty are not evidence
-		// anybody read them, and an authenticated sentence is.
-		if r.State != model.StateSpawning && r.State != model.StateQueued {
-			// The record stays as it is; the note, if new, still commits.
-			return nil, brokerstate.ErrUnchanged
-		}
-		r.State = model.StateBriefed
-		return nil, nil
-	})
-	if err == nil && added {
-		// After the note is durable, never before: a stream that shows a note
-		// the store does not hold is a stream a reconnect contradicts.
-		b.Outbox.PublishProgress(stored)
-	}
-	return record, err
-}
-
-// Notes reads what a task has said.
-func (b *Broker) Notes(ctx context.Context, id string) ([]ledger.BrokerNote, error) {
-	return b.Store.BrokerNotes(ctx, id, brokerstate.ProgressKept)
-}
-
-// Accept is the child signing for its briefing (docs/design-decisions.md D10).
-//
-// It is the first rung of the receipt chain — accepted, executed, delivered,
-// observed, acknowledged — and until it existed that rung was empty. What
-// stood in for it was weaker on both sides: bytes reaching a tty prove
-// nothing was read (the shell once answered a briefing with
-// `command not found: Your`), and a tab that starts a turn proves only that
-// something is running — it may be a dialog, or a child that was already busy.
-// Both of those are kept as evidence of **life** (observe.go), and neither
-// moves a task to `briefed` any more. A progress note still does: it is signed
-// with the same secret, so it says the same thing and more.
-//
-// Idempotent. A child retrying a receipt it is unsure landed has done nothing
-// wrong, and the second one changes nothing.
-func (b *Broker) Accept(ctx context.Context, id, secret string) (brokerstate.Record, error) {
-	if _, _, err := b.Authenticate(ctx, id, secret); err != nil {
-		return brokerstate.Record{}, err
-	}
-	now := b.Now()
-	return b.Mutate(ctx, id, "task.accepted", func(r *brokerstate.Record) error {
-		if r.State.Terminal() {
-			return model.Refuse(http.StatusConflict, "not_live",
-				"This task is over; a receipt for its briefing changes nothing now.")
-		}
-		changed := false
-		if r.AcceptedAt.IsZero() {
-			r.AcceptedAt = now
-			changed = true
-		}
-		if r.State == model.StateSpawning || r.State == model.StateQueued {
-			r.State = model.StateBriefed
-			changed = true
-		}
-		if !changed {
-			return brokerstate.ErrUnchanged
-		}
-		return nil
-	})
-}
-
 // Complete is the child asking for its result to be collected now.
-//
-// It carries nothing and settles nothing by itself (D15). `result.json` is the
-// one completion signal: the first version of this route took `status` and
-// `summary` from the request body and settled on them, and because it usually
-// arrived before the beat's five-second look at the file, the beat then found
-// the task finished and skipped it — so the child's `symbols`, `artifacts`,
-// `verification` and a review node's typed verdict never reached the record.
-// Now this does exactly what the beat would do a few seconds later, and says
-// plainly when there is nothing to collect.
 func (b *Broker) Complete(ctx context.Context, id, secret string) error {
 	return b.complete(ctx, id, secret, 0)
 }
@@ -167,8 +64,6 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 		}
 		return model.Refuse(http.StatusConflict, "already_done", "The task ended before this report was collected. / 任務已在收取本次回報前結束。")
 	case settled, errors.Is(err, brokerstate.ErrAlreadyTerminal):
-		// The beat may have collected the same file a moment ago; either way
-		// the file this caller wrote is what the record now says.
 		return nil
 	case errors.Is(err, task.ErrNoResult):
 		if round > 0 {
@@ -194,83 +89,9 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 	return err
 }
 
-// Acknowledge stops the completion notice.
-//
-// It is the last rung of the receipt chain the whole product is built on:
-// accepted, executed, delivered, observed, acknowledged. A transport success
-// proves the fourth at best, so this is the only thing that ends the resend.
-func (b *Broker) Acknowledge(ctx context.Context, id, noticeID string) (changed bool, err error) {
-	if _, _, err := b.Record(ctx, id); err != nil {
-		if ref, ok := err.(model.Refusal); ok && ref.Code == "orchestrator_store_unavailable" {
-			return false, err
-		}
-		if brokerstate.IsUnreadable(err) {
-			return false, err
-		}
-		// The one route whose 404 names the id, as the Swift app's does.
-		return false, model.RefuseRaw(http.StatusNotFound, "not_found", "No task named "+id+".")
-	}
-	// A compare-and-set against the transition this read saw, retried a few
-	// times because the pump may move the notice between the read and the
-	// write — and an ACK must not be lost to a race it would win on the next
-	// read. Whatever the pump learned in the meantime, the ACK is what ends
-	// the sequence.
-	for tries := 0; tries < 4; tries++ {
-		r, _, err := b.Record(ctx, id)
-		if err != nil {
-			return false, err
-		}
-		if r.Notice == nil {
-			return false, model.Refuse(http.StatusConflict, "completion_not_reconciled",
-				"This terminal task has no durable completion envelope; reconcile it or poll result.json.")
-		}
-		if !constantEqual(r.Notice.ID, strings.ToLower(noticeID)) {
-			return false, model.Refuse(http.StatusConflict, "completion_notice_mismatch",
-				"The notice id does not identify this task's completion envelope.")
-		}
-		if r.Notice.State == model.NoticeAcknowledged {
-			return false, nil
-		}
-		now := b.Now()
-		if b.MoveNotice(ctx, id, *r.Notice, "task.completion.acknowledged", func(n *model.Notice) {
-			if n.ObservedAt.IsZero() {
-				n.ObservedAt = now
-			}
-			n.AcknowledgedAt = now
-			n.State = model.NoticeAcknowledged
-			n.NextRetryAt = beatsvc.ZeroTime
-			n.LastError = nil
-		}) {
-			b.Outbox.ForgetNotice(r.Notice.ID)
-			return true, nil
-		}
-	}
-	return false, model.Refuse(http.StatusInternalServerError, "completion_store_failed",
-		"The acknowledgement could not be persisted; retry it.")
-}
-
 // Land settles the obligation a delivery leaves behind.
-//
-// `landed` is proved, never asserted, and what it proves is that **this
-// task's** work reached the target (D17, landing.go) — not merely that some
-// commit is on it, which the task's own base always is.
-//
-// A settled landing can be corrected and cannot be overwritten in silence
-// (D18). A resend that says what the record says is a replay: nothing is
-// written, nothing is re-proved, and the answer is the record. A resend that
-// differs is a write, and a write has two honest answers — applied or refused
-// — so it passes the gate the first one passed, and what it replaced is kept
-// as `corrected_from` and in a `landing.corrected` event. The Swift app once
-// answered `ok` to a correction it had not applied, and a record on that
-// machine came to name another task's commit for good.
 func (b *Broker) Land(ctx context.Context, id string, req brokerstate.LandingRequest) (brokerstate.Record, error) {
 	record, err := b.ApplyLanding(ctx, id, req)
-	// A landing the root recorded is the root saying it read the delivery, and
-	// a better receipt than the ACK it was asked for (NoticeSeen). Written here
-	// rather than inside land() so every way of getting to a landing — the
-	// first one, a replay of it, a correction — closes the notice the same way;
-	// the credential is the rule, because a landing written with the task
-	// secret is the child's own voice.
 	if err == nil && req.Machine {
 		b.NoticeSeen(ctx, id, beatsvc.SeenByLanding)
 	}
@@ -284,17 +105,12 @@ type NotifyResult struct {
 }
 
 // AgentNotify wakes the person, at most five times per task.
-//
-// Every gate here is a refusal a child must be able to tell apart: a disabled
-// setting is not its fault, an exhausted allowance is not a fault at all, and
-// a machine with nothing subscribed is a fact about the machine. None of them
-// is a reason to retry, and the briefing says so.
 func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string) (NotifyResult, error) {
 	r, _, err := b.Authenticate(ctx, id, secret)
 	if err != nil {
 		return NotifyResult{}, err
 	}
-	if err := b.notifyAllowed(); err != nil {
+	if err := notifyAllowed(b.NotifyEnabled()); err != nil {
 		return NotifyResult{}, err
 	}
 	if r.State.Terminal() {
@@ -330,27 +146,18 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 	if label == "" && r.Root != nil {
 		label = r.Root.Label
 	}
-	// Tapping it opens the root the task reports to, when that root is a
-	// session this machine is watching (D24).
 	return b.sendNotify(ctx, id, label+": "+title, title, body, r.RootTerminalID, "agent-task-"+id, outboxsvc.PushDestination{})
 }
 
 // MachineNotify is POST /v1/orchestrator/notify: a root — which holds this
 // machine's orchestrator token and no task secret — pushing one sentence to the
 // person (the Swift app's `Orchestrator.agentNotify(title:body:sessionID:)`).
-//
-// It has no per-task allowance because there is no task; it spends the same
-// hourly one a child's notification does, because the person being woken is
-// the same person. Its row in the notification ledger names no task. session
-// only chooses where tapping it lands, and only when it names a session this
-// machine is watching: the token proves this machine's person asked, never which
-// session did.
 func (b *Broker) MachineNotify(ctx context.Context, title, body, session string) (NotifyResult, error) {
 	return b.machineNotify(ctx, title, body, session, outboxsvc.PushDestination{})
 }
 
 func (b *Broker) machineNotify(ctx context.Context, title, body, session string, dest outboxsvc.PushDestination) (NotifyResult, error) {
-	if err := b.notifyAllowed(); err != nil {
+	if err := notifyAllowed(b.NotifyEnabled()); err != nil {
 		return NotifyResult{}, err
 	}
 	if err := notifyFields(title, body); err != nil {
@@ -388,10 +195,8 @@ func (b *Broker) MachineNotifyBot(ctx context.Context, title, body, bot, convers
 // under: none. No task id is empty, so it cannot be mistaken for one.
 const machineNotifyTask = ""
 
-// notifyAllowed is the person's `orchestrator_agent_notify` setting, asked of
-// both routes before anything else about the request is judged.
-func (b *Broker) notifyAllowed() error {
-	if !b.NotifyEnabled() {
+func notifyAllowed(enabled bool) error {
+	if !enabled {
 		return model.Refuse(http.StatusConflict, "agent_notify_disabled",
 			"Agent notifications were turned off by the user. Turn them on in Notifications.")
 	}
@@ -412,7 +217,6 @@ func notifyFields(title, body string) error {
 }
 
 // sendNotify pushes one notification and records it once a device took it.
-// A push nobody could receive is not recorded, so it spends no allowance.
 func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, terminal, tag string, dest outboxsvc.PushDestination) (NotifyResult, error) {
 	if err := outboxsvc.Outside(); err != nil {
 		return NotifyResult{}, err
@@ -442,9 +246,6 @@ func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, t
 }
 
 // Inflight is every line of work outstanding in one repository.
-//
-// A task never sees itself in its own answer: it asked what else is going on,
-// and a row naming the asker is the one row it cannot act on.
 func (b *Broker) Inflight(ctx context.Context, repo, exclude string) ([]beatsvc.InventoryRow, error) {
 	rows, err := b.RowsMatching(ctx, repo, func(r brokerstate.Record) bool {
 		if r.ID == exclude {
@@ -453,8 +254,6 @@ func (b *Broker) Inflight(ctx context.Context, repo, exclude string) ([]beatsvc.
 		if !r.State.Terminal() {
 			return true
 		}
-		// Terminal tasks without a worktree are always settled. A settled
-		// landing may still offer cleanup in inventory, but never outstanding work.
 		if r.Worktree == nil {
 			return false
 		}
@@ -480,7 +279,6 @@ func (b *Broker) Inflight(ctx context.Context, repo, exclude string) ([]beatsvc.
 }
 
 // ReadInflight resolves a project before projecting its outstanding work.
-// It does not build disposal advice or an unused full-inventory receipt.
 func (b *Broker) ReadInflight(ctx context.Context, project string) (string, []beatsvc.InventoryRow, error) {
 	repo, err := b.RepositoryOf(ctx, project)
 	if err != nil {
@@ -508,15 +306,4 @@ func (b *Broker) InflightFor(ctx context.Context, id, secret string) (string, []
 	}
 	rows, err := b.Inflight(ctx, repo, id)
 	return repo, rows, err
-}
-
-func constantEqual(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	var diff byte
-	for i := range a {
-		diff |= a[i] ^ b[i]
-	}
-	return diff == 0
 }

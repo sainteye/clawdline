@@ -125,7 +125,7 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 		return
 	}
 	if effect != 0 && s.broker != nil {
-		s.broker.RunEffects(r.Context(), []int64{effect})
+		s.broker.RunRecorded(r.Context(), []int64{effect})
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

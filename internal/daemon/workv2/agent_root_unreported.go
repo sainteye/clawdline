@@ -14,6 +14,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -25,9 +27,9 @@ const (
 )
 
 type rootReminderCandidate struct {
-	assignment orchestrator.RootAssignment
+	assignment model.RootAssignment
 	row        session.Session
-	conditions orchestrator.RootReminderConditions
+	conditions model.RootReminderConditions
 }
 
 // SweepRootReminders looks for live Roots that owe a work report.
@@ -40,7 +42,7 @@ func (s *automaticClose) SweepRootReminders(ctx context.Context, rows []session.
 			terminals = append(terminals, row.ID)
 		}
 	}
-	roots, err := s.ports.Broker.RootAssignmentsForTerminals(ctx, terminals)
+	roots, err := botsvc.RootAssignmentsForTerminals(ctx, s.ports.Broker.BrokerStore(), terminals)
 	if err != nil {
 		log.Printf("Bot Root reminders: assignment inventory unavailable: %v", err)
 		return
@@ -50,16 +52,16 @@ func (s *automaticClose) SweepRootReminders(ctx context.Context, rows []session.
 	priorIdle := s.workClose.rootIdleSince
 	s.workClose.rootIdleSince = make(map[string]time.Time)
 	for _, a := range roots {
-		if a.BotOwner == nil || a.BotOwner.DeliveredAt != 0 || a.Closure != nil || a.Executor == nil || a.State != orchestrator.AssignmentBriefed {
+		if a.BotOwner == nil || a.BotOwner.DeliveredAt != 0 || a.Closure != nil || a.Executor == nil || a.State != model.AssignmentBriefed {
 			continue
 		}
 		row := live[a.Executor.TerminalID]
 		start := time.Unix(a.BriefedAt, 0)
-		if !s.ports.Broker.RootExecutorMatches(a, row) {
+		if !botsvc.RootExecutorMatchesWithProcessStart(a, row, s.ports.Broker.ProcessStartTime) {
 			continue
 		}
 		var idleSince time.Time
-		if row.State == session.StateIdle && a.BotOwner.Reminders&orchestrator.RootUnreportedIdle == 0 {
+		if row.State == session.StateIdle && a.BotOwner.Reminders&model.RootUnreportedIdle == 0 {
 			key := a.ID + "/" + row.ConversationID
 			idleSince = priorIdle[key]
 			if idleSince.IsZero() || row.Activity.Known() && row.Activity.At.After(idleSince) {
@@ -93,11 +95,11 @@ func (s *automaticClose) SweepRootReminders(ctx context.Context, rows []session.
 		}
 	}
 	for i, c := range candidates {
-		if orchestrator.RootHasReport(c.assignment, c.row.ConversationID, reports[c.row.ID]) {
+		if botsvc.RootHasReport(c.assignment, c.row.ConversationID, reports[c.row.ID]) {
 			candidates[i].conditions = 0
 			continue
 		}
-		if c.assignment.BotOwner.Reminders&orchestrator.RootUnreportedLanded == 0 {
+		if c.assignment.BotOwner.Reminders&model.RootUnreportedLanded == 0 {
 			probes = append(probes, rootReminderProbe{i, c.assignment.ID + "/origin", "refs/remotes/origin/main", ""})
 			if devCommit != "" {
 				probes = append(probes, rootReminderProbe{i, c.assignment.ID + "/dev", devCommit, s.ports.Close.Version()})
@@ -115,14 +117,14 @@ func (s *automaticClose) SweepRootReminders(ctx context.Context, rows []session.
 		s.workClose.reminderCursor = evidence.key
 		commit = s.proveRootReminderLanding(ctx, candidates[evidence.index], evidence)
 		if commit != "" {
-			candidates[evidence.index].conditions |= orchestrator.RootUnreportedLanded
+			candidates[evidence.index].conditions |= model.RootUnreportedLanded
 		}
 	}
 	for i, c := range candidates {
 		if c.conditions == 0 || ctx.Err() != nil {
 			continue
 		}
-		d := orchestrator.RootReminder{AssignmentID: c.assignment.ID, Conversation: c.row.ConversationID, State: c.row.State,
+		d := botsvc.RootReminder{AssignmentID: c.assignment.ID, Conversation: c.row.ConversationID, State: c.row.State,
 			Conditions: c.conditions, At: now, Language: s.ports.Close.ReminderLanguage(), Tail: s.rootReminderTail(c.row)}
 		if i == evidence.index {
 			d.Commit = commit
@@ -130,19 +132,19 @@ func (s *automaticClose) SweepRootReminders(ctx context.Context, rows []session.
 				d.DevVersion = evidence.version
 			}
 		}
-		if err := s.ports.Broker.RecordRootReminder(ctx, d); err != nil {
+		if err := botsvc.RecordRootReminder(ctx, s.ports.Broker.BrokerStore(), s.ports.Broker.Now, d); err != nil {
 			log.Printf("Bot Root %s reminder receipt: %v", c.assignment.ID, err)
 		}
 	}
 }
 
-func rootReminderActivity(row session.Session, start, idleSince, now time.Time) orchestrator.RootReminderConditions {
+func rootReminderActivity(row session.Session, start, idleSince, now time.Time) model.RootReminderConditions {
 	if !idleSince.IsZero() && now.Sub(idleSince) >= workAutoCloseIdleLimit {
-		return orchestrator.RootUnreportedIdle
+		return model.RootUnreportedIdle
 	}
 	if row.State == session.StateWorking && row.Activity.Known() &&
 		now.Sub(start) >= rootUnreportedStuckLimit && now.Sub(row.Activity.At) >= rootUnreportedStuckLimit {
-		return orchestrator.RootUnreportedStuck
+		return model.RootUnreportedStuck
 	}
 	return 0
 }

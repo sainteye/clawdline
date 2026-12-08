@@ -6,26 +6,29 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 // botAgentFixture is a Bot whose agent runs a turn under botConversation,
 // its dispatch the turn's own dispatch_work (here, DispatchAssistant under
 // the turn's signed actor), and a work-completion sink that counts wakes.
-func botAgentFixture(t *testing.T) (*Broker, context.Context, *AssistantCurrent, *[]string, *[]AssistantWorkSnapshot) {
+func botAgentFixture(t *testing.T) (*Broker, context.Context, *botsvc.AssistantCurrent, *[]string, *[]botsvc.AssistantWorkSnapshot) {
 	t.Helper()
 	b, ctx, current, q, _ := assistantBrokerFixture(t)
-	var completed []AssistantWorkSnapshot
-	testBridge(b).OnWorkCompleted = func(_ context.Context, s AssistantWorkSnapshot) error {
+	var completed []botsvc.AssistantWorkSnapshot
+	testBridge(b).OnWorkCompleted = func(_ context.Context, s botsvc.AssistantWorkSnapshot) error {
 		completed = append(completed, s)
 		return nil
 	}
 	var asked []string
-	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
+	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (botsvc.BotCaller, bool) {
 		if conversation != botConversation {
-			return BotCaller{}, false
+			return botsvc.BotCaller{}, false
 		}
-		return BotCaller{Key: current.Fence.Key, Name: "Scout", Assistant: "codex", Directory: current.Project.Directory,
+		return botsvc.BotCaller{Key: current.Fence.Key, Name: "Scout", Assistant: "codex", Directory: current.Project.Directory,
 			Dispatch: func(ctx context.Context, id, title, brief string, claims []string, persona string) (pa.WorkLink, error) {
 				asked = append(asked, id)
 				if current.ActiveTurnID != q.TurnID {
@@ -46,7 +49,7 @@ func botAgentFixture(t *testing.T) (*Broker, context.Context, *AssistantCurrent,
 
 // botBrief writes the task.json `clawdline dispatch` writes and answers the
 // request it posts.
-func botBrief(t *testing.T, b *Broker, id, project, conversation string) DispatchRequest {
+func botBrief(t *testing.T, b *Broker, id, project, conversation string) dispatchsvc.DispatchRequest {
 	t.Helper()
 	writeBrief(t, b, id, project, map[string]any{
 		"assistant": "codex", "title": "Change a.go", "instructions": "Change only a.go.", "claims": []string{"a.go"},
@@ -56,7 +59,7 @@ func botBrief(t *testing.T, b *Broker, id, project, conversation string) Dispatc
 	if err != nil {
 		t.Fatal(err)
 	}
-	return DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true}
+	return dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true}
 }
 
 // `clawdline dispatch` from a Bot's agent answered root_unresolved and
@@ -64,7 +67,7 @@ func botBrief(t *testing.T, b *Broker, id, project, conversation string) Dispatc
 // Bot's, and its end wakes the Bot's chat, not a terminal.
 func TestABotAgentDispatchesFromTheCLIAsItsOwnDispatchWork(t *testing.T) {
 	b, ctx, current, asked, completed := botAgentFixture(t)
-	id := NewUUID()
+	id := dispatchsvc.NewUUID()
 	out, err := b.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, botConversation))
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +83,7 @@ func TestABotAgentDispatchesFromTheCLIAsItsOwnDispatchWork(t *testing.T) {
 	if _, err := os.Stat(b.Resources.Tasks.Path(id)); !os.IsNotExist(err) {
 		t.Fatalf("the CLI's unused draft stayed: %v", err)
 	}
-	if _, err = b.Settle(ctx, r.ID, StateSuccess, "", &taskdir.Result{Status: "success", Summary: "done"}); err != nil {
+	if _, err = b.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "done"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(*completed) != 1 || (*completed)[0].Link.TaskID != r.ID {
@@ -95,12 +98,12 @@ func TestABotAgentDispatchesFromTheCLIAsItsOwnDispatchWork(t *testing.T) {
 
 func TestABotAgentWhoseTurnEndedOrAnUnknownConversationCannotDispatch(t *testing.T) {
 	b, ctx, current, _, _ := botAgentFixture(t)
-	id := NewUUID()
+	id := dispatchsvc.NewUUID()
 	if _, err := b.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, "20000000-0000-4000-8000-000000000099")); refusalCode(err) != "root_unresolved" {
 		t.Fatalf("unknown conversation answered %v", err)
 	}
 	current.ActiveTurnID = "a later turn"
-	id = NewUUID()
+	id = dispatchsvc.NewUUID()
 	if _, err := b.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, botConversation)); refusalCode(err) != "bot_turn_ended" {
 		t.Fatalf("ended turn answered %v", err)
 	}

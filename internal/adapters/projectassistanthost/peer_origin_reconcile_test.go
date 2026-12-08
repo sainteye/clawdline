@@ -12,6 +12,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -29,7 +32,7 @@ func submitHostRoundReport(t *testing.T, broker *orchestrator.Broker, taskID, su
 		t.Fatal(err)
 	}
 	draft, err := json.Marshal(map[string]any{
-		"clawdline_protocol": orchestrator.Protocol,
+		"clawdline_protocol": brokerstate.Protocol,
 		"task_id":            taskID,
 		"status":             "success",
 		"summary":            summary,
@@ -63,8 +66,8 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 		ConversationID: "peer-supp-worker-conv", State: session.StateIdle,
 	}
 	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
-	f.o.Broker.Sessions = orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }}
-	f.o.Broker.TerminalIO.(*orchestrator.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
+	f.o.Broker.Sessions = brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }}
+	f.o.Broker.TerminalIO.(*brokerstate.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
 	f.start(t)
 	f.enable(t)
 
@@ -233,8 +236,8 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 		ConversationID: "reconcile-worker-conv", State: session.StateIdle,
 	}
 	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
-	f.o.Broker.Sessions = orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }}
-	f.o.Broker.TerminalIO.(*orchestrator.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
+	f.o.Broker.Sessions = brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }}
+	f.o.Broker.TerminalIO.(*brokerstate.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
 	f.start(t)
 	f.enable(t)
 
@@ -261,12 +264,12 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	waitHostChildOpening(t, f.o.Broker, linkB.TaskID)
 
 	// Hold outbox completion to simulate pre-fix pa_scope_denied refusal, then finish origin turn.
-	origBridge := f.o.Broker.CurrentAssistantBridge()
+	origBridge := f.o.Broker.Bots.CurrentAssistantBridge()
 	over := cloneAssistantBridge(origBridge)
-	over.OnWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
+	over.OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error {
 		return &pa.Failure{Code: pa.ScopeDenied, Field: "work_snapshot"}
 	}
-	f.o.Broker.SetAssistantBridge(over)
+	f.o.Broker.Bots.SetAssistantBridge(over)
 	const reportSummary = "Reconciled round 1 summary for affected task A."
 	submitHostRoundReport(t, f.o.Broker, linkA.TaskID, reportSummary, 1)
 
@@ -280,12 +283,12 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	})
 
 	// Restore real completion sink and wipe the projected WorkLinks to simulate work_not_persisted on disk.
-	f.o.Broker.SetAssistantBridge(origBridge)
+	f.o.Broker.Bots.SetAssistantBridge(origBridge)
 	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection='WorkLinks'`, bot.Key.MachineID, bot.Key.BotID); err != nil {
 		t.Fatal(err)
 	}
 	// Ensure the outbox row for task A reflects the pre-fix pa_scope_denied failure.
-	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='failed', outcome='pa_scope_denied' WHERE kind=? AND subject=?`, orchestrator.EffectAssistantWorkCompleted, linkA.TaskID); err != nil {
+	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='failed', outcome='pa_scope_denied' WHERE kind=? AND subject=?`, botsvc.EffectAssistantWorkCompleted, linkA.TaskID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -349,7 +352,7 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	// missing AND whose round-1 outbox was marked work_report_superseded:
 	// first test missing-result-message repair (with review receipt intact -> no
 	// duplicate review turn), then test superseded terminal review delivery once.
-	if _, err := f.o.Broker.Settle(ctx, linkA.TaskID, orchestrator.StateTimeout, "Review window elapsed.", nil); err != nil {
+	if _, err := f.o.Broker.Settle(ctx, linkA.TaskID, model.StateTimeout, "Review window elapsed.", nil); err != nil {
 		t.Fatal(err)
 	}
 	termSnap := orchestrator.AssistantWorkSnapshotOf(mustBrokerRecord(t, f.o.Broker, linkA.TaskID))
@@ -396,7 +399,7 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_receipts WHERE machine=? AND bot=? AND command_key LIKE ?`, bot.Key.MachineID, bot.Key.BotID, pa.WorkCompletionPrefix+linkA.TaskID+"%"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='done', outcome='work_report_superseded' WHERE kind=? AND subject=?`, orchestrator.EffectAssistantWorkCompleted, linkA.TaskID); err != nil {
+	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='done', outcome='work_report_superseded' WHERE kind=? AND subject=?`, botsvc.EffectAssistantWorkCompleted, linkA.TaskID); err != nil {
 		t.Fatal(err)
 	}
 	superseded, err := workRepairStore(f.h).AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
@@ -446,16 +449,16 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 	}
 	waitHostChildOpening(t, f.o.Broker, forgottenLink.TaskID)
 
-	origBridge := f.o.Broker.CurrentAssistantBridge()
+	origBridge := f.o.Broker.Bots.CurrentAssistantBridge()
 	over := cloneAssistantBridge(origBridge)
-	over.OnWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
+	over.OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error {
 		return &pa.Failure{Code: pa.Revoked, Field: "binding"}
 	}
-	f.o.Broker.SetAssistantBridge(over)
-	if _, err := f.o.Broker.Settle(ctx, revokedLink.TaskID, orchestrator.StateSuccess, "Finished earlier.", nil); err != nil {
+	f.o.Broker.Bots.SetAssistantBridge(over)
+	if _, err := f.o.Broker.Settle(ctx, revokedLink.TaskID, model.StateSuccess, "Finished earlier.", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.o.Broker.Settle(ctx, forgottenLink.TaskID, orchestrator.StateSuccess, "Finished before forget.", nil); err != nil {
+	if _, err := f.o.Broker.Settle(ctx, forgottenLink.TaskID, model.StateSuccess, "Finished before forget.", nil); err != nil {
 		t.Fatal(err)
 	}
 	sess.reply <- app.PromptResult{FinalText: "Dispatched."}
@@ -463,7 +466,7 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 		turn, err := f.h.store.Turn(ctx, bot.Key, origin.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
-	f.o.Broker.SetAssistantBridge(origBridge)
+	f.o.Broker.Bots.SetAssistantBridge(origBridge)
 
 	// Sync terminal WorkLinks so both tasks are projected, then remove any
 	// completion receipts so only outbox/memory rules decide repair eligibility.
@@ -476,7 +479,7 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_receipts WHERE machine=? AND bot=? AND command_key LIKE ?`, bot.Key.MachineID, bot.Key.BotID, pa.WorkCompletionPrefix+"%"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='failed', outcome=? WHERE kind=? AND subject=?`, string(pa.Revoked), orchestrator.EffectAssistantWorkCompleted, revokedLink.TaskID); err != nil {
+	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='failed', outcome=? WHERE kind=? AND subject=?`, string(pa.Revoked), botsvc.EffectAssistantWorkCompleted, revokedLink.TaskID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -494,7 +497,7 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 	// Case 2: advance forgotten_through past the originating turn so both tasks
 	// have stale origins, and wipe outbox for forgottenLink (simulating pre-outbox
 	// historical tasks). Neither task should be selected or emit work_review_held.
-	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM outbox WHERE kind=? AND subject=?`, orchestrator.EffectAssistantWorkCompleted, forgottenLink.TaskID); err != nil {
+	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM outbox WHERE kind=? AND subject=?`, botsvc.EffectAssistantWorkCompleted, forgottenLink.TaskID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.o.Database.ExecContext(ctx, `UPDATE project_assistant_bots SET data=json_set(CAST(data AS TEXT),'$.Memory.revision',999,'$.Memory.forgotten_through',999) WHERE machine=? AND bot=?`, bot.Key.MachineID, bot.Key.BotID); err != nil {
@@ -538,7 +541,7 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 	}
 }
 
-func mustBrokerRecord(t *testing.T, b *orchestrator.Broker, id string) orchestrator.Record {
+func mustBrokerRecord(t *testing.T, b *orchestrator.Broker, id string) brokerstate.Record {
 	t.Helper()
 	r, _, err := b.Record(context.Background(), id)
 	if err != nil {

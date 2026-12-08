@@ -10,6 +10,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -33,7 +35,7 @@ func TestWorkReceiptFindsAcceptedTaskWhoseReplyWasLost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := orchestrator.AssistantTaskID(q.Command)
+	want := botsvc.AssistantTaskID(q.Command)
 	if got.State != WorkReceiptAccepted || got.TaskID != want || got.Link == nil || got.Link.TaskID != want || got.SafeToResend {
 		t.Fatalf("receipt %+v, want accepted %s", got, want)
 	}
@@ -59,7 +61,7 @@ func TestWorkReceiptSaysSafeToResendWhenBrokerWasNeverAsked(t *testing.T) {
 		t.Fatalf("receipt %+v %v", got, err)
 	}
 	link, err := bridge.Dispatch(ctx, q)
-	if err != nil || link.TaskID != orchestrator.AssistantTaskID(q.Command) {
+	if err != nil || link.TaskID != botsvc.AssistantTaskID(q.Command) {
 		t.Fatalf("safe resend %+v %v", link, err)
 	}
 	if got, err = bridge.Receipt(ctx, q.Actor, q.Command.IdempotencyKey); err != nil || got.State != WorkReceiptAccepted || got.TaskID != link.TaskID {
@@ -75,13 +77,13 @@ func TestWorkReceiptSaysSafeToResendWhenBrokerWasNeverAsked(t *testing.T) {
 func TestWorkReceiptStaysUndeterminedWhenBrokerAdmissionIsUnknown(t *testing.T) {
 	bridge, _, repo, _, q, _ := newBridgeFixture(t)
 	ctx := context.Background()
-	id := orchestrator.AssistantTaskID(q.Command)
+	id := botsvc.AssistantTaskID(q.Command)
 	bot, _ := repo.Bot(ctx, q.Command.Key)
 	if _, err := bridge.commit(ctx, bot, Mutation{Command: q.Command, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: q.TurnID}}); err != nil {
 		t.Fatal(err)
 	}
 	bot, _ = repo.Bot(ctx, q.Command.Key)
-	prepare := bridgeCommand(q.Command.Key, "bridge-prepare-"+id, orchestrator.AssistantRequestHash(q))
+	prepare := bridgeCommand(q.Command.Key, "bridge-prepare-"+id, botsvc.AssistantRequestHash(q))
 	if _, err := bridge.commit(ctx, bot, Mutation{Command: prepare, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: id}}); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +165,7 @@ func TestWorkReceiptWhileLaunchOutlivesCaller(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("launcher was never entered")
 	}
-	want := orchestrator.AssistantTaskID(q.Command)
+	want := botsvc.AssistantTaskID(q.Command)
 	checkCtx, stop := context.WithTimeout(t.Context(), time.Second)
 	defer stop()
 	got, err := bridge.Receipt(checkCtx, q.Actor, q.Command.IdempotencyKey)
@@ -198,8 +200,8 @@ func TestWorkReceiptWhileLaunchOutlivesCaller(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if row.State != orchestrator.StateQueued {
-			if row.ChildTerminalID == "" || row.State == orchestrator.StateSpawnFailed {
+		if row.State != model.StateQueued {
+			if row.ChildTerminalID == "" || row.State == model.StateSpawnFailed {
 				t.Fatalf("launch failed after the original caller expired: state=%s error=%s", row.State, row.SpawnError)
 			}
 			break
@@ -218,7 +220,7 @@ func TestWorkReceiptOnlyItsOwnKeyIsPreparing(t *testing.T) {
 	defer cancel()
 	entered, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
-	prepare := "bridge-prepare-" + orchestrator.AssistantTaskID(q.Command)
+	prepare := "bridge-prepare-" + botsvc.AssistantTaskID(q.Command)
 	repo.beforeCommit = func(m Mutation) {
 		if m.Command.IdempotencyKey == prepare {
 			close(entered)
@@ -275,9 +277,9 @@ func TestWorkReceiptOnlyItsOwnKeyIsPreparing(t *testing.T) {
 func observeBridgeRootOpening(t *testing.T, broker *orchestrator.Broker) func() {
 	t.Helper()
 	opened := make(chan struct{})
-	funcs, ok := broker.Bots.AssistantBridge.(*orchestrator.AssistantBridgeFuncs)
+	funcs, ok := broker.Bots.AssistantBridge.(*botsvc.AssistantBridgeFuncs)
 	if !ok || funcs == nil {
-		funcs = &orchestrator.AssistantBridgeFuncs{}
+		funcs = &botsvc.AssistantBridgeFuncs{}
 		broker.Bots.AssistantBridge = funcs
 	}
 	funcs.OnRootChanged = func(context.Context, string) error {
@@ -327,7 +329,7 @@ func TestRootWorkReceiptKeepsTheAcceptedAssignmentAfterLaunchFailure(t *testing.
 	release <- struct{}{}
 	awaitOpening()
 	root, err := broker.RootAssignmentByID(ctx, link.TaskID)
-	if err != nil || root.State != orchestrator.AssignmentFailed {
+	if err != nil || root.State != model.AssignmentFailed {
 		t.Fatalf("Root launch failure was not recorded: %+v %v", root, err)
 	}
 	got, err = bridge.Receipt(ctx, q.Actor, q.Command.IdempotencyKey)
@@ -441,7 +443,7 @@ func TestSyncRootDeliveryRetriesNonOwnerSettlementWithoutDuplicatingOwnerResult(
 		},
 	}
 	bridge.o.Repository = wrapped
-	delivery := orchestrator.AssistantRootDelivery{
+	delivery := botsvc.AssistantRootDelivery{
 		AssignmentID: a.ID,
 		Title:        a.Label,
 		Summary:      "Fixed on main.",
@@ -509,7 +511,7 @@ func TestRootSettlementToleratesDeletedMirrorOrOwner(t *testing.T) {
 				WorkLinks: []pa.WorkLink{{ID: a.ID, TaskID: a.ID, State: pa.WorkExecuting}},
 			},
 		}
-		delivery := orchestrator.AssistantRootDelivery{
+		delivery := botsvc.AssistantRootDelivery{
 			AssignmentID: a.ID,
 			Title:        a.Label,
 			Summary:      "Fixed on main.",
@@ -538,11 +540,11 @@ func TestRootSettlementToleratesDeletedMirrorOrOwner(t *testing.T) {
 		}
 		// Mark Root closed on broker.
 		if _, err := proposalstore.NewHandover(broker.Store.(*store.BrokerStore).Store.DB()).UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
-			var cur orchestrator.RootAssignment
+			var cur model.RootAssignment
 			if err := json.Unmarshal(o.Record, &cur); err != nil {
 				return nil, nil, err
 			}
-			cur.Closure = &orchestrator.RootAssignmentClosure{TerminalID: "%1", Method: "close", Safe: true, ClosedAt: time.Now().UTC().Unix()}
+			cur.Closure = &model.RootAssignmentClosure{TerminalID: "%1", Method: "close", Safe: true, ClosedAt: time.Now().UTC().Unix()}
 			raw, err := json.Marshal(cur)
 			if err != nil {
 				return nil, nil, err

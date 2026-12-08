@@ -11,6 +11,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -51,10 +54,10 @@ func TestANoticeTheRootHasReadIsNotTypedAgain(t *testing.T) {
 	}
 	after, _, _ := b.Record(ctx, r.ID)
 	n := after.Notice
-	if n.State != NoticeDelivered || n.ObservedAt.IsZero() || !n.AcknowledgedAt.IsZero() || !n.NextRetryAt.IsZero() {
+	if n.State != model.NoticeDelivered || n.ObservedAt.IsZero() || !n.AcknowledgedAt.IsZero() || !n.NextRetryAt.IsZero() {
 		t.Fatalf("read is recorded as observed and nothing else: %+v", n)
 	}
-	if after.Landing != nil && after.Landing.State != LandingPending {
+	if after.Landing != nil && after.Landing.State != model.LandingPending {
 		t.Fatalf("reading the notice settled the landing: %+v", after.Landing)
 	}
 	if n.Attempts != 1 {
@@ -65,7 +68,7 @@ func TestANoticeTheRootHasReadIsNotTypedAgain(t *testing.T) {
 		t.Fatalf("an ACK after the read: %v %v", changed, err)
 	}
 	after, _, _ = b.Record(ctx, r.ID)
-	if after.Notice.State != NoticeAcknowledged || !after.Notice.ObservedAt.Equal(n.ObservedAt) {
+	if after.Notice.State != model.NoticeAcknowledged || !after.Notice.ObservedAt.Equal(n.ObservedAt) {
 		t.Fatalf("the ACK lost when it was read: %+v", after.Notice)
 	}
 }
@@ -119,15 +122,15 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	typedFor := map[string]int{}
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(b.Dir), Git: b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(b.Dir), Git: b.Resources.Git},
 			Dir:       b.Dir,
 			Clock:     func() time.Time { return now },
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live: b.Live,
-			Sessions: &SessionObserverPortFuncs{
+			Sessions: &brokerstate.SessionObserverPortFuncs{
 				OnNoticeRead: func(context.Context, session.Session, string) (bool, error) {
 					return false, nil
 				},

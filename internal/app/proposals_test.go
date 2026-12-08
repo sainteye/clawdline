@@ -12,7 +12,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskstore"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -73,12 +74,12 @@ func taskID(n int) string {
 }
 
 // sent is a dispatched task: kind, a work id (or none), a root (or none).
-func sent(t *testing.T, st *store.Store, id, workID, kind, owner string, at time.Time) orchestrator.Record {
+func sent(t *testing.T, st *store.Store, id, workID, kind, owner string, at time.Time) brokerstate.Record {
 	t.Helper()
-	r := orchestrator.Record{ID: id, Kind: kind, Title: "task " + id[len(id)-2:], WorkID: workID,
-		State: orchestrator.StateBriefed, CreatedAt: at}
+	r := brokerstate.Record{ID: id, Kind: kind, Title: "task " + id[len(id)-2:], WorkID: workID,
+		State: model.StateBriefed, CreatedAt: at}
 	if owner != "" {
-		r.Root = &orchestrator.RootRef{SessionID: owner, Assistant: "claude"}
+		r.Root = &model.RootRef{SessionID: owner, Assistant: "claude"}
 	}
 	putTask(t, st, r)
 	return r
@@ -334,8 +335,8 @@ func TestTheSignalsAreReadFromFacts(t *testing.T) {
 	line := newWorkID()
 	r := sent(t, st, taskID(1), line, "custom", theRoot, clock.at.Add(-30*time.Hour))
 	owes(t, st, r.ID, line, theRoot, clock.at.Add(-30*time.Hour))
-	r.State, r.FinishedAt = orchestrator.StateSuccess, clock.at.Add(-time.Hour)
-	r.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: clock.at.Add(-time.Hour)}
+	r.State, r.FinishedAt = model.StateSuccess, clock.at.Add(-time.Hour)
+	r.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: clock.at.Add(-time.Hour)}
 	putTask(t, st, r)
 	v, err := propose(p, line, "")
 	if err != nil {
@@ -428,8 +429,8 @@ func TestAProposalAboutAnUnboundTaskBindsIt(t *testing.T) {
 	if answered.Item.Derived.Tasks.Total != 1 || answered.Item.Derived.Reason != work.ReasonTaskRunning {
 		t.Fatalf("the item does not follow the task: %+v", answered.Item.Derived)
 	}
-	task.State, task.FinishedAt = orchestrator.StateSuccess, clock.at
-	task.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: clock.at, Commit: "abc"}
+	task.State, task.FinishedAt = model.StateSuccess, clock.at
+	task.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: clock.at, Commit: "abc"}
 	putTask(t, st, task)
 	clock.at = clock.at.Add(time.Minute)
 	if pass := w.Sweep(ctx); pass.Moved != 1 || pass.Err != "" {
@@ -620,8 +621,8 @@ func TestAProposalADecisionAndTheMovesEndToEnd(t *testing.T) {
 	}
 
 	// The broker's facts: the task delivers and lands; one sweep closes it.
-	task.State, task.FinishedAt = orchestrator.StateSuccess, clock.at
-	task.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: clock.at, Commit: "abc"}
+	task.State, task.FinishedAt = model.StateSuccess, clock.at
+	task.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: clock.at, Commit: "abc"}
 	putTask(t, st, task)
 	clock.at = clock.at.Add(time.Minute)
 	if pass := w.Sweep(ctx); pass.Moved != 1 || pass.Err != "" {
@@ -770,7 +771,7 @@ func TestTheDailyDigestAsksAboutADeliveryOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := sent(t, st, taskID(1), item.Item.ID, "custom", theRoot, clock.at)
-	task.State, task.FinishedAt = orchestrator.StateSuccess, clock.at.Add(time.Hour)
+	task.State, task.FinishedAt = model.StateSuccess, clock.at.Add(time.Hour)
 	putTask(t, st, task)
 	clock.at = clock.at.Add(2 * time.Hour)
 	w.Sweep(ctx) // → awaiting_closure, a broker move
@@ -1005,12 +1006,12 @@ func lands(t *testing.T, st *store.Store, task, workID, owner string, at time.Ti
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := orchestrator.Decode(row.Record)
+	r, err := brokerstate.Decode(row.Record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.State, r.FinishedAt = orchestrator.StateSuccess, at
-	r.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: at, Commit: "abc"}
+	r.State, r.FinishedAt = model.StateSuccess, at
+	r.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", At: at, Commit: "abc"}
 	putTask(t, st, r)
 	_, _, err = st.Tasks.Broker.UpdateBrokerTask(context.Background(), task, func(tx *taskstore.Tx, _ ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		prev, err := tx.Todos().Todo(work.TodoID(work.OriginDispatch, task))

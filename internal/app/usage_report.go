@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -251,13 +252,13 @@ func (u *UsageLedger) WorkSamplesBetween(ctx context.Context, since, until time.
 	if err != nil {
 		return out, err
 	}
-	var records []orchestrator.Record
+	var records []brokerstate.Record
 	for _, id := range ids {
 		row, ok := rows[id]
 		if !ok {
 			continue
 		}
-		r, err := orchestrator.Decode(row.Record)
+		r, err := brokerstate.Decode(row.Record)
 		if err != nil {
 			continue
 		}
@@ -318,7 +319,7 @@ func rowModels(rows []ledger.UsageRow) []string {
 }
 
 // WorkSamplesOf is a sample per record, in the order given.
-func WorkSamplesOf(records []orchestrator.Record, bills map[string]workBill) []WorkUnitSample {
+func WorkSamplesOf(records []brokerstate.Record, bills map[string]workBill) []WorkUnitSample {
 	retried := map[string]bool{}
 	for _, r := range records {
 		if r.RespawnOf != "" {
@@ -392,20 +393,20 @@ func WorkSamplesOf(records []orchestrator.Record, bills map[string]workBill) []W
 }
 
 // workEnding is how a task ended, as compareEnding counts it.
-func workEnding(r orchestrator.Record) string {
+func workEnding(r brokerstate.Record) string {
 	if !r.State.Terminal() {
 		return WorkEndingRunning
 	}
 	switch r.State {
-	case orchestrator.StateSuccess:
+	case orchmodel.StateSuccess:
 		return WorkEndingSuccess
-	case orchestrator.StateFailure:
+	case orchmodel.StateFailure:
 		return WorkEndingFailure
-	case orchestrator.StateTimeout:
+	case orchmodel.StateTimeout:
 		return WorkEndingTimeout
-	case orchestrator.StateCancelled:
+	case orchmodel.StateCancelled:
 		return WorkEndingCancelled
-	case orchestrator.StateSpawnFailed:
+	case orchmodel.StateSpawnFailed:
 		if r.Stalled() {
 			return WorkEndingStalled
 		}

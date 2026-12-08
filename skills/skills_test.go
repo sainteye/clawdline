@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/manifest"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 )
@@ -658,7 +659,7 @@ func TestEveryGuideExplainsPersonas(t *testing.T) {
 // carries for its ordinary path. Direct work is the default; a child needs
 // a concrete reason and, for investigation, a bounded brief.
 func TestTheRootAssignmentSendsAFeatureRootToItsGuidePart(t *testing.T) {
-	brief := orchestrator.AssignmentBrief("10000000-0000-4000-8000-000000000001", orchestrator.Assignment{
+	brief := dispatchsvc.AssignmentBrief("10000000-0000-4000-8000-000000000001", model.Assignment{
 		Objective: "o", Scope: "s", Constraints: "c", RelevantReferences: "r", Acceptance: "a"}, "", "")
 	if _, err := Section(DefaultTopic, "feature-root"); err != nil {
 		t.Fatal(err)

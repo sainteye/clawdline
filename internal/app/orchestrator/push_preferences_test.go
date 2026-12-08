@@ -3,6 +3,8 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"testing"
 )
@@ -10,8 +12,8 @@ import (
 func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 	called := 0
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Outbox: OutboxService{Notifications: &NotificationPortFuncs{
+		Ledger: &brokerstate.TaskLedger{
+			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{
 				OnPushEnabled: func(string) bool { return false },
 				OnPush: func(context.Context, string, string, string, string) (int, int, error) {
 					called++
@@ -26,9 +28,15 @@ func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 		body any
 		run  func(context.Context, *Broker, ledger.Effect) effectResult
 	}{
-		{"waiting", EffectWaitingPush, WaitingPush{Key: "stop", Title: "answer", Body: "question"}, runWaitingPush},
-		{"board done", EffectWorkItemCompletedPush, WorkItemCompletedPush{WorkID: "item", Title: "done", Body: "finished"}, runWorkItemCompletedPush},
-		{"capacity", EffectCapacityPush, CapacityPush{Name: "queue", Title: "full", Body: "limit"}, runCapacityPush},
+		{"waiting", outboxsvc.EffectWaitingPush, outboxsvc.WaitingPush{Key: "stop", Title: "answer", Body: "question"}, func(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
+			return b.Outbox.RunWaitingPush(ctx, e)
+		}},
+		{"board done", outboxsvc.EffectWorkItemCompletedPush, outboxsvc.WorkItemCompletedPush{WorkID: "item", Title: "done", Body: "finished"}, func(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
+			return b.Outbox.RunWorkItemCompletedPush(ctx, e)
+		}},
+		{"capacity", outboxsvc.EffectCapacityPush, outboxsvc.CapacityPush{Name: "queue", Title: "full", Body: "limit"}, func(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
+			return b.Outbox.RunCapacityPush(ctx, e)
+		}},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -37,7 +45,7 @@ func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 				t.Fatal(err)
 			}
 			e := ledger.Effect{Kind: row.kind, Payload: payload}
-			if row.kind == EffectWorkItemCompletedPush {
+			if row.kind == outboxsvc.EffectWorkItemCompletedPush {
 				e.Subject = "item"
 			}
 			if got := row.run(context.Background(), b, e); got.State != ledger.EffectDone || got.Outcome != "disabled_by_user" {

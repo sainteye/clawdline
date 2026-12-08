@@ -6,16 +6,16 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 func TestAWaitTargetSaysWhatTheWorkIsNotWhatItWillSayWhenDone(t *testing.T) {
 	strp := func(s string) *string { return &s }
 	tasks := []*ownrecords.Task{
-		{ID: "heavy-running", Title: "Queued heavy command finished", CallbackIntent: orchestrator.CallbackIntentHeavy},
-		{ID: "heavy-queued", Title: "Queued heavy command finished", CallbackIntent: orchestrator.CallbackIntentHeavy},
-		{ID: "wait", Title: "CI finished", CallbackIntent: orchestrator.CallbackIntentWait},
+		{ID: "heavy-running", Title: "Queued heavy command finished", CallbackIntent: dispatchsvc.CallbackIntentHeavy},
+		{ID: "heavy-queued", Title: "Queued heavy command finished", CallbackIntent: dispatchsvc.CallbackIntentHeavy},
+		{ID: "wait", Title: "CI finished", CallbackIntent: dispatchsvc.CallbackIntentWait},
 		{ID: "named", Title: "A task title", ChildTerminal: strp("%9"), ChildSession: strp("conv-child")},
 		{ID: "unnamed", Title: "A task title", ChildSession: strp("conv-child")},
 		{ID: "unstarted", Title: "Fix the list"},

@@ -10,18 +10,19 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestTerminalPortFuncsSupportsAndFailClosedDefaults(t *testing.T) {
-	var empty TerminalPortFuncs
-	for _, op := range []TerminalOp{
-		TerminalOpType,
-		TerminalOpTypeBoundWork,
-		TerminalOpSubmitHeld,
-		TerminalOpTypePrepared,
-		TerminalOpScreen,
-		TerminalOp(99),
+	var empty brokerstate.TerminalPortFuncs
+	for _, op := range []brokerstate.TerminalOp{
+		brokerstate.TerminalOpType,
+		brokerstate.TerminalOpTypeBoundWork,
+		brokerstate.TerminalOpSubmitHeld,
+		brokerstate.TerminalOpTypePrepared,
+		brokerstate.TerminalOpScreen,
+		brokerstate.TerminalOp(99),
 	} {
 		if empty.Supports(op) {
 			t.Fatalf("empty TerminalPortFuncs unexpectedly supports op %d", op)
@@ -51,7 +52,7 @@ func TestTerminalPortFuncsSupportsAndFailClosedDefaults(t *testing.T) {
 	}
 
 	var typed string
-	partial := TerminalPortFuncs{
+	partial := brokerstate.TerminalPortFuncs{
 		OnType: func(_ context.Context, _, text string) error {
 			typed = text
 			return nil
@@ -60,10 +61,10 @@ func TestTerminalPortFuncsSupportsAndFailClosedDefaults(t *testing.T) {
 			return "prompt>", true
 		},
 	}
-	if !partial.Supports(TerminalOpType) || !partial.Supports(TerminalOpScreen) {
+	if !partial.Supports(brokerstate.TerminalOpType) || !partial.Supports(brokerstate.TerminalOpScreen) {
 		t.Fatal("partial TerminalPortFuncs did not report configured ops")
 	}
-	if partial.Supports(TerminalOpSubmitHeld) || partial.Supports(TerminalOpTypePrepared) {
+	if partial.Supports(brokerstate.TerminalOpSubmitHeld) || partial.Supports(brokerstate.TerminalOpTypePrepared) {
 		t.Fatal("partial TerminalPortFuncs reported unconfigured ops")
 	}
 	if err := partial.Type(ctx, "t1", "hello"); err != nil || typed != "hello" {
@@ -76,7 +77,7 @@ func TestTerminalPortFuncsSupportsAndFailClosedDefaults(t *testing.T) {
 
 func TestOwnedChildPortFuncsRequiresOpenChildForAvailability(t *testing.T) {
 	ctx := context.Background()
-	availableOnly := OwnedChildPortFuncs{
+	availableOnly := brokerstate.OwnedChildPortFuncs{
 		OnAvailable:         func(context.Context) bool { return true },
 		OnProviderAvailable: func(context.Context, string) bool { return true },
 	}
@@ -87,25 +88,25 @@ func TestOwnedChildPortFuncsRequiresOpenChildForAvailability(t *testing.T) {
 		t.Fatalf("CloseChild error = %v, want %v", err, errOwnedChildPortUnavailable)
 	}
 
-	full := OwnedChildPortFuncs{
+	full := brokerstate.OwnedChildPortFuncs{
 		OnAvailable:         func(context.Context) bool { return true },
 		OnProviderAvailable: func(_ context.Context, assistant string) bool { return assistant == projects.AssistantGrok },
-		OnOpenChild: func(context.Context, Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (OwnedChild, error) {
-			return OwnedChild{Row: session.Session{ID: "owned:acp:1"}}, nil
+		OnOpenChild: func(context.Context, brokerstate.Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
+			return brokerstate.OwnedChild{Row: session.Session{ID: "owned:acp:1"}}, nil
 		},
 		OnCloseChild: func(context.Context, string, string, string) error { return nil },
 	}
 	if !full.Available(ctx) || !full.ProviderAvailable(ctx, projects.AssistantGrok) || full.ProviderAvailable(ctx, projects.AssistantClaude) {
 		t.Fatal("full OwnedChildPortFuncs availability mismatch")
 	}
-	if !full.Supports(OwnedChildOpOpenChild) || !full.Supports(OwnedChildOpCloseChild) || full.Supports(OwnedChildOpOpenSession) {
+	if !full.Supports(brokerstate.OwnedChildOpOpenChild) || !full.Supports(brokerstate.OwnedChildOpCloseChild) || full.Supports(brokerstate.OwnedChildOpOpenSession) {
 		t.Fatal("full OwnedChildPortFuncs Supports mismatch")
 	}
 }
 
 func TestLaunchPortFuncsWorkflowPrecedenceAndNilDefaults(t *testing.T) {
 	ctx := context.Background()
-	var empty LaunchPortFuncs
+	var empty brokerstate.LaunchPortFuncs
 	if empty.SupportsWorkflow() {
 		t.Fatal("empty LaunchPortFuncs reported SupportsWorkflow == true")
 	}
@@ -120,7 +121,7 @@ func TestLaunchPortFuncsWorkflowPrecedenceAndNilDefaults(t *testing.T) {
 	}
 
 	var gotAudience projects.LaunchAudience
-	withBoth := LaunchPortFuncs{
+	withBoth := brokerstate.LaunchPortFuncs{
 		OnPrepareWorkflow: func(context.Context, string, string, string) (workflowlaunch.Prepared, error) {
 			return workflowlaunch.Prepared{Text: "legacy"}, nil
 		},
@@ -137,7 +138,7 @@ func TestLaunchPortFuncsWorkflowPrecedenceAndNilDefaults(t *testing.T) {
 		t.Fatalf("audience precedence failed: prep=%+v audience=%q err=%v", prep, gotAudience, err)
 	}
 
-	legacyOnly := LaunchPortFuncs{
+	legacyOnly := brokerstate.LaunchPortFuncs{
 		OnPrepareWorkflow: func(context.Context, string, string, string) (workflowlaunch.Prepared, error) {
 			return workflowlaunch.Prepared{Text: "legacy"}, nil
 		},
@@ -174,29 +175,29 @@ func TestBrokerNilPortsFailClosed(t *testing.T) {
 	}
 }
 
-func termIO(b *Broker) *TerminalPortFuncs {
-	if f, ok := b.TerminalIO.(*TerminalPortFuncs); ok && f != nil {
+func termIO(b *Broker) *brokerstate.TerminalPortFuncs {
+	if f, ok := b.TerminalIO.(*brokerstate.TerminalPortFuncs); ok && f != nil {
 		return f
 	}
-	f := &TerminalPortFuncs{OnHoldsTyped: terminal.HoldsTyped}
+	f := &brokerstate.TerminalPortFuncs{OnHoldsTyped: terminal.HoldsTyped}
 	b.TerminalIO = f
 	return f
 }
 
-func ownedIO(b *Broker) *OwnedChildPortFuncs {
-	if f, ok := b.OwnedChildren.(*OwnedChildPortFuncs); ok && f != nil {
+func ownedIO(b *Broker) *brokerstate.OwnedChildPortFuncs {
+	if f, ok := b.OwnedChildren.(*brokerstate.OwnedChildPortFuncs); ok && f != nil {
 		return f
 	}
-	f := &OwnedChildPortFuncs{}
+	f := &brokerstate.OwnedChildPortFuncs{}
 	b.OwnedChildren = f
 	return f
 }
 
-func launchIO(b *Broker) *LaunchPortFuncs {
-	if f, ok := b.Launch.(*LaunchPortFuncs); ok && f != nil {
+func launchIO(b *Broker) *brokerstate.LaunchPortFuncs {
+	if f, ok := b.Launch.(*brokerstate.LaunchPortFuncs); ok && f != nil {
 		return f
 	}
-	f := &LaunchPortFuncs{}
+	f := &brokerstate.LaunchPortFuncs{}
 	b.Launch = f
 	return f
 }

@@ -14,6 +14,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -39,8 +43,8 @@ func pauseBroker(t *testing.T) (*Broker, context.Context, *[]string) {
 	return b, ctx, lines
 }
 
-func pauseRequest() PauseRequest {
-	return PauseRequest{ID: askA, Requester: rootConversation, Target: pauseTarget,
+func pauseRequest() beatsvc.PauseRequest {
+	return beatsvc.PauseRequest{ID: askA, Requester: rootConversation, Target: pauseTarget,
 		Reason: "The release needs the compile slot", WakeCondition: "heavy_compile becomes available"}
 }
 
@@ -87,11 +91,11 @@ func TestFailedPauseDeliveryStaysAcceptedAndCanBeRetriedAfterRestart(t *testing.
 	}
 	// A fresh broker instance uses the same durable store, as a restarted daemon does.
 	next := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     b.Store,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live: b.Live,
 		},
 	})
@@ -150,13 +154,13 @@ func TestConcurrentPauseRequestsLeaveOneActiveReceipt(t *testing.T) {
 	b, ctx, _ := pauseBroker(t)
 	var mu sync.Mutex
 	termIO(b).OnType = func(context.Context, string, string) error { mu.Lock(); defer mu.Unlock(); return nil }
-	reqs := []PauseRequest{pauseRequest(), pauseRequest()}
+	reqs := []beatsvc.PauseRequest{pauseRequest(), pauseRequest()}
 	reqs[1].ID = askB
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
 	for _, req := range reqs {
 		wg.Add(1)
-		go func(r PauseRequest) { defer wg.Done(); _, err := b.RequestPause(ctx, r); results <- err }(req)
+		go func(r beatsvc.PauseRequest) { defer wg.Done(); _, err := b.RequestPause(ctx, r); results <- err }(req)
 	}
 	wg.Wait()
 	close(results)
@@ -181,7 +185,7 @@ func TestConcurrentPauseRequestsLeaveOneActiveReceipt(t *testing.T) {
 
 func TestWakeWaitsForTheExclusiveLeaseToClear(t *testing.T) {
 	b, ctx, _ := pauseBroker(t)
-	lease := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB,
+	lease := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB,
 		Holder: "another compile", Session: rootConversation})
 	if lease.State != "granted" {
 		t.Fatal(lease)
@@ -200,13 +204,13 @@ func TestWakeWaitsForTheExclusiveLeaseToClear(t *testing.T) {
 	if _, err := b.WakePause(ctx, req.ID, rootConversation); refusalCode(err) != "lease_held" {
 		t.Fatalf("woke through holder: %v", err)
 	}
-	if _, err := b.Release(ctx, LeaseOwner{Resource: ResourceCompile, RequestID: askB}); err != nil {
+	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askB}); err != nil {
 		t.Fatal(err)
 	}
 	if p, err := b.WakePause(ctx, req.ID, rootConversation); err != nil || pauseState(p) != "resuming" {
 		t.Fatalf("after release: %+v, %v", p, err)
 	}
-	if got := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB,
+	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB,
 		Holder: "next compile", Session: rootConversation}); got.State != "granted" {
 		t.Fatal(got)
 	}
@@ -217,25 +221,25 @@ func TestWakeWaitsForTheExclusiveLeaseToClear(t *testing.T) {
 
 func TestRestartAndOtherExclusiveOperationsCannotOverlap(t *testing.T) {
 	b, ctx, _ := pauseBroker(t)
-	compile := ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA,
+	compile := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA,
 		Holder: "compile", Session: rootConversation})
 	if compile.State != "granted" {
 		t.Fatal(compile)
 	}
-	restart := ask(t, b, ctx, LeaseRequest{Resource: ResourceRestart, RequestID: askB,
+	restart := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceRestart, RequestID: askB,
 		Holder: "restart", Session: pauseTarget})
 	if restart.State != "queued" || restart.HoldReason != "conflicting_resource_held" {
 		t.Fatal(restart)
 	}
-	if _, err := b.Release(ctx, LeaseOwner{Resource: ResourceCompile, RequestID: askA}); err != nil {
+	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 		t.Fatal(err)
 	}
-	restart = ask(t, b, ctx, LeaseRequest{Resource: ResourceRestart, RequestID: askB,
+	restart = ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceRestart, RequestID: askB,
 		Holder: "restart", Session: pauseTarget})
 	if restart.State != "granted" {
 		t.Fatal(restart)
 	}
-	landing := ask(t, b, ctx, LeaseRequest{Resource: ResourceLanding, Checkout: t.TempDir(), RequestID: askA,
+	landing := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: t.TempDir(), RequestID: askA,
 		Holder: "landing", Session: rootConversation})
 	if landing.State != "queued" || landing.HoldReason != "conflicting_resource_held" {
 		t.Fatal(landing)

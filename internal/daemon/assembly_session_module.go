@@ -185,7 +185,7 @@ func sessionMediaRuntime(s *Server) daemonports.SessionMediaRuntime {
 	if s.broker != nil {
 		rt.WhoAmI = s.broker.WhoAmI
 		rt.TaskRecord = s.broker.Record
-		rt.LiveTasks = s.broker.LiveRecords
+		rt.LiveTasks = s.broker.LiveTasks
 		rt.TaskPath = s.broker.Resources.Tasks.Path
 	}
 	if icons := ProjectIcons(s); icons != nil {

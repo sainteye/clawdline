@@ -23,10 +23,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func (b *Broker) RecheckAssistantTurn(ctx context.Context, actor pa.AssistantExecutionActor) error {
-	return b.Bots.RecheckTurn(ctx, actor)
-}
-
 func (b *Broker) CheckAssistantRequest(ctx context.Context, q pa.WorkRequest) (botsvc.AssistantCurrent, error) {
 	return b.Bots.CheckRequest(ctx, q, botsvc.AdmissionChecks{
 		Persona:         func(q pa.WorkRequest) error { _, err := dispatchsvc.AdmitPersona(assistantPersona(q)); return err },
@@ -84,10 +80,10 @@ func (b *Broker) DispatchAssistantWork(ctx context.Context, q pa.WorkRequest, re
 	}
 	ctx, done := q.Actor.WorkContext(ctx)
 	defer done()
-	if b.workChangedSink() == nil || q.ContinueOnCompletion && b.workCompletedSink() == nil {
+	if b.Bots.WorkChangedSink() == nil || q.ContinueOnCompletion && b.Bots.WorkCompletedSink() == nil {
 		return dispatchsvc.Dispatched{}, brokerstate.AssistantFailure(pa.Disabled, "work_result_sink")
 	}
-	id := AssistantTaskID(q.Command)
+	id := botsvc.AssistantTaskID(q.Command)
 	protocol := brokerstate.Protocol
 	d := dispatchsvc.Draft{Protocol: &protocol, TaskID: id, Kind: "implementation", Assistant: c.Assistant, ProjectDir: c.Project.Directory,
 		Title: assistantTaskTitle(q), Instructions: q.Brief, Claims: &q.Claims, Isolation: brokerstate.IsolationWorktree, Persona: assistantPersona(q), Model: c.Resolved.Model}
@@ -100,8 +96,8 @@ func (b *Broker) DispatchAssistantWork(ctx context.Context, q pa.WorkRequest, re
 	}
 	r.WorkID = q.BoardItemID
 	ownerFence, ownerTurn := q.Owner()
-	r.AssistantOwner = &model.AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
-	if b.workCompletedSink() != nil && b.assistantContinuationEnabled() {
+	r.AssistantOwner = &model.AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: botsvc.AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
+	if b.Bots.WorkCompletedSink() != nil && b.assistantContinuationEnabled() {
 		r.AssistantReview = &model.AssistantReview{Round: 1}
 	}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
@@ -151,12 +147,12 @@ func (b *Broker) DispatchOwnedRoot(ctx context.Context, q pa.WorkRequest, return
 	}
 	title := assistantTaskTitle(q)
 	ownerFence, ownerTurn := q.Owner()
-	owner := &model.RootBotOwner{Fence: ownerFence, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q),
+	owner := &model.RootBotOwner{Fence: ownerFence, TurnID: ownerTurn, Command: q.Command, RequestHash: botsvc.AssistantRequestHash(q),
 		BotName: c.BotName, BoardItemID: q.BoardItemID, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		owner.BotAppearance = c.BotAppearance
 	}
-	req := brokerstate.RootAssignmentRequest{RequestID: AssistantTaskID(q.Command), Assistant: c.Assistant, Model: c.Resolved.Model, ReasoningEffort: c.Resolved.Effort,
+	req := brokerstate.RootAssignmentRequest{RequestID: botsvc.AssistantTaskID(q.Command), Assistant: c.Assistant, Model: c.Resolved.Model, ReasoningEffort: c.Resolved.Effort,
 		ProjectDir: c.Project.Directory, Label: title, Persona: q.Persona, Assignment: assistantRootAssignment(q, title, c.BotName), BotOwner: owner, AssistantActor: &q.Actor, ReturnOnAcceptance: returnOnAcceptance}
 	a, replayed, err := b.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil {
@@ -172,7 +168,7 @@ func (b *Broker) DispatchOwnedRoot(ctx context.Context, q pa.WorkRequest, return
 // AssistantDispatchReceipt reads the child task or Root Assignment for a
 // dispatch command's derived ID. The Root receipt maps it to the assignment ID.
 func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.AssistantExecutionActor, id string) (botsvc.AssistantWorkSnapshot, model.RootAssignment, error) {
-	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.Bots.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return botsvc.AssistantWorkSnapshot{}, model.RootAssignment{}, err
 	}
 	snapshot, err := b.assistantTaskStatus(ctx, actor, id)
@@ -204,7 +200,7 @@ func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantE
 }
 
 func (b *Broker) AssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (model.RootAssignment, error) {
-	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.Bots.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return model.RootAssignment{}, err
 	}
 	return b.ReadAssistantRootStatus(ctx, actor, id)
@@ -249,7 +245,7 @@ func assistantRootAssignment(q pa.WorkRequest, title, bot string) model.Assignme
 // writes its preparation receipt. Dispatch rechecks immediately before create.
 func (b *Broker) ValidateAssistantWork(ctx context.Context, q pa.WorkRequest) error {
 	_, err := b.CheckAssistantRequest(ctx, q)
-	if err == nil && (b.workChangedSink() == nil || q.ContinueOnCompletion && b.workCompletedSink() == nil) {
+	if err == nil && (b.Bots.WorkChangedSink() == nil || q.ContinueOnCompletion && b.Bots.WorkCompletedSink() == nil) {
 		return brokerstate.AssistantFailure(pa.Disabled, "work_result_sink")
 	}
 	return err
@@ -368,7 +364,7 @@ func AssistantWorkSnapshotOf(r brokerstate.Record) botsvc.AssistantWorkSnapshot 
 // of the historical execution generation. The supplied actor must itself be
 // current. It never creates, resumes, respawns or lands a task.
 func (b *Broker) AssistantStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (botsvc.AssistantWorkSnapshot, error) {
-	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.Bots.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return botsvc.AssistantWorkSnapshot{}, err
 	}
 	return b.assistantTaskStatus(ctx, actor, taskID)
@@ -382,7 +378,7 @@ func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExec
 	if err != nil {
 		return botsvc.AssistantWorkSnapshot{}, err
 	}
-	if !b.ownsAssistantWork(ctx, r.AssistantOwner, actor) {
+	if !b.Bots.OwnsWork(ctx, r.AssistantOwner, actor) {
 		return botsvc.AssistantWorkSnapshot{}, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	return AssistantWorkSnapshotOf(r), nil
@@ -392,7 +388,7 @@ func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExec
 // by the worker to taskID (child task or Bot-opened Root) from daemon storage.
 // Arbitrary paths or unattached files are refused.
 func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.AssistantExecutionActor, taskID, name string) (pa.WorkReportFileContent, error) {
-	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.Bots.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return pa.WorkReportFileContent{}, err
 	}
 	if !model.IsTaskID(taskID) {
@@ -405,7 +401,7 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 	var attached []session.ReportFile
 	r, _, err := b.Record(ctx, taskID)
 	if err == nil {
-		if !b.ownsAssistantWork(ctx, r.AssistantOwner, actor) {
+		if !b.Bots.OwnsWork(ctx, r.AssistantOwner, actor) {
 			return pa.WorkReportFileContent{}, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
 		}
 		relDir = filepath.Join("tasks", r.ID)
@@ -442,7 +438,7 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 
 func (b *Broker) PublishAssistantWork(ctx context.Context, r brokerstate.Record) {
 	if r.AssistantOwner != nil {
-		if workChanged := b.workChangedSink(); workChanged != nil {
+		if workChanged := b.Bots.WorkChangedSink(); workChanged != nil {
 			// A failed sink never rewrites broker facts. Status is the durable
 			// pull/recovery path; the host must surface sink failures separately.
 			if err := workChanged(ctx, AssistantWorkSnapshotOf(r)); err != nil {

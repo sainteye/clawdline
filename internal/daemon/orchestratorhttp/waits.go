@@ -7,7 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -46,12 +47,12 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 		if !daemonports.DecodeClosed(w, r, &body, "repository", "paths", "owner_session_id", "waiter_session_id", "reason", "release_condition") {
 			return
 		}
-		out, err := s.broker().RegisterWait(ctx, orchestrator.WaitRequest{
+		out, err := s.broker().RegisterWait(ctx, dispatchsvc.WaitRequest{
 			Repository: body.Repository, Paths: body.Paths, Owner: strings.TrimSpace(body.OwnerSessionID),
 			Waiter: strings.TrimSpace(body.WaiterSessionID), Reason: body.Reason, ReleaseCondition: body.ReleaseCondition,
 		})
 		if err != nil {
-			if ref, ok := err.(orchestrator.Refusal); ok && out.Wait.ID != "" {
+			if ref, ok := err.(model.Refusal); ok && out.Wait.ID != "" {
 				if ref.Extra == nil {
 					ref.Extra = map[string]any{}
 				}
@@ -141,7 +142,7 @@ func (s *Service) completionsRoute(w http.ResponseWriter, r *http.Request) {
 		case "false", "0":
 			pending = false
 		default:
-			httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+			httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 				Message: "pending is true, false, 1 or 0."})
 			return
 		}
@@ -178,7 +179,7 @@ func (s *Service) completionsRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 // wireNotice is one envelope on the wire.
-func wireNotice(n orchestrator.Notice) contract.BrokerNotice {
+func wireNotice(n model.Notice) contract.BrokerNotice {
 	stamp := func(t time.Time) int64 {
 		if t.IsZero() {
 			return 0
@@ -221,7 +222,7 @@ func (s *Service) brokerDetached(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "task_id and secret are required.")
 		return
 	}
-	req := orchestrator.DispatchRequest{TaskID: body.TaskID, Secret: body.Secret, Detached: true}
+	req := dispatchsvc.DispatchRequest{TaskID: body.TaskID, Secret: body.Secret, Detached: true}
 	if body.Generation != nil {
 		var generation string
 		if json.Unmarshal(*body.Generation, &generation) == nil {

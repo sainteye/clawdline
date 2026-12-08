@@ -19,6 +19,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -383,18 +387,18 @@ func TestMachineItemNewSessionDialogIsAwaitingUserNotAssigned(t *testing.T) {
 	s, machine, projectPane, project := intWorkRegisteredMachineItemServer(t)
 	dir := s.broker.Dir
 	*s.broker = *orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(s.store),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
-		Dispatch: orchestrator.LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			ScreenReadEvery: 10 * time.Millisecond,
 		},
-		Host: orchestrator.SessionHost{
+		Host: brokerstate.SessionHost{
 			Launcher: intWorkOneTmuxPane{terminal: projectPane.s.ID},
 			Live:     func(context.Context) []session.Session { return []session.Session{machine.s, projectPane.s} },
-			TerminalIO: &orchestrator.TerminalPortFuncs{
+			TerminalIO: &brokerstate.TerminalPortFuncs{
 				OnScreen: func(_ context.Context, id string) (string, bool) {
 					return intWorkOrchestratorScreen(t, "codex-update"), id == projectPane.s.ID
 				},
@@ -586,8 +590,8 @@ func TestAnExpiredRunOrAChildCreatesNoItem(t *testing.T) {
 		t.Fatalf("expired: %d %s", rec.Code, rec.Body)
 	}
 
-	r := orchestrator.Record{ID: "7a5c0000-0000-4000-8000-000000000002", Kind: "custom", Title: "child",
-		Assistant: "claude", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
+	r := brokerstate.Record{ID: "7a5c0000-0000-4000-8000-000000000002", Kind: "custom", Title: "child",
+		Assistant: "claude", State: model.StateBriefed, CreatedAt: time.Now(),
 		ChildTerminalID: p.s.ID, ChildBackend: "tmux", SpawnedAt: time.Now()}
 	body, _ := json.Marshal(r)
 	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: r.ID, Project: "/p",

@@ -6,7 +6,8 @@ import (
 	"net/http"
 
 	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -65,7 +66,7 @@ func (h *Host) dispatchPeerWork(ctx context.Context, r *app.Engine, owner pa.Fen
 	if owner.Key.BotID == "" {
 		return pa.WorkLink{}, failure(pa.ScopeDenied, "work_owner")
 	}
-	taskID := orchestrator.AssistantTaskID(q.Command)
+	taskID := botsvc.AssistantTaskID(q.Command)
 	q.OwnerTurnID = app.PeerDispatchNoticePrefix + taskID
 	fence, err := r.PeerDispatchFence(ctx, owner, q.OwnerTurnID)
 	if err != nil {
@@ -81,7 +82,7 @@ func (h *Host) dispatchPeerWork(ctx context.Context, r *app.Engine, owner pa.Fen
 	// A lost response must not turn admitted work into a refusal. Read the
 	// durable task even when the native tool's waiting context expired.
 	ctx = context.WithoutCancel(ctx)
-	var refusal orchestrator.Refusal
+	var refusal model.Refusal
 	if _, _, probe := h.o.Broker.Record(ctx, taskID); !errors.As(probe, &refusal) || refusal.Status != http.StatusNotFound || refusal.Code != "not_found" {
 		return link, dispatchErr
 	}

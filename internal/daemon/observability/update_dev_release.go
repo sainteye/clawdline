@@ -13,7 +13,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/release"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
@@ -114,16 +115,16 @@ func (s *Service) devReleaseRepository(ctx context.Context, commit string) (stri
 
 // devReleaseAssignment is the Root's brief. Its request id is derived from
 // the commit, so a second press for the same commit is the same assignment.
-func devReleaseAssignment(dir, commit string, v release.Version) orchestrator.RootAssignmentRequest {
+func devReleaseAssignment(dir, commit string, v release.Version) brokerstate.RootAssignmentRequest {
 	sum := sha256.Sum256([]byte("dev-release\x00" + commit))
 	id := hex.EncodeToString(sum[:16])
 	id = id[:8] + "-" + id[8:12] + "-4" + id[13:16] + "-a" + id[17:20] + "-" + id[20:32]
 	base := v
 	base.Pre = ""
-	return orchestrator.RootAssignmentRequest{
+	return brokerstate.RootAssignmentRequest{
 		RequestID: id, Assistant: "claude", Model: "default", ProjectDir: dir,
 		Label: "Release " + commit[:7],
-		Assignment: orchestrator.Assignment{
+		Assignment: model.Assignment{
 			Objective: "Cut a Clawdline release of exactly commit " + commit + ", the dev build the person tested on this machine " +
 				"(it runs as " + v.String() + ", over " + base.String() + "). The person pressed \"Release this version\" in the version panel.",
 			Scope: "Follow docs/releasing.md for this commit and nothing else: choose the version (propose the next patch after the " +

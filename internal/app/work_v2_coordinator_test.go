@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -39,8 +41,8 @@ func gateCoordinatorFixture(t *testing.T) (*WorkSystemV2, WorkV2View, ledger.Wor
 	return w, verifying, due
 }
 
-func dispatchedGate(in orchestrator.GateDispatch) orchestrator.Dispatched {
-	return orchestrator.Dispatched{Record: orchestrator.Record{ID: in.TaskID, State: orchestrator.StateBriefed}}
+func dispatchedGate(in dispatchsvc.GateDispatch) dispatchsvc.Dispatched {
+	return dispatchsvc.Dispatched{Record: brokerstate.Record{ID: in.TaskID, State: model.StateBriefed}}
 }
 
 func gateResult(due ledger.WorkGateDue, verdict contract.WorkGateVerdict) contract.WorkGateResult {
@@ -66,9 +68,9 @@ func TestGateCoordinatorRecoversDurableDispatchIntentAfterCrash(t *testing.T) {
 	crashed := false
 	dispatches := 0
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
+		Dispatch: func(context.Context, dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
 			dispatches++
-			return orchestrator.Dispatched{}, nil
+			return dispatchsvc.Dispatched{}, nil
 		}, Fault: func(point string) error {
 			if point == "dispatch_intent_committed" && !crashed {
 				crashed = true
@@ -84,7 +86,7 @@ func TestGateCoordinatorRecoversDurableDispatchIntentAfterCrash(t *testing.T) {
 		t.Fatalf("durable intent = %+v dispatches=%d err=%v", round.Attempts, dispatches, err)
 	}
 	c.Fault = nil
-	c.Dispatch = func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
+	c.Dispatch = func(_ context.Context, in dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
 		dispatches++
 		return dispatchedGate(in), nil
 	}
@@ -100,11 +102,11 @@ func TestGateCoordinatorReconcilesDispatchEffectAfterResponseLoss(t *testing.T) 
 	w, _, due := gateCoordinatorFixture(t)
 	dispatches := 0
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
+		Dispatch: func(_ context.Context, in dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
 			dispatches++
-			return orchestrator.Dispatched{}, errors.New("response lost after durable broker dispatch")
-		}, Record: func(_ context.Context, id string) (orchestrator.Record, error) {
-			return orchestrator.Record{ID: id, State: orchestrator.StateBriefed}, nil
+			return dispatchsvc.Dispatched{}, errors.New("response lost after durable broker dispatch")
+		}, Record: func(_ context.Context, id string) (brokerstate.Record, error) {
+			return brokerstate.Record{ID: id, State: model.StateBriefed}, nil
 		}}
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
@@ -119,8 +121,8 @@ func TestGateCoordinatorReconcilesDispatchEffectAfterResponseLoss(t *testing.T) 
 func TestGateCoordinatorDefersCapacityWithoutConsumingTheRetry(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
-			return orchestrator.Dispatched{}, orchestrator.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
+		Dispatch: func(context.Context, dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
+			return dispatchsvc.Dispatched{}, model.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
 		}}
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
@@ -156,10 +158,10 @@ func TestGateCoordinatorCapacityRefusalDoesNotStarveLaterRunnableWork(t *testing
 	}
 	dispatched := []string{}
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
+		Dispatch: func(_ context.Context, in dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
 			dispatched = append(dispatched, in.TaskID)
 			if in.TaskID == first.Attempt.ID {
-				return orchestrator.Dispatched{}, orchestrator.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
+				return dispatchsvc.Dispatched{}, model.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
 			}
 			return dispatchedGate(in), nil
 		}}
@@ -177,14 +179,14 @@ func TestGateCoordinatorUsesOneBrokerRespawnForSpawnFailure(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	respawns := 0
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
+		Dispatch: func(_ context.Context, in dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
 			return dispatchedGate(in), nil
-		}, Record: func(context.Context, string) (orchestrator.Record, error) {
-			return orchestrator.Record{ID: due.Attempt.ID, State: orchestrator.StateSpawnFailed}, nil
-		}, Respawn: func(context.Context, string) (orchestrator.Respawned, error) {
+		}, Record: func(context.Context, string) (brokerstate.Record, error) {
+			return brokerstate.Record{ID: due.Attempt.ID, State: model.StateSpawnFailed}, nil
+		}, Respawn: func(context.Context, string) (dispatchsvc.Respawned, error) {
 			respawns++
-			return orchestrator.Respawned{Dispatched: orchestrator.Dispatched{Record: orchestrator.Record{
-				ID: "22222222-2222-4222-8222-222222222222", State: orchestrator.StateBriefed}}}, nil
+			return dispatchsvc.Respawned{Dispatched: dispatchsvc.Dispatched{Record: brokerstate.Record{
+				ID: "22222222-2222-4222-8222-222222222222", State: model.StateBriefed}}}, nil
 		}}
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
@@ -203,14 +205,14 @@ func TestGateCoordinatorFindsRespawnPersistedBeforeItsResponseWasLost(t *testing
 	w, _, due := gateCoordinatorFixture(t)
 	descendant := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
+		Dispatch: func(_ context.Context, in dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
 			return dispatchedGate(in), nil
-		}, Record: func(context.Context, string) (orchestrator.Record, error) {
-			return orchestrator.Record{ID: due.Attempt.ID, State: orchestrator.StateSpawnFailed}, nil
-		}, Respawn: func(context.Context, string) (orchestrator.Respawned, error) {
-			return orchestrator.Respawned{}, errors.New("response lost after respawn")
-		}, FindRespawn: func(context.Context, string) (orchestrator.Record, bool, error) {
-			return orchestrator.Record{ID: descendant, State: orchestrator.StateBriefed}, true, nil
+		}, Record: func(context.Context, string) (brokerstate.Record, error) {
+			return brokerstate.Record{ID: due.Attempt.ID, State: model.StateSpawnFailed}, nil
+		}, Respawn: func(context.Context, string) (dispatchsvc.Respawned, error) {
+			return dispatchsvc.Respawned{}, errors.New("response lost after respawn")
+		}, FindRespawn: func(context.Context, string) (brokerstate.Record, bool, error) {
+			return brokerstate.Record{ID: descendant, State: model.StateBriefed}, true, nil
 		}}
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
@@ -228,10 +230,10 @@ func TestGateCoordinatorFindsRespawnPersistedBeforeItsResponseWasLost(t *testing
 func TestGateCoordinatorEscalatesTheSecondTechnicalFailure(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
+		Dispatch: func(_ context.Context, in dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
 			return dispatchedGate(in), nil
-		}, Record: func(_ context.Context, id string) (orchestrator.Record, error) {
-			return orchestrator.Record{ID: id, State: orchestrator.StateFailure}, nil
+		}, Record: func(_ context.Context, id string) (brokerstate.Record, error) {
+			return brokerstate.Record{ID: id, State: model.StateFailure}, nil
 		}}
 	for n := 0; n < 4; n++ {
 		if _, err := c.Pass(context.Background()); err != nil {
@@ -250,14 +252,14 @@ func TestGateCoordinatorEscalatesTheSecondTechnicalFailure(t *testing.T) {
 }
 
 func TestGateCoordinatorRetriesTimeoutAndOrdinaryDirectResultOnce(t *testing.T) {
-	for _, state := range []orchestrator.State{orchestrator.StateTimeout, orchestrator.StateSuccess} {
+	for _, state := range []model.State{model.StateTimeout, model.StateSuccess} {
 		t.Run(string(state), func(t *testing.T) {
 			w, _, due := gateCoordinatorFixture(t)
 			c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-				Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
+				Dispatch: func(_ context.Context, in dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
 					return dispatchedGate(in), nil
-				}, Record: func(_ context.Context, id string) (orchestrator.Record, error) {
-					return orchestrator.Record{ID: id, State: state}, nil
+				}, Record: func(_ context.Context, id string) (brokerstate.Record, error) {
+					return brokerstate.Record{ID: id, State: state}, nil
 				}}
 			if _, err := c.Pass(context.Background()); err != nil {
 				t.Fatal(err)
@@ -597,8 +599,8 @@ func TestParentCourtesyFeedbackIsDurableDeliveredAndObserved(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	now := w.Now()
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
-			return orchestrator.Dispatched{}, orchestrator.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
+		Dispatch: func(context.Context, dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
+			return dispatchsvc.Dispatched{}, model.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
 		}, SendFeedback: func(context.Context, string, string) error { return nil }}
 	err := w.Store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
 		return c.escalate(tx, due.Round, contract.WorkGateEscalationKindTechnicalVerification,
@@ -635,8 +637,8 @@ func TestExecutedCourtesyFeedbackBecomesUnknownAfterRestartWithoutResend(t *test
 		t.Fatal(err)
 	}
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
-			return orchestrator.Dispatched{}, orchestrator.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
+		Dispatch: func(context.Context, dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
+			return dispatchsvc.Dispatched{}, model.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
 		}, Fault: func(point string) error {
 			if point == "feedback_effect_committed" {
 				return errors.New("crash before feedback effect")
@@ -668,8 +670,8 @@ func TestExecutedEscalationNotificationBecomesUnknownAfterRestartWithoutResend(t
 		t.Fatal(err)
 	}
 	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: w.Now,
-		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
-			return orchestrator.Dispatched{}, orchestrator.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
+		Dispatch: func(context.Context, dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
+			return dispatchsvc.Dispatched{}, model.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
 		}, Fault: func(point string) error {
 			if point == "notification_effect_committed" {
 				return errors.New("crash before notification effect")

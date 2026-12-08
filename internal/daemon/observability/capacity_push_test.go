@@ -14,6 +14,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -66,19 +69,19 @@ func pushBeat(t *testing.T, s *capacityState, readings map[string]capacity.Readi
 		}
 	}
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(s.store()),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
-			Outbox:    orchestrator.OutboxService{Notifications: orchestrator.NotificationPortFuncs{OnPush: p.push}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Outbox:    outboxsvc.Service[brokerstate.Record]{Notifications: brokerstate.NotificationPortFuncs{OnPush: p.push}},
 		},
 	})
 	b := &capacityBeat{resolved: resolved, tracker: capacity.NewTracker(),
 		measure: func() map[string]func() capacity.Reading { return measures },
 		record:  s.store().Append, since: time.Now(), started: time.Now(), tick: time.Minute,
-		intent: s.store().Tasks.Outbox.RecordIntent, run: broker.RunEffects, loc: time.UTC}
+		intent: s.store().Tasks.Outbox.RecordIntent, run: func(ctx context.Context, ids []int64) { broker.RunRecorded(ctx, ids) }, loc: time.UTC}
 	if seed {
 		b.latest = func(ctx context.Context) ([]ledger.Effect, error) {
-			return usagestore.NewResource(s.store().DB()).LatestEffects(ctx, orchestrator.EffectCapacityPush)
+			return usagestore.NewResource(s.store().DB()).LatestEffects(ctx, outboxsvc.EffectCapacityPush)
 		}
 	}
 	installTestBeat(s, b)
@@ -118,7 +121,7 @@ func TestANoticeOwesOnePushSentAfterItsCommit(t *testing.T) {
 	if eventCount(t, s, capacity.EventNotify) != 1 || eventCount(t, s, "capacity.notify.pushed") != 1 {
 		t.Fatalf("notify %d, pushed %d", eventCount(t, s, capacity.EventNotify), eventCount(t, s, "capacity.notify.pushed"))
 	}
-	effects, err := s.store().Tasks.Outbox.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
+	effects, err := s.store().Tasks.Outbox.Effects(context.Background(), outboxsvc.EffectCapacityPush, capacity.StoreDB)
 	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectDone || effects[0].Outcome != "pushed" {
 		t.Fatalf("the outbox: %+v %v", effects, err)
 	}
@@ -173,11 +176,11 @@ func TestCapacityPushKeepsLanguageChosenAtIntent(t *testing.T) {
 	language := "ja"
 	b.language = func() string { return language }
 	passAndSend(b)
-	effects, err := s.store().Tasks.Outbox.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
+	effects, err := s.store().Tasks.Outbox.Effects(context.Background(), outboxsvc.EffectCapacityPush, capacity.StoreDB)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("effects: %+v %v", effects, err)
 	}
-	var before orchestrator.CapacityPush
+	var before outboxsvc.CapacityPush
 	if err := json.Unmarshal(effects[0].Payload, &before); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +188,7 @@ func TestCapacityPushKeepsLanguageChosenAtIntent(t *testing.T) {
 		t.Fatalf("Japanese intent: %+v", before)
 	}
 	language = "de"
-	var after orchestrator.CapacityPush
+	var after outboxsvc.CapacityPush
 	if err := json.Unmarshal(effects[0].Payload, &after); err != nil || after != before {
 		t.Fatalf("saved text changed after preference: %+v %v", after, err)
 	}
@@ -206,7 +209,7 @@ func TestOnlyARowThatTellsAPersonPushes(t *testing.T) {
 	if eventCount(t, s, capacity.EventNotify) != 1 {
 		t.Fatal("the notice was not written down")
 	}
-	if effects, _ := s.store().Tasks.Outbox.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.LeasesQueue); len(effects) != 0 {
+	if effects, _ := s.store().Tasks.Outbox.Effects(context.Background(), outboxsvc.EffectCapacityPush, capacity.LeasesQueue); len(effects) != 0 {
 		t.Fatalf("a push was owed: %+v", effects)
 	}
 	d, _ := s.CapacityDiagnostics()

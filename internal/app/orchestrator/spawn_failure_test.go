@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -12,35 +14,35 @@ func TestSpawnFailureReasonNamesWhatStoppedTheStart(t *testing.T) {
 	at := time.Unix(1000, 0)
 	cases := []struct {
 		name string
-		r    Record
+		r    brokerstate.Record
 		want string
 	}{
-		{"not failed", Record{State: StateFailure, RecordBriefingState: brokerstate.RecordBriefingState{AwaitingDialogSince: at}}, ""},
-		{"dialog waiting", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{AwaitingDialogSince: at}}, SpawnFailureDialogUnanswered},
-		{"dialog over the briefing", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Briefing: &Briefing{HeldSince: at, CoveredAt: at}}}, SpawnFailureDialogUnanswered},
-		{"restart lost it", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true}}, SpawnFailureRestarted},
-		{"restart marked explicitly", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true, SpawnRestarted: true, SpawnError: "context canceled"}}, SpawnFailureRestarted},
-		{"restart read it held", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Briefing: &Briefing{HeldSince: at, ResumedAt: at}}}, SpawnFailureRestarted},
-		{"fresh context canceled without restart", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true, SpawnError: "context canceled"}}, SpawnFailureCouldNotOpen},
-		{"fresh owned configure failure", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true, SpawnError: "permission_unavailable"}}, SpawnFailureCouldNotOpen},
-		{"fresh briefing timeout", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true, SpawnError: "the child session did not reach a prompt"}}, SpawnFailureCouldNotOpen},
-		{"held in composer", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Briefing: &Briefing{HeldSince: at}}}, SpawnFailureBriefingNotSubmitted},
-		{"could not open", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{SpawnError: "open failed"}}, SpawnFailureCouldNotOpen},
+		{"not failed", brokerstate.Record{State: model.StateFailure, RecordBriefingState: brokerstate.RecordBriefingState{AwaitingDialogSince: at}}, ""},
+		{"dialog waiting", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{AwaitingDialogSince: at}}, dispatchsvc.SpawnFailureDialogUnanswered},
+		{"dialog over the briefing", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Briefing: &brokerstate.Briefing{HeldSince: at, CoveredAt: at}}}, dispatchsvc.SpawnFailureDialogUnanswered},
+		{"restart lost it", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true}}, dispatchsvc.SpawnFailureRestarted},
+		{"restart marked explicitly", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true, SpawnRestarted: true, SpawnError: "context canceled"}}, dispatchsvc.SpawnFailureRestarted},
+		{"restart read it held", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Briefing: &brokerstate.Briefing{HeldSince: at, ResumedAt: at}}}, dispatchsvc.SpawnFailureRestarted},
+		{"fresh context canceled without restart", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true, SpawnError: "context canceled"}}, dispatchsvc.SpawnFailureCouldNotOpen},
+		{"fresh owned configure failure", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true, SpawnError: "permission_unavailable"}}, dispatchsvc.SpawnFailureCouldNotOpen},
+		{"fresh briefing timeout", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Unbriefed: true, SpawnError: "the child session did not reach a prompt"}}, dispatchsvc.SpawnFailureCouldNotOpen},
+		{"held in composer", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{Briefing: &brokerstate.Briefing{HeldSince: at}}}, dispatchsvc.SpawnFailureBriefingNotSubmitted},
+		{"could not open", brokerstate.Record{State: model.StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{SpawnError: "open failed"}}, dispatchsvc.SpawnFailureCouldNotOpen},
 	}
 	for _, c := range cases {
-		if got := SpawnFailureReason(&c.r); got != c.want {
+		if got := dispatchsvc.SpawnFailureReason(&c.r); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }
 
 func TestABotWorkLinkCarriesTheSpawnFailureReason(t *testing.T) {
-	owner := &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}
-	failed := AssistantWorkSnapshotOf(Record{ID: "t", State: StateSpawnFailed, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: owner}, RecordBriefingState: brokerstate.RecordBriefingState{AwaitingDialogSince: time.Unix(1, 0)}})
-	if failed.Link.State != pa.WorkFailed || failed.Link.FailureReason != SpawnFailureDialogUnanswered {
+	owner := &model.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}
+	failed := AssistantWorkSnapshotOf(brokerstate.Record{ID: "t", State: model.StateSpawnFailed, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: owner}, RecordBriefingState: brokerstate.RecordBriefingState{AwaitingDialogSince: time.Unix(1, 0)}})
+	if failed.Link.State != pa.WorkFailed || failed.Link.FailureReason != dispatchsvc.SpawnFailureDialogUnanswered {
 		t.Fatalf("spawn_failed link: %+v", failed.Link)
 	}
-	ran := AssistantWorkSnapshotOf(Record{ID: "t", State: StateFailure, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: owner}})
+	ran := AssistantWorkSnapshotOf(brokerstate.Record{ID: "t", State: model.StateFailure, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: owner}})
 	if ran.Link.FailureReason != "" {
 		t.Fatalf("a task that ran carries a start failure: %+v", ran.Link)
 	}

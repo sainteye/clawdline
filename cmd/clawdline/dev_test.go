@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/config"
 )
 
@@ -125,7 +125,7 @@ func TestDevInstallFromABotNativeProcessHandsOffToCallback(t *testing.T) {
 	}
 	// When --port is omitted (as Linux source deploys require), argv must not
 	// inject --port; --task-id is preserved so uncertain POSTs can retry safely.
-	if received.TaskID != retryID || received.Intent != orchestrator.CallbackIntentHeavy || received.Dir != repo ||
+	if received.TaskID != retryID || received.Intent != dispatchsvc.CallbackIntentHeavy || received.Dir != repo ||
 		received.Root.SessionID != botConv || received.Root.Assistant != "claude" ||
 		len(received.Argv) != 5 || strings.Join(received.Argv[1:], " ") != "dev install --rev "+commit {
 		t.Fatalf("unexpected callback payload: %+v", received)

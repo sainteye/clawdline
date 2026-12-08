@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -38,7 +38,7 @@ func (s *Service) WaitTargets(ctx context.Context, tasks []*ownrecords.Task, lab
 	for _, t := range tasks {
 		target := contract.SessionWaitTarget{TaskID: t.ID, Kind: "task", Label: t.Title}
 		switch {
-		case t.CallbackIntent == orchestrator.CallbackIntentHeavy:
+		case t.CallbackIntent == dispatchsvc.CallbackIntentHeavy:
 			target.Kind = "heavy"
 			if place, ok := places[t.ID]; ok && place.Reason() != "" {
 				target.Label, target.Phase = place.Reason(), place.Phase()

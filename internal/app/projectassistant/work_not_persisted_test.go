@@ -20,6 +20,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -117,7 +122,7 @@ type workNotPersistedFixture struct {
 	broker      *orchestrator.Broker
 	repo        *reconcileTestRepo
 	provider    *runtimeProvider
-	current     *orchestrator.AssistantCurrent
+	current     *botsvc.AssistantCurrent
 	source      pa.SourceStatus
 	feature     pa.FeatureState
 	sourceScope pa.ProjectScope
@@ -167,7 +172,7 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 
 	feature := pa.FeatureState{Enabled: true}
 	source := pa.SourceStatus{MachineID: key.MachineID, State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive}
-	current := &orchestrator.AssistantCurrent{
+	current := &botsvc.AssistantCurrent{
 		Fence:                  fence,
 		Feature:                feature,
 		Source:                 source,
@@ -178,8 +183,8 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		AllowedClaims:          []string{"a.go"},
 		Assistant:              "codex",
 	}
-	authority, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{
-		Current: func(context.Context, pa.BotKey) (orchestrator.AssistantCurrent, error) { return *current, nil },
+	authority, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{
+		Current: func(context.Context, pa.BotKey) (botsvc.AssistantCurrent, error) { return *current, nil },
 		ResolveProject: func(_ context.Context, sel pa.ProjectSelection) (pa.ProjectResolution, error) {
 			if sel.ProjectID == targetScope.ProjectID {
 				return pa.ProjectResolution{Scope: targetScope, Directory: targetDir, Current: true, Available: true}, nil
@@ -207,23 +212,23 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		State:          session.StateIdle,
 	}
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
 			Dir:       dir,
 		},
-		Bots: &orchestrator.BotService{AssistantAuthority: authority},
-		Host: orchestrator.SessionHost{
+		Bots: &botsvc.Service[brokerstate.Record]{AssistantAuthority: authority},
+		Host: brokerstate.SessionHost{
 			Launcher: launcher,
-			Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
+			Settings: brokerstate.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
 			Live:     func(context.Context) []session.Session { return []session.Session{workerSession} },
-			Sessions: orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }},
-			TerminalIO: &orchestrator.TerminalPortFuncs{
+			Sessions: brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }},
+			TerminalIO: &brokerstate.TerminalPortFuncs{
 				OnScreen: func(context.Context, string) (string, bool) { return string(screenBytes), true },
 				OnType:   func(context.Context, string, string) error { return nil },
 			},
 		},
-		Dispatch: orchestrator.LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			ScreenReadEvery: time.Millisecond,
 		},
 	})
@@ -298,9 +303,9 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		launcher:    launcher,
 		lastScreen:  observedTail,
 	}
-	broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+	broker.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
 		OnWorkChanged: bridge.Sync,
-		OnWorkCompleted: func(ctx context.Context, completion orchestrator.AssistantWorkSnapshot) error {
+		OnWorkCompleted: func(ctx context.Context, completion botsvc.AssistantWorkSnapshot) error {
 			f.deliveries.Add(1)
 			if err := bridge.Sync(ctx, completion); err != nil {
 				return err
@@ -342,7 +347,7 @@ func submitRoundReport(t *testing.T, broker *orchestrator.Broker, taskID, summar
 		t.Fatal(err)
 	}
 	draft, err := json.Marshal(map[string]any{
-		"clawdline_protocol": orchestrator.Protocol,
+		"clawdline_protocol": brokerstate.Protocol,
 		"task_id":            taskID,
 		"status":             "success",
 		"summary":            summary,
@@ -425,8 +430,8 @@ func TestWorkBridgeAutoCloseFalseCrossProjectSyncStatusAndReminder(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	remLink, remMsgID, err := f.bridge.SyncWorkerReminder(ctx, orchestrator.WorkerReminder{
-		TaskID: link.TaskID, Round: 1, Conditions: orchestrator.WorkerUnreportedIdle,
+	remLink, remMsgID, err := f.bridge.SyncWorkerReminder(ctx, botsvc.WorkerReminder{
+		TaskID: link.TaskID, Round: 1, Conditions: model.WorkerUnreportedIdle,
 		State: session.StateIdle, At: time.Now(),
 	}, *r.AssistantOwner)
 	if err != nil || remMsgID == "" || remLink.TaskID != link.TaskID {
@@ -478,7 +483,7 @@ func TestWorkNotPersistedMidDispatchReconcilesScopeSnapshotAndExactOnceReview(t 
 	f.repo.setFailProjection(true)
 	_, err := f.engine.DispatchWork(ctx, f.request)
 	var failure *pa.Failure
-	wantID := orchestrator.AssistantTaskID(f.request.Command)
+	wantID := botsvc.AssistantTaskID(f.request.Command)
 	if !errors.As(err, &failure) || failure.Code != pa.OutcomeUnknown || failure.Field != "work_not_persisted" || failure.TaskID != wantID {
 		t.Fatalf("expected pa_outcome_unknown/work_not_persisted with task_id %s, got %v", wantID, err)
 	}
@@ -588,7 +593,7 @@ func TestWorkNotPersistedMidDispatchReconcilesBeforeWorkerReminder(t *testing.T)
 	f.repo.setFailProjection(true)
 	_, err := f.engine.DispatchWork(ctx, f.request)
 	var failure *pa.Failure
-	wantID := orchestrator.AssistantTaskID(f.request.Command)
+	wantID := botsvc.AssistantTaskID(f.request.Command)
 	if !errors.As(err, &failure) || failure.Code != pa.OutcomeUnknown || failure.Field != "work_not_persisted" || failure.TaskID != wantID {
 		t.Fatalf("expected work_not_persisted, got %v", err)
 	}
@@ -608,8 +613,8 @@ func TestWorkNotPersistedMidDispatchReconcilesBeforeWorkerReminder(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rem := orchestrator.WorkerReminder{
-		TaskID: wantID, Round: 1, Conditions: orchestrator.WorkerUnreportedIdle,
+	rem := botsvc.WorkerReminder{
+		TaskID: wantID, Round: 1, Conditions: model.WorkerUnreportedIdle,
 		State: session.StateIdle, At: time.Now(),
 	}
 	remLink, msgID, err := f.bridge.SyncWorkerReminder(ctx, rem, *r.AssistantOwner)
@@ -687,8 +692,8 @@ func TestWorkNotPersistedStatusBeforeDeliveryStillDeliversReviewOnce(t *testing.
 	ctx := context.Background()
 
 	var heldMu sync.Mutex
-	var held []orchestrator.AssistantWorkSnapshot
-	f.broker.Bots.AssistantBridge.(*orchestrator.AssistantBridgeFuncs).OnWorkCompleted = func(_ context.Context, completion orchestrator.AssistantWorkSnapshot) error {
+	var held []botsvc.AssistantWorkSnapshot
+	f.broker.Bots.AssistantBridge.(*botsvc.AssistantBridgeFuncs).OnWorkCompleted = func(_ context.Context, completion botsvc.AssistantWorkSnapshot) error {
 		heldMu.Lock()
 		held = append(held, completion)
 		heldMu.Unlock()
@@ -698,7 +703,7 @@ func TestWorkNotPersistedStatusBeforeDeliveryStillDeliversReviewOnce(t *testing.
 	f.repo.setFailProjection(true)
 	_, err := f.engine.DispatchWork(ctx, f.request)
 	var failure *pa.Failure
-	wantID := orchestrator.AssistantTaskID(f.request.Command)
+	wantID := botsvc.AssistantTaskID(f.request.Command)
 	if !errors.As(err, &failure) || failure.Code != pa.OutcomeUnknown || failure.Field != "work_not_persisted" || failure.TaskID != wantID {
 		t.Fatalf("expected work_not_persisted with task_id %s, got %v", wantID, err)
 	}
@@ -745,7 +750,7 @@ func TestWorkNotPersistedStatusBeforeDeliveryStillDeliversReviewOnce(t *testing.
 	}
 
 	heldMu.Lock()
-	deliveries := append([]orchestrator.AssistantWorkSnapshot(nil), held...)
+	deliveries := append([]botsvc.AssistantWorkSnapshot(nil), held...)
 	heldMu.Unlock()
 	if len(deliveries) == 0 {
 		t.Fatal("expected broker to emit completion snapshot for round 1")
@@ -791,7 +796,7 @@ func TestPersistentProjectionFailureAgreesAcrossTaskIDAndIdempotencyKey(t *testi
 	f.repo.setFailProjection(true)
 	_, err := f.engine.DispatchWork(ctx, f.request)
 	var failure *pa.Failure
-	wantID := orchestrator.AssistantTaskID(f.request.Command)
+	wantID := botsvc.AssistantTaskID(f.request.Command)
 	if !errors.As(err, &failure) || failure.Code != pa.OutcomeUnknown || failure.Field != "work_not_persisted" || failure.TaskID != wantID {
 		t.Fatalf("expected work_not_persisted, got %v", err)
 	}
@@ -840,7 +845,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 	// Then append a later ordinary session.delivered event B (no report ID) on the same terminal.
 	rawRoot, err := json.Marshal(map[string]any{
 		"id":          rootID,
-		"request_id":  orchestrator.AssistantTaskID(f.request.Command),
+		"request_id":  botsvc.AssistantTaskID(f.request.Command),
 		"state":       "briefed",
 		"assistant":   "codex",
 		"project_dir": f.targetDir,
@@ -856,7 +861,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 			"fence":            f.request.Actor.Fence,
 			"turn_id":          f.turnID,
 			"command":          f.request.Command,
-			"request_hash":     orchestrator.AssistantRequestHash(f.request),
+			"request_hash":     botsvc.AssistantRequestHash(f.request),
 			"bot_name":         "Bot",
 			"delivered_at":     deliveredAt,
 			"delivery_id":      "rep-a",
@@ -912,7 +917,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 			"fence":        f.request.Actor.Fence,
 			"turn_id":      f.turnID,
 			"command":      f.request.Command,
-			"request_hash": orchestrator.AssistantRequestHash(f.request),
+			"request_hash": botsvc.AssistantRequestHash(f.request),
 			"bot_name":     "Bot",
 			"delivered_at": deliveredAt,
 			"delivery_id":  "rep-legacy",

@@ -17,6 +17,7 @@ import (
 	servers "github.com/sainteye/clawdline/internal/app/botdevserver"
 	network "github.com/sainteye/clawdline/internal/app/botnetwork"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/app/projectassistant/teampolicy"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -139,9 +140,9 @@ type Host struct {
 	groups                *app.GroupRooms
 	rooms                 *app.RoomDriver
 	team                  *app.TeamCoordinator
-	authority             *orchestrator.AssistantAuthority
+	authority             *botsvc.AssistantAuthority
 	bridge                *app.BrokerWorkBridge
-	brokerBridge          orchestrator.AssistantBridge
+	brokerBridge          botsvc.AssistantBridge
 	grants                dispatchGrants
 	// agents are the Bots whose agent is running a turn, by native session id.
 	agents agentCallers
@@ -250,8 +251,12 @@ func (h *Host) makeService(ctx context.Context) error {
 	}
 	st := featurestore.New(h.o.Database).WithReader(h.o.Reader)
 	if h.o.Broker.Store != nil {
-		st.PersonIntent = h.o.Broker.BotPersonMessageIntent
-		st.DecisionIntent = h.o.Broker.BotDecisionIntent
+		st.PersonIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, msg pa.Message, reply bool) error {
+			return botsvc.BotPersonMessageIntent(ctx, h.o.Broker.Store, tx, bot, msg, reply, orchestrator.MaxBotDecisionPushRunes)
+		}
+		st.DecisionIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, conversation string, offer pa.PermissionOffer) error {
+			return botsvc.BotDecisionIntent(ctx, h.o.Broker.Store, tx, bot, conversation, offer, orchestrator.MaxBotDecisionPushRunes)
+		}
 	}
 	views := h.o.ReadViews
 	if views == nil && h.o.Reader != nil {
@@ -314,7 +319,7 @@ func (h *Host) makeService(ctx context.Context) error {
 		return nil
 	}
 	if h.o.Broker.Store != nil {
-		h.o.Broker.AttachBotPermission(st.Permission)
+		h.o.Broker.Bots.AttachBotPermission(st.Permission)
 	}
 	h.store, h.groups, h.rooms, h.team, h.profiles, h.service = st, groups, rooms, team, profiles, s
 	h.mu.Unlock()
@@ -382,34 +387,34 @@ func (h *Host) background(ctx context.Context, key pa.BotKey, write bool) (pa.Fe
 	return state, s, pa.CheckSource(s, write)
 }
 
-func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.AssistantCurrent, error) {
+func (h *Host) current(ctx context.Context, key pa.BotKey) (botsvc.AssistantCurrent, error) {
 	state, source, err := h.background(ctx, key, false)
 	if err != nil {
-		return orchestrator.AssistantCurrent{}, err
+		return botsvc.AssistantCurrent{}, err
 	}
 	h.mu.Lock()
 	st := h.store
 	h.mu.Unlock()
 	if st == nil {
-		return orchestrator.AssistantCurrent{}, failure(pa.Disabled, "feature")
+		return botsvc.AssistantCurrent{}, failure(pa.Disabled, "feature")
 	}
 	x, err := st.Export(ctx, key)
 	if err != nil {
-		return orchestrator.AssistantCurrent{}, err
+		return botsvc.AssistantCurrent{}, err
 	}
 	b, c := x.Bot, x.Conversation
 	resolved, err := h.o.Projects.Resolve(ctx, pa.ProjectSelection{MachineID: b.Project.MachineID, ProjectID: b.Project.ProjectID})
 	if err != nil {
-		return orchestrator.AssistantCurrent{}, err
+		return botsvc.AssistantCurrent{}, err
 	}
 	if err = pa.ValidateTarget(pa.ProjectSelection{MachineID: b.Project.MachineID, ProjectID: b.Project.ProjectID}, resolved); err != nil {
-		return orchestrator.AssistantCurrent{}, err
+		return botsvc.AssistantCurrent{}, err
 	}
 	if resolved.Scope != b.Project {
-		return orchestrator.AssistantCurrent{}, failure(pa.ScopeDenied, "canonical_project")
+		return botsvc.AssistantCurrent{}, failure(pa.ScopeDenied, "canonical_project")
 	}
 	f := pa.Fence{Key: b.Key, Project: b.Project, ConversationID: c.ID, BindingID: c.BindingID, Generation: c.Generation}
-	out := orchestrator.AssistantCurrent{Fence: f, Source: source, Feature: state, Project: resolved, BotName: b.Name, BotAppearance: b.Appearance, BotAgent: string(b.Agent)}
+	out := botsvc.AssistantCurrent{Fence: f, Source: source, Feature: state, Project: resolved, BotName: b.Name, BotAppearance: b.Appearance, BotAgent: string(b.Agent)}
 	if c.BindingID != "" {
 		found := false
 		for _, binding := range x.Bindings {
@@ -462,7 +467,7 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 			if out.ProjectDispatchAskable = canResolve && !b.Lead && person; out.ProjectDispatchAskable {
 				rules, err := dispatchRules(ctx, h.o.Database, key)
 				if err != nil {
-					return orchestrator.AssistantCurrent{}, err
+					return botsvc.AssistantCurrent{}, err
 				}
 				for project := range rules {
 					out.ApprovedProjects = append(out.ApprovedProjects, project)

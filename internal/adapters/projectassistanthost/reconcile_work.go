@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -59,18 +61,18 @@ func (h *Host) ReconcileAffectedWork(parent context.Context) {
 	}
 }
 
-func reconcileOwesReview(r orchestrator.Record) bool {
+func reconcileOwesReview(r brokerstate.Record) bool {
 	if r.AssistantOwner == nil {
 		return false
 	}
-	if r.State == orchestrator.StateBriefed && r.AssistantReview != nil &&
+	if r.State == model.StateBriefed && r.AssistantReview != nil &&
 		r.Result != nil && r.Result.ReportRound == r.AssistantReview.Round && r.AssistantReview.Pending == "" {
 		return true
 	}
 	if !r.State.Terminal() {
 		return false
 	}
-	if r.State == orchestrator.StateCancelled && r.Cancellation != nil && strings.HasPrefix(r.Cancellation.By, "bot:") {
+	if r.State == model.StateCancelled && r.Cancellation != nil && strings.HasPrefix(r.Cancellation.By, "bot:") {
 		return false
 	}
 	if r.AssistantReview != nil && (r.AssistantReview.EndReason == "closed" || r.AssistantReview.EndReason == "cancelled") {

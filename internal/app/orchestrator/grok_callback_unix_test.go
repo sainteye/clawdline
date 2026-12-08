@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -25,7 +26,7 @@ func TestGrokCallbackReturnsToItsActualOwnedRoot(t *testing.T) {
 		t.Fatalf("wrong callback root: %+v", out.Record.Root)
 	}
 	r := settledWithin(t, b, ctx, req.TaskID, 5*time.Second)
-	if r.State != StateSuccess || r.Root.Assistant != "grok" || r.Notice == nil {
+	if r.State != model.StateSuccess || r.Root.Assistant != "grok" || r.Notice == nil {
 		t.Fatalf("callback did not settle for Grok: %+v", r)
 	}
 }

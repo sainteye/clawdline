@@ -11,6 +11,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -28,7 +31,7 @@ func boardTitleFixture(t *testing.T, mode string) (*Service, context.Context) {
 
 	// The executor tab the broker opened for the assignment: gone after the
 	// crash, and its id is not the one the resumed conversation now runs in.
-	a := orchestrator.RootAssignment{ID: "root-a", Assistant: "claude", ProjectDir: "/project-a",
+	a := model.RootAssignment{ID: "root-a", Assistant: "claude", ProjectDir: "/project-a",
 		Label: "Board item title", State: "briefed", CreatedAt: at.Unix(), BriefedAt: at.Unix() + 5}
 	body, _ := json.Marshal(a)
 	var rec map[string]any
@@ -55,9 +58,9 @@ func boardTitleFixture(t *testing.T, mode string) (*Service, context.Context) {
 	}
 	svc := New(dir)
 	svc.BindRuntime(Runtime{Store: st, Broker: orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 		},
 	})})

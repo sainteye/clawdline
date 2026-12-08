@@ -8,6 +8,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/daemon/configops"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -40,7 +42,7 @@ func TestObserveWaitingPushesModelCapacityWithIndependentPreference(t *testing.T
 		t.Fatal(err)
 	}
 	calls := 0
-	broker.Outbox.Notifications = orchestrator.NotificationPortFuncs{
+	broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPushEnabled: s.runtime.NotificationEnabled,
 		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 			calls++
@@ -83,7 +85,7 @@ func TestStartWaitingPushesAStandingQuestionOnce(t *testing.T) {
 
 	pushes := func(s *Service, asking session.Session) int {
 		t.Helper()
-		got, err := s.runtime.Store.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectWaitingPush, app.WaitingKey(asking))
+		got, err := s.runtime.Store.Tasks.Outbox.Effects(context.Background(), outboxsvc.EffectWaitingPush, app.WaitingKey(asking))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -11,7 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -27,7 +28,7 @@ type toolScope struct {
 	deadline   time.Time
 	bounded    bool
 	taskOwner  pa.BotKey
-	c          orchestrator.AssistantCurrent
+	c          botsvc.AssistantCurrent
 	turnID     string
 	turn       pa.Turn
 	r          *app.Engine
@@ -700,7 +701,7 @@ func (w NativeWork) dispatchWork(ctx context.Context, id, title, brief string, c
 		return pa.WorkLink{}, failure(pa.ScopeDenied, "dispatch_policy")
 	}
 	// The broker admits any Board item of the destination Project.
-	if boardItemID != "" && !orchestrator.IsTaskID(boardItemID) {
+	if boardItemID != "" && !model.IsTaskID(boardItemID) {
 		return pa.WorkLink{}, failure(pa.Invalid, "board_item_id")
 	}
 	if project != "" && (turn.Origin == pa.BotRequestOrigin || turn.Origin == pa.BotReplyOrigin || pa.WorkCompletionTask(turn) != "") {

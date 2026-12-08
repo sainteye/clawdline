@@ -7,7 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -23,17 +23,17 @@ func reclaimSummaryAge() time.Duration {
 // producer's reason still contributes to the kept total, without leaking its
 // arbitrary text (which could contain a path or identifier).
 var machineReclaimReasons = map[string]bool{
-	orchestrator.WhyGrace: true, orchestrator.WhyOwnerPresent: true,
-	orchestrator.WhyOwnerUnknown: true, orchestrator.WhyPathNotOwned: true,
-	orchestrator.WhyUnreadable: true, orchestrator.WhyNested: true,
-	orchestrator.WhyFiltered: true, orchestrator.WhyPreserveFail: true,
-	orchestrator.WhyChanged: true, orchestrator.WhyUnrecorded: true,
-	orchestrator.WhyRemoveFailed: true,
+	resourcesvc.WhyGrace: true, resourcesvc.WhyOwnerPresent: true,
+	resourcesvc.WhyOwnerUnknown: true, resourcesvc.WhyPathNotOwned: true,
+	resourcesvc.WhyUnreadable: true, resourcesvc.WhyNested: true,
+	resourcesvc.WhyFiltered: true, resourcesvc.WhyPreserveFail: true,
+	resourcesvc.WhyChanged: true, resourcesvc.WhyUnrecorded: true,
+	resourcesvc.WhyRemoveFailed: true,
 }
 
 var machineReclaimFailures = map[string]bool{
-	orchestrator.WhyUnreadable: true, orchestrator.WhyPreserveFail: true,
-	orchestrator.WhyUnrecorded: true, orchestrator.WhyRemoveFailed: true,
+	resourcesvc.WhyUnreadable: true, resourcesvc.WhyPreserveFail: true,
+	resourcesvc.WhyUnrecorded: true, resourcesvc.WhyRemoveFailed: true,
 }
 
 // machineReclaimCounts accepts grouped SQL counts, never individual rows.
@@ -41,7 +41,7 @@ func machineReclaimCounts(rows []proposalstore.ReclaimCount, at int64) contract.
 	out := contract.MachineReclaimSummary{Known: true, At: at, Reasons: []contract.MachineReclaimReason{}}
 	for _, row := range rows {
 		switch row.Outcome {
-		case orchestrator.ReclaimKept:
+		case resourcesvc.ReclaimKept:
 			out.Kept += row.Count
 			if machineReclaimFailures[row.Reason] {
 				out.Failures += row.Count

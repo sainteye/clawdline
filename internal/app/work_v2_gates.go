@@ -11,6 +11,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -23,10 +26,10 @@ type WorkGateCoordinator struct {
 	Store         WorkGateRepository
 	Broker        *orchestrator.Broker
 	Now           func() time.Time
-	Dispatch      func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error)
-	Record        func(context.Context, string) (orchestrator.Record, error)
-	Respawn       func(context.Context, string) (orchestrator.Respawned, error)
-	FindRespawn   func(context.Context, string) (orchestrator.Record, bool, error)
+	Dispatch      func(context.Context, dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error)
+	Record        func(context.Context, string) (brokerstate.Record, error)
+	Respawn       func(context.Context, string) (dispatchsvc.Respawned, error)
+	FindRespawn   func(context.Context, string) (brokerstate.Record, bool, error)
 	SendFeedback  func(context.Context, string, string) error
 	OwnerLive     func(context.Context, string) bool
 	NotifyUser    func(context.Context, string, string) error
@@ -233,14 +236,14 @@ func gateDeterministicID(seed string) string {
 	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
-func (c *WorkGateCoordinator) dispatch(ctx context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
+func (c *WorkGateCoordinator) dispatch(ctx context.Context, in dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error) {
 	if c.Dispatch != nil {
 		return c.Dispatch(ctx, in)
 	}
 	return c.Broker.DispatchGate(ctx, in)
 }
 
-func (c *WorkGateCoordinator) record(ctx context.Context, id string) (orchestrator.Record, error) {
+func (c *WorkGateCoordinator) record(ctx context.Context, id string) (brokerstate.Record, error) {
 	if c.Record != nil {
 		return c.Record(ctx, id)
 	}
@@ -248,14 +251,14 @@ func (c *WorkGateCoordinator) record(ctx context.Context, id string) (orchestrat
 	return r, err
 }
 
-func (c *WorkGateCoordinator) respawn(ctx context.Context, id string) (orchestrator.Respawned, error) {
+func (c *WorkGateCoordinator) respawn(ctx context.Context, id string) (dispatchsvc.Respawned, error) {
 	if c.Respawn != nil {
 		return c.Respawn(ctx, id)
 	}
 	return c.Broker.Respawn(ctx, id, "")
 }
 
-func (c *WorkGateCoordinator) findRespawn(ctx context.Context, id string) (orchestrator.Record, bool, error) {
+func (c *WorkGateCoordinator) findRespawn(ctx context.Context, id string) (brokerstate.Record, bool, error) {
 	if c.FindRespawn != nil {
 		return c.FindRespawn(ctx, id)
 	}
@@ -359,17 +362,17 @@ func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due ledger.Wor
 		if taskID == "" {
 			taskID = a.ID
 		}
-		in := orchestrator.GateDispatch{TaskID: taskID, WorkID: round.ItemID,
+		in := dispatchsvc.GateDispatch{TaskID: taskID, WorkID: round.ItemID,
 			Title: "Verify " + round.ItemID, Persona: round.CheckerPersona,
 			Instructions: "Independently evaluate every frozen acceptance claim and submit the typed gate result.",
-			Root: orchestrator.RootRef{SessionID: round.Candidate.OwnerSessionID, Assistant: "codex",
+			Root: model.RootRef{SessionID: round.Candidate.OwnerSessionID, Assistant: "codex",
 				ProjectDir: round.Candidate.Repository, Label: "Verification owner"},
-			Gate: orchestrator.GateOrigin{Origin: orchestrator.TaskKindVerificationGate, RoundID: round.ID,
+			Gate: brokerstate.GateOrigin{Origin: brokerstate.TaskKindVerificationGate, RoundID: round.ID,
 				Attempt: int(a.Attempt), BaseCommit: due.BaseCommit,
 				Acceptance: round.Acceptance, Candidate: round.Candidate}}
 		dispatched, err := c.dispatch(ctx, in)
 		if err != nil {
-			var refusal orchestrator.Refusal
+			var refusal model.Refusal
 			if errors.As(err, &refusal) && refusal.Status == 429 {
 				backoff := time.Duration(contract.WorkGateRetryBackoffSecondsLimit) * time.Second
 				return out, c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
@@ -414,7 +417,7 @@ func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due ledger.Wor
 	if !task.State.Terminal() {
 		return out, nil
 	}
-	if task.State == orchestrator.StateSpawnFailed && a.Attempt == 0 {
+	if task.State == model.StateSpawnFailed && a.Attempt == 0 {
 		respawned, err := c.respawn(ctx, a.TaskID)
 		if err != nil {
 			descendant, found, findErr := c.findRespawn(ctx, a.TaskID)
@@ -440,7 +443,7 @@ func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due ledger.Wor
 		out.Retried++
 		return out, err
 	}
-	if task.State != orchestrator.StateSuccess || task.Result == nil || task.Result.GateVerdict == nil {
+	if task.State != model.StateSuccess || task.Result == nil || task.Result.GateVerdict == nil {
 		return c.technicalFailure(ctx, due, "checker_"+string(task.State))
 	}
 	if err := c.applyResult(ctx, due, *task.Result.GateVerdict); err != nil {

@@ -18,7 +18,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -42,14 +47,14 @@ func w6Git(t *testing.T, dir string, args ...string) string {
 
 // finishedCheckout stores a settled isolated task with a real checkout, and
 // lets shape change the checkout before the record is written.
-func w6Checkout(t *testing.T, b *Broker, ctx context.Context, repo, id, pane string, shape func(path string)) Record {
+func w6Checkout(t *testing.T, b *Broker, ctx context.Context, repo, id, pane string, shape func(path string)) brokerstate.Record {
 	t.Helper()
 	base := w6Git(t, repo, "rev-parse", "HEAD")
 	path := b.WorktreePath(repo, id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Resources.Git.AddWorktree(ctx, repo, path, BranchName(id), base); err != nil {
+	if err := b.Resources.Git.AddWorktree(ctx, repo, path, resourcesvc.BranchName(id), base); err != nil {
 		t.Fatal(err)
 	}
 	if shape != nil {
@@ -64,37 +69,37 @@ func w6Checkout(t *testing.T, b *Broker, ctx context.Context, repo, id, pane str
 	_ = os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "work", "tmp", "scratch"), []byte("scratch"), 0o600)
 	_ = os.MkdirAll(filepath.Join(b.Resources.Tasks.Path(id), "artifacts"), 0o700)
 	_ = os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "artifacts", "report.md"), []byte("# report"), 0o600)
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: id[:8], State: StateSuccess,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: id[:8], State: model.StateSuccess,
 		CreatedAt: time.Now().Add(-time.Hour), FinishedAt: time.Now().Add(-time.Hour), Claims: []string{"a.go"},
-		LeaseScope: LeaseWorktree, Isolation: IsolationWorktree, ProjectDir: repo, Repository: repo,
+		LeaseScope: brokerstate.LeaseWorktree, Isolation: brokerstate.IsolationWorktree, ProjectDir: repo, Repository: repo,
 		Dir: b.Resources.Tasks.Path(id), ChildTerminalID: pane, ChildBackend: "tmux",
-		Worktree: &Worktree{Repository: repo, Path: path, Branch: BranchName(id), Base: base, Head: head},
-		Landing:  &Landing{State: LandingPending}}
-	r.Result = &taskdir.Result{Protocol: Protocol, TaskID: id, Status: "success", Summary: "Saved fixture report", Artifacts: []string{"artifacts/report.md"}}
+		Worktree: &brokerstate.Worktree{Repository: repo, Path: path, Branch: resourcesvc.BranchName(id), Base: base, Head: head},
+		Landing:  &brokerstate.Landing{State: model.LandingPending}}
+	r.Result = &taskdir.Result{Protocol: brokerstate.Protocol, TaskID: id, Status: "success", Summary: "Saved fixture report", Artifacts: []string{"artifacts/report.md"}}
 	resultBytes, _ := json.Marshal(r.Result)
 	if err := os.WriteFile(filepath.Join(r.Dir, "result.json"), resultBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.success"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
 	return r
 }
 
-func w6Decision(rep ReclaimReport, task, subject string) ReclaimDecision {
+func w6Decision(rep resourcesvc.ReclaimReport, task, subject string) resourcesvc.ReclaimDecision {
 	for _, d := range rep.Decisions {
 		if d.Task == task && d.Subject == subject {
 			return d
 		}
 	}
-	return ReclaimDecision{}
+	return resourcesvc.ReclaimDecision{}
 }
 
 func reclaimEvents(t *testing.T, b *Broker, prefix string) int {
 	t.Helper()
 	n := 0
-	for _, subject := range []string{ReclaimWorktree, ReclaimTaskDir} {
-		for _, outcome := range []string{ReclaimRemoved, ReclaimPreserved, ReclaimKept} {
+	for _, subject := range []string{resourcesvc.ReclaimWorktree, resourcesvc.ReclaimTaskDir} {
+		for _, outcome := range []string{resourcesvc.ReclaimRemoved, resourcesvc.ReclaimPreserved, resourcesvc.ReclaimKept} {
 			kind := "reclaim." + subject + "." + outcome
 			if !strings.HasPrefix(kind, prefix) {
 				continue
@@ -140,9 +145,9 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		w6Git(t, path, "add", ".")
 		w6Git(t, path, "commit", "-q", "-m", "landed work")
 	})
-	w6Git(t, repo, "merge", "-q", "--ff-only", BranchName(landed))
-	if _, err := b.Mutate(ctx, landed, "task.landed", func(r *Record) error {
-		r.Landing = &Landing{State: LandingLanded, Target: "main", Commit: lr.Worktree.Head, At: time.Now().Add(-time.Hour),
+	w6Git(t, repo, "merge", "-q", "--ff-only", resourcesvc.BranchName(landed))
+	if _, err := b.Mutate(ctx, landed, "task.landed", func(r *brokerstate.Record) error {
+		r.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", Commit: lr.Worktree.Head, At: time.Now().Add(-time.Hour),
 			DeliveryHead: lr.Worktree.Head}
 		return nil
 	}); err != nil {
@@ -203,7 +208,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	// Spelled as a person's shell might have it: another case, and a
 	// directory under it that does not exist yet.
 	cwds = append(cwds, strings.Replace(oc.Worktree.Path, "worktrees", "WorkTrees", 1)+"/sub")
-	foreign := filepath.Join(b.WorktreeRoot(), RepoSlug(repo), "f0000000-0000-4000-8000-00000000000f")
+	foreign := filepath.Join(b.WorktreeRoot(), resourcesvc.RepoSlug(repo), "f0000000-0000-4000-8000-00000000000f")
 	if err := os.MkdirAll(foreign, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +224,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 			t.Fatalf("a dry run removed %s", id[:8])
 		}
 	}
-	if d := w6Decision(dry, dirty, ReclaimWorktree); d.Outcome != ReclaimWouldPreserve {
+	if d := w6Decision(dry, dirty, resourcesvc.ReclaimWorktree); d.Outcome != resourcesvc.ReclaimWouldPreserve {
 		t.Fatalf("dry run on the dirty checkout: %+v", d)
 	}
 	if n := reclaimEvents(t, b, "reclaim."); n != 0 {
@@ -232,40 +237,40 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][2]string{
-		landed:    {ReclaimRemoved, WhyLanded},
-		dirty:     {ReclaimPreserved, WhyPreserved},
-		empty:     {ReclaimRemoved, WhyEmpty},
-		present:   {ReclaimKept, WhyOwnerPresent},
-		unknown:   {ReclaimKept, WhyOwnerUnknown},
-		committed: {ReclaimRemoved, WhyCommittedOnBranch},
-		nested:    {ReclaimKept, WhyNested},
-		filtered:  {ReclaimKept, WhyFiltered},
-		occupied:  {ReclaimKept, WhyOwnerPresent},
-		open:      {ReclaimKept, WhyOwnerPresent},
+		landed:    {resourcesvc.ReclaimRemoved, resourcesvc.WhyLanded},
+		dirty:     {resourcesvc.ReclaimPreserved, resourcesvc.WhyPreserved},
+		empty:     {resourcesvc.ReclaimRemoved, resourcesvc.WhyEmpty},
+		present:   {resourcesvc.ReclaimKept, resourcesvc.WhyOwnerPresent},
+		unknown:   {resourcesvc.ReclaimKept, resourcesvc.WhyOwnerUnknown},
+		committed: {resourcesvc.ReclaimRemoved, resourcesvc.WhyCommittedOnBranch},
+		nested:    {resourcesvc.ReclaimKept, resourcesvc.WhyNested},
+		filtered:  {resourcesvc.ReclaimKept, resourcesvc.WhyFiltered},
+		occupied:  {resourcesvc.ReclaimKept, resourcesvc.WhyOwnerPresent},
+		open:      {resourcesvc.ReclaimKept, resourcesvc.WhyOwnerPresent},
 	}
 	for id, w := range want {
-		d := w6Decision(rep, id, ReclaimWorktree)
+		d := w6Decision(rep, id, resourcesvc.ReclaimWorktree)
 		if d.Outcome != w[0] || d.Reason != w[1] {
 			t.Errorf("%s: %s/%s, want %s/%s (%v)", id[:8], d.Outcome, d.Reason, w[0], w[1], d.Evidence)
 		}
 		gone := !dirExists(b.WorktreePath(repo, id))
-		if gone != (w[0] != ReclaimKept) {
+		if gone != (w[0] != resourcesvc.ReclaimKept) {
 			t.Errorf("%s: on disk=%v after %s", id[:8], !gone, d.Outcome)
 		}
 	}
 	// The branches stay, every one of them.
 	for id := range want {
-		if exists, known := b.Resources.Git.BranchExists(ctx, repo, BranchName(id)); !known || !exists {
+		if exists, known := b.Resources.Git.BranchExists(ctx, repo, resourcesvc.BranchName(id)); !known || !exists {
 			t.Errorf("the delivery branch of %s is gone", id[:8])
 		}
 	}
 	// What the dirty checkout held is on the preservation branch, untracked
 	// file and edit alike, and the patch is the one the manifest names.
-	d := w6Decision(rep, dirty, ReclaimWorktree)
-	if got := w6Git(t, repo, "show", PreservationBranch(dirty)+":untracked.txt"); got != "only here" {
+	d := w6Decision(rep, dirty, resourcesvc.ReclaimWorktree)
+	if got := w6Git(t, repo, "show", beatsvc.PreservationBranch(dirty)+":untracked.txt"); got != "only here" {
 		t.Fatalf("the untracked file was not kept: %q", got)
 	}
-	if got := w6Git(t, repo, "show", PreservationBranch(dirty)+":a.go"); !strings.Contains(got, "edited") {
+	if got := w6Git(t, repo, "show", beatsvc.PreservationBranch(dirty)+":a.go"); !strings.Contains(got, "edited") {
 		t.Fatalf("the edit was not kept: %q", got)
 	}
 	patch, err := os.ReadFile(d.Evidence["patch"].(string))
@@ -282,7 +287,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	}
 	// The committed, unlanded checkout's commits are on a preservation
 	// branch too, now that no checkout holds its delivery branch.
-	if got := w6Git(t, repo, "rev-parse", PreservationBranch(committed)); got != w6Git(t, repo, "rev-parse", BranchName(committed)) {
+	if got := w6Git(t, repo, "rev-parse", beatsvc.PreservationBranch(committed)); got != w6Git(t, repo, "rev-parse", resourcesvc.BranchName(committed)) {
 		t.Fatalf("the preservation branch of the committed checkout is %s", got)
 	}
 	// Task directories: only work/ goes, and only where the owner is gone;
@@ -323,14 +328,14 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := w6Decision(rep, present, ReclaimWorktree); d.Outcome != ReclaimRemoved {
+	if d := w6Decision(rep, present, resourcesvc.ReclaimWorktree); d.Outcome != resourcesvc.ReclaimRemoved {
 		t.Fatalf("with its owner gone: %+v", d)
 	}
 	// A process table that cannot be read decides nothing either.
 	cwdErr = errors.New("lsof: not permitted")
 	cwds = nil
 	rep, _ = b.Reclaim(ctx, false)
-	if d := w6Decision(rep, occupied, ReclaimWorktree); d.Outcome != ReclaimKept || d.Reason != WhyOwnerUnknown {
+	if d := w6Decision(rep, occupied, resourcesvc.ReclaimWorktree); d.Outcome != resourcesvc.ReclaimKept || d.Reason != resourcesvc.WhyOwnerUnknown {
 		t.Fatalf("with no process table: %+v", d)
 	}
 	cwdErr, cwds = nil, []string{"/"}
@@ -338,7 +343,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	reading.Sources = map[string]bool{"tmux": false}
 	other := w6Checkout(t, b, ctx, repo, "c6000006-0000-4000-8000-000000000006", "%26", nil)
 	rep, _ = b.Reclaim(ctx, false)
-	if d := w6Decision(rep, other.ID, ReclaimWorktree); d.Outcome != ReclaimKept || d.Reason != WhyOwnerUnknown {
+	if d := w6Decision(rep, other.ID, resourcesvc.ReclaimWorktree); d.Outcome != resourcesvc.ReclaimKept || d.Reason != resourcesvc.WhyOwnerUnknown {
 		t.Fatalf("with tmux unanswered: %+v", d)
 	}
 }
@@ -355,9 +360,9 @@ func TestACheckoutWrittenDuringTheSweepIsKept(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(r.Worktree.Path, "late.txt"), []byte("written after the snapshot"), 0o644)
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
-	d := b.RemoveCheckout(ctx, r, snap, ReclaimDecision{Task: id, Subject: ReclaimWorktree, Path: r.Worktree.Path,
+	d := b.RemoveCheckout(ctx, r, snap, resourcesvc.ReclaimDecision{Task: id, Subject: resourcesvc.ReclaimWorktree, Path: r.Worktree.Path,
 		Evidence: map[string]any{}})
-	if d.Outcome != ReclaimKept || d.Reason != WhyChanged || !dirExists(r.Worktree.Path) {
+	if d.Outcome != resourcesvc.ReclaimKept || d.Reason != resourcesvc.WhyChanged || !dirExists(r.Worktree.Path) {
 		t.Fatalf("%+v", d)
 	}
 }
@@ -452,12 +457,12 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	b.Launcher = &fakeLauncher{}
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	id := "c6300001-0000-4000-8000-000000000001"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed, CreatedAt: now,
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed, CreatedAt: now,
 		Claims: []string{}, ChildTerminalID: "%41", ChildBackend: "tmux"}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	if rows, _ := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx); len(rows) != 1 || !rows[0].Deadline.Equal(now.Add(3*time.Minute)) {
@@ -468,13 +473,13 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	later := now.Add(time.Hour)
 	launcher := &fakeLauncher{}
 	b2 := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     b.Store,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
 			Dir:       b.Dir,
 			Clock:     func() time.Time { return later },
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Launcher: launcher,
 		},
 	})
@@ -501,9 +506,9 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	// A -1 setting owes no close at all.
 	b.testSettings().OnChildLinger = func() time.Duration { return -1 }
 	id2 := "c6300002-0000-4000-8000-000000000002"
-	r.ID, r.State = id2, StateBriefed
-	_ = b.Save(ctx, r, HashSecret("s"), "task.queued")
-	_, _ = b.Settle(ctx, id2, StateSuccess, "done", nil)
+	r.ID, r.State = id2, model.StateBriefed
+	_ = b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued")
+	_, _ = b.Settle(ctx, id2, model.StateSuccess, "done", nil)
 	if rows, _ := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx); len(rows) != 0 {
 		t.Fatalf("a kept-open child owes a close: %+v", rows)
 	}
@@ -545,7 +550,7 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 			return err
 		}
-		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: workID,
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: dispatchsvc.NewUUID(), WorkID: workID,
 			Mode: "existing_session", SessionID: rootConversation, TerminalID: "%1", Assistant: "claude",
 			State: "active", HumanActor: "person", CreatedAt: when, UpdatedAt: when})
 	}); err != nil {
@@ -562,19 +567,19 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 	}
 	yes := true
 	id := "c6400001-0000-4000-8000-000000000001"
-	req := HandoffRequest{ID: id, ProjectDir: project, FromSession: rootConversation, Plain: &yes, Title: "continue W6"}
+	req := dispatchsvc.HandoffRequest{ID: id, ProjectDir: project, FromSession: rootConversation, Plain: &yes, Title: "continue W6"}
 	_, _, err := b.OpenHandoff(ctx, req)
 	if refusalCode(err) != "bad_task" {
 		t.Fatalf("without a package: %v", err)
 	}
-	if rem, ok := err.(Refusal).Extra["remediation"].(Remedy); !ok || rem.Route != "/v1/orchestrator/handoffs" {
-		t.Fatalf("the package refusal names no way out: %+v", err.(Refusal).Extra)
+	if rem, ok := err.(model.Refusal).Extra["remediation"].(beatsvc.Remedy); !ok || rem.Route != "/v1/orchestrator/handoffs" {
+		t.Fatalf("the package refusal names no way out: %+v", err.(model.Refusal).Extra)
 	}
 	pkg := filepath.Join(b.HandoffRoot(), id, "handoff.md")
 	_ = os.MkdirAll(filepath.Dir(pkg), 0o700)
 	_ = os.WriteFile(pkg, []byte("REFERENCES\nVERIFICATION\nOPEN THREADS\n"), 0o600)
 	h, replayed, err := b.OpenHandoff(ctx, req)
-	if err != nil || replayed || h.State != HandoffDelivered {
+	if err != nil || replayed || h.State != brokerstate.HandoffDelivered {
 		t.Fatalf("%+v replayed=%v err=%v", h, replayed, err)
 	}
 	if len(h.BoardItems) != 1 || h.BoardItems[0] != workID {
@@ -609,14 +614,14 @@ func TestARootAssignmentIsNobodysChild(t *testing.T) {
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%61", Assistant: session.AssistantClaude}}
 	}
-	req := RootAssignmentRequest{RequestID: "c6500001-0000-4000-8000-000000000001", Assistant: "claude",
-		ProjectDir: t.TempDir(), Label: "Feature X", Assignment: Assignment{Objective: "o", Scope: "s",
+	req := brokerstate.RootAssignmentRequest{RequestID: "c6500001-0000-4000-8000-000000000001", Assistant: "claude",
+		ProjectDir: t.TempDir(), Label: "Feature X", Assignment: model.Assignment{Objective: "o", Scope: "s",
 			Constraints: "c", RelevantReferences: "r", Acceptance: "a"}}
 	if _, _, err := b.OpenRootAssignment(ctx, "other", req); refusalCode(err) != "idempotency_mismatch" {
 		t.Fatalf("a key that is not the request id: %v", err)
 	}
 	a, replayed, err := b.OpenRootAssignment(ctx, req.RequestID, req)
-	if err != nil || replayed || a.State != AssignmentBriefed || a.Ownership != "independent_root" {
+	if err != nil || replayed || a.State != model.AssignmentBriefed || a.Ownership != "independent_root" {
 		t.Fatalf("%+v %v %v", a, replayed, err)
 	}
 	if keys.count("%61") != 1 || !strings.Contains(keys.lines["%61"][0], a.BriefPath) {
@@ -646,9 +651,9 @@ func TestARootAssignmentIsNobodysChild(t *testing.T) {
 	}
 }
 
-func w6Graph(current string) *Graph {
-	return &Graph{ID: "c6600000-0000-4000-8000-000000000000", Destination: "split and join", CurrentNode: current,
-		Nodes: []GraphNode{
+func w6Graph(current string) *outboxsvc.Graph {
+	return &outboxsvc.Graph{ID: "c6600000-0000-4000-8000-000000000000", Destination: "split and join", CurrentNode: current,
+		Nodes: []outboxsvc.GraphNode{
 			{ID: "a", Title: "left", Kind: "delivery", Acceptance: []string{"x"}},
 			{ID: "b", Title: "right", Kind: "delivery", Acceptance: []string{"x"}},
 			{ID: "join", Title: "join", Kind: "review", DependsOn: []string{"a", "b"}, Acceptance: []string{"x"}},
@@ -669,9 +674,9 @@ func TestAGraphNodeWaitsForItsDependencies(t *testing.T) {
 	if _, err := admitGraph(raw); err == nil || !strings.Contains(err.Error(), "cycle") {
 		t.Fatalf("a cycle was admitted: %v", err)
 	}
-	save := func(id, node string, state State) {
-		r := Record{
-			Protocol:        Protocol,
+	save := func(id, node string, state model.State) {
+		r := brokerstate.Record{
+			Protocol:        brokerstate.Protocol,
 			ID:              id,
 			Assistant:       "claude",
 			Title:           node,
@@ -680,19 +685,19 @@ func TestAGraphNodeWaitsForItsDependencies(t *testing.T) {
 			Claims:          []string{},
 			RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph(node)},
 		}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.x"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.x"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	join := Record{RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph("join")}}
+	join := brokerstate.Record{RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph("join")}}
 	if err := b.CheckGraph(ctx, join); refusalCode(err) != "graph_frontier_blocked" {
 		t.Fatalf("join before anything ran: %v", err)
 	}
-	save("c6600001-0000-4000-8000-000000000001", "a", StateBriefed)
-	if err := b.CheckGraph(ctx, Record{RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph("a")}}); refusalCode(err) != "graph_node_active" {
+	save("c6600001-0000-4000-8000-000000000001", "a", model.StateBriefed)
+	if err := b.CheckGraph(ctx, brokerstate.Record{RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph("a")}}); refusalCode(err) != "graph_node_active" {
 		t.Fatalf("a second a: %v", err)
 	}
-	save("c6600002-0000-4000-8000-000000000002", "b", StateFailure)
+	save("c6600002-0000-4000-8000-000000000002", "b", model.StateFailure)
 	err := b.CheckGraph(ctx, join)
 	if refusalCode(err) != "graph_dependency_failed" {
 		t.Fatalf("join after b failed: %v", err)
@@ -703,21 +708,21 @@ func TestAGraphNodeWaitsForItsDependencies(t *testing.T) {
 	}
 	other := w6Graph("b")
 	other.Destination = "something else"
-	if err := b.CheckGraph(ctx, Record{RecordOwnership: brokerstate.RecordOwnership{Graph: other}}); refusalCode(err) != "graph_definition_conflict" {
+	if err := b.CheckGraph(ctx, brokerstate.Record{RecordOwnership: brokerstate.RecordOwnership{Graph: other}}); refusalCode(err) != "graph_definition_conflict" {
 		t.Fatalf("a second definition: %v", err)
 	}
 }
 
 // Every remedy is built from the table, with what the refusal knows filled in.
 func TestARemedyIsBuiltFromTheTable(t *testing.T) {
-	rem, ok := RemedyFor("stale_inventory", map[string]any{"project": "/r"})
-	if !ok || rem.Method != "GET" || rem.Header != HeaderMachine || !strings.Contains(rem.Command, "project=%2Fr") {
+	rem, ok := beatsvc.RemedyFor("stale_inventory", map[string]any{"project": "/r"})
+	if !ok || rem.Method != "GET" || rem.Header != beatsvc.HeaderMachine || !strings.Contains(rem.Command, "project=%2Fr") {
 		t.Fatalf("%+v", rem)
 	}
-	if _, ok := RemedyFor("no_such_code", nil); ok {
+	if _, ok := beatsvc.RemedyFor("no_such_code", nil); ok {
 		t.Fatal("a code with no row got a remedy")
 	}
-	if _, ok := ErrReclaimRunning.Extra["remediation"].(Remedy); !ok {
+	if _, ok := beatsvc.ErrReclaimRunning.Extra["remediation"].(beatsvc.Remedy); !ok {
 		t.Fatal("reclaim_running names no way out")
 	}
 }
@@ -747,8 +752,8 @@ func TestANewClaudeRootIsOpenedInATrustedFolder(t *testing.T) {
 		var trusted []string
 		launchIO(b).OnTrustClaudeProject = func(dir string) error { trusted = append(trusted, dir); return nil }
 		project := t.TempDir()
-		req := RootAssignmentRequest{RequestID: "c6500002-0000-4000-8000-00000000000" + map[string]string{"claude": "1", "codex": "2"}[assistant],
-			Assistant: assistant, ProjectDir: project, Label: "Feature Z", Assignment: Assignment{Objective: "o", Scope: "s",
+		req := brokerstate.RootAssignmentRequest{RequestID: "c6500002-0000-4000-8000-00000000000" + map[string]string{"claude": "1", "codex": "2"}[assistant],
+			Assistant: assistant, ProjectDir: project, Label: "Feature Z", Assignment: model.Assignment{Objective: "o", Scope: "s",
 				Constraints: "c", RelevantReferences: "r", Acceptance: "a"}}
 		if _, _, err := b.OpenRootAssignment(ctx, req.RequestID, req); err != nil {
 			t.Fatal(err)

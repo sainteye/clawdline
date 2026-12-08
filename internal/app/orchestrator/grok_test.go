@@ -8,6 +8,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -18,7 +22,7 @@ func TestGrokDispatchOwnsTheWorkspaceAndBriefsOnlyOnce(t *testing.T) {
 	ownedIO(b).OnProviderAvailable = func(_ context.Context, assistant string) bool { return assistant == "grok" }
 	opens, sends := 0, 0
 	var row session.Session
-	ownedIO(b).OnOpenChild = func(_ context.Context, r Record, cwd, _ string, _ squadfiles.Files, _ workflowlaunch.Prepared) (OwnedChild, error) {
+	ownedIO(b).OnOpenChild = func(_ context.Context, r brokerstate.Record, cwd, _ string, _ squadfiles.Files, _ workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
 		opens++
 		if r.Assistant != "grok" || r.PermissionMode != "full" || r.Worktree == nil || cwd != r.Worktree.Path {
 			t.Fatalf("worker launch: assistant=%q permission=%q worktree=%v", r.Assistant, r.PermissionMode, r.Worktree)
@@ -46,9 +50,9 @@ func TestGrokDispatchOwnsTheWorkspaceAndBriefsOnlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true, Generation: inv.Generation}
+	req := dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true, Generation: inv.Generation}
 	out, err := b.Dispatch(ctx, req)
-	if err != nil || out.Record.State != StateBriefed {
+	if err != nil || out.Record.State != model.StateBriefed {
 		t.Fatalf("dispatch=%+v %v", out.Record, err)
 	}
 	if _, err := b.Dispatch(ctx, req); err != nil {
@@ -65,9 +69,9 @@ func TestGrokDispatchUsesFullForEveryValidTaskPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	ownedIO(b).OnProviderAvailable = func(context.Context, string) bool { return true }
-	ownedIO(b).OnOpenChild = func(context.Context, Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (OwnedChild, error) {
+	ownedIO(b).OnOpenChild = func(context.Context, brokerstate.Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
 		t.Fatal("reading a draft opened a worker")
-		return OwnedChild{}, nil
+		return brokerstate.OwnedChild{}, nil
 	}
 	const id = "d8400002-0000-4000-8000-000000000002"
 	for _, mode := range []string{"", "ask", "edits", "full"} {
@@ -79,7 +83,7 @@ func TestGrokDispatchUsesFullForEveryValidTaskPermission(t *testing.T) {
 	}
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "grok", "permission_mode": "invalid"})
 	_, err := b.ReadDraft(id)
-	var refusal Refusal
+	var refusal model.Refusal
 	if !errors.As(err, &refusal) || refusal.Code != "bad_task" {
 		t.Fatalf("invalid permission refusal=%v", err)
 	}
@@ -94,7 +98,7 @@ func TestGrokCompletionNoticesUseTheNativeReceiptPath(t *testing.T) {
 	if nativeNoticeTarget(row) {
 		t.Fatal("unverified Grok TUI admitted as protocol")
 	}
-	if ComposerReady("fake prompt", session.AssistantGrok) || ReadComposer("fake prompt", session.AssistantGrok) != ComposerNone {
+	if dispatchsvc.ComposerReady("fake prompt", session.AssistantGrok) || brokerstate.ReadComposer("fake prompt", session.AssistantGrok) != outboxsvc.ComposerNone {
 		t.Fatal("unverified terminal composer admitted")
 	}
 }

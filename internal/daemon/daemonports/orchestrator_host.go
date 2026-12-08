@@ -9,7 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -54,7 +54,7 @@ type OrchestratorHostPorts struct {
 	Screen             func(context.Context) []ownrecords.OnScreen
 	FirstTaskPage      func() (contract.TaskList, error)
 	PublishedSessions  func(context.Context, session.Inventory) PublishedSessions
-	BoardTitles        func(context.Context, []ownrecords.Live, []orchestrator.RootAssignment) []ownrecords.BoardTitle
+	BoardTitles        func(context.Context, []ownrecords.Live, []model.RootAssignment) []ownrecords.BoardTitle
 	ItemLandings       func(http.ResponseWriter, *http.Request, string)
 	WorkCloseAmendment func(http.ResponseWriter, *http.Request, string)
 	Quota              func(string, time.Time) limits.Quota

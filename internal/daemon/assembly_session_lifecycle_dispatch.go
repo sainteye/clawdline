@@ -6,7 +6,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -59,23 +62,23 @@ func agentAuditClose(s *Server, ctx context.Context, caller, terminal string) (d
 	return audit, nil
 }
 
-func closeBotRoot(s *Server, ctx context.Context, a orchestrator.RootAssignment) error {
+func closeBotRoot(s *Server, ctx context.Context, a model.RootAssignment) error {
 	if s.lifecycle == nil {
-		return &orchestrator.BotRootCloseRefusal{Code: "closeability_unknown"}
+		return &botsvc.BotRootCloseRefusal{Code: "closeability_unknown"}
 	}
 	return s.lifecycle.CloseBotRoot(ctx, a)
 }
 
-func cancelBotRoot(s *Server, ctx context.Context, a orchestrator.RootAssignment, reason string) error {
+func cancelBotRoot(s *Server, ctx context.Context, a model.RootAssignment, reason string) error {
 	if s.lifecycle == nil {
-		return &orchestrator.BotRootCloseRefusal{Code: "closeability_unknown"}
+		return &botsvc.BotRootCloseRefusal{Code: "closeability_unknown"}
 	}
 	return s.lifecycle.CancelBotRoot(ctx, a, reason)
 }
 
-func closeBotChild(s *Server, ctx context.Context, r orchestrator.Record) error {
+func closeBotChild(s *Server, ctx context.Context, r brokerstate.Record) error {
 	if s.lifecycle == nil {
-		return &orchestrator.BotRootCloseRefusal{Code: "closeability_unknown"}
+		return &botsvc.BotRootCloseRefusal{Code: "closeability_unknown"}
 	}
 	return s.lifecycle.CloseBotChild(ctx, r)
 }
@@ -112,7 +115,7 @@ func runningHeavyCallback(s *Server, ctx context.Context) (string, *contract.Ses
 	return s.lifecycle.RunningHeavyCallback(ctx)
 }
 
-func callbackShells(s *Server, records []orchestrator.Record, bad []orchestrator.Unreadable, err error,
+func callbackShells(s *Server, records []brokerstate.Record, bad []outboxsvc.Unreadable, err error,
 	places map[string]daemonports.HeavySlotPlace) (map[string][]contract.SessionShell, bool) {
 	if s.lifecycle == nil {
 		return nil, false

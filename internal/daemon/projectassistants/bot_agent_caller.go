@@ -7,7 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -28,12 +28,12 @@ func (s *hostRuntime) botAgentCaller(conversationID string) (projectassistanthos
 	return host.AgentCaller(conversationID)
 }
 
-func (s *hostRuntime) BrokerBotAgent(_ context.Context, conversationID string) (orchestrator.BotCaller, bool) {
+func (s *hostRuntime) BrokerBotAgent(_ context.Context, conversationID string) (botsvc.BotCaller, bool) {
 	bot, ok := s.botAgentCaller(conversationID)
 	if !ok {
-		return orchestrator.BotCaller{}, false
+		return botsvc.BotCaller{}, false
 	}
-	return orchestrator.BotCaller{Key: bot.Key, Name: bot.Name, Assistant: bot.Assistant, Directory: bot.Directory, PeerRequest: bot.PeerRequest,
+	return botsvc.BotCaller{Key: bot.Key, Name: bot.Name, Assistant: bot.Assistant, Directory: bot.Directory, PeerRequest: bot.PeerRequest,
 		Fence: bot.Fence, TurnID: bot.TurnID, TurnAlive: bot.TurnAlive, Dispatch: bot.Dispatch}, true
 }
 

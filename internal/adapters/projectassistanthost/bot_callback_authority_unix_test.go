@@ -13,6 +13,10 @@ import (
 
 	hoststore "github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/config"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -34,7 +38,7 @@ func (p *uuidSessionProvider) Open(ctx context.Context, q app.OpenRequest, emit 
 	}
 	id := q.Binding.NativeSessionID
 	if !q.Resume || id == "" {
-		id = orchestrator.NewUUID()
+		id = dispatchsvc.NewUUID()
 	}
 	p.ids <- id
 	return &uuidProviderSession{ProviderSession: s, id: id}, nil
@@ -61,13 +65,13 @@ func installUUIDProvider(f *hostFixture) chan string {
 }
 
 func bindHostBotAgent(f *hostFixture) {
-	f.o.Broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{
-		OnBotAgent: func(_ context.Context, conversationID string) (orchestrator.BotCaller, bool) {
+	f.o.Broker.Bots.BotHost = &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{
+		OnBotAgent: func(_ context.Context, conversationID string) (botsvc.BotCaller, bool) {
 			bot, ok := f.h.AgentCaller(conversationID)
 			if !ok {
-				return orchestrator.BotCaller{}, false
+				return botsvc.BotCaller{}, false
 			}
-			return orchestrator.BotCaller{
+			return botsvc.BotCaller{
 				Key:         bot.Key,
 				Name:        bot.Name,
 				Assistant:   bot.Assistant,
@@ -83,26 +87,26 @@ func bindHostBotAgent(f *hostFixture) {
 }
 
 func brokerRefusalCode(err error) string {
-	var ref orchestrator.Refusal
+	var ref model.Refusal
 	if errors.As(err, &ref) {
 		return ref.Code
 	}
 	return ""
 }
 
-func startBotCallback(ctx context.Context, b *orchestrator.Broker, sessionID, dir string, argv ...string) (orchestrator.Dispatched, error) {
-	return b.StartCallback(ctx, orchestrator.CallbackRequest{
-		TaskID:         orchestrator.NewUUID(),
+func startBotCallback(ctx context.Context, b *orchestrator.Broker, sessionID, dir string, argv ...string) (dispatchsvc.Dispatched, error) {
+	return b.StartCallback(ctx, dispatchsvc.CallbackRequest{
+		TaskID:         dispatchsvc.NewUUID(),
 		Title:          "Run Bot callback task",
 		Argv:           argv,
 		Dir:            dir,
 		Env:            map[string]string{"PATH": os.Getenv("PATH"), "HOME": os.Getenv("HOME")},
 		TimeoutMinutes: 5,
-		Root:           orchestrator.RootRef{SessionID: sessionID, Assistant: "codex"},
+		Root:           model.RootRef{SessionID: sessionID, Assistant: "codex"},
 	})
 }
 
-func waitCallbackSettled(t *testing.T, b *orchestrator.Broker, id string) orchestrator.Record {
+func waitCallbackSettled(t *testing.T, b *orchestrator.Broker, id string) brokerstate.Record {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -152,7 +156,7 @@ func TestHostBotCallbackAllowedWhenPersonStartedAndGranted(t *testing.T) {
 		t.Fatal(err)
 	}
 	settled := waitCallbackSettled(t, f.o.Broker, started.Record.ID)
-	if settled.State != orchestrator.StateSuccess {
+	if settled.State != model.StateSuccess {
 		t.Fatalf("callback settled as %s: %s", settled.State, settled.Verdict)
 	}
 
@@ -169,7 +173,7 @@ func TestHostBotCallbackAllowedWhenPersonStartedAndGranted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("follow-up callback in person-chained review turn refused: %v", err)
 	}
-	if r := waitCallbackSettled(t, f.o.Broker, followUp.Record.ID); r.State != orchestrator.StateSuccess {
+	if r := waitCallbackSettled(t, f.o.Broker, followUp.Record.ID); r.State != model.StateSuccess {
 		t.Fatalf("follow-up callback settled as %s: %s", r.State, r.Verdict)
 	}
 	reviewSession.reply <- app.PromptResult{FinalText: "Deploy complete"}
@@ -451,15 +455,15 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	script := `if [ -n "${` + config.BotNativeProcessEnv + `:-}" ]; then exit 99; fi; ` +
 		`printf '%s|%s|%s|%s\n' "${CLAWDLINE_NEXT_DIR:-}" "${CLAWDLINE_NEXT_INSTALL_ROOT:-}" "${CLAWDLINE_NEXT_PORT:-}" "${XDG_DATA_HOME:-}" > '` + startedFile + `'; ` +
 		`while [ ! -f '` + release + `' ]; do sleep 0.05; done; echo ok > '` + marker + `'`
-	started, err := b1.StartCallback(t.Context(), orchestrator.CallbackRequest{
-		TaskID:         orchestrator.NewUUID(),
-		Intent:         orchestrator.CallbackIntentHeavy,
+	started, err := b1.StartCallback(t.Context(), dispatchsvc.CallbackRequest{
+		TaskID:         dispatchsvc.NewUUID(),
+		Intent:         dispatchsvc.CallbackIntentHeavy,
 		Title:          "Install dev build abcdef1",
 		Argv:           []string{"sh", "-c", script},
 		Dir:            f.repo,
 		Env:            map[string]string{"PATH": os.Getenv("PATH"), "HOME": os.Getenv("HOME")},
 		TimeoutMinutes: 30,
-		Root:           orchestrator.RootRef{SessionID: firstID, Assistant: "codex"},
+		Root:           model.RootRef{SessionID: firstID, Assistant: "codex"},
 	})
 	if err != nil {
 		t.Fatalf("heavy dev-install callback refused: %v", err)
@@ -538,7 +542,7 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 		_ = restartedBroker.Pass(context.Background())
 		rec, _, recErr := restartedBroker.Record(context.Background(), started.Record.ID)
 		if recErr == nil && rec.State.Terminal() {
-			if rec.State != orchestrator.StateSuccess {
+			if rec.State != model.StateSuccess {
 				t.Fatalf("callback settled after restart as %s: %s", rec.State, rec.Verdict)
 			}
 			break

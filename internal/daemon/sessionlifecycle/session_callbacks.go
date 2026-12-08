@@ -5,7 +5,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -14,7 +16,7 @@ import (
 // CallbackShellPrefix identifies a broker callback in the Session shell list.
 const CallbackShellPrefix = daemonports.CallbackShellPrefix
 
-func callbackShell(record orchestrator.Record, places map[string]heavySlotPlace) contract.SessionShell {
+func callbackShell(record brokerstate.Record, places map[string]heavySlotPlace) contract.SessionShell {
 	cb := record.Callback
 	phase := "queued"
 	if !cb.StartedAt.IsZero() {
@@ -26,7 +28,7 @@ func callbackShell(record orchestrator.Record, places map[string]heavySlotPlace)
 	if record.State.Terminal() {
 		phase = string(record.State)
 	}
-	row := contract.SessionShell{ID: CallbackShellPrefix + record.ID, Kind: "callback", What: record.Title, Command: orchestrator.CallbackCommand(record), Directory: cb.Dir, At: record.CreatedAt.Unix(), State: phase}
+	row := contract.SessionShell{ID: CallbackShellPrefix + record.ID, Kind: "callback", What: record.Title, Command: dispatchsvc.CallbackCommand(record), Directory: cb.Dir, At: record.CreatedAt.Unix(), State: phase}
 	if !cb.StartedAt.IsZero() {
 		row.StartedAt = cb.StartedAt.Unix()
 	}
@@ -35,15 +37,15 @@ func callbackShell(record orchestrator.Record, places map[string]heavySlotPlace)
 
 // CallbackShells is each root's live callbacks, newest first, from tasks
 // already read: every live task must be among them.
-func (s *Service) CallbackShells(records []orchestrator.Record, bad []orchestrator.Unreadable, err error,
+func (s *Service) CallbackShells(records []brokerstate.Record, bad []outboxsvc.Unreadable, err error,
 	places map[string]heavySlotPlace) (map[string][]contract.SessionShell, bool) {
 	out := map[string][]contract.SessionShell{}
 	if err != nil || len(bad) > 0 {
 		return nil, false
 	}
-	live := []orchestrator.Record{}
+	live := []brokerstate.Record{}
 	for _, r := range records {
-		if r.Kind == orchestrator.TaskKindCallback && r.Callback != nil && r.Root != nil && !r.State.Terminal() {
+		if r.Kind == dispatchsvc.TaskKindCallback && r.Callback != nil && r.Root != nil && !r.State.Terminal() {
 			live = append(live, r)
 		}
 	}

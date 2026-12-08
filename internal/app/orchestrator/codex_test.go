@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -64,11 +67,11 @@ func TestACodexChildIsLaunchedPastTheTrustDialogAndBriefed(t *testing.T) {
 	}
 	id := "c9000001-0000-4000-8000-000000000001"
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex", "permission_mode": "full"})
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Record.State != StateSpawning || out.Record.Unbriefed {
+	if out.Record.State != model.StateSpawning || out.Record.Unbriefed {
 		t.Fatalf("a Codex child that drew its composer is %q (unbriefed=%v, spawn_error %q)",
 			out.Record.State, out.Record.Unbriefed, out.Record.SpawnError)
 	}
@@ -107,14 +110,14 @@ func TestACodexChildHoldingTheTrustDialogIsNeverTypedInto(t *testing.T) {
 	}
 	id := "c9000002-0000-4000-8000-000000000002"
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex", "permission_mode": "full"})
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if keys.count("%81") != 0 {
 		t.Fatal("the briefing was typed at a dialog; its Return would have answered it")
 	}
-	if out.Record.State != StateSpawnFailed || !out.Record.Unbriefed {
+	if out.Record.State != model.StateSpawnFailed || !out.Record.Unbriefed {
 		t.Fatalf("state %q unbriefed %v", out.Record.State, out.Record.Unbriefed)
 	}
 	if !strings.Contains(out.Record.SpawnError, "showing a dialog") {
@@ -141,7 +144,7 @@ func TestAChildThatDrewNoInputLineSaysSo(t *testing.T) {
 	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return "Loading…", id == "%82" }
 	id := "c9000003-0000-4000-8000-000000000003"
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex"})
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +183,7 @@ func TestTheLaunchLineIsSpelledForItsOwnCLI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		line := shellCommand(project.Launch(launch), Record{Assistant: c.assistant, PermissionMode: c.mode}, tasks, cwd)
+		line := shellCommand(project.Launch(launch), brokerstate.Record{Assistant: c.assistant, PermissionMode: c.mode}, tasks, cwd)
 		if want := projects.ClawdlinePathEnv(); !strings.Contains(line, want) {
 			t.Errorf("%s/%s: the launch line does not put Clawdline on PATH:\n%s", c.assistant, c.mode, line)
 		}

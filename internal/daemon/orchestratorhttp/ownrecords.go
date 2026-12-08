@@ -10,7 +10,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -63,8 +66,8 @@ func (s *Service) OwnOverlay(ctx context.Context, lives []ownrecords.Live) (ownr
 
 // OwnOverlayOf is OwnOverlay over tasks already read: the whole ledger, or
 // the part of it the sessions in lives can be told by (Broker.SessionTasks).
-func (s *Service) OwnOverlayOf(ctx context.Context, lives []ownrecords.Live, records []orchestrator.Record,
-	unreadable []orchestrator.Unreadable, readErr error) (ownrecords.Own, error) {
+func (s *Service) OwnOverlayOf(ctx context.Context, lives []ownrecords.Live, records []brokerstate.Record,
+	unreadable []outboxsvc.Unreadable, readErr error) (ownrecords.Own, error) {
 	broker := s.broker()
 	var own ownrecords.Own
 	var failed bool
@@ -155,7 +158,7 @@ func conversationTerminals(lives []ownrecords.Live) map[string]string {
 // it: a finished task told only by its root is not read for the list. Carry
 // the notice here and SessionTasks must read such tasks too
 // (TestTheSessionListIsTheOneTheWholeHistoryGave fails until it does).
-func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Live) []ownrecords.Task {
+func ownTasks(records []brokerstate.Record, byTerminal map[string]ownrecords.Live) []ownrecords.Task {
 	out := make([]ownrecords.Task, 0, len(records))
 	for _, r := range records {
 		t := ownrecords.Task{
@@ -188,7 +191,7 @@ func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Li
 		if r.Callback != nil {
 			t.CallbackIntent = r.Callback.Intent
 			if t.CallbackIntent == "" {
-				t.CallbackIntent = orchestrator.CallbackIntentWait
+				t.CallbackIntent = dispatchsvc.CallbackIntentWait
 			}
 		}
 		if r.State.Terminal() {
@@ -208,11 +211,11 @@ func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Li
 		}
 		if l := r.Landing; l != nil {
 			switch l.State {
-			case orchestrator.LandingLanded, orchestrator.LandingIncorporated:
+			case model.LandingLanded, model.LandingIncorporated:
 				// Proved against the target at the time (D17), which is what
 				// the Swift app calls a broker-verified target landing.
 				origin := "local_target_branch"
-				if l.State == orchestrator.LandingIncorporated {
+				if l.State == model.LandingIncorporated {
 					origin = "other_task_landing"
 				}
 				t.Landing = &ownrecords.Landing{
@@ -220,7 +223,7 @@ func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Li
 					VerifiedTargetCommit: stringPtr(l.TargetCommit), Target: stringPtr(l.Target),
 					VerificationOrigin: &origin, LandedAt: secondsPtrOf(l.At),
 				}
-			case orchestrator.LandingAbandoned, orchestrator.LandingNothingToLand:
+			case model.LandingAbandoned, model.LandingNothingToLand:
 				t.Landing = &ownrecords.Landing{State: string(l.State), Target: stringPtr(l.Target),
 					LandedAt: secondsPtrOf(l.At)}
 			}
@@ -251,7 +254,7 @@ func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Li
 // 2026-10-07, so every child process looked older than its own tab and every
 // finished child read as "status unknown". A process from before the task
 // existed is still somebody else's.
-func OwnChild(r orchestrator.Record, l ownrecords.Live) bool {
+func OwnChild(r brokerstate.Record, l ownrecords.Live) bool {
 	if l.Assistant == "" || l.Assistant != r.Assistant || l.ConversationID == "" {
 		return false
 	}
@@ -381,7 +384,7 @@ func (s *Service) ownDeliveries(ctx context.Context, lives []ownrecords.Live) ([
 
 // ownHandoffs converts the handoffs, and the label each names the session it
 // opened with — by the terminal the broker opened for it.
-func ownHandoffs(handoffs []orchestrator.Handoff, byTerminal map[string]ownrecords.Live) ([]ownrecords.Handoff, []ownrecords.HandoffLabel) {
+func ownHandoffs(handoffs []brokerstate.Handoff, byTerminal map[string]ownrecords.Live) ([]ownrecords.Handoff, []ownrecords.HandoffLabel) {
 	out := make([]ownrecords.Handoff, 0, len(handoffs))
 	labels := []ownrecords.HandoffLabel{}
 	for _, h := range handoffs {
@@ -398,7 +401,7 @@ func ownHandoffs(handoffs []orchestrator.Handoff, byTerminal map[string]ownrecor
 
 // ownAssignments converts the Feature Roots that have a terminal: the one the
 // broker opened for the executor.
-func ownAssignments(assignments []orchestrator.RootAssignment, byTerminal map[string]ownrecords.Live) []ownrecords.RootAssignment {
+func ownAssignments(assignments []model.RootAssignment, byTerminal map[string]ownrecords.Live) []ownrecords.RootAssignment {
 	out := make([]ownrecords.RootAssignment, 0, len(assignments))
 	for _, a := range assignments {
 		ra := ownrecords.RootAssignment{ID: a.ID, Label: a.Label, AgentNamed: a.AgentNamed, State: a.State, ProjectDir: a.ProjectDir}
@@ -462,7 +465,7 @@ func ownOpenedIdentity(terminal, assistant string, opened, briefed int64, byTerm
 // as the Swift app labels one. Without these a child this daemon dispatched
 // stood alone in the list as soon as the Swift store was not there to place it
 // (cutover B1).
-func ownTaskLinks(row *contract.TaskRow, t orchestrator.Record, screen []ownrecords.OnScreen) {
+func ownTaskLinks(row *contract.TaskRow, t brokerstate.Record, screen []ownrecords.OnScreen) {
 	if t.ChildTerminalID != "" || t.ChildBackend != "" {
 		row.Child = &contract.TaskChild{TerminalID: t.ChildTerminalID, Backend: t.ChildBackend}
 		if t.KeepsChildRecord() && t.ChildConversationID != "" {
@@ -490,8 +493,8 @@ func ownTaskLinks(row *contract.TaskRow, t orchestrator.Record, screen []ownreco
 		row.BriefedAt = t.AcceptedAt.Unix()
 	}
 	row.Model, row.WorkItemID, row.Permission = t.Model, t.WorkID, t.PermissionMode
-	if t.Worktree != nil || t.Isolation == orchestrator.IsolationWorktree {
-		row.Isolation = orchestrator.IsolationWorktree
+	if t.Worktree != nil || t.Isolation == brokerstate.IsolationWorktree {
+		row.Isolation = brokerstate.IsolationWorktree
 	}
 }
 

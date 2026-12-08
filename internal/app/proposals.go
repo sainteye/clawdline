@@ -12,7 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -323,9 +324,9 @@ func validateProposalRequest(req *ProposalRequest) (leftover, needsUser bool, ef
 		return false, false, nil, workRefusal(400, "project_required", "project names the work's project.")
 	case utf8.RuneCountInString(req.Project) > workProjectLimit:
 		return false, false, nil, workRefusal(400, "project_required", "project names the work's project.")
-	case req.WorkID != "" && !orchestrator.IsTaskID(req.WorkID):
+	case req.WorkID != "" && !model.IsTaskID(req.WorkID):
 		return false, false, nil, workRefusal(400, "invalid_work_id", "work_id is a lowercase UUID, the one the line's dispatches carry.")
-	case req.TaskID != "" && !orchestrator.IsTaskID(req.TaskID):
+	case req.TaskID != "" && !model.IsTaskID(req.TaskID):
 		return false, false, nil, workRefusal(400, "invalid_task_id", "task_id is a broker task id.")
 	case req.WorkID == "" && req.TaskID == "":
 		return false, false, nil, workRefusal(400, "subject_required",
@@ -346,7 +347,7 @@ func resolveProposalTaskLine(tx *store.WorkTx, req ProposalRequest, workID strin
 	if err != nil {
 		return "", nil, ledger.BrokerRow{}, err
 	}
-	r, err := orchestrator.Decode(row.Record)
+	r, err := brokerstate.Decode(row.Record)
 	if err != nil {
 		return "", nil, ledger.BrokerRow{}, workRefusal(409, "facts_unknown", "That task's record could not be read; nothing was recorded.")
 	}
@@ -356,7 +357,7 @@ func resolveProposalTaskLine(tx *store.WorkTx, req ProposalRequest, workID strin
 			"A line of work is proposed for the root it belongs to, and that task's root is another session.")
 	}
 	var bind *lineBinding
-	line, from, bound := orchestrator.LineOf(r)
+	line, from, bound := brokerstate.LineOf(r)
 	switch {
 	case bound && workID == "":
 		workID = line
@@ -594,7 +595,7 @@ func leftoverSubject(tx *store.WorkTx, req ProposalRequest) (leftoverSubjectRow,
 	if err != nil {
 		return leftoverSubjectRow{}, err
 	}
-	r, err := orchestrator.Decode(row.Record)
+	r, err := brokerstate.Decode(row.Record)
 	if err != nil {
 		return leftoverSubjectRow{}, workRefusal(409, "facts_unknown",
 			"That task's record could not be read; nothing was recorded.")

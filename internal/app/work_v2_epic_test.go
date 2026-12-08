@@ -8,7 +8,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -48,9 +49,9 @@ func addDoc(w *WorkSystemV2, item *WorkV2View, role, reference string) error {
 }
 
 // reviewTask is a finished plan_review child of session-a on item.
-func reviewTask(id, item string, at time.Time) orchestrator.Record {
-	return orchestrator.Record{ID: id, Kind: "plan_review", WorkID: item, State: orchestrator.StateSuccess,
-		CreatedAt: at, ProjectDir: "/p", Root: &orchestrator.RootRef{SessionID: "session-a", Assistant: "claude"}}
+func reviewTask(id, item string, at time.Time) brokerstate.Record {
+	return brokerstate.Record{ID: id, Kind: "plan_review", WorkID: item, State: model.StateSuccess,
+		CreatedAt: at, ProjectDir: "/p", Root: &model.RootRef{SessionID: "session-a", Assistant: "claude"}}
 }
 
 func advanceTo(w *WorkSystemV2, item *WorkV2View, next work.Phase) error {
@@ -213,17 +214,17 @@ func TestAPlanReviewMustBeARealChildReview(t *testing.T) {
 	cases := []struct {
 		name, code string
 		ref        string
-		task       func(r *orchestrator.Record)
+		task       func(r *brokerstate.Record)
 	}{
 		{"not a task id", "plan_review_task_unknown", "the review", nil},
 		{"no such task", "plan_review_task_unknown", "7e000000-0000-4000-8000-00000000abcd", nil},
-		{"another Session's", "plan_review_task_not_owned", "", func(r *orchestrator.Record) { r.Root.SessionID = "session-b" }},
-		{"no root", "plan_review_task_not_owned", "", func(r *orchestrator.Record) { r.Root = nil }},
-		{"another item's", "plan_review_task_other_item", "", func(r *orchestrator.Record) { r.WorkID = other }},
-		{"not a review", "plan_review_task_wrong_kind", "", func(r *orchestrator.Record) { r.Kind = "custom" }},
-		{"still running", "plan_review_task_unfinished", "", func(r *orchestrator.Record) { r.State = orchestrator.StateBriefed }},
-		{"failed", "plan_review_task_unfinished", "", func(r *orchestrator.Record) { r.State = orchestrator.StateFailure }},
-		{"before the plan", "plan_review_task_stale", "", func(r *orchestrator.Record) { r.CreatedAt = planAt.Add(-time.Second) }},
+		{"another Session's", "plan_review_task_not_owned", "", func(r *brokerstate.Record) { r.Root.SessionID = "session-b" }},
+		{"no root", "plan_review_task_not_owned", "", func(r *brokerstate.Record) { r.Root = nil }},
+		{"another item's", "plan_review_task_other_item", "", func(r *brokerstate.Record) { r.WorkID = other }},
+		{"not a review", "plan_review_task_wrong_kind", "", func(r *brokerstate.Record) { r.Kind = "custom" }},
+		{"still running", "plan_review_task_unfinished", "", func(r *brokerstate.Record) { r.State = model.StateBriefed }},
+		{"failed", "plan_review_task_unfinished", "", func(r *brokerstate.Record) { r.State = model.StateFailure }},
+		{"before the plan", "plan_review_task_stale", "", func(r *brokerstate.Record) { r.CreatedAt = planAt.Add(-time.Second) }},
 	}
 	for n, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -451,13 +452,13 @@ func TestAnAutomaticPlanReviewRefusesAsTheManualOneDoes(t *testing.T) {
 	}
 	cases := []struct {
 		id, code string
-		change   func(r *orchestrator.Record)
+		change   func(r *brokerstate.Record)
 	}{
-		{"7e000000-0000-4000-8000-000000000602", "plan_review_task_not_owned", func(r *orchestrator.Record) { r.Root.SessionID = "session-b" }},
-		{"7e000000-0000-4000-8000-000000000603", "plan_review_task_not_owned", func(r *orchestrator.Record) { r.Root = nil }},
-		{"7e000000-0000-4000-8000-000000000604", "plan_review_task_wrong_kind", func(r *orchestrator.Record) { r.Kind = "custom" }},
-		{"7e000000-0000-4000-8000-000000000605", "plan_review_task_unfinished", func(r *orchestrator.Record) { r.State = orchestrator.StateFailure }},
-		{"7e000000-0000-4000-8000-000000000606", "plan_review_task_no_item", func(r *orchestrator.Record) { r.WorkID = "" }},
+		{"7e000000-0000-4000-8000-000000000602", "plan_review_task_not_owned", func(r *brokerstate.Record) { r.Root.SessionID = "session-b" }},
+		{"7e000000-0000-4000-8000-000000000603", "plan_review_task_not_owned", func(r *brokerstate.Record) { r.Root = nil }},
+		{"7e000000-0000-4000-8000-000000000604", "plan_review_task_wrong_kind", func(r *brokerstate.Record) { r.Kind = "custom" }},
+		{"7e000000-0000-4000-8000-000000000605", "plan_review_task_unfinished", func(r *brokerstate.Record) { r.State = model.StateFailure }},
+		{"7e000000-0000-4000-8000-000000000606", "plan_review_task_no_item", func(r *brokerstate.Record) { r.WorkID = "" }},
 	}
 	for _, c := range cases {
 		r := reviewTask(c.id, epic.Item.ID, clock.at)
@@ -486,7 +487,7 @@ func TestAnAutomaticPlanReviewRefusesAsTheManualOneDoes(t *testing.T) {
 
 // reviewedWith is a finished plan_review child whose receipt has one finding
 // of each severity given; "-" is a finding with no severity at all.
-func reviewedWith(id, item string, at time.Time, severities ...string) orchestrator.Record {
+func reviewedWith(id, item string, at time.Time, severities ...string) brokerstate.Record {
 	r := reviewTask(id, item, at)
 	var findings []string
 	for n, s := range severities {

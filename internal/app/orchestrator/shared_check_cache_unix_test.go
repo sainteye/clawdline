@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 
 	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
 func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T) {
@@ -21,7 +22,7 @@ func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T
 	project := t.TempDir()
 	gitIn(t, project, "init", "-q")
 	commitFile(t, project, "source.go", "package fixture\n")
-	var records []Record
+	var records []brokerstate.Record
 	for i := 0; i < 2; i++ {
 		req := callbackRequest(t, uuid.NewString(), "sh", "-c", `while ! test -e release; do sleep 0.05; done`)
 		req.Dir = project
@@ -58,11 +59,11 @@ func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T
 	if err != nil || first.Resource.ID != second.Resource.ID || first.Path != second.Path {
 		t.Fatal("checks did not share their Project cache", first, second, err)
 	}
-	st, err := testSQLite(b.Store).Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
+	st, err := testSQLite(b.Store).Tasks.Coord.Lease(ctx, brokerstate.ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) > 0 {
 		t.Fatal("ordinary checks reserved native compilation", st, err)
 	}
-	plan, err := b.Resources.Managed.Plan(ctx, ResourceOwnerScope(), []string{first.Resource.ID})
+	plan, err := b.Resources.Managed.Plan(ctx, resourcesvc.ResourceOwnerScope(), []string{first.Resource.ID})
 	if err != nil || plan.Items[0].Decision.Outcome != "kept" {
 		t.Fatal("active ordinary check cache became disposable", plan, err)
 	}

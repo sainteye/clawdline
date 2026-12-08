@@ -4,7 +4,8 @@ import (
 	"context"
 	"log"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -22,14 +23,14 @@ func (s *Service) StopHeavyCallbacks(ctx context.Context, closed session.Session
 	if s.runtime.Broker == nil {
 		return
 	}
-	records, err := s.runtime.Broker.LiveRecords(ctx)
+	records, err := s.runtime.Broker.LiveTasks(ctx)
 	if err != nil {
 		log.Printf("session close: heavy callbacks of %s were not read: %v", closed.ID, err)
 		return
 	}
 	for _, id := range heavyCallbacksOf(records, closed, s.runtime.Reading(ctx).Sessions) {
 		_, err := s.runtime.Broker.CancelTask(ctx, id, stopHeavyCallbacksReason, "",
-			orchestrator.CancelCaller{Person: true, Principal: actor})
+			dispatchsvc.CancelCaller{Person: true, Principal: actor})
 		if err != nil {
 			log.Printf("session close: heavy callback %s of %s was not stopped: %v", id, closed.ID, err)
 		}
@@ -39,7 +40,7 @@ func (s *Service) StopHeavyCallbacks(ctx context.Context, closed session.Session
 // heavyCallbacksOf is the live heavy callbacks whose root is the closed
 // Session's conversation. None while another terminal still holds that
 // conversation: the root is still there, and it is still waiting.
-func heavyCallbacksOf(records []orchestrator.Record, closed session.Session, sessions []session.Session) []string {
+func heavyCallbacksOf(records []brokerstate.Record, closed session.Session, sessions []session.Session) []string {
 	if closed.ConversationID == "" || !closed.IsAssistant() {
 		return nil
 	}
@@ -50,7 +51,7 @@ func heavyCallbacksOf(records []orchestrator.Record, closed session.Session, ses
 	}
 	var out []string
 	for _, r := range records {
-		if r.Callback == nil || r.Callback.Intent != orchestrator.CallbackIntentHeavy || r.State.Terminal() ||
+		if r.Callback == nil || r.Callback.Intent != dispatchsvc.CallbackIntentHeavy || r.State.Terminal() ||
 			r.Root == nil || r.Root.SessionID != closed.ConversationID ||
 			(r.Root.Assistant != "" && r.Root.Assistant != string(closed.Assistant)) {
 			continue

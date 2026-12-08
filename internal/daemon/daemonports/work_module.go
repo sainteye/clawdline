@@ -13,6 +13,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -27,35 +32,33 @@ import (
 
 // WorkBroker is the live Session and task behavior used by the work HTTP module.
 type WorkBroker interface {
-	RootAssignmentByID(context.Context, string) (orchestrator.RootAssignment, error)
-	SessionTodos(context.Context, string, orchestrator.TodoFilter, string) (orchestrator.TodoPage, error)
-	Record(context.Context, string) (orchestrator.Record, string, error)
-	Authenticate(context.Context, string, string) (orchestrator.Record, string, error)
+	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
+	SessionTodos(context.Context, string, brokerstate.TodoFilter, string) (brokerstate.TodoPage, error)
+	Record(context.Context, string) (brokerstate.Record, string, error)
+	Authenticate(context.Context, string, string) (brokerstate.Record, string, error)
 	NoticeSeen(context.Context, string, string)
 	BindWork(context.Context, string, string, string) error
 	LiveCaller(context.Context, string) (session.Session, error)
 	WhoAmI(context.Context, string) (orchestrator.Identity, error)
-	RunEffects(context.Context, []int64)
+	RunRecorded(context.Context, []int64) []outboxsvc.Result
+	BrokerStore() brokerstate.BrokerStorePort
+	Now() time.Time
+	ProcessStartTime(int) time.Time
 	ClearBotChildClose(ctx context.Context, id string, reportAt time.Time) error
-	ClearBotRootClose(ctx context.Context, id, reportID string) error
-	DetectLandingsFor(ctx context.Context, ids []string) []orchestrator.LandingDetection
+	DetectLandingsFor(ctx context.Context, ids []string) []beatsvc.LandingDetection
 	DisplayLanguage() string
-	LiveBotChildren(ctx context.Context) ([]orchestrator.Record, error)
+	LiveBotChildren(ctx context.Context) ([]brokerstate.Record, error)
 	LiveRootCaller(ctx context.Context, conversationID string) (session.Session, error)
 	LiveRootSession(ctx context.Context, conversationID string) (session.Session, error)
-	OpenRootAssignment(ctx context.Context, key string, req orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error)
-	ProveWorkAutoCloseChild(ctx context.Context, r orchestrator.Record) string
-	ProveWorkAutoCloseRoot(ctx context.Context, a orchestrator.RootAssignment, row session.Session, commit, checkout, evidence string) string
-	RecordRootReminder(ctx context.Context, d orchestrator.RootReminder) error
-	RecordWorkCloseBlocked(ctx context.Context, terminal, conversation, reportID, code string, link pa.WorkLink) error
-	RecordWorkerReminder(ctx context.Context, d orchestrator.WorkerReminder) error
-	Records(ctx context.Context) ([]orchestrator.Record, []orchestrator.Unreadable, error)
+	OpenRootAssignment(ctx context.Context, key string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error)
+	ProveWorkAutoCloseChild(ctx context.Context, r brokerstate.Record) string
+	ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignment, row session.Session, commit, checkout, evidence string) string
+	RecordWorkerReminder(ctx context.Context, d botsvc.WorkerReminder) error
+	Records(ctx context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
 	ResultPath(taskID string) string
-	RootAssignments(ctx context.Context) ([]orchestrator.RootAssignment, error)
-	RootAssignmentsForTerminals(ctx context.Context, terminals []string) ([]orchestrator.RootAssignment, error)
-	RootCompletions(ctx context.Context, conversation string) ([]orchestrator.Completion, error)
-	RootExecutorMatches(a orchestrator.RootAssignment, row session.Session) bool
-	SettleIntegratedWorkReview(ctx context.Context, r orchestrator.Record) string
+	RootAssignments(ctx context.Context) ([]model.RootAssignment, error)
+	RootCompletions(ctx context.Context, conversation string) ([]outboxsvc.Completion[brokerstate.Record], error)
+	SettleIntegratedWorkReview(ctx context.Context, r brokerstate.Record) string
 }
 
 // WorkRuntime supplies the shared state and callbacks the extracted work routes use.
@@ -125,8 +128,8 @@ type WorkCloseRuntime struct {
 
 // WorkV2Hooks connects daemon dispatchers and read models to the work module.
 type WorkV2Hooks struct {
-	BoardTitles      func(context.Context, string, string, []string, []orchestrator.RootAssignment) (map[string]ownrecords.BoardTitle, error)
-	OwnBoardTitles   func(context.Context, []ownrecords.Live, []orchestrator.RootAssignment) []ownrecords.BoardTitle
+	BoardTitles      func(context.Context, string, string, []string, []model.RootAssignment) (map[string]ownrecords.BoardTitle, error)
+	OwnBoardTitles   func(context.Context, []ownrecords.Live, []model.RootAssignment) []ownrecords.BoardTitle
 	SessionTodos     func(http.ResponseWriter, *http.Request, string)
 	SessionTodosRead func(http.ResponseWriter, *http.Request, string)
 
@@ -147,8 +150,8 @@ type WorkV2Hooks struct {
 	ViewerReading                func() capacity.Reading
 	RefreshWorkViewer            func(context.Context, session.Session)
 	WorkAutoCloseViewer          func(context.Context, session.Session) string
-	RootCloseReport              func(context.Context, orchestrator.RootAssignment, session.Session, int64, bool) (WorkRootCloseReport, time.Time, string)
-	ChildCloseProof              func(context.Context, orchestrator.Record, session.Session, ledger.Event) string
+	RootCloseReport              func(context.Context, model.RootAssignment, session.Session, int64, bool) (WorkRootCloseReport, time.Time, string)
+	ChildCloseProof              func(context.Context, brokerstate.Record, session.Session, ledger.Event) string
 }
 
 // TaskSecret reads the credential for a child task's request.

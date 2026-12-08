@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -23,7 +23,7 @@ func TestAChildsCompletionRequestLendsTheBotHostNoPerson(t *testing.T) {
 	var inRequest, delivered error
 	h := f.s.router(routes{{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/tasks/"}, Policy: httptransport.MustPolicyForRoute("/v1/orchestrator/tasks/"), Handle: func(w http.ResponseWriter, r *http.Request) {
 		_, inRequest = f.s.projectAssistantSource(r.Context(), f.key, true)
-		_, delivered = f.s.projectAssistantSource(orchestrator.HostContext(r.Context()), f.key, true)
+		_, delivered = f.s.projectAssistantSource(botsvc.HostContext(r.Context()), f.key, true)
 	}}})
 	r := httptest.NewRequest("POST", "/v1/orchestrator/tasks/synthetic/complete", strings.NewReader("{}"))
 	r.Host = "127.0.0.1"

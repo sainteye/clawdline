@@ -16,6 +16,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -160,7 +163,7 @@ func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
 // With the default setting, every ending of unrequested work queues one
 // review turn, and its prompt says it is a report rather than the user.
 func TestWorkReviewWakesUnrequestedWorkForEveryEnding(t *testing.T) {
-	for _, state := range []orchestrator.State{orchestrator.StateSuccess, orchestrator.StateFailure, orchestrator.StateTimeout, orchestrator.StateCancelled, orchestrator.StateSpawnFailed} {
+	for _, state := range []model.State{model.StateSuccess, model.StateFailure, model.StateTimeout, model.StateCancelled, model.StateSpawnFailed} {
 		t.Run(string(state), func(t *testing.T) {
 			n := startNative(t, nil)
 			ctx := context.Background()
@@ -244,7 +247,7 @@ func TestLongWorkReviewCanDispatchUntilItsTurnEnds(t *testing.T) {
 	})
 	ctx := context.Background()
 	initial := dispatchUnrequested(t, n, "initial")
-	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to review."}); err != nil {
+	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to review."}); err != nil {
 		t.Fatal(err)
 	}
 	review := fixtureReceive(t, n.f.p.sessions)
@@ -283,7 +286,7 @@ func TestWorkReviewTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 	n := startNative(t, func(f *hostFixture) { f.o.Projects = peerFolders{fixtureResolver{f}} })
 	ctx := context.Background()
 	initial := dispatchUnrequested(t, n, "initial")
-	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to review."}); err != nil {
+	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to review."}); err != nil {
 		t.Fatal(err)
 	}
 	review := fixtureReceive(t, n.f.p.sessions)
@@ -336,7 +339,7 @@ func TestPersonSteeringUpgradesAWorkReviewTurn(t *testing.T) {
 	ctx := context.Background()
 	n.f.setBrokerType(func(context.Context, string, string) error { return nil })
 	initial := dispatchUnrequested(t, n, "initial")
-	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to integrate."}); err != nil {
+	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to integrate."}); err != nil {
 		t.Fatal(err)
 	}
 	review := fixtureReceive(t, n.f.p.sessions)
@@ -400,7 +403,7 @@ func TestWorkWaitingForAPersonIsTheOnlyReview(t *testing.T) {
 		turn, err := n.f.h.store.Turn(ctx, n.bot.Key, wake.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
-	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Done after the answer."}); err != nil {
+	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Done after the answer."}); err != nil {
 		t.Fatal(err)
 	}
 	fixtureEventually(t, func() bool { _, results := workTurns(t, n); return results == 1 })
@@ -470,7 +473,7 @@ func TestAChildsReportingRequestStillWakesTheBotAfterLaterTurns(t *testing.T) {
 	}
 	t.Logf("dispatch fence generation=%d binding=%q; current generation=%d binding=%q", link.Fence.Generation, link.Fence.BindingID, x.Conversation.Generation, x.Conversation.BindingID)
 	reporting := context.WithValue(ctx, requestPerson{}, true)
-	if _, err := n.f.o.Broker.Settle(reporting, link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Child summary."}); err != nil {
+	if _, err := n.f.o.Broker.Settle(reporting, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Child summary."}); err != nil {
 		t.Fatal(err)
 	}
 	wake := fixtureReceive(t, n.f.p.sent)
@@ -514,7 +517,7 @@ func TestWorkReviewSurvivesNewSession(t *testing.T) {
 	}
 
 	const summary = "Worker finished after the Bot started a new session."
-	record, err := f.o.Broker.Settle(ctx, link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: summary})
+	record, err := f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: summary})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +559,7 @@ func TestARefusedWakeTellsThePersonInTheChatOnce(t *testing.T) {
 	ctx := context.Background()
 	link := dispatchUnrequested(t, n, "refused")
 	n.f.revoked.Store(true)
-	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Refused summary."}); err != nil {
+	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Refused summary."}); err != nil {
 		t.Fatal(err)
 	}
 	var notices []pa.Message
@@ -595,7 +598,7 @@ func TestAFullBotStillTakesTheWorkOverWhenCapacityReturns(t *testing.T) {
 	ctx := context.Background()
 	link := dispatchUnrequested(t, n, "capacity")
 	n.f.capacityFull.Store(true)
-	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Capacity summary."}); err != nil {
+	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Capacity summary."}); err != nil {
 		t.Fatal(err)
 	}
 	record, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
@@ -627,7 +630,7 @@ func TestAFullBotAtTheEndOfTheRetryWindowTellsThePerson(t *testing.T) {
 	ctx := context.Background()
 	link := dispatchUnrequested(t, n, "capacity-last")
 	n.f.capacityFull.Store(true)
-	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Last summary."}); err != nil {
+	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Last summary."}); err != nil {
 		t.Fatal(err)
 	}
 	record, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
@@ -662,7 +665,7 @@ func TestHostRepairsPreviouslySettledWorkWithoutReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixtureGit(t, r.Worktree.Path, "commit", "--allow-empty", "-qm", "Synthetic delivered change")
-	if _, err = f.o.Broker.Settle(ctx, r.ID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One retained result."}); err != nil {
+	if _, err = f.o.Broker.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One retained result."}); err != nil {
 		t.Fatal(err)
 	}
 	count := func() int64 {
@@ -681,10 +684,10 @@ func TestHostRepairsPreviouslySettledWorkWithoutReview(t *testing.T) {
 	if err = f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	over := cloneAssistantBridge(f.o.Broker.CurrentAssistantBridge())
+	over := cloneAssistantBridge(f.o.Broker.Bots.CurrentAssistantBridge())
 	over.OnWorkChanged = nil
-	f.o.Broker.SetAssistantBridge(over)
-	if _, err = f.o.Broker.Land(ctx, r.ID, orchestrator.LandingRequest{State: "abandoned", Note: "Superseded fixture", Machine: true}); err != nil {
+	f.o.Broker.Bots.SetAssistantBridge(over)
+	if _, err = f.o.Broker.Land(ctx, r.ID, brokerstate.LandingRequest{State: "abandoned", Note: "Superseded fixture", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(); got != 1 {
@@ -756,9 +759,9 @@ func TestHostRepairsClosedBotRootAndSyncsLiveClosureWithoutReview(t *testing.T) 
 	if err = f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	over := cloneAssistantBridge(f.o.Broker.CurrentAssistantBridge())
+	over := cloneAssistantBridge(f.o.Broker.Bots.CurrentAssistantBridge())
 	over.OnRootClosed = nil
-	f.o.Broker.SetAssistantBridge(over)
+	f.o.Broker.Bots.SetAssistantBridge(over)
 	a2, err := f.o.Broker.RootAssignmentByID(ctx, missedRoot.TaskID)
 	if err != nil || a2.Executor == nil {
 		t.Fatalf("missed root assignment: %+v %v", a2, err)
@@ -879,12 +882,12 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 	now = interDelAt
 	// Simulate the initial immediate delivery attempt deferring so closure
 	// races ahead of recovery.
-	savedBridge := f.o.Broker.CurrentAssistantBridge()
+	savedBridge := f.o.Broker.Bots.CurrentAssistantBridge()
 	over := cloneAssistantBridge(savedBridge)
 	over.OnRootDelivered = nil
-	f.o.Broker.SetAssistantBridge(over)
+	f.o.Broker.Bots.SetAssistantBridge(over)
 	_, err = f.o.Broker.ReportSessionDelivery(ctx, aInter.Executor.TerminalID, "Interleaved summary.")
-	f.o.Broker.SetAssistantBridge(savedBridge)
+	f.o.Broker.Bots.SetAssistantBridge(savedBridge)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -964,7 +967,7 @@ func TestNativeMessageWorkCanResolveARootMessageUnderItsOriginalKey(t *testing.T
 	var writes atomic.Int32
 	n := startNative(t, func(f *hostFixture) {
 		f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-		f.o.Broker.Sessions = orchestrator.SessionObserverPortFuncs{OnMatchRootWorkProcess: func(orchestrator.RootAssignment, session.Session) bool { return true }}
+		f.o.Broker.Sessions = brokerstate.SessionObserverPortFuncs{OnMatchRootWorkProcess: func(model.RootAssignment, session.Session) bool { return true }}
 		f.setBrokerType(func(_ context.Context, id, text string) error {
 			if strings.HasPrefix(text, "<clawdline-message>") {
 				if id != worker.ID {
@@ -997,7 +1000,7 @@ func TestNativeMessageWorkCanResolveARootMessageUnderItsOriginalKey(t *testing.T
 			t.Fatalf("unconfirmed write (replayed=%v): %v", replayed, err)
 		}
 	}
-	if _, err := n.tools.MessageWork(ctx, orchestrator.NewUUID(), "Check the new requirement.", "missing"); pa.Code(err) != pa.NotFound {
+	if _, err := n.tools.MessageWork(ctx, dispatchsvc.NewUUID(), "Check the new requirement.", "missing"); pa.Code(err) != pa.NotFound {
 		t.Fatalf("unknown work id: %v", err)
 	}
 	if count := writes.Load(); count != 2 {

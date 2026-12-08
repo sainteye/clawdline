@@ -13,6 +13,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -24,7 +28,7 @@ func TestBoardCompletionPushUsesNineProductLanguagesAndPreservesItemTitle(t *tes
 		Assignments: []work.AssignmentV2{{State: "active", SessionID: "session-1", TerminalID: "terminal-1"}}}
 	for _, language := range productcopy.Languages {
 		e := workV2CompletionEffect(v, "session-1", language)
-		var p orchestrator.WorkItemCompletedPush
+		var p outboxsvc.WorkItemCompletedPush
 		if err := json.Unmarshal(e.Payload, &p); err != nil {
 			t.Fatal(err)
 		}
@@ -33,7 +37,7 @@ func TestBoardCompletionPushUsesNineProductLanguagesAndPreservesItemTitle(t *tes
 			t.Errorf("%s: %+v", language, p)
 		}
 	}
-	var ambiguous orchestrator.WorkItemCompletedPush
+	var ambiguous outboxsvc.WorkItemCompletedPush
 	if err := json.Unmarshal(workV2CompletionEffect(v, "session-1", "zh").Payload, &ambiguous); err != nil ||
 		ambiguous.Title != "Board item completed" {
 		t.Fatalf("ambiguous language did not use English: %+v %v", ambiguous, err)
@@ -52,9 +56,9 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 	}
 	t.Cleanup(func() { st.Close() })
 	b := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
 	})
@@ -64,16 +68,16 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 	ctx := t.Context()
 	const conversation = "10000000-0000-4000-8000-000000000004"
 	const id = "c6f30000-0000-4000-8000-0000000000a1"
-	r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Kind: "custom", Assistant: "claude",
-		Title: "the relay reconnects", ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
-		Root: &orchestrator.RootRef{SessionID: conversation, Assistant: "claude"}}
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Kind: "custom", Assistant: "claude",
+		Title: "the relay reconnects", ProjectDir: "/p", State: model.StateBriefed, CreatedAt: time.Now(),
+		Root: &model.RootRef{SessionID: conversation, Assistant: "claude"}}
 	body, _ := json.Marshal(r)
 	if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
-		State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: orchestrator.HashSecret("s"),
+		State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: brokerstate.HashSecret("s"),
 		Record: body}, nil); err != nil {
 		t.Fatal(err)
 	}
-	done, err := b.Settle(ctx, id, orchestrator.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: "done"})
+	done, err := b.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: "done"})
 	if err != nil || done.Notice == nil {
 		t.Fatalf("settle: %v %+v", err, done.Notice)
 	}
@@ -100,8 +104,8 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 		t.Fatalf("an unacknowledged completion is not on its root's list: %+v", got)
 	}
 	c := got.Completions[0]
-	if c.TaskID != id || c.Title != "the relay reconnects" || c.State != string(orchestrator.StateSuccess) ||
-		c.NoticeID != done.Notice.ID || c.NoticeState != string(orchestrator.NoticePending) ||
+	if c.TaskID != id || c.Title != "the relay reconnects" || c.State != string(model.StateSuccess) ||
+		c.NoticeID != done.Notice.ID || c.NoticeState != string(model.NoticePending) ||
 		c.ResultPath != b.ResultPath(id) || c.AckPath != "/v1/orchestrator/tasks/"+id+"/completion/ack" {
 		t.Fatalf("the listed completion: %+v", c)
 	}

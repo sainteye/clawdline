@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/workv2"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -240,7 +241,7 @@ func (w *WorkSystemV2) AddPlanReviewFromTask(ctx context.Context, taskID string)
 		if err != nil {
 			return err
 		}
-		r, err := orchestrator.Decode(row.Record)
+		r, err := brokerstate.Decode(row.Record)
 		if err != nil {
 			return workV2Error(http.StatusUnprocessableEntity, "plan_review_task_unknown",
 				"That task's record is not readable.")
@@ -289,7 +290,7 @@ func latestPlanReview(tx *store.WorkV2Tx, plans []work.DocumentV2) (work.PlanRev
 	if err != nil {
 		return work.PlanReviewSummary{}, err
 	}
-	r, err := orchestrator.Decode(row.Record)
+	r, err := brokerstate.Decode(row.Record)
 	if err != nil || r.Result == nil {
 		return work.PlanReviewSummary{Legacy: true}, nil
 	}
@@ -318,7 +319,7 @@ func checkPlanReviewTask(tx *store.WorkV2Tx, item work.ItemV2, taskID string) er
 	}
 	unknown := workV2Error(http.StatusUnprocessableEntity, "plan_review_task_unknown",
 		"reference must be the task id of the plan_review child you dispatched; no readable task has that id.")
-	if !orchestrator.IsTaskID(taskID) {
+	if !model.IsTaskID(taskID) {
 		return unknown
 	}
 	row, err := tx.BrokerTask(taskID)
@@ -328,7 +329,7 @@ func checkPlanReviewTask(tx *store.WorkV2Tx, item work.ItemV2, taskID string) er
 	if err != nil {
 		return err
 	}
-	r, err := orchestrator.Decode(row.Record)
+	r, err := brokerstate.Decode(row.Record)
 	if err != nil {
 		return unknown
 	}
@@ -342,7 +343,7 @@ func checkPlanReviewTask(tx *store.WorkV2Tx, item work.ItemV2, taskID string) er
 	case r.Kind != work.DocumentPlanReview:
 		return workV2Error(http.StatusUnprocessableEntity, "plan_review_task_wrong_kind",
 			"That task is not a plan review; dispatch one with --kind plan_review.")
-	case r.State != orchestrator.StateSuccess:
+	case r.State != model.StateSuccess:
 		return workV2Error(http.StatusUnprocessableEntity, "plan_review_task_unfinished",
 			"That review has not finished with success; wait for its result, or dispatch another.")
 	case r.CreatedAt.Unix() < latestPlan.Unix():

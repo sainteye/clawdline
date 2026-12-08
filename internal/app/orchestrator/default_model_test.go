@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 func TestAChildUsesTheMachinesDefaultModelUnlessItsBriefOverridesIt(t *testing.T) {
@@ -69,14 +70,14 @@ func TestANativeChildSelectsItsOwnDefaultBeforeFailingClosedWithoutContext(t *te
 			return "medium"
 		}
 		completed := false
-		got := b.Spawn(ctx, Record{Assistant: projects.AssistantAntigravity, RecordLaunchOptions: brokerstate.RecordLaunchOptions{ReasoningEffort: explicit}}, t.TempDir(), "synthetic", func() { completed = true })
+		got := b.Spawn(ctx, brokerstate.Record{Assistant: projects.AssistantAntigravity, RecordLaunchOptions: brokerstate.RecordLaunchOptions{ReasoningEffort: explicit}}, t.TempDir(), "synthetic", func() { completed = true })
 		want := explicit
 		wantReads := 0
 		if explicit == "" {
 			want = "medium"
 			wantReads = 1
 		}
-		if got.ReasoningEffort != want || reads != wantReads || got.State != StateSpawnFailed || !completed {
+		if got.ReasoningEffort != want || reads != wantReads || got.State != model.StateSpawnFailed || !completed {
 			t.Fatalf("explicit=%q effort=%q reads=%d state=%s completion=%v", explicit, got.ReasoningEffort, reads, got.State, completed)
 		}
 	}

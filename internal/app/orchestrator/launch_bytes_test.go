@@ -11,18 +11,22 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
 // launchBytesRecord is a dispatched child as the fixed launch text sees it:
 // a worktree, a root, and a task whose own text is one word, so what is
 // measured is what Clawdline adds and not what the root wrote.
-func launchBytesRecord() Record {
-	return Record{ID: "c0000000-0000-4000-8000-000000000001", Title: "t", Kind: "custom",
+func launchBytesRecord() brokerstate.Record {
+	return brokerstate.Record{ID: "c0000000-0000-4000-8000-000000000001", Title: "t", Kind: "custom",
 		TimeoutMinutes: 120, ProjectDir: "/Users/someone/code/project", Assistant: "claude",
 		Instructions: "x", Claims: []string{"docs/a.md"},
-		Root:     &RootRef{SessionID: "conv", Assistant: "claude"},
-		Worktree: &Worktree{Base: "0000000000000000000000000000000000000001", Branch: "clawdline/task/c0000000-0000-4000-8000-000000000001"}}
+		Root:     &model.RootRef{SessionID: "conv", Assistant: "claude"},
+		Worktree: &brokerstate.Worktree{Base: "0000000000000000000000000000000000000001", Branch: "clawdline/task/c0000000-0000-4000-8000-000000000001"}}
 }
 
 // squadPromptBytes publishes the built-in persona's launch prompt as a
@@ -98,7 +102,7 @@ func TestTheFixedLaunchAdditionsAreMeasured(t *testing.T) {
 			t.Errorf("%s is %d bytes, past the %d it was cut to", m.name, m.got, m.bound)
 		}
 	}
-	if guide := len(ChildGuide()); guide == 0 {
+	if guide := len(dispatchsvc.ChildGuide()); guide == 0 {
 		t.Error("clawdline guide child is empty")
 	}
 	for _, lang := range []string{"en", "zh-Hant", "zh-TW"} {
@@ -117,14 +121,14 @@ func launchBytesBroker(t *testing.T, language string) *Broker {
 	t.Helper()
 	dir := t.TempDir()
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Dir:       dir,
-			Resources: ResourceService{Tasks: taskdir.New("/Users/someone/.config/clawdline-next")},
+			Resources: resourcesvc.Service{Tasks: taskdir.New("/Users/someone/.config/clawdline-next")},
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings: testSettingsFromDir(dir),
 		},
-		Dispatch: LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			Executable: "/Applications/Clawdline Next.app/Contents/MacOS/clawdline",
 			Port:       7727,
 		},

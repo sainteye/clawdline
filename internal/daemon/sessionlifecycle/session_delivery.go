@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -17,14 +16,14 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (s *Service) RecordSessionDelivery(w http.ResponseWriter, r *http.Request, terminal, summary, evidence string, landing *orchestrator.SessionDeliveryLanding, decision json.RawMessage, reportFiles []session.ReportFile) {
+func (s *Service) RecordSessionDelivery(w http.ResponseWriter, r *http.Request, terminal, summary, evidence string, landing *contract.BrokerSessionDeliveryLanding, decision json.RawMessage, reportFiles []session.ReportFile) {
 	close, err := session.ParseReportClose(decision)
 	if err != nil {
 		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "work_close_invalid", "Use ready, or keep with a reason and optional until landing.",
 			daemonports.WorkArgumentDetails("work_close_invalid"))
 		return
 	}
-	var proof orchestrator.SessionDeliveryLanding
+	var proof contract.BrokerSessionDeliveryLanding
 	if landing != nil {
 		proof = *landing
 	}
@@ -125,11 +124,11 @@ func (s *Service) SessionDelivery(w http.ResponseWriter, r *http.Request, id str
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, daemonports.SessionDeliveryBodyBytes())
 	var body struct {
-		Summary     string                               `json:"summary"`
-		Evidence    json.RawMessage                      `json:"delivery_evidence,omitempty"`
-		Landing     *orchestrator.SessionDeliveryLanding `json:"landing,omitempty"`
-		Close       json.RawMessage                      `json:"close,omitempty"`
-		ReportFiles []session.ReportFile                 `json:"report_files,omitempty"`
+		Summary     string                                 `json:"summary"`
+		Evidence    json.RawMessage                        `json:"delivery_evidence,omitempty"`
+		Landing     *contract.BrokerSessionDeliveryLanding `json:"landing,omitempty"`
+		Close       json.RawMessage                        `json:"close,omitempty"`
+		ReportFiles []session.ReportFile                   `json:"report_files,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()

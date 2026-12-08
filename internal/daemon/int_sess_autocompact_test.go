@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 )
 
 // `claude_auto_compact_window` (orchestrator compact.go) through the daemon:
@@ -23,7 +23,7 @@ func TestIntSessTheWindowSettingHasTheBrokersBounds(t *testing.T) {
 	if !ok {
 		t.Fatal("claude_auto_compact_window is not a key the settings route takes")
 	}
-	lo, hi := orchestrator.AutoCompactBounds()
+	lo, hi := dispatchsvc.AutoCompactBounds()
 	if key.Kind != "int" || key.Min != float64(lo) || key.Max != float64(hi) || !key.Zero {
 		t.Fatalf("the settings row is %+v; the broker's bounds are %d…%d plus 0", key, lo, hi)
 	}
@@ -69,7 +69,7 @@ func intSessPtr[T any](v T) *T { return &v }
 // launched with and what its task.json asked for; a Codex task says null.
 func TestIntSessTheTaskRowCarriesTheWindow(t *testing.T) {
 	s := intSessNew(t)
-	row := intSessTaskRow(context.Background(), s, orchestrator.Record{
+	row := intSessTaskRow(context.Background(), s, brokerstate.Record{
 		ID:        "t",
 		Assistant: "claude",
 		RecordLaunchOptions: brokerstate.RecordLaunchOptions{
@@ -83,7 +83,7 @@ func TestIntSessTheTaskRowCarriesTheWindow(t *testing.T) {
 	if string(got["auto_compact_window"]) != "0" || string(got["auto_compact_requested"]) != "0" {
 		t.Fatalf("a task.json null: window %s requested %s", got["auto_compact_window"], got["auto_compact_requested"])
 	}
-	row = intSessTaskRow(context.Background(), s, orchestrator.Record{ID: "t", Assistant: "codex"})
+	row = intSessTaskRow(context.Background(), s, brokerstate.Record{ID: "t", Assistant: "codex"})
 	body, _ = json.Marshal(row)
 	got = nil
 	_ = json.Unmarshal(body, &got)

@@ -5,6 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -72,10 +76,10 @@ func TestTheTwoCLIsDrawTheirOwnComposer(t *testing.T) {
 			"Codex's own model picker, which it draws where the composer was"},
 	} {
 		s := screen(t, c.screen)
-		if got := ComposerReady(s, c.assistant); got != c.ready {
+		if got := dispatchsvc.ComposerReady(s, c.assistant); got != c.ready {
 			t.Errorf("%s read as ready=%v: it is %s", c.screen, got, c.why)
 		}
-		if got := Choosing(s, c.assistant); got != c.choosing {
+		if got := brokerstate.Choosing(s, c.assistant); got != c.choosing {
 			t.Errorf("%s read as choosing=%v: it is %s", c.screen, got, c.why)
 		}
 	}
@@ -93,10 +97,10 @@ func TestTheTwoCLIsDrawTheirOwnComposer(t *testing.T) {
 // an `or`: Codex's status bar under a Claude Code screen would be somebody's
 // prose, and a briefing typed on the strength of it would land in a dialog.
 func TestOneCLIsFurnitureIsNotTheOthers(t *testing.T) {
-	if ComposerReady(screen(t, "codex-composer"), session.AssistantClaude) {
+	if dispatchsvc.ComposerReady(screen(t, "codex-composer"), session.AssistantClaude) {
 		t.Error("a Codex composer passed Claude Code's reading, which asks for a frame Codex never draws")
 	}
-	if ComposerReady(screen(t, "claude-composer"), session.AssistantCodex) {
+	if dispatchsvc.ComposerReady(screen(t, "claude-composer"), session.AssistantCodex) {
 		t.Error("a Claude Code composer passed Codex's reading, which asks for a status bar it never draws")
 	}
 }
@@ -115,17 +119,17 @@ func TestBlankRowsUnderAScreenAreNotTheScreen(t *testing.T) {
 	if rows := strings.Count(codex, "\n"); rows < 30 {
 		t.Fatalf("the capture is %d rows; it is meant to be a whole 40-row pane with the session at the top", rows)
 	}
-	if !ComposerReady(codex, session.AssistantCodex) {
+	if !dispatchsvc.ComposerReady(codex, session.AssistantCodex) {
 		t.Error("a Codex composer with the rest of the tab empty under it was not found")
 	}
 
 	// The same tab, one dialog taller than its contents. The padding is this
 	// test's own; the dialog above it is the capture.
 	padded := screen(t, "claude-trust") + strings.Repeat("\n", 20)
-	if ComposerReady(padded, session.AssistantClaude) {
+	if dispatchsvc.ComposerReady(padded, session.AssistantClaude) {
 		t.Error("a trust dialog in a tall tab was read as a composer; the briefing would answer it")
 	}
-	if !Choosing(padded, session.AssistantClaude) {
+	if !brokerstate.Choosing(padded, session.AssistantClaude) {
 		t.Error("a trust dialog in a tall tab was not recognised as something waiting to be answered")
 	}
 }
@@ -162,7 +166,7 @@ func TestOnlyTheLowestRowIsCodexsStatusBar(t *testing.T) {
 			break
 		}
 	}
-	if ComposerReady(strings.Join(cut, "\n"), session.AssistantCodex) {
+	if dispatchsvc.ComposerReady(strings.Join(cut, "\n"), session.AssistantCodex) {
 		t.Error("a screen whose lowest row is a turn of the session's own was read as a composer")
 	}
 }
@@ -173,10 +177,10 @@ func TestOnlyTheLowestRowIsCodexsStatusBar(t *testing.T) {
 func TestAStartingSessionIsNeitherReadyNorChoosing(t *testing.T) {
 	for _, assistant := range []session.Assistant{session.AssistantClaude, session.AssistantCodex, ""} {
 		s := "Loading…\n\n  ▀ ▄ ▀ starting"
-		if ComposerReady(s, assistant) {
+		if dispatchsvc.ComposerReady(s, assistant) {
 			t.Errorf("%q: a starting session was read as ready", assistant)
 		}
-		if Choosing(s, assistant) {
+		if brokerstate.Choosing(s, assistant) {
 			t.Errorf("%q: a starting session was read as a chooser", assistant)
 		}
 	}
@@ -193,11 +197,11 @@ func TestAStartingSessionIsNeitherReadyNorChoosing(t *testing.T) {
 // branch costs is a Codex session nobody named waiting for a frame — a delay,
 // which is the side to be wrong on.
 func TestAnUnnamedAssistantIsReadForAFrame(t *testing.T) {
-	if !ComposerReady(screen(t, "claude-composer"), "") {
+	if !dispatchsvc.ComposerReady(screen(t, "claude-composer"), "") {
 		t.Error("a framed composer was not read by a broker that was not told which CLI drew it")
 	}
 	for _, name := range []string{"claude-trust", "codex-trust", "codex-picker"} {
-		if !Choosing(screen(t, name), "") {
+		if !brokerstate.Choosing(screen(t, name), "") {
 			t.Errorf("%s was not read as a dialog by a broker that was not told which CLI drew it", name)
 		}
 	}
@@ -214,15 +218,15 @@ func TestSilenceFromALiveChildIsNotASpawnFailure(t *testing.T) {
 	for _, c := range []struct {
 		name                    string
 		present, sourceComplete bool
-		want                    State
+		want                    model.State
 		decided                 bool
 	}{
-		{"the tab is gone from a complete listing of its terminal", false, true, StateSpawnFailed, true},
+		{"the tab is gone from a complete listing of its terminal", false, true, model.StateSpawnFailed, true},
 		{"the tab is missing but its terminal could not be listed", false, false, "", false},
 		{"the tab is alive", true, true, "", false},
 		{"the tab is alive, listing incomplete elsewhere", true, false, "", false},
 	} {
-		state, why, decided := spawnVerdict(c.present, c.sourceComplete, Record{})
+		state, why, decided := spawnVerdict(c.present, c.sourceComplete, brokerstate.Record{})
 		if decided != c.decided || state != c.want {
 			t.Errorf("%s: got %q/%v, want %q/%v", c.name, state, decided, c.want, c.decided)
 		}
@@ -248,31 +252,31 @@ func TestWhatIsInTheComposerIsToldApartFromTheCLIsOwnHints(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		input string
-		want  ComposerState
+		want  outboxsvc.ComposerState
 	}{
-		{"nothing in it", "❯", ComposerEmpty},
-		{"a block cursor sitting in it", "❯ ▌", ComposerEmpty},
-		{"Claude Code's hint for an empty line", `❯ Try "refactor internal/app/orchestrator/notice.go"`, ComposerEmpty},
-		{"Codex's hint for an empty line", "› Ask Codex to do anything", ComposerEmpty},
-		{"messages waiting to be read", "❯ Press up to edit queued messages", ComposerQueued},
-		{"messages waiting, the longer spelling", "❯ Press up to edit queued messages, Enter to send them immediately", ComposerQueued},
-		{"one message waiting", "❯ Press up to select a queued message, then Enter to edit it", ComposerQueued},
-		{"a half-written line", "❯ so about the landing, I think we", ComposerDraft},
+		{"nothing in it", "❯", outboxsvc.ComposerEmpty},
+		{"a block cursor sitting in it", "❯ ▌", outboxsvc.ComposerEmpty},
+		{"Claude Code's hint for an empty line", `❯ Try "refactor internal/app/orchestrator/notice.go"`, outboxsvc.ComposerEmpty},
+		{"Codex's hint for an empty line", "› Ask Codex to do anything", outboxsvc.ComposerEmpty},
+		{"messages waiting to be read", "❯ Press up to edit queued messages", outboxsvc.ComposerQueued},
+		{"messages waiting, the longer spelling", "❯ Press up to edit queued messages, Enter to send them immediately", outboxsvc.ComposerQueued},
+		{"one message waiting", "❯ Press up to select a queued message, then Enter to edit it", outboxsvc.ComposerQueued},
+		{"a half-written line", "❯ so about the landing, I think we", outboxsvc.ComposerDraft},
 	} {
-		if got := ReadComposer(framed(c.input), session.AssistantClaude); got != c.want {
+		if got := brokerstate.ReadComposer(framed(c.input), session.AssistantClaude); got != c.want {
 			t.Errorf("%s: read as %v, want %v", c.name, got, c.want)
 		}
 	}
-	if got := ReadComposer(screen(t, "claude-composer"), session.AssistantClaude); got != ComposerQueued {
+	if got := brokerstate.ReadComposer(screen(t, "claude-composer"), session.AssistantClaude); got != outboxsvc.ComposerQueued {
 		t.Errorf("the captured composer with a message queued read as %v", got)
 	}
 	// A dialog's highlighted row is not a composer at all: Choosing answers that
 	// screen, and this one says nothing about it.
-	if got := ReadComposer(screen(t, "claude-trust"), session.AssistantClaude); got != ComposerNone {
+	if got := brokerstate.ReadComposer(screen(t, "claude-trust"), session.AssistantClaude); got != outboxsvc.ComposerNone {
 		t.Errorf("a chooser's highlighted option read as a composer holding %v", got)
 	}
 	// A session still starting has no input line to read.
-	if got := ReadComposer("Loading…\n\n  ▀ ▄ ▀ starting", session.AssistantClaude); got != ComposerNone {
+	if got := brokerstate.ReadComposer("Loading…\n\n  ▀ ▄ ▀ starting", session.AssistantClaude); got != outboxsvc.ComposerNone {
 		t.Errorf("a starting session read as %v", got)
 	}
 }
@@ -288,16 +292,16 @@ func TestACodexRootsComposerIsReadFromItsStatusBar(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		input string
-		want  ComposerState
+		want  outboxsvc.ComposerState
 	}{
-		{"nothing in it", "› ", ComposerEmpty},
-		{"its own hint for an empty line", "› Ask Codex to do anything", ComposerEmpty},
-		{"a half-written line", "› so about the landing, I think we", ComposerDraft},
+		{"nothing in it", "› ", outboxsvc.ComposerEmpty},
+		{"its own hint for an empty line", "› Ask Codex to do anything", outboxsvc.ComposerEmpty},
+		{"a half-written line", "› so about the landing, I think we", outboxsvc.ComposerDraft},
 	} {
-		if got := ReadComposer(barred(c.input), session.AssistantCodex); got != c.want {
+		if got := brokerstate.ReadComposer(barred(c.input), session.AssistantCodex); got != c.want {
 			t.Errorf("%s: read as %v, want %v", c.name, got, c.want)
 		}
-		if got := ReadComposer(barred(c.input), session.AssistantClaude); got != ComposerNone {
+		if got := brokerstate.ReadComposer(barred(c.input), session.AssistantClaude); got != outboxsvc.ComposerNone {
 			t.Errorf("%s: asked for Claude's frame, a Codex screen answered %v", c.name, got)
 		}
 	}
@@ -306,7 +310,7 @@ func TestACodexRootsComposerIsReadFromItsStatusBar(t *testing.T) {
 // A draft in a composer with subagents listed under it is a draft: a notice
 // typed there would be glued to it.
 func TestADraftAboveTheListOfSubagentsIsADraft(t *testing.T) {
-	if got := ReadComposer(screen(t, "claude-subagents"), session.AssistantClaude); got != ComposerDraft {
+	if got := brokerstate.ReadComposer(screen(t, "claude-subagents"), session.AssistantClaude); got != outboxsvc.ComposerDraft {
 		t.Errorf("ReadComposer = %v, want ComposerDraft", got)
 	}
 }
@@ -314,12 +318,12 @@ func TestADraftAboveTheListOfSubagentsIsADraft(t *testing.T) {
 func TestCodexShortcutHintDoesNotMakeADialogReady(t *testing.T) {
 	for _, name := range []string{"codex-picker", "codex-trust"} {
 		s := strings.TrimSpace(screen(t, name)) + "\n  ? for shortcuts\n"
-		if ComposerReady(s, session.AssistantCodex) || !Choosing(s, session.AssistantCodex) {
+		if dispatchsvc.ComposerReady(s, session.AssistantCodex) || !brokerstate.Choosing(s, session.AssistantCodex) {
 			t.Errorf("%s with a shortcut hint must remain a dialog", name)
 		}
 	}
 	unknown := strings.Replace(screen(t, "codex-composer-help"), "? for shortcuts", "Confirm the selection", 1)
-	if ComposerReady(unknown, session.AssistantCodex) {
+	if dispatchsvc.ComposerReady(unknown, session.AssistantCodex) {
 		t.Fatal("an unknown footer must not authorize typing")
 	}
 }

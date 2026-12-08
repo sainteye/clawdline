@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
@@ -31,7 +32,7 @@ func TestAPollThatReadAnOldReceiptDoesNotMeasureAgain(t *testing.T) {
 		}
 		return taskresource.Usage{Known: true}, nil
 	}
-	req := LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "synthetic interleaving"}
+	req := brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: uuid.NewString(), Holder: "synthetic interleaving"}
 	if a, err := b.Acquire(ctx, req); err != nil || a.State != "queued" {
 		t.Fatal(a, err)
 	}

@@ -13,7 +13,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -65,7 +66,7 @@ func TestIntSessRootReminderSweepProvesLandingInItsOwnWorktree(t *testing.T) {
 			s.intSessSweeps().SweepRootReminders(ctx, rows, now)
 			s.intSessSweeps().SweepRootReminders(ctx, rows, now)
 			s.broker.RecoverEffects(ctx)
-			if len(*collect) != 1 || (*collect)[0].Conditions != orchestrator.RootUnreportedLanded ||
+			if len(*collect) != 1 || (*collect)[0].Conditions != model.RootUnreportedLanded ||
 				(*collect)[0].Commit != commit || (*collect)[0].DevVersion != s.Version() {
 				t.Fatalf("landing notices: %+v", *collect)
 			}
@@ -96,7 +97,7 @@ func TestIntSessRootReminderSweepDetectsKnownIdleAndStuckOnce(t *testing.T) {
 	if len(*collect) != 2 {
 		t.Fatalf("want one notice of each condition: %+v", *collect)
 	}
-	want := orchestrator.RootUnreportedIdle | orchestrator.RootUnreportedStuck
+	want := model.RootUnreportedIdle | model.RootUnreportedStuck
 	for _, d := range *collect {
 		want &^= d.Conditions
 		if !strings.HasSuffix(d.Tail, "last output") || len(d.Tail) > intSessRootUnreportedTailLimit {
@@ -104,12 +105,12 @@ func TestIntSessRootReminderSweepDetectsKnownIdleAndStuckOnce(t *testing.T) {
 		}
 	}
 	stored, err := s.broker.RootAssignmentByID(ctx, a.ID)
-	if want != 0 || err != nil || orchestrator.AssistantRootLink(stored).State != "executing" {
+	if want != 0 || err != nil || botsvc.AssistantRootLink(stored).State != "executing" {
 		t.Fatalf("conditions or work state: %v, %+v, %v", want, stored, err)
 	}
 }
 
-func intSessRootReminderFixture(t *testing.T, s *Server, p *intSessPane, repo string) (orchestrator.RootAssignment, *[]orchestrator.RootReminder) {
+func intSessRootReminderFixture(t *testing.T, s *Server, p *intSessPane, repo string) (model.RootAssignment, *[]botsvc.RootReminder) {
 	t.Helper()
 	a := intSessBotRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000009")
 	a.ProjectDir = repo
@@ -126,10 +127,10 @@ func intSessRootReminderFixture(t *testing.T, s *Server, p *intSessPane, repo st
 	s.ext.sessionFeatures.SessionTail = func(session.Session) (transcript.Page, error) {
 		return transcript.Page{Entries: []transcript.Entry{{Kind: transcript.KindAssistant, Text: strings.Repeat("輸", intSessRootUnreportedTailLimit) + " last output"}}}, nil
 	}
-	var got []orchestrator.RootReminder
+	var got []botsvc.RootReminder
 	s.broker.Clock = func() time.Time { return time.Now().Add(intSessWorkAutoCloseIdleLimit) }
-	s.broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
-		OnRootReminded: func(_ context.Context, d orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
+	s.broker.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
+		OnRootReminded: func(_ context.Context, d botsvc.RootReminder, owner model.RootBotOwner) error {
 			if owner.Fence != a.BotOwner.Fence {
 				t.Errorf("reminder used another owner: %+v", owner)
 			}

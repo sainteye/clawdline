@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -34,12 +35,12 @@ const archivedConversation = "c6900000-0000-4000-8000-000000000001"
 // owes a close, with archive set as given.
 func settledScheduledCodexRun(t *testing.T, b *Broker, ctx context.Context, id string, archive bool) {
 	t.Helper()
-	r := Record{
-		Protocol:            Protocol,
+	r := brokerstate.Record{
+		Protocol:            brokerstate.Protocol,
 		ID:                  id,
 		Assistant:           "codex",
 		Title:               "hourly",
-		State:               StateBriefed,
+		State:               model.StateBriefed,
 		CreatedAt:           b.Now(),
 		Claims:              []string{},
 		ChildTerminalID:     "%41",
@@ -51,10 +52,10 @@ func settledScheduledCodexRun(t *testing.T, b *Broker, ctx context.Context, id s
 			ScheduleArchiveConversation: archive,
 		},
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
+	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -34,7 +34,7 @@ func reportTaskClose(stdout, stderr io.Writer, b *broker, dir string, close sess
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
+	req.Header.Set(beatsvc.HeaderTaskSecret, secret)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", key)
 	res, err := b.client.Do(req)

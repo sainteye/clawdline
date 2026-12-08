@@ -21,7 +21,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
@@ -521,10 +522,10 @@ func (s *Service) AvailableAssistants() []contract.StartAssistant {
 
 // The broker has already published its immutable role snapshot with the task's
 // claims. Reuse it and configure the native worker before its one first input.
-func (s *Service) OpenOwnedChild(ctx context.Context, r orchestrator.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (orchestrator.OwnedChild, error) {
+func (s *Service) OpenOwnedChild(ctx context.Context, r brokerstate.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
 	h := s.OwnedHost(session.Assistant(r.Assistant))
 	if h == nil {
-		return orchestrator.OwnedChild{}, ownedAntigravityUnavailable()
+		return brokerstate.OwnedChild{}, ownedAntigravityUnavailable()
 	}
 	starter := app.Starter{Memory: s.runtime.Memory, Language: s.runtime.Language, GeminiStepExplanations: func() bool {
 		values, err := nextconfig.Open(s.cfg.Dir).Read()
@@ -534,13 +535,13 @@ func (s *Service) OpenOwnedChild(ctx context.Context, r orchestrator.Record, cwd
 		return values.GeminiStepExplanations()
 	}}
 	place := projects.Place{Path: cwd, Label: r.Title}
-	prepared, err := starter.OwnedContextFromPublishedWithAudience(ctx, place, r.Persona, launchID, files, r.Assistant, orchestrator.RecordAudience(r))
+	prepared, err := starter.OwnedContextFromPublishedWithAudience(ctx, place, r.Persona, launchID, files, r.Assistant, dispatchsvc.RecordAudience(r))
 	if err != nil {
-		return orchestrator.OwnedChild{}, err
+		return brokerstate.OwnedChild{}, err
 	}
 	prepared, err = prepared.WithWorkflow(workflow)
 	if err != nil {
-		return orchestrator.OwnedChild{}, err
+		return brokerstate.OwnedChild{}, err
 	}
 	launch := ownedContextFor(place, prepared, r.Assistant)
 	if r.Assistant == projects.AssistantGrok {
@@ -548,9 +549,9 @@ func (s *Service) OpenOwnedChild(ctx context.Context, r orchestrator.Record, cwd
 	}
 	row, err := h.OpenWithContext(ctx, ports.OpenRequest{Cwd: cwd, Name: r.Title}, launch)
 	if err != nil {
-		return orchestrator.OwnedChild{}, err
+		return brokerstate.OwnedChild{}, err
 	}
-	result := orchestrator.OwnedChild{Row: row}
+	result := brokerstate.OwnedChild{Row: row}
 	if err := h.ConfigureDispatch(ctx, row, r.Model, r.ReasoningEffort, r.PermissionMode); err != nil {
 		return result, err
 	}

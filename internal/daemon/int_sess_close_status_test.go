@@ -11,7 +11,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -119,7 +120,7 @@ func TestIntSessUnknownWorkCanBeOverriddenOnlyAgainstAFreshOwnedTerminal(t *test
 	s, inv := intSessCloseEvidenceFixture(t)
 	intSessBindSessions(s, func(rt *daemonports.SessionRuntime) {
 		rt.FreshReading = func(context.Context) session.Inventory { return *inv }
-		rt.Core.OwnOverlayOf = func(context.Context, []ownrecords.Live, []orchestrator.Record, []orchestrator.Unreadable, error) (ownrecords.Own, error) {
+		rt.Core.OwnOverlayOf = func(context.Context, []ownrecords.Live, []brokerstate.Record, []outboxsvc.Unreadable, error) (ownrecords.Own, error) {
 			return ownrecords.Own{}, errors.New("fixture work records unavailable")
 		}
 	})

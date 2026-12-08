@@ -3,6 +3,7 @@ package outboxsvc
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 
@@ -92,4 +93,33 @@ func (s *Service[R]) deferredUntil(id int64) (time.Time, bool) {
 	defer s.effectsMu.Unlock()
 	t, ok := s.deferred[id]
 	return t, ok
+}
+
+// PushHandler returns the outbox handler for self-contained push effects.
+func (s *Service[R]) PushHandler(kind string) (Handler, bool) {
+	switch kind {
+	case EffectCapacityPush:
+		return Handler{Run: s.RunCapacityPush}, true
+	case EffectWaitingPush:
+		return Handler{Run: s.RunWaitingPush}, true
+	case EffectWorkItemCompletedPush:
+		return Handler{Run: s.RunWorkItemCompletedPush}, true
+	case EffectSessionDeliveryPush, EffectFanoutCompletedPush:
+		return Handler{Run: s.RunCompletionPush}, true
+	case EffectHumanInterventionPush:
+		return Handler{Run: s.RunHumanInterventionPush}, true
+	default:
+		return Handler{}, false
+	}
+}
+
+func (s *Service[R]) RunPlanReviewDocument(ctx context.Context, e ledger.Effect) Result {
+	if s.RecordPlanReview == nil {
+		return Result{State: ledger.EffectFailed, Outcome: "plan review document handler unavailable"}
+	}
+	if err := s.RecordPlanReview(ctx, e.Subject); err != nil {
+		log.Printf("orchestrator: task %s: plan review document could not be recorded: %v", e.Subject, err)
+		return Result{State: ledger.EffectFailed, Outcome: err.Error(), Err: err}
+	}
+	return Result{State: ledger.EffectDone, Outcome: "plan review document recorded"}
 }

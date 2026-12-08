@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -469,15 +470,15 @@ func (w *WorkSystemV2) FinishFacts(ctx context.Context, id string) (FinishFactsV
 			return err
 		}
 		for _, row := range rows {
-			r, err := orchestrator.Decode(row.Record)
+			r, err := brokerstate.Decode(row.Record)
 			if err != nil {
 				return evidenceUnknown(row.ID)
 			}
 			l := r.Landing
-			if l != nil && l.State == orchestrator.LandingPending {
+			if l != nil && l.State == model.LandingPending {
 				out.Pending = append(out.Pending, r.ID)
 			}
-			if l == nil || (l.State != orchestrator.LandingLanded && l.State != orchestrator.LandingIncorporated) {
+			if l == nil || (l.State != model.LandingLanded && l.State != model.LandingIncorporated) {
 				continue
 			}
 			repo := l.Repo

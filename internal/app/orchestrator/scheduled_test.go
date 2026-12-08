@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -26,13 +27,13 @@ func TestAScheduledClaudeRunIsOpenedInATrustedFolder(t *testing.T) {
 		name      string
 		assistant string
 		schedule  string
-		worktree  *Worktree
+		worktree  *brokerstate.Worktree
 		trusted   bool
 	}{
 		{"scheduled claude in the project folder", "claude", "5c000000-0000-4000-8000-000000000003", nil, true},
 		{"dispatched by a session", "claude", "", nil, false},
 		{"scheduled claude in a worktree", "claude", "5c000000-0000-4000-8000-000000000003",
-			&Worktree{Path: project, Branch: "b"}, false},
+			&brokerstate.Worktree{Path: project, Branch: "b"}, false},
 		{"scheduled codex", "codex", "5c000000-0000-4000-8000-000000000003", nil, false},
 	}
 	for _, c := range cases {
@@ -48,8 +49,8 @@ func TestAScheduledClaudeRunIsOpenedInATrustedFolder(t *testing.T) {
 		}
 		var trusted []string
 		launchIO(b).OnTrustClaudeProject = func(dir string) error { trusted = append(trusted, dir); return nil }
-		r := Record{
-			Protocol:       Protocol,
+		r := brokerstate.Record{
+			Protocol:       brokerstate.Protocol,
 			ID:             "7ab00040-0000-4000-8000-000000000040",
 			Assistant:      c.assistant,
 			Title:          "daily",
@@ -58,7 +59,7 @@ func TestAScheduledClaudeRunIsOpenedInATrustedFolder(t *testing.T) {
 			RecordSchedule: brokerstate.RecordSchedule{ScheduleID: c.schedule},
 		}
 		got := b.Spawn(ctx, r, project, "s", func() {})
-		if got.State == StateSpawnFailed {
+		if got.State == model.StateSpawnFailed {
 			t.Fatalf("%s: the tab did not open: %s", c.name, got.SpawnError)
 		}
 		if c.trusted && (len(trusted) != 1 || trusted[0] != project) {
@@ -109,12 +110,12 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 				}
 			}
 			project := t.TempDir()
-			r := Record{Protocol: Protocol, ID: "7ab00040-0000-4000-8000-000000000040", Assistant: "claude",
-				Title: "Bot work", PermissionMode: "auto", Worktree: &Worktree{Path: project}}
+			r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: "7ab00040-0000-4000-8000-000000000040", Assistant: "claude",
+				Title: "Bot work", PermissionMode: "auto", Worktree: &brokerstate.Worktree{Path: project}}
 			if err := os.MkdirAll(b.Resources.Tasks.Path(r.ID), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if got := b.Spawn(ctx, r, project, "s", func() {}); got.State == StateSpawnFailed {
+			if got := b.Spawn(ctx, r, project, "s", func() {}); got.State == model.StateSpawnFailed {
 				t.Fatalf("the tab did not open: %s", got.SpawnError)
 			}
 			line := launcher.line()

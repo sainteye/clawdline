@@ -10,6 +10,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -198,7 +201,7 @@ func (c *Coordinator) Register(ctx context.Context, conversation string) (State,
 	if c.NewID != nil {
 		id = c.NewID()
 	} else {
-		id = orchestrator.NewUUID()
+		id = dispatchsvc.NewUUID()
 	}
 	next, created, err := coordinator.Register(st.Record, candidate, st.Seen.reading(session.SourceFor(live.Backend)), id, c.now())
 	if err != nil {
@@ -370,16 +373,16 @@ func (c *Coordinator) Bearings(ctx context.Context, st State) Bearings {
 			if !r.State.Terminal() {
 				out.ActiveTasks++
 			}
-			if r.Landing != nil && r.Landing.State == orchestrator.LandingPending {
+			if r.Landing != nil && r.Landing.State == model.LandingPending {
 				out.PendingLandings = append(out.PendingLandings, BearingsLanding{
 					Task: r.ID, Title: r.Title, Obligation: string(c.Broker.Obligation(r)),
 					Age: now.Sub(r.FinishedAt),
 				})
-				if orchestrator.Unverifiable(r.Landing) {
+				if beatsvc.Unverifiable(r.Landing) {
 					out.UnverifiedLandings++
 				}
 			}
-			if r.Notice != nil && r.Notice.State == orchestrator.NoticeDeadLetter {
+			if r.Notice != nil && r.Notice.State == model.NoticeDeadLetter {
 				out.DeadLetters++
 			}
 		}

@@ -17,6 +17,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -87,12 +89,12 @@ func intWorkNewFixture(t *testing.T, dir string, pane *intWorkPane) *intWorkFixt
 		return ListedPlaces(srv, ctx)
 	}})
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(Store(srv)),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
-		Host: orchestrator.SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings:  orchestratorhttp.SettingsPort{StateDir: dir},
 			Processes: orchestratorhttp.ProcessPort{},
 		},

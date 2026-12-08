@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -17,13 +19,13 @@ import (
 // that a row owes a landing nothing could ever prove. A fact only the store
 // holds answers nobody's question.
 func TestTheWireCarriesWhatTheBranchHeld(t *testing.T) {
-	for _, settlement := range []orchestrator.LandingSettlement{
-		orchestrator.SettlementEmpty,
-		orchestrator.SettlementCarried,
-		orchestrator.SettlementUnreadable,
+	for _, settlement := range []brokerstate.LandingSettlement{
+		brokerstate.SettlementEmpty,
+		brokerstate.SettlementCarried,
+		brokerstate.SettlementUnreadable,
 	} {
-		l := &orchestrator.Landing{State: orchestrator.LandingPending, Settlement: settlement}
-		body, err := json.Marshal(brokerLanding(l, orchestrator.ObligationLive))
+		l := &brokerstate.Landing{State: model.LandingPending, Settlement: settlement}
+		body, err := json.Marshal(brokerLanding(l, model.ObligationLive))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -34,7 +36,7 @@ func TestTheWireCarriesWhatTheBranchHeld(t *testing.T) {
 
 	// A task with no branch of its own was asked nothing, and absent is how
 	// "nobody asked" is spelled — never a value that reads as an answer.
-	body, err := json.Marshal(brokerLanding(&orchestrator.Landing{State: orchestrator.LandingPending}, ""))
+	body, err := json.Marshal(brokerLanding(&brokerstate.Landing{State: model.LandingPending}, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func TestTheWireCarriesWhatTheBranchHeld(t *testing.T) {
 }
 
 func TestAnIncorporatedLandingNamesItsCarrierOnTheWire(t *testing.T) {
-	l := &orchestrator.Landing{State: orchestrator.LandingIncorporated, Target: "main", Commit: "carrier-commit",
+	l := &brokerstate.Landing{State: model.LandingIncorporated, Target: "main", Commit: "carrier-commit",
 		CarrierTask: "carrier-task", DeliveryHead: "original-delivery"}
 	body, err := json.Marshal(brokerLanding(l, ""))
 	if err != nil {
@@ -69,29 +71,29 @@ func TestAnIncorporatedLandingNamesItsCarrierOnTheWire(t *testing.T) {
 // nineteen rows nobody could check were drawn as nineteen rows that had not
 // landed yet.
 func TestTheLandingLedgerAnswersForItself(t *testing.T) {
-	pending := func(target string, settlement orchestrator.LandingSettlement) orchestrator.PendingLanding {
-		return orchestrator.PendingLanding{Record: orchestrator.Record{
-			Landing: &orchestrator.Landing{State: orchestrator.LandingPending, Target: target, Settlement: settlement},
+	pending := func(target string, settlement brokerstate.LandingSettlement) beatsvc.PendingLanding {
+		return beatsvc.PendingLanding{Record: brokerstate.Record{
+			Landing: &brokerstate.Landing{State: model.LandingPending, Target: target, Settlement: settlement},
 		}}
 	}
-	checkable := pending("master", orchestrator.SettlementCarried)
-	nameless := pending("", orchestrator.SettlementCarried)
-	unreadable := pending("master", orchestrator.SettlementUnreadable)
+	checkable := pending("master", brokerstate.SettlementCarried)
+	nameless := pending("", brokerstate.SettlementCarried)
+	unreadable := pending("master", brokerstate.SettlementUnreadable)
 
 	cases := []struct {
 		name string
-		rows []orchestrator.PendingLanding
+		rows []beatsvc.PendingLanding
 		want contract.SourceFreshness
 	}{
 		// The control, and the reason this is not simply "always unverified":
 		// a ledger whose every row names a target is a ledger that can be
 		// checked, and saying otherwise would make the word mean nothing.
 		{"nothing owed", nil, contract.SourceFreshnessCurrent},
-		{"every row names a target", []orchestrator.PendingLanding{checkable, checkable},
+		{"every row names a target", []beatsvc.PendingLanding{checkable, checkable},
 			contract.SourceFreshnessCurrent},
-		{"one row names none", []orchestrator.PendingLanding{checkable, nameless},
+		{"one row names none", []beatsvc.PendingLanding{checkable, nameless},
 			contract.SourceFreshnessUnverified},
-		{"one row's branch could not be read", []orchestrator.PendingLanding{checkable, unreadable},
+		{"one row's branch could not be read", []beatsvc.PendingLanding{checkable, unreadable},
 			contract.SourceFreshnessUnverified},
 	}
 	for _, c := range cases {

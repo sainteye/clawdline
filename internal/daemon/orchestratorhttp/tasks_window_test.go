@@ -13,6 +13,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
@@ -28,14 +31,14 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store: store.NewBrokerStore(st),
 		},
 	})
 	s := New(Runtime{Broker: broker})
 	ctx := context.Background()
 	base := time.Now().Add(-90 * 24 * time.Hour).Truncate(time.Second)
-	put := func(r orchestrator.Record, notice *ledger.BrokerNotice, raw json.RawMessage) {
+	put := func(r brokerstate.Record, notice *ledger.BrokerNotice, raw json.RawMessage) {
 		t.Helper()
 		if raw == nil {
 			raw = r.Encode()
@@ -50,11 +53,11 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		id := fmt.Sprintf("a0000000-0000-4000-8000-%012d", i)
 		// Several share a second, so the tie order is part of the comparison.
 		at := base.Add(time.Duration(i/3) * time.Minute)
-		r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Assistant: "claude",
-			Title: fmt.Sprint("finished ", i), State: orchestrator.StateSuccess, CreatedAt: at,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude",
+			Title: fmt.Sprint("finished ", i), State: model.StateSuccess, CreatedAt: at,
 			FinishedAt: at.Add(time.Minute), Claims: []string{"a"}, ProjectDir: "/repo"}
 		if i%4 == 0 {
-			r.State = orchestrator.StateFailure
+			r.State = model.StateFailure
 		}
 		var n *ledger.BrokerNotice
 		if i%2 == 0 {
@@ -67,14 +70,14 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		// One live task is older than most finished ones; it still rides on
 		// the first page.
 		at := base.Add(time.Duration(i*100) * time.Minute)
-		put(orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Assistant: "claude", Title: "live",
-			State: orchestrator.StateBriefed, CreatedAt: at, Claims: []string{}, ProjectDir: "/repo"}, nil, nil)
+		put(brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "live",
+			State: model.StateBriefed, CreatedAt: at, Claims: []string{}, ProjectDir: "/repo"}, nil, nil)
 	}
 	// Unreadable rows deep in the history, stored as finished: one is not
 	// JSON, the other is JSON of the wrong shape.
 	for i, raw := range []string{`{"task_id": "`, `{"task_id": 5}`} {
 		id := fmt.Sprintf("c0000000-0000-4000-8000-%012d", i)
-		put(orchestrator.Record{ID: id, Assistant: "claude", State: orchestrator.StateSuccess,
+		put(brokerstate.Record{ID: id, Assistant: "claude", State: model.StateSuccess,
 			CreatedAt: base.Add(time.Duration(i) * time.Minute), ProjectDir: "/repo"}, nil, json.RawMessage(raw))
 	}
 
@@ -83,9 +86,9 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		// A broker of its own, so nothing this one holds stands in for
 		// reading the table.
 		fresh := orchestrator.New(orchestrator.Config{
-			Ledger: &orchestrator.TaskLedger{
+			Ledger: &brokerstate.TaskLedger{
 				Store:     store.NewBrokerStore(st),
-				Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: broker.Resources.Tasks},
+				Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: broker.Resources.Tasks},
 				Dir:       broker.Dir,
 			},
 		})
@@ -126,13 +129,13 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 	}
 	row := ledger.BrokerRow{ID: live.ID, Project: live.ProjectDir, Assistant: "claude", State: "success",
 		CreatedAt: live.CreatedAt, UpdatedAt: time.Now(), SecretHash: "h", Version: 0}
-	live.State, live.FinishedAt = orchestrator.StateSuccess, time.Now()
+	live.State, live.FinishedAt = model.StateSuccess, time.Now()
 	row.Record = live.Encode()
 	if err := st.Tasks.Broker.SaveBrokerTask(ctx, row, nil); err != nil {
 		t.Fatal(err)
 	}
-	put(orchestrator.Record{Protocol: orchestrator.Protocol, ID: "d0000000-0000-4000-8000-000000000000",
-		Assistant: "claude", Title: "new", State: orchestrator.StateQueued, CreatedAt: time.Now(),
+	put(brokerstate.Record{Protocol: brokerstate.Protocol, ID: "d0000000-0000-4000-8000-000000000000",
+		Assistant: "claude", Title: "new", State: model.StateQueued, CreatedAt: time.Now(),
 		Claims: []string{}, ProjectDir: "/repo"}, nil, nil)
 	// Both writes above carry a current updated_at, so the heads written since
 	// the last read show them and the tally agrees: this settles on the

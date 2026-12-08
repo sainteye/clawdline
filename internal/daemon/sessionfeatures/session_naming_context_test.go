@@ -17,6 +17,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -35,9 +39,9 @@ func TestNamingReadsTheAssignmentNotItsLaunchLine(t *testing.T) {
 	ctx := context.Background()
 	at := time.Unix(1_790_000_000, 0)
 	id := "10000000-0000-4000-8000-00000000a001"
-	a := orchestrator.RootAssignment{ID: id, Assistant: "claude", ProjectDir: "/project-a", Label: "Board label",
+	a := model.RootAssignment{ID: id, Assistant: "claude", ProjectDir: "/project-a", Label: "Board label",
 		State: "briefed", CreatedAt: at.Unix(),
-		Assignment: orchestrator.Assignment{Objective: "Smart naming does not work", Scope: "The error in the picture",
+		Assignment: model.Assignment{Objective: "Smart naming does not work", Scope: "The error in the picture",
 			Constraints: "Own only this item", RelevantReferences: "none", Acceptance: "Land and deploy"}}
 	body, _ := json.Marshal(a)
 	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{ID: id, State: a.State,
@@ -45,15 +49,15 @@ func TestNamingReadsTheAssignmentNotItsLaunchLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Service{dir: dir, runtime: Runtime{Store: st, Broker: orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 		},
 	})}}
 
 	for _, language := range []string{"en", "zh-Hant", "ja"} {
-		line := orchestrator.AssignmentLine(id, filepath.Join(dir, "root-assignments", id, "ASSIGNMENT.md"), language)
+		line := dispatchsvc.AssignmentLine(id, filepath.Join(dir, "root-assignments", id, "ASSIGNMENT.md"), language)
 		got := s.resolveWrapper(ctx, line)
 		for _, want := range []string{"Board label", "Smart naming does not work", "The error in the picture"} {
 			if !strings.Contains(got, want) {
@@ -66,7 +70,7 @@ func TestNamingReadsTheAssignmentNotItsLaunchLine(t *testing.T) {
 
 	}
 
-	unknown := orchestrator.AssignmentLine("10000000-0000-4000-8000-00000000a002", "/nowhere/ASSIGNMENT.md")
+	unknown := dispatchsvc.AssignmentLine("10000000-0000-4000-8000-00000000a002", "/nowhere/ASSIGNMENT.md")
 	if got := s.resolveWrapper(ctx, unknown); got != unknown {
 		t.Fatalf("an assignment this daemon never stored was rewritten to %q", got)
 	}

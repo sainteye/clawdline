@@ -70,6 +70,7 @@ type Coordination struct {
 	CoordinationOptions
 	tasks       *brokerstate.TaskLedger
 	host        *brokerstate.SessionHost
+	bots        *botsvc.Service[brokerstate.Record]
 	runtime     coordinationBroker
 	dispatch    *Service
 	maintenance coordinationMaintenance
@@ -79,7 +80,7 @@ type Coordination struct {
 
 func New(tasks *brokerstate.TaskLedger, host *brokerstate.SessionHost, bots *botsvc.Service[brokerstate.Record], launch LaunchOptions, options CoordinationOptions, runtime dispatchBroker, coordination coordinationBroker, beat dispatchBeat, maintenance dispatchMaintenance, leaseLiveness coordinationMaintenance) (*Service, *Coordination) {
 	s := &Service{LaunchOptions: launch, tasks: tasks, host: host, bots: bots, runtime: runtime, beatService: beat, maintenance: maintenance, admission: make(chan struct{}, 1)}
-	c := &Coordination{CoordinationOptions: options, tasks: tasks, host: host, runtime: coordination, dispatch: s, maintenance: leaseLiveness}
+	c := &Coordination{CoordinationOptions: options, tasks: tasks, host: host, bots: bots, runtime: coordination, dispatch: s, maintenance: leaseLiveness}
 	s.coordination = c
 	return s, c
 }

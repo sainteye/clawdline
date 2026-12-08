@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -97,7 +97,7 @@ func (s *Service) writeTodos(w http.ResponseWriter, r *http.Request, session str
 			return
 		}
 	}
-	page, err := s.runtime.Broker.SessionTodos(r.Context(), session, orchestrator.TodoFilter(q.Get("state")), q.Get("cursor"))
+	page, err := s.runtime.Broker.SessionTodos(r.Context(), session, brokerstate.TodoFilter(q.Get("state")), q.Get("cursor"))
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return

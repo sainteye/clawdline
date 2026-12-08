@@ -9,7 +9,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -24,14 +25,14 @@ import (
 // mostly made of (§9's reason: no session puts anything on a person's board).
 
 // delivered is a finished child whose result named these leftovers.
-func delivered(t *testing.T, st *store.Store, id, owner string, at time.Time, left ...work.Leftover) orchestrator.Record {
+func delivered(t *testing.T, st *store.Store, id, owner string, at time.Time, left ...work.Leftover) brokerstate.Record {
 	t.Helper()
-	r := orchestrator.Record{ID: id, Kind: "custom", Title: "task " + id[len(id)-2:],
-		State: orchestrator.StateSuccess, CreatedAt: at, FinishedAt: at, ProjectDir: "/p",
+	r := brokerstate.Record{ID: id, Kind: "custom", Title: "task " + id[len(id)-2:],
+		State: model.StateSuccess, CreatedAt: at, FinishedAt: at, ProjectDir: "/p",
 		Result: &taskdir.Result{Protocol: 1, TaskID: id, Status: "success", Summary: "done what I could",
 			Leftovers: left}}
 	if owner != "" {
-		r.Root = &orchestrator.RootRef{SessionID: owner, Assistant: "claude"}
+		r.Root = &model.RootRef{SessionID: owner, Assistant: "claude"}
 	}
 	putTask(t, st, r)
 	return r

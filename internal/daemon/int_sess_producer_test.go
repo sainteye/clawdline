@@ -1,6 +1,9 @@
 package daemon
 
-import ()
+import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+)
 
 import (
 	"bufio"
@@ -16,7 +19,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -78,7 +80,7 @@ func TestIntSessEveryStreamReadsOneBuildPerTick(t *testing.T) {
 	var builds atomic.Int32
 	intSessBindSessions(s, func(rt *daemonports.SessionRuntime) {
 		read := rt.Core.SessionTasks
-		rt.Core.SessionTasks = func(ctx context.Context, ids []string) ([]orchestrator.Record, []orchestrator.Unreadable, error) {
+		rt.Core.SessionTasks = func(ctx context.Context, ids []string) ([]brokerstate.Record, []outboxsvc.Unreadable, error) {
 			builds.Add(1)
 			return read(ctx, ids)
 		}

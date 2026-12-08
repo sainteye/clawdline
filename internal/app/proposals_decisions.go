@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -47,9 +47,9 @@ func (p *Participation) OpenDecision(ctx context.Context, req DecisionRequest, f
 	case req.WorkID == "":
 		return work.Decision{}, workRefusal(422, "decision_source_required",
 			"A decision belongs to the Board item that gives the question its context; work_id is required.")
-	case !orchestrator.IsTaskID(req.WorkID):
+	case !model.IsTaskID(req.WorkID):
 		return work.Decision{}, workRefusal(400, "invalid_work_id", "work_id is a lowercase UUID.")
-	case req.TaskID != "" && !orchestrator.IsTaskID(req.TaskID):
+	case req.TaskID != "" && !model.IsTaskID(req.TaskID):
 		return work.Decision{}, workRefusal(400, "invalid_task_id", "task_id is a broker task id.")
 	case utf8.RuneCountInString(req.Project) > workProjectLimit:
 		return work.Decision{}, workRefusal(400, "invalid_project", "project is at most "+strconv.Itoa(workProjectLimit)+" characters.")

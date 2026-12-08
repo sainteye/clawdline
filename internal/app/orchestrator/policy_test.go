@@ -6,6 +6,10 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 // paragraphs builds a base of n characters in paragraphs of 100.
@@ -29,11 +33,11 @@ func TestHouseRulesCutTheBaseAndKeepTheLocal(t *testing.T) {
 	local := strings.Repeat("l", 270) + "\nLOCAL-TAIL"
 	for _, baseChars := range []int{15091, 15850, 16550} {
 		base := paragraphs(baseChars, "b")
-		out, reading := ComposePolicy(base, local)
+		out, reading := dispatchsvc.ComposePolicy(base, local)
 		if !strings.HasSuffix(out, "LOCAL-TAIL") || !strings.Contains(out, local) {
 			t.Fatalf("base %d: the local file did not survive whole", baseChars)
 		}
-		if n := len([]rune(out)); n > PolicyLimit {
+		if n := len([]rune(out)); n > dispatchsvc.PolicyLimit {
 			t.Fatalf("base %d: %d characters, over the limit", baseChars, n)
 		}
 		if reading.LocalChars != len([]rune(local)) || reading.BaseChars != baseChars {
@@ -42,7 +46,7 @@ func TestHouseRulesCutTheBaseAndKeepTheLocal(t *testing.T) {
 		if !reading.NearLimit {
 			t.Errorf("base %d: %d characters is past 90%% and was not called near the limit", baseChars, baseChars)
 		}
-		wantCut := baseChars+2+len([]rune(local)) > PolicyLimit
+		wantCut := baseChars+2+len([]rune(local)) > dispatchsvc.PolicyLimit
 		if reading.Cut != wantCut {
 			t.Errorf("base %d: cut=%v, want %v", baseChars, reading.Cut, wantCut)
 		}
@@ -58,7 +62,7 @@ func TestHouseRulesCutTheBaseAndKeepTheLocal(t *testing.T) {
 // Characters, not bytes: 6,050 CJK characters are 18,150 bytes and fit.
 func TestHouseRulesCountCharacters(t *testing.T) {
 	base := paragraphs(6050, "規")
-	out, reading := ComposePolicy(base, "local")
+	out, reading := dispatchsvc.ComposePolicy(base, "local")
 	if reading.Cut || reading.NearLimit || !strings.HasSuffix(out, "local") || !strings.Contains(out, base) {
 		t.Fatalf("a %d-byte, 6,050-character policy was cut: %+v", len(base), reading)
 	}
@@ -67,8 +71,8 @@ func TestHouseRulesCountCharacters(t *testing.T) {
 // A local file that alone is over the limit is still carried whole: a long
 // briefing is visible, a rule that went missing is not.
 func TestAnOversizedLocalFileIsNeverCut(t *testing.T) {
-	local := strings.Repeat("x", PolicyLimit+10)
-	out, reading := ComposePolicy("base rules", local)
+	local := strings.Repeat("x", dispatchsvc.PolicyLimit+10)
+	out, reading := dispatchsvc.ComposePolicy("base rules", local)
 	if out != local || !reading.Cut {
 		t.Fatalf("out %d chars, reading %+v", len([]rune(out)), reading)
 	}
@@ -82,22 +86,22 @@ func TestAnOversizedLocalFileIsNeverCut(t *testing.T) {
 func TestAChildBriefingCarriesThePersonsRulesAndPointsAtTheBase(t *testing.T) {
 	dir := t.TempDir()
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 			Dir:       dir,
 		},
-		Host: SessionHost{
-			Settings: &SettingsPolicyPortFuncs{OnPolicy: func() (string, string) { return string(ShippedPolicy()), "Never touch the billing module." }},
+		Host: brokerstate.SessionHost{
+			Settings: &brokerstate.SettingsPolicyPortFuncs{OnPolicy: func() (string, string) { return string(dispatchsvc.ShippedPolicy()), "Never touch the billing module." }},
 		},
 	})
-	r := Record{ID: "a7000000-0000-4000-8000-000000000009", Title: "slim", Kind: "custom",
+	r := brokerstate.Record{ID: "a7000000-0000-4000-8000-000000000009", Title: "slim", Kind: "custom",
 		TimeoutMinutes: 30, ProjectDir: "/p", Assistant: "claude",
-		Root: &RootRef{SessionID: "conv", Assistant: "claude"}}
+		Root: &model.RootRef{SessionID: "conv", Assistant: "claude"}}
 	brief := b.ChildBrief(r, "/p")
 	if !strings.Contains(brief, "Never touch the billing module.") {
 		t.Error("the person's own rule is not in the briefing")
 	}
-	if !strings.Contains(brief, filepath.Join(dir, PolicyBaseFile)) {
+	if !strings.Contains(brief, filepath.Join(dir, dispatchsvc.PolicyBaseFile)) {
 		t.Error("the briefing does not say where the dispatch policy is")
 	}
 	for _, heading := range []string{"# How work is handed out on this machine", "## Should this be dispatched at all?",
@@ -112,8 +116,8 @@ func TestAChildBriefingCarriesThePersonsRulesAndPointsAtTheBase(t *testing.T) {
 
 	// With no local file the pointer is still there; with no policy at all
 	// the section is absent.
-	b.testSettings().OnPolicy = func() (string, string) { return string(ShippedPolicy()), "" }
-	if brief := b.ChildBrief(r, "/p"); !strings.Contains(brief, PolicyBaseFile) || strings.Contains(brief, "House rules the person wrote") {
+	b.testSettings().OnPolicy = func() (string, string) { return string(dispatchsvc.ShippedPolicy()), "" }
+	if brief := b.ChildBrief(r, "/p"); !strings.Contains(brief, dispatchsvc.PolicyBaseFile) || strings.Contains(brief, "House rules the person wrote") {
 		t.Error("a machine with only the base does not point at it, or claims rules the person did not write")
 	}
 	b.testSettings().OnPolicy = nil
@@ -123,8 +127,8 @@ func TestAChildBriefingCarriesThePersonsRulesAndPointsAtTheBase(t *testing.T) {
 }
 
 func TestShippedPolicyFitsWithinPolicyLimit(t *testing.T) {
-	_, reading := ComposePolicy(string(ShippedPolicy()), "")
-	if reading.Cut || reading.BaseChars > PolicyLimit {
-		t.Fatalf("shipped dispatch-policy.md exceeds PolicyLimit (%d): %d chars (cut=%v)", PolicyLimit, reading.BaseChars, reading.Cut)
+	_, reading := dispatchsvc.ComposePolicy(string(dispatchsvc.ShippedPolicy()), "")
+	if reading.Cut || reading.BaseChars > dispatchsvc.PolicyLimit {
+		t.Fatalf("shipped dispatch-policy.md exceeds PolicyLimit (%d): %d chars (cut=%v)", dispatchsvc.PolicyLimit, reading.BaseChars, reading.Cut)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/memory"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 // A Project's shared memory is filed under the same key its worktrees are:
@@ -17,7 +18,7 @@ func TestTheMemoryKeyIsTheWorktreeSlug(t *testing.T) {
 		filepath.Join(root, "a-name-that-is-much-longer-than-thirty-two-bytes-long"),
 		filepath.Join(root, "!!!"),
 	} {
-		if got, want := memory.RepoKey(repo), RepoSlug(repo); got != want {
+		if got, want := memory.RepoKey(repo), resourcesvc.RepoSlug(repo); got != want {
 			t.Errorf("%s: memory key %q, worktree slug %q", repo, got, want)
 		}
 	}

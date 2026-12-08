@@ -8,14 +8,15 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func intSessSeedBotChildTask(t *testing.T, s *Server, r orchestrator.Record) {
+func intSessSeedBotChildTask(t *testing.T, s *Server, r brokerstate.Record) {
 	t.Helper()
 	raw, err := json.Marshal(r)
 	if err != nil {
@@ -38,9 +39,9 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	start := time.Date(2026, 12, 2, 10, 30, 0, 0, time.UTC)
 	s.broker.Clock = func() time.Time { return start }
 
-	var notices []orchestrator.WorkerReminder
-	s.broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
-		OnWorkReminded: func(_ context.Context, d orchestrator.WorkerReminder, _ orchestrator.AssistantOwner) error {
+	var notices []botsvc.WorkerReminder
+	s.broker.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
+		OnWorkReminded: func(_ context.Context, d botsvc.WorkerReminder, _ model.AssistantOwner) error {
 			notices = append(notices, d)
 			return nil
 		},
@@ -57,18 +58,18 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	p.s.Activity = session.Activity{At: start, Evidence: session.EvidenceStructured}
 	p.s.State = session.StateIdle
 
-	owner := &orchestrator.AssistantOwner{
+	owner := &model.AssistantOwner{
 		Fence:   pa.Fence{Key: pa.BotKey{MachineID: "m1", BotID: "bot-1"}, ConversationID: "c1"},
 		BotName: "Helper",
 		TurnID:  "turn-1",
 	}
-	task := orchestrator.Record{
+	task := brokerstate.Record{
 		ID:                  "11111111-1111-4111-8111-111111111111",
 		Title:               "Isolate blog fetch errors",
 		Assistant:           string(session.AssistantAntigravity),
 		ProjectDir:          repo,
 		Repository:          repo,
-		State:               orchestrator.StateBriefed,
+		State:               model.StateBriefed,
 		CreatedAt:           start,
 		SpawnedAt:           start,
 		AcceptedAt:          start,
@@ -77,7 +78,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 		ChildConversationID: p.s.ConversationID,
 		RecordOwnership: brokerstate.RecordOwnership{
 			AssistantOwner:  owner,
-			AssistantReview: &orchestrator.AssistantReview{Round: 1},
+			AssistantReview: &model.AssistantReview{Round: 1},
 		},
 	}
 	intSessSeedBotChildTask(t, s, task)
@@ -95,7 +96,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{p.s}, start.Add(intSessWorkAutoCloseIdleLimit))
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{p.s}, start.Add(intSessWorkAutoCloseIdleLimit+time.Minute))
 	s.broker.RecoverEffects(ctx)
-	if len(notices) != 1 || notices[0].Conditions != orchestrator.WorkerUnreportedIdle || notices[0].Round != 1 || notices[0].Tail != "Finished round 1." {
+	if len(notices) != 1 || notices[0].Conditions != model.WorkerUnreportedIdle || notices[0].Round != 1 || notices[0].Tail != "Finished round 1." {
 		t.Fatalf("round 1 idle reminders: %+v", notices)
 	}
 
@@ -103,7 +104,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	task2 := task
 	task2.ID = "22222222-2222-4222-8222-222222222222"
 	task2.Result = &taskdir.Result{ReportRound: 1, Status: "success"}
-	task2.AssistantReview = &orchestrator.AssistantReview{
+	task2.AssistantReview = &model.AssistantReview{
 		Round:           1,
 		ReportedAt:      start,
 		RoundStartedAt:  start.Add(10 * time.Minute),
@@ -120,7 +121,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{p.s}, afterUnknown.Add(time.Minute))
 	s.broker.RecoverEffects(ctx)
 	if len(notices) != 2 || notices[1].TaskID != task2.ID || notices[1].Round != 2 ||
-		notices[1].Conditions != orchestrator.WorkerUnreportedDeliveryUnknown || !notices[1].DeliveryUnknown {
+		notices[1].Conditions != model.WorkerUnreportedDeliveryUnknown || !notices[1].DeliveryUnknown {
 		t.Fatalf("round 2 delivery_unknown reminders: %+v", notices)
 	}
 
@@ -137,7 +138,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	}
 	gotStuck := map[string]bool{}
 	for _, n := range notices[2:] {
-		if n.Conditions != orchestrator.WorkerUnreportedStuck {
+		if n.Conditions != model.WorkerUnreportedStuck {
 			t.Fatalf("expected stuck condition, got %+v", n)
 		}
 		gotStuck[n.TaskID] = true
@@ -168,7 +169,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	}
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{row3}, t0.Add(intSessWorkAutoCloseIdleLimit))
 	s.broker.RecoverEffects(ctx)
-	if len(notices) != 5 || notices[4].TaskID != task3.ID || notices[4].Conditions != orchestrator.WorkerUnreportedIdle {
+	if len(notices) != 5 || notices[4].TaskID != task3.ID || notices[4].Conditions != model.WorkerUnreportedIdle {
 		t.Fatalf("unknown-activity idle reminder: %+v", notices[4:])
 	}
 }
@@ -179,9 +180,9 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 	start := time.Date(2026, 12, 4, 11, 0, 0, 0, time.UTC)
 	s.broker.Clock = func() time.Time { return start }
 
-	var notices []orchestrator.WorkerReminder
-	s.broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
-		OnWorkReminded: func(_ context.Context, d orchestrator.WorkerReminder, _ orchestrator.AssistantOwner) error {
+	var notices []botsvc.WorkerReminder
+	s.broker.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
+		OnWorkReminded: func(_ context.Context, d botsvc.WorkerReminder, _ model.AssistantOwner) error {
 			notices = append(notices, d)
 			return nil
 		},
@@ -190,19 +191,19 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 		return transcript.Page{Entries: []transcript.Entry{{Kind: transcript.KindAssistant, Text: "Still waiting."}}}, nil
 	}
 
-	owner := &orchestrator.AssistantOwner{
+	owner := &model.AssistantOwner{
 		Fence:   pa.Fence{Key: pa.BotKey{MachineID: "m1", BotID: "bot-1"}, ConversationID: "c1"},
 		BotName: "Helper",
 		TurnID:  "turn-early",
 	}
-	makeTask := func(id, term, conv string) orchestrator.Record {
-		return orchestrator.Record{
+	makeTask := func(id, term, conv string) brokerstate.Record {
+		return brokerstate.Record{
 			ID:                  id,
 			Title:               "Inspect stuck worker " + id[:4],
 			Assistant:           string(session.AssistantCodex),
 			ProjectDir:          repo,
 			Repository:          repo,
-			State:               orchestrator.StateBriefed,
+			State:               model.StateBriefed,
 			CreatedAt:           start,
 			SpawnedAt:           start,
 			AcceptedAt:          start,
@@ -211,7 +212,7 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 			ChildConversationID: conv,
 			RecordOwnership: brokerstate.RecordOwnership{
 				AssistantOwner:  owner,
-				AssistantReview: &orchestrator.AssistantReview{Round: 1},
+				AssistantReview: &model.AssistantReview{Round: 1},
 			},
 		}
 	}
@@ -260,7 +261,7 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 	s.broker.Clock = func() time.Time { return at }
 	s.intSessSweeps().SweepChildReminders(ctx, rows, at)
 	s.intSessSweeps().SweepChildReminders(ctx, rows, at.Add(time.Minute))
-	if len(notices) != 1 || notices[0].TaskID != stuckTask.ID || notices[0].Conditions != orchestrator.WorkerUnreportedEarlyIdle {
+	if len(notices) != 1 || notices[0].TaskID != stuckTask.ID || notices[0].Conditions != model.WorkerUnreportedEarlyIdle {
 		t.Fatalf("early_idle notices = %+v, want single early_idle for %s", notices, stuckTask.ID)
 	}
 }

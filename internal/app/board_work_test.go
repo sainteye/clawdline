@@ -8,7 +8,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -37,7 +38,7 @@ func newBoard(t *testing.T) (*WorkBoard, *store.Store, *boardClock) {
 	return w, st, clock
 }
 
-func putTask(t *testing.T, st *store.Store, r orchestrator.Record) {
+func putTask(t *testing.T, st *store.Store, r brokerstate.Record) {
 	t.Helper()
 	ctx := context.Background()
 	body, _ := json.Marshal(r)
@@ -82,9 +83,9 @@ func TestTheSweepFollowsTheBrokerIntoTheBoardAndOut(t *testing.T) {
 	}
 	// A dispatch names it: it is on the board, and the move says who and why.
 	clock.at = clock.at.Add(time.Hour)
-	task := orchestrator.Record{ID: "7a5c0000-0000-4000-8000-000000000001", Kind: "custom", Title: "do it",
-		WorkID: id, State: orchestrator.StateBriefed, CreatedAt: clock.at,
-		Root: &orchestrator.RootRef{SessionID: "root-conv", Assistant: "claude"}}
+	task := brokerstate.Record{ID: "7a5c0000-0000-4000-8000-000000000001", Kind: "custom", Title: "do it",
+		WorkID: id, State: model.StateBriefed, CreatedAt: clock.at,
+		Root: &model.RootRef{SessionID: "root-conv", Assistant: "claude"}}
 	putTask(t, st, task)
 	clock.at = clock.at.Add(time.Minute)
 	if p := w.Sweep(ctx); p.Moved != 1 || p.Err != "" {
@@ -101,8 +102,8 @@ func TestTheSweepFollowsTheBrokerIntoTheBoardAndOut(t *testing.T) {
 	}
 	// The task delivers and lands; the read says so before any sweep has
 	// recorded it, and one pass records it.
-	task.State, task.FinishedAt = orchestrator.StateSuccess, clock.at
-	task.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, At: clock.at, Commit: "abc"}
+	task.State, task.FinishedAt = model.StateSuccess, clock.at
+	task.Landing = &brokerstate.Landing{State: model.LandingLanded, At: clock.at, Commit: "abc"}
 	putTask(t, st, task)
 	if v, _ := w.Item(ctx, id); v.Derived.State != work.ItemDone || !v.Derived.Landed || v.Item.State != work.ItemActive {
 		t.Fatalf("the read before the sweep: derived %+v stored %s", v.Derived, v.Item.State)
@@ -164,8 +165,8 @@ func TestATaskNobodyCanReadMovesNothing(t *testing.T) {
 	}
 	// Control: the same item with the row readable and failed goes back after
 	// the window — it is the unknown row, not the clock, that held it.
-	good := orchestrator.Record{ID: "7a5c0000-0000-4000-8000-000000000009", WorkID: v.Item.ID,
-		State: orchestrator.StateFailure, CreatedAt: clock.at.Add(-10 * 24 * time.Hour)}
+	good := brokerstate.Record{ID: "7a5c0000-0000-4000-8000-000000000009", WorkID: v.Item.ID,
+		State: model.StateFailure, CreatedAt: clock.at.Add(-10 * 24 * time.Hour)}
 	putTask(t, st, good)
 	if p := w.Sweep(ctx); p.Moved != 1 {
 		t.Fatalf("control pass %+v", p)
@@ -321,9 +322,9 @@ func TestDoneElsewhereClosesWithoutSayingSomebodyGaveUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	putTask(t, st, orchestrator.Record{ID: "d15a0000-0000-4000-8000-0000000000b1", WorkID: bound.Item.ID,
-		State: orchestrator.StateSuccess, CreatedAt: clock.now(), ProjectDir: "/p",
-		Root: &orchestrator.RootRef{SessionID: "root-conv", Assistant: "claude"}})
+	putTask(t, st, brokerstate.Record{ID: "d15a0000-0000-4000-8000-0000000000b1", WorkID: bound.Item.ID,
+		State: model.StateSuccess, CreatedAt: clock.now(), ProjectDir: "/p",
+		Root: &model.RootRef{SessionID: "root-conv", Assistant: "claude"}})
 	if _, err := w.Command(ctx, bound.Item.ID, WorkCommand{Command: work.Command{Op: work.OpDoneElsewhere,
 		Actor: "user", Reason: why}, Principal: "local"}, nil); !refusedWith(err, "delivery_bound") {
 		t.Fatalf("with a delivery bound: %v", err)

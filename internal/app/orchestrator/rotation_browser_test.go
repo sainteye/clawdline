@@ -17,6 +17,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -35,14 +38,14 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 	receiver := "10000000-0000-4000-8000-000000000002"
 	sourcePane, receiverPane := "%"+"801", "ttys008"
 	now := time.Now()
-	itemID := NewUUID()
+	itemID := dispatchsvc.NewUUID()
 	if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		if err := tx.Items().CreateItem(work.ItemV2{ID: itemID, ProjectID: "rotation-fixture", ProjectPath: project,
 			Kind: work.KindFeature, Title: "換手測試", Phase: work.PhaseImplementing, DeploymentPolicy: work.DeployAgentDecides,
 			OwnerSession: source, CreatedBy: "person", CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}, "person", "{}"); err != nil {
 			return err
 		}
-		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: itemID, Mode: "existing_session", SessionID: source,
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: dispatchsvc.NewUUID(), WorkID: itemID, Mode: "existing_session", SessionID: source,
 			TerminalID: sourcePane, Assistant: "codex", State: "active", HumanActor: "person", CreatedAt: now, UpdatedAt: now})
 	}); err != nil {
 		t.Fatal(err)
@@ -53,7 +56,7 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 		{ID: receiverPane, Assistant: session.AssistantCodex, State: session.StateIdle}}
 	b.Live = func(context.Context) []session.Session { return live }
 	summary := "## Goal\nContinue the rotation fixture.\n## Verified decisions\nKeep provider files and the source Session.\n## Blockers\nNone.\n## Evidence\n" + itemID + "\n## Next step\nRead the transferred item and continue from its current phase.\n"
-	id := NewUUID()
+	id := dispatchsvc.NewUUID()
 	termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 		if terminal != receiverPane {
 			return nil
@@ -66,7 +69,7 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 		if err != nil || string(data) != summary {
 			return fmt.Errorf("receiver did not read the exact state: %v", err)
 		}
-		obligations, err := os.ReadFile(filepath.Join(filepath.Dir(packagePath), MilestoneObligationsFile))
+		obligations, err := os.ReadFile(filepath.Join(filepath.Dir(packagePath), outboxsvc.MilestoneObligationsFile))
 		if err != nil || !strings.Contains(string(obligations), itemID) {
 			return fmt.Errorf("receiver lost its Board obligation: %v", err)
 		}
@@ -93,8 +96,8 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 			return
 		}
 		yes := true
-		h, _, err := b.OpenHandoff(r.Context(), HandoffRequest{ID: id, ProjectDir: project, FromSession: source, Assistant: "codex", Plain: &yes, Milestone: &yes, Summary: &summary})
-		if err != nil || h.State != HandoffDelivered || !readPackage {
+		h, _, err := b.OpenHandoff(r.Context(), dispatchsvc.HandoffRequest{ID: id, ProjectDir: project, FromSession: source, Assistant: "codex", Plain: &yes, Milestone: &yes, Summary: &summary})
+		if err != nil || h.State != brokerstate.HandoffDelivered || !readPackage {
 			fail(fmt.Errorf("handoff not delivered: %+v %v", h, err))
 			return
 		}

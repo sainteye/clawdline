@@ -21,6 +21,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -185,7 +187,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		SessionSubroute: func(w http.ResponseWriter, r *http.Request, id string, action string) {
 			ServeOrchestratorSessionSubroute(srv, w, r, id, action)
 		},
-		NameHandoff: func(h orchestrator.Handoff) {
+		NameHandoff: func(h brokerstate.Handoff) {
 			NameOrchestratorHandoff(srv, h)
 		},
 		OpenMachineSession: func(ctx context.Context, inv session.Inventory, workspace string, assistant string) (app.Started, error) {
@@ -247,7 +249,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		FindSessionForRead: func(ctx context.Context, id string) (session.Session, error) {
 			return FindSessionForRead(srv, ctx, id)
 		},
-		TaskRecord: func(ctx context.Context, id string) (orchestrator.Record, error) {
+		TaskRecord: func(ctx context.Context, id string) (brokerstate.Record, error) {
 			return ReadTaskRecord(srv, ctx, id)
 		},
 		TodoConversation: work.FindTodoConversation,
@@ -272,7 +274,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		ListedPlaces: func(ctx context.Context) []projects.Place {
 			return ListedPlaces(srv, ctx)
 		},
-		OpenRoot: func(ctx context.Context, key string, req orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error) {
+		OpenRoot: func(ctx context.Context, key string, req brokerstate.RootAssignmentRequest) (orchmodel.RootAssignment, bool, error) {
 			return OpenRootAssignment(srv, ctx, key, req)
 		},
 		UpdateChecker: UpdateCheckerFactory(srv),

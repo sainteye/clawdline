@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 )
@@ -112,8 +113,8 @@ func TestMachineStorageBreakdownCachesAndLeaksNoPaths(t *testing.T) {
 	if !got.Known || got.Refreshing || got.MeasuredAt == 0 {
 		t.Fatalf("expected settled known snapshot, got %+v", got)
 	}
-	if len(got.Buckets) != orchestrator.StorageBreakdownCategoryCount() {
-		t.Fatalf("expected %d buckets, got %d", orchestrator.StorageBreakdownCategoryCount(), len(got.Buckets))
+	if len(got.Buckets) != resourcesvc.StorageBreakdownCategoryCount() {
+		t.Fatalf("expected %d buckets, got %d", resourcesvc.StorageBreakdownCategoryCount(), len(got.Buckets))
 	}
 
 	byCat := map[contract.MachineStorageCategory]contract.MachineStorageBucket{}
@@ -212,7 +213,7 @@ func TestMachineStorageBreakdownCountsDatabaseSidecarsAndMarksCanceledLowerBound
 		t.Fatal(err)
 	}
 
-	buckets, total, lower := orchestrator.ScanStorageBreakdown(context.Background(), dir, resourcefs.DevStorageSize)
+	buckets, total, lower := brokerstate.ScanStorageBreakdown(context.Background(), dir, resourcefs.DevStorageSize)
 	if lower {
 		t.Fatalf("healthy scan unexpectedly reported lower=true")
 	}
@@ -231,7 +232,7 @@ func TestMachineStorageBreakdownCountsDatabaseSidecarsAndMarksCanceledLowerBound
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, _, canceledLower := orchestrator.ScanStorageBreakdown(canceled, dir, resourcefs.DevStorageSize)
+	_, _, canceledLower := brokerstate.ScanStorageBreakdown(canceled, dir, resourcefs.DevStorageSize)
 	if !canceledLower {
 		t.Fatalf("canceled scan must mark isLowerBound=true")
 	}

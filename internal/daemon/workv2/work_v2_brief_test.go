@@ -7,7 +7,8 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -64,20 +65,20 @@ func TestBoardAssignmentDeliversDesignGuidanceToANewRoot(t *testing.T) {
 type briefBroker struct {
 	daemonports.WorkBroker
 	terminalID string
-	opened     orchestrator.RootAssignmentRequest
+	opened     brokerstate.RootAssignmentRequest
 }
 
-func (b *briefBroker) OpenRootAssignment(_ context.Context, _ string, req orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error) {
+func (b *briefBroker) OpenRootAssignment(_ context.Context, _ string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error) {
 	b.opened = req
 	raw, err := json.Marshal(map[string]any{
 		"id":       "10000000-0000-4000-8000-000000000021",
-		"state":    orchestrator.AssignmentAwaitingDialog,
+		"state":    model.AssignmentAwaitingDialog,
 		"executor": map[string]string{"terminal_id": b.terminalID},
 	})
 	if err != nil {
-		return orchestrator.RootAssignment{}, false, err
+		return model.RootAssignment{}, false, err
 	}
-	var out orchestrator.RootAssignment
+	var out model.RootAssignment
 	err = json.Unmarshal(raw, &out)
 	return out, false, err
 }

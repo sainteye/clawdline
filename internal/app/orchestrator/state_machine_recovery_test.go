@@ -19,7 +19,7 @@ import (
 var errMachineInterrupted = errors.New("injected interruption at the outbox boundary")
 
 type machineEffectStore struct {
-	BrokerStorePort
+	brokerstate.BrokerStorePort
 }
 
 // Only an explicit relay call carries a fault through to its effect.
@@ -62,11 +62,11 @@ func (m *brokerMachine) relay(op machineOp, slot int) {
 	key := machineID('e', slot)
 	s := &m.messages[slot]
 	ctx := context.WithValue(m.ctx, machineRelayFault{}, op)
-	got, err := m.broker.Relay(ctx, Message{From: w2Source, To: w2Target, Text: key}, key)
+	got, err := m.broker.Relay(ctx, outboxsvc.Message{From: w2Source, To: w2Target, Text: key}, key)
 	switch s.state {
 	case ledger.EffectDone:
 		m.must(err)
-		if !got.Replayed || got.Stage != StageDelivered || !got.AcceptedAt.Equal(s.accepted) || !got.At.Equal(s.delivered) {
+		if !got.Replayed || got.Stage != outboxsvc.StageDelivered || !got.AcceptedAt.Equal(s.accepted) || !got.At.Equal(s.delivered) {
 			m.t.Fatalf("key %s replay %+v, model %+v", key, got, s)
 		}
 	case ledger.EffectUnknown:
@@ -85,7 +85,7 @@ func (m *brokerMachine) relay(op machineOp, slot int) {
 		default:
 			m.must(err)
 			s.state, s.attempts, s.wantWrite, s.delivered = ledger.EffectDone, 1, 1, m.now
-			if got.Replayed || got.Stage != StageDelivered || !got.AcceptedAt.Equal(m.now) || !got.At.Equal(m.now) {
+			if got.Replayed || got.Stage != outboxsvc.StageDelivered || !got.AcceptedAt.Equal(m.now) || !got.At.Equal(m.now) {
 				m.t.Fatalf("first delivery receipt = %+v at %v", got, m.now)
 			}
 			return
@@ -180,7 +180,7 @@ func (m *brokerMachine) checkMessages() {
 	var finishedPushes, totalPushes int
 	m.must(m.db.DB().Reader().QueryRowContext(m.ctx, `SELECT
 		count(CASE WHEN state = ? AND finished_at > 0 THEN 1 END), count(*)
-		FROM outbox WHERE kind = ?`, ledger.EffectFailed, EffectDeadLetterPush).Scan(&finishedPushes, &totalPushes))
+		FROM outbox WHERE kind = ?`, ledger.EffectFailed, outboxsvc.EffectDeadLetterPush).Scan(&finishedPushes, &totalPushes))
 	if finishedPushes != m.deadLetters || totalPushes != m.deadLetters {
 		m.t.Fatalf("finished/total dead-letter push effects %d/%d, want %d of each", finishedPushes, totalPushes, m.deadLetters)
 	}
@@ -192,7 +192,7 @@ func (m *brokerMachine) checkMessageReceipt(want machineMessage, state string, s
 	case ledger.EffectDone:
 		var got outboxsvc.MessageAnswer
 		m.must(json.Unmarshal(body, &got))
-		if finished == 0 || state != "complete" || status != http.StatusOK || got.Stage != string(StageDelivered) ||
+		if finished == 0 || state != "complete" || status != http.StatusOK || got.Stage != string(outboxsvc.StageDelivered) ||
 			got.Accepted != want.accepted.Unix() || got.At != want.delivered.Unix() {
 			m.t.Fatalf("delivery receipt %s/%d/%+v disagrees with %+v", state, status, got, want)
 		}
@@ -332,7 +332,7 @@ func (m *brokerMachine) ack(slot int, wrong bool) {
 	}
 }
 
-func (m *brokerMachine) checkNotice(r Record, want *machineTask) {
+func (m *brokerMachine) checkNotice(r brokerstate.Record, want *machineTask) {
 	m.t.Helper()
 	if want.noticeID == "" {
 		if r.Notice != nil {
@@ -340,14 +340,14 @@ func (m *brokerMachine) checkNotice(r Record, want *machineTask) {
 		}
 		return
 	}
-	state := NoticePending
+	state := model.NoticePending
 	switch {
 	case !want.acked.IsZero():
-		state = NoticeAcknowledged
+		state = model.NoticeAcknowledged
 	case want.due.IsZero():
 		state = model.NoticeDeadLetter
 	case want.deliveries > 0:
-		state = NoticeDelivered
+		state = model.NoticeDelivered
 	}
 	n := r.Notice
 	if n == nil || n.ID != want.noticeID || n.State != state || !n.AcknowledgedAt.Equal(want.acked) ||

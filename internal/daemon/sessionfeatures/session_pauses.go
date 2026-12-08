@@ -10,7 +10,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -28,10 +30,10 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		out := make([]orchestrator.PauseView, 0, len(rows))
+		out := make([]beatsvc.PauseView, 0, len(rows))
 		for _, row := range rows {
-			view := orchestrator.WirePause(row)
-			if effects, err := s.runtime.Store.Tasks.Outbox.Effects(ctx, orchestrator.EffectPauseDelivery, row.ID); err == nil {
+			view := beatsvc.WirePause(row)
+			if effects, err := s.runtime.Store.Tasks.Outbox.Effects(ctx, brokerstate.EffectPauseDelivery, row.ID); err == nil {
 				for i := len(effects) - 1; i >= 0; i-- {
 					effect := effects[i]
 					if effect.State == ledger.EffectUnknown {
@@ -77,13 +79,13 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		row, err := s.runtime.Broker.RequestPause(ctx, orchestrator.PauseRequest{ID: body.RequestID, Requester: body.Requester,
+		row, err := s.runtime.Broker.RequestPause(ctx, beatsvc.PauseRequest{ID: body.RequestID, Requester: body.Requester,
 			Target: body.Target, Reason: body.Reason, WakeCondition: body.WakeCondition})
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		httptransport.WriteJSON(w, orchestrator.WirePause(row))
+		httptransport.WriteJSON(w, beatsvc.WirePause(row))
 		return
 	}
 	rest := strings.TrimPrefix(p, "/v1/orchestrator/pauses/")
@@ -116,14 +118,14 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 		pause, readErr := sessionstore.New(s.runtime.Store.DB()).Pause(ctx, id)
 		if readErr != nil {
 			if errors.Is(readErr, sql.ErrNoRows) {
-				httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusNotFound, Code: "pause_not_found", Message: "No current pause has that id."})
+				httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusNotFound, Code: "pause_not_found", Message: "No current pause has that id."})
 			} else {
 				daemonports.WriteBrokerError(w, readErr)
 			}
 			return
 		}
 		if pause.Requester != body.Session && !(s.runtime.BoundCoordinator != nil && s.runtime.BoundCoordinator(ctx, body.Session)) {
-			httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusForbidden, Code: "not_pause_requester", Message: "Only the requesting Session or the registered online Clawdfather may wake or retry this request."})
+			httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusForbidden, Code: "not_pause_requester", Message: "Only the requesting Session or the registered online Clawdfather may wake or retry this request."})
 			return
 		}
 		if action == "wake" {
@@ -140,5 +142,5 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The app methods return store.PauseRow; keep its wire representation in one place.
-	httptransport.WriteJSON(w, orchestrator.WirePause(row))
+	httptransport.WriteJSON(w, beatsvc.WirePause(row))
 }

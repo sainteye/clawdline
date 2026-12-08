@@ -71,9 +71,9 @@ func (b *Service) recordRootClosure(ctx context.Context, id string, closed sessi
 			var effects []ledger.Effect
 			if kind == "root_assignment.closed" && a.BotOwner != nil {
 				reported := a.BotOwner.DeliveredAt != 0 || method == "vanished" && deliveryState != ""
-				if reported && b.runtime.RootChangedSink() != nil {
+				if reported && b.bots.RootChangedSink() != nil {
 					effects = append(effects, ledger.Effect{Kind: brokerstate.EffectAssistantRootReconciled, Subject: a.ID, Payload: payload})
-				} else if !reported && b.runtime.RootClosedSink() != nil {
+				} else if !reported && b.bots.RootClosedSink() != nil {
 					effects = append(effects, ledger.Effect{Kind: brokerstate.EffectAssistantRootClosed, Subject: a.ID, Payload: payload})
 				}
 			}

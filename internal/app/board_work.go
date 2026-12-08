@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -103,7 +103,7 @@ func Facts(rows []ledger.BrokerRow) ([]work.TaskFacts, int) {
 	out := []work.TaskFacts{}
 	unknown := 0
 	for _, row := range rows {
-		r, err := orchestrator.Decode(row.Record)
+		r, err := brokerstate.Decode(row.Record)
 		if err != nil {
 			unknown++
 			continue
@@ -111,7 +111,7 @@ func Facts(rows []ledger.BrokerRow) ([]work.TaskFacts, int) {
 		// One reader for one task, beside the broker's own Decode: the
 		// sweep and the dispatch that commits an item to the board must not
 		// read the same row two ways (orchestrator/lines.go).
-		out = append(out, orchestrator.TaskFactsOf(r))
+		out = append(out, brokerstate.TaskFactsOf(r))
 	}
 	return out, unknown
 }

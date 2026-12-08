@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -24,7 +27,7 @@ func TestABotAgentCallbackWakesTheBot(t *testing.T) {
 	id := "c0000000-0000-4000-8000-0000000000b1"
 	req := callbackRequest(t, id, "sh", "-c", "while [ ! -f release ]; do sleep 0.05; done")
 	req.Dir = current.Project.Directory
-	req.Root = RootRef{SessionID: botConversation, Assistant: "codex"}
+	req.Root = model.RootRef{SessionID: botConversation, Assistant: "codex"}
 	out, err := b.StartCallback(ctx, req)
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +42,7 @@ func TestABotAgentCallbackWakesTheBot(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := settledWithin(t, b, ctx, id, 10*time.Second)
-	if r.State != StateSuccess || r.Notice != nil {
+	if r.State != model.StateSuccess || r.Notice != nil {
 		t.Fatalf("settled %s with notice %+v", r.State, r.Notice)
 	}
 	if len(*completed) != 1 || (*completed)[0].Link.TaskID != id || (*completed)[0].Link.Title != req.Title {
@@ -53,7 +56,7 @@ func TestABotAgentWhoseTurnEndedOrAnUnknownConversationCannotStartACallback(t *t
 	current.CallbackPersonChain = true
 	req := callbackRequest(t, "c0000000-0000-4000-8000-0000000000b2", "true")
 	req.Dir = current.Project.Directory
-	req.Root = RootRef{SessionID: "20000000-0000-4000-8000-000000000099", Assistant: "codex"}
+	req.Root = model.RootRef{SessionID: "20000000-0000-4000-8000-000000000099", Assistant: "codex"}
 	if _, err := b.StartCallback(ctx, req); refusalCode(err) != "root_unresolved" {
 		t.Fatalf("unknown conversation answered %v", err)
 	}
@@ -149,9 +152,9 @@ func TestBotCallbackAuthorizationMatrix(t *testing.T) {
 			current.CallbackOriginRefusal = tc.originRefusal
 			current.CallbackAllowed = tc.allowed
 			current.CallbackGrantRefusal = tc.grantRefusal
-			req := callbackRequest(t, NewUUID(), "true")
+			req := callbackRequest(t, dispatchsvc.NewUUID(), "true")
 			req.Dir = tc.dir
-			req.Root = RootRef{SessionID: botConversation, Assistant: "codex"}
+			req.Root = model.RootRef{SessionID: botConversation, Assistant: "codex"}
 			if _, err := b.StartCallback(ctx, req); refusalCode(err) != tc.wantCode {
 				t.Fatalf("got %v, want %s", err, tc.wantCode)
 			}
@@ -169,10 +172,10 @@ func TestBotCallbackAuthorizationMatrix(t *testing.T) {
 		{subDir, canonicalSubDir},
 		{worktreeDir, canonicalWorktree},
 	} {
-		id := NewUUID()
+		id := dispatchsvc.NewUUID()
 		req := callbackRequest(t, id, "true")
 		req.Dir = tc.raw
-		req.Root = RootRef{SessionID: botConversation, Assistant: "codex"}
+		req.Root = model.RootRef{SessionID: botConversation, Assistant: "codex"}
 		started, err := b.StartCallback(ctx, req)
 		if err != nil {
 			t.Fatalf("allowed dir %q refused: %v", tc.raw, err)
@@ -192,7 +195,7 @@ func TestBotCallbackAuthorizationMatrix(t *testing.T) {
 		if _, err := b.StartCallback(ctx, conflict); refusalCode(err) != "callback_conflict" {
 			t.Fatalf("conflicting replay got %v, want callback_conflict", err)
 		}
-		if r := settledWithin(t, b, ctx, id, 10*time.Second); r.State != StateSuccess {
+		if r := settledWithin(t, b, ctx, id, 10*time.Second); r.State != model.StateSuccess {
 			t.Fatalf("allowed dir %q settled as %s: %s", tc.raw, r.State, r.Verdict)
 		}
 	}
@@ -206,20 +209,20 @@ func TestBotCallbackRequiresMatchingActiveTurnFenceAndLifetime(t *testing.T) {
 
 	for _, tc := range []struct {
 		name   string
-		mutate func(*BotCaller)
+		mutate func(*botsvc.BotCaller)
 	}{
-		{"stale turn id after turn switch", func(c *BotCaller) { c.TurnID = "older-turn-id" }},
-		{"stale fence generation", func(c *BotCaller) {
+		{"stale turn id after turn switch", func(c *botsvc.BotCaller) { c.TurnID = "older-turn-id" }},
+		{"stale fence generation", func(c *botsvc.BotCaller) {
 			c.Fence = current.Fence
 			c.Fence.Generation++
 		}},
-		{"expired turn lifetime", func(c *BotCaller) { c.TurnAlive = func() bool { return false } }},
+		{"expired turn lifetime", func(c *botsvc.BotCaller) { c.TurnAlive = func() bool { return false } }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			testBotHost(b).OnBotAgent = func(ctx context.Context, conv string) (BotCaller, bool) {
+			testBotHost(b).OnBotAgent = func(ctx context.Context, conv string) (botsvc.BotCaller, bool) {
 				caller, ok := baseAgent(ctx, conv)
 				if !ok {
-					return BotCaller{}, false
+					return botsvc.BotCaller{}, false
 				}
 				caller.Fence = current.Fence
 				caller.TurnID = current.ActiveTurnID
@@ -227,9 +230,9 @@ func TestBotCallbackRequiresMatchingActiveTurnFenceAndLifetime(t *testing.T) {
 				tc.mutate(&caller)
 				return caller, true
 			}
-			req := callbackRequest(t, NewUUID(), "true")
+			req := callbackRequest(t, dispatchsvc.NewUUID(), "true")
 			req.Dir = current.Project.Directory
-			req.Root = RootRef{SessionID: botConversation, Assistant: "codex"}
+			req.Root = model.RootRef{SessionID: botConversation, Assistant: "codex"}
 			if _, err := b.StartCallback(ctx, req); refusalCode(err) != "bot_turn_ended" {
 				t.Fatalf("got %v, want bot_turn_ended", err)
 			}

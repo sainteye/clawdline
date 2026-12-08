@@ -25,7 +25,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/machineusage"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
@@ -642,7 +642,7 @@ func heavyHandoff(opts heavyOptions, argv []string, d heavyDeps) (string, error)
 	// Callback timeout is sent in whole minutes, so round up rather than
 	// silently cutting the final partial minute from the run allowance.
 	timeout = (timeout + time.Minute - 1) / time.Minute * time.Minute
-	cmd := []string{"--title", "Queued heavy command finished", "--intent", orchestrator.CallbackIntentHeavy, "--timeout", timeout.String(), "--dir", d.cwd}
+	cmd := []string{"--title", "Queued heavy command finished", "--intent", dispatchsvc.CallbackIntentHeavy, "--timeout", timeout.String(), "--dir", d.cwd}
 	if opts.port != 0 {
 		cmd = append(cmd, "--port", strconv.Itoa(opts.port))
 	}

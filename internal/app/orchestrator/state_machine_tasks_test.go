@@ -14,6 +14,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/task"
@@ -28,7 +31,7 @@ var machineOverlaps = [machineSlots]uint8{
 }
 
 type machineTask struct {
-	state      State
+	state      model.State
 	accepted   time.Time
 	noticeID   string
 	acked      time.Time
@@ -45,7 +48,7 @@ func (m *brokerMachine) dispatch(slot int, fail bool) {
 	launcher := m.host.Host.Launcher.(*machineLauncher)
 	before := launcher.opens.Load()
 	launcher.fail = fail
-	req := DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}
+	req := dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}
 	if want.state != "" {
 		// An admitted key still replays after its inventory receipt gets stale.
 		res, err := m.broker.Dispatch(m.ctx, req)
@@ -68,9 +71,9 @@ func (m *brokerMachine) dispatch(slot int, fail bool) {
 	}
 	got, err := m.broker.Dispatch(m.ctx, req)
 	m.must(err)
-	want.state = StateSpawning
+	want.state = model.StateSpawning
 	if fail {
-		want.state = StateSpawnFailed
+		want.state = model.StateSpawnFailed
 		m.rememberNotice(want, got.Record)
 	}
 	if got.Replayed || got.Record.ID != id || got.Record.State != want.state || launcher.opens.Load() != before+1 {
@@ -79,12 +82,12 @@ func (m *brokerMachine) dispatch(slot int, fail bool) {
 	}
 }
 
-func (m *brokerMachine) freshDispatchRequest(slot int) DispatchRequest {
+func (m *brokerMachine) freshDispatchRequest(slot int) dispatchsvc.DispatchRequest {
 	m.t.Helper()
-	return m.prepareDispatchRequest(slot, slot, IsolationNone)
+	return m.prepareDispatchRequest(slot, slot, brokerstate.IsolationNone)
 }
 
-func (m *brokerMachine) prepareDispatchRequest(slot, root int, isolation string, graphs ...*Graph) DispatchRequest {
+func (m *brokerMachine) prepareDispatchRequest(slot, root int, isolation string, graphs ...*outboxsvc.Graph) dispatchsvc.DispatchRequest {
 	m.t.Helper()
 	id := machineID('c', slot)
 	brief := map[string]any{
@@ -101,7 +104,7 @@ func (m *brokerMachine) prepareDispatchRequest(slot, root int, isolation string,
 	if filepath.Separator == '/' {
 		m.must(err)
 	}
-	return DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true, Generation: inv.Generation}
+	return dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true, Generation: inv.Generation}
 }
 
 func (m *brokerMachine) moveTask(op machineOp, slot int) {
@@ -122,21 +125,21 @@ func (m *brokerMachine) moveTask(op machineOp, slot int) {
 		if want.accepted.IsZero() {
 			want.accepted = m.now
 		}
-		want.state = StateBriefed
+		want.state = model.StateBriefed
 		if !got.AcceptedAt.Equal(want.accepted) {
 			m.t.Fatalf("acceptance receipt changed: got %v want %v", got.AcceptedAt, want.accepted)
 		}
 	case opCancel:
-		got, err := m.broker.CancelTask(m.ctx, id, "cancelled by test", id, CancelCaller{Person: true, Principal: "test"})
-		if want.state.Terminal() && want.state != StateCancelled {
+		got, err := m.broker.CancelTask(m.ctx, id, "cancelled by test", id, dispatchsvc.CancelCaller{Person: true, Principal: "test"})
+		if want.state.Terminal() && want.state != model.StateCancelled {
 			m.code(err, "task_already_terminal")
 			return
 		}
 		m.must(err)
-		if got.Replayed != (want.state == StateCancelled) {
+		if got.Replayed != (want.state == model.StateCancelled) {
 			m.t.Fatalf("cancellation replay = %v for state %s", got.Replayed, want.state)
 		}
-		want.state = StateCancelled
+		want.state = model.StateCancelled
 		m.rememberNotice(want, got.Record)
 	case opSuccess, opFailure:
 		m.completeTask(want, id, op)
@@ -149,11 +152,11 @@ func (m *brokerMachine) completeTask(want *machineTask, id string, op machineOp)
 		m.code(m.broker.Complete(m.ctx, id, w1Secret), "already_done")
 		return
 	}
-	want.state = StateSuccess
+	want.state = model.StateSuccess
 	if op == opFailure {
-		want.state = StateFailure
+		want.state = model.StateFailure
 	}
-	result := task.Result{Protocol: Protocol, TaskID: id, Secret: w1Secret, Status: string(want.state), Summary: "fixture result"}
+	result := task.Result{Protocol: brokerstate.Protocol, TaskID: id, Secret: w1Secret, Status: string(want.state), Summary: "fixture result"}
 	body, err := json.Marshal(result)
 	m.must(err)
 	m.must(os.WriteFile(filepath.Join(m.broker.Resources.Tasks.Path(id), "result.json"), body, 0o600))
@@ -163,7 +166,7 @@ func (m *brokerMachine) completeTask(want *machineTask, id string, op machineOp)
 	m.rememberNotice(want, r)
 }
 
-func (m *brokerMachine) rememberNotice(want *machineTask, got Record) {
+func (m *brokerMachine) rememberNotice(want *machineTask, got brokerstate.Record) {
 	m.t.Helper()
 	if got.Notice == nil || got.Notice.ID == "" {
 		m.t.Fatalf("settled task %s has no completion notice", got.ID)
@@ -198,7 +201,7 @@ func (m *brokerMachine) checkTasks() {
 			m.t.Fatalf("task %d: state=%s accepted=%v claims=%v, model=%+v", i, r.State, r.AcceptedAt, r.Claims, s)
 		}
 		if !r.State.Terminal() {
-			if r.Isolation != IsolationNone || live&machineOverlaps[i] != 0 {
+			if r.Isolation != brokerstate.IsolationNone || live&machineOverlaps[i] != 0 {
 				m.t.Fatalf("task %d overlaps another active shared-tree claim", i)
 			}
 			live |= 1 << i
@@ -243,7 +246,7 @@ func (m *brokerMachine) checkTaskEvents() {
 		if n := counts[[2]string{id, "task.accepted"}]; n != machineCount(!task.accepted.IsZero()) {
 			m.t.Fatalf("task %s recorded %d acceptances, receipt at %v", id, n, task.accepted)
 		}
-		for _, terminal := range []State{StateSuccess, StateFailure, StateCancelled, StateSpawnFailed} {
+		for _, terminal := range []model.State{model.StateSuccess, model.StateFailure, model.StateCancelled, model.StateSpawnFailed} {
 			if n := counts[[2]string{id, "task." + string(terminal)}]; n != machineCount(task.state == terminal) {
 				m.t.Fatalf("task %s recorded %d %s settlements, model state %s", id, n, terminal, task.state)
 			}
@@ -259,7 +262,7 @@ func machineCount(occurred bool) int {
 }
 
 type machineAdmissionBarrier struct {
-	BrokerStorePort
+	brokerstate.BrokerStorePort
 	firstID   string
 	atWrite   chan struct{}
 	resume    chan struct{}
@@ -317,7 +320,7 @@ func (c *machineAdmissionContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-func concurrentAdmissions[R any](m *brokerMachine, firstID string, first, second R, admit func(context.Context, R) (Dispatched, error), deadline time.Duration, whileWaiting func()) error {
+func concurrentAdmissions[R any](m *brokerMachine, firstID string, first, second R, admit func(context.Context, R) (dispatchsvc.Dispatched, error), deadline time.Duration, whileWaiting func()) error {
 	t := m.t
 	t.Helper()
 	barrier := &machineAdmissionBarrier{
@@ -393,7 +396,7 @@ func TestConcurrentSharedClaimsHaveOneAdmission(t *testing.T) {
 	m := newBrokerMachine(t)
 	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
 	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, nil), "workspace_busy")
-	m.tasks[0].state = StateSpawning
+	m.tasks[0].state = model.StateSpawning
 	m.check()
 	m.moveTask(opCancel, 0)
 	m.dispatch(1, false)
@@ -406,19 +409,19 @@ func TestDispatchDeadlineWhileAdmissionIsHeld(t *testing.T) {
 	if err := concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 100*time.Millisecond, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("waiting dispatch returned %v, want its own deadline", err)
 	}
-	m.tasks[0].state = StateSpawning
+	m.tasks[0].state = model.StateSpawning
 	m.check()
 }
 
 func TestConcurrentIsolatedCapacityHasOneAdmission(t *testing.T) {
 	m := newBrokerMachine(t)
 	m.broker.MaxChildren = 1
-	first := m.prepareDispatchRequest(0, 0, IsolationWorktree)
-	second := m.prepareDispatchRequest(1, 0, IsolationWorktree)
+	first := m.prepareDispatchRequest(0, 0, brokerstate.IsolationWorktree)
+	second := m.prepareDispatchRequest(1, 0, brokerstate.IsolationWorktree)
 	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, nil), "over_capacity")
 	rows, err := m.broker.LiveTasks(m.ctx)
 	m.must(err)
-	if len(rows) != 1 || rows[0].ID != first.TaskID || rows[0].State != StateSpawning || rows[0].Isolation != IsolationWorktree {
+	if len(rows) != 1 || rows[0].ID != first.TaskID || rows[0].State != model.StateSpawning || rows[0].Isolation != brokerstate.IsolationWorktree {
 		t.Fatalf("want one launched isolated task, got %+v", rows)
 	}
 	if opens := m.host.Host.Launcher.(*machineLauncher).opens.Load(); opens != 1 {
@@ -451,8 +454,8 @@ func TestConcurrentDispatchWaitLeavesTerminalLaneAvailable(t *testing.T) {
 
 func TestConcurrentGraphWorktreesAdmitOneTaskPerNode(t *testing.T) {
 	m := newBrokerMachine(t)
-	first := m.prepareDispatchRequest(0, 0, IsolationWorktree, w6Graph("a"))
-	second := m.prepareDispatchRequest(1, 1, IsolationWorktree, w6Graph("a"))
+	first := m.prepareDispatchRequest(0, 0, brokerstate.IsolationWorktree, w6Graph("a"))
+	second := m.prepareDispatchRequest(1, 1, brokerstate.IsolationWorktree, w6Graph("a"))
 	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, nil), "graph_node_active")
 	rows, err := m.broker.LiveTasks(m.ctx)
 	m.must(err)
@@ -468,21 +471,21 @@ func TestConcurrentCallbackCapacityAdmitsOnlyOneContender(t *testing.T) {
 	m := newBrokerMachine(t)
 	// Leave the recorded start unattended so the winner keeps the last slot.
 	m.ctx = context.WithValue(m.ctx, machineRelayFault{}, opBeforeStart)
-	root := RootRef{SessionID: rootConversation, Assistant: "claude"}
-	for i := 0; i < MaxCallbacksPerRoot-1; i++ {
-		m.must(m.broker.Save(m.ctx, Record{
-			Protocol: Protocol, ID: machineID('d', i), Assistant: "claude",
-			Kind: TaskKindCallback, Title: "A running callback", State: StateBriefed, CreatedAt: m.now,
-			Root: &root, Callback: &Callback{Dir: m.project},
+	root := model.RootRef{SessionID: rootConversation, Assistant: "claude"}
+	for i := 0; i < brokerstate.MaxCallbacksPerRoot-1; i++ {
+		m.must(m.broker.Save(m.ctx, brokerstate.Record{
+			Protocol: brokerstate.Protocol, ID: machineID('d', i), Assistant: "claude",
+			Kind: dispatchsvc.TaskKindCallback, Title: "A running callback", State: model.StateBriefed, CreatedAt: m.now,
+			Root: &root, Callback: &model.Callback{Dir: m.project},
 		}, "", "task.queued"))
 	}
-	first := CallbackRequest{TaskID: machineID('d', MaxCallbacksPerRoot-1), Title: "Run the first callback", Argv: []string{"true"}, Dir: m.project, Root: root}
+	first := dispatchsvc.CallbackRequest{TaskID: machineID('d', brokerstate.MaxCallbacksPerRoot-1), Title: "Run the first callback", Argv: []string{"true"}, Dir: m.project, Root: root}
 	second := first
-	second.TaskID = machineID('d', MaxCallbacksPerRoot)
+	second.TaskID = machineID('d', brokerstate.MaxCallbacksPerRoot)
 	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.StartCallback, 0, nil), "callback_capacity")
 	rows, err := m.broker.LiveTasks(m.ctx)
 	m.must(err)
-	if len(rows) != MaxCallbacksPerRoot {
-		t.Fatalf("want %d active callbacks, got %d", MaxCallbacksPerRoot, len(rows))
+	if len(rows) != brokerstate.MaxCallbacksPerRoot {
+		t.Fatalf("want %d active callbacks, got %d", brokerstate.MaxCallbacksPerRoot, len(rows))
 	}
 }

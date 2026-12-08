@@ -2,50 +2,46 @@ package orchestrator
 
 import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 )
 
-type TaskLedger = brokerstate.TaskLedger
-type SessionHost = brokerstate.SessionHost
-type LaunchOptions = dispatchsvc.LaunchOptions
-type CoordinationOptions = dispatchsvc.CoordinationOptions
-type BeatOptions = beatsvc.Options
-type DispatchService = dispatchsvc.Service
-type BeatService = beatsvc.Service
+type dispatchService = dispatchsvc.Service
+type beatService = beatsvc.Service
 
 // Config supplies the collaborators used by a broker on one machine.
 type Config struct {
-	Ledger       *TaskLedger
-	Host         SessionHost
-	Dispatch     LaunchOptions
-	Coordination CoordinationOptions
-	Beat         BeatOptions
-	Bots         *BotService
+	Ledger       *brokerstate.TaskLedger
+	Host         brokerstate.SessionHost
+	Dispatch     dispatchsvc.LaunchOptions
+	Coordination dispatchsvc.CoordinationOptions
+	Beat         beatsvc.Options
+	Bots         *botsvc.Service[brokerstate.Record]
 }
 
 // Broker coordinates task admission, observation and delivery on one machine.
 type Broker struct {
-	*TaskLedger
-	*SessionHost
-	*DispatchService
+	*brokerstate.TaskLedger
+	*brokerstate.SessionHost
+	*dispatchService
 	*dispatchsvc.Coordination
-	*BeatService
+	*beatService
 	*beatsvc.Maintenance
-	Bots *BotService
+	Bots *botsvc.Service[brokerstate.Record]
 }
 
 func New(cfg Config) *Broker {
 	if cfg.Ledger == nil {
-		cfg.Ledger = &TaskLedger{}
+		cfg.Ledger = &brokerstate.TaskLedger{}
 	}
 	if cfg.Bots == nil {
-		cfg.Bots = &BotService{}
+		cfg.Bots = &botsvc.Service[brokerstate.Record]{}
 	}
 	b := &Broker{TaskLedger: cfg.Ledger, SessionHost: &cfg.Host, Bots: cfg.Bots}
 	b.TaskLedger.BindDelivery(b)
-	b.BeatService, b.Maintenance = beatsvc.New(b.TaskLedger, b.SessionHost, b, b, cfg.Beat)
-	b.DispatchService, b.Coordination = dispatchsvc.New(b.TaskLedger, b.SessionHost, b.Bots, cfg.Dispatch, cfg.Coordination, b, b, b.BeatService, b.Maintenance, b.Maintenance)
-	b.BeatService.BindDispatch(b.DispatchService, b.Coordination, b.DispatchService)
+	b.beatService, b.Maintenance = beatsvc.New(b.TaskLedger, b.SessionHost, b.Bots, b, b, cfg.Beat)
+	b.dispatchService, b.Coordination = dispatchsvc.New(b.TaskLedger, b.SessionHost, b.Bots, cfg.Dispatch, cfg.Coordination, b, b, b.beatService, b.Maintenance, b.Maintenance)
+	b.beatService.BindDispatch(b.dispatchService, b.Coordination, b.dispatchService)
 	return b
 }

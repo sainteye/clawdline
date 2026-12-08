@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // A finished run's row in the history sheet names the tab it had and the
@@ -55,7 +55,7 @@ func TestAFinishedRunIsResumedByItsChildsConversation(t *testing.T) {
 		t.Error("the resume route admitted the conversation of a run still working")
 	}
 
-	if _, err := f.b.Settle(ctx, task, orchestrator.StateFailure, "the child said it failed", nil); err != nil {
+	if _, err := f.b.Settle(ctx, task, model.StateFailure, "the child said it failed", nil); err != nil {
 		t.Fatal(err)
 	}
 	done := rowOf()

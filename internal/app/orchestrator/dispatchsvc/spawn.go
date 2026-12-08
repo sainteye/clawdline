@@ -246,7 +246,7 @@ func (b *Service) prepareChildTaskFiles(ctx context.Context, r brokerstate.Recor
 	if err := b.coordination.PrepareGateReadonly(r); err != nil {
 		return fmt.Errorf("Could not make the verification checker read-only: %w", err)
 	}
-	if err := b.runtime.RegisterGateGoCache(ctx, r); err != nil {
+	if err := b.runtime.ResourceService().RegisterGateGoCache(ctx, brokerstate.ResourceTask(r)); err != nil {
 		return fmt.Errorf("Could not register the verification checker Go cache: %w", err)
 	}
 	return nil

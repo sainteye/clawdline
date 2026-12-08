@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -17,7 +18,7 @@ func (b *BrokerWorkBridge) Message(ctx context.Context, actor pa.AssistantExecut
 		return pa.WorkMessageReceipt{}, workMessageFailure(err)
 	}
 	out := pa.WorkMessageReceipt{TaskID: taskID, IdempotencyKey: key, Stage: pa.WorkMessageAccepted, AcceptedAt: relayed.AcceptedAt, Replayed: relayed.Replayed}
-	if relayed.Stage == orchestrator.StageDelivered {
+	if relayed.Stage == outboxsvc.StageDelivered {
 		out.Stage, out.DeliveredAt = pa.WorkMessageDelivered, relayed.At
 	}
 	return out, nil
@@ -35,7 +36,7 @@ func (b *BrokerWorkBridge) CancelWork(ctx context.Context, actor pa.AssistantExe
 // assistant codes. An accepted-but-unsettled message is an unknown outcome
 // to be read again under the same key, never resent under a new one.
 func workMessageFailure(err error) error {
-	var refusal orchestrator.Refusal
+	var refusal model.Refusal
 	if !errors.As(err, &refusal) {
 		return err
 	}

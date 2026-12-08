@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // Whether compacting early is worth it (docs/token-ledger.md "Did compacting
@@ -213,14 +214,14 @@ func (u *UsageLedger) CompareCompaction(ctx context.Context, since time.Time) (C
 	if err != nil {
 		return CompactionComparison{}, err
 	}
-	var records []orchestrator.Record
+	var records []brokerstate.Record
 	bills := map[string]TaskUsage{}
 	for _, id := range ids {
 		row, ok := rows[id]
 		if !ok {
 			continue
 		}
-		r, err := orchestrator.Decode(row.Record)
+		r, err := brokerstate.Decode(row.Record)
 		if err != nil {
 			// A row whose record cannot be read says nothing about its
 			// window; the task list names it as unreadable.
@@ -248,13 +249,13 @@ func (u *UsageLedger) CompareCompaction(ctx context.Context, since time.Time) (C
 }
 
 // compareExclusion is why a task is left out, or empty when it has a window.
-func compareExclusion(r orchestrator.Record) string {
+func compareExclusion(r brokerstate.Record) string {
 	_, why := compareWindow(r)
 	return why
 }
 
 // compareWindow is the group a task falls in, or why it falls in none.
-func compareWindow(r orchestrator.Record) (int64, string) {
+func compareWindow(r brokerstate.Record) (int64, string) {
 	switch {
 	case r.AutoCompactWindow != nil:
 		return *r.AutoCompactWindow, ""
@@ -271,7 +272,7 @@ func compareWindow(r orchestrator.Record) (int64, string) {
 
 // FoldCompactionComparison is the comparison of these tasks, newest first,
 // with the bills of those that have a window.
-func FoldCompactionComparison(records []orchestrator.Record, bills map[string]TaskUsage) CompactionComparison {
+func FoldCompactionComparison(records []brokerstate.Record, bills map[string]TaskUsage) CompactionComparison {
 	out := CompactionComparison{MinTasks: compareTooFewLimit, NotRecorded: CompareNotRecorded,
 		Groups: []CompactionGroup{}, ExcludedTasks: []CompareExcluded{}}
 	type acc struct {
@@ -367,7 +368,7 @@ func FoldCompactionComparison(records []orchestrator.Record, bills map[string]Ta
 // compareEnding counts how one task ended. A stalled child is spawn_failed
 // with the broker's stall report on it (stall.go); any other spawn_failed —
 // a tab that never opened, a briefing that could not be typed — is Lost.
-func compareEnding(g *CompactionGroup, r orchestrator.Record) {
+func compareEnding(g *CompactionGroup, r brokerstate.Record) {
 	if r.RespawnOf != "" {
 		g.Respawns++
 	}
@@ -377,15 +378,15 @@ func compareEnding(g *CompactionGroup, r orchestrator.Record) {
 	}
 	g.Ended++
 	switch r.State {
-	case orchestrator.StateSuccess:
+	case model.StateSuccess:
 		g.Success++
-	case orchestrator.StateFailure:
+	case model.StateFailure:
 		g.Failure++
-	case orchestrator.StateTimeout:
+	case model.StateTimeout:
 		g.Timeout++
-	case orchestrator.StateCancelled:
+	case model.StateCancelled:
 		g.Cancelled++
-	case orchestrator.StateSpawnFailed:
+	case model.StateSpawnFailed:
 		if r.Stalled() {
 			g.Stalled++
 		} else {

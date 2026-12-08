@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
@@ -145,7 +145,7 @@ func WriteRawAuthRefusal(w http.ResponseWriter, status int, code, detail string)
 }
 
 // WriteBrokerRefusal writes a broker refusal envelope, carrying its extras.
-func WriteBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) { writeBrokerRefusal(w, ref) }
+func WriteBrokerRefusal(w http.ResponseWriter, ref model.Refusal) { writeBrokerRefusal(w, ref) }
 
 // DecodeSegment percent-decodes one route path segment.
 func DecodeSegment(segment string) string { return decodeSegment(segment) }

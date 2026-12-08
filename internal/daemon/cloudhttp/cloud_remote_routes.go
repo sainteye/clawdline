@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -156,7 +156,7 @@ func (s *Service) remoteTaskRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/remote/tasks/"), "/")
-	if len(parts) == 0 || !orchestrator.IsTaskID(parts[0]) || len(parts) > 2 {
+	if len(parts) == 0 || !model.IsTaskID(parts[0]) || len(parts) > 2 {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_task_id", "A remote task ID is required.")
 		return
 	}

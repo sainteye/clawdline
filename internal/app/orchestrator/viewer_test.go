@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/tmuxview"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -71,12 +74,12 @@ func TestAChildWithITermAndTmuxIsATmuxPaneShownInATab(t *testing.T) {
 			}
 			id := "c9000003-0000-4000-8000-000000000003"
 			writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex", "permission_mode": "full"})
-			out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+			out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 			if err != nil {
 				t.Fatal(err)
 			}
 			r := out.Record
-			if r.State != StateSpawning || r.ChildBackend != "tmux" || r.ChildTerminalID != "%82" {
+			if r.State != model.StateSpawning || r.ChildBackend != "tmux" || r.ChildTerminalID != "%82" {
 				t.Fatalf("state %q backend %q terminal %q (spawn_error %q)",
 					r.State, r.ChildBackend, r.ChildTerminalID, r.SpawnError)
 			}
@@ -89,7 +92,7 @@ func TestAChildWithITermAndTmuxIsATmuxPaneShownInATab(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("the optional viewer did not finish")
 			}
-			want := ChildSessionName(id)
+			want := brokerstate.ChildSessionName(id)
 			if launcher.viewed != want || launcher.tabLine != "exec '/usr/bin/tmux' attach -t '="+want+"'" {
 				t.Errorf("viewer for %q typed %q", launcher.viewed, launcher.tabLine)
 			}

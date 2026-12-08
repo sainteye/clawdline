@@ -3,7 +3,9 @@ package sessionlifecycle
 import (
 	"context"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
@@ -24,7 +26,7 @@ func (s *Service) RunningHeavyCallback(ctx context.Context) (string, *contract.S
 		return "", nil, nil
 	}
 	for _, lease := range leases {
-		if lease.Resource != orchestrator.ResourceCompile {
+		if lease.Resource != brokerstate.ResourceCompile {
 			continue
 		}
 		places := heavySlotPlaces(lease)
@@ -44,7 +46,7 @@ func (s *Service) RunningHeavyCallback(ctx context.Context) (string, *contract.S
 
 type heavySlotPlace = daemonports.SessionLifecycleHeavyPlace
 
-func heavySlotPlaces(lease orchestrator.LeaseView) map[string]heavySlotPlace {
+func heavySlotPlaces(lease brokerstate.LeaseView) map[string]heavySlotPlace {
 	places := map[string]heavySlotPlace{}
 	if h := lease.Holder; h != nil && h.CallbackTaskID != "" {
 		// A holder still waiting for memory has not started its command.
@@ -62,11 +64,11 @@ func heavySlotPlaces(lease orchestrator.LeaseView) map[string]heavySlotPlace {
 	return places
 }
 
-func heavyCallbackOwner(holder *orchestrator.LeaseHolder, record orchestrator.Record) (string, *contract.SessionHeavyWork) {
+func heavyCallbackOwner(holder *brokerstate.LeaseHolder, record brokerstate.Record) (string, *contract.SessionHeavyWork) {
 	if holder == nil || holder.CallbackTaskID == "" || holder.Session == "" || holder.Phase != "running" || holder.Liveness != "alive" ||
-		record.ID != holder.CallbackTaskID || record.Callback == nil || record.Callback.Intent != orchestrator.CallbackIntentHeavy ||
+		record.ID != holder.CallbackTaskID || record.Callback == nil || record.Callback.Intent != dispatchsvc.CallbackIntentHeavy ||
 		record.Root == nil || record.Root.SessionID != holder.Session ||
-		(record.State != orchestrator.StateQueued && record.State != orchestrator.StateSpawning && record.State != orchestrator.StateBriefed) {
+		(record.State != model.StateQueued && record.State != model.StateSpawning && record.State != model.StateBriefed) {
 		return "", nil
 	}
 	return holder.Session, &contract.SessionHeavyWork{TaskID: record.ID, Reason: holder.Reason, StartedAt: holder.AcquiredAt.Unix()}

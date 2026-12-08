@@ -15,6 +15,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -37,7 +39,7 @@ type Runtime struct {
 	Version       func() string
 	Reading       func(context.Context) session.Inventory
 	ListedPlaces  func(context.Context) []projects.Place
-	OpenRoot      func(context.Context, string, orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error)
+	OpenRoot      func(context.Context, string, brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error)
 	UpdateChecker daemonports.UpdateCheckerFactory
 	Store         func() *store.Store
 	Broker        func() *orchestrator.Broker
@@ -174,9 +176,9 @@ func (s *Service) listedPlaces(ctx context.Context) []projects.Place {
 	return s.runtime.ListedPlaces(ctx)
 }
 
-func (s *Service) openRoot(ctx context.Context, key string, req orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error) {
+func (s *Service) openRoot(ctx context.Context, key string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error) {
 	if s.runtime.OpenRoot == nil {
-		return orchestrator.RootAssignment{}, false, errors.New("the broker is not available in this daemon")
+		return model.RootAssignment{}, false, errors.New("the broker is not available in this daemon")
 	}
 	return s.runtime.OpenRoot(ctx, key, req)
 }

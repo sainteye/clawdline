@@ -17,6 +17,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -48,9 +54,9 @@ func outboxFault() func(point string, e ledger.Effect) {
 // NewBroker constructs the broker and binds the daemon-owned adapters.
 func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*orchestrator.Broker)) *orchestrator.Broker {
 	b := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store: store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{
+			Resources: resourcesvc.Service{
 				Projects:       projects.BrokerProjects{},
 				FS:             brokerfs.Resources{},
 				Tasks:          taskdir.New(dir),
@@ -59,7 +65,7 @@ func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*or
 				ReclaimAuto:    os.Getenv("CLAWDLINE_NEXT_RECLAIM") != "off",
 				ReclaimGrace:   reclaimGrace(),
 			},
-			Outbox: orchestrator.OutboxService{
+			Outbox: outboxsvc.Service[brokerstate.Record]{
 				EffectFault: outboxFault(),
 				// A scheduled Codex conversation leaves its list after its tab
 				// closes when the schedule asks for archiving.
@@ -72,8 +78,8 @@ func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*or
 			},
 			Dir: dir,
 		},
-		Bots: &orchestrator.BotService{BotPresence: &orchestrator.BotPresence{}},
-		Dispatch: orchestrator.LaunchOptions{
+		Bots: &botsvc.Service[brokerstate.Record]{BotPresence: &orchestrator.BotPresence{}},
+		Dispatch: dispatchsvc.LaunchOptions{
 			SquadActorRequired:   true,
 			AssistantQuotas:      s.assistantQuotas,
 			TerminalCapabilities: terminal.NewLauncher().Capabilities,
@@ -81,15 +87,15 @@ func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*or
 			Port:                 port,
 			MaxChildren:          brokerMaxChildren(dir),
 		},
-		Beat: orchestrator.BeatOptions{
+		Beat: beatsvc.Options{
 			Fault: beatFault(),
 		},
-		Host: orchestrator.SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings:  SettingsPort{StateDir: dir},
 			Processes: ProcessPort{},
 			Language:  daemonports.AgentLanguage(dir),
 		},
-		Coordination: orchestrator.CoordinationOptions{
+		Coordination: dispatchsvc.CoordinationOptions{
 			LeaseLine: int(httptransport.CapacityLimit(capacity.LeasesQueue)),
 			OpenWaits: int(httptransport.CapacityLimit(capacity.WaitsOpen)),
 		},
@@ -98,7 +104,7 @@ func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*or
 	if bind != nil {
 		bind(b)
 	}
-	if err := b.EnableTaskResources(); err != nil {
+	if err := b.ResourceService().Enable(b.Dir); err != nil {
 		log.Print("task resources: ownership root unavailable; new heavy work remains fenced")
 	}
 	return b
@@ -139,7 +145,7 @@ func brokerChildLinger(dir string) time.Duration {
 			return time.Duration(n) * time.Second
 		}
 	}
-	return orchestrator.LingerDefault
+	return beatsvc.LingerDefault
 }
 
 // AutoCompactWindow reads the `claude_auto_compact_window` setting: the
@@ -189,7 +195,7 @@ func reclaimGrace() time.Duration {
 // file that cannot be read is an empty one, which was the Swift app's reading
 // too: the policy is advice to a child.
 func dispatchPolicy(dir string) (base, local string) {
-	base, local, _ = orchestrator.ReadPolicy(dir)
+	base, local, _ = dispatchsvc.ReadPolicy(dir)
 	return base, local
 }
 
@@ -216,7 +222,7 @@ func (s *Service) StartBroker(ctx context.Context) {
 	}
 	dir := rt.StateDir
 	// The shipped house rules, where a person can read them (D23 ③).
-	if wrote, err := orchestrator.ProjectPolicy(dir); err != nil {
+	if wrote, err := dispatchsvc.ProjectPolicy(dir); err != nil {
 		log.Printf("orchestrator: the dispatch policy could not be projected into %s: %v", dir, err)
 	} else if wrote {
 		log.Printf("orchestrator: projected the shipped dispatch policy into %s", dir)
@@ -273,16 +279,16 @@ func (s *Service) StartWorkGateCoordinator(ctx context.Context) {
 	}()
 }
 
-func (s *Service) assistantQuotas(now time.Time) ([]orchestrator.AssistantQuotaSnapshot, error) {
-	rows := make([]orchestrator.AssistantQuotaSnapshot, 0, len(limits.Assistants))
+func (s *Service) assistantQuotas(now time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
+	rows := make([]brokerstate.AssistantQuotaSnapshot, 0, len(limits.Assistants))
 	for _, id := range limits.Assistants {
 		q := s.quota(id, now)
-		row := orchestrator.AssistantQuotaSnapshot{
+		row := brokerstate.AssistantQuotaSnapshot{
 			ID: id, Label: assistantLabel(id), Installed: q.Installed,
 			Availability: string(q.Availability), ObservedAt: q.ObservedAt,
 			Stale: q.Stale, ResetsAt: q.ResetsAt, Detail: q.Detail,
 			LastKnown: string(q.LastKnown), UnknownReason: string(q.Reason),
-			Windows: []orchestrator.AssistantQuotaWindow{},
+			Windows: []brokerstate.AssistantQuotaWindow{},
 		}
 		if q.ObservedAt != nil {
 			row.AgeSeconds = daemonports.AgeSeconds(*q.ObservedAt, now)
@@ -292,7 +298,7 @@ func (s *Service) assistantQuotas(now time.Time) ([]orchestrator.AssistantQuotaS
 			row.FreshForSeconds = &fresh
 		}
 		for _, window := range q.Windows {
-			row.Windows = append(row.Windows, orchestrator.AssistantQuotaWindow{
+			row.Windows = append(row.Windows, brokerstate.AssistantQuotaWindow{
 				Name: window.Name, UsedPercent: window.UsedPercent,
 				ResetsAt: window.ResetsAt, Hit: window.Hit,
 			})

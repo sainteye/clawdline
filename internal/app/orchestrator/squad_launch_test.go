@@ -12,6 +12,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
@@ -47,13 +50,13 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 		},
-		Dispatch: LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			SquadActorRequired: true,
-			Squad: &SquadPortFuncs{
+			Squad: &brokerstate.SquadPortFuncs{
 				OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
 				OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {
 					if persona != "frontend" || path != project {
@@ -64,16 +67,16 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 			},
 		},
 	})
-	record := Record{
+	record := brokerstate.Record{
 		ProjectDir:          project,
-		Root:                &RootRef{SessionID: "conversation-a", ProjectDir: project},
+		Root:                &model.RootRef{SessionID: "conversation-a", ProjectDir: project},
 		RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "frontend"},
 	}
 	check := func(capability, terminal, conversation, wantCode string) {
 		t.Helper()
 		record.Root.SessionID = conversation
-		err := b.CheckSquadDispatchActor(ctx, DispatchRequest{ActorCapability: capability}, record, terminal)
-		ref, ok := err.(Refusal)
+		err := b.CheckSquadDispatchActor(ctx, dispatchsvc.DispatchRequest{ActorCapability: capability}, record, terminal)
+		ref, ok := err.(model.Refusal)
 		if !ok || ref.Code != wantCode {
 			t.Fatalf("actor refusal = %v; want %s", err, wantCode)
 		}
@@ -88,14 +91,14 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 
 	record.Persona = ""
 	record.Root.SessionID = "conversation-a"
-	if err := b.CheckSquadDispatchActor(ctx, DispatchRequest{ActorCapability: launch.ActorCapability}, record, "terminal-a"); err != nil {
+	if err := b.CheckSquadDispatchActor(ctx, dispatchsvc.DispatchRequest{ActorCapability: launch.ActorCapability}, record, "terminal-a"); err != nil {
 		t.Fatalf("dispatch without role candidate: %v", err)
 	}
-	if err := b.CheckSquadDispatchActor(ctx, DispatchRequest{}, record, "legacy-terminal"); err != nil {
+	if err := b.CheckSquadDispatchActor(ctx, dispatchsvc.DispatchRequest{}, record, "legacy-terminal"); err != nil {
 		t.Fatalf("legacy Session dispatch: %v", err)
 	}
 	record.Root.SessionID = "new-conversation"
-	if err := b.CheckSquadDispatchActor(ctx, DispatchRequest{}, record, "terminal-a"); err != nil {
+	if err := b.CheckSquadDispatchActor(ctx, dispatchsvc.DispatchRequest{}, record, "terminal-a"); err != nil {
 		t.Fatalf("new Session on reused bound terminal: %v", err)
 	}
 	check(launch.ActorCapability, "terminal-a", "new-conversation", "session_actor_required")
@@ -138,13 +141,13 @@ func TestSquadDispatchAllowsCrossProjectRoles(t *testing.T) {
 	}
 	var checkedProject string
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 		},
-		Dispatch: LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			SquadActorRequired: true,
-			Squad: &SquadPortFuncs{
+			Squad: &brokerstate.SquadPortFuncs{
 				OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
 				OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {
 					if persona != "frontend" {
@@ -170,7 +173,7 @@ func TestSquadDispatchAllowsCrossProjectRoles(t *testing.T) {
 			claims := []string{}
 			record, err := b.Admit("11111111-1111-4111-8111-111111111111", draft{Protocol: &p, TaskID: "11111111-1111-4111-8111-111111111111", Assistant: "claude", Persona: json.RawMessage(`"frontend"`), ProjectDir: tc.project, Title: "Do the thing", Instructions: "Do it", Claims: &claims, Root: (*json.RawMessage)(&root)}, false, false)
 			if err == nil {
-				err = b.CheckSquadDispatchActor(ctx, DispatchRequest{ActorCapability: launch.ActorCapability}, record, "terminal-a")
+				err = b.CheckSquadDispatchActor(ctx, dispatchsvc.DispatchRequest{ActorCapability: launch.ActorCapability}, record, "terminal-a")
 			}
 			if tc.want == "" && checkedProject != tc.project {
 				t.Fatalf("role settings checked for %q, want target %q", checkedProject, tc.project)

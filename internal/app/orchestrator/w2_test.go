@@ -21,6 +21,9 @@ import (
 	termadapter "github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -43,20 +46,20 @@ func w2Broker(t *testing.T, dir string) (*Broker, *store.Store) {
 		t.Fatal(err)
 	}
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 			Dir:       dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live: func(context.Context) []session.Session {
 				return []session.Session{
 					{ID: w2Source, Assistant: session.AssistantClaude, ConversationID: rootConversation},
 					{ID: w2Target, Assistant: session.AssistantClaude, ConversationID: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"},
 				}
 			},
-			Processes: &ProcessPortFuncs{OnGone: sqlitedb.ProcessGone},
-			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped,
+			Processes: &brokerstate.ProcessPortFuncs{OnGone: sqlitedb.ProcessGone},
+			TerminalIO: &brokerstate.TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped,
 				OnType: func(_ context.Context, terminal, text string) error {
 					f, err := os.OpenFile(filepath.Join(dir, "typed.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 					if err != nil {
@@ -89,7 +92,7 @@ func TestRemoteTaskCompletionWakesItsOwnSourceExactlyOnce(t *testing.T) {
 	b, st := w2Broker(t, dir)
 	defer st.Close()
 	ctx := context.Background()
-	if _, err := b.Relay(ctx, Message{From: w2Source, To: w2Source, Text: "ordinary"}, "ordinary"); refusalCode(err) != "same_session" {
+	if _, err := b.Relay(ctx, outboxsvc.Message{From: w2Source, To: w2Source, Text: "ordinary"}, "ordinary"); refusalCode(err) != "same_session" {
 		t.Fatalf("ordinary self-send refusal: %v", err)
 	}
 	first, err := b.RemoteTaskNotice(ctx, w2Source, "task finished", "remote-task-finish-task-1")
@@ -118,7 +121,7 @@ func TestW2HelperProcess(t *testing.T) {
 			select {}
 		}
 	}
-	_, err := b.Relay(context.Background(), Message{From: w2Source, To: w2Target, Text: "hello once"}, "key-1")
+	_, err := b.Relay(context.Background(), outboxsvc.Message{From: w2Source, To: w2Target, Text: "hello once"}, "key-1")
 	t.Fatalf("the helper was not killed at %q: relay answered %v", point, err)
 }
 
@@ -155,7 +158,7 @@ func TestAMessageCommittedBeforeACrashIsTypedExactlyOnce(t *testing.T) {
 	if n := b.RecoverEffects(context.Background()); n != 0 {
 		t.Fatalf("a second recovery settled %d effect(s)", n)
 	}
-	sent, err := b.Relay(context.Background(), Message{From: w2Source, To: w2Target, Text: "hello once"}, "key-1")
+	sent, err := b.Relay(context.Background(), outboxsvc.Message{From: w2Source, To: w2Target, Text: "hello once"}, "key-1")
 	if err != nil || !sent.Replayed {
 		t.Fatalf("the resend answered %+v, %v; want the filed answer, replayed", sent, err)
 	}
@@ -177,7 +180,7 @@ func TestAMessageWhoseTypingWasInterruptedIsNeverTypedTwice(t *testing.T) {
 		t.Fatalf("a started, unfinished message was typed %d time(s) by the recovery", n)
 	}
 	for i := 0; i < 2; i++ {
-		_, err := b.Relay(context.Background(), Message{From: w2Source, To: w2Target, Text: "hello once"}, "key-1")
+		_, err := b.Relay(context.Background(), outboxsvc.Message{From: w2Source, To: w2Target, Text: "hello once"}, "key-1")
 		if refusalCode(err) != "request_outcome_unknown" {
 			t.Fatalf("resend %d answered %v, want request_outcome_unknown", i, err)
 		}
@@ -203,7 +206,7 @@ func TestRelayCarriesTheConversationAndPublishedTitle(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := b.Relay(t.Context(), Message{From: w2Source, To: w2Target, Text: "ready"}, "k"); err != nil {
+	if _, err := b.Relay(t.Context(), outboxsvc.Message{From: w2Source, To: w2Target, Text: "ready"}, "k"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -217,7 +220,7 @@ func TestAResentMessageGetsTheSameReceipt(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	b.Clock = func() time.Time { return now }
-	msg := Message{From: w2Source, To: w2Target, Text: "once"}
+	msg := outboxsvc.Message{From: w2Source, To: w2Target, Text: "once"}
 	first, err := b.Relay(ctx, msg, "k")
 	if err != nil || first.Replayed {
 		t.Fatalf("first send: %+v, %v", first, err)
@@ -230,7 +233,7 @@ func TestAResentMessageGetsTheSameReceipt(t *testing.T) {
 	if n := typedLines(t, dir); n != 1 {
 		t.Fatalf("typed %d time(s) for one key", n)
 	}
-	if _, err := b.Relay(ctx, Message{From: w2Source, To: w2Target, Text: "different"}, "k"); refusalCode(err) != "idempotency_key_reused" {
+	if _, err := b.Relay(ctx, outboxsvc.Message{From: w2Source, To: w2Target, Text: "different"}, "k"); refusalCode(err) != "idempotency_key_reused" {
 		t.Fatalf("the key with another body answered %v", err)
 	}
 	now = now.Add(storeledger.ReceiptWindow + time.Minute)
@@ -249,16 +252,16 @@ func TestTheBeatDoesNotReadTheHistory(t *testing.T) {
 	long := strings.Repeat("s", 5000)
 	for i := 0; i < 200; i++ {
 		id := "d0000000-0000-4000-8000-" + padded(i)
-		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "old", State: StateSuccess,
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "old", State: model.StateSuccess,
 			CreatedAt: time.Now(), Claims: []string{}, Instructions: long,
 			Result: &taskdir.Result{Status: "success", Summary: long}}
-		if err := b.Save(ctx, r, HashSecret("s"), "task.success"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.success"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	live := Record{Protocol: Protocol, ID: "d1111111-1111-4111-8111-111111111111", Assistant: "claude",
-		Title: "live", State: StateBriefed, CreatedAt: time.Now(), Claims: []string{}, Instructions: long}
-	if err := b.Save(ctx, live, HashSecret("s"), "task.briefed"); err != nil {
+	live := brokerstate.Record{Protocol: brokerstate.Protocol, ID: "d1111111-1111-4111-8111-111111111111", Assistant: "claude",
+		Title: "live", State: model.StateBriefed, CreatedAt: time.Now(), Claims: []string{}, Instructions: long}
+	if err := b.Save(ctx, live, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -306,18 +309,18 @@ func TestAnEffectInsideTheWriteRightIsRefused(t *testing.T) {
 	b, _ := w2Broker(t, dir)
 	ctx := context.Background()
 	id := "e1111111-1111-4111-8111-111111111111"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateBriefed, CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateBriefed, CreatedAt: time.Now(), Claims: []string{}}
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	var inside error
-	if _, err := b.Mutate(ctx, id, "task.test", func(r *Record) error {
+	if _, err := b.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
 		inside = b.TypeLine(ctx, w2Target, "typed under the lock")
 		return errUnchanged
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !errors.Is(inside, ErrEffectInsideWrite) {
+	if !errors.Is(inside, outboxsvc.ErrEffectInsideWrite) {
 		t.Fatalf("typing inside the write answered %v, want ErrEffectInsideWrite", inside)
 	}
 	if n := typedLines(t, dir); n != 0 {
@@ -341,8 +344,8 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 	}
 	b, ctx := newTestBroker(t)
 	id := "f1111111-1111-4111-8111-111111111111"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", ProjectDir: repo, Isolation: IsolationWorktree,
-		State: StateQueued, CreatedAt: time.Now(), Claims: []string{"a.go"}}
+	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", ProjectDir: repo, Isolation: brokerstate.IsolationWorktree,
+		State: model.StateQueued, CreatedAt: time.Now(), Claims: []string{"a.go"}}
 	w, _, err := b.PlanWorktree(ctx, r)
 	if err != nil {
 		t.Fatal(err)
@@ -351,7 +354,7 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 		t.Fatal("planning made the checkout")
 	}
 	r.Worktree = w
-	ids, err := b.Create(ctx, r, HashSecret("s"), ledger.Effect{Kind: EffectWorktree, Subject: id,
+	ids, err := b.Create(ctx, r, brokerstate.HashSecret("s"), ledger.Effect{Kind: brokerstate.EffectWorktree, Subject: id,
 		Payload: []byte(`{"repository":"` + w.Repository + `","path":"` + w.Path + `","branch":"` + w.Branch + `","base":"` + w.Base + `"}`)})
 	if err != nil {
 		t.Fatal(err)
@@ -365,10 +368,10 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 	}
 	// A second attempt — a recovery after a crash between the checkout and
 	// its record — finds it made and does not fail or make another.
-	again := runWorktree(ctx, b, ledger.Effect{Subject: id, Payload: []byte(`{"repository":"` + w.Repository +
+	againState, againOutcome, _ := b.Resources.RunWorktreeEffect(ctx, ledger.Effect{Subject: id, Payload: []byte(`{"repository":"` + w.Repository +
 		`","path":"` + w.Path + `","branch":"` + w.Branch + `","base":"` + w.Base + `"}`)})
-	if again.State != ledger.EffectDone || again.Outcome != "already there" {
-		t.Fatalf("a second attempt answered %+v", again)
+	if againState != ledger.EffectDone || againOutcome != "already there" {
+		t.Fatalf("a second attempt answered %s / %s", againState, againOutcome)
 	}
 }
 
@@ -380,31 +383,31 @@ func TestAQueuedTaskWhoseDispatcherDiedIsSettled(t *testing.T) {
 	b, _ := w2Broker(t, dir)
 	ctx := context.Background()
 	id := "f2222222-2222-4222-8222-222222222222"
-	r := Record{
-		Protocol:            Protocol,
+	r := brokerstate.Record{
+		Protocol:            brokerstate.Protocol,
 		ID:                  id,
 		Assistant:           "claude",
-		State:               StateQueued,
+		State:               model.StateQueued,
 		CreatedAt:           time.Now(),
 		Claims:              []string{"x"},
 		RecordLaunchOptions: brokerstate.RecordLaunchOptions{Dispatcher: "999999:dead"},
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	mine := "f3333333-3333-4333-8333-333333333333"
 	r2 := r
 	r2.ID, r2.Dispatcher = mine, testSQLite(b.Store).Tasks.Outbox.Owner()
-	if err := b.Save(ctx, r2, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r2, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	b.Pass(ctx)
 	gone, _, _ := b.Record(ctx, id)
-	if gone.State != StateSpawnFailed {
+	if gone.State != model.StateSpawnFailed {
 		t.Errorf("a queued task whose dispatcher is gone is %q", gone.State)
 	}
 	still, _, _ := b.Record(ctx, mine)
-	if still.State != StateQueued {
+	if still.State != model.StateQueued {
 		t.Errorf("this process's own queued task was settled: %q", still.State)
 	}
 }

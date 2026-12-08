@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/notificationrule"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -62,7 +62,7 @@ func (r *waitingRig) at(d time.Duration, rows ...session.Session) int {
 // pushes is every push recorded for a session, from the store.
 func (r *waitingRig) pushes(s session.Session) []ledger.Effect {
 	r.t.Helper()
-	got, err := r.st.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectWaitingPush, WaitingKey(s))
+	got, err := r.st.Tasks.Outbox.Effects(context.Background(), outboxsvc.EffectWaitingPush, WaitingKey(s))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -103,11 +103,11 @@ func TestModelCapacityPushIsImmediateDurableAndSeparateFromQuestions(t *testing.
 	if n := r.at(0, s); n != 1 {
 		t.Fatalf("first capacity reading pushed %d, want 1 even with question pushes off", n)
 	}
-	effects, err := r.st.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectWaitingPush, key)
+	effects, err := r.st.Tasks.Outbox.Effects(context.Background(), outboxsvc.EffectWaitingPush, key)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("capacity effects: %v, %v", effects, err)
 	}
-	var p orchestrator.WaitingPush
+	var p outboxsvc.WaitingPush
 	if err := json.Unmarshal(effects[0].Payload, &p); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestAQuestionIsPushedOnceWhenItHasStoodTenMinutes(t *testing.T) {
 	if len(got) != 1 || len(r.ran) != 1 || r.ran[0] != got[0].ID {
 		t.Fatalf("recorded %d pushes and ran %v, want the one", len(got), r.ran)
 	}
-	var p orchestrator.WaitingPush
+	var p outboxsvc.WaitingPush
 	if err := json.Unmarshal(got[0].Payload, &p); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +381,7 @@ func TestAChildSaysHowLongItsTaskHasLeftAndAFinishedOneSaysNothing(t *testing.T)
 	if n := r.at(10*time.Minute, live, done); n != 1 {
 		t.Fatalf("pushed %d, want the live child's 1", n)
 	}
-	var p orchestrator.WaitingPush
+	var p outboxsvc.WaitingPush
 	_ = json.Unmarshal(r.pushes(live)[0].Payload, &p)
 	if p.Title != "等你回答：修好通知" || !strings.Contains(p.Body, "這個 task 的時限還剩 30 分鐘") {
 		t.Fatalf("the live child's push says %+v", p)
@@ -449,7 +449,7 @@ func TestWaitingPushUsesProductLanguageAtIntentAndKeepsQuestionVerbatim(t *testi
 		t.Fatal("no push was recorded")
 	}
 	got := r.pushes(s)
-	var p orchestrator.WaitingPush
+	var p outboxsvc.WaitingPush
 	if len(got) != 1 || json.Unmarshal(got[0].Payload, &p) != nil {
 		t.Fatalf("recorded pushes: %+v", got)
 	}
@@ -457,7 +457,7 @@ func TestWaitingPushUsesProductLanguageAtIntentAndKeepsQuestionVerbatim(t *testi
 		t.Fatalf("default English and original question: %+v", p)
 	}
 	r.w.Language = func() string { return "ja" }
-	var persisted orchestrator.WaitingPush
+	var persisted outboxsvc.WaitingPush
 	if err := json.Unmarshal(r.pushes(s)[0].Payload, &persisted); err != nil || persisted != p {
 		t.Fatalf("preference change altered recorded push: %+v, %v", persisted, err)
 	}
@@ -589,7 +589,7 @@ func TestCustomWaitingRuleChoosesMatchedSessionAndDeduplicates(t *testing.T) {
 	if len(r.pushes(matched)) != 1 || len(r.pushes(other)) != 0 {
 		t.Fatal("wrong Session was notified")
 	}
-	var effect orchestrator.WaitingPush
+	var effect outboxsvc.WaitingPush
 	if err := json.Unmarshal(r.pushes(matched)[0].Payload, &effect); err != nil || !effect.Custom || effect.Terminal != matched.ID {
 		t.Fatalf("wrong custom destination: %+v, %v", effect, err)
 	}

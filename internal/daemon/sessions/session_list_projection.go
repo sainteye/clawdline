@@ -11,7 +11,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -38,13 +39,13 @@ func (s *sessionCore) SnapshotFrom(ctx context.Context, inv session.Inventory) d
 
 // sessionLedgerRead reads the broker's tasks one build of the list projects
 // from, for the sessions in a reading.
-type sessionLedgerRead func(ctx context.Context, sessions []session.Session) ([]orchestrator.Record, []orchestrator.Unreadable, error)
+type sessionLedgerRead func(ctx context.Context, sessions []session.Session) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
 
 // sessionTasks is the part of the ledger the sessions can be told by
 // (Broker.SessionTasks): the list is rebuilt every two seconds, and the whole
 // history it used to read three times a build is thousands of finished tasks
 // no row projects.
-func (s *sessionCore) sessionTasks(ctx context.Context, sessions []session.Session) ([]orchestrator.Record, []orchestrator.Unreadable, error) {
+func (s *sessionCore) sessionTasks(ctx context.Context, sessions []session.Session) ([]brokerstate.Record, []outboxsvc.Unreadable, error) {
 	if s.runtime.Core.SessionTasks == nil {
 		return nil, nil, nil
 	}
@@ -227,9 +228,9 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 		if heavy.CallbacksKnown && item.ConversationID != "" && conversationMatches[item.ConversationID] == 1 && row.Source != nil && row.Source.Freshness == contract.SourceFreshnessCurrent {
 			row.BackgroundReading = "complete"
 			jobs := heavy.Callbacks[item.ConversationID]
-			if len(jobs) > orchestrator.MaxCallbacksPerRoot {
-				row.BackgroundOmitted = int64(len(jobs) - orchestrator.MaxCallbacksPerRoot)
-				jobs = jobs[:orchestrator.MaxCallbacksPerRoot]
+			if len(jobs) > brokerstate.MaxCallbacksPerRoot {
+				row.BackgroundOmitted = int64(len(jobs) - brokerstate.MaxCallbacksPerRoot)
+				jobs = jobs[:brokerstate.MaxCallbacksPerRoot]
 			}
 			row.Shells = append(row.Shells, jobs...)
 		}

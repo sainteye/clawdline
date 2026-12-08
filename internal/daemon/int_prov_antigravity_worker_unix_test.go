@@ -2,7 +2,9 @@
 
 package daemon
 
-import ()
+import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+)
 
 import (
 	"context"
@@ -18,7 +20,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
@@ -68,7 +69,7 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := orchestrator.Record{
+	r := brokerstate.Record{
 		ID:             "ca820000-0000-4000-8000-000000000000",
 		Dir:            profile,
 		Assistant:      projects.AssistantAntigravity,
@@ -103,7 +104,7 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if err != nil || string(writes) != "mode=auto_edit\nmodel=synthetic-pro\nthinking_level=high\n" {
 		t.Fatalf("native ACK order=%q %v", writes, err)
 	}
-	if err := h.Send(ctx, child.Row, orchestrator.FirstLine(r, "en")); err != nil {
+	if err := h.Send(ctx, child.Row, dispatchsvc.FirstLine(r, "en")); err != nil {
 		t.Fatal(err)
 	}
 	for {

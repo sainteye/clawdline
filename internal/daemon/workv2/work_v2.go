@@ -12,7 +12,7 @@ import (
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -593,9 +593,9 @@ func workV2CompletionEffect(v app.WorkV2View, session, language string) ledger.E
 	}
 	title := productcopy.Format(language, "board.title", nil)
 	body := productcopy.Format(language, "board.body", map[string]string{"title": v.Item.Title})
-	payload, _ := json.Marshal(orchestrator.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal,
+	payload, _ := json.Marshal(outboxsvc.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal,
 		Title: title, Body: body, Tag: "work-item-" + v.Item.ID})
-	return ledger.Effect{Kind: orchestrator.EffectWorkItemCompletedPush, Subject: v.Item.ID, Payload: payload}
+	return ledger.Effect{Kind: outboxsvc.EffectWorkItemCompletedPush, Subject: v.Item.ID, Payload: payload}
 }
 
 // issueSyncWire is what a card shows. State is waiting (no issue yet),

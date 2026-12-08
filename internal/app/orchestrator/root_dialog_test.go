@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -28,9 +30,9 @@ func (c *changingScreen) read(t *testing.T) string {
 	return screen(t, c.name)
 }
 
-func codexRootRequest(t *testing.T, requestID string) RootAssignmentRequest {
-	return RootAssignmentRequest{RequestID: requestID, Assistant: "codex", ProjectDir: t.TempDir(),
-		Label: "Board item", Assignment: Assignment{Objective: "o", Scope: "s", Constraints: "c",
+func codexRootRequest(t *testing.T, requestID string) brokerstate.RootAssignmentRequest {
+	return brokerstate.RootAssignmentRequest{RequestID: requestID, Assistant: "codex", ProjectDir: t.TempDir(),
+		Label: "Board item", Assignment: model.Assignment{Objective: "o", Scope: "s", Constraints: "c",
 			RelevantReferences: "r", Acceptance: "a"}}
 }
 
@@ -50,15 +52,15 @@ func TestACodexRootAtItsFirstScreenDialogIsBriefedOnceThePersonAnswers(t *testin
 	}
 	tab := &changingScreen{name: "codex-update"}
 	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return tab.read(t), id == "%90" }
-	var settled []RootAssignment
-	b.Outbox.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { settled = append(settled, a) }
+	var settled []model.RootAssignment
+	b.Outbox.RootAssignmentSettled = func(_ context.Context, a model.RootAssignment) { settled = append(settled, a) }
 
 	req := codexRootRequest(t, "c9100001-0000-4000-8000-000000000001")
 	a, _, err := b.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.State != AssignmentAwaitingDialog || a.AwaitingDialogSince == 0 || a.Failure != "" {
+	if a.State != model.AssignmentAwaitingDialog || a.AwaitingDialogSince == 0 || a.Failure != "" {
 		t.Fatalf("a Root whose first screen is a dialog is %q (failure %q), want awaiting_dialog", a.State, a.Failure)
 	}
 	if keys.count("%90") != 0 {
@@ -83,7 +85,7 @@ func TestACodexRootAtItsFirstScreenDialogIsBriefedOnceThePersonAnswers(t *testin
 	if keys.count("%90") != 1 || !strings.Contains(keys.lines["%90"][0], a.BriefPath) {
 		t.Fatalf("the assignment was typed %v, want once, naming %s", keys.lines["%90"], a.BriefPath)
 	}
-	if len(settled) != 1 || settled[0].State != AssignmentBriefed || settled[0].ID != a.ID {
+	if len(settled) != 1 || settled[0].State != model.AssignmentBriefed || settled[0].ID != a.ID {
 		t.Fatalf("the settlement reported %+v", settled)
 	}
 	b.Pass(ctx)
@@ -102,11 +104,11 @@ func TestARootLeftAtADialogFailsWhenItsTabIsClosed(t *testing.T) {
 		return []session.Session{{ID: "%91", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 	}
 	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return screen(t, "codex-update"), id == "%91" }
-	var settled []RootAssignment
-	b.Outbox.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { settled = append(settled, a) }
+	var settled []model.RootAssignment
+	b.Outbox.RootAssignmentSettled = func(_ context.Context, a model.RootAssignment) { settled = append(settled, a) }
 	req := codexRootRequest(t, "c9100002-0000-4000-8000-000000000002")
 	a, _, err := b.OpenRootAssignment(ctx, req.RequestID, req)
-	if err != nil || a.State != AssignmentAwaitingDialog {
+	if err != nil || a.State != model.AssignmentAwaitingDialog {
 		t.Fatalf("%+v %v", a, err)
 	}
 
@@ -124,7 +126,7 @@ func TestARootLeftAtADialogFailsWhenItsTabIsClosed(t *testing.T) {
 		return session.Inventory{Sessions: others, Complete: true, Sources: map[string]bool{"tmux": true}}
 	}
 	b.Pass(ctx)
-	if len(settled) != 1 || settled[0].State != AssignmentFailed || settled[0].Failure != rootDialogClosedFailure {
+	if len(settled) != 1 || settled[0].State != model.AssignmentFailed || settled[0].Failure != rootDialogClosedFailure {
 		t.Fatalf("the closed tab settled %+v", settled)
 	}
 	if keys.count("%91") != 0 {

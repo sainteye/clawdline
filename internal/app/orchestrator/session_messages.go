@@ -22,11 +22,7 @@ import (
 
 const messageTextLimit = 100_000
 
-type Message = outboxsvc.Message
-
 type messageSource = outboxsvc.MessageSource
-
-const ScopeMessages = outboxsvc.ScopeMessages
 
 // Relay types one session's message into another's composer — once per
 // Idempotency-Key.
@@ -51,17 +47,17 @@ const ScopeMessages = outboxsvc.ScopeMessages
 // effect recorded with the receipt — so a daemon that dies after accepting a
 // message and before typing it types it after the restart, once, and a daemon
 // that dies mid-typing says "unknown" rather than typing it again.
-func (b *Broker) Relay(ctx context.Context, m Message, key string) (outboxsvc.Relayed, error) {
+func (b *Broker) Relay(ctx context.Context, m outboxsvc.Message, key string) (outboxsvc.Relayed, error) {
 	return b.relay(ctx, m, key, false)
 }
 
 // RemoteTaskNotice uses the same durable relay receipt for a machine-owned
 // completion wake. Only this internal caller may address its own Session.
 func (b *Broker) RemoteTaskNotice(ctx context.Context, sessionID, text, key string) (outboxsvc.Relayed, error) {
-	return b.relay(ctx, Message{From: sessionID, To: sessionID, Text: text}, key, true)
+	return b.relay(ctx, outboxsvc.Message{From: sessionID, To: sessionID, Text: text}, key, true)
 }
 
-func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf bool) (outboxsvc.Relayed, error) {
+func (b *Broker) relay(ctx context.Context, m outboxsvc.Message, key string, allowSelf bool) (outboxsvc.Relayed, error) {
 	return outboxsvc.Relay(ctx, b.messageRuntime(), m, key, allowSelf, messageTextLimit)
 }
 
@@ -69,7 +65,7 @@ func (b *Broker) messageRuntime() outboxsvc.MessageRuntime {
 	return outboxsvc.MessageRuntime{
 		Store: b.Store, Now: b.Now, Live: b.Live,
 		BotSource: func(ctx context.Context, id string) (session.Session, bool, bool) {
-			bot, ok := b.RunningBot(ctx, id)
+			bot, ok := b.Bots.RunningBot(ctx, id)
 			return bot.CallerSession(id), bot.PeerRequest, ok
 		},
 		SessionByTerminal: b.SessionByTerminal, Choosing: b.IsChoosing,
@@ -93,10 +89,6 @@ func (b *Broker) typeMessage(ctx context.Context, key requestreceipt.Key, source
 	return b.messageRuntime().TypeMessage(ctx, key, source, message, body, recordOverride)
 }
 
-func (b *Broker) Claimed(ctx context.Context, key requestreceipt.Key, claim requestreceipt.Claim) (outboxsvc.Relayed, error, bool) {
-	return outboxsvc.Claimed(ctx, b.Store, key, claim)
-}
-
 type messageDelivery struct{ b *Broker }
 
 func (d messageDelivery) SessionByTerminal(ctx context.Context, id string) (session.Session, bool) {
@@ -110,7 +102,12 @@ func (d messageDelivery) Choosing(ctx context.Context, id string) bool {
 func (d messageDelivery) Now() time.Time { return d.b.Now() }
 
 func (d messageDelivery) CheckRootWork(ctx context.Context, effect outboxsvc.MessageEffect, row session.Session) *model.Refusal {
-	return d.b.checkAssistantRootWorkMessage(ctx, effect, row)
+	root, err := d.b.RootAssignmentByID(ctx, effect.WorkRoot)
+	var matchRoot func(model.RootAssignment, session.Session) bool
+	if d.b.Sessions != nil {
+		matchRoot = d.b.Sessions.MatchRootWorkProcess
+	}
+	return botsvc.CheckRootWorkMessage(root, err, effect.WorkConversation, row, matchRoot)
 }
 
 func (d messageDelivery) CheckChildWork(ctx context.Context, effect outboxsvc.MessageEffect, key *requestreceipt.Key, row session.Session) *model.Refusal {
@@ -162,7 +159,7 @@ func (b *Broker) WhoAmI(ctx context.Context, conversationID string) (Identity, e
 	if err != nil {
 		var ref model.Refusal
 		if errors.As(err, &ref) && ref.Code == "conversation_not_found" {
-			if _, ok := b.RunningBot(ctx, conversationID); ok {
+			if _, ok := b.Bots.RunningBot(ctx, conversationID); ok {
 				return Identity{}, model.Refuse(http.StatusConflict, BotTurnHasNoTerminal,
 					"This Bot turn is recorded by the Bot runtime when it ends.")
 			}
@@ -197,31 +194,11 @@ func (b *Broker) LiveSession(ctx context.Context, conversationID string) (sessio
 	return s, nil
 }
 
-// BotCaller is a running Bot agent as the caller side of a route: a Session
-// row with the Bot's conversation, assistant, folder and name and no
-// terminal id. Only a conversation that no live terminal claims reaches it.
-func (b *Broker) BotCaller(ctx context.Context, conversationID string) (session.Session, bool) {
-	bot, ok := b.RunningBot(ctx, conversationID)
-	if !ok {
-		return session.Session{}, false
-	}
-	return bot.CallerSession(conversationID), true
-}
-
-func (b *Broker) RunningBot(ctx context.Context, conversationID string) (botsvc.BotCaller, bool) {
-	botAgent := b.botAgentFn()
-	if botAgent == nil || !brokerstate.IsLowercaseUUID(conversationID) {
-		return botsvc.BotCaller{}, false
-	}
-	bot, ok := botAgent(ctx, conversationID)
-	return bot, ok && bot.Assistant != ""
-}
-
 func (b *Broker) LiveCaller(ctx context.Context, conversationID string) (session.Session, error) {
 	s, err := b.LiveSession(ctx, conversationID)
 	var r model.Refusal
 	if err != nil && errors.As(err, &r) && r.Code == "session_not_found" {
-		if bot, ok := b.BotCaller(ctx, conversationID); ok {
+		if bot, ok := b.Bots.BotCaller(ctx, conversationID); ok {
 			return bot, nil
 		}
 	}
@@ -234,7 +211,7 @@ func (b *Broker) LiveRootCaller(ctx context.Context, conversationID string) (ses
 	s, err := b.LiveRootSession(ctx, conversationID)
 	var r model.Refusal
 	if err != nil && errors.As(err, &r) && r.Code == "session_not_found" {
-		if bot, ok := b.BotCaller(ctx, conversationID); ok {
+		if bot, ok := b.Bots.BotCaller(ctx, conversationID); ok {
 			return bot, nil
 		}
 	}
@@ -284,28 +261,25 @@ type SessionDelivery struct {
 	EvidenceCommits int                 `json:"delivery_evidence_commits,omitempty"`
 }
 
-// SessionDeliveryLanding names the commit and checkout to verify before an automatic close.
-type SessionDeliveryLanding = contract.BrokerSessionDeliveryLanding
-
 // ReportSessionDelivery records that a session's current turn delivered.
 func (b *Broker) ReportSessionDelivery(ctx context.Context, terminalID, summary string) (SessionDelivery, error) {
 	return b.ReportSessionDeliveryWithEvidence(ctx, terminalID, summary, "")
 }
 
 // ReportSessionDeliveryWithEvidence keeps the full document alongside the legacy sentence.
-func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminalID, summary, evidence string, landing ...SessionDeliveryLanding) (SessionDelivery, error) {
-	var proof SessionDeliveryLanding
+func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminalID, summary, evidence string, landing ...contract.BrokerSessionDeliveryLanding) (SessionDelivery, error) {
+	var proof contract.BrokerSessionDeliveryLanding
 	if len(landing) > 0 {
 		proof = landing[0]
 	}
 	return b.ReportSessionDeliveryWithClose(ctx, terminalID, summary, evidence, proof, session.EffectiveReportClose(session.ReportClose{}))
 }
 
-func (b *Broker) ReportSessionDeliveryWithClose(ctx context.Context, terminalID, summary, evidence string, proof SessionDeliveryLanding, close session.ReportClose) (SessionDelivery, error) {
+func (b *Broker) ReportSessionDeliveryWithClose(ctx context.Context, terminalID, summary, evidence string, proof contract.BrokerSessionDeliveryLanding, close session.ReportClose) (SessionDelivery, error) {
 	return b.ReportSessionDeliveryWithReport(ctx, terminalID, summary, evidence, proof, close, nil)
 }
 
-func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID, summary, evidence string, proof SessionDeliveryLanding, close session.ReportClose, reportFiles []session.ReportFile) (SessionDelivery, error) {
+func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID, summary, evidence string, proof contract.BrokerSessionDeliveryLanding, close session.ReportClose, reportFiles []session.ReportFile) (SessionDelivery, error) {
 	if close != session.EffectiveReportClose(session.ReportClose{}) && !session.ValidReportClose(close) {
 		return SessionDelivery{}, model.RefuseRaw(http.StatusBadRequest, "work_close_invalid", "work_close_invalid")
 	}
@@ -382,12 +356,12 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 	})
 	push, _ := json.Marshal(outboxsvc.CompletionPush{
 		Terminal: terminalID, Conversation: s.ConversationID, After: at, Summary: trimmed,
-		Language: b.notificationLanguage(), Tag: "session-delivery-" + terminalID,
+		Language: b.NotificationLanguage(), Tag: "session-delivery-" + terminalID,
 	})
 	rootDelivery := botsvc.RootDeliveryPayload{
 		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close, ReportFiles: reportMeta,
 	}
-	err = botsvc.RecordSessionDelivery(ctx, b.Store, b.ReportFilesRoot(), b.RunEffects, s, rootDelivery,
+	err = botsvc.RecordSessionDelivery(ctx, b.Store, b.ReportFilesRoot(), func(ctx context.Context, ids []int64) { b.RunRecorded(ctx, ids) }, s, rootDelivery,
 		checkedReports,
 		ledger.Event{Kind: "session.delivered", Subject: terminalID, Payload: payload},
 		ledger.Effect{Kind: outboxsvc.EffectSessionDeliveryPush, Subject: terminalID, Payload: push})

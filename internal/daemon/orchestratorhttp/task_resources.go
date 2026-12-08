@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -67,7 +67,7 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out, err := broker.UseCallbackGoCache(r.Context(), body.Callback)
-		if _, ok := err.(orchestrator.Refusal); ok {
+		if _, ok := err.(model.Refusal); ok {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
@@ -81,7 +81,7 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 		if !daemonports.DecodeClosed(w, r, &body, "owner_kind", "owner_id", "class") {
 			return
 		}
-		if err := broker.AdmitHeavyResources(r.Context()); err != nil {
+		if err := broker.ResourceService().AdmitHeavy(r.Context()); err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
@@ -141,7 +141,7 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 		if !daemonports.DecodeClosed(w, r, &body) {
 			return
 		}
-		err := broker.AdmitHeavyResources(r.Context())
+		err := broker.ResourceService().AdmitHeavy(r.Context())
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
@@ -157,7 +157,7 @@ func writeResourceResult(w http.ResponseWriter, r *http.Request, v any, err erro
 		var failure taskresources.Failure
 		if errors.As(err, &failure) {
 			diagnostic := failure.WithContext(r.Context(), "resource.operation", "").Diagnostic()
-			httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: 409, Code: failure.Code, Message: "Resource operation refused; inspect the reason and preserved data before retrying.", Extra: diagnostic.Fields()})
+			httptransport.WriteBrokerRefusal(w, model.Refusal{Status: 409, Code: failure.Code, Message: "Resource operation refused; inspect the reason and preserved data before retrying.", Extra: diagnostic.Fields()})
 			return
 		}
 		httptransport.WriteRefusal(w, 409, err.Error(), "Resource operation refused; inspect the reason and preserved data before retrying.")

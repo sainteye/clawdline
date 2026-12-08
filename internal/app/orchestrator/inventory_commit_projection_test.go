@@ -12,6 +12,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -25,10 +29,10 @@ func TestInventoryDoesNotCountHiddenSettledCommits(t *testing.T) {
 	}
 	for _, r := range records {
 		r.Worktree.Branch = "removed-delivery"
-		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -64,12 +68,12 @@ func TestInventoryDoesNotCountHiddenSettledCommits(t *testing.T) {
 func TestInventoryRetainsCommitBasedAdvice(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
-		landing         LandingState
+		landing         model.LandingState
 		branch          string
 		wantDo, wantWhy string
 	}{
-		{"empty merged disposal", LandingLanded, "main", DoDispose, WhyBranchEmpty},
-		{"missing pending branch", LandingPending, "removed-delivery", DoLandOrAbandon, "this machine could not count what its delivery branch carries, and an unknown count is not permission"},
+		{"empty merged disposal", model.LandingLanded, "main", beatsvc.DoDispose, beatsvc.WhyBranchEmpty},
+		{"missing pending branch", model.LandingPending, "removed-delivery", beatsvc.DoLandOrAbandon, "this machine could not count what its delivery branch carries, and an unknown count is not permission"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, ctx, repo := archivedInventory(t, 1)
@@ -78,14 +82,14 @@ func TestInventoryRetainsCommitBasedAdvice(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := records[0]
-			r.Landing = &Landing{State: tc.landing}
+			r.Landing = &brokerstate.Landing{State: tc.landing}
 			r.Worktree.Branch = tc.branch
-			if tc.landing == LandingLanded {
+			if tc.landing == model.LandingLanded {
 				r.Landing.Target = "main"
 			}
 			r.ChildTerminalID = "%77"
 			r.ChildBackend = "tmux"
-			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 			b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})

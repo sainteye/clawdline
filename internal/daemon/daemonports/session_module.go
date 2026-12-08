@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/app/terminals"
@@ -93,8 +94,8 @@ type SessionMediaRuntime struct {
 	SpecialLimits      func(session.Assistant, time.Time) *contract.SessionLimits
 	ReadModelCatalog   func(string) (mc.Catalog, error)
 	WhoAmI             func(context.Context, string) (orchestrator.Identity, error)
-	TaskRecord         func(context.Context, string) (orchestrator.Record, string, error)
-	LiveTasks          func(context.Context) ([]orchestrator.Record, error)
+	TaskRecord         func(context.Context, string) (brokerstate.Record, string, error)
+	LiveTasks          func(context.Context) ([]brokerstate.Record, error)
 	TaskPath           func(string) string
 	BotImageOutputs    func(string) (projectassistant.OutputTools, bool)
 	Receipted          func(http.ResponseWriter, *http.Request, receipt.Key, string, func(int) bool, func(http.ResponseWriter))

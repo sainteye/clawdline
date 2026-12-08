@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/notificationrule"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -359,15 +359,15 @@ func (w *Waiting) settle(ctx context.Context, key string, s session.Session, st 
 		title = clip(productcopy.Format(language, "model_capacity.title", map[string]string{"label": label}), 80)
 		body = productcopy.Format(language, "model_capacity.body", nil)
 	}
-	push, err := json.Marshal(orchestrator.WaitingPush{Key: key, Terminal: s.ID, Title: title, Body: body, Custom: custom,
+	push, err := json.Marshal(outboxsvc.WaitingPush{Key: key, Terminal: s.ID, Title: title, Body: body, Custom: custom,
 		Tag: tag, Reason: reason})
 	if err != nil {
 		return false, err
 	}
 	payload, _ := json.Marshal(map[string]any{"phase": WaitingPushed, "since": st.since.Unix(), "terminal": s.ID,
-		"push": orchestrator.EffectWaitingPush})
+		"push": outboxsvc.EffectWaitingPush})
 	ids, err := w.Store.AppendWithEffects(ctx, ledger.Event{Kind: WaitingEvent, Subject: key, Payload: payload},
-		ledger.Effect{Kind: orchestrator.EffectWaitingPush, Subject: key, Payload: push})
+		ledger.Effect{Kind: outboxsvc.EffectWaitingPush, Subject: key, Payload: push})
 	if err != nil {
 		return false, err
 	}

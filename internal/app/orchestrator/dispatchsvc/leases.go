@@ -12,6 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -322,9 +323,9 @@ func (b *Coordination) Acquire(ctx context.Context, req brokerstate.LeaseRequest
 			return change, nil
 		})
 		if err == nil && preparing != nil {
-			ready, prepErr := b.runtime.PreparedResourceLease(ctx, req, *preparing)
+			ready, prepErr := b.runtime.ResourceService().PreparedLease(ctx, req.RequestID, *preparing)
 			if prepErr != nil {
-				b.runtime.DropRefusedResourceWaiter(ctx, req, prepErr)
+				b.dropRefusedResourceWaiter(ctx, req, prepErr)
 				return LeaseAnswer{}, prepErr
 			}
 			if !ready {
@@ -344,7 +345,7 @@ func (b *Coordination) Acquire(ctx context.Context, req brokerstate.LeaseRequest
 		}
 		admissionContext := taskresources.WithCaller(ctx, "heavy.acquire", req.RequestID)
 		admissionContext = taskresources.WithCallback(admissionContext, req.CallbackTaskID)
-		if err = b.runtime.AdmitHeavyResources(admissionContext); err != nil {
+		if err = b.runtime.ResourceService().AdmitHeavy(admissionContext); err != nil {
 			return LeaseAnswer{}, err
 		}
 		admitted = true
@@ -363,6 +364,12 @@ func (b *Coordination) Acquire(ctx context.Context, req brokerstate.LeaseRequest
 	answer.Resource, answer.Key = req.Resource, key
 	answer.View, _ = b.leaseView(ctx, req.Resource, key)
 	return answer, nil
+}
+
+func (b *Coordination) dropRefusedResourceWaiter(ctx context.Context, req brokerstate.LeaseRequest, err error) {
+	if !resourcesvc.IsChangedMeasurementRefusal(err) {
+		_, _ = b.MoveOwnerLease(ctx, LeaseOwner{Resource: req.Resource, RequestID: req.RequestID}, "refused")
+	}
 }
 
 // leaseProofs reads the liveness of everybody holding or waiting for one

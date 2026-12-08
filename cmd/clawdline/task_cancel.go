@@ -13,7 +13,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -67,15 +68,15 @@ func cancelArgs(args []string) (cancelInvocation, error) {
 		return cancelInvocation{}, errors.New(cliCopy("misc", "task_cancel.id_required", "exactly one task id is required"))
 	}
 	id := strings.TrimSpace(words[0])
-	if !orchestrator.IsTaskID(id) {
+	if !model.IsTaskID(id) {
 		return cancelInvocation{}, fmt.Errorf(cliCopy("misc", "task_cancel.invalid_id", "%q is not a task id"), id)
 	}
 	r := strings.Join(strings.Fields(*reason), " ")
 	switch {
 	case r == "":
 		return cancelInvocation{}, errors.New(cliCopy("misc", "task_cancel.reason_required", `--reason is required: say why, e.g. --reason "wrong brief"`))
-	case len(r) > orchestrator.CancelReasonLimit:
-		return cancelInvocation{}, fmt.Errorf(cliCopy("misc", "task_cancel.reason_too_long", "--reason is %d bytes; at most %d"), len(r), orchestrator.CancelReasonLimit)
+	case len(r) > dispatchsvc.CancelReasonLimit:
+		return cancelInvocation{}, fmt.Errorf(cliCopy("misc", "task_cancel.reason_too_long", "--reason is %d bytes; at most %d"), len(r), dispatchsvc.CancelReasonLimit)
 	}
 	return cancelInvocation{port: *port, id: id, reason: r, conversation: strings.TrimSpace(*conversation),
 		key: strings.TrimSpace(*key)}, nil

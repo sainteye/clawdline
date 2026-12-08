@@ -18,6 +18,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	core "github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/browser"
@@ -66,9 +69,9 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 	}
 	s := New(cfg)
 	broker := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projectadapter.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(cfg.Dir), Git: git.New()},
+			Resources: resourcesvc.Service{Projects: projectadapter.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(cfg.Dir), Git: git.New()},
 		},
 	})
 	s.BindRuntime(Runtime{
@@ -122,10 +125,10 @@ func (s *testService) coreHandler() http.Handler {
 		)
 
 		s.coreBroker = coordination.NewBroker(s.store, s.cfg.Dir, s.cfg.Port, func(b *orchestrator.Broker) {
-			b.Bots.BotHost = orchestrator.BotLifecycleHostFuncs{OnBotAgent: s.BrokerBotAgent}
+			b.Bots.BotHost = botsvc.BotLifecycleHostFuncs[brokerstate.Record]{OnBotAgent: s.BrokerBotAgent}
 			b.Bots.CallbackDaemonEnv = func() map[string]string { return daemonports.CallbackDaemonEnv(s.cfg) }
 		})
-		s.t.Cleanup(func() { _ = s.coreBroker.CloseTaskResources() })
+		s.t.Cleanup(func() { _ = s.coreBroker.ResourceService().Close() })
 		coordination.BindRuntime(orchestratorhttp.Runtime{Broker: s.coreBroker, Store: s.store, StateDir: s.cfg.Dir})
 		settings.BindRuntime(configops.Runtime{Store: s.store, SetMachineSettings: s.SetProjectAssistantSettings})
 		projects.BindRuntime(daemonports.ProjectsOpsRuntime{Store: s.store})

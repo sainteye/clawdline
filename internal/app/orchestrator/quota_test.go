@@ -3,6 +3,8 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"strings"
 	"testing"
 	"time"
@@ -16,12 +18,12 @@ func TestAConstrainedAssistantWarnsAndDispatchesWithItsEvidence(t *testing.T) {
 	claudeAge, codexAge := int64(1200), int64(30)
 	claudeFresh, codexFresh := int64(900), int64(21600)
 	reads := 0
-	b.AssistantQuotas = func(at time.Time) ([]AssistantQuotaSnapshot, error) {
+	b.AssistantQuotas = func(at time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
 		reads++
 		if !at.Equal(now) {
 			t.Fatalf("quota read at %v, want %v", at, now)
 		}
-		return []AssistantQuotaSnapshot{
+		return []brokerstate.AssistantQuotaSnapshot{
 			{ID: "claude", Label: "Claude Code", Installed: true, Availability: "low",
 				ObservedAt: &claudeAt, AgeSeconds: &claudeAge, FreshForSeconds: &claudeFresh,
 				Stale: true, Detail: "5h 13%, 7d 87%; read 20m ago"},
@@ -33,7 +35,7 @@ func TestAConstrainedAssistantWarnsAndDispatchesWithItsEvidence(t *testing.T) {
 
 	id := "a1100000-0000-4000-8000-000000000001"
 	writeBrief(t, b, id, b.Dir, nil)
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("quota refused the dispatch: %v", err)
 	}
@@ -61,7 +63,7 @@ func TestAConstrainedAssistantWarnsAndDispatchesWithItsEvidence(t *testing.T) {
 
 	// A caller retrying an answer it did not receive gets the warning made
 	// from the stored evidence. It does not re-read accounts that have moved.
-	replayed, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: "not-used-on-replay"})
+	replayed, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: "not-used-on-replay"})
 	if err != nil || !replayed.Replayed || warningWithCode(replayed.Warnings, "assistant_quota_choice") == nil {
 		t.Fatalf("replay = %+v, err %v", replayed, err)
 	}
@@ -74,12 +76,12 @@ func TestAnUnreadableQuotaSaysSoWithoutBecomingAGate(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 21, 5, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
-	b.AssistantQuotas = func(time.Time) ([]AssistantQuotaSnapshot, error) {
+	b.AssistantQuotas = func(time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
 		return nil, errors.New("quota files could not be read")
 	}
 	id := "a1100000-0000-4000-8000-000000000002"
 	writeBrief(t, b, id, b.Dir, nil)
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("an unreadable quota refused the dispatch: %v", err)
 	}
@@ -99,7 +101,7 @@ func TestAnUnreadableQuotaSaysSoWithoutBecomingAGate(t *testing.T) {
 }
 
 func TestAnUnknownInstalledReadingIsNotSilent(t *testing.T) {
-	decision := &AssistantQuotaDecision{ReadAt: time.Now(), Assistants: []AssistantQuotaSnapshot{
+	decision := &brokerstate.AssistantQuotaDecision{ReadAt: time.Now(), Assistants: []brokerstate.AssistantQuotaSnapshot{
 		{ID: "claude", Label: "Claude Code", Installed: true, Availability: "ok", Detail: "5h 20%"},
 		{ID: "codex", Label: "Codex", Installed: true, Availability: "unknown",
 			Detail: "unknown: a record is there and could not be read", UnknownReason: "unreadable"},
@@ -110,7 +112,7 @@ func TestAnUnknownInstalledReadingIsNotSilent(t *testing.T) {
 	}
 }
 
-func warningWithCode(warnings []Warning, code string) *Warning {
+func warningWithCode(warnings []dispatchsvc.Warning, code string) *dispatchsvc.Warning {
 	for i := range warnings {
 		if warnings[i].Code == code {
 			return &warnings[i]

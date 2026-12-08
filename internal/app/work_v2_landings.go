@@ -4,7 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -51,13 +52,13 @@ const LandingStateUnknown = "unknown"
 func itemLandings(item work.ItemV2, rows []ledger.BrokerRow, roots []ledger.RootLanding) []ItemLandingV2 {
 	out := []ItemLandingV2{}
 	for _, row := range rows {
-		r, err := orchestrator.Decode(row.Record)
+		r, err := brokerstate.Decode(row.Record)
 		if err != nil {
 			out = append(out, ItemLandingV2{ID: row.ID, Source: LandingSourceTask, Task: row.ID, State: LandingStateUnknown})
 			continue
 		}
 		l := r.Landing
-		if l == nil || (l.State != orchestrator.LandingLanded && l.State != orchestrator.LandingIncorporated) {
+		if l == nil || (l.State != model.LandingLanded && l.State != model.LandingIncorporated) {
 			continue
 		}
 		repo := l.Repo
@@ -71,7 +72,7 @@ func itemLandings(item work.ItemV2, rows []ledger.BrokerRow, roots []ledger.Root
 			Repository: repo, Target: l.Target, Commit: l.Commit, TargetCommit: l.TargetCommit, RecordedAt: l.At})
 	}
 	for _, l := range roots {
-		out = append(out, ItemLandingV2{ID: l.ID, Source: LandingSourceRoot, State: string(orchestrator.LandingLanded),
+		out = append(out, ItemLandingV2{ID: l.ID, Source: LandingSourceRoot, State: string(model.LandingLanded),
 			Repository: l.Repository, Target: l.Target, Commit: l.Commit, TargetCommit: l.TargetCommit,
 			Remote: l.Remote, RemoteCommit: l.RemoteCommit, RecordedAt: l.RecordedAt})
 	}

@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -138,7 +139,7 @@ func (s *Service) TaskPage(ctx context.Context, cursor, limit int) (contract.Tas
 
 // ownTaskRows is the broker's tasks as the list's rows: every unreadable row,
 // then the records, in the order given.
-func (s *Service) ownTaskRows(unreadable []orchestrator.Unreadable, records []orchestrator.Record, screen []ownrecords.OnScreen) []contract.TaskRow {
+func (s *Service) ownTaskRows(unreadable []outboxsvc.Unreadable, records []brokerstate.Record, screen []ownrecords.OnScreen) []contract.TaskRow {
 	own := []contract.TaskRow{}
 	for _, u := range unreadable {
 		dir := u.ID
@@ -152,7 +153,7 @@ func (s *Service) ownTaskRows(unreadable []orchestrator.Unreadable, records []or
 			Assistant:  contract.Assistant(u.Assistant),
 			ProjectDir: u.Project,
 			Claims:     []string{},
-			State:      contract.TaskState(orchestrator.StateUnreadable),
+			State:      contract.TaskState(brokerstate.StateUnreadable),
 			Created:    created,
 			CreatedAt:  created,
 			Dir:        dir,
@@ -197,7 +198,7 @@ func pageWindow(limit int) int {
 	return limit
 }
 
-func callbackIntentOf(t orchestrator.Record) string {
+func callbackIntentOf(t brokerstate.Record) string {
 	if t.Callback == nil {
 		return ""
 	}

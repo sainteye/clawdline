@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -26,8 +28,8 @@ func TestADispatchWhoseModelIsNotOfferedIsRefusedBeforeAnythingOpens(t *testing.
 		return false, []string{"synthetic-neon", "synthetic-argon"}
 	}
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": string(session.AssistantClaude)})
-	_, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
-	var r Refusal
+	_, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	var r orchmodel.Refusal
 	if !errors.As(err, &r) || r.Code != "model_not_offered" || r.Extra["model"] != "synthetic-gone-high" ||
 		!slices.Equal(r.Extra["available"].([]string), []string{"synthetic-neon", "synthetic-argon"}) {
 		t.Fatalf("refusal=%#v", err)
@@ -48,8 +50,8 @@ func TestADispatchWhoseModelIsNotOfferedIsRefusedBeforeAnythingOpens(t *testing.
 			{ID: launcher.pane, Assistant: session.AssistantClaude},
 		}
 	}
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
-	if err != nil || out.Record.State != StateSpawning || launcher.opened != 1 {
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	if err != nil || out.Record.State != orchmodel.StateSpawning || launcher.opened != 1 {
 		t.Fatalf("offered model: state=%v error=%v opened=%d", out.Record.State, err, launcher.opened)
 	}
 }

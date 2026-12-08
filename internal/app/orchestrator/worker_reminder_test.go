@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -84,16 +86,16 @@ func TestRecordWorkerReminderDeduplicatesPerRoundAndResetsOnNextRound(t *testing
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
-	var delivered []WorkerReminder
-	testBridge(b).OnWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
+	var delivered []botsvc.WorkerReminder
+	testBridge(b).OnWorkReminded = func(_ context.Context, d botsvc.WorkerReminder, _ model.AssistantOwner) error {
 		delivered = append(delivered, d)
 		return nil
 	}
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 
-	d1 := WorkerReminder{
+	d1 := botsvc.WorkerReminder{
 		TaskID: r.ID, Round: 1, Conversation: r.ChildConversationID,
-		Conditions: WorkerUnreportedIdle, State: session.StateIdle,
+		Conditions: model.WorkerUnreportedIdle, State: session.StateIdle,
 		Tail: "Done but forgot task finish", Language: "zh-Hant", At: now,
 	}
 	for range 2 {
@@ -101,16 +103,16 @@ func TestRecordWorkerReminderDeduplicatesPerRoundAndResetsOnNextRound(t *testing
 			t.Fatal(err)
 		}
 	}
-	if len(delivered) != 1 || delivered[0].Round != 1 || delivered[0].Conditions != WorkerUnreportedIdle {
+	if len(delivered) != 1 || delivered[0].Round != 1 || delivered[0].Conditions != model.WorkerUnreportedIdle {
 		t.Fatalf("round 1 reminders: %+v", delivered)
 	}
 
 	// Once round 1 is reported (awaiting dispatcher without delivery_unknown),
 	// child reminders are ineligible.
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
-	if err := b.RecordWorkerReminder(ctx, WorkerReminder{
+	if err := b.RecordWorkerReminder(ctx, botsvc.WorkerReminder{
 		TaskID: r.ID, Round: 1, Conversation: r.ChildConversationID,
-		Conditions: WorkerUnreportedStuck, State: session.StateWorking, Language: "en", At: now,
+		Conditions: model.WorkerUnreportedStuck, State: session.StateWorking, Language: "en", At: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -125,9 +127,9 @@ func TestRecordWorkerReminderDeduplicatesPerRoundAndResetsOnNextRound(t *testing
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Round 2.", "r2-unknown"); refusalCode(err) != "work_message_delivery_unconfirmed" {
 		t.Fatalf("expected delivery_unconfirmed, got %v", err)
 	}
-	d2 := WorkerReminder{
+	d2 := botsvc.WorkerReminder{
 		TaskID: r.ID, Round: 2, Conversation: r.ChildConversationID,
-		Conditions: WorkerUnreportedDeliveryUnknown, State: session.StateIdle,
+		Conditions: model.WorkerUnreportedDeliveryUnknown, State: session.StateIdle,
 		DeliveryUnknown: true, Tail: "Still on round 1", Language: "zh-Hant", At: now.Add(3 * time.Minute),
 	}
 	for range 2 {
@@ -135,7 +137,7 @@ func TestRecordWorkerReminderDeduplicatesPerRoundAndResetsOnNextRound(t *testing
 			t.Fatal(err)
 		}
 	}
-	if len(delivered) != 2 || delivered[1].Round != 2 || delivered[1].Conditions != WorkerUnreportedDeliveryUnknown || !delivered[1].DeliveryUnknown {
+	if len(delivered) != 2 || delivered[1].Round != 2 || delivered[1].Conditions != model.WorkerUnreportedDeliveryUnknown || !delivered[1].DeliveryUnknown {
 		t.Fatalf("round 2 delivery_unknown reminder: %+v", delivered)
 	}
 }
@@ -145,14 +147,14 @@ func TestWorkerReminderSkippedWhenReportArrivesBeforeOutboxDelivery(t *testing.T
 	now := time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	attempts := 0
-	testBridge(b).OnWorkReminded = func(context.Context, WorkerReminder, AssistantOwner) error {
+	testBridge(b).OnWorkReminded = func(context.Context, botsvc.WorkerReminder, model.AssistantOwner) error {
 		attempts++
 		return errors.New("temporary host unavailability")
 	}
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
-	if err := b.RecordWorkerReminder(ctx, WorkerReminder{
+	if err := b.RecordWorkerReminder(ctx, botsvc.WorkerReminder{
 		TaskID: r.ID, Round: 1, Conversation: r.ChildConversationID,
-		Conditions: WorkerUnreportedIdle, State: session.StateIdle,
+		Conditions: model.WorkerUnreportedIdle, State: session.StateIdle,
 		Language: "zh-Hant", At: now,
 	}); err != nil {
 		t.Fatal(err)

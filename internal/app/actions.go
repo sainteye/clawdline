@@ -15,7 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/lane"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -491,7 +491,7 @@ func questionOnScreen(s session.Session) error {
 // nothing more and is the Refusal's Cause. The completion notice is the one
 // caller: it clears a Claude Code root's composer through the CLI's own stash
 // (orchestrator stash.go).
-func (a Actions) SendPrepared(ctx context.Context, id, text string, prepare orchestrator.Prepare) (session.Session, error) {
+func (a Actions) SendPrepared(ctx context.Context, id, text string, prepare outboxsvc.Prepare) (session.Session, error) {
 	ctx = ports.Asked(ctx)
 	if text == "" {
 		return session.Session{}, Refusal{Code: "empty_text", Detail: "there is nothing to type",

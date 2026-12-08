@@ -8,18 +8,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func testBridge(b *Broker) *AssistantBridgeFuncs {
-	if f, ok := b.Bots.AssistantBridge.(*AssistantBridgeFuncs); ok && f != nil {
+func testBridge(b *Broker) *botsvc.AssistantBridgeFuncs {
+	if f, ok := b.Bots.AssistantBridge.(*botsvc.AssistantBridgeFuncs); ok && f != nil {
 		return f
 	}
-	f := &AssistantBridgeFuncs{}
+	f := &botsvc.AssistantBridgeFuncs{}
 	if b.Bots.AssistantBridge != nil {
 		base := b.Bots.AssistantBridge
 		f.OnWorkChanged = base.WorkChanged
@@ -37,11 +39,11 @@ func testBridge(b *Broker) *AssistantBridgeFuncs {
 	return f
 }
 
-func testBotHost(b *Broker) *BotLifecycleHostFuncs {
-	if f, ok := b.Bots.BotHost.(*BotLifecycleHostFuncs); ok && f != nil {
+func testBotHost(b *Broker) *botsvc.BotLifecycleHostFuncs[brokerstate.Record] {
+	if f, ok := b.Bots.BotHost.(*botsvc.BotLifecycleHostFuncs[brokerstate.Record]); ok && f != nil {
 		return f
 	}
-	f := &BotLifecycleHostFuncs{}
+	f := &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{}
 	if b.Bots.BotHost != nil {
 		base := b.Bots.BotHost
 		f.OnBotAgent = base.BotAgent
@@ -55,33 +57,43 @@ func testBotHost(b *Broker) *BotLifecycleHostFuncs {
 
 type customTypedNilBridge struct{}
 
-func (*customTypedNilBridge) WorkChanged(context.Context, AssistantWorkSnapshot) error   { return nil }
-func (*customTypedNilBridge) WorkCompleted(context.Context, AssistantWorkSnapshot) error { return nil }
-func (*customTypedNilBridge) WorkCloseBlocked(context.Context, WorkCloseBlocked) error   { return nil }
-func (*customTypedNilBridge) WorkReminded(context.Context, WorkerReminder, AssistantOwner) error {
+func (*customTypedNilBridge) WorkChanged(context.Context, botsvc.AssistantWorkSnapshot) error {
 	return nil
 }
-func (*customTypedNilBridge) RootChanged(context.Context, string) error                  { return nil }
-func (*customTypedNilBridge) RootDelivered(context.Context, AssistantRootDelivery) error { return nil }
-func (*customTypedNilBridge) RootReminded(context.Context, RootReminder, RootBotOwner) error {
+func (*customTypedNilBridge) WorkCompleted(context.Context, botsvc.AssistantWorkSnapshot) error {
 	return nil
 }
-func (*customTypedNilBridge) RootClosed(context.Context, AssistantRootClosure) error { return nil }
-func (*customTypedNilBridge) LegacyRootOpener(context.Context, RootBotOwner) (pa.Turn, error) {
+func (*customTypedNilBridge) WorkCloseBlocked(context.Context, botsvc.WorkCloseBlocked) error {
+	return nil
+}
+func (*customTypedNilBridge) WorkReminded(context.Context, botsvc.WorkerReminder, model.AssistantOwner) error {
+	return nil
+}
+func (*customTypedNilBridge) RootChanged(context.Context, string) error { return nil }
+func (*customTypedNilBridge) RootDelivered(context.Context, botsvc.AssistantRootDelivery) error {
+	return nil
+}
+func (*customTypedNilBridge) RootReminded(context.Context, botsvc.RootReminder, model.RootBotOwner) error {
+	return nil
+}
+func (*customTypedNilBridge) RootClosed(context.Context, botsvc.AssistantRootClosure) error {
+	return nil
+}
+func (*customTypedNilBridge) LegacyRootOpener(context.Context, model.RootBotOwner) (pa.Turn, error) {
 	return pa.Turn{}, nil
 }
 func (*customTypedNilBridge) IsPeerOriginTurn(context.Context, pa.BotKey, string) bool { return true }
 
 type customTypedNilBotHost struct{}
 
-func (*customTypedNilBotHost) BotAgent(context.Context, string) (BotCaller, bool) {
-	return BotCaller{}, true
+func (*customTypedNilBotHost) BotAgent(context.Context, string) (botsvc.BotCaller, bool) {
+	return botsvc.BotCaller{}, true
 }
-func (*customTypedNilBotHost) CloseBotRoot(context.Context, RootAssignment) error { return nil }
-func (*customTypedNilBotHost) CancelBotRoot(context.Context, RootAssignment, string) error {
+func (*customTypedNilBotHost) CloseBotRoot(context.Context, model.RootAssignment) error { return nil }
+func (*customTypedNilBotHost) CancelBotRoot(context.Context, model.RootAssignment, string) error {
 	return nil
 }
-func (*customTypedNilBotHost) CloseBotChild(context.Context, Record) error { return nil }
+func (*customTypedNilBotHost) CloseBotChild(context.Context, brokerstate.Record) error { return nil }
 
 func TestBrokerAssistantPortsFailClosedWhenUnwiredOrTypedNil(t *testing.T) {
 	ctx := context.Background()
@@ -89,32 +101,32 @@ func TestBrokerAssistantPortsFailClosedWhenUnwiredOrTypedNil(t *testing.T) {
 		name   string
 		broker *Broker
 	}{
-		{name: "nil broker", broker: nil},
+		{name: "nil bots service", broker: &Broker{}},
 		{name: "nil ports", broker: New(Config{})},
 		{name: "empty funcs structs", broker: New(Config{
-			Bots: &BotService{AssistantBridge: AssistantBridgeFuncs{}, BotHost: BotLifecycleHostFuncs{}},
+			Bots: &botsvc.Service[brokerstate.Record]{AssistantBridge: botsvc.AssistantBridgeFuncs{}, BotHost: botsvc.BotLifecycleHostFuncs[brokerstate.Record]{}},
 		})},
 		{name: "typed nil funcs pointers", broker: New(Config{
-			Bots: &BotService{AssistantBridge: (*AssistantBridgeFuncs)(nil), BotHost: (*BotLifecycleHostFuncs)(nil)},
+			Bots: &botsvc.Service[brokerstate.Record]{AssistantBridge: (*botsvc.AssistantBridgeFuncs)(nil), BotHost: (*botsvc.BotLifecycleHostFuncs[brokerstate.Record])(nil)},
 		})},
 		{name: "arbitrary typed nil port pointers", broker: New(Config{
-			Bots: &BotService{AssistantBridge: (*customTypedNilBridge)(nil), BotHost: (*customTypedNilBotHost)(nil)},
+			Bots: &botsvc.Service[brokerstate.Record]{AssistantBridge: (*customTypedNilBridge)(nil), BotHost: (*customTypedNilBotHost)(nil)},
 		})},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			b := tc.broker
-			if b.workChangedSink() != nil || b.workCompletedSink() != nil ||
-				b.workCloseBlockedSink() != nil || b.workRemindedSink() != nil ||
-				b.RootChangedSink() != nil || b.RootDeliveredSink() != nil ||
-				b.rootRemindedSink() != nil || b.RootClosedSink() != nil ||
-				b.legacyRootOpenerFn() != nil {
+			if b.Bots.WorkChangedSink() != nil || b.Bots.WorkCompletedSink() != nil ||
+				b.Bots.WorkCloseBlockedSink() != nil || b.Bots.WorkRemindedSink() != nil ||
+				b.Bots.RootChangedSink() != nil || b.Bots.RootDeliveredSink() != nil ||
+				b.Bots.RootRemindedSink() != nil || b.Bots.RootClosedSink() != nil ||
+				b.Bots.LegacyRootOpenerFn() != nil {
 				t.Fatal("unwired AssistantBridge exposed a non-nil sink")
 			}
-			if b.isPeerOriginTurn(ctx, pa.BotKey{MachineID: "m", BotID: "b"}, "turn-1") {
+			if b.Bots.IsPeerOriginTurn(ctx, pa.BotKey{MachineID: "m", BotID: "b"}, "turn-1") {
 				t.Fatal("unwired AssistantBridge reported peer origin = true")
 			}
-			if b.botAgentFn() != nil || b.closeBotRootFn() != nil || b.CancelBotRootFn() != nil || b.closeBotChildFn() != nil {
+			if b.Bots.BotAgentFn() != nil || b.Bots.CloseBotRootFn() != nil || b.Bots.CancelBotRootFn() != nil || b.Bots.CloseBotChildFn() != nil {
 				t.Fatal("unwired BotHost exposed a non-nil lifecycle callback")
 			}
 		})
@@ -122,21 +134,21 @@ func TestBrokerAssistantPortsFailClosedWhenUnwiredOrTypedNil(t *testing.T) {
 }
 
 type overridingBridgeWrapper struct {
-	AssistantBridgeFuncs
+	botsvc.AssistantBridgeFuncs
 	completedCalls int
 }
 
-func (w *overridingBridgeWrapper) WorkCompleted(context.Context, AssistantWorkSnapshot) error {
+func (w *overridingBridgeWrapper) WorkCompleted(context.Context, botsvc.AssistantWorkSnapshot) error {
 	w.completedCalls++
 	return nil
 }
 
 type overridingBotHostWrapper struct {
-	BotLifecycleHostFuncs
+	botsvc.BotLifecycleHostFuncs[brokerstate.Record]
 	cancelCalls int
 }
 
-func (w *overridingBotHostWrapper) CancelBotRoot(context.Context, RootAssignment, string) error {
+func (w *overridingBotHostWrapper) CancelBotRoot(context.Context, model.RootAssignment, string) error {
 	w.cancelCalls++
 	return nil
 }
@@ -146,25 +158,25 @@ func TestEmbeddedFuncsWrapperOverridesAreDispatched(t *testing.T) {
 	bw := &overridingBridgeWrapper{}
 	hw := &overridingBotHostWrapper{}
 	b := New(Config{
-		Bots: &BotService{AssistantBridge: bw, BotHost: hw},
+		Bots: &botsvc.Service[brokerstate.Record]{AssistantBridge: bw, BotHost: hw},
 	})
 
-	sink := b.workCompletedSink()
+	sink := b.Bots.WorkCompletedSink()
 	if sink == nil {
 		t.Fatal("overridingBridgeWrapper returned nil workCompletedSink")
 	}
-	if err := sink(ctx, AssistantWorkSnapshot{}); err != nil {
+	if err := sink(ctx, botsvc.AssistantWorkSnapshot{}); err != nil {
 		t.Fatalf("overriding WorkCompleted failed: %v", err)
 	}
 	if bw.completedCalls != 1 {
 		t.Fatalf("overriding WorkCompleted calls = %d, want 1", bw.completedCalls)
 	}
 
-	cancelFn := b.CancelBotRootFn()
+	cancelFn := b.Bots.CancelBotRootFn()
 	if cancelFn == nil {
 		t.Fatal("overridingBotHostWrapper returned nil cancelBotRootFn")
 	}
-	if err := cancelFn(ctx, RootAssignment{}, "stop"); err != nil {
+	if err := cancelFn(ctx, model.RootAssignment{}, "stop"); err != nil {
 		t.Fatalf("overriding CancelBotRoot failed: %v", err)
 	}
 	if hw.cancelCalls != 1 {
@@ -174,49 +186,49 @@ func TestEmbeddedFuncsWrapperOverridesAreDispatched(t *testing.T) {
 
 func TestAssistantBridgeFuncsUnsetSlotsReturnExplicitErrors(t *testing.T) {
 	ctx := context.Background()
-	var empty AssistantBridgeFuncs
-	if !errors.Is(empty.WorkChanged(ctx, AssistantWorkSnapshot{}), ErrAssistantBridgeUnavailable) {
+	var empty botsvc.AssistantBridgeFuncs
+	if !errors.Is(empty.WorkChanged(ctx, botsvc.AssistantWorkSnapshot{}), botsvc.ErrAssistantBridgeUnavailable) {
 		t.Fatal("WorkChanged did not return ErrAssistantBridgeUnavailable")
 	}
-	if !errors.Is(empty.WorkCompleted(ctx, AssistantWorkSnapshot{}), ErrAssistantBridgeUnavailable) {
+	if !errors.Is(empty.WorkCompleted(ctx, botsvc.AssistantWorkSnapshot{}), botsvc.ErrAssistantBridgeUnavailable) {
 		t.Fatal("WorkCompleted did not return ErrAssistantBridgeUnavailable")
 	}
-	if !errors.Is(empty.WorkCloseBlocked(ctx, WorkCloseBlocked{}), ErrAssistantBridgeUnavailable) {
+	if !errors.Is(empty.WorkCloseBlocked(ctx, botsvc.WorkCloseBlocked{}), botsvc.ErrAssistantBridgeUnavailable) {
 		t.Fatal("WorkCloseBlocked did not return ErrAssistantBridgeUnavailable")
 	}
-	if !errors.Is(empty.WorkReminded(ctx, WorkerReminder{}, AssistantOwner{}), ErrAssistantBridgeUnavailable) {
+	if !errors.Is(empty.WorkReminded(ctx, botsvc.WorkerReminder{}, model.AssistantOwner{}), botsvc.ErrAssistantBridgeUnavailable) {
 		t.Fatal("WorkReminded did not return ErrAssistantBridgeUnavailable")
 	}
-	if !errors.Is(empty.RootChanged(ctx, "a"), ErrAssistantBridgeUnavailable) {
+	if !errors.Is(empty.RootChanged(ctx, "a"), botsvc.ErrAssistantBridgeUnavailable) {
 		t.Fatal("RootChanged did not return ErrAssistantBridgeUnavailable")
 	}
-	if !errors.Is(empty.RootDelivered(ctx, AssistantRootDelivery{}), ErrAssistantBridgeUnavailable) {
+	if !errors.Is(empty.RootDelivered(ctx, botsvc.AssistantRootDelivery{}), botsvc.ErrAssistantBridgeUnavailable) {
 		t.Fatal("RootDelivered did not return ErrAssistantBridgeUnavailable")
 	}
-	if !errors.Is(empty.RootReminded(ctx, RootReminder{}, RootBotOwner{}), ErrAssistantBridgeUnavailable) {
+	if !errors.Is(empty.RootReminded(ctx, botsvc.RootReminder{}, model.RootBotOwner{}), botsvc.ErrAssistantBridgeUnavailable) {
 		t.Fatal("RootReminded did not return ErrAssistantBridgeUnavailable")
 	}
-	if !errors.Is(empty.RootClosed(ctx, AssistantRootClosure{}), ErrAssistantBridgeUnavailable) {
+	if !errors.Is(empty.RootClosed(ctx, botsvc.AssistantRootClosure{}), botsvc.ErrAssistantBridgeUnavailable) {
 		t.Fatal("RootClosed did not return ErrAssistantBridgeUnavailable")
 	}
-	if _, err := empty.LegacyRootOpener(ctx, RootBotOwner{}); !errors.Is(err, errRootOpenerUnknown) {
+	if _, err := empty.LegacyRootOpener(ctx, model.RootBotOwner{}); !errors.Is(err, errRootOpenerUnknown) {
 		t.Fatalf("LegacyRootOpener = %v, want errRootOpenerUnknown", err)
 	}
 	if empty.IsPeerOriginTurn(ctx, pa.BotKey{MachineID: "m", BotID: "b"}, "t") {
 		t.Fatal("IsPeerOriginTurn = true, want false")
 	}
 
-	var emptyHost BotLifecycleHostFuncs
+	var emptyHost botsvc.BotLifecycleHostFuncs[brokerstate.Record]
 	if _, ok := emptyHost.BotAgent(ctx, "conv"); ok {
 		t.Fatal("BotAgent admitted caller on empty host")
 	}
-	if !errors.Is(emptyHost.CloseBotRoot(ctx, RootAssignment{}), ErrBotHostUnavailable) {
+	if !errors.Is(emptyHost.CloseBotRoot(ctx, model.RootAssignment{}), botsvc.ErrBotHostUnavailable) {
 		t.Fatal("CloseBotRoot did not return ErrBotHostUnavailable")
 	}
-	if !errors.Is(emptyHost.CancelBotRoot(ctx, RootAssignment{}, "r"), ErrBotHostUnavailable) {
+	if !errors.Is(emptyHost.CancelBotRoot(ctx, model.RootAssignment{}, "r"), botsvc.ErrBotHostUnavailable) {
 		t.Fatal("CancelBotRoot did not return ErrBotHostUnavailable")
 	}
-	if !errors.Is(emptyHost.CloseBotChild(ctx, Record{}), ErrBotHostUnavailable) {
+	if !errors.Is(emptyHost.CloseBotChild(ctx, brokerstate.Record{}), botsvc.ErrBotHostUnavailable) {
 		t.Fatal("CloseBotChild did not return ErrBotHostUnavailable")
 	}
 }
@@ -225,33 +237,34 @@ func TestWorkChangedOnlyBridgeFallbackForNonContinuingTask(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Now().UTC()
 	id := "b0a10001-0000-4000-8000-000000000099"
-	r := Record{
-		Protocol:       Protocol,
+	r := brokerstate.Record{
+		Protocol:       brokerstate.Protocol,
 		ID:             id,
 		Assistant:      "claude",
 		Title:          "no-review child",
-		State:          StateSuccess,
+		State:          model.StateSuccess,
 		CreatedAt:      now,
 		FinishedAt:     now,
 		Claims:         []string{},
 		TimeoutMinutes: 60,
-		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{
 			Fence:                pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}},
 			TurnID:               "turn",
 			ContinueOnCompletion: false,
 		}},
 	}
-	if err := b.Save(ctx, r, HashSecret("s"), "task.finished"); err != nil {
+	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.finished"); err != nil {
 		t.Fatal(err)
 	}
 	var changedCalls atomic.Int32
-	b.Bots.AssistantBridge = &AssistantBridgeFuncs{
-		OnWorkChanged: func(context.Context, AssistantWorkSnapshot) error {
+	b.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
+		OnWorkChanged: func(context.Context, botsvc.AssistantWorkSnapshot) error {
 			changedCalls.Add(1)
 			return nil
 		},
 	}
-	res := runAssistantWorkCompleted(ctx, b, ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: id})
+	h, _ := b.effectHooks().Handler(botsvc.EffectAssistantWorkCompleted)
+	res := h.Run(ctx, ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: id})
 	if res.State != ledger.EffectDone || changedCalls.Load() != 1 {
 		t.Fatalf("fallback result = %+v, changedCalls = %d; want done, 1", res, changedCalls.Load())
 	}
@@ -270,12 +283,12 @@ func (l *stubKillLauncher) CloseTmuxSession(_ context.Context, pane, _ string) (
 func TestCancelRootLaunchFallsBackToTmuxLauncherWithoutCancelBotRoot(t *testing.T) {
 	launcher := &stubKillLauncher{}
 	b := New(Config{
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Launcher: launcher,
 		},
-		Bots: &BotService{BotHost: &BotLifecycleHostFuncs{}},
+		Bots: &botsvc.Service[brokerstate.Record]{BotHost: &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{}},
 	})
-	b.CloseCancelledRootSession(context.Background(), RootAssignment{ID: "r1"}, openedSession{Backend: "tmux", TerminalID: "%42"})
+	b.CloseCancelledRootSession(context.Background(), model.RootAssignment{ID: "r1"}, openedSession{Backend: "tmux", TerminalID: "%42"})
 	if len(launcher.closed) != 1 || launcher.closed[0] != "%42" {
 		t.Fatalf("tmux fallback closed = %v, want [%%42]", launcher.closed)
 	}
@@ -283,9 +296,9 @@ func TestCancelRootLaunchFallsBackToTmuxLauncherWithoutCancelBotRoot(t *testing.
 
 func TestAttachAssistantHostIsRaceFreeUnderConcurrentBrokerReads(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	auth, err := NewAssistantAuthority(AssistantAuthorityOptions{
-		Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) {
-			return AssistantCurrent{}, &pa.Failure{Code: pa.NotFound, Field: "bot"}
+	auth, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{
+		Current: func(context.Context, pa.BotKey) (botsvc.AssistantCurrent, error) {
+			return botsvc.AssistantCurrent{}, &pa.Failure{Code: pa.NotFound, Field: "bot"}
 		},
 		Clock: time.Now,
 	})
@@ -293,18 +306,18 @@ func TestAttachAssistantHostIsRaceFreeUnderConcurrentBrokerReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	var changed atomic.Int64
-	bridge := &AssistantBridgeFuncs{
-		OnWorkChanged: func(context.Context, AssistantWorkSnapshot) error {
+	bridge := &botsvc.AssistantBridgeFuncs{
+		OnWorkChanged: func(context.Context, botsvc.AssistantWorkSnapshot) error {
 			changed.Add(1)
 			return nil
 		},
 	}
-	ordinary := Record{ID: "ord-1", Assistant: "claude", State: StateBriefed}
-	botOwned := Record{
+	ordinary := brokerstate.Record{ID: "ord-1", Assistant: "claude", State: model.StateBriefed}
+	botOwned := brokerstate.Record{
 		ID:              "bot-1",
 		Assistant:       "claude",
-		State:           StateBriefed,
-		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "t1"}},
+		State:           model.StateBriefed,
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "t1"}},
 	}
 
 	var wg sync.WaitGroup
@@ -314,32 +327,32 @@ func TestAttachAssistantHostIsRaceFreeUnderConcurrentBrokerReads(t *testing.T) {
 		for range 50 {
 			b.PublishAssistantWork(ctx, ordinary)
 			b.PublishAssistantWork(ctx, botOwned)
-			_ = b.isPeerOriginTurn(ctx, pa.BotKey{MachineID: "m", BotID: "b"}, "t1")
+			_ = b.Bots.IsPeerOriginTurn(ctx, pa.BotKey{MachineID: "m", BotID: "b"}, "t1")
 		}
 	}()
 	go func() {
 		defer wg.Done()
 		for range 20 {
 			b.RecoverEffects(ctx)
-			_ = b.CurrentAssistantAuthority()
-			_ = b.CurrentAssistantBridge()
+			_ = b.Bots.CurrentAssistantAuthority()
+			_ = b.Bots.CurrentAssistantBridge()
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		if err := b.AttachAssistantHost(auth, bridge, nil); err != nil {
+		if err := b.Bots.AttachAssistantHost(auth, bridge, nil); err != nil {
 			t.Errorf("AttachAssistantHost failed: %v", err)
 		}
-		if err := b.AttachAssistantHost(auth, bridge, nil); err != nil {
+		if err := b.Bots.AttachAssistantHost(auth, bridge, nil); err != nil {
 			t.Errorf("idempotent AttachAssistantHost failed: %v", err)
 		}
-		if err := b.AttachAssistantHost(auth, &AssistantBridgeFuncs{}, nil); !errors.Is(err, ErrAssistantHostOwned) {
+		if err := b.Bots.AttachAssistantHost(auth, &botsvc.AssistantBridgeFuncs{}, nil); !errors.Is(err, botsvc.ErrAssistantHostOwned) {
 			t.Errorf("foreign AttachAssistantHost = %v, want ErrAssistantHostOwned", err)
 		}
 	}()
 	wg.Wait()
 
-	if b.CurrentAssistantAuthority() != auth || b.CurrentAssistantBridge() != bridge {
+	if b.Bots.CurrentAssistantAuthority() != auth || b.Bots.CurrentAssistantBridge() != bridge {
 		t.Fatal("attached host wiring did not persist")
 	}
 	// Ordinary tasks must remain completely unaffected by Bot host attachment.
@@ -348,9 +361,9 @@ func TestAttachAssistantHostIsRaceFreeUnderConcurrentBrokerReads(t *testing.T) {
 
 func TestAttachAssistantHostDoesNotPanicOnValueBridgeAndResetIsRaceFree(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	auth, err := NewAssistantAuthority(AssistantAuthorityOptions{
-		Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) {
-			return AssistantCurrent{}, &pa.Failure{Code: pa.NotFound, Field: "bot"}
+	auth, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{
+		Current: func(context.Context, pa.BotKey) (botsvc.AssistantCurrent, error) {
+			return botsvc.AssistantCurrent{}, &pa.Failure{Code: pa.NotFound, Field: "bot"}
 		},
 		Clock: time.Now,
 	})
@@ -359,46 +372,46 @@ func TestAttachAssistantHostDoesNotPanicOnValueBridgeAndResetIsRaceFree(t *testi
 	}
 	// Value-type AssistantBridgeFuncs contains func fields (uncomparable in Go);
 	// repeat attachment must return ErrAssistantHostOwned rather than panicking.
-	valBridge := AssistantBridgeFuncs{
-		OnWorkChanged: func(context.Context, AssistantWorkSnapshot) error { return nil },
+	valBridge := botsvc.AssistantBridgeFuncs{
+		OnWorkChanged: func(context.Context, botsvc.AssistantWorkSnapshot) error { return nil },
 	}
-	if err := b.AttachAssistantHost(auth, valBridge, nil); err != nil {
+	if err := b.Bots.AttachAssistantHost(auth, valBridge, nil); err != nil {
 		t.Fatalf("initial AttachAssistantHost(value bridge) failed: %v", err)
 	}
-	if err := b.AttachAssistantHost(auth, valBridge, nil); !errors.Is(err, ErrAssistantHostOwned) {
+	if err := b.Bots.AttachAssistantHost(auth, valBridge, nil); !errors.Is(err, botsvc.ErrAssistantHostOwned) {
 		t.Fatalf("repeat AttachAssistantHost(value bridge) = %v, want ErrAssistantHostOwned", err)
 	}
 
 	// ResetAssistantHost must not race with lock-free fallback readers and must
 	// allow subsequent re-attachment on the same Broker instance.
 	b2 := New(Config{
-		Bots: &BotService{AssistantAuthority: auth, AssistantBridge: &AssistantBridgeFuncs{}},
+		Bots: &botsvc.Service[brokerstate.Record]{AssistantAuthority: auth, AssistantBridge: &botsvc.AssistantBridgeFuncs{}},
 	})
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		for range 100 {
-			_ = b2.CurrentAssistantAuthority()
-			_ = b2.CurrentAssistantBridge()
-			_ = b2.isPeerOriginTurn(ctx, pa.BotKey{MachineID: "m", BotID: "b"}, "t1")
+			_ = b2.Bots.CurrentAssistantAuthority()
+			_ = b2.Bots.CurrentAssistantBridge()
+			_ = b2.Bots.IsPeerOriginTurn(ctx, pa.BotKey{MachineID: "m", BotID: "b"}, "t1")
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		ptrBridge := &AssistantBridgeFuncs{}
+		ptrBridge := &botsvc.AssistantBridgeFuncs{}
 		for range 50 {
-			b2.ResetAssistantHost()
-			_ = b2.AttachAssistantHost(auth, ptrBridge, nil)
+			b2.Bots.ResetAssistantHost()
+			_ = b2.Bots.AttachAssistantHost(auth, ptrBridge, nil)
 		}
 	}()
 	wg.Wait()
-	b2.ResetAssistantHost()
-	if b2.CurrentAssistantAuthority() != nil || b2.CurrentAssistantBridge() != nil {
+	b2.Bots.ResetAssistantHost()
+	if b2.Bots.CurrentAssistantAuthority() != nil || b2.Bots.CurrentAssistantBridge() != nil {
 		t.Fatal("ResetAssistantHost did not clear attached host wiring")
 	}
-	ptrBridge := &AssistantBridgeFuncs{}
-	if err := b2.AttachAssistantHost(auth, ptrBridge, nil); err != nil {
+	ptrBridge := &botsvc.AssistantBridgeFuncs{}
+	if err := b2.Bots.AttachAssistantHost(auth, ptrBridge, nil); err != nil {
 		t.Fatalf("AttachAssistantHost after ResetAssistantHost failed: %v", err)
 	}
 }

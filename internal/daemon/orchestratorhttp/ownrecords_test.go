@@ -7,8 +7,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -21,14 +21,14 @@ import (
 // the task's end. A later process in the same pane, or another assistant, is
 // somebody else — the controls, each of which a looser rule would pass.
 func TestAnOwnTaskIsTiedOnlyToItsOwnProcess(t *testing.T) {
-	r := orchestrator.Record{ID: "t1", Assistant: "claude", State: orchestrator.StateSuccess, ChildTerminalID: "%3",
+	r := brokerstate.Record{ID: "t1", Assistant: "claude", State: model.StateSuccess, ChildTerminalID: "%3",
 		ChildConversationID: "c",
 		CreatedAt:           time.Unix(990, 0), SpawnedAt: time.Unix(1000, 0), FinishedAt: time.Unix(2000, 0),
-		Landing: &orchestrator.Landing{State: orchestrator.LandingPending}}
+		Landing: &brokerstate.Landing{State: model.LandingPending}}
 	live := ownrecords.Live{TerminalID: "%3", TTY: "ttys003", Assistant: "claude", PID: 9,
 		ProcessStart: time.Unix(1001, 0), ConversationID: "c"}
 
-	got := ownTasks([]orchestrator.Record{r}, map[string]ownrecords.Live{"%3": live})[0]
+	got := ownTasks([]brokerstate.Record{r}, map[string]ownrecords.Live{"%3": live})[0]
 	if !got.TranscriptProven || got.ChildPID == nil || *got.ChildPID != 9 || *got.ChildSession != "c" {
 		t.Fatalf("the task's own child was not tied to it: %+v", got)
 	}
@@ -47,7 +47,7 @@ func TestAnOwnTaskIsTiedOnlyToItsOwnProcess(t *testing.T) {
 	} {
 		l := live
 		change(&l)
-		got := ownTasks([]orchestrator.Record{r}, map[string]ownrecords.Live{"%3": l})[0]
+		got := ownTasks([]brokerstate.Record{r}, map[string]ownrecords.Live{"%3": l})[0]
 		if got.TranscriptProven || got.ChildPID != nil {
 			t.Errorf("%s was taken for the task's child", name)
 		}
@@ -55,12 +55,12 @@ func TestAnOwnTaskIsTiedOnlyToItsOwnProcess(t *testing.T) {
 }
 
 func TestAFinishedTaskNeedsItsRecordedConversationToNameAChild(t *testing.T) {
-	r := orchestrator.Record{ID: "t1", Assistant: "codex", State: orchestrator.StateSuccess,
+	r := brokerstate.Record{ID: "t1", Assistant: "codex", State: model.StateSuccess,
 		ChildTerminalID: "%1", CreatedAt: time.Unix(990, 0), FinishedAt: time.Unix(2000, 0)}
 	live := ownrecords.Live{TerminalID: "%1", Assistant: "codex", PID: 9,
 		ProcessStart: time.Unix(1000, 0), ConversationID: "new-conversation"}
 	read := func() ownrecords.Task {
-		return ownTasks([]orchestrator.Record{r}, map[string]ownrecords.Live{"%1": live})[0]
+		return ownTasks([]brokerstate.Record{r}, map[string]ownrecords.Live{"%1": live})[0]
 	}
 	if got := read(); got.ChildSession != nil || got.TranscriptProven {
 		t.Fatalf("finished task without a recorded conversation borrowed the current one: %+v", got)
@@ -80,21 +80,21 @@ func TestAFinishedTaskNeedsItsRecordedConversationToNameAChild(t *testing.T) {
 // opened. A child whose process predates SpawnedAt by more than the tolerance
 // is still that task's child as long as it started after the task was created.
 func TestAChildStartedBeforeItsTabFinishedOpeningIsStillTheTasksChild(t *testing.T) {
-	r := orchestrator.Record{ID: "t2", Assistant: "codex", State: orchestrator.StateSuccess, ChildTerminalID: "%42",
+	r := brokerstate.Record{ID: "t2", Assistant: "codex", State: model.StateSuccess, ChildTerminalID: "%42",
 		ChildConversationID: "c2",
 		CreatedAt:           time.Unix(1000, 0), SpawnedAt: time.Unix(1021, 0), FinishedAt: time.Unix(1055, 0),
-		Landing: &orchestrator.Landing{State: orchestrator.LandingPending}}
+		Landing: &brokerstate.Landing{State: model.LandingPending}}
 	live := ownrecords.Live{TerminalID: "%42", TTY: "ttys009", Assistant: "codex", PID: 4242,
 		ProcessStart: time.Unix(1002, 0), ConversationID: "c2"}
 
-	got := ownTasks([]orchestrator.Record{r}, map[string]ownrecords.Live{"%42": live})[0]
+	got := ownTasks([]brokerstate.Record{r}, map[string]ownrecords.Live{"%42": live})[0]
 	if !got.TranscriptProven || got.ChildPID == nil || *got.ChildPID != 4242 {
 		t.Fatalf("a child that started while its tab was opening was not tied to its task: %+v", got)
 	}
 
 	older := live
 	older.ProcessStart = time.Unix(900, 0)
-	if got := ownTasks([]orchestrator.Record{r}, map[string]ownrecords.Live{"%42": older})[0]; got.TranscriptProven {
+	if got := ownTasks([]brokerstate.Record{r}, map[string]ownrecords.Live{"%42": older})[0]; got.TranscriptProven {
 		t.Fatal("a process from before the task existed was taken for its child")
 	}
 }
@@ -126,11 +126,11 @@ func TestOwnWaitsAreNamedByTheirTerminal(t *testing.T) {
 // Linux tmux reuses %0 after its server exits. An old launch record must
 // neither rename the replacement process nor make it a Feature Root.
 func TestReusedTmuxPaneDoesNotInheritOpenedSessionLabels(t *testing.T) {
-	var assignment orchestrator.RootAssignment
+	var assignment model.RootAssignment
 	if err := json.Unmarshal([]byte(`{"id":"root","assistant":"codex","label":"Original task","state":"briefed","executor":{"terminal_id":"%0","backend":"tmux","opened_at":1000},"briefed_at":1010}`), &assignment); err != nil {
 		t.Fatal(err)
 	}
-	var handoff orchestrator.Handoff
+	var handoff brokerstate.Handoff
 	if err := json.Unmarshal([]byte(`{"handoff_id":"handoff","assistant":"codex","title":"Original handoff","state":"delivered","opened":{"terminal_id":"%0","backend":"tmux","opened_at":1000},"delivered_at":1010}`), &handoff); err != nil {
 		t.Fatal(err)
 	}
@@ -153,8 +153,8 @@ func TestReusedTmuxPaneDoesNotInheritOpenedSessionLabels(t *testing.T) {
 			}
 			lives := []ownrecords.Live{live}
 			byTerminal := map[string]ownrecords.Live{"%0": live}
-			roots := ownAssignments([]orchestrator.RootAssignment{assignment}, byTerminal)
-			_, labels := ownHandoffs([]orchestrator.Handoff{handoff}, byTerminal)
+			roots := ownAssignments([]model.RootAssignment{assignment}, byTerminal)
+			_, labels := ownHandoffs([]brokerstate.Handoff{handoff}, byTerminal)
 			for name, snapshot := range map[string]ownrecords.Snapshot{
 				"root": (ownrecords.Snapshot{}).With(ownrecords.Own{RootAssignments: roots}), "handoff": (ownrecords.Snapshot{}).With(ownrecords.Own{HandoffLabels: labels}),
 			} {
@@ -183,27 +183,27 @@ func TestSessionLabelsIdentifyBotDispatchedTasks(t *testing.T) {
 	live := ownrecords.Live{TerminalID: "%1", Assistant: "claude", ConversationID: "current"}
 	for _, tc := range []struct {
 		name, title, child, schedule, want string
-		owner                              *orchestrator.AssistantOwner
+		owner                              *model.AssistantOwner
 		wantDispatch                       bool
 	}{
-		{"Bot dispatch", title, "current", "", "", &orchestrator.AssistantOwner{BotName: "Test dispatcher"}, true},
-		{"older Bot dispatch", "[Bot Task] " + title, "", "", "", &orchestrator.AssistantOwner{}, true},
-		{"reused pane", title, "previous", "", "", &orchestrator.AssistantOwner{}, false},
+		{"Bot dispatch", title, "current", "", "", &model.AssistantOwner{BotName: "Test dispatcher"}, true},
+		{"older Bot dispatch", "[Bot Task] " + title, "", "", "", &model.AssistantOwner{}, true},
+		{"reused pane", title, "previous", "", "", &model.AssistantOwner{}, false},
 		{"schedule", title, "current", "schedule", "[Task] " + title, nil, false},
 		{"ordinary dispatch", title, "current", "", title, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := orchestrator.Record{
+			r := brokerstate.Record{
 				ID:                  "task",
 				Title:               tc.title,
 				Assistant:           live.Assistant,
 				ChildTerminalID:     live.TerminalID,
 				ChildConversationID: tc.child,
-				State:               orchestrator.StateBriefed,
+				State:               model.StateBriefed,
 				RecordOwnership:     brokerstate.RecordOwnership{AssistantOwner: tc.owner},
 				RecordSchedule:      brokerstate.RecordSchedule{ScheduleID: tc.schedule},
 			}
-			snapshot := (ownrecords.Snapshot{}).With(ownrecords.Own{Tasks: ownTasks([]orchestrator.Record{r}, nil)})
+			snapshot := (ownrecords.Snapshot{}).With(ownrecords.Own{Tasks: ownTasks([]brokerstate.Record{r}, nil)})
 			titles := snapshot.TitleOf(live, "", []ownrecords.Live{live})
 			if got := daemonports.SessionRowLabel(session.Session{}, titles, ""); got != tc.want {
 				t.Fatalf("Session label = %q, want %q", got, tc.want)
@@ -224,22 +224,22 @@ func TestSessionLabelsIdentifyBotOpenedRoots(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		start        int64
-		owner        *orchestrator.RootBotOwner
+		owner        *model.RootBotOwner
 		wantLabel    string
 		wantDispatch bool
 	}{
-		{"Bot opened Root", 1001, &orchestrator.RootBotOwner{Fence: pa.Fence{Key: key}, BotName: "Test dispatcher"}, title, true},
-		{"reused pane", 2000, &orchestrator.RootBotOwner{Fence: pa.Fence{Key: key}, BotName: "Test dispatcher"}, "", false},
+		{"Bot opened Root", 1001, &model.RootBotOwner{Fence: pa.Fence{Key: key}, BotName: "Test dispatcher"}, title, true},
+		{"reused pane", 2000, &model.RootBotOwner{Fence: pa.Fence{Key: key}, BotName: "Test dispatcher"}, "", false},
 		{"ordinary Root", 1001, nil, title, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var assignment orchestrator.RootAssignment
+			var assignment model.RootAssignment
 			if err := json.Unmarshal([]byte(`{"id":"root","assistant":"codex","project_dir":"/project","label":"`+title+`","state":"briefed","executor":{"terminal_id":"%1","backend":"tmux","opened_at":1000},"briefed_at":1010}`), &assignment); err != nil {
 				t.Fatal(err)
 			}
 			assignment.BotOwner = tc.owner
 			live := ownrecords.Live{TerminalID: "%1", Assistant: "codex", PID: 9, ProcessStart: time.Unix(tc.start, 0), ConversationID: "current"}
-			roots := ownAssignments([]orchestrator.RootAssignment{assignment}, map[string]ownrecords.Live{"%1": live})
+			roots := ownAssignments([]model.RootAssignment{assignment}, map[string]ownrecords.Live{"%1": live})
 			snapshot := (ownrecords.Snapshot{}).With(ownrecords.Own{RootAssignments: roots})
 			titles := snapshot.TitleOf(live, "", []ownrecords.Live{live})
 			if got := daemonports.SessionRowLabel(session.Session{}, titles, ""); got != tc.wantLabel {

@@ -15,6 +15,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -31,9 +34,9 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 	defer st.Close()
 	dir := t.TempDir()
 	b := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
 	})
@@ -41,18 +44,18 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 	s.runtime.Media.TaskRecord = b.Record
 	ctx := context.Background()
 
-	settle := func(id string, leftovers []work.Leftover) orchestrator.Record {
+	settle := func(id string, leftovers []work.Leftover) brokerstate.Record {
 		t.Helper()
-		r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Kind: "custom", Assistant: "claude",
-			Title: "child " + id, ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
-			Root: &orchestrator.RootRef{SessionID: "root-conv", Assistant: "claude"}}
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Kind: "custom", Assistant: "claude",
+			Title: "child " + id, ProjectDir: "/p", State: model.StateBriefed, CreatedAt: time.Now(),
+			Root: &model.RootRef{SessionID: "root-conv", Assistant: "claude"}}
 		body, _ := json.Marshal(r)
 		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
-			State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: orchestrator.HashSecret("s"),
+			State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: brokerstate.HashSecret("s"),
 			Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}
-		out, err := b.Settle(ctx, id, orchestrator.StateSuccess, "done", &taskdir.Result{
+		out, err := b.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{
 			Status: "success", Summary: "done", Leftovers: leftovers})
 		if err != nil {
 			t.Fatal(err)

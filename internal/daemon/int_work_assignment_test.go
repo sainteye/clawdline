@@ -1,6 +1,9 @@
 package daemon
 
-import ()
+import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+)
 
 import (
 	"bytes"
@@ -15,7 +18,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -68,10 +70,10 @@ func TestCompletingAnAssignedItemRecordsAndSendsItsNotification(t *testing.T) {
 	advance(work.PhaseDeploying, "", &app.VerifiedLandingV2{Commit: strings.Repeat("a", 40), Target: "main",
 		TargetCommit: strings.Repeat("b", 40), Remote: "origin", RemoteCommit: strings.Repeat("c", 40)}, "")
 
-	var pushed orchestrator.WorkItemCompletedPush
-	s.broker.Outbox.Notifications = orchestrator.NotificationPortFuncs{
+	var pushed outboxsvc.WorkItemCompletedPush
+	s.broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
-			pushed = orchestrator.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal, Title: title, Body: body, Tag: tag}
+			pushed = outboxsvc.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal, Title: title, Body: body, Tag: tag}
 			return 1, 0, nil
 		},
 	}
@@ -96,7 +98,7 @@ func TestCompletingAnAssignedItemRecordsAndSendsItsNotification(t *testing.T) {
 		pushed.Body != "Queued assignment is complete." || pushed.Tag != "work-item-"+v.Item.ID {
 		t.Fatalf("answer/push: %+v %+v", answer.Item, pushed)
 	}
-	effects, err := s.store.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectWorkItemCompletedPush, v.Item.ID)
+	effects, err := s.store.Tasks.Outbox.Effects(context.Background(), outboxsvc.EffectWorkItemCompletedPush, v.Item.ID)
 	if err != nil || len(effects) != 1 || effects[0].State != "done" || effects[0].Outcome != "pushed" {
 		t.Fatalf("effect: %+v %v", effects, err)
 	}

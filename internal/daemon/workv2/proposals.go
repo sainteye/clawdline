@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -402,14 +403,14 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 	seenTask := ""
 	switch {
 	case httptransport.MachineAuthed(r):
-		if s.runtime.Broker != nil && req.Leftover != "" && req.Session != "" && orchestrator.IsTaskID(req.TaskID) {
+		if s.runtime.Broker != nil && req.Leftover != "" && req.Session != "" && model.IsTaskID(req.TaskID) {
 			if rec, _, err := s.runtime.Broker.Record(r.Context(), req.TaskID); err == nil &&
 				rec.Root != nil && rec.Root.SessionID == req.Session {
 				seenTask = req.TaskID
 			}
 		}
 	case daemonports.TaskSecret(r) != "":
-		if s.runtime.Broker == nil || !orchestrator.IsTaskID(req.TaskID) {
+		if s.runtime.Broker == nil || !model.IsTaskID(req.TaskID) {
 			httptransport.WriteRefusal(w, http.StatusUnauthorized, "unauthorized", "A child proposes with its task_id and its task secret.")
 			return
 		}
@@ -445,7 +446,7 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 			return file(proposalAnswerOf(v, true))
 		})
 		if err == nil && seenTask != "" {
-			s.runtime.Broker.NoticeSeen(r.Context(), seenTask, orchestrator.SeenByProposal)
+			s.runtime.Broker.NoticeSeen(r.Context(), seenTask, beatsvc.SeenByProposal)
 		}
 		return err
 	})

@@ -5,19 +5,20 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
 func TestDispatchUsesMachinePermissionUnlessTaskExplicitlyOverrides(t *testing.T) {
 	dir := t.TempDir()
 	b := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Dir: dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings: testSettingsFromDir(dir),
 		},
 	})
-	p := Protocol
+	p := brokerstate.Protocol
 	claims := []string{}
 	root := json.RawMessage(`{"session_id":"10000000-0000-4000-8000-000000000001","assistant":"claude"}`)
 	d := draft{Protocol: &p, TaskID: "11111111-1111-4111-8111-111111111111", Assistant: "claude", ProjectDir: t.TempDir(), Title: "Run a focused task", Instructions: "Inspect the parser", Claims: &claims, Root: &root}
@@ -42,7 +43,7 @@ func TestDispatchUsesMachinePermissionUnlessTaskExplicitlyOverrides(t *testing.T
 // of introducing a second permission policy over the person's provider settings.
 func TestAskDispatchLeavesNativePermissionSettingsUntouched(t *testing.T) {
 	for _, assistant := range []string{"claude", "codex"} {
-		args := permissionArgs(Record{Assistant: assistant, PermissionMode: "ask"}, "/tmp/tasks", "/tmp/fixture", "")
+		args := permissionArgs(brokerstate.Record{Assistant: assistant, PermissionMode: "ask"}, "/tmp/tasks", "/tmp/fixture", "")
 		if len(args) != 0 {
 			t.Fatalf("%s overrides native settings: %v", assistant, args)
 		}

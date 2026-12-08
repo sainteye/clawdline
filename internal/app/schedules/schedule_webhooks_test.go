@@ -18,7 +18,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
 
@@ -251,12 +252,12 @@ type ambiguousInvestigationBroker struct {
 	lost  bool
 }
 
-func (b *ambiguousInvestigationBroker) DispatchScheduled(ctx context.Context, run orchestrator.ScheduledRun) (orchestrator.ScheduledDispatch, error) {
+func (b *ambiguousInvestigationBroker) DispatchScheduled(ctx context.Context, run dispatchsvc.ScheduledRun) (dispatchsvc.ScheduledDispatch, error) {
 	b.ids = append(b.ids, run.TaskID)
 	out, err := b.inner.DispatchScheduled(ctx, run)
 	if err == nil && !b.lost {
 		b.lost = true
-		return orchestrator.ScheduledDispatch{}, errors.New("injected lost dispatch response")
+		return dispatchsvc.ScheduledDispatch{}, errors.New("injected lost dispatch response")
 	}
 	return out, err
 }
@@ -435,7 +436,7 @@ type countingBroker struct {
 	calls int
 }
 
-func (c *countingBroker) DispatchScheduled(ctx context.Context, run orchestrator.ScheduledRun) (orchestrator.ScheduledDispatch, error) {
+func (c *countingBroker) DispatchScheduled(ctx context.Context, run dispatchsvc.ScheduledRun) (dispatchsvc.ScheduledDispatch, error) {
 	c.calls++
 	return c.inner.DispatchScheduled(ctx, run)
 }
@@ -554,14 +555,14 @@ func TestATriggerOnlyScheduleRunsByWebhookOnlyWhileEnabled(t *testing.T) {
 // and no other state is: a new terminal state with no mapping would leave the
 // caller of `webhook fire` waiting forever.
 func TestEveryTerminalTaskStateHasAWebhookOutcome(t *testing.T) {
-	want := map[orchestrator.State]string{
-		orchestrator.StateSuccess: "success", orchestrator.StateFailure: "failure",
-		orchestrator.StateTimeout: "timed_out", orchestrator.StateCancelled: "cancelled",
-		orchestrator.StateSpawnFailed: "spawn_failed",
+	want := map[model.State]string{
+		model.StateSuccess: "success", model.StateFailure: "failure",
+		model.StateTimeout: "timed_out", model.StateCancelled: "cancelled",
+		model.StateSpawnFailed: "spawn_failed",
 	}
-	for _, s := range []orchestrator.State{orchestrator.StateQueued, orchestrator.StateSpawning,
-		orchestrator.StateBriefed, orchestrator.StateSuccess, orchestrator.StateFailure,
-		orchestrator.StateTimeout, orchestrator.StateCancelled, orchestrator.StateSpawnFailed, ""} {
+	for _, s := range []model.State{model.StateQueued, model.StateSpawning,
+		model.StateBriefed, model.StateSuccess, model.StateFailure,
+		model.StateTimeout, model.StateCancelled, model.StateSpawnFailed, ""} {
 		got := webhookTerminalOutcome(string(s))
 		if got != want[s] || (got != "") != s.Terminal() {
 			t.Fatalf("state %q reported as %q, want %q", s, got, want[s])

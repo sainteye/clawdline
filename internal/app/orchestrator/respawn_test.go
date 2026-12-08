@@ -2,6 +2,9 @@ package orchestrator
 
 import (
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,8 +31,8 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "task.json"), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Save(ctx, Record{Protocol: Protocol, ID: original, Assistant: "claude", Title: "retry me",
-		State: StateSpawnFailed, CreatedAt: time.Now(), Claims: []string{}, Dir: dir}, HashSecret("s"), "task.spawn_failed"); err != nil {
+	if err := b.Save(ctx, brokerstate.Record{Protocol: brokerstate.Protocol, ID: original, Assistant: "claude", Title: "retry me",
+		State: model.StateSpawnFailed, CreatedAt: time.Now(), Claims: []string{}, Dir: dir}, brokerstate.HashSecret("s"), "task.spawn_failed"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -40,13 +43,13 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 	if first.Record.RespawnOf != original || first.Record.RespawnGeneration != 1 || first.Original != original {
 		t.Fatalf("first respawn record = %+v", first)
 	}
-	if !IsTaskSecret(first.Secret) || first.Record.ID == original {
+	if !dispatchsvc.IsTaskSecret(first.Secret) || first.Record.ID == original {
 		t.Fatalf("the respawn did not get a fresh id and secret: %+v", first)
 	}
 	if first.Record.Title != "retry me" || first.Record.Instructions != "do the thing" {
 		t.Errorf("task.json was not copied: %+v", first.Record)
 	}
-	if first.Record.State != StateSpawnFailed {
+	if first.Record.State != model.StateSpawnFailed {
 		// No terminal in a test: the retry fails the same way, which is what
 		// lets the family be exercised without opening anything.
 		t.Fatalf("respawned task is %q", first.Record.State)
@@ -56,18 +59,18 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 	}
 	for _, id := range []string{original, first.Record.ID} {
 		_, err := b.Respawn(ctx, id, "")
-		ref, ok := err.(Refusal)
+		ref, ok := err.(model.Refusal)
 		if !ok || ref.Code != "respawn_exhausted" || ref.Extra["original_task"] != original || ref.Extra["respawns"] != 2 {
 			t.Fatalf("third respawn from %s: %v", id[:8], err)
 		}
 	}
 
 	done := "92222222-2222-4222-8222-222222222222"
-	if err := b.Save(ctx, Record{Protocol: Protocol, ID: done, Assistant: "claude", State: StateSuccess,
-		CreatedAt: time.Now(), Claims: []string{}}, HashSecret("s"), "task.success"); err != nil {
+	if err := b.Save(ctx, brokerstate.Record{Protocol: brokerstate.Protocol, ID: done, Assistant: "claude", State: model.StateSuccess,
+		CreatedAt: time.Now(), Claims: []string{}}, brokerstate.HashSecret("s"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Respawn(ctx, done, ""); err == nil || err.(Refusal).Code != "not_respawnable" {
+	if _, err := b.Respawn(ctx, done, ""); err == nil || err.(model.Refusal).Code != "not_respawnable" {
 		t.Fatalf("a finished task was respawned: %v", err)
 	}
 }

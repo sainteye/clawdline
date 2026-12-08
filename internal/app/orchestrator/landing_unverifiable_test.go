@@ -1,6 +1,11 @@
 package orchestrator
 
-import "testing"
+import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"testing"
+)
 
 // A pending landing nobody can check, told apart from one that simply has not
 // been recorded yet.
@@ -17,22 +22,22 @@ import "testing"
 func TestAPendingLandingNobodyCanCheckSaysSo(t *testing.T) {
 	cases := []struct {
 		name string
-		l    *Landing
+		l    *brokerstate.Landing
 		want bool
 	}{
 		{"no record at all", nil, false},
-		{"already landed", &Landing{State: LandingLanded, Target: ""}, false},
-		{"abandoned", &Landing{State: LandingAbandoned}, false},
-		{"pending, no target named", &Landing{State: LandingPending}, true},
-		{"pending, branch could not be read", &Landing{State: LandingPending, Target: "master",
-			Settlement: SettlementUnreadable}, true},
-		{"pending, target named, branch empty", &Landing{State: LandingPending, Target: "master",
-			Settlement: SettlementEmpty}, false},
-		{"pending, target named, branch carries a delivery", &Landing{State: LandingPending, Target: "master",
-			Settlement: SettlementCarried}, false},
+		{"already landed", &brokerstate.Landing{State: model.LandingLanded, Target: ""}, false},
+		{"abandoned", &brokerstate.Landing{State: model.LandingAbandoned}, false},
+		{"pending, no target named", &brokerstate.Landing{State: model.LandingPending}, true},
+		{"pending, branch could not be read", &brokerstate.Landing{State: model.LandingPending, Target: "master",
+			Settlement: brokerstate.SettlementUnreadable}, true},
+		{"pending, target named, branch empty", &brokerstate.Landing{State: model.LandingPending, Target: "master",
+			Settlement: brokerstate.SettlementEmpty}, false},
+		{"pending, target named, branch carries a delivery", &brokerstate.Landing{State: model.LandingPending, Target: "master",
+			Settlement: brokerstate.SettlementCarried}, false},
 	}
 	for _, c := range cases {
-		if got := Unverifiable(c.l); got != c.want {
+		if got := beatsvc.Unverifiable(c.l); got != c.want {
 			t.Errorf("%s: Unverifiable = %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -47,12 +52,12 @@ func TestAPendingLandingNobodyCanCheckSaysSo(t *testing.T) {
 // that folded the two together would send a person to look at a checkout for
 // a row whose real problem is that the dispatch never said where it was going.
 func TestAnEmptyBranchIsNotAnUnansweredQuestion(t *testing.T) {
-	empty := &Landing{State: LandingPending, Target: "master", Settlement: SettlementEmpty}
-	nameless := &Landing{State: LandingPending, Settlement: SettlementEmpty}
-	if Unverifiable(empty) {
+	empty := &brokerstate.Landing{State: model.LandingPending, Target: "master", Settlement: brokerstate.SettlementEmpty}
+	nameless := &brokerstate.Landing{State: model.LandingPending, Settlement: brokerstate.SettlementEmpty}
+	if beatsvc.Unverifiable(empty) {
 		t.Error("a branch read and found empty is an answer, not a missing one")
 	}
-	if !Unverifiable(nameless) {
+	if !beatsvc.Unverifiable(nameless) {
 		t.Error("a row with no target is unanswerable however well its branch was read")
 	}
 }

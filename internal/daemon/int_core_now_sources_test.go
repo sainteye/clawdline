@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -105,7 +105,7 @@ func TestTheWaitingRoutesCarryTheirFreshness(t *testing.T) {
 func TestTheLedgerRowSaysWhatItsBranchHeld(t *testing.T) {
 	row := contract.BrokerPendingLanding{
 		ID:         "t1",
-		Settlement: contract.BrokerLandingSettlement(orchestrator.SettlementEmpty),
+		Settlement: contract.BrokerLandingSettlement(brokerstate.SettlementEmpty),
 	}
 	body, err := json.Marshal(row)
 	if err != nil {

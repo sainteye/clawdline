@@ -10,7 +10,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/icon"
@@ -37,7 +38,7 @@ func FindSessionForRead(s *Server, ctx context.Context, id string) (session.Sess
 }
 
 // ReadTaskRecord returns the broker's record for a task.
-func ReadTaskRecord(s *Server, ctx context.Context, id string) (orchestrator.Record, error) {
+func ReadTaskRecord(s *Server, ctx context.Context, id string) (brokerstate.Record, error) {
 	record, _, err := s.broker.Record(ctx, id)
 	return record, err
 }
@@ -58,7 +59,7 @@ func ListedPlaces(s *Server, ctx context.Context) []projects.Place {
 }
 
 // OpenRootAssignment opens (or replays) a Root assignment through the broker.
-func OpenRootAssignment(s *Server, ctx context.Context, key string, req orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error) {
+func OpenRootAssignment(s *Server, ctx context.Context, key string, req brokerstate.RootAssignmentRequest) (orchmodel.RootAssignment, bool, error) {
 	return s.broker.OpenRootAssignment(ctx, key, req)
 }
 

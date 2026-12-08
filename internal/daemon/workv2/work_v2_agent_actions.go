@@ -10,7 +10,7 @@ import (
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -159,7 +159,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 		daemonports.WriteWorkV2Error(w, refusal)
 		return
 	}
-	var detections []orchestrator.LandingDetection
+	var detections []beatsvc.LandingDetection
 	if work.Phase(body.Next) == work.PhaseDeploying {
 		if _, detections, err = s.detectItemLandings(r.Context(), id); err != nil {
 			_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -212,7 +212,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 		daemonports.WriteWorkV2Error(w, withDetections(err, detections))
 		return
 	}
-	s.runtime.Broker.RunEffects(r.Context(), changed.EffectIDs)
+	s.runtime.Broker.RunRecorded(r.Context(), changed.EffectIDs)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(answer)
 }

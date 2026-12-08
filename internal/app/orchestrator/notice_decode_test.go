@@ -9,6 +9,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -19,12 +22,12 @@ import (
 // package writes, that one must read.
 func TestEveryFinishedNoticeIsReadBackAsANotice(t *testing.T) {
 	b := New(Config{
-		Ledger: &TaskLedger{
-			Resources: ResourceService{Tasks: taskdir.New(t.TempDir())},
+		Ledger: &brokerstate.TaskLedger{
+			Resources: resourcesvc.Service{Tasks: taskdir.New(t.TempDir())},
 		},
 	})
-	base := Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", State: StateSuccess,
-		Notice: &Notice{ID: "a7000000-0000-4000-8000-00000000000a"}}
+	base := brokerstate.Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", State: model.StateSuccess,
+		Notice: &model.Notice{ID: "a7000000-0000-4000-8000-00000000000a"}}
 	cases := map[string]*taskdir.Result{
 		"nothing left over": {Status: "success"},
 		"two left over": {Status: "success", Leftovers: []work.Leftover{

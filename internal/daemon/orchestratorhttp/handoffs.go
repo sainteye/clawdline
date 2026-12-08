@@ -7,7 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -47,7 +50,7 @@ func (s *Service) handoffsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		httptransport.WriteJSON(w, out)
 	case id == "" && r.Method == http.MethodPost:
-		var body orchestrator.HandoffRequest
+		var body dispatchsvc.HandoffRequest
 		if !daemonports.DecodeClosed(w, r, &body, "handoff_id", "project_dir", "assistant", "model", "title",
 			"from_session", "coordinator_plain_handoff", "milestone", "summary") {
 			return
@@ -99,7 +102,7 @@ func (s *Service) rootAssignmentsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		httptransport.WriteJSON(w, out)
 	case id == "" && r.Method == http.MethodPost:
-		var body orchestrator.RootAssignmentRequest
+		var body brokerstate.RootAssignmentRequest
 		if !daemonports.DecodeClosed(w, r, &body, "request_id", "assistant", "model", "project_dir", "label", "assignment", "persona") {
 			return
 		}
@@ -117,7 +120,7 @@ func (s *Service) rootAssignmentsRoute(w http.ResponseWriter, r *http.Request) {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		projected := []orchestrator.RootAssignment{a}
+		projected := []model.RootAssignment{a}
 		s.broker().ProjectRootCleanup(r.Context(), projected)
 		a = projected[0]
 		httptransport.WriteJSON(w, contract.BrokerRootAssignmentEnvelope{RootAssignment: wireAssignment(a)})
@@ -213,19 +216,19 @@ func recast(from, into any) {
 	}
 }
 
-func wireHandoff(h orchestrator.Handoff) contract.BrokerHandoff {
+func wireHandoff(h brokerstate.Handoff) contract.BrokerHandoff {
 	var out contract.BrokerHandoff
 	recast(h, &out)
 	return out
 }
 
-func wireAssignment(a orchestrator.RootAssignment) contract.BrokerRootAssignment {
+func wireAssignment(a model.RootAssignment) contract.BrokerRootAssignment {
 	var out contract.BrokerRootAssignment
 	recast(a, &out)
 	return out
 }
 
-func wireReclaim(rep orchestrator.ReclaimReport) contract.BrokerReclaimReport {
+func wireReclaim(rep resourcesvc.ReclaimReport) contract.BrokerReclaimReport {
 	out := contract.BrokerReclaimReport{
 		At: rep.At.Unix(), DryRun: rep.DryRun, Decisions: []contract.BrokerReclaimDecision{},
 		Foreign: rep.Foreign, ForeignCount: int64(rep.ForeignCount), Removed: int64(rep.Removed),

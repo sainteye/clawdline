@@ -19,7 +19,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -32,9 +33,9 @@ func TestBotNewSitePushOpensItsOwnChat(t *testing.T) {
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	bot := f.get(t, f.local)
 	f.s.executionMachineID = f.key.MachineID
-	destinations := make(chan orchestrator.PushDestination, 1)
-	f.s.broker.Outbox.Notifications = orchestrator.NotificationPortFuncs{
-		OnSend: func(ctx context.Context, _, _, session, _ string, dest orchestrator.PushDestination) (int, int, error) {
+	destinations := make(chan outboxsvc.PushDestination, 1)
+	f.s.broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
+		OnSend: func(ctx context.Context, _, _, session, _ string, dest outboxsvc.PushDestination) (int, int, error) {
 			destinations <- dest
 			return 1, 0, nil
 		},

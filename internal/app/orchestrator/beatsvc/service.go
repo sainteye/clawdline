@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -23,6 +24,7 @@ type Service struct {
 	Options
 	tasks        *brokerstate.TaskLedger
 	host         *brokerstate.SessionHost
+	bots         *botsvc.Service[brokerstate.Record]
 	runtime      beatBroker
 	dispatch     beatDispatch
 	coordination beatCoordination
@@ -47,8 +49,8 @@ type Maintenance struct {
 	LandingDetect landingDetectState
 }
 
-func New(tasks *brokerstate.TaskLedger, host *brokerstate.SessionHost, beat beatBroker, maintenance maintenanceBroker, opts Options) (*Service, *Maintenance) {
-	s := &Service{Options: opts, tasks: tasks, host: host, runtime: beat}
+func New(tasks *brokerstate.TaskLedger, host *brokerstate.SessionHost, bots *botsvc.Service[brokerstate.Record], beat beatBroker, maintenance maintenanceBroker, opts Options) (*Service, *Maintenance) {
+	s := &Service{Options: opts, tasks: tasks, host: host, bots: bots, runtime: beat}
 	m := &Maintenance{tasks: tasks, host: host, runtime: maintenance, beatService: s}
 	s.maintenance = m
 	return s, m

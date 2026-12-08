@@ -1,6 +1,11 @@
 package daemon
 
-import ()
+import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+)
 
 import (
 	"context"
@@ -62,17 +67,17 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 	shown := intWorkOrchestratorScreen(t, "codex-update")
 	dir := s.broker.Dir
 	*s.broker = *orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(s.store),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
-		Host: orchestrator.SessionHost{
+		Host: brokerstate.SessionHost{
 			Settings:  orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir},
 			Processes: orchestratorhttp.ProcessPort{},
 			Launcher:  intWorkOneTmuxPane{terminal: p.s.ID},
 			Live:      func(context.Context) []session.Session { return []session.Session{p.s} },
-			TerminalIO: &orchestrator.TerminalPortFuncs{
+			TerminalIO: &brokerstate.TerminalPortFuncs{
 				OnScreen: func(_ context.Context, id string) (string, bool) {
 					mu.Lock()
 					defer mu.Unlock()
@@ -84,11 +89,11 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 				},
 			},
 		},
-		Dispatch: orchestrator.LaunchOptions{
+		Dispatch: dispatchsvc.LaunchOptions{
 			ScreenReadEvery: 10 * time.Millisecond,
 		},
 	})
-	s.broker.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {
+	s.broker.Outbox.RootAssignmentSettled = func(ctx context.Context, _ model.RootAssignment) {
 		settleAwaitedAssignments(s.Server, ctx)
 	}
 	return s, p, v, &mu, &shown

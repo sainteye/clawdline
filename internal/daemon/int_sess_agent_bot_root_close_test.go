@@ -9,23 +9,24 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 // botRootFor stores a Bot-opened Root Assignment whose executor is the
 // pane's current process, as the broker records one it briefed.
-func intSessBotRootFor(t *testing.T, s *Server, p *intSessPane, terminal, id string) orchestrator.RootAssignment {
+func intSessBotRootFor(t *testing.T, s *Server, p *intSessPane, terminal, id string) model.RootAssignment {
 	t.Helper()
 	start := ownrecords.ProcessStart(p.s.PID)
 	if start.IsZero() {
 		t.Fatal("the test process has no readable start time")
 	}
-	a := orchestrator.RootAssignment{ID: id, RequestID: "request-" + id, Assistant: string(p.s.Assistant), Label: "Integrate",
-		State: orchestrator.AssignmentBriefed, Ownership: "independent_root", CreatedAt: start.Unix() - 5,
+	a := model.RootAssignment{ID: id, RequestID: "request-" + id, Assistant: string(p.s.Assistant), Label: "Integrate",
+		State: model.AssignmentBriefed, Ownership: "independent_root", CreatedAt: start.Unix() - 5,
 		BriefedAt: start.Unix() + 1,
-		BotOwner: &orchestrator.RootBotOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "machine", BotID: "atlas"},
+		BotOwner: &model.RootBotOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "machine", BotID: "atlas"},
 			ConversationID: "bot-chat", BindingID: "binding", Generation: 1,
 			Project: pa.ProjectScope{MachineID: "machine", ProjectID: "project", CanonicalID: "canonical", Kind: pa.RepositoryProject}}, BotName: "Dispatcher"}}
 	raw, err := json.Marshal(a)
@@ -52,9 +53,9 @@ func intSessBotRootFor(t *testing.T, s *Server, p *intSessPane, terminal, id str
 
 func intSessExplicitCloseActor(t *testing.T, s *Server, repo string, fence pa.Fence) pa.AssistantExecutionActor {
 	t.Helper()
-	auth, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{
-		Current: func(context.Context, pa.BotKey) (orchestrator.AssistantCurrent, error) {
-			return orchestrator.AssistantCurrent{
+	auth, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{
+		Current: func(context.Context, pa.BotKey) (botsvc.AssistantCurrent, error) {
+			return botsvc.AssistantCurrent{
 				Fence: fence, Source: pa.SourceStatus{MachineID: fence.Key.MachineID, State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive},
 				Feature: pa.FeatureState{Enabled: true}, Project: pa.ProjectResolution{Scope: fence.Project, Directory: repo, Current: true, Available: true},
 				ActiveTurnID: "turn", DispatchAllowed: true, Assistant: "claude",

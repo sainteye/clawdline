@@ -20,7 +20,7 @@ func (s *Service) newWaitingWatcher() *app.Waiting {
 		// The push goes out the way the capacity push does: recorded with its
 		// decision in one transaction, then run by the broker's outbox, whose
 		// recovery never sends a begun push twice.
-		w.Run = s.runtime.Broker.RunEffects
+		w.Run = func(ctx context.Context, ids []int64) { s.runtime.Broker.RunRecorded(ctx, ids) }
 		w.Role = s.waitingRole
 	}
 	return w

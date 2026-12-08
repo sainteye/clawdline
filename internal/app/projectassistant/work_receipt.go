@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -60,7 +60,7 @@ func (b *BrokerWorkBridge) Receipt(ctx context.Context, actor pa.AssistantExecut
 	key := actor.Fence.Key
 	command := pa.Command{Key: key, Operation: pa.DispatchOperation, IdempotencyKey: idempotencyKey}
 	out := WorkReceipt{IdempotencyKey: idempotencyKey}
-	id := orchestrator.AssistantTaskID(command)
+	id := botsvc.AssistantTaskID(command)
 	b.mu.Lock()
 	_, preparing := b.preparing[id]
 	b.mu.Unlock()
@@ -157,7 +157,7 @@ func restartDispatchUnconfirmed(x Export, turnID string) bool {
 	}
 	for _, rec := range x.Receipts {
 		if rec.Command.Operation == pa.DispatchOperation && rec.ResourceID == turnID &&
-			rec.State == pa.EffectUnknown && !linked[orchestrator.AssistantTaskID(rec.Command)] {
+			rec.State == pa.EffectUnknown && !linked[botsvc.AssistantTaskID(rec.Command)] {
 			return true
 		}
 	}

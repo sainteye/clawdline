@@ -13,7 +13,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -31,7 +34,7 @@ func workArgumentDetails(code string) map[string]any {
 // writeWorkCommunicationRefusal preserves typed broker refusals while adding
 // enough context for a caller to correct or safely retry the command.
 func writeWorkCommunicationRefusal(w http.ResponseWriter, err error, operation string) {
-	var ref orchestrator.Refusal
+	var ref model.Refusal
 	if !errors.As(err, &ref) {
 		writeBrokerError(w, err)
 		return
@@ -96,13 +99,13 @@ func DecodeClosed(w http.ResponseWriter, r *http.Request, into any, allowed ...s
 }
 
 // BrokerWarnings converts broker warnings to their wire form.
-func BrokerWarnings(in []orchestrator.Warning) []contract.BrokerWarning { return brokerWarnings(in) }
+func BrokerWarnings(in []dispatchsvc.Warning) []contract.BrokerWarning { return brokerWarnings(in) }
 
 // decodeClosed reads a closed JSON body: every key must be one of allowed.
 func decodeClosed(w http.ResponseWriter, r *http.Request, into any, allowed ...string) bool {
 	var raw map[string]json.RawMessage
 	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+		httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 			Message: "The body must be one JSON object."})
 		return false
 	}
@@ -117,13 +120,13 @@ func decodeClosed(w http.ResponseWriter, r *http.Request, into any, allowed ...s
 		}
 	}
 	if len(unknown) > 0 {
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+		httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 			Message: "Unknown field(s): " + strings.Join(sortedStrings(unknown), ", ") + ".", RawMessage: true})
 		return false
 	}
 	encoded, _ := json.Marshal(raw)
 	if err := json.Unmarshal(encoded, into); err != nil {
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+		httptransport.WriteBrokerRefusal(w, model.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 			Message: "A field has the wrong type: " + err.Error(), RawMessage: true})
 		return false
 	}
@@ -133,7 +136,7 @@ func decodeClosed(w http.ResponseWriter, r *http.Request, into any, allowed ...s
 func writeCoordinatorError(w http.ResponseWriter, err error) {
 	var ref app.RoleRefusal
 	if errors.As(err, &ref) {
-		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: ref.Status, Code: ref.Code, Message: ref.Message, RawMessage: ref.RawMessage, Extra: ref.Extra})
+		httptransport.WriteBrokerRefusal(w, model.Refusal{Status: ref.Status, Code: ref.Code, Message: ref.Message, RawMessage: ref.RawMessage, Extra: ref.Extra})
 		return
 	}
 	writeBrokerError(w, err)
@@ -141,10 +144,10 @@ func writeCoordinatorError(w http.ResponseWriter, err error) {
 
 // OrchestratorHooks lets core Session and diagnostics paths call the coordination module.
 type OrchestratorHooks struct {
-	MatchRootWorkProcess     func(orchestrator.RootAssignment, ownrecords.Live) bool
-	OwnChild                 func(orchestrator.Record, ownrecords.Live) bool
+	MatchRootWorkProcess     func(model.RootAssignment, ownrecords.Live) bool
+	OwnChild                 func(brokerstate.Record, ownrecords.Live) bool
 	OwnOverlay               func(context.Context, []ownrecords.Live) (ownrecords.Own, error)
-	OwnOverlayOf             func(context.Context, []ownrecords.Live, []orchestrator.Record, []orchestrator.Unreadable, error) (ownrecords.Own, error)
+	OwnOverlayOf             func(context.Context, []ownrecords.Live, []brokerstate.Record, []outboxsvc.Unreadable, error) (ownrecords.Own, error)
 	LifecycleEvidence        func() projects.TaskEvidence
 	TaskProjectDirs          func() []string
 	TaskPage                 func(context.Context, int, int) (contract.TaskList, error)
@@ -186,7 +189,7 @@ func taskSecret(r *http.Request) string {
 	return strings.TrimSpace(r.Header.Get("X-Clawdline-Task-Secret"))
 }
 
-func brokerWarnings(in []orchestrator.Warning) []contract.BrokerWarning {
+func brokerWarnings(in []dispatchsvc.Warning) []contract.BrokerWarning {
 	if len(in) == 0 {
 		return nil
 	}
@@ -203,7 +206,7 @@ func brokerWarnings(in []orchestrator.Warning) []contract.BrokerWarning {
 // writeBrokerError sends a typed refusal in the Swift app's envelope, with the
 // extras merged inside `error` where the Swift app puts them.
 func writeBrokerError(w http.ResponseWriter, err error) {
-	if ref, ok := err.(orchestrator.Refusal); ok {
+	if ref, ok := err.(model.Refusal); ok {
 		httptransport.WriteBrokerRefusal(w, ref)
 		return
 	}

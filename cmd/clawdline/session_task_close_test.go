@@ -9,14 +9,14 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestSessionTaskCloseUsesTheTaskCredential(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/orchestrator/tasks/"+taskTestID+"/complete" ||
-			r.URL.Query().Get("mode") != "close_amendment" || r.Header.Get(orchestrator.HeaderTaskSecret) != taskTestSecret || r.Header.Get("Idempotency-Key") == "" {
+			r.URL.Query().Get("mode") != "close_amendment" || r.Header.Get(beatsvc.HeaderTaskSecret) != taskTestSecret || r.Header.Get("Idempotency-Key") == "" {
 			t.Errorf("wrong task-close route or credential: %s %s", r.Method, r.URL)
 			w.WriteHeader(http.StatusForbidden)
 			return

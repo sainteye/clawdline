@@ -16,7 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	core "github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -73,7 +73,7 @@ func TestSessionBotMessagesUseTheBotsChatAndReceipt(t *testing.T) {
 	}
 	fixture := core.Inventory{Process: fixedInventory{session.Inventory{Sessions: []session.Session{sender}, Complete: true, Provenance: "ps"}}}
 	f.s.FreshReading = fixture.Read
-	f.s.broker.Sessions = orchestrator.SessionObserverPortFuncs{
+	f.s.broker.Sessions = brokerstate.SessionObserverPortFuncs{
 		OnMessageSourceLabel: func(row session.Session) string {
 			if row.ConversationID == sender.ConversationID {
 				return sender.Label

@@ -9,6 +9,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -23,7 +25,7 @@ func TestBotClosesARootItOpened(t *testing.T) {
 		t.Fatalf("open = %+v %v", a, err)
 	}
 	calls := 0
-	testBotHost(b).OnCloseBotRoot = func(ctx context.Context, got RootAssignment) error {
+	testBotHost(b).OnCloseBotRoot = func(ctx context.Context, got model.RootAssignment) error {
 		calls++
 		if got.ID != a.ID {
 			t.Errorf("closer got %s, want %s", got.ID, a.ID)
@@ -55,9 +57,9 @@ func TestBotRootCloseIsOwnedAndNeverForced(t *testing.T) {
 		t.Fatalf("open = %+v %v", a, err)
 	}
 	calls := 0
-	testBotHost(b).OnCloseBotRoot = func(context.Context, RootAssignment) error {
+	testBotHost(b).OnCloseBotRoot = func(context.Context, model.RootAssignment) error {
 		calls++
-		return &BotRootCloseRefusal{Code: "close_blocked"}
+		return &botsvc.BotRootCloseRefusal{Code: "close_blocked"}
 	}
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, a.ID, 1); pa.Code(err) != pa.ReadOnly {
 		t.Fatalf("blocked close = %v, want read only", err)
@@ -66,7 +68,7 @@ func TestBotRootCloseIsOwnedAndNeverForced(t *testing.T) {
 	if err != nil || stored.Closure != nil {
 		t.Fatalf("a blocked close recorded a closure: %+v %v", stored.Closure, err)
 	}
-	if _, err := b.UpdateAssignment(ctx, a.ID, "test.other_owner", func(x *RootAssignment) {
+	if _, err := b.UpdateAssignment(ctx, a.ID, "test.other_owner", func(x *model.RootAssignment) {
 		x.BotOwner.Fence.Project.ProjectID = "another-project"
 	}); err != nil {
 		t.Fatal(err)
@@ -98,7 +100,7 @@ func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 			if err != nil || a.Executor == nil {
 				t.Fatalf("open = %+v %v", a, err)
 			}
-			a, err = b.UpdateAssignment(ctx, a.ID, "test.owned_executor", func(a *RootAssignment) {
+			a, err = b.UpdateAssignment(ctx, a.ID, "test.owned_executor", func(a *model.RootAssignment) {
 				a.Executor.TerminalID = "owned:acp:synthetic-root"
 				a.Executor.Backend = string(session.BackendOwned)
 				a.Assistant = string(session.AssistantAntigravity)
@@ -109,8 +111,8 @@ func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			testBotHost(b).OnCloseBotRoot = func(context.Context, RootAssignment) error {
-				return &BotRootCloseRefusal{Code: "session_not_found"}
+			testBotHost(b).OnCloseBotRoot = func(context.Context, model.RootAssignment) error {
+				return &botsvc.BotRootCloseRefusal{Code: "session_not_found"}
 			}
 			b.testSessions().OnWithAbsentOwnedRoot = func(_ context.Context, assistant session.Assistant, terminal string, record func() error) error {
 				if string(assistant) != a.Assistant || terminal != a.Executor.TerminalID {
@@ -175,8 +177,8 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 			rd := reading{Inventory: session.Inventory{ObservedAt: now, Sources: map[string]bool{"tmux": true}}}
 			deliveries, closures := 0, 0
 			bridge := testBridge(b)
-			bridge.OnRootDelivered = func(context.Context, AssistantRootDelivery) error { deliveries++; return nil }
-			bridge.OnRootClosed = func(context.Context, AssistantRootClosure) error { closures++; return nil }
+			bridge.OnRootDelivered = func(context.Context, botsvc.AssistantRootDelivery) error { deliveries++; return nil }
+			bridge.OnRootClosed = func(context.Context, botsvc.AssistantRootClosure) error { closures++; return nil }
 			report := func() error {
 				_, err := b.ReportSessionDelivery(ctx, row.ID, "A fixture delivery.")
 				return err
@@ -199,7 +201,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 				if err != nil || stored.Closure != nil || deliveries != 0 || closures != 0 {
 					t.Fatalf("pending report prematurely settled: closure=%+v, deliveries=%d, closes=%d, err=%v", stored.Closure, deliveries, closures, err)
 				}
-				effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectAssistantRootDelivered, a.ID)
+				effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, botsvc.EffectAssistantRootDelivered, a.ID)
 				if err != nil || len(effects) != 1 || (effects[0].State != ledger.EffectPending && effects[0].State != ledger.EffectStarted) {
 					t.Fatalf("report effects = %+v, %v", effects, err)
 				}
@@ -214,7 +216,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 			if err := b.RecordVanishedBotRoot(ctx, rd, a); err != nil {
 				t.Fatal(err)
 			}
-			var refusal Refusal
+			var refusal model.Refusal
 			if err := report(); !errors.As(err, &refusal) || refusal.Code != "session_not_found" {
 				t.Fatalf("late report = %v, want session_not_found", err)
 			}
@@ -244,7 +246,7 @@ func TestBotRootCloseReturnsTheReceiptFromAnotherCloser(t *testing.T) {
 	if err != nil || a.Executor == nil {
 		t.Fatalf("open = %+v %v", a, err)
 	}
-	testBotHost(b).OnCloseBotRoot = func(ctx context.Context, got RootAssignment) error {
+	testBotHost(b).OnCloseBotRoot = func(ctx context.Context, got model.RootAssignment) error {
 		row := session.Session{ID: got.Executor.TerminalID, Backend: session.Backend(got.Executor.Backend), Assistant: session.Assistant(got.Assistant)}
 		if err := b.RecordRootClosure(ctx, got.ID, row, "close", false); err != nil {
 			t.Fatal(err)
@@ -260,23 +262,23 @@ func TestBotRootCloseReturnsTheReceiptFromAnotherCloser(t *testing.T) {
 func TestRootExecutorMatchesOwnedACPAfterRestartAndSavedHistory(t *testing.T) {
 	opened := time.Unix(1_796_437_827, 0)
 	briefed := opened.Add(2 * time.Second)
-	owned := RootAssignment{
+	owned := model.RootAssignment{
 		ID:        "e3333333-3333-4333-8333-000000000002",
 		Assistant: string(session.AssistantAntigravity),
 		Executor:  &openedSession{TerminalID: "owned:acp:synthetic-acp-close", Backend: string(session.BackendOwned), OpenedAt: opened.Unix()},
 		BriefedAt: briefed.Unix(),
-		BotOwner:  &RootBotOwner{},
+		BotOwner:  &model.RootBotOwner{},
 	}
 	respawned := session.Session{
 		ID: owned.Executor.TerminalID, Backend: session.BackendOwned, Assistant: session.AssistantAntigravity,
 		ConversationID: "conv-acp-synthetic-1", PID: 27170, ExpectedStart: opened.Add(30 * time.Minute),
 	}
 	b := New(Config{
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Processes: testProcessPort(),
 		},
 	})
-	if !b.RootExecutorMatches(owned, respawned) {
+	if !botsvc.RootExecutorMatchesWithProcessStart(owned, respawned, b.ProcessStartTime) {
 		t.Fatal("restarted owned:acp: Root should match its assignment")
 	}
 	if !botsvc.MatchesRootDelivery(owned, respawned, opened.Add(31*time.Minute).Unix()) {
@@ -286,31 +288,31 @@ func TestRootExecutorMatchesOwnedACPAfterRestartAndSavedHistory(t *testing.T) {
 		ID: owned.Executor.TerminalID, Backend: session.BackendOwned, Assistant: session.AssistantAntigravity,
 		ConversationID: "conv-acp-synthetic-1", PID: 0,
 	}
-	if !b.RootExecutorMatches(owned, resting) {
+	if !botsvc.RootExecutorMatchesWithProcessStart(owned, resting, b.ProcessStartTime) {
 		t.Fatal("resting saved owned:acp: Root (PID 0) should match its assignment")
 	}
 	tooOld := respawned
 	tooOld.ExpectedStart = opened.Add(-time.Minute)
-	if b.RootExecutorMatches(owned, tooOld) {
+	if botsvc.RootExecutorMatchesWithProcessStart(owned, tooOld, b.ProcessStartTime) {
 		t.Fatal("owned:acp: process started before launch must not match")
 	}
 	unmatched := session.Session{ID: owned.Executor.TerminalID, Backend: session.BackendOwned, State: session.StateUnknown}
-	if b.RootExecutorMatches(owned, unmatched) {
+	if botsvc.RootExecutorMatchesWithProcessStart(owned, unmatched, b.ProcessStartTime) {
 		t.Fatal("owned:acp: row without assistant/conversation must not match")
 	}
 
-	tmux := RootAssignment{
+	tmux := model.RootAssignment{
 		ID:        "tmux-root-1",
 		Assistant: string(session.AssistantCodex),
 		Executor:  &openedSession{TerminalID: "%42", Backend: string(session.BackendTmux), OpenedAt: opened.Unix()},
 		BriefedAt: briefed.Unix(),
-		BotOwner:  &RootBotOwner{},
+		BotOwner:  &model.RootBotOwner{},
 	}
 	reusedPane := session.Session{
 		ID: "%42", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
 		ConversationID: "conv-reused", PID: 4242, ExpectedStart: opened.Add(30 * time.Minute),
 	}
-	if b.RootExecutorMatches(tmux, reusedPane) {
+	if botsvc.RootExecutorMatchesWithProcessStart(tmux, reusedPane, b.ProcessStartTime) {
 		t.Fatal("reused tmux pane started after briefing window must not match")
 	}
 }

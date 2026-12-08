@@ -733,7 +733,7 @@ func (b *Service) ReclaimCallback(ctx context.Context, r brokerstate.Record, now
 	present := []string{}
 	var bytes int64
 	paths := []string{files.Log()}
-	if !b.runtime.CallbackResourceMetadataNeeded(ctx, r.ID) {
+	if !b.runtime.ResourceService().CallbackMetadataNeeded(ctx, r.ID) {
 		paths = append(paths, files.Pid(), files.Exit(), files.Attempt(), files.Lock())
 	}
 
@@ -754,7 +754,7 @@ func (b *Service) ReclaimCallback(ctx context.Context, r brokerstate.Record, now
 	if b.runtime.CallbackResourcePresence(r) != "absent" {
 		return brokerstate.Kept(r, resourcesvc.ReclaimCallbackFiles, r.Dir, resourcesvc.WhyOwnerUnknown, nil)
 	}
-	presence := b.runtime.ResourceUsePresence(ctx, r.Dir)
+	presence := b.runtime.ResourceService().UsePresence(ctx, r.Dir)
 	if presence != "absent" {
 		why := resourcesvc.WhyOwnerUnknown
 		if presence == "present" {

@@ -9,6 +9,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -56,7 +59,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 			dir = t.TempDir()
 		}
 		writeBrief(t, b, c.task, dir, map[string]any{"work_id": c.workID})
-		_, err := b.Dispatch(ctx, DispatchRequest{TaskID: c.task, Secret: w1Secret})
+		_, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: c.task, Secret: w1Secret})
 		if refusalCode(err) != c.code {
 			t.Fatalf("%s answered %v", c.name, err)
 		}
@@ -69,7 +72,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	// the move that says which root committed to it.
 	id := "d15a0000-0000-4000-8000-000000000010"
 	writeBrief(t, b, id, project, map[string]any{"work_id": item})
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("a dispatch naming a planned item: %v", err)
 	}
@@ -98,7 +101,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	// committed, and the facts of both tasks are its own.
 	again := "d15a0000-0000-4000-8000-000000000011"
 	writeBrief(t, b, again, project, map[string]any{"work_id": item})
-	if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: again, Secret: w1Secret}); err != nil {
+	if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: again, Secret: w1Secret}); err != nil {
 		t.Fatalf("a second dispatch naming the same item: %v", err)
 	}
 	if n, err := testSQLite(b.Store).Work.Board.WorkMoves(ctx, item, 0, 10); err != nil || len(n) != len(rows) {
@@ -122,7 +125,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	}
 	shut := "d15a0000-0000-4000-8000-000000000012"
 	writeBrief(t, b, shut, project, map[string]any{"work_id": item})
-	if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: shut, Secret: w1Secret}); refusalCode(err) != work.RefusedWorkClosed {
+	if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: shut, Secret: w1Secret}); refusalCode(err) != work.RefusedWorkClosed {
 		t.Fatalf("naming a closed item answered %v", err)
 	}
 
@@ -130,7 +133,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	// on a line of its own, and puts nothing on anybody's board.
 	plain := "d15a0000-0000-4000-8000-000000000020"
 	writeBrief(t, b, plain, project, nil)
-	out, err = b.Dispatch(ctx, DispatchRequest{TaskID: plain, Secret: w1Secret})
+	out, err = b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: plain, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("a dispatch naming no item: %v", err)
 	}
@@ -169,13 +172,13 @@ func TestADispatchMayNameABoardItem(t *testing.T) {
 		{"a closed item", "d15a0000-0000-4000-8000-000000000202", closed, work.RefusedWorkClosed},
 	} {
 		writeBrief(t, b, c.task, project, map[string]any{"work_id": c.workID, "kind": "plan_review"})
-		if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: c.task, Secret: w1Secret}); refusalCode(err) != c.code {
+		if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: c.task, Secret: w1Secret}); refusalCode(err) != c.code {
 			t.Fatalf("%s answered %v", c.name, err)
 		}
 	}
 	id := "d15a0000-0000-4000-8000-000000000210"
 	writeBrief(t, b, id, project, map[string]any{"work_id": open, "kind": "plan_review"})
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("a dispatch naming a Board item: %v", err)
 	}
@@ -219,7 +222,7 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 	put(elsewhere, t.TempDir(), work.PhaseAssigned)
 	put(closed, project, work.PhaseDone)
 	many := []string{}
-	for i := 0; i <= MaxAlsoWorkIDs; i++ {
+	for i := 0; i <= dispatchsvc.MaxAlsoWorkIDs; i++ {
 		many = append(many, "0b0a0000-0000-4000-8000-0000000004"+string(rune('0'+i))+"0")
 	}
 	for i, c := range []struct {
@@ -239,13 +242,13 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 	} {
 		task := "d15a0000-0000-4000-8000-00000000030" + string(rune('0'+i))
 		writeBrief(t, b, task, project, map[string]any{"work_id": c.work, "also_work_ids": c.also})
-		if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: task, Secret: w1Secret}); refusalCode(err) != c.code {
+		if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: task, Secret: w1Secret}); refusalCode(err) != c.code {
 			t.Fatalf("%s answered %v", c.name, err)
 		}
 	}
 	id := "d15a0000-0000-4000-8000-000000000310"
 	writeBrief(t, b, id, project, map[string]any{"work_id": first, "also_work_ids": []string{second, third}})
-	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret})
+	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("a dispatch carrying three items: %v", err)
 	}
@@ -279,11 +282,11 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 			Description: "Large.", Phase: work.PhaseAssigned, DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "local",
 			CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1, GateSnapshotCycle: 1, GateSnapshotAt: now,
 			PlanningGate: true, AcceptanceCriteria: "It works."}
-		rec := Record{ID: review, Kind: "plan_review", WorkID: item, State: StateSuccess, CreatedAt: now, ProjectDir: project,
+		rec := brokerstate.Record{ID: review, Kind: "plan_review", WorkID: item, State: model.StateSuccess, CreatedAt: now, ProjectDir: project,
 			Result: &taskdir.Result{Status: "success", Summary: "Reviewed", Review: json.RawMessage(receipt)}}
 		body, _ := json.Marshal(rec)
 		if _, err := testSQLite(b.Store).Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: review, Project: project, Assistant: "claude",
-			State: string(StateSuccess), CreatedAt: now, SecretHash: "h", Record: body}, nil); err != nil {
+			State: string(model.StateSuccess), CreatedAt: now, SecretHash: "h", Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
@@ -322,7 +325,7 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 
 	task := "d15a0000-0000-4000-8000-000000000501"
 	writeBrief(t, b, task, project, map[string]any{"work_id": blocked, "kind": "custom"})
-	_, err := b.Dispatch(ctx, DispatchRequest{TaskID: task, Secret: w1Secret})
+	_, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: task, Secret: w1Secret})
 	if refusalCode(err) != "epic_plan_review_blocking" || !strings.Contains(err.Error(), "No rollback for the migration") {
 		t.Fatalf("a dispatch past a blocking review answered %v", err)
 	}
@@ -333,7 +336,7 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 	} {
 		task := "d15a0000-0000-4000-8000-00000000051" + string(rune('0'+n))
 		writeBrief(t, b, task, project, map[string]any{"work_id": c.item, "kind": c.kind})
-		if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: task, Secret: w1Secret}); err != nil {
+		if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: task, Secret: w1Secret}); err != nil {
 			t.Fatalf("%s was refused: %v", c.name, err)
 		}
 	}

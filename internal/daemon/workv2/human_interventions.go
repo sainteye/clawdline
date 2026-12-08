@@ -9,7 +9,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -222,11 +223,11 @@ func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request
 	}
 	language := s.runtime.ProductLanguage()
 	effect := func(v work.HumanIntervention) ledger.Effect {
-		payload, _ := json.Marshal(orchestrator.HumanInterventionPush{NoteID: v.ID, Terminal: v.TargetSession,
+		payload, _ := json.Marshal(outboxsvc.HumanInterventionPush{NoteID: v.ID, Terminal: v.TargetSession,
 			Title: productcopy.Format(language, "note.title", nil),
 			Body:  productcopy.Format(language, "note.body", map[string]string{"title": v.Title}),
 			Tag:   "human-intervention-" + v.ID})
-		return ledger.Effect{Kind: orchestrator.EffectHumanInterventionPush, Subject: v.ID, Payload: payload}
+		return ledger.Effect{Kind: outboxsvc.EffectHumanInterventionPush, Subject: v.ID, Payload: payload}
 	}
 	_, response, effectID, err := s.humanInterventions().CreateWithEffect(r.Context(), body, k, answer, effect)
 	if err != nil {
@@ -235,7 +236,7 @@ func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if effectID != 0 {
-		go s.runtime.Broker.RunEffects(context.WithoutCancel(r.Context()), []int64{effectID})
+		go s.runtime.Broker.RunRecorded(context.WithoutCancel(r.Context()), []int64{effectID})
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusCreated)
@@ -244,7 +245,7 @@ func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request
 
 // WriteHumanInterventionIdentityError reports a Session identity refusal.
 func WriteHumanInterventionIdentityError(w http.ResponseWriter, err error) {
-	var refusal orchestrator.Refusal
+	var refusal model.Refusal
 	if errors.As(err, &refusal) {
 		if refusal.RawMessage {
 			httptransport.WriteRawRefusal(w, refusal.Status, refusal.Code, refusal.Message)

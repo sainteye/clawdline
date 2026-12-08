@@ -12,7 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -110,10 +110,10 @@ func (s *capacityState) capacity() *capacityBeat {
 		if st := s.store(); st != nil {
 			b.record = st.Append
 			b.latest = func(ctx context.Context) ([]ledger.Effect, error) {
-				return usagestore.NewResource(st.DB()).LatestEffects(ctx, orchestrator.EffectCapacityPush)
+				return usagestore.NewResource(st.DB()).LatestEffects(ctx, outboxsvc.EffectCapacityPush)
 			}
 			if broker := s.owner.broker(); broker != nil {
-				b.intent, b.run = st.Tasks.Outbox.RecordIntent, broker.RunEffects
+				b.intent, b.run = st.Tasks.Outbox.RecordIntent, func(ctx context.Context, ids []int64) { broker.RunRecorded(ctx, ids) }
 			}
 		}
 		s.capacityBeat = b
@@ -307,7 +307,7 @@ func (b *capacityBeat) recordNotice(ctx context.Context, n owedNotice) (int64, e
 		}
 		title, body = capacity.LowDiskNoticeText(language, st.Reading.DiskFree, st.Limit, sources)
 	}
-	push, err := json.Marshal(orchestrator.CapacityPush{
+	push, err := json.Marshal(outboxsvc.CapacityPush{
 		Name: e.Subject, State: string(state), From: fmt.Sprint(e.Payload["from"]),
 		Used: st.Reading.Used, Limit: st.Limit,
 		Title: title, Body: body, Tag: capacity.PushTag(e.Subject),
@@ -315,14 +315,14 @@ func (b *capacityBeat) recordNotice(ctx context.Context, n owedNotice) (int64, e
 	if err != nil {
 		return 0, err
 	}
-	e.Payload["push"] = orchestrator.EffectCapacityPush
+	e.Payload["push"] = outboxsvc.EffectCapacityPush
 	payload, err := json.Marshal(e.Payload)
 	if err != nil {
 		return 0, err
 	}
 	ids, err := b.intent(ctx,
 		[]ledger.Event{{Kind: e.Kind, Subject: e.Subject, Payload: payload}},
-		[]ledger.Effect{{Kind: orchestrator.EffectCapacityPush, Subject: e.Subject, Payload: push}})
+		[]ledger.Effect{{Kind: outboxsvc.EffectCapacityPush, Subject: e.Subject, Payload: push}})
 	if err != nil {
 		return 0, err
 	}
@@ -360,10 +360,10 @@ func (b *capacityBeat) readPushes(ctx context.Context) {
 		return
 	}
 	pushes := make(map[string]*contract.CapacityLastPush, len(effects))
-	var seeds []orchestrator.CapacityPush
+	var seeds []outboxsvc.CapacityPush
 	var at []time.Time
 	for _, e := range effects {
-		var p orchestrator.CapacityPush
+		var p outboxsvc.CapacityPush
 		if json.Unmarshal(e.Payload, &p) != nil || p.Name == "" {
 			continue
 		}
@@ -382,7 +382,7 @@ func (b *capacityBeat) readPushes(ctx context.Context) {
 }
 
 // lastPush is one outbox row as the wire says it.
-func lastPush(e ledger.Effect, p orchestrator.CapacityPush) *contract.CapacityLastPush {
+func lastPush(e ledger.Effect, p outboxsvc.CapacityPush) *contract.CapacityLastPush {
 	out := &contract.CapacityLastPush{At: unix(e.CreatedAt), State: contract.CapacityState(p.State),
 		FinishedAt: unix(e.FinishedAt)}
 	switch e.State {

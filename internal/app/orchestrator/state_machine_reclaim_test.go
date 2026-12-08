@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/repository"
 )
@@ -70,12 +71,12 @@ func (m *brokerMachine) moveCheckout(op machineOp, slot int) {
 	default:
 		return
 	}
-	_, err := m.broker.Mutate(m.ctx, c.id, "fixture.checkout_changed", func(r *Record) error {
+	_, err := m.broker.Mutate(m.ctx, c.id, "fixture.checkout_changed", func(r *brokerstate.Record) error {
 		switch op {
 		case opSettleCheckout:
-			r.State, r.FinishedAt = StateSuccess, m.now
+			r.State, r.FinishedAt = model.StateSuccess, m.now
 		case opLanding:
-			r.Landing = &Landing{State: LandingLanded, Target: "main", Repo: git.repo,
+			r.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", Repo: git.repo,
 				Commit: git.head, DeliveryHead: git.head, At: m.now}
 		}
 		return nil
@@ -89,35 +90,35 @@ func (m *brokerMachine) openCheckout(c *machineCheckout, slot int) {
 	c.path = m.broker.WorktreePath(m.git.repo, c.id)
 	m.makeDir(c.path)
 	git := &machineGitCheckout{
-		repo: m.git.repo, branch: BranchName(c.id), head: fmt.Sprintf("%040x", slot+1),
+		repo: m.git.repo, branch: resourcesvc.BranchName(c.id), head: fmt.Sprintf("%040x", slot+1),
 	}
 	m.git.checkouts[c.path] = git
 	m.must(os.WriteFile(filepath.Join(c.path, "delivery.txt"), []byte(c.id), 0o600))
-	m.must(m.broker.Save(m.ctx, Record{
-		Protocol:        Protocol,
+	m.must(m.broker.Save(m.ctx, brokerstate.Record{
+		Protocol:        brokerstate.Protocol,
 		ID:              c.id,
-		State:           StateBriefed,
+		State:           model.StateBriefed,
 		CreatedAt:       m.now,
 		Title:           "fixture checkout",
 		Assistant:       "claude",
 		ProjectDir:      git.repo,
 		Repository:      git.repo,
-		Isolation:       IsolationWorktree,
-		LeaseScope:      LeaseWorktree,
+		Isolation:       brokerstate.IsolationWorktree,
+		LeaseScope:      brokerstate.LeaseWorktree,
 		ChildTerminalID: "%99",
 		ChildBackend:    "tmux",
-		Worktree:        &Worktree{Path: c.path, Repository: git.repo, Branch: git.branch, Base: strings.Repeat("a", 40), Head: git.head},
-		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{}},
-	}, HashSecret(w1Secret), "fixture.checkout_opened"))
+		Worktree:        &brokerstate.Worktree{Path: c.path, Repository: git.repo, Branch: git.branch, Base: strings.Repeat("a", 40), Head: git.head},
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{}},
+	}, brokerstate.HashSecret(w1Secret), "fixture.checkout_opened"))
 }
 
 func (m *brokerMachine) reclaim(dry bool) {
 	m.t.Helper()
 	rep, err := m.broker.Reclaim(m.ctx, dry)
 	m.must(err)
-	decisions := map[string]ReclaimDecision{}
+	decisions := map[string]resourcesvc.ReclaimDecision{}
 	for _, d := range rep.Decisions {
-		if d.Subject != ReclaimWorktree {
+		if d.Subject != resourcesvc.ReclaimWorktree {
 			continue
 		}
 		if _, dup := decisions[d.Task]; dup {
@@ -135,14 +136,14 @@ func (m *brokerMachine) reclaim(dry bool) {
 			}
 			continue
 		}
-		want := ReclaimKept
+		want := resourcesvc.ReclaimKept
 		if c.eligible(m.now) {
-			want = ReclaimWouldRemove
+			want = resourcesvc.ReclaimWouldRemove
 			if !dry {
-				want, c.removed = ReclaimRemoved, true
+				want, c.removed = resourcesvc.ReclaimRemoved, true
 			}
 		}
-		if got.Outcome != want || got.Path != c.path || (want != ReclaimKept && got.Reason != WhyLanded) {
+		if got.Outcome != want || got.Path != c.path || (want != resourcesvc.ReclaimKept && got.Reason != resourcesvc.WhyLanded) {
 			m.t.Fatalf("reclaim dry=%v decision %+v, want %s for model %+v", dry, got, want, c)
 		}
 	}
@@ -170,11 +171,11 @@ func (m *brokerMachine) checkCheckouts() {
 	m.must(err)
 	removed := map[string]bool{}
 	for _, row := range rows {
-		if row.Subject == ReclaimWorktree {
-			if row.Outcome != ReclaimKept && row.Outcome != ReclaimRemoved {
+		if row.Subject == resourcesvc.ReclaimWorktree {
+			if row.Outcome != resourcesvc.ReclaimKept && row.Outcome != resourcesvc.ReclaimRemoved {
 				m.t.Fatalf("unexpected durable reclaim decision %+v", row)
 			}
-			removed[row.Task] = row.Outcome == ReclaimRemoved
+			removed[row.Task] = row.Outcome == resourcesvc.ReclaimRemoved
 		}
 	}
 	var removals int
@@ -200,7 +201,7 @@ func (m *brokerMachine) checkCheckout(c machineCheckout, receipt bool) {
 	r, _, err := m.broker.Record(m.ctx, c.id)
 	m.must(err)
 	if r.State.Terminal() != !c.finished.IsZero() || !r.FinishedAt.Equal(c.finished) ||
-		(r.Landing != nil && r.Landing.State == LandingLanded && r.Landing.At.Equal(c.landedAt)) != !c.landedAt.IsZero() {
+		(r.Landing != nil && r.Landing.State == model.LandingLanded && r.Landing.At.Equal(c.landedAt)) != !c.landedAt.IsZero() {
 		m.t.Fatalf("worktree task state=%s finished=%v landing=%+v, model=%+v", r.State, r.FinishedAt, r.Landing, c)
 	}
 	body, err := os.ReadFile(filepath.Join(c.path, "delivery.txt"))

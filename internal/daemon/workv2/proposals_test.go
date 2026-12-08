@@ -14,6 +14,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -26,9 +29,9 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 	defer st.Close()
 	dir := t.TempDir()
 	b := orchestrator.New(orchestrator.Config{
-		Ledger: &orchestrator.TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     store.NewBrokerStore(st),
-			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
 	})
@@ -37,17 +40,17 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 	fixture := newWorkFixture(t, dir, s)
 	ctx := context.Background()
 
-	settled := func(id string) orchestrator.Record {
-		r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Kind: "custom", Assistant: "claude",
-			Title: "child", ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
-			Root: &orchestrator.RootRef{SessionID: "root-conv", Assistant: "claude"}}
+	settled := func(id string) brokerstate.Record {
+		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Kind: "custom", Assistant: "claude",
+			Title: "child", ProjectDir: "/p", State: model.StateBriefed, CreatedAt: time.Now(),
+			Root: &model.RootRef{SessionID: "root-conv", Assistant: "claude"}}
 		body, _ := json.Marshal(r)
 		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
-			State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: orchestrator.HashSecret("s"),
+			State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: brokerstate.HashSecret("s"),
 			Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}
-		out, err := b.Settle(ctx, id, orchestrator.StateSuccess, "done", &taskdir.Result{
+		out, err := b.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{
 			Status: "success", Summary: "done",
 			Leftovers: []work.Leftover{{Title: "the retry ladder has no ceiling", Why: "out of budget"}}})
 		if err != nil {
@@ -73,7 +76,7 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 		req.Header.Set("X-Clawdline-Task-Secret", "s")
 		return fixture.serve(req)
 	}
-	state := func(id string) orchestrator.NoticeState {
+	state := func(id string) model.NoticeState {
 		after, _, err := b.Record(ctx, id)
 		if err != nil || after.Notice == nil {
 			t.Fatalf("reading the notice back: %v", err)
@@ -88,7 +91,7 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 		!strings.Contains(rec.Body.String(), `"item":`) {
 		t.Fatalf("the root's own proposal: %d %s", rec.Code, rec.Body)
 	}
-	if got := state(mine.ID); got != orchestrator.NoticeAcknowledged {
+	if got := state(mine.ID); got != model.NoticeAcknowledged {
 		t.Fatalf("the root proposed its child's leftover and the notice is %q", got)
 	}
 
@@ -99,7 +102,7 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 	if rec := propose("q2", "", childs.ID, false, false); rec.Code != 201 {
 		t.Fatalf("the child's own proposal: %d %s", rec.Code, rec.Body)
 	}
-	if got := state(childs.ID); got == orchestrator.NoticeAcknowledged {
+	if got := state(childs.ID); got == model.NoticeAcknowledged {
 		t.Fatal("a child's proposal closed the notice its root had not read")
 	}
 

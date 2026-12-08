@@ -14,6 +14,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -31,7 +33,7 @@ type Runtime struct {
 	Reading            func(context.Context) session.Inventory
 	FreshReading       func(context.Context) session.Inventory
 	SessionSubroute    func(http.ResponseWriter, *http.Request, string, string)
-	NameHandoff        func(orchestrator.Handoff)
+	NameHandoff        func(brokerstate.Handoff)
 	OpenMachineSession func(context.Context, session.Inventory, string, string) (app.Started, error)
 	TreeBytes          daemonports.TreeBytesFunc
 	Now                func() time.Time
@@ -221,7 +223,7 @@ func (s *Service) publishedSessions(ctx context.Context, inv session.Inventory) 
 }
 
 // MatchRootWorkProcess checks an opening receipt against a live process.
-func MatchRootWorkProcess(a orchestrator.RootAssignment, live ownrecords.Live) bool {
+func MatchRootWorkProcess(a model.RootAssignment, live ownrecords.Live) bool {
 	return ownOpenedIdentity(a.Executor.TerminalID, a.Assistant, a.Executor.OpenedAt, a.BriefedAt,
 		map[string]ownrecords.Live{live.TerminalID: live}) != nil
 }

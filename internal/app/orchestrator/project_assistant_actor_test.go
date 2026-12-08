@@ -18,30 +18,34 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func assistantBrokerFixture(t *testing.T) (*Broker, context.Context, *AssistantCurrent, pa.WorkRequest, *atomic.Int64) {
+func assistantBrokerFixture(t *testing.T) (*Broker, context.Context, *botsvc.AssistantCurrent, pa.WorkRequest, *atomic.Int64) {
 	t.Helper()
 	return assistantBrokerFixtureWithAuthority(t, time.Now, nil)
 }
 
-func assistantBrokerFixtureWithAuthority(t *testing.T, now func() time.Time, resolve func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error)) (*Broker, context.Context, *AssistantCurrent, pa.WorkRequest, *atomic.Int64) {
+func assistantBrokerFixtureWithAuthority(t *testing.T, now func() time.Time, resolve func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error)) (*Broker, context.Context, *botsvc.AssistantCurrent, pa.WorkRequest, *atomic.Int64) {
 	t.Helper()
 	b, ctx := newTestBroker(t)
 	repo := gitRepo(t)
 	key := pa.BotKey{MachineID: "source", BotID: "bot"}
 	scope := pa.ProjectScope{MachineID: key.MachineID, ProjectID: "project", CanonicalID: "canonical", Kind: pa.RepositoryProject}
-	c := &AssistantCurrent{Fence: pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "binding", Generation: 1},
+	c := &botsvc.AssistantCurrent{Fence: pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "binding", Generation: 1},
 		Source: pa.SourceStatus{MachineID: key.MachineID, State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive}, Feature: pa.FeatureState{Enabled: true},
 		Project: pa.ProjectResolution{Scope: scope, Directory: repo, Current: true, Available: true}, ActiveTurnID: "turn", DispatchAllowed: true, AllowedClaims: []string{"a.go", "new.go"}, Assistant: "codex"}
-	authority, err := NewAssistantAuthority(AssistantAuthorityOptions{Current: func(_ context.Context, k pa.BotKey) (AssistantCurrent, error) {
+	authority, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{Current: func(_ context.Context, k pa.BotKey) (botsvc.AssistantCurrent, error) {
 		if k != c.Fence.Key {
-			return AssistantCurrent{}, assistantFailure(pa.ScopeDenied, "bot")
+			return botsvc.AssistantCurrent{}, assistantFailure(pa.ScopeDenied, "bot")
 		}
 		return *c, nil
 	}, Clock: now, ResolveProject: resolve})
@@ -49,7 +53,7 @@ func assistantBrokerFixtureWithAuthority(t *testing.T, now func() time.Time, res
 		t.Fatal(err)
 	}
 	b.Bots.AssistantAuthority = authority
-	testBridge(b).OnWorkChanged = func(context.Context, AssistantWorkSnapshot) error { return nil }
+	testBridge(b).OnWorkChanged = func(context.Context, botsvc.AssistantWorkSnapshot) error { return nil }
 	b.SquadActorRequired = true
 	b.Launcher = &recordingLauncher{pane: "%80"}
 	b.Live = func(context.Context) []session.Session {
@@ -60,7 +64,7 @@ func assistantBrokerFixtureWithAuthority(t *testing.T, now func() time.Time, res
 	termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 		calls.Add(1)
 		rows, _, err := b.Records(ctx)
-		if err != nil || len(rows) != 1 || rows[0].State != StateQueued {
+		if err != nil || len(rows) != 1 || rows[0].State != model.StateQueued {
 			t.Errorf("launch preceded durable admission: %v %+v", err, rows)
 		}
 		return nil
@@ -100,7 +104,7 @@ func TestBotDispatchUsesTheSessionChildPermission(t *testing.T) {
 
 func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T) {
 	b, ctx, current, request, _ := assistantBrokerFixture(t)
-	request.BoardItemID = NewUUID()
+	request.BoardItemID = dispatchsvc.NewUUID()
 	if _, err := b.DispatchAssistant(ctx, request); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("missing Board item: %v", err)
 	}
@@ -111,7 +115,7 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 		CreatedBy: "person", CreatedAt: time.Now(), UpdatedAt: time.Now(), Cycle: 1, Version: 1,
 	}
 	foreign := item
-	foreign.ID = NewUUID()
+	foreign.ID = dispatchsvc.NewUUID()
 	foreign.ProjectID = "another-project"
 	if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
@@ -143,7 +147,7 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *testing.T) {
 	b, ctx, current, q, calls := assistantBrokerFixture(t)
 	var states []pa.WorkState
-	testBridge(b).OnWorkChanged = func(_ context.Context, s AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkChanged = func(_ context.Context, s botsvc.AssistantWorkSnapshot) error {
 		states = append(states, s.Link.State)
 		return nil
 	}
@@ -155,7 +159,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 	if r.AssistantOwner == nil || r.Root != nil || r.RootTerminalID != "" || r.ScheduleID != "" || r.Callback != nil || r.WorkID != "" {
 		t.Fatalf("fabricated Session or automation owner: %+v", r)
 	}
-	if r.Worktree == nil || r.Worktree.Path == current.Project.Directory || r.Isolation != IsolationWorktree || r.Scope() != LeaseWorktree || len(r.Claims) != 1 || r.Claims[0] != "a.go" {
+	if r.Worktree == nil || r.Worktree.Path == current.Project.Directory || r.Isolation != brokerstate.IsolationWorktree || r.Scope() != brokerstate.LeaseWorktree || len(r.Claims) != 1 || r.Claims[0] != "a.go" {
 		t.Fatalf("isolation/claims: %+v", r)
 	}
 	if _, err := os.Stat(filepath.Join(r.Worktree.Path, "a.go")); err != nil {
@@ -176,7 +180,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 	if err != nil || s.Link.State != pa.WorkAccepted {
 		t.Fatalf("accepted projection %+v %v", s, err)
 	}
-	if _, err = b.Mutate(ctx, r.ID, "task.accepted", func(r *Record) error { r.State = StateBriefed; return nil }); err != nil {
+	if _, err = b.Mutate(ctx, r.ID, "task.accepted", func(r *brokerstate.Record) error { r.State = model.StateBriefed; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	s, err = b.AssistantStatus(ctx, q.Actor, r.ID)
@@ -184,7 +188,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 		t.Fatalf("executing %+v %v", s, err)
 	}
 	commit := commitFile(t, r.Worktree.Path, "a.go", "package a\n// changed\n")
-	if _, err = b.Settle(ctx, r.ID, StateSuccess, "", &taskdir.Result{Status: "success", Summary: "The scoped change is ready."}); err != nil {
+	if _, err = b.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "The scoped change is ready."}); err != nil {
 		t.Fatal(err)
 	}
 	s, err = b.AssistantStatus(ctx, q.Actor, r.ID)
@@ -205,59 +209,61 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 	if len(states) < 3 || states[len(states)-1] != pa.WorkLanded {
 		t.Fatalf("source callback states %v", states)
 	}
-	if _, err = b.Dispatch(ctx, DispatchRequest{TaskID: r.ID, Secret: w1Secret}); pa.Code(err) != pa.ScopeDenied {
+	if _, err = b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: r.ID, Secret: w1Secret}); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("ordinary door replayed Bot task: %v", err)
 	}
 }
 
 func TestAssistantBrokerRejectsForgedExpiredRevokedAndCrossScopeActors(t *testing.T) {
 	var clock func() time.Time
-	cases := map[string]func(*Broker, *AssistantCurrent, *pa.WorkRequest){
-		"missing validator": func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) { b.Bots.AssistantAuthority = nil },
-		"missing sink":      func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) { b.Bots.AssistantBridge = nil },
-		"forged credential": func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) {
+	cases := map[string]func(*Broker, *botsvc.AssistantCurrent, *pa.WorkRequest){
+		"missing validator": func(b *Broker, _ *botsvc.AssistantCurrent, _ *pa.WorkRequest) { b.Bots.AssistantAuthority = nil },
+		"missing sink":      func(b *Broker, _ *botsvc.AssistantCurrent, _ *pa.WorkRequest) { b.Bots.AssistantBridge = nil },
+		"forged credential": func(_ *Broker, _ *botsvc.AssistantCurrent, q *pa.WorkRequest) {
 			q.Actor.CapabilityID = strings.Repeat("b", 64)
 		},
-		"forged operations": func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) {
+		"forged operations": func(_ *Broker, _ *botsvc.AssistantCurrent, q *pa.WorkRequest) {
 			q.Actor.Operations = append(q.Actor.Operations, pa.ActorOperation("approve"))
 		},
-		"forged source":    func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) { q.Actor.Fence.Key.MachineID = "other" },
-		"forged bot":       func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) { q.Actor.Fence.Key.BotID = "other" },
-		"forged project":   func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) { q.Actor.Fence.Project.ProjectID = "other" },
-		"old generation":   func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Fence.Generation++ },
-		"old binding":      func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Fence.BindingID = "new" },
-		"old conversation": func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Fence.ConversationID = "new" },
-		"expired": func(_ *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) {
+		"forged source": func(_ *Broker, _ *botsvc.AssistantCurrent, q *pa.WorkRequest) { q.Actor.Fence.Key.MachineID = "other" },
+		"forged bot":    func(_ *Broker, _ *botsvc.AssistantCurrent, q *pa.WorkRequest) { q.Actor.Fence.Key.BotID = "other" },
+		"forged project": func(_ *Broker, _ *botsvc.AssistantCurrent, q *pa.WorkRequest) {
+			q.Actor.Fence.Project.ProjectID = "other"
+		},
+		"old generation":   func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.Fence.Generation++ },
+		"old binding":      func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.Fence.BindingID = "new" },
+		"old conversation": func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.Fence.ConversationID = "new" },
+		"expired": func(_ *Broker, _ *botsvc.AssistantCurrent, _ *pa.WorkRequest) {
 			clock = func() time.Time { return time.Now().Add(2 * time.Hour) }
 		},
-		"revoked binding":    func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.BindingRevoked = true },
-		"revoked source":     func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Source.State = pa.SourceRevoked },
-		"stale source":       func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Source.Fresh = false },
-		"read only":          func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Source.Writable = false },
-		"disabled":           func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Feature.Enabled = false },
-		"dispatch policy":    func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.DispatchAllowed = false },
-		"canonical registry": func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Project.Scope.CanonicalID = "other" },
-		"stale registry":     func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Project.Current = false },
-		"wrong turn":         func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) { q.TurnID = "other" },
-		"old turn capability": func(_ *Broker, c *AssistantCurrent, q *pa.WorkRequest) {
+		"revoked binding":    func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.BindingRevoked = true },
+		"revoked source":     func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.Source.State = pa.SourceRevoked },
+		"stale source":       func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.Source.Fresh = false },
+		"read only":          func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.Source.Writable = false },
+		"disabled":           func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.Feature.Enabled = false },
+		"dispatch policy":    func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.DispatchAllowed = false },
+		"canonical registry": func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.Project.Scope.CanonicalID = "other" },
+		"stale registry":     func(_ *Broker, c *botsvc.AssistantCurrent, _ *pa.WorkRequest) { c.Project.Current = false },
+		"wrong turn":         func(_ *Broker, _ *botsvc.AssistantCurrent, q *pa.WorkRequest) { q.TurnID = "other" },
+		"old turn capability": func(_ *Broker, c *botsvc.AssistantCurrent, q *pa.WorkRequest) {
 			c.ActiveTurnID = "next-turn"
 			q.TurnID = c.ActiveTurnID
 		},
-		"cross command":     func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) { q.Command.Key.BotID = "other" },
-		"unauthorized file": func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) { q.Claims = []string{"secret.go"} },
-		"traversal": func(_ *Broker, c *AssistantCurrent, q *pa.WorkRequest) {
+		"cross command":     func(_ *Broker, _ *botsvc.AssistantCurrent, q *pa.WorkRequest) { q.Command.Key.BotID = "other" },
+		"unauthorized file": func(_ *Broker, _ *botsvc.AssistantCurrent, q *pa.WorkRequest) { q.Claims = []string{"secret.go"} },
+		"traversal": func(_ *Broker, c *botsvc.AssistantCurrent, q *pa.WorkRequest) {
 			c.AllowedClaims = []string{"../secret"}
 			q.Claims = c.AllowedClaims
 		},
-		"windows traversal": func(_ *Broker, c *AssistantCurrent, q *pa.WorkRequest) {
+		"windows traversal": func(_ *Broker, c *botsvc.AssistantCurrent, q *pa.WorkRequest) {
 			c.AllowedClaims = []string{"..\\secret"}
 			q.Claims = c.AllowedClaims
 		},
-		"directory": func(_ *Broker, c *AssistantCurrent, q *pa.WorkRequest) {
+		"directory": func(_ *Broker, c *botsvc.AssistantCurrent, q *pa.WorkRequest) {
 			c.AllowedClaims = []string{"."}
 			q.Claims = c.AllowedClaims
 		},
-		"absolute path": func(_ *Broker, c *AssistantCurrent, q *pa.WorkRequest) {
+		"absolute path": func(_ *Broker, c *botsvc.AssistantCurrent, q *pa.WorkRequest) {
 			c.AllowedClaims = []string{c.Project.Directory + "/a.go"}
 			q.Claims = c.AllowedClaims
 		},
@@ -347,24 +353,24 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 		}()
 		_, _ = b.DispatchAssistant(ctx, q)
 	}()
-	held, _, err := b.Record(ctx, AssistantTaskID(q.Command))
-	if err != nil || held.State != StateQueued || held.AssistantOwner == nil {
+	held, _, err := b.Record(ctx, botsvc.AssistantTaskID(q.Command))
+	if err != nil || held.State != model.StateQueued || held.AssistantOwner == nil {
 		t.Fatalf("durable task lost: %+v %v", held, err)
 	}
 	restarted := New(Config{
-		Ledger: &TaskLedger{
+		Ledger: &brokerstate.TaskLedger{
 			Store:     b.Store,
-			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
 			Dir:       b.Dir,
 		},
-		Host: SessionHost{
+		Host: brokerstate.SessionHost{
 			Live:       b.Live,
 			Launcher:   b.Launcher,
 			TerminalIO: b.TerminalIO,
 		},
-		Bots: &BotService{AssistantBridge: b.Bots.AssistantBridge},
+		Bots: &botsvc.Service[brokerstate.Record]{AssistantBridge: b.Bots.AssistantBridge},
 	})
-	restarted.Bots.AssistantAuthority, err = NewAssistantAuthority(AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) { return *c, nil }, Clock: time.Now})
+	restarted.Bots.AssistantAuthority, err = botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (botsvc.AssistantCurrent, error) { return *c, nil }, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +382,7 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 		t.Fatal(err)
 	}
 	recovered, err := restarted.DispatchAssistant(ctx, q)
-	if err != nil || !recovered.Replayed || recovered.Record.State != StateQueued || calls.Load() != 0 {
+	if err != nil || !recovered.Replayed || recovered.Record.State != model.StateQueued || calls.Load() != 0 {
 		t.Fatalf("unknown effect replayed: %+v %v calls=%d", recovered, err, calls.Load())
 	}
 }
@@ -385,10 +391,10 @@ func TestAssistantBrokerDoesNotRelaxNormalSessionOrSquadAdmission(t *testing.T) 
 	b, ctx, _, _, _ := assistantBrokerFixture(t)
 	id := "a1000000-0000-4000-8000-000000000001"
 	writeBrief(t, b, id, b.Dir, nil)
-	if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}); refusalCode(err) != "root_unresolved" {
+	if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}); refusalCode(err) != "root_unresolved" {
 		t.Fatalf("normal root check changed: %v", err)
 	}
-	if _, err := NewAssistantAuthority(AssistantAuthorityOptions{Clock: time.Now}); err == nil {
+	if _, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{Clock: time.Now}); err == nil {
 		t.Fatal("nil validator accepted")
 	}
 	// Existing Squad-bound roots must still prove the same launch capability.
@@ -396,7 +402,7 @@ func TestAssistantBrokerDoesNotRelaxNormalSessionOrSquadAdmission(t *testing.T) 
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
 	}
-	if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}); refusalCode(err) != "session_actor_required" {
+	if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}); refusalCode(err) != "session_actor_required" {
 		t.Fatalf("normal Squad check changed: %v cap-present=%v", err, capability != "")
 	}
 }
@@ -407,8 +413,8 @@ func TestAssistantBrokerHonorsMachineAndTerminalBackpressure(t *testing.T) {
 		b.MaxChildren = 1
 		for i := 0; i < b.MachineChildren(); i++ {
 			id := fmt.Sprintf("a0000000-0000-4000-8000-%012d", i)
-			r := Record{Protocol: Protocol, ID: id, Assistant: "codex", State: StateBriefed, ProjectDir: c.Project.Directory, Claims: []string{}, CreatedAt: time.Now()}
-			if err := b.Save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
+			r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "codex", State: model.StateBriefed, ProjectDir: c.Project.Directory, Claims: []string{}, CreatedAt: time.Now()}
+			if err := b.Save(ctx, r, brokerstate.HashSecret("fixture"), "task.briefed"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -430,7 +436,7 @@ func TestAssistantBrokerHonorsMachineAndTerminalBackpressure(t *testing.T) {
 		if _, err = b.DispatchAssistant(ctx, q); refusalCode(err) != "terminal_busy" {
 			t.Fatalf("terminal backpressure bypassed: %v", err)
 		}
-		if _, _, err = b.Record(ctx, AssistantTaskID(q.Command)); !isNotFound(err) || calls.Load() != 0 {
+		if _, _, err = b.Record(ctx, botsvc.AssistantTaskID(q.Command)); !isNotFound(err) || calls.Load() != 0 {
 			t.Fatalf("busy lane recorded or launched: %v", err)
 		}
 	})
@@ -438,11 +444,14 @@ func TestAssistantBrokerHonorsMachineAndTerminalBackpressure(t *testing.T) {
 
 func TestAssistantBrokerRechecksRevocationBeforeDurableAcceptance(t *testing.T) {
 	b, ctx, c, q, calls := assistantBrokerFixture(t)
-	b.AssistantQuotas = func(time.Time) ([]AssistantQuotaSnapshot, error) { c.BindingRevoked = true; return nil, nil }
+	b.AssistantQuotas = func(time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
+		c.BindingRevoked = true
+		return nil, nil
+	}
 	if _, err := b.DispatchAssistant(ctx, q); pa.Code(err) != pa.Revoked {
 		t.Fatalf("revoked during admission accepted: %v", err)
 	}
-	if _, _, err := b.Record(ctx, AssistantTaskID(q.Command)); !isNotFound(err) || calls.Load() != 0 {
+	if _, _, err := b.Record(ctx, botsvc.AssistantTaskID(q.Command)); !isNotFound(err) || calls.Load() != 0 {
 		t.Fatalf("revocation left effects: %v", err)
 	}
 }
@@ -728,8 +737,8 @@ func TestAssistantBrokerProjectWidePolicyKeepsPathChecks(t *testing.T) {
 // A worker whose first screen holds a dialog tells the Bot chat that the
 // person must answer it, instead of looking like ordinary acceptance.
 func TestAssistantWorkSnapshotShowsAWorkerWaitingForThePerson(t *testing.T) {
-	owner := &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}
-	r := Record{ID: "task", State: StateSpawning, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: owner}}
+	owner := &model.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}
+	r := brokerstate.Record{ID: "task", State: model.StateSpawning, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: owner}}
 	if got := AssistantWorkSnapshotOf(r).Link.State; got != pa.WorkAccepted {
 		t.Fatalf("a spawning worker without a dialog: %s", got)
 	}
@@ -737,7 +746,7 @@ func TestAssistantWorkSnapshotShowsAWorkerWaitingForThePerson(t *testing.T) {
 	if got := AssistantWorkSnapshotOf(r).Link.State; got != pa.WorkWaitingForPerson {
 		t.Fatalf("a worker holding a dialog was not shown as waiting for the person: %s", got)
 	}
-	r.State = StateSpawnFailed
+	r.State = model.StateSpawnFailed
 	if got := AssistantWorkSnapshotOf(r).Link.State; got != pa.WorkFailed {
 		t.Fatalf("an unanswered dialog that ended the spawn: %s", got)
 	}
@@ -808,9 +817,9 @@ func TestAssistantProjectDispatchNeedsTheApprovedDestination(t *testing.T) {
 
 func TestAssistantBrokerAdmitsBotPersonaThroughTheBrokerCatalog(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
-	plain := AssistantRequestHash(q)
+	plain := botsvc.AssistantRequestHash(q)
 	q.Persona = ""
-	if AssistantRequestHash(q) != plain {
+	if botsvc.AssistantRequestHash(q) != plain {
 		t.Fatal("an empty persona changed the request hash of existing receipts")
 	}
 	q.Persona = "no-such-persona"
@@ -820,7 +829,7 @@ func TestAssistantBrokerAdmitsBotPersonaThroughTheBrokerCatalog(t *testing.T) {
 		t.Fatalf("unknown persona = %v, want pa_invalid persona", err)
 	}
 	q.Persona = "performance"
-	if AssistantRequestHash(q) == plain {
+	if botsvc.AssistantRequestHash(q) == plain {
 		t.Fatal("a persona is not part of the request hash")
 	}
 	out, err := b.DispatchAssistant(ctx, q)
@@ -850,15 +859,15 @@ func TestBotChildSettlementSurvivesCancellationAfterAdmission(t *testing.T) {
 		return actor
 	}
 	q.Actor = issue(execution)
-	id := AssistantTaskID(q.Command)
+	id := botsvc.AssistantTaskID(q.Command)
 	b.Outbox.WorkUnitEdge = func(task, edge, state string, _ time.Time) {
-		if task == id && edge == "start" && state == string(StateQueued) {
+		if task == id && edge == "start" && state == string(model.StateQueued) {
 			end()
 		}
 	}
 	_, firstErr := b.DispatchAssistant(ctx, q)
 	record, _, err := b.Record(ctx, id)
-	if err != nil || record.State == StateQueued || execution.Err() == nil {
+	if err != nil || record.State == model.StateQueued || execution.Err() == nil {
 		t.Fatalf("accepted child was not settled after cancellation: state=%q record error=%v dispatch error=%v", record.State, err, firstErr)
 	}
 	second, finish := context.WithCancel(ctx)
