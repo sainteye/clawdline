@@ -63,11 +63,22 @@ func refusal(code pa.ErrorCode, field string) error {
 	return &pa.Failure{Code: code, Field: field}
 }
 
+// A completed receipt wins over a simultaneously expired deadline.
 func waitOwnedDone(ctx context.Context, done <-chan struct{}) bool {
 	select {
 	case <-done:
 		return true
+	default:
+	}
+	select {
+	case <-done:
+		return true
 	case <-ctx.Done():
-		return false
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
 	}
 }
