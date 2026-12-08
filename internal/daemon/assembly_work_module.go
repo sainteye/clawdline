@@ -7,13 +7,14 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
@@ -296,7 +297,7 @@ func rootCloseReport(s *Server, ctx context.Context, a orchestrator.RootAssignme
 	return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_unreadable"
 }
 
-func childCloseProof(s *Server, ctx context.Context, r orchestrator.Record, row session.Session, run store.Event) string {
+func childCloseProof(s *Server, ctx context.Context, r orchestrator.Record, row session.Session, run ledger.Event) string {
 	if hook := workHooks(s).ChildCloseProof; hook != nil {
 		return hook(ctx, r, row, run)
 	}

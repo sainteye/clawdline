@@ -1,8 +1,19 @@
 package ledger
 
 import (
+	"errors"
 	"time"
 )
+
+// ErrCoordinatorExists is an insert that found a role already stored.
+var ErrCoordinatorExists = errors.New("a coordinator is already stored")
+
+// CoordinatorExpect is the compare-and-set a role write is made against: the
+// role id and the generation the writer read. Nil means "there is no role".
+type CoordinatorExpect struct {
+	ID         string
+	Generation int64
+}
 
 // CoordinatorStatus is what the stored role is, as the Swift app's inspection
 // names it: absent, ready, or one of the two ways a row can be there and not

@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func (s *GateStore) DueWorkGateFeedback(ctx context.Context, limit int) ([]WorkGateFeedback, error) {
+func (s *GateStore) DueWorkGateFeedback(ctx context.Context, limit int) ([]ledger.WorkGateFeedback, error) {
 	if limit <= 0 || limit > contract.WorkGateDueRowsPerPassLimit {
 		return nil, fmt.Errorf("verification feedback limit must be 1..%d", contract.WorkGateDueRowsPerPassLimit)
 	}
@@ -23,9 +24,9 @@ func (s *GateStore) DueWorkGateFeedback(ctx context.Context, limit int) ([]WorkG
 		return nil, err
 	}
 	defer rows.Close()
-	out := []WorkGateFeedback{}
+	out := []ledger.WorkGateFeedback{}
 	for rows.Next() {
-		var row WorkGateFeedback
+		var row ledger.WorkGateFeedback
 		var created, updated int64
 		if err := rows.Scan(&row.ID, &row.ItemID, &row.RoundID, &row.SessionID, &row.Body, &row.State,
 			&created, &updated); err != nil {
@@ -37,16 +38,16 @@ func (s *GateStore) DueWorkGateFeedback(ctx context.Context, limit int) ([]WorkG
 	return out, rows.Err()
 }
 
-func (s *GateStore) WorkGateFeedbacks(ctx context.Context, itemID string) ([]WorkGateFeedback, error) {
+func (s *GateStore) WorkGateFeedbacks(ctx context.Context, itemID string) ([]ledger.WorkGateFeedback, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT id,item_id,round_id,session_id,body,state,created_at,updated_at
     FROM work_v2_gate_feedback WHERE item_id=? ORDER BY created_at,id`, itemID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []WorkGateFeedback{}
+	out := []ledger.WorkGateFeedback{}
 	for rows.Next() {
-		var row WorkGateFeedback
+		var row ledger.WorkGateFeedback
 		var created, updated int64
 		if err := rows.Scan(&row.ID, &row.ItemID, &row.RoundID, &row.SessionID, &row.Body, &row.State,
 			&created, &updated); err != nil {
@@ -135,7 +136,7 @@ func (s *GateStore) WorkGateDetail(ctx context.Context, item work.ItemV2) (contr
 		rounds[n] = publicWorkGateRound(rounds[n])
 	}
 	var metrics WorkGateMetrics
-	var authorization *WorkGateAuthorization
+	var authorization *ledger.WorkGateAuthorization
 	err = (&ItemStore{s.repository}).WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 		var inner error
 		metrics, inner = tx.Gates().WorkGateMetrics(item.ID)

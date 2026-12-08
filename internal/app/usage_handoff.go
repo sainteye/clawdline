@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -210,7 +210,7 @@ func (u *UsageLedger) CompareHandoff(ctx context.Context, since time.Time) (Hand
 	}
 	bySession := map[string]SessionUsage{}
 	for _, s := range all {
-		var own []store.UsageRow
+		var own []ledger.UsageRow
 		for _, r := range ownRows(usage) {
 			if r.Conversation == s {
 				own = append(own, r)
@@ -260,7 +260,7 @@ func (u *UsageLedger) CompareHandoff(ctx context.Context, since time.Time) (Hand
 // item finished in the range may have been carried by an older one, and must
 // not be miscounted as plain for want of its record.
 func (u *UsageLedger) recentHandoffs(ctx context.Context) (map[string]orchestrator.Handoff, error) {
-	rows, err := u.Handover.ListOpened(ctx, store.TableHandoffs, handoffItemLimit)
+	rows, err := u.Handover.ListOpened(ctx, ledger.TableHandoffs, handoffItemLimit)
 	if err != nil {
 		return nil, err
 	}

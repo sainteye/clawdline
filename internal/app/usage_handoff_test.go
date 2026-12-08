@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -57,7 +58,7 @@ func (h *compareHarness) doneItem(id string, cycle int64, via string, owners ...
 // root stores one owner Session's reading: its own cache reads and calls.
 func (h *compareHarness) root(conversation string, cacheRead float64, calls int64) {
 	h.t.Helper()
-	r := store.UsageRow{Assistant: "claude", Conversation: conversation}
+	r := ledger.UsageRow{Assistant: "claude", Conversation: conversation}
 	r.Spent, _ = json.Marshal(map[string]map[string]float64{"impl": {"cache_read": cacheRead}})
 	r.Measured, _ = json.Marshal(map[string]float64{"cache_read": cacheRead})
 	r.State, _ = json.Marshal(map[string]any{"calls": calls})
@@ -71,8 +72,8 @@ func (h *compareHarness) handoff(id, state string, milestone bool, carried ...st
 	h.t.Helper()
 	at := h.now.Add(-2 * 24 * time.Hour)
 	body, _ := json.Marshal(orchestrator.Handoff{ID: id, State: state, Milestone: milestone, Carried: carried})
-	if err := proposalstore.NewHandover(h.st.DB()).CreateOpened(context.Background(), store.TableHandoffs,
-		store.Opened{ID: id, State: state, Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
+	if err := proposalstore.NewHandover(h.st.DB()).CreateOpened(context.Background(), ledger.TableHandoffs,
+		ledger.Opened{ID: id, State: state, Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		h.t.Fatal(err)
 	}
 }

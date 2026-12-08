@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A root landing is the broker's record of a landing no child task carries:
@@ -48,9 +49,6 @@ CREATE TABLE IF NOT EXISTS broker_root_landings (
 CREATE INDEX IF NOT EXISTS broker_root_landings_work ON broker_root_landings(work_id, recorded_at, id);
 `
 
-// ErrRootLandingsFull reports that an item has reached its root landing capacity.
-var ErrRootLandingsFull = errors.New("root landings full")
-
 // RootLandingID is the id a landing of commit on target in repository, for
 // item workID, is stored under: the same four always answer the same id.
 func RootLandingID(workID, repository, commit, target string) string {
@@ -83,7 +81,7 @@ func (t *landingTx) RecordRootLanding(l RootLanding) (RootLanding, error) {
 		return RootLanding{}, err
 	}
 	if n >= t.limit {
-		return RootLanding{}, ErrRootLandingsFull
+		return RootLanding{}, ledger.ErrRootLandingsFull
 	}
 	if _, err := t.tx.ExecContext(t.ctx, `INSERT INTO broker_root_landings
 	  (id, work_id, session_id, repository, target, commit_sha, target_commit, remote, remote_commit, recorded_at)

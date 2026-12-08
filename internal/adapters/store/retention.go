@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // Retention: what the outbox and the receipts may forget, and when.
@@ -136,7 +137,7 @@ func (s *Store) CompactMissingUsageTranscripts(ctx context.Context, now time.Tim
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT rowid, state FROM usage_transcripts
 	  WHERE reason = ? AND read_at > 0 AND read_at < ?
 	    AND COALESCE(json_extract(state, '$.compacted'), 0) = 0
-	  ORDER BY read_at ASC LIMIT ?`, UsageTranscriptMissing, cutoff, RetentionPruneBatchLimit)
+	  ORDER BY read_at ASC LIMIT ?`, ledger.UsageTranscriptMissing, cutoff, RetentionPruneBatchLimit)
 	if err != nil {
 		return 0, err
 	}
@@ -163,7 +164,7 @@ func (s *Store) CompactMissingUsageTranscripts(ctx context.Context, now time.Tim
 			compacted := compactUsageStateJSON(c.raw)
 			res, err := tx.ExecContext(ctx,
 				`UPDATE usage_transcripts SET state = ? WHERE rowid = ? AND reason = ?`,
-				compacted, c.rowid, UsageTranscriptMissing)
+				compacted, c.rowid, ledger.UsageTranscriptMissing)
 			if err != nil {
 				return updated, err
 			}

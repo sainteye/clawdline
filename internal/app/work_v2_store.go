@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/workv2"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -15,10 +15,10 @@ import (
 type WorkGateRepository interface {
 	WorkV2Writer
 	WorkV2Item(ctx context.Context, id string) (work.ItemV2, error)
-	DueWorkGateAttempts(ctx context.Context, now time.Time, limit int) ([]store.WorkGateDue, error)
-	DueWorkGateFeedback(ctx context.Context, limit int) ([]store.WorkGateFeedback, error)
+	DueWorkGateAttempts(ctx context.Context, now time.Time, limit int) ([]ledger.WorkGateDue, error)
+	DueWorkGateFeedback(ctx context.Context, limit int) ([]ledger.WorkGateFeedback, error)
 	SetWorkGateFeedbackState(ctx context.Context, id, from, to string, at time.Time) error
-	OpenWorkGateEscalations(ctx context.Context) ([]store.WorkGateEscalationRecord, error)
+	OpenWorkGateEscalations(ctx context.Context) ([]ledger.WorkGateEscalationRecord, error)
 	DueWorkGateCleanup(ctx context.Context, limit int) ([]string, error)
 	CompleteWorkGateCleanup(ctx context.Context, taskID string, at time.Time) error
 }
@@ -30,13 +30,13 @@ type WorkV2Repository interface {
 	WorkV2Writer
 	WorkV2ItemsPage(ctx context.Context, project, owner, status, search string, afterUpdated int64, afterID string, limit int) ([]work.ItemV2, bool, error)
 	WorkV2Assignment(ctx context.Context, id string) (work.AssignmentV2, error)
-	WorkV2CardProgress(ctx context.Context, workIDs []string) (map[string]store.WorkV2CardProgress, error)
-	WorkV2CardRelations(ctx context.Context, workIDs []string) (store.WorkV2Relations, error)
-	WorkV2Relations(ctx context.Context, workIDs []string) (store.WorkV2Relations, error)
-	WorkV2Tasks(ctx context.Context, workID string) ([]store.BrokerRow, error)
+	WorkV2CardProgress(ctx context.Context, workIDs []string) (map[string]ledger.WorkV2CardProgress, error)
+	WorkV2CardRelations(ctx context.Context, workIDs []string) (ledger.WorkV2Relations, error)
+	WorkV2Relations(ctx context.Context, workIDs []string) (ledger.WorkV2Relations, error)
+	WorkV2Tasks(ctx context.Context, workID string) ([]ledger.BrokerRow, error)
 	CompletedWorkV2ForSession(ctx context.Context, session string, limit int) ([]work.ItemV2, bool, error)
-	IssueLinks(ctx context.Context, ids []string) (map[string]store.IssueLink, error)
-	RootLandings(ctx context.Context, workID string, limit int) ([]store.RootLanding, error)
+	IssueLinks(ctx context.Context, ids []string) (map[string]ledger.IssueLink, error)
+	RootLandings(ctx context.Context, workID string, limit int) ([]ledger.RootLanding, error)
 
 	// Direct session to-dos
 	DirectTodosV2(ctx context.Context, session string, includeCompleted bool, markRead bool, limit int) ([]work.DirectTodoV2, bool, error)
@@ -71,7 +71,7 @@ type WorkV2Ports struct {
 }
 
 type WorkLandingReader interface {
-	RootLandings(ctx context.Context, workID string, limit int) ([]store.RootLanding, error)
+	RootLandings(ctx context.Context, workID string, limit int) ([]ledger.RootLanding, error)
 }
 
 type WorkItemRepository interface {
@@ -81,7 +81,7 @@ type WorkItemRepository interface {
 	WorkV2ItemsPage(ctx context.Context, project, owner, status, search string, afterUpdated int64, afterID string, limit int) ([]work.ItemV2, bool, error)
 	WorkV2Documents(ctx context.Context, workID string) ([]work.DocumentV2, error)
 	WorkV2Steps(ctx context.Context, workID string) ([]work.StepV2, error)
-	WorkV2Tasks(ctx context.Context, workID string) ([]store.BrokerRow, error)
+	WorkV2Tasks(ctx context.Context, workID string) ([]ledger.BrokerRow, error)
 	CompletedWorkV2ForSession(ctx context.Context, session string, limit int) ([]work.ItemV2, bool, error)
 }
 
@@ -90,20 +90,20 @@ type WorkAssignmentRepository interface {
 	WorkV2Assignments(ctx context.Context, workID string) ([]work.AssignmentV2, error)
 	WorkV2AwaitedAssignments(ctx context.Context) ([]work.AssignmentV2, error)
 	WorkV2Events(ctx context.Context, workID string, after int64, limit int) ([]work.EventV2, error)
-	WorkV2CardProgress(ctx context.Context, workIDs []string) (map[string]store.WorkV2CardProgress, error)
-	WorkV2CardRelations(ctx context.Context, workIDs []string) (store.WorkV2Relations, error)
-	WorkV2Relations(ctx context.Context, workIDs []string) (store.WorkV2Relations, error)
+	WorkV2CardProgress(ctx context.Context, workIDs []string) (map[string]ledger.WorkV2CardProgress, error)
+	WorkV2CardRelations(ctx context.Context, workIDs []string) (ledger.WorkV2Relations, error)
+	WorkV2Relations(ctx context.Context, workIDs []string) (ledger.WorkV2Relations, error)
 }
 
 type WorkVerificationRepository interface {
 	WorkV2Proposals(ctx context.Context, state string, limit int) ([]work.ProposalV2, bool, error)
-	IssueLinks(ctx context.Context, ids []string) (map[string]store.IssueLink, error)
+	IssueLinks(ctx context.Context, ids []string) (map[string]ledger.IssueLink, error)
 	WorkGateDetail(ctx context.Context, item work.ItemV2) (contract.WorkGateDetailRead, error)
 	WorkGateCompactDetails(ctx context.Context, items []work.ItemV2) (map[string]contract.WorkGateCompactRead, error)
-	DueWorkGateAttempts(ctx context.Context, now time.Time, limit int) ([]store.WorkGateDue, error)
-	DueWorkGateFeedback(ctx context.Context, limit int) ([]store.WorkGateFeedback, error)
+	DueWorkGateAttempts(ctx context.Context, now time.Time, limit int) ([]ledger.WorkGateDue, error)
+	DueWorkGateFeedback(ctx context.Context, limit int) ([]ledger.WorkGateFeedback, error)
 	SetWorkGateFeedbackState(ctx context.Context, id, from, to string, at time.Time) error
-	OpenWorkGateEscalations(ctx context.Context) ([]store.WorkGateEscalationRecord, error)
+	OpenWorkGateEscalations(ctx context.Context) ([]ledger.WorkGateEscalationRecord, error)
 	DueWorkGateCleanup(ctx context.Context, limit int) ([]string, error)
 	CompleteWorkGateCleanup(ctx context.Context, taskID string, at time.Time) error
 }

@@ -6,8 +6,10 @@ import (
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
+
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -26,7 +28,7 @@ func ProductLanguage(dir string) string {
 
 // WriteSquadFailure maps catalog and settings errors to their shared HTTP response.
 func WriteSquadFailure(w http.ResponseWriter, err error, read bool) {
-	var conflict store.SquadVersionConflict
+	var conflict squadstore.SquadVersionConflict
 	switch {
 	case errors.As(err, &conflict):
 		w.Header().Set("Content-Type", "application/json")
@@ -34,13 +36,13 @@ func WriteSquadFailure(w http.ResponseWriter, err error, read bool) {
 		_ = json.NewEncoder(w).Encode(contract.SquadRefusal{
 			Error: "version_conflict", Detail: "The settings changed; reload the current version.",
 			CurrentVersion: conflict.Current})
-	case errors.Is(err, store.ErrSquadReceiptConflict):
+	case errors.Is(err, squadstore.ErrSquadReceiptConflict):
 		httptransport.WriteRefusal(w, http.StatusConflict, "idempotency_conflict", "That retry key already names a different write.")
-	case errors.Is(err, store.ErrSquadVersionContent):
+	case errors.Is(err, squadstore.ErrSquadVersionContent):
 		httptransport.WriteRefusal(w, http.StatusConflict, "definition_version_conflict", "That immutable version already has different content.")
-	case errors.Is(err, store.ErrSquadCapacityFull):
+	case errors.Is(err, squadstore.ErrSquadCapacityFull):
 		httptransport.WriteRefusal(w, http.StatusInsufficientStorage, "capacity_full", "The squad store is full.")
-	case errors.Is(err, store.ErrBusy):
+	case errors.Is(err, receipt.ErrBusy):
 		httptransport.WriteRefusal(w, http.StatusTooManyRequests, "busy", "Another writer held the store; retry.")
 	case read:
 		httptransport.WriteRefusal(w, http.StatusInternalServerError, "store_unreadable", "The squad store could not be read.")

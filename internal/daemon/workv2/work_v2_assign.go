@@ -10,11 +10,12 @@ import (
 	"unicode/utf8"
 
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/persona"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -273,7 +274,7 @@ func (s *workCore) fileWorkV2Answer(ctx context.Context, view app.WorkV2View, fi
 		return nil
 	}
 	if len(a.Body) == 0 {
-		a = store.ReceiptAnswer{Status: http.StatusOK, Body: workV2Answer(s.ItemProjector(ctx)(view))}
+		a = receipt.Answer{Status: http.StatusOK, Body: workV2Answer(s.ItemProjector(ctx)(view))}
 	}
 	return s.runtime.Store.Tasks.Receipts.CompleteReceipt(ctx, k, a)
 }

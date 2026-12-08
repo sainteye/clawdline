@@ -11,6 +11,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
 func consentStore(t *testing.T) (*store.Store, string) {
@@ -131,14 +133,14 @@ func TestAntigravityConsentRestartAndForeignState(t *testing.T) {
 	s, dir := consentStore(t)
 	c := consentCommand(t)
 	pending := consentApply(t, s, c, nil)
-	if _, err := s.Work.Board.SeedBoardSettings(context.Background(), store.BoardSettings{Revision: 17, Enabled: true}, "synthetic"); err != nil {
+	if _, err := s.Work.Board.SeedBoardSettings(context.Background(), workstore.BoardSettings{Revision: 17, Enabled: true}, "synthetic"); err != nil {
 		t.Fatal(err)
 	}
-	foreign := store.ReceiptKey{Scope: "foreign", Actor: "actor", Key: "key"}
-	if _, err := s.Tasks.Receipts.ClaimReceipt(context.Background(), foreign, "digest", store.ReceiptPolicy{}, time.Now()); err != nil {
+	foreign := domainreceipt.Key{Scope: "foreign", Actor: "actor", Key: "key"}
+	if _, err := s.Tasks.Receipts.ClaimReceipt(context.Background(), foreign, "digest", domainreceipt.Policy{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Tasks.Receipts.CompleteReceipt(context.Background(), foreign, store.ReceiptAnswer{Status: 201, Body: []byte("foreign-answer")}); err != nil {
+	if err := s.Tasks.Receipts.CompleteReceipt(context.Background(), foreign, domainreceipt.Answer{Status: 201, Body: []byte("foreign-answer")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -187,8 +189,8 @@ func TestAntigravityConsentFailureRollsBackStateAndReceipt(t *testing.T) {
 			if got := consentRead(t, s, c.ProjectRoot); got.Phase != usagestore.AntigravityConsentAbsent {
 				t.Fatal("partially committed", got)
 			}
-			receipt, err := s.Tasks.Receipts.LookupReceipt(context.Background(), store.ReceiptKey{Scope: "antigravity.project.consent.v1", Actor: c.Actor, Key: c.Key})
-			if err != nil || receipt.Outcome != store.ReceiptMissing {
+			receipt, err := s.Tasks.Receipts.LookupReceipt(context.Background(), domainreceipt.Key{Scope: "antigravity.project.consent.v1", Actor: c.Actor, Key: c.Key})
+			if err != nil || receipt.Outcome != domainreceipt.Missing {
 				t.Fatal(receipt, err)
 			}
 			if _, err := s.DB().Writer().Exec(`DROP TRIGGER consent_fault`); err != nil {

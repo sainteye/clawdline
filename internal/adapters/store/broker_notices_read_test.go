@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskstore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A notice its root has read carries observed_at and no ACK, with
@@ -22,7 +23,7 @@ func TestAReadNoticeIsNotDueAndAnUnreadOneStillIsAfterAReopen(t *testing.T) {
 	}
 	ctx := context.Background()
 	at := time.Unix(1_790_000_000, 0)
-	rows := []BrokerNotice{
+	rows := []ledger.BrokerNotice{
 		{ID: "n-unread", TaskID: "t-unread", State: "delivered", Attempts: 1, CreatedAt: at,
 			DeliveredAt: at, NextRetryAt: at.Add(2 * time.Minute)},
 		{ID: "n-read", TaskID: "t-read", State: "delivered", Attempts: 1, CreatedAt: at,
@@ -33,7 +34,7 @@ func TestAReadNoticeIsNotDueAndAnUnreadOneStillIsAfterAReopen(t *testing.T) {
 			DeadLetterAt: at.Add(time.Minute)},
 	}
 	for _, n := range rows {
-		if err := s.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, BrokerRow{ID: n.TaskID}, &n, nil); err != nil {
+		if err := s.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, ledger.BrokerRow{ID: n.TaskID}, &n, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -76,8 +77,8 @@ func TestFailedNoticeCommitDoesNotReturnEffects(t *testing.T) {
 	}
 	defer s.Close()
 	ctx := t.Context()
-	n := BrokerNotice{ID: "notice", TaskID: "task", State: "pending", CreatedAt: time.Now()}
-	if err := s.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, BrokerRow{ID: n.TaskID}, &n, nil); err != nil {
+	n := ledger.BrokerNotice{ID: "notice", TaskID: "task", State: "pending", CreatedAt: time.Now()}
+	if err := s.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, ledger.BrokerRow{ID: n.TaskID}, &n, nil); err != nil {
 		t.Fatal(err)
 	}
 	// The update and effect insert succeed, but the deferred foreign key
@@ -91,7 +92,7 @@ func TestFailedNoticeCommitDoesNotReturnEffects(t *testing.T) {
 	}
 	n.State = "dead_letter"
 	applied, ids, err := s.Tasks.Coord.UpdateBrokerNoticeWith(ctx, taskstore.NoticeExpect{State: "pending"}, n, nil,
-		[]Effect{{Kind: "test", Subject: n.TaskID}})
+		[]ledger.Effect{{Kind: "test", Subject: n.TaskID}})
 	if err == nil || applied || ids != nil {
 		t.Fatalf("failed move returned applied=%v ids=%v err=%v", applied, ids, err)
 	}

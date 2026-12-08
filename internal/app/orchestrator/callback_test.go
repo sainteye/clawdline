@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
-
-	"github.com/google/uuid"
 )
 
 // A callback is a command the daemon runs for a root and reports on when it
@@ -315,7 +315,7 @@ func TestAnAttemptedCallbackWithNoExitIsNeverRunAgain(t *testing.T) {
 	id := "c0000000-0000-4000-8000-000000000009"
 	r, files := stranded(t, b, ctx, id, 0)
 	_ = os.WriteFile(files.Attempt(), []byte("x"), 0o600)
-	got := b.RunCallbackStart(ctx, store.Effect{Kind: EffectCallbackStart, Subject: id})
+	got := b.RunCallbackStart(ctx, ledger.Effect{Kind: EffectCallbackStart, Subject: id})
 	if _, err := os.Stat(files.Pid()); err == nil {
 		t.Fatalf("the command was started again: %s", got.Outcome)
 	}
@@ -343,7 +343,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			ids, err := b.Create(ctx, r, "", store.Effect{Kind: EffectCallbackStart, Subject: id})
+			ids, err := b.Create(ctx, r, "", ledger.Effect{Kind: EffectCallbackStart, Subject: id})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -437,13 +437,13 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 				t.Fatalf("incorrect launch evidence: %+v", got.Callback)
 			}
 			effects, err := reopened.Tasks.Outbox.Effects(ctx, EffectCallbackStart, id)
-			if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone || !strings.Contains(effects[0].Outcome, wantCause) {
+			if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectDone || !strings.Contains(effects[0].Outcome, wantCause) {
 				t.Fatalf("durable effect lost source cause: %+v, %v", effects, err)
 			}
 			if replay, err := restarted.StartCallback(ctx, req); err != nil || !replay.Replayed {
 				t.Fatalf("same ID was not replayed: %+v, %v", replay, err)
 			}
-			if replay := restarted.RunCallbackStart(ctx, e); replay.State != store.EffectDone {
+			if replay := restarted.RunCallbackStart(ctx, e); replay.State != ledger.EffectDone {
 				t.Fatalf("settled start was retried: %+v", replay)
 			}
 			restarted.RecoverEffects(ctx)
@@ -484,7 +484,7 @@ func TestCallbackResourceRefusalPreservesConcurrentCancellation(t *testing.T) {
 		t.Fatalf("cancellation was replaced by resource failure: %+v", out.Record)
 	}
 	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCallbackStart, id)
-	if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone {
+	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectDone {
 		t.Fatalf("settled cancellation left a failed start effect: %+v, %v", effects, err)
 	}
 	if _, err := os.Stat(filepath.Join(req.Dir, "should-not-run")); !os.IsNotExist(err) {
@@ -503,7 +503,7 @@ func TestARestartedDaemonAdoptsACallbackStillRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = stopGroup(proc.Pgid, time.Second); proc.Wait() })
-	got := b.RunCallbackStart(ctx, store.Effect{Kind: EffectCallbackStart, Subject: id})
+	got := b.RunCallbackStart(ctx, ledger.Effect{Kind: EffectCallbackStart, Subject: id})
 	r, _, _ = b.Record(ctx, id)
 	if r.Callback.PID != proc.Pid || r.State.Terminal() {
 		t.Fatalf("not adopted (%s): %+v, %s", got.Outcome, r.Callback, r.State)

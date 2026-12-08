@@ -1,14 +1,15 @@
 package cloudops
 
 import (
-	"github.com/sainteye/clawdline/internal/app"
 	"sort"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
+	"github.com/sainteye/clawdline/internal/app"
+
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -90,9 +91,9 @@ var copiedConstants = map[string]int64{
 	"squad.MaxSquadRequestBytes":               squad.MaxSquadRequestBytes,
 	"toollibrary.MaxRequestBytes":              toollibrary.MaxRequestBytes,
 	"squadpack.MaxRequestBytes":                squadpack.MaxRequestBytes,
-	"store.MaxSquadEventPageRows":              store.MaxSquadEventPageRows,
-	"store.MaxSquadEventConversationsBytes":    store.MaxSquadEventConversationsBytes,
-	"store.MaxSquadSnapshotConversationsBytes": store.MaxSquadSnapshotConversationsBytes,
+	"store.MaxSquadEventPageRows":              squadstore.MaxSquadEventPageRows,
+	"store.MaxSquadEventConversationsBytes":    squadstore.MaxSquadEventConversationsBytes,
+	"store.MaxSquadSnapshotConversationsBytes": squadstore.MaxSquadSnapshotConversationsBytes,
 }
 
 // Every limit the table copies equals the constant it names, and every

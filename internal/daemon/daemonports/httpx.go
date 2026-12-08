@@ -3,9 +3,9 @@ package daemonports
 import (
 	"net/http"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/icon"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -16,7 +16,7 @@ func WriteBrokerError(w http.ResponseWriter, err error) { writeBrokerError(w, er
 func WriteActionRefusal(w http.ResponseWriter, err error) { writeActionRefusal(w, err) }
 
 // WorkKey reads and validates a request's work receipt key.
-func WorkKey(w http.ResponseWriter, r *http.Request, principal string) (store.ReceiptKey, bool) {
+func WorkKey(w http.ResponseWriter, r *http.Request, principal string) (receipt.Key, bool) {
 	return workKey(w, r, principal)
 }
 

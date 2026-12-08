@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -25,7 +26,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	}
 	p := botCompletedPush{Bot: "bot", Conversation: "chat", Turn: "turn", Message: "reply-turn", Seq: 2, Name: "Synthetic Bot", Preview: "The report is ready", Tag: "bot-message-machine-bot-reply-turn"}
 	payload, _ := json.Marshal(p)
-	_, err = earlier.Tasks.Outbox.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectBotCompletedPush, Subject: p.Tag, Payload: payload}})
+	_, err = earlier.Tasks.Outbox.RecordIntent(ctx, nil, []ledger.Effect{{Kind: EffectBotCompletedPush, Subject: p.Tag, Payload: payload}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 		}
 		return false
 	}
-	if got := runBotCompletedPush(ctx, b, store.Effect{Payload: payload}); got.Outcome != "disabled_by_user" || pushes != 1 {
+	if got := runBotCompletedPush(ctx, b, ledger.Effect{Payload: payload}); got.Outcome != "disabled_by_user" || pushes != 1 {
 		t.Fatalf("mute %+v / %d", got, pushes)
 	}
 }
@@ -87,7 +88,7 @@ func TestAQueuedCompletionWithoutAMessageDoesNotPush(t *testing.T) {
 			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}},
 		},
 	})
-	if got := runBotCompletedPush(context.Background(), b, store.Effect{Payload: payload}); got.Outcome != "superseded_no_message" || pushes != 0 {
+	if got := runBotCompletedPush(context.Background(), b, ledger.Effect{Payload: payload}); got.Outcome != "superseded_no_message" || pushes != 0 {
 		t.Fatalf("legacy completion %+v / %d", got, pushes)
 	}
 }

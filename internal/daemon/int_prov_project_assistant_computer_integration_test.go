@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"encoding/json"
@@ -11,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -68,7 +66,7 @@ func TestComputerNotePersistsForALiveSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(effects) == 1 && effects[0].State == store.EffectDone {
+		if len(effects) == 1 && effects[0].State == ledger.EffectDone {
 			break
 		}
 		if !time.Now().Before(deadline) {

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -83,7 +84,7 @@ func (p *Participation) Sweep(ctx context.Context) error {
 		errs = append(errs, err)
 	}
 	for _, e := range errs {
-		if e != nil && !errors.Is(e, store.ErrConflict) {
+		if e != nil && !errors.Is(e, ledger.ErrConflict) {
 			return e
 		}
 	}
@@ -121,7 +122,7 @@ func (p *Participation) WithdrawProposals(ctx context.Context) error {
 			}
 			return tx.PutProposal(next, &prev, 0)
 		})
-		if err != nil && !errors.Is(err, store.ErrConflict) {
+		if err != nil && !errors.Is(err, ledger.ErrConflict) {
 			return err
 		}
 	}
@@ -316,7 +317,7 @@ func (p *Participation) WriteDigest(ctx context.Context, kind work.DigestKind) (
 				continue
 			}
 			c := work.ClosureAsked(it, key)
-			if err := tx.Put(it, c.Apply(it, now), store.MoveOf(it.ID, c, now)); err != nil {
+			if err := tx.Put(it, c.Apply(it, now), ledger.MoveOf(it.ID, c, now)); err != nil {
 				return err
 			}
 			body.ClosureAsked.add(DigestLine{WorkID: it.ID, Title: it.Title, What: work.TriggerClosureAsked, At: now.Unix()})
@@ -325,8 +326,8 @@ func (p *Participation) WriteDigest(ctx context.Context, kind work.DigestKind) (
 		if err != nil {
 			return err
 		}
-		ok, err := tx.PutDigest(store.DigestRow{Key: key, Kind: kind, From: from, To: to, Body: raw, CreatedAt: now},
-			limitOr(p.DigestLimit, store.DigestKeepLimit))
+		ok, err := tx.PutDigest(ledger.DigestRow{Key: key, Kind: kind, From: from, To: to, Body: raw, CreatedAt: now},
+			limitOr(p.DigestLimit, ledger.DigestKeepLimit))
 		if err != nil {
 			return err
 		}
@@ -447,7 +448,7 @@ func (p *Participation) weekly(ctx context.Context, b *DigestBody, now time.Time
 
 // DigestPage is one read of the digests.
 type DigestPage struct {
-	Rows []store.DigestRow
+	Rows []ledger.DigestRow
 	Next string
 }
 

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // stuckClock is a clock a test moves by hand.
@@ -29,7 +29,7 @@ func seedAssignment(t *testing.T, b *Broker, ctx context.Context, id, state stri
 	t.Helper()
 	a := RootAssignment{ID: id, State: state, Assistant: "claude", Label: "Board item",
 		CreatedAt: b.Now().Unix(), Executor: &openedSession{TerminalID: "%90"}}
-	if err := b.CreateOpened(ctx, store.TableRootAssignments, id, state, a, "root_assignment.accepted", b.Now()); err != nil {
+	if err := b.CreateOpened(ctx, ledger.TableRootAssignments, id, state, a, "root_assignment.accepted", b.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -37,7 +37,7 @@ func seedAssignment(t *testing.T, b *Broker, ctx context.Context, id, state stri
 func seedHandoff(t *testing.T, b *Broker, ctx context.Context, id, state string) {
 	t.Helper()
 	h := Handoff{ID: id, State: state, Assistant: "claude", CreatedAt: b.Now().Unix()}
-	if err := b.CreateOpened(ctx, store.TableHandoffs, id, state, h, "handoff.opening", b.Now()); err != nil {
+	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, state, h, "handoff.opening", b.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -53,7 +53,7 @@ func assignmentState(t *testing.T, b *Broker, ctx context.Context, id string) Ro
 
 func handoffState(t *testing.T, b *Broker, ctx context.Context, id string) Handoff {
 	t.Helper()
-	o, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReadOpened(ctx, store.TableHandoffs, id)
+	o, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReadOpened(ctx, ledger.TableHandoffs, id)
 	if err != nil {
 		t.Fatal(err)
 	}

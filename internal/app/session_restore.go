@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -75,11 +76,11 @@ var ErrRestoreBatch = errors.New("too many conversations in one restore")
 
 // RestoreStore is the part of the store this needs.
 type RestoreStore interface {
-	RecordBoot(ctx context.Context, rd store.BootReading) (int64, error)
+	RecordBoot(ctx context.Context, rd ledger.BootReading) (int64, error)
 	TouchBoot(ctx context.Context, boot string, now time.Time) error
 	CloseRestore(ctx context.Context, boot, conversation string, now time.Time) error
-	PreviousBoot(ctx context.Context, current string) (store.RestoreBoot, bool, error)
-	RestoreRows(ctx context.Context, boot string) ([]store.RestoreRow, error)
+	PreviousBoot(ctx context.Context, current string) (ledger.RestoreBoot, bool, error)
+	RestoreRows(ctx context.Context, boot string) ([]ledger.RestoreRow, error)
 	ResolveRestore(ctx context.Context, boot string, ids []string, resolution string, now time.Time) (int64, error)
 }
 
@@ -246,7 +247,7 @@ func (r *SessionRestore) Observe(ctx context.Context, inv session.Inventory) {
 		dropped = int64(len(kept) - limit)
 		kept = kept[:limit]
 	}
-	rows := make([]store.RestoreRow, 0, len(kept))
+	rows := make([]ledger.RestoreRow, 0, len(kept))
 	for _, s := range kept {
 		title := s.CustomTitle
 		if title == "" {
@@ -257,12 +258,12 @@ func (r *SessionRestore) Observe(ctx context.Context, inv session.Inventory) {
 				title = t
 			}
 		}
-		rows = append(rows, store.RestoreRow{
+		rows = append(rows, ledger.RestoreRow{
 			ConversationID: s.ConversationID, Assistant: string(s.Assistant), CWD: s.CWD,
 			Place: projects.PlaceID(s.CWD), Title: title, Backend: string(s.Backend), Persona: s.Persona,
 		})
 	}
-	evicted, err := r.Store.RecordBoot(ctx, store.BootReading{Boot: boot, Rows: rows, At: now,
+	evicted, err := r.Store.RecordBoot(ctx, ledger.BootReading{Boot: boot, Rows: rows, At: now,
 		ScannedAt: inv.ObservedAt, KeepBoots: r.bootsLimit(), KeepRows: r.rowsLimit(), Unread: unread})
 	if err != nil {
 		r.writeErr = err
@@ -332,8 +333,8 @@ type Restorable struct {
 	Available bool
 	Reason    string
 	// Previous is the boot the rows are from; zero when there is none.
-	Previous store.RestoreBoot
-	Rows     []store.RestoreRow
+	Previous ledger.RestoreBoot
+	Rows     []ledger.RestoreRow
 }
 
 // Restorable is the previous boot's unanswered rows that are not open now and
@@ -344,9 +345,9 @@ type Restorable struct {
 func (r *SessionRestore) Restorable(ctx context.Context, live session.Inventory) (Restorable, error) {
 	boot, err := r.currentBoot(ctx)
 	if err != nil {
-		return Restorable{Available: false, Reason: RestoreBootUnknown, Rows: []store.RestoreRow{}}, nil
+		return Restorable{Available: false, Reason: RestoreBootUnknown, Rows: []ledger.RestoreRow{}}, nil
 	}
-	out := Restorable{Available: true, Rows: []store.RestoreRow{}}
+	out := Restorable{Available: true, Rows: []ledger.RestoreRow{}}
 	prev, ok, err := r.Store.PreviousBoot(ctx, boot)
 	if err != nil {
 		return Restorable{}, err
@@ -391,7 +392,7 @@ type RestoreResult struct {
 // through resume, and marks each one that opened as restored. A name not on
 // offer is answered not_restorable and nothing is opened for it.
 func (r *SessionRestore) Restore(ctx context.Context, ids []string, live session.Inventory,
-	resume func(context.Context, store.RestoreRow) (Started, error)) ([]RestoreResult, error) {
+	resume func(context.Context, ledger.RestoreRow) (Started, error)) ([]RestoreResult, error) {
 	ids = uniqueIDs(ids)
 	if len(ids) > r.batchLimit() {
 		return nil, ErrRestoreBatch
@@ -400,7 +401,7 @@ func (r *SessionRestore) Restore(ctx context.Context, ids []string, live session
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]store.RestoreRow{}
+	byID := map[string]ledger.RestoreRow{}
 	for _, row := range offer.Rows {
 		byID[row.ConversationID] = row
 	}
@@ -420,7 +421,7 @@ func (r *SessionRestore) Restore(ctx context.Context, ids []string, live session
 		}
 		// The tab is open whatever the store says next; a row that could not
 		// be marked is offered again, which is the safer of the two mistakes.
-		_, _ = r.Store.ResolveRestore(ctx, offer.Previous.ID, []string{id}, store.RestoreRestored, r.now())
+		_, _ = r.Store.ResolveRestore(ctx, offer.Previous.ID, []string{id}, ledger.RestoreRestored, r.now())
 		out = append(out, RestoreResult{ConversationID: id, OK: true, Started: made})
 	}
 	return out, nil
@@ -440,7 +441,7 @@ func (r *SessionRestore) Dismiss(ctx context.Context, ids []string) (int64, bool
 	if ids != nil {
 		ids = uniqueIDs(ids)
 	}
-	n, err := r.Store.ResolveRestore(ctx, prev.ID, ids, store.RestoreDismissed, r.now())
+	n, err := r.Store.ResolveRestore(ctx, prev.ID, ids, ledger.RestoreDismissed, r.now())
 	return n, true, err
 }
 

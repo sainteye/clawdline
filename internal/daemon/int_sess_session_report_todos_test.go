@@ -1,11 +1,10 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -278,7 +277,7 @@ func TestIntSessUnreadBoardIsUnknownAcceptanceNotNone(t *testing.T) {
 // Hide a table in the fixture database while leaving the report ledger open.
 func intSessHideTable(t *testing.T, s *Server, table string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(s.cfg.Dir, store.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(s.cfg.Dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}

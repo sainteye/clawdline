@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
@@ -227,7 +228,7 @@ func (u *UsageLedger) Pass(ctx context.Context) (UsagePass, error) {
 	since := now.Add(-u.window())
 	found := u.discover(since)
 
-	stored := map[string]store.UsageRow{}
+	stored := map[string]ledger.UsageRow{}
 	var convs []string
 	for _, f := range found {
 		convs = append(convs, f.conversation)
@@ -300,9 +301,9 @@ func (u *UsageLedger) Pass(ctx context.Context) (UsagePass, error) {
 			return out, err
 		}
 		switch reason {
-		case store.UsageTranscriptMissing:
+		case ledger.UsageTranscriptMissing:
 			out.Missing++
-		case store.UsageTranscriptUnreadable:
+		case ledger.UsageTranscriptUnreadable:
 			out.Unreadable++
 		default:
 			out.Fed++
@@ -315,7 +316,7 @@ func (u *UsageLedger) Pass(ctx context.Context) (UsagePass, error) {
 // usageDue says a transcript has something a pass should read: it is new, it
 // changed since it was read, its last read stopped short, it could not be read
 // last time, or it is gone and its row does not say so yet.
-func usageDue(f usageFile, prev store.UsageRow, had bool, clocks ...time.Time) bool {
+func usageDue(f usageFile, prev ledger.UsageRow, had bool, clocks ...time.Time) bool {
 	now := time.Now()
 	if len(clocks) > 0 {
 		now = clocks[0]
@@ -333,7 +334,7 @@ func usageDue(f usageFile, prev store.UsageRow, had bool, clocks ...time.Time) b
 		return true
 	}
 	if f.gone {
-		return prev.Reason != store.UsageTranscriptMissing
+		return prev.Reason != ledger.UsageTranscriptMissing
 	}
 	if version.ClassificationVersion != transcript.LedgerClassificationVersion || version.DailyVersion != 1 {
 		return true
@@ -347,10 +348,10 @@ func usageDue(f usageFile, prev store.UsageRow, had bool, clocks ...time.Time) b
 
 // read feeds one transcript once and answers its next row. The row keeps the
 // last reading's totals whatever went wrong.
-func (u *UsageLedger) read(f usageFile, prev store.UsageRow, had bool, now time.Time) (store.UsageRow, string, error) {
+func (u *UsageLedger) read(f usageFile, prev ledger.UsageRow, had bool, now time.Time) (ledger.UsageRow, string, error) {
 	row := prev
 	if !had {
-		row = store.UsageRow{Assistant: f.assistant, Conversation: f.conversation}
+		row = ledger.UsageRow{Assistant: f.assistant, Conversation: f.conversation}
 	}
 	row.Parent = f.parent
 	if f.gone {
@@ -359,7 +360,7 @@ func (u *UsageLedger) read(f usageFile, prev store.UsageRow, had bool, now time.
 			resolveUsageProject(&state)
 			row.State, _ = json.Marshal(&state)
 		}
-		row.Reason = store.UsageTranscriptMissing
+		row.Reason = ledger.UsageTranscriptMissing
 		return row, row.Reason, nil
 	}
 	row.Path = f.path
@@ -379,12 +380,12 @@ func (u *UsageLedger) read(f usageFile, prev store.UsageRow, had bool, now time.
 	res, err := state.FeedDaily(f.path, now)
 	if err != nil {
 		if errors.Is(err, transcript.ErrNoRecord) {
-			row.Reason = store.UsageTranscriptMissing
+			row.Reason = ledger.UsageTranscriptMissing
 		} else {
-			row.Reason = store.UsageTranscriptUnreadable
+			row.Reason = ledger.UsageTranscriptUnreadable
 		}
-		if row.ReadAt.IsZero() && row.Reason == store.UsageTranscriptMissing {
-			row.Reason = store.UsageNotYetRead
+		if row.ReadAt.IsZero() && row.Reason == ledger.UsageTranscriptMissing {
+			row.Reason = ledger.UsageNotYetRead
 		}
 		return row, row.Reason, err
 	}
@@ -394,7 +395,7 @@ func (u *UsageLedger) read(f usageFile, prev store.UsageRow, had bool, now time.
 	measured = pricedMeasured(spent, measured)
 	stateJSON, err := json.Marshal(&state)
 	if err != nil {
-		return row, store.UsageTranscriptUnreadable, err
+		return row, ledger.UsageTranscriptUnreadable, err
 	}
 	spentJSON, _ := json.Marshal(spent)
 	measuredJSON, _ := json.Marshal(measured)
@@ -422,7 +423,7 @@ func resolveUsageProject(state *transcript.LedgerState) {
 // readOpening names the child task or Root Assignment the transcript's first
 // message names. A transcript with no person's turn yet is looked at again
 // when it grows, until the first turn is past what FirstUser reads.
-func (u *UsageLedger) readOpening(row *store.UsageRow, f usageFile) {
+func (u *UsageLedger) readOpening(row *ledger.UsageRow, f usageFile) {
 	text, err := transcript.FirstUser(f.path, f.assistant)
 	switch {
 	case err == nil:
@@ -677,7 +678,7 @@ type ItemUsage struct {
 }
 
 // usageLedgerOf decodes a stored state; a row with none is an empty one.
-func usageLedgerOf(r store.UsageRow) (transcript.LedgerState, map[transcript.Category]transcript.Tokens, transcript.Tokens) {
+func usageLedgerOf(r ledger.UsageRow) (transcript.LedgerState, map[transcript.Category]transcript.Tokens, transcript.Tokens) {
 	var state transcript.LedgerState
 	spent := map[transcript.Category]transcript.Tokens{}
 	var measured transcript.Tokens
@@ -701,19 +702,19 @@ func pricedMeasured(spent map[transcript.Category]transcript.Tokens, measured tr
 	return measured
 }
 
-func rowReason(r store.UsageRow) string {
+func rowReason(r ledger.UsageRow) string {
 	if r.Reason == "" && r.ReadAt.IsZero() {
-		return store.UsageNotYetRead
+		return ledger.UsageNotYetRead
 	}
 	return r.Reason
 }
 
 // FoldSession is one session from its own row and its subagents' rows. With
 // no row the session is not yet read.
-func FoldSession(conversation string, own []store.UsageRow, subagents []store.UsageRow) SessionUsage {
+func FoldSession(conversation string, own []ledger.UsageRow, subagents []ledger.UsageRow) SessionUsage {
 	out := SessionUsage{Conversation: conversation, Totals: UsageTotals{Categories: map[transcript.Category]transcript.Tokens{}}}
 	if len(own) == 0 {
-		out.Reason = store.UsageNotYetRead
+		out.Reason = ledger.UsageNotYetRead
 		out.Gaps = append(out.Gaps, UsageGap{Kind: "session", ID: conversation, Reason: out.Reason})
 	} else {
 		r := own[0]
@@ -743,8 +744,8 @@ func FoldSession(conversation string, own []store.UsageRow, subagents []store.Us
 }
 
 // sessions folds every conversation the rows name, in the order given.
-func foldSessions(order []string, rows, subagents []store.UsageRow) []SessionUsage {
-	byConv := map[string][]store.UsageRow{}
+func foldSessions(order []string, rows, subagents []ledger.UsageRow) []SessionUsage {
+	byConv := map[string][]ledger.UsageRow{}
 	for _, r := range rows {
 		byConv[r.Conversation] = append(byConv[r.Conversation], r)
 	}
@@ -769,8 +770,8 @@ func (u *UsageLedger) ForSession(ctx context.Context, conversation string) (Sess
 }
 
 // ownRows are the rows of sessions, not of subagents.
-func ownRows(rows []store.UsageRow) []store.UsageRow {
-	var out []store.UsageRow
+func ownRows(rows []ledger.UsageRow) []ledger.UsageRow {
+	var out []ledger.UsageRow
 	for _, r := range rows {
 		if r.Parent == "" {
 			out = append(out, r)
@@ -796,7 +797,7 @@ func (u *UsageLedger) ForTask(ctx context.Context, taskID string) (TaskUsage, er
 }
 
 // FoldTask is a task from the rows naming it and their subagents' rows.
-func FoldTask(taskID string, rows, subagents []store.UsageRow) TaskUsage {
+func FoldTask(taskID string, rows, subagents []ledger.UsageRow) TaskUsage {
 	out := TaskUsage{TaskID: taskID, Totals: UsageTotals{Categories: map[transcript.Category]transcript.Tokens{}}}
 	out.Sessions = foldSessions(conversationsOf(rows), rows, subagents)
 	for _, s := range out.Sessions {
@@ -804,12 +805,12 @@ func FoldTask(taskID string, rows, subagents []store.UsageRow) TaskUsage {
 		out.Gaps = append(out.Gaps, s.Gaps...)
 	}
 	if len(out.Sessions) == 0 {
-		out.Gaps = append(out.Gaps, UsageGap{Kind: "task", ID: taskID, Reason: store.UsageNotYetRead})
+		out.Gaps = append(out.Gaps, UsageGap{Kind: "task", ID: taskID, Reason: ledger.UsageNotYetRead})
 	}
 	return out
 }
 
-func conversationsOf(rows []store.UsageRow) []string {
+func conversationsOf(rows []ledger.UsageRow) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, r := range rows {
@@ -827,7 +828,7 @@ func conversationsOf(rows []store.UsageRow) []string {
 // tasks each of them dispatched between its assignment and its end.
 func (u *UsageLedger) ForItem(ctx context.Context, itemID string) (ItemUsage, error) {
 	item, err := u.Work.Items.WorkV2Item(ctx, itemID)
-	if errors.Is(err, store.ErrNoWorkV2) || errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, ledger.ErrNoWorkV2) || errors.Is(err, sql.ErrNoRows) {
 		return ItemUsage{}, ErrUsageNoItem
 	}
 	if err != nil {
@@ -883,7 +884,7 @@ func (u *UsageLedger) ForItem(ctx context.Context, itemID string) (ItemUsage, er
 		}
 	}
 
-	facts := itemFacts{ItemID: itemID, Owners: owners, Dispatched: map[int][]store.UsageTaskRef{}}
+	facts := itemFacts{ItemID: itemID, Owners: owners, Dispatched: map[int][]ledger.UsageTaskRef{}}
 	var sessions []string
 	for i, o := range owners {
 		if o.Session == "" {
@@ -927,10 +928,10 @@ type itemFacts struct {
 	Owners []ItemOwner
 	// Dispatched is, by index into Owners, the tasks that owner's session
 	// dispatched during its stint.
-	Dispatched map[int][]store.UsageTaskRef
+	Dispatched map[int][]ledger.UsageTaskRef
 	// Rows are the owner sessions' rows and every dispatched task's session
 	// rows; Subagents are theirs.
-	Rows, Subagents []store.UsageRow
+	Rows, Subagents []ledger.UsageRow
 }
 
 // FoldItem is the item's bill from what ForItem read. A session is counted
@@ -941,7 +942,7 @@ func FoldItem(f itemFacts) ItemUsage {
 	var ownerSessions []string
 	for _, o := range f.Owners {
 		if o.Session == "" {
-			out.Gaps = append(out.Gaps, UsageGap{Kind: "root_assignment", ID: o.RootAssignment, Reason: store.UsageNotYetRead})
+			out.Gaps = append(out.Gaps, UsageGap{Kind: "root_assignment", ID: o.RootAssignment, Reason: ledger.UsageNotYetRead})
 			continue
 		}
 		if !counted[o.Session] {
@@ -949,7 +950,7 @@ func FoldItem(f itemFacts) ItemUsage {
 			ownerSessions = append(ownerSessions, o.Session)
 		}
 	}
-	var ownerRows []store.UsageRow
+	var ownerRows []ledger.UsageRow
 	for _, r := range f.Rows {
 		if counted[r.Conversation] {
 			ownerRows = append(ownerRows, r)
@@ -968,7 +969,7 @@ func FoldItem(f itemFacts) ItemUsage {
 				continue
 			}
 			seenTask[ref.ID] = true
-			var rows []store.UsageRow
+			var rows []ledger.UsageRow
 			for _, r := range f.Rows {
 				if r.TaskID == ref.ID && !counted[r.Conversation] {
 					rows = append(rows, r)
@@ -983,18 +984,5 @@ func FoldItem(f itemFacts) ItemUsage {
 			out.Gaps = append(out.Gaps, task.Gaps...)
 		}
 	}
-	return out
-}
-
-func dedupe(ids []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, id := range ids {
-		if id != "" && !seen[id] {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	sort.Strings(out)
 	return out
 }

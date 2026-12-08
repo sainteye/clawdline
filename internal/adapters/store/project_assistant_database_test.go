@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"testing"
 	"time"
 )
@@ -16,7 +18,7 @@ func TestProjectAssistantReaderBorrowsExistingQueryOnlyPool(t *testing.T) {
 	if reader != s.DB().Reader() || s.ProjectAssistantDatabase() != s.DB().Writer() || reader == s.DB().Writer() {
 		t.Fatal("feature opened or borrowed the wrong pool")
 	}
-	if reader.Stats().MaxOpenConnections != ReadConnectionsLimit {
+	if reader.Stats().MaxOpenConnections != sqlitedb.ReadConnections {
 		t.Fatal("feature changed pool bound")
 	}
 	if _, err = reader.Exec(`CREATE TABLE forbidden_feature_reader_write (id INTEGER)`); err == nil {
@@ -33,7 +35,7 @@ func TestProjectAssistantReaderBorrowsExistingQueryOnlyPool(t *testing.T) {
 	if err = tx.QueryRow(`SELECT count(*) FROM events`).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Append(ctx, Event{Kind: "feature_reader_probe", Subject: "synthetic"}); err != nil {
+	if err = s.Append(ctx, ledger.Event{Kind: "feature_reader_probe", Subject: "synthetic"}); err != nil {
 		t.Fatalf("reader blocked writer commit: %v", err)
 	}
 	var same int

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -13,27 +14,27 @@ import (
 // supplies the query repository and the shared Work transaction writer.
 type ProposalRepository interface {
 	WriteWork(ctx context.Context, fn func(*store.WorkTx) error) error
-	Proposals(ctx context.Context, q store.ProposalQuery) ([]work.Proposal, error)
+	Proposals(ctx context.Context, q ledger.ProposalQuery) ([]work.Proposal, error)
 	ProposalRow(ctx context.Context, id string) (work.Proposal, error)
-	ProposalTally(ctx context.Context) (store.ProposalTally, error)
+	ProposalTally(ctx context.Context) (ledger.ProposalTally, error)
 	PendingProposals(ctx context.Context, limit int) ([]string, error)
 	DueProposals(ctx context.Context, now time.Time) ([]string, error)
-	UnproposedLines(ctx context.Context, limit int) ([]store.UnproposedLine, error)
-	Decisions(ctx context.Context, q store.DecisionQuery) ([]work.Decision, error)
+	UnproposedLines(ctx context.Context, limit int) ([]ledger.UnproposedLine, error)
+	Decisions(ctx context.Context, q ledger.DecisionQuery) ([]work.Decision, error)
 	DecisionRow(ctx context.Context, id string) (work.Decision, error)
 	DecisionCounts(ctx context.Context) (map[work.DecisionState]int64, error)
 	DueDecisions(ctx context.Context, now time.Time) ([]string, error)
 	StalePushes(ctx context.Context, since time.Time) ([]string, error)
 	TodosOfWork(ctx context.Context, workID string) ([]work.Todo, error)
 	HasDigest(ctx context.Context, key string) (bool, error)
-	Digests(ctx context.Context, kind work.DigestKind, beforeFrom int64, limit int) ([]store.DigestRow, error)
-	MovesBetween(ctx context.Context, from, to time.Time, limit int) ([]store.DigestMove, int, error)
+	Digests(ctx context.Context, kind work.DigestKind, beforeFrom int64, limit int) ([]ledger.DigestRow, error)
+	MovesBetween(ctx context.Context, from, to time.Time, limit int) ([]ledger.DigestMove, int, error)
 	ProposalsClosedBetween(ctx context.Context, state work.ProposalState, from, to time.Time, limit int) ([]work.Proposal, error)
 	DecisionsClosedBetween(ctx context.Context, state work.DecisionState, from, to time.Time, limit int) ([]work.Decision, error)
 	HandedOffTodos(ctx context.Context) (int64, error)
 	StaleBacklog(ctx context.Context, before time.Time, limit int) ([]work.Item, error)
 	WorkBoard(ctx context.Context, project string, since time.Time, limit int) ([]work.Item, bool, error)
-	WorkTasks(ctx context.Context, ids []string) (map[string][]store.BrokerRow, error)
+	WorkTasks(ctx context.Context, ids []string) (map[string][]ledger.BrokerRow, error)
 }
 
 // NewParticipationWithRepository constructs Participation against a

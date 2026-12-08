@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
 const testExecution = "0123456789abcdef0123456789abcdef"
@@ -213,8 +214,8 @@ func TestOrphanedReceiptIsUnknownAndNeverReplayedAsANewEffect(t *testing.T) {
 	}
 	k := sessionReceiptKey("viewer-device-01", "mac-01", pane, testExecution, "send", "press-1")
 	parsed, _ := decodeBody(receiptCommand(t, "first").Plaintext)
-	claim, err := st.Tasks.Receipts.ClaimReceipt(context.Background(), k, sessionDigest(parsed), store.ReceiptPolicy{}, time.Now())
-	if err != nil || claim.Outcome != store.ReceiptNew {
+	claim, err := st.Tasks.Receipts.ClaimReceipt(context.Background(), k, sessionDigest(parsed), receipt.Policy{}, time.Now())
+	if err != nil || claim.Outcome != receipt.New {
 		t.Fatalf("claim: %+v %v", claim, err)
 	}
 	if err := st.Close(); err != nil {

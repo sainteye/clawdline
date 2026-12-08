@@ -7,10 +7,11 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -73,19 +74,19 @@ func installedRoles(s *Server, ctx context.Context) func(string) bool {
 	}
 }
 
-func closeAndArchive(s *Server, w http.ResponseWriter, r *http.Request, id string, body contract.ArchiveRequest) (store.ArchiveRow, bool) {
+func closeAndArchive(s *Server, w http.ResponseWriter, r *http.Request, id string, body contract.ArchiveRequest) (ledger.ArchiveRow, bool) {
 	item, err := actions(s).Find(r.Context(), id)
 	if err != nil {
 		daemonports.WriteActionRefusal(w, err)
-		return store.ArchiveRow{}, false
+		return ledger.ArchiveRow{}, false
 	}
 	if item.ConversationID == "" {
 		httptransport.WriteRefusal(w, http.StatusConflict, app.ArchiveNoConversation, "That Session has no conversation to archive.")
-		return store.ArchiveRow{}, false
+		return ledger.ArchiveRow{}, false
 	}
 	var pin processPin
 	if !closeEvidence(s, w, r.Context(), id, body.ExpectedCloseabilityVersion, body.Force, &pin) {
-		return store.ArchiveRow{}, false
+		return ledger.ArchiveRow{}, false
 	}
 	// The whole close ladder, as a close has it.
 	ctx, cancel := context.WithTimeout(r.Context(), daemonports.CloseBudget)
@@ -97,12 +98,12 @@ func closeAndArchive(s *Server, w http.ResponseWriter, r *http.Request, id strin
 	if closed.ID == id && (err == nil || (errors.As(err, &archiveRefusal) && archiveRefusal.Code == app.ArchiveNotRecorded)) {
 		if receiptErr := recordRootClosure(s, ctx, pin.rootAssignment, closed, "archive", body.Force); receiptErr != nil {
 			daemonports.WriteRootCloseReceiptRefusal(w)
-			return store.ArchiveRow{}, false
+			return ledger.ArchiveRow{}, false
 		}
 	}
 	if err != nil {
 		daemonports.WriteActionRefusal(w, err)
-		return store.ArchiveRow{}, false
+		return ledger.ArchiveRow{}, false
 	}
 	return row, true
 }

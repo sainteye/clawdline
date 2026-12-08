@@ -2,12 +2,13 @@ package orchestratorhttp
 
 import (
 	"context"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
 )
 
@@ -101,7 +102,7 @@ func (p SettingsPort) BotWorkContinuationEnabled() bool {
 // ProcessPort supplies process start evidence to the broker.
 type ProcessPort struct{}
 
-func (ProcessPort) Gone(pid int) (gone, known bool) { return store.ProcessGone(pid) }
+func (ProcessPort) Gone(pid int) (gone, known bool) { return sqlitedb.ProcessGone(pid) }
 
 func (ProcessPort) SupportsStart() bool     { return true }
 func (ProcessPort) Start(pid int) time.Time { return ownrecords.ProcessStart(pid) }

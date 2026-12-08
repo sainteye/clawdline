@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
-
-	"github.com/google/uuid"
 )
 
 func TestStoragePreparationOutlivesTheShortLeaseRequest(t *testing.T) {
@@ -310,7 +310,7 @@ func TestExpiredPreparationRequiresAnotherMeasurement(t *testing.T) {
 	}
 	result.At -= taskresource.PreparationReadySecondsLimit + 1
 	raw, _ := json.Marshal(result)
-	if err := b.Store.Append(ctx, store.Event{Kind: "resource.preparation.finished", Subject: req.RequestID, Payload: raw}); err != nil {
+	if err := b.Store.Append(ctx, ledger.Event{Kind: "resource.preparation.finished", Subject: req.RequestID, Payload: raw}); err != nil {
 		t.Fatal(err)
 	}
 	if a, err := b.Acquire(ctx, req); err != nil || a.State != "queued" {
@@ -355,14 +355,14 @@ func TestPreparationIgnoresAnOlderMeasurementChangedReceipt(t *testing.T) {
 	b.Resources.AsyncAdmission = true
 	req := LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "synthetic old measurement refusal"}
 	old := resourcesvc.PreparationReceipt{
-		Identity: resourcesvc.PreparationIdentity(store.LeaseRow{}),
+		Identity: resourcesvc.PreparationIdentity(ledger.LeaseRow{}),
 		Refusal:  &Refusal{Status: 503, Code: "resource_measurement_changed"},
 	}
 	payload, err := json.Marshal(old)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.Append(ctx, store.Event{Kind: "resource.preparation.finished", Subject: req.RequestID, Payload: payload}); err != nil {
+	if err := b.Store.Append(ctx, ledger.Event{Kind: "resource.preparation.finished", Subject: req.RequestID, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
 	if a, err := b.Acquire(ctx, req); err != nil || a.State != "queued" {

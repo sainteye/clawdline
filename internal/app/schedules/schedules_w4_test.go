@@ -17,9 +17,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	domainschedule "github.com/sainteye/clawdline/internal/domain/schedule"
 	"github.com/sainteye/clawdline/internal/domain/session"
 
 	_ "modernc.org/sqlite"
@@ -191,7 +193,7 @@ func (f *w4Fixture) dispatch(t *testing.T, id string, claims []string) (orchestr
 		TaskID: id, Secret: strings.Repeat("ab", 32)})
 }
 
-func (f *w4Fixture) runs(t *testing.T, schedule string) []store.ScheduleRun {
+func (f *w4Fixture) runs(t *testing.T, schedule string) []domainschedule.RunRecord {
 	t.Helper()
 	runs, err := schedulestore.New(f.st.DB()).ScheduleRuns(context.Background(), schedule)
 	if err != nil {
@@ -385,7 +387,7 @@ func TestARunThatNeverReportsTimesOutAndFreesItsSchedule(t *testing.T) {
 // timeout. Only the broker's tables change.
 func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 	fresh := newW4(t)
-	db, err := sql.Open("sqlite", filepath.Join(fresh.dir, store.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(fresh.dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +402,7 @@ func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 
 	// An older store, with the tables in it.
 	dir := t.TempDir()
-	old, err := sql.Open("sqlite", filepath.Join(dir, store.DBFile))
+	old, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +434,7 @@ func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 	if p := f.b.Pass(context.Background()); p.TimedOut != 1 {
 		t.Fatalf("pass: %+v", p)
 	}
-	check, err := sql.Open("sqlite", filepath.Join(dir, store.DBFile))
+	check, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}

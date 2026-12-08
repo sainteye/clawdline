@@ -13,7 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A root cancelling a child it dispatched by mistake (cancel.go).
@@ -70,7 +70,7 @@ func TestARootCancelsAChildItDispatchedByMistake(t *testing.T) {
 
 	// The tab: one close effect, recorded with the settlement and run.
 	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCloseChild, id)
-	if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone {
+	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectDone {
 		t.Fatalf("close effects %+v, %v; want one, done", effects, err)
 	}
 	if len(launcher.closed) != 1 || launcher.closed[0] != [2]string{"%9", ChildSessionName(id)} {
@@ -355,7 +355,7 @@ func TestARestartBetweenTheCancelAndTheCloseStillClosesTheTabOnce(t *testing.T) 
 	id := "ca000000-0000-4000-8000-000000000009"
 	runningChild(t, b, ctx, id)
 
-	b.Outbox.EffectFault = func(p string, e store.Effect) {
+	b.Outbox.EffectFault = func(p string, e ledger.Effect) {
 		if p == "committed" {
 			panic("the daemon stopped")
 		}

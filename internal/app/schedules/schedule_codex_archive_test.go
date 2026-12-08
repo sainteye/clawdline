@@ -2,10 +2,9 @@ package schedules
 
 import (
 	"context"
+	"github.com/sainteye/clawdline/internal/domain/schedule"
 	"testing"
 	"time"
-
-	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
 func codexArchiveDetail(t *testing.T, f *w4Fixture, id string) any {
@@ -76,16 +75,16 @@ func TestANewCodexScheduleArchivesItsConversationsByDefault(t *testing.T) {
 // route unarchives it first.
 func TestAnArchivedRunIsStillResumable(t *testing.T) {
 	archivedAt := time.Date(2026, 11, 11, 3, 0, 0, 0, time.UTC)
-	run := store.ScheduleRun{TaskID: "t1", State: "success", Assistant: "codex", ProjectDir: "/p",
+	run := schedule.RunRecord{TaskID: "t1", State: "success", Assistant: "codex", ProjectDir: "/p",
 		ConversationID: "c6900000-0000-4000-8000-000000000001", ConversationArchivedAt: archivedAt}
 	b := &ScheduleBook{Conversations: RunConversations{
 		Recorded: func(string, string, string) bool { return false },
 	}}
-	if got := b.runConversations([]store.ScheduleRun{run}); got["t1"] != "" {
+	if got := b.runConversations([]schedule.RunRecord{run}); got["t1"] != "" {
 		t.Fatalf("a conversation on disk nowhere was offered: %v", got)
 	}
 	b.Conversations.Archived = func(assistant, id string) bool { return assistant == "codex" && id == run.ConversationID }
-	if got := b.runConversations([]store.ScheduleRun{run}); got["t1"] != run.ConversationID {
+	if got := b.runConversations([]schedule.RunRecord{run}); got["t1"] != run.ConversationID {
 		t.Fatalf("an archived conversation was not offered: %v", got)
 	}
 }

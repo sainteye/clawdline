@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -210,11 +211,11 @@ func (s *workCore) agentTakeSessionTodo(w http.ResponseWriter, r *http.Request, 
 	}
 	var answer []byte
 	_, err = s.workV2().TakeDirectTodo(r.Context(), id, conversation,
-		func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(td work.DirectTodoV2) (receipt.Key, receipt.Answer, bool) {
 			// Its pictures are on the to-do read, as every row's are; no
 			// second read is made inside the write.
 			answer = directTodoAnswer(td, nil)
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
 		release()
@@ -270,13 +271,13 @@ func (s *workCore) agentAddSessionTodos(w http.ResponseWriter, r *http.Request, 
 	}
 	var answer []byte
 	_, err := s.workV2().CreateSessionTodos(r.Context(), app.NewSessionTodosV2{SessionID: conversation, Texts: texts},
-		func(rows []work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(rows []work.DirectTodoV2) (receipt.Key, receipt.Answer, bool) {
 			wires := make([]workv2.DirectTodoWire, 0, len(rows))
 			for _, td := range rows {
 				wires = append(wires, directTodoWire(td, nil))
 			}
 			answer, _ = json.Marshal(map[string]any{"ok": true, "todos": wires})
-			return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusCreated, Body: answer}, true
 		})
 	if err != nil {
 		release()
@@ -397,7 +398,7 @@ func (s *workCore) agentCreateItem(w http.ResponseWriter, r *http.Request) {
 		ProjectID: project.ID, ProjectPath: project.Path, Kind: work.Kind(body.Kind), Title: body.Title,
 		Description: body.Description, AcceptanceCriteria: body.AcceptanceCriteria,
 		DeploymentPolicy: work.DeploymentPolicy(body.DeploymentPolicy), Steps: body.Steps},
-		func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 			if machineTriage {
 				state := "not_requested"
 				if body.Assign != nil {
@@ -405,7 +406,7 @@ func (s *workCore) agentCreateItem(w http.ResponseWriter, r *http.Request) {
 				}
 				answer, _ = json.Marshal(map[string]any{"ok": true, "item_created": true,
 					"assigned": false, "assignment_state": state, "item": s.ItemWire(catalog, v)})
-				return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+				return k, receipt.Answer{Status: http.StatusCreated, Body: answer}, true
 			}
 			item := s.ItemWire(catalog, v)
 			assigned := v.Item.OwnerSession != ""
@@ -415,7 +416,7 @@ func (s *workCore) agentCreateItem(w http.ResponseWriter, r *http.Request) {
 			}
 			answer, _ = json.Marshal(map[string]any{"ok": true, "assigned": assigned,
 				"assignment_state": state, "item": item})
-			return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusCreated, Body: answer}, true
 		})
 	if err != nil {
 		refuse(err)
@@ -457,7 +458,7 @@ func (s *workCore) agentCreateItem(w http.ResponseWriter, r *http.Request) {
 			replace = s.runtime.Store.Tasks.Receipts.ReplaceReceipt
 		}
 		if err := replace(context.WithoutCancel(r.Context()), k,
-			store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}); err != nil {
+			receipt.Answer{Status: http.StatusCreated, Body: answer}); err != nil {
 			httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "receipt_update_failed",
 				"Board item "+created.Item.ID+" was created, but its delegation receipt could not be updated. Retry the same key to recover the item ID, then inspect the Board before assigning again.")
 			return
@@ -475,7 +476,7 @@ func machineMayCreateItem(st app.State, sess session.Session) bool {
 
 // relayRefuser answers a relay route's refusal after releasing its receipt,
 // so the same key may be tried again once the cause is gone.
-func (s *workCore) relayRefuser(w http.ResponseWriter, r *http.Request, k store.ReceiptKey) func(error) {
+func (s *workCore) relayRefuser(w http.ResponseWriter, r *http.Request, k receipt.Key) func(error) {
 	return func(err error) {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		if ref, typed := err.(orchestrator.Refusal); typed {
@@ -557,9 +558,9 @@ func (s *workCore) agentCancelItem(w http.ResponseWriter, r *http.Request, id st
 	itemOf := s.ItemProjector(r.Context())
 	var answer []byte
 	_, err = s.workV2().Cancel(r.Context(), id, body.ExpectedVersion, run.Actor(), body.Reason,
-		func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 			answer = workV2Answer(itemOf(v))
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
 		refuse(err)
@@ -619,9 +620,9 @@ func (s *workCore) agentClaimItem(w http.ResponseWriter, r *http.Request, id str
 	_, err = s.workV2().ClaimFromSession(r.Context(), id, app.ClaimWorkV2{Run: *run, ExpectedVersion: app.AgentExpectedVersion(body.ExpectedVersion),
 		ConvertKind: body.Kind,
 		SessionID:   sess.ConversationID, TerminalID: sess.ID, Assistant: string(sess.Assistant)},
-		func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 			answer = workV2Answer(itemOf(v))
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
 		refuse(err)
@@ -723,7 +724,7 @@ func (s *workCore) agentCreateEpicChild(w http.ResponseWriter, r *http.Request, 
 	answer["item"] = s.ItemProjector(r.Context())(view)
 	b, _ := json.Marshal(answer)
 	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(context.WithoutCancel(r.Context()), k,
-		store.ReceiptAnswer{Status: http.StatusCreated, Body: b}); err != nil {
+		receipt.Answer{Status: http.StatusCreated, Body: b}); err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -766,9 +767,9 @@ func (s *workCore) agentAssignEpicChild(w http.ResponseWriter, r *http.Request, 
 	}
 	itemOf := s.ItemProjector(r.Context())
 	var answer []byte
-	file := func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	file := func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer = workV2Answer(itemOf(v))
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 	}
 	var err error
 	expected := app.AgentExpectedVersion(body.ExpectedVersion)

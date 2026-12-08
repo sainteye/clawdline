@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -173,12 +174,12 @@ func TestSessionDeliveryKeeps500CharacterBoundaryAndLegacyBehavior(t *testing.T)
 func TestSessionDeliveryCrashAfterEventIsUnknownAndNeverDuplicated(t *testing.T) {
 	s, sess := newDeliveryFixture(t)
 	raw := reportEvidenceFixture(1, "Verified.")
-	key := store.ReceiptKey{Scope: "session-delivery", Actor: sess.ID, Key: "crashed"}
+	key := receipt.Key{Scope: "session-delivery", Actor: sess.ID, Key: "crashed"}
 	body, _ := json.Marshal(struct {
 		Summary  string  `json:"summary"`
 		Evidence *string `json:"delivery_evidence,omitempty"`
 	}{"Verified.", &raw})
-	if _, err := s.store.Tasks.Receipts.ClaimReceipt(context.Background(), key, httptransport.RequestDigest(body), store.ReceiptPolicy{}, time.Now()); err != nil {
+	if _, err := s.store.Tasks.Receipts.ClaimReceipt(context.Background(), key, httptransport.RequestDigest(body), receipt.Policy{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.broker.ReportSessionDeliveryWithEvidence(context.Background(), sess.ID, "Verified.", raw); err != nil {

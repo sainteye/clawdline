@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -196,7 +197,7 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 	h := Handoff{ID: id, State: HandoffDelivered, ProjectDir: project, FromSession: rootConversation,
 		Assistant: "claude", BoardItems: []string{itemID}, Milestone: true, Carried: o.Carried(),
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.CreateOpened(ctx, store.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
+	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
 		t.Fatal(err)
 	}
 	to := "3a100000-0000-4000-8000-000000000030"
@@ -252,7 +253,7 @@ func TestAMilestoneHandoffWithNoItemsStillNamesItsReceiver(t *testing.T) {
 	} {
 		h := Handoff{ID: tc.id, State: HandoffDelivered, FromSession: rootConversation, Assistant: "claude",
 			Milestone: tc.milestone, Opened: &openedSession{TerminalID: tc.terminal}}
-		if err := b.CreateOpened(ctx, store.TableHandoffs, tc.id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
+		if err := b.CreateOpened(ctx, ledger.TableHandoffs, tc.id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
 			t.Fatal(err)
 		}
 	}

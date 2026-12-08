@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -18,7 +20,7 @@ import (
 // rebuild or lose that evidence.
 func TestAnOlderProposalTableKeepsItsRowsAndAcceptsResolution(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, store.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +88,7 @@ VALUES ('proposal', 'line', 'root', 'session', '/project', 'Checked condition',
 // linked answer, and leaves a schema that cannot admit another unlinked row.
 func TestOpeningAnOlderDecisionTableRemovesOnlyUnlinkedQuestions(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, store.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +123,7 @@ VALUES
 	}
 	defer st.Close()
 	ctx := context.Background()
-	rows, err := proposalstore.NewProposal(st.DB()).Decisions(ctx, proposalstore.DecisionQuery{Limit: 10})
+	rows, err := proposalstore.NewProposal(st.DB()).Decisions(ctx, ledger.DecisionQuery{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +145,7 @@ VALUES ('again','session-a',?,'/p','No context','[]','yes',0,'open',40,50,'none'
 // one, and opening it again changes nothing.
 func TestAnOlderDecisionTableAcceptsWithdrawnAndKeepsItsRows(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, store.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +195,7 @@ VALUES
 			t.Fatal(err)
 		}
 		ctx := context.Background()
-		rows, err := proposalstore.NewProposal(st.DB()).Decisions(ctx, proposalstore.DecisionQuery{Limit: 10})
+		rows, err := proposalstore.NewProposal(st.DB()).Decisions(ctx, ledger.DecisionQuery{Limit: 10})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -21,12 +21,7 @@ import (
 // owners before this final bound is reached.
 const MaxSquadSnapshotBytes = 1 << 20
 
-// MaxSquadRecoveryRows is one inventory pass's pending-intent scan budget.
-const MaxSquadRecoveryRows = 256
-
 var (
-	ErrSquadSnapshotTooLarge  = errors.New("squad_snapshot_too_large")
-	ErrSquadLaunchUnknown     = errors.New("squad_launch_unknown")
 	ErrSquadLaunchConflict    = errors.New("squad_launch_conflict")
 	ErrSquadConversationTaken = errors.New("squad_conversation_taken")
 )
@@ -169,7 +164,7 @@ func (s *LaunchStore) PrepareSquadLaunch(ctx context.Context, document json.RawM
 		return SquadLaunch{}, errors.New("invalid_squad_snapshot")
 	}
 	if len(document) > MaxSquadSnapshotBytes {
-		return SquadLaunch{}, ErrSquadSnapshotTooLarge
+		return SquadLaunch{}, ledger.ErrSquadSnapshotTooLarge
 	}
 	sum := sha256.Sum256(document)
 	snapshotID := hex.EncodeToString(sum[:])
@@ -204,7 +199,7 @@ func (s *LaunchStore) PrepareSquadLaunch(ctx context.Context, document json.RawM
 // current catalog or Project settings for the historical document.
 func (s *LaunchStore) PrepareSquadResume(ctx context.Context, conversationID string) (SquadLaunch, error) {
 	if conversationID == "" {
-		return SquadLaunch{}, ErrSquadLaunchUnknown
+		return SquadLaunch{}, ledger.ErrSquadLaunchUnknown
 	}
 	launchID, capability, capHash, err := newSquadIdentity()
 	if err != nil {
@@ -215,7 +210,7 @@ func (s *LaunchStore) PrepareSquadResume(ctx context.Context, conversationID str
 		err := tx.QueryRowContext(ctx, `SELECT snapshot_id FROM squad_launches
 			WHERE conversation_id=? AND state='bound' ORDER BY created_at,id LIMIT 1`, conversationID).Scan(&snapshotID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return 0, ErrSquadLaunchUnknown
+			return 0, ledger.ErrSquadLaunchUnknown
 		}
 		if err != nil {
 			return 0, err
@@ -250,7 +245,7 @@ func (s *LaunchStore) RecordSquadTerminal(ctx context.Context, launchID, termina
 		var existing, state string
 		err = tx.QueryRowContext(ctx, `SELECT terminal_id,state FROM squad_launches WHERE id=?`, launchID).Scan(&existing, &state)
 		if errors.Is(err, sql.ErrNoRows) {
-			return 0, ErrSquadLaunchUnknown
+			return 0, ledger.ErrSquadLaunchUnknown
 		}
 		if err != nil {
 			return 0, err
@@ -274,7 +269,7 @@ func (s *LaunchStore) BindSquadConversation(ctx context.Context, launchID, conve
 		err := tx.QueryRowContext(ctx, `SELECT snapshot_id,terminal_id,resume_of,state,conversation_id
 			FROM squad_launches WHERE id=?`, launchID).Scan(&snapshotID, &terminalID, &resumeOf, &state, &existing)
 		if errors.Is(err, sql.ErrNoRows) {
-			return 0, ErrSquadLaunchUnknown
+			return 0, ledger.ErrSquadLaunchUnknown
 		}
 		if err != nil {
 			return 0, err
@@ -321,7 +316,7 @@ func (s *LaunchStore) RebindSquadConversation(ctx context.Context, launchID, ter
 		err := tx.QueryRowContext(ctx, `SELECT terminal_id,conversation_id,resume_of,state FROM squad_launches WHERE id=?`, launchID).
 			Scan(&heldTerminal, &heldConversation, &resumeOf, &state)
 		if errors.Is(err, sql.ErrNoRows) {
-			return 0, ErrSquadLaunchUnknown
+			return 0, ledger.ErrSquadLaunchUnknown
 		}
 		if err != nil {
 			return 0, err
@@ -444,29 +439,23 @@ func (s *LaunchStore) FailSquadLaunch(ctx context.Context, launchID string) erro
 	return ErrSquadLaunchConflict
 }
 
-type PendingSquadLaunch struct {
-	ID         string
-	TerminalID string
-	CreatedAt  int64
-}
-
-func (s *LaunchStore) PendingSquadLaunches(ctx context.Context) ([]PendingSquadLaunch, error) {
+func (s *LaunchStore) PendingSquadLaunches(ctx context.Context) ([]ledger.PendingSquadLaunch, error) {
 	return s.PendingSquadLaunchesAfter(ctx, 0, "")
 }
 
 // PendingSquadLaunchesAfter reads one bounded page. The cursor is taken from
 // the last row of the preceding page, even if that launch remains pending.
-func (s *LaunchStore) PendingSquadLaunchesAfter(ctx context.Context, createdAt int64, id string) ([]PendingSquadLaunch, error) {
+func (s *LaunchStore) PendingSquadLaunchesAfter(ctx context.Context, createdAt int64, id string) ([]ledger.PendingSquadLaunch, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT id,terminal_id,created_at FROM squad_launches
 		WHERE state='pending' AND (created_at > ? OR (created_at = ? AND id > ?))
-		ORDER BY created_at,id LIMIT ?`, createdAt, createdAt, id, MaxSquadRecoveryRows)
+		ORDER BY created_at,id LIMIT ?`, createdAt, createdAt, id, ledger.MaxSquadRecoveryRows)
 	if err != nil {
 		return nil, sqlitedb.Classify(err)
 	}
 	defer rows.Close()
-	var pending []PendingSquadLaunch
+	var pending []ledger.PendingSquadLaunch
 	for rows.Next() {
-		var item PendingSquadLaunch
+		var item ledger.PendingSquadLaunch
 		if err := rows.Scan(&item.ID, &item.TerminalID, &item.CreatedAt); err != nil {
 			return nil, sqlitedb.Classify(err)
 		}

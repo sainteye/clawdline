@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -27,7 +28,7 @@ func plannedItem(t *testing.T, b *Broker, ctx context.Context, id, project strin
 	c := work.Change{From: work.PlaceNone, To: work.PlaceBacklog, State: work.ItemPlanned,
 		Trigger: "created", Actor: "user", Evidence: map[string]any{"op": "create"}}
 	err := testSQLite(b.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
-		return tx.Create(it, store.MoveOf(id, c, at), 0)
+		return tx.Create(it, ledger.MoveOf(id, c, at), 0)
 	})
 	if err != nil {
 		t.Fatalf("the Backlog item: %v", err)
@@ -114,7 +115,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 		c := work.Change{From: work.PlaceBoard, To: work.PlaceBoard, State: work.ItemDone,
 			ClosedReason: work.ClosedDoneElsewhere, Trigger: string(work.OpDoneElsewhere), Actor: "user",
 			Evidence: map[string]any{"reason": "done by hand"}}
-		return tx.Put(cur, c.Apply(cur, clock.now()), store.MoveOf(item, c, clock.now()))
+		return tx.Put(cur, c.Apply(cur, clock.now()), ledger.MoveOf(item, c, clock.now()))
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -253,7 +254,7 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 		t.Fatalf("the task: %s + %v (brief %v)", out.Record.WorkID, out.Record.AlsoWorkIDs, out.Record.Brief().AlsoWorkIDs)
 	}
 	for _, item := range []string{first, second, third} {
-		var bound []store.BrokerRow
+		var bound []ledger.BrokerRow
 		if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 			var err error
 			bound, err = tx.Items().Tasks(item)
@@ -281,7 +282,7 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 		rec := Record{ID: review, Kind: "plan_review", WorkID: item, State: StateSuccess, CreatedAt: now, ProjectDir: project,
 			Result: &taskdir.Result{Status: "success", Summary: "Reviewed", Review: json.RawMessage(receipt)}}
 		body, _ := json.Marshal(rec)
-		if _, err := testSQLite(b.Store).Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: review, Project: project, Assistant: "claude",
+		if _, err := testSQLite(b.Store).Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: review, Project: project, Assistant: "claude",
 			State: string(StateSuccess), CreatedAt: now, SecretHash: "h", Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}

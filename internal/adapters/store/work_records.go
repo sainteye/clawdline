@@ -3,68 +3,14 @@ package store
 import (
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
 	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
-	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// Work data aliases keep consumer signatures independent of the SQLite adapter.
-type BacklogQuery = workstore.BacklogQuery
-type BoardSettings = workstore.BoardSettings
-type EpicRootParent = workstore.EpicRootParent
-type IssueLink = workstore.IssueLink
-type PendingAcceptance = workstore.PendingAcceptance
-type ReferenceImageFileStats = workstore.ReferenceImageFileStats
-type RootLanding = ledger.RootLanding
-type WorkCursor = workstore.WorkCursor
-type WorkCursorUnit = workstore.WorkCursorUnit
-type WorkGateAuthorization = workstore.WorkGateAuthorization
-type WorkGateDue = workstore.WorkGateDue
-type WorkGateEscalationRecord = workstore.WorkGateEscalationRecord
-type WorkGateFeedback = workstore.WorkGateFeedback
+// WorkTx and WorkV2Tx keep internal/app transaction signatures decoupled from
+// importing internal/adapters/workstore directly.
 type WorkTx = workstore.WorkTx
-type WorkV2CardProgress = workstore.WorkV2CardProgress
-type WorkV2Change = workstore.WorkV2Change
-type WorkV2ProjectCount = workstore.WorkV2ProjectCount
-type WorkV2Relations = workstore.WorkV2Relations
-type WorkV2StepCounts = workstore.WorkV2StepCounts
 type WorkV2Tx = workstore.WorkV2Tx
-type WorkflowCounts = workstore.WorkflowCounts
-type WorkflowLaunch = workstore.WorkflowLaunch
-
-var ErrDirectTodoFull = workstore.ErrDirectTodoFull
-var ErrDirectTodoImageBytesFull = workstore.ErrDirectTodoImageBytesFull
-var ErrDirectTodoImagesFull = workstore.ErrDirectTodoImagesFull
-var ErrHumanInterventionNotFound = workstore.ErrHumanInterventionNotFound
-var ErrHumanInterventionsFull = workstore.ErrHumanInterventionsFull
-var ErrIssueLinkMoved = workstore.ErrIssueLinkMoved
-var ErrNoBoardSettings = workstore.ErrNoBoardSettings
-var ErrNoWorkV2 = workstore.ErrNoWorkV2
-var ErrPlanningV2Full = workstore.ErrPlanningV2Full
-var ErrReferenceImageMismatch = workstore.ErrReferenceImageMismatch
-var ErrReferenceImageMissing = workstore.ErrReferenceImageMissing
-var ErrWorkFull = workstore.ErrWorkFull
-var ErrWorkGateActive = workstore.ErrWorkGateActive
-var ErrWorkGateEscalated = workstore.ErrWorkGateEscalated
-var ErrWorkGateRoundsFull = workstore.ErrWorkGateRoundsFull
-var ErrWorkV2DocsFull = workstore.ErrWorkV2DocsFull
-var ErrWorkV2Full = workstore.ErrWorkV2Full
-var ErrWorkV2ImageBytesFull = workstore.ErrWorkV2ImageBytesFull
-var ErrWorkV2ImagesFull = workstore.ErrWorkV2ImagesFull
-var ErrWorkV2ProposalsFull = workstore.ErrWorkV2ProposalsFull
-var ErrWorkV2StepsFull = workstore.ErrWorkV2StepsFull
-var ErrWorkflowConversationTaken = workstore.ErrWorkflowConversationTaken
-var ErrWorkflowLaunchConflict = workstore.ErrWorkflowLaunchConflict
-var ErrWorkflowLaunchUnknown = workstore.ErrWorkflowLaunchUnknown
-var ErrWorkflowSnapshotTooLarge = workstore.ErrWorkflowSnapshotTooLarge
-
-const WorkCursorStart = workstore.WorkCursorStart
-const WorkCursorEnd = workstore.WorkCursorEnd
-const WorkCursorAcquire = workstore.WorkCursorAcquire
-const WorkCursorRelease = workstore.WorkCursorRelease
-const WorkCursorSettled = workstore.WorkCursorSettled
-const WorkCursorMissing = workstore.WorkCursorMissing
 
 // WorkOpenLimit is the most open work items — on the board and not closed,
 // or planned in the Backlog — this store keeps. It is the register's
@@ -111,8 +57,6 @@ const (
 	// (MaintainEvery).
 	ReferenceImageSweepIntervalLimit = 6 * time.Hour
 )
-
-func MoveOf(id string, c work.Change, at time.Time) WorkMove { return domainledger.MoveOf(id, c, at) }
 
 func workPolicy() workstore.Policy {
 	return workstore.Policy{

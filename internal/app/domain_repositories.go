@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	domain "github.com/sainteye/clawdline/internal/domain/opsdocs"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -19,36 +20,36 @@ type OpsDocumentRepository interface {
 
 type SquadObservationRepository interface {
 	BindSquadConversation(ctx context.Context, launchID, conversationID string) error
-	PendingSquadLaunchesAfter(ctx context.Context, createdAt int64, id string) ([]store.PendingSquadLaunch, error)
+	PendingSquadLaunchesAfter(ctx context.Context, createdAt int64, id string) ([]ledger.PendingSquadLaunch, error)
 	RebindSquadConversation(ctx context.Context, launchID, terminalID, conversationID string) error
 	RecordSquadTerminal(ctx context.Context, launchID, terminalID string) error
 }
 
 type StarterSquadRepository interface {
 	FailSquadLaunch(ctx context.Context, launchID string) error
-	PrepareSquadLaunch(ctx context.Context, document json.RawMessage) (store.SquadLaunch, error)
-	PrepareSquadResume(ctx context.Context, conversationID string) (store.SquadLaunch, error)
+	PrepareSquadLaunch(ctx context.Context, document json.RawMessage) (ledger.SquadLaunch, error)
+	PrepareSquadResume(ctx context.Context, conversationID string) (ledger.SquadLaunch, error)
 	RecordSquadTerminal(ctx context.Context, launchID, terminalID string) error
 	SquadSnapshotForConversation(ctx context.Context, conversationID string) (json.RawMessage, string, bool, error)
 }
 
 type UsageHandoverRepository interface {
-	ListOpened(ctx context.Context, table string, limit int) ([]store.Opened, error)
+	ListOpened(ctx context.Context, table string, limit int) ([]ledger.Opened, error)
 }
 
 type UsageRepository interface {
-	BrokerTasksDispatchedBy(ctx context.Context, session string, from, to time.Time) ([]store.UsageTaskRef, error)
+	BrokerTasksDispatchedBy(ctx context.Context, session string, from, to time.Time) ([]ledger.UsageTaskRef, error)
 	PruneUsageDaily(ctx context.Context, now time.Time) error
-	SaveUsageRow(ctx context.Context, r store.UsageRow) error
-	UsageDaily(ctx context.Context, since, until string) ([]store.UsageDailyRow, error)
+	SaveUsageRow(ctx context.Context, r ledger.UsageRow) error
+	UsageDaily(ctx context.Context, since, until string) ([]ledger.UsageDailyRow, error)
 	UsageDailyCoverage(ctx context.Context) (read, total, evicted int64, err error)
 	UsageDailyEvictedInRange(ctx context.Context, since, until string) (n int64, err error)
-	UsageOverviewTasks(ctx context.Context, since, until time.Time) ([]store.UsageOverviewTask, error)
-	UsageRowsForConversations(ctx context.Context, conversations []string) ([]store.UsageRow, error)
-	UsageRowsForRootAssignments(ctx context.Context, ids []string) ([]store.UsageRow, error)
-	UsageRowsForTask(ctx context.Context, taskID string) ([]store.UsageRow, error)
-	UsageRowsReadSince(ctx context.Context, since time.Time) ([]store.UsageRow, error)
-	UsageRowsWithParents(ctx context.Context, parents []string) ([]store.UsageRow, error)
+	UsageOverviewTasks(ctx context.Context, since, until time.Time) ([]ledger.UsageOverviewTask, error)
+	UsageRowsForConversations(ctx context.Context, conversations []string) ([]ledger.UsageRow, error)
+	UsageRowsForRootAssignments(ctx context.Context, ids []string) ([]ledger.UsageRow, error)
+	UsageRowsForTask(ctx context.Context, taskID string) ([]ledger.UsageRow, error)
+	UsageRowsReadSince(ctx context.Context, since time.Time) ([]ledger.UsageRow, error)
+	UsageRowsWithParents(ctx context.Context, parents []string) ([]ledger.UsageRow, error)
 }
 
 type WorkV2Writer interface {
@@ -66,10 +67,10 @@ type UsageWorkAssignments interface {
 }
 
 type UsageWorkCursors interface {
-	AddWorkCursors(ctx context.Context, marker *store.WorkCursor, rows []store.WorkCursor) (int64, error)
-	WorkCursorsAwaitingSettlement(ctx context.Context, behind string, limit int) ([]store.WorkCursor, error)
-	WorkCursorEndsWithoutSessions(ctx context.Context, kind string, since time.Time, limit int) ([]store.WorkCursor, error)
-	WorkCursorsBetween(ctx context.Context, since, until time.Time, limit int) ([]store.WorkCursor, bool, error)
+	AddWorkCursors(ctx context.Context, marker *ledger.WorkCursor, rows []ledger.WorkCursor) (int64, error)
+	WorkCursorsAwaitingSettlement(ctx context.Context, behind string, limit int) ([]ledger.WorkCursor, error)
+	WorkCursorEndsWithoutSessions(ctx context.Context, kind string, since time.Time, limit int) ([]ledger.WorkCursor, error)
+	WorkCursorsBetween(ctx context.Context, since, until time.Time, limit int) ([]ledger.WorkCursor, bool, error)
 }
 
 type UsageWorkRepositories struct {

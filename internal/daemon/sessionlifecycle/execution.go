@@ -9,7 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -31,7 +31,7 @@ func (s *Service) ObserveExecutions(ctx context.Context, inv session.Inventory,
 	if s.runtime.Store == nil || s.ExecutionMachine() == "" {
 		return nil
 	}
-	seen := make([]store.ExecutionSeen, 0, len(items))
+	seen := make([]sessionstore.ExecutionSeen, 0, len(items))
 	present := make(map[string]bool, len(items))
 	for i, item := range items {
 		present[item.ID] = true
@@ -39,7 +39,7 @@ func (s *Service) ObserveExecutions(ctx context.Context, inv session.Inventory,
 		if fp == "" || !daemonports.CurrentExecution(item, inv) {
 			continue
 		}
-		seen = append(seen, store.ExecutionSeen{ID: item.ID, Source: session.OwningSource(item), Fingerprint: fp})
+		seen = append(seen, sessionstore.ExecutionSeen{ID: item.ID, Source: session.OwningSource(item), Fingerprint: fp})
 	}
 	// A scan the store already holds commits nothing, so it is not asked
 	// (execution_memo.go). The memo is held across the store call.
@@ -130,12 +130,12 @@ func (s *Service) admitExecution(ctx context.Context, machine, id, expected stri
 		return inv, &ExecutionRefusal{Code: "execution_generation_changed"}
 	}
 	if err := sessionstore.New(s.runtime.Store.DB()).AdmitExecution(readCtx, machine, id, expected); err != nil {
-		for _, known := range []error{store.ErrExecutionTargetMissing, store.ErrExecutionGenerationChanged, store.ErrExecutionTargetRequired} {
+		for _, known := range []error{sessionstore.ErrExecutionTargetMissing, sessionstore.ErrExecutionGenerationChanged, sessionstore.ErrExecutionTargetRequired} {
 			if errors.Is(err, known) {
 				return inv, &ExecutionRefusal{Code: known.Error()}
 			}
 		}
-		if errors.Is(err, store.ErrExecutionsFull) {
+		if errors.Is(err, sessionstore.ErrExecutionsFull) {
 			return inv, &ExecutionRefusal{Code: "execution_records_full"}
 		}
 		return inv, &ExecutionRefusal{Code: "execution_check_unavailable"}

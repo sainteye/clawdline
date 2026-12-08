@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // pushes is a push service that records what it was handed.
@@ -76,7 +77,7 @@ func pushBeat(t *testing.T, s *capacityState, readings map[string]capacity.Readi
 		record:  s.store().Append, since: time.Now(), started: time.Now(), tick: time.Minute,
 		intent: s.store().Tasks.Outbox.RecordIntent, run: broker.RunEffects, loc: time.UTC}
 	if seed {
-		b.latest = func(ctx context.Context) ([]store.Effect, error) {
+		b.latest = func(ctx context.Context) ([]ledger.Effect, error) {
 			return usagestore.NewResource(s.store().DB()).LatestEffects(ctx, orchestrator.EffectCapacityPush)
 		}
 	}
@@ -118,7 +119,7 @@ func TestANoticeOwesOnePushSentAfterItsCommit(t *testing.T) {
 		t.Fatalf("notify %d, pushed %d", eventCount(t, s, capacity.EventNotify), eventCount(t, s, "capacity.notify.pushed"))
 	}
 	effects, err := s.store().Tasks.Outbox.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
-	if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone || effects[0].Outcome != "pushed" {
+	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectDone || effects[0].Outcome != "pushed" {
 		t.Fatalf("the outbox: %+v %v", effects, err)
 	}
 
@@ -256,7 +257,7 @@ func TestANoticeTheStoreRefusedIsNotPushed(t *testing.T) {
 	p := &pushes{}
 	b := pushBeat(t, s, map[string]capacity.Reading{capacity.StoreDB: {Known: true, Used: 10}},
 		map[string]int64{capacity.StoreDB: 10}, p, true)
-	b.intent = func(context.Context, []store.Event, []store.Effect) ([]int64, error) {
+	b.intent = func(context.Context, []ledger.Event, []ledger.Effect) ([]int64, error) {
 		return nil, errors.New("database or disk is full")
 	}
 	passAndSend(b)

@@ -10,7 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
-	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 type scanner = ledger.Scanner
@@ -22,14 +22,8 @@ type Effect = ledger.Effect
 type ReceiptKey = ledger.ReceiptKey
 type ReceiptAnswer = ledger.ReceiptAnswer
 type Opened = proposalstore.Opened
-type DigestRow = proposalstore.DigestRow
 
 var ErrConflict = sqlitedb.ErrConflict
-var ErrNoDecision = proposalstore.ErrNoDecision
-var ErrProposalsFull = proposalstore.ErrProposalsFull
-var ErrDecisionsFull = proposalstore.ErrDecisionsFull
-var ErrNoOps = usagestore.ErrNoOps
-var ErrOpsFull = usagestore.ErrOpsFull
 
 func reading() error           { return sqlitedb.Reading() }
 func classify(err error) error { return sqlitedb.Classify(err) }
@@ -51,7 +45,7 @@ type repository struct {
 	policy    Policy
 	images    *MediaFiles
 	landingTx func(context.Context, *sql.Tx, *int64) LandingTx
-	observer  atomic.Pointer[func([]WorkV2Change)]
+	observer  atomic.Pointer[func([]domainledger.WorkV2Change)]
 }
 
 // Repositories lends domain-specific access to one database. The caller owns

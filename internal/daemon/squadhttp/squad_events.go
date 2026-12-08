@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -93,7 +93,7 @@ func (s *Service) squadEvents(w http.ResponseWriter, r *http.Request) {
 	pageRows := 50
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > store.MaxSquadEventPageRows {
+		if err != nil || parsed < 1 || parsed > squadstore.MaxSquadEventPageRows {
 			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_page_size", "The event page size is outside the supported range.")
 			return
 		}
@@ -101,7 +101,7 @@ func (s *Service) squadEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	conversations, ok := squadEventConversations(r.URL.Query()["conversation"])
 	if !ok {
-		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Name at most "+strconv.Itoa(store.MaxSquadEventConversations)+" conversations, each non-empty and printable.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Name at most "+strconv.Itoa(squadstore.MaxSquadEventConversations)+" conversations, each non-empty and printable.")
 		return
 	}
 	events, more, err := squadstore.New(s.core().Store.DB()).SquadEventsAfterFor(r.Context(), conversations, after, pageRows)
@@ -110,16 +110,16 @@ func (s *Service) squadEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if events == nil {
-		events = []store.SquadSkillReceipt{}
+		events = []squadstore.SquadSkillReceipt{}
 	}
 	next := after
 	if len(events) > 0 {
 		next = events[len(events)-1].Seq
 	}
 	httptransport.WriteJSON(w, struct {
-		Events    []store.SquadSkillReceipt `json:"events"`
-		NextAfter int64                     `json:"next_after"`
-		HasMore   bool                      `json:"has_more"`
+		Events    []squadstore.SquadSkillReceipt `json:"events"`
+		NextAfter int64                          `json:"next_after"`
+		HasMore   bool                           `json:"has_more"`
 	}{Events: events, NextAfter: next, HasMore: more})
 }
 
@@ -128,7 +128,7 @@ func (s *Service) squadEvents(w http.ResponseWriter, r *http.Request) {
 // Duplicates count once; more than the bound, an empty entry between commas,
 // or an over-long or unprintable ID refuses the whole read.
 func squadEventConversations(values []string) ([]string, bool) {
-	return squadConversationList(values, store.MaxSquadEventConversations)
+	return squadConversationList(values, squadstore.MaxSquadEventConversations)
 }
 
 // squadConversationList reads a repeatable, comma-separated list of
@@ -138,7 +138,7 @@ func squadConversationList(values []string, limit int) ([]string, bool) {
 	seen := map[string]bool{}
 	for _, value := range values {
 		for _, id := range strings.Split(value, ",") {
-			if id == "" || len(id) > store.MaxSquadEventIDBytes || !printableID(id) {
+			if id == "" || len(id) > squadstore.MaxSquadEventIDBytes || !printableID(id) {
 				return nil, false
 			}
 			if seen[id] {
@@ -179,7 +179,7 @@ func (s *Service) squadSessionEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	capability := r.Header.Get(httptransport.SquadSessionCapabilityHeader)
-	var event store.SquadSkillEvent
+	var event squadstore.SquadSkillEvent
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSquadEventBodyBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&event); err != nil {
@@ -193,11 +193,11 @@ func (s *Service) squadSessionEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	receipt, err := squadstore.New(s.core().Store.DB()).RecordSquadSkillEvent(r.Context(), capability, event)
 	switch {
-	case errors.Is(err, store.ErrSquadActorUnauthorized):
+	case errors.Is(err, squadstore.ErrSquadActorUnauthorized):
 		httptransport.WriteRefusal(w, http.StatusForbidden, "session_actor_required", "The session capability is missing or not bound.")
-	case errors.Is(err, store.ErrSquadEventInvalid):
+	case errors.Is(err, squadstore.ErrSquadEventInvalid):
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_event", "The event does not match an enabled skill in this session's snapshot.")
-	case errors.Is(err, store.ErrSquadEventConflict):
+	case errors.Is(err, squadstore.ErrSquadEventConflict):
 		httptransport.WriteRefusal(w, http.StatusConflict, "event_conflict", "This event ID was already used with different content.")
 	case err != nil:
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The skill event could not be recorded.")

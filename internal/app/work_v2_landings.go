@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -48,7 +48,7 @@ type ItemLandingV2 struct {
 const LandingStateUnknown = "unknown"
 
 // itemLandings composes the two sources.
-func itemLandings(item work.ItemV2, rows []store.BrokerRow, roots []store.RootLanding) []ItemLandingV2 {
+func itemLandings(item work.ItemV2, rows []ledger.BrokerRow, roots []ledger.RootLanding) []ItemLandingV2 {
 	out := []ItemLandingV2{}
 	for _, row := range rows {
 		r, err := orchestrator.Decode(row.Record)
@@ -84,7 +84,7 @@ func (w *WorkSystemV2) readItemLandings(ctx context.Context, item work.ItemV2) (
 	if err != nil {
 		return nil, err
 	}
-	roots, err := w.Store.RootLandings(ctx, item.ID, store.WorkV2RootLandingLimit)
+	roots, err := w.Store.RootLandings(ctx, item.ID, ledger.WorkV2RootLandingLimit)
 	if err != nil {
 		return nil, err
 	}

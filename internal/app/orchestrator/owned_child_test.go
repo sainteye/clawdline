@@ -13,11 +13,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/skills"
 )
@@ -246,7 +247,7 @@ func TestOwnedChildCloseRequiresExactBinding(t *testing.T) {
 			}
 			got := runCloseChild(ctx, b, effects[0])
 			wantDone := mode == "exact" || mode == "gone" || mode == "unknown"
-			if (got.State == store.EffectDone) != wantDone {
+			if (got.State == ledger.EffectDone) != wantDone {
 				t.Fatalf("state %s", got.State)
 			}
 			if closes != 1 {
@@ -266,7 +267,7 @@ func TestOwnedChildUnavailablePreservesTypedRefusal(t *testing.T) {
 	}
 	// Even a complete empty owned source is sufficient to conclude absence;
 	// an incomplete source cannot do so, and a replacement native row is left.
-	l := store.Linger{Pane: "owned:acp:synthetic", Backend: "owned", Session: "native", Deadline: time.Now()}
+	l := ledger.Linger{Pane: "owned:acp:synthetic", Backend: "owned", Session: "native", Deadline: time.Now()}
 	step, _ := lingerStepFor(l, reading{Sources: map[string]bool{"owned": true}}, lingerWatch{}, "antigravity")
 	if step != lingerGone {
 		t.Fatal("complete empty owned source not honored")

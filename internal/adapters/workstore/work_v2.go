@@ -3,7 +3,7 @@ package workstore
 import (
 	"context"
 	"database/sql"
-	"errors"
+
 	"fmt"
 	"strings"
 
@@ -11,7 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
-	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
+
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -190,20 +190,6 @@ CREATE TABLE IF NOT EXISTS work_v2_proposals (
 );
 CREATE INDEX IF NOT EXISTS work_v2_proposals_state ON work_v2_proposals(state, created_at, id);
 `
-
-var (
-	ErrNoWorkV2                 = domainledger.ErrNoWorkV2
-	ErrWorkV2Full               = errors.New("v2 work items full")
-	ErrPlanningV2Full           = errors.New("v2 planning items full")
-	ErrDirectTodoFull           = errors.New("direct session todos full")
-	ErrDirectTodoImagesFull     = errors.New("direct session todo images full")
-	ErrDirectTodoImageBytesFull = errors.New("direct session todo image bytes full")
-	ErrWorkV2DocsFull           = errors.New("v2 work documents full")
-	ErrWorkV2ImagesFull         = errors.New("v2 work images full")
-	ErrWorkV2ImageBytesFull     = errors.New("v2 work image bytes full")
-	ErrWorkV2StepsFull          = errors.New("v2 work steps full")
-	ErrWorkV2ProposalsFull      = errors.New("v2 work proposals full")
-)
 
 func openWorkV2(db *sql.DB) error {
 	if _, err := db.Exec(workV2Schema + workV2DiscoverySchema); err != nil {

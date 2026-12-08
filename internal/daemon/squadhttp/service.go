@@ -11,15 +11,16 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Receipter answers one request under its durable receipt.
-type Receipter func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+type Receipter func(w http.ResponseWriter, r *http.Request, k receipt.Key, digest string,
 	file func(status int) bool, body func(http.ResponseWriter))
 
 // RoleDrafter turns a description into an editable role draft.
@@ -89,7 +90,7 @@ func (s *Service) reading(ctx context.Context) session.Inventory {
 	return session.Inventory{}
 }
 
-func (s *Service) receipted(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+func (s *Service) receipted(w http.ResponseWriter, r *http.Request, k receipt.Key, digest string,
 	file func(status int) bool, body func(http.ResponseWriter)) {
 	if f := s.snapshot().Receipted; f != nil {
 		f(w, r, k, digest, file, body)

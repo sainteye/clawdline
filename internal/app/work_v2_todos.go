@@ -8,7 +8,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -54,7 +58,7 @@ type NewSessionTodosV2 struct {
 	Texts     []string
 }
 
-type TodosV2Filer func([]work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool)
+type TodosV2Filer func([]work.DirectTodoV2) (receipt.Key, receipt.Answer, bool)
 
 // CreateSessionTodos writes the whole batch in one transaction or nothing.
 // The rows count as already read: the Session wrote them, so there is no
@@ -130,7 +134,7 @@ func (w *WorkSystemV2) EditDirectTodo(ctx context.Context, id, session, actor, t
 			return workV2Error(http.StatusConflict, "todo_delivery_unknown", "The first delivery may already have reached this Session. Check its screen before sending another instruction.")
 		}
 		if prev.Version != expectedVersion {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if !prev.CompletedAt.IsZero() {
 			return work.RefuseV2("todo_completed", "Reopen this to-do before editing it.")
@@ -170,7 +174,7 @@ type AddDirectTodoImageV2 struct {
 	Actor     string
 }
 
-type TodoImageV2Filer func(work.DirectTodoV2, work.DirectTodoImageV2) (store.ReceiptKey, store.ReceiptAnswer, bool)
+type TodoImageV2Filer func(work.DirectTodoV2, work.DirectTodoImageV2) (receipt.Key, receipt.Answer, bool)
 
 func (w *WorkSystemV2) AddDirectTodoImage(ctx context.Context, id string, c AddDirectTodoImageV2,
 	file TodoImageV2Filer) (work.DirectTodoV2, work.DirectTodoImageV2, error) {
@@ -182,7 +186,7 @@ func (w *WorkSystemV2) AddDirectTodoImage(ctx context.Context, id string, c AddD
 			return err
 		}
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if !prev.Open() || !prev.SentAt.IsZero() {
 			return work.RefuseV2("todo_already_delivered", "Reference images can be added only before a to-do is sent or completed.")
@@ -311,7 +315,7 @@ func (w *WorkSystemV2) MarkDirectTodoSent(ctx context.Context, id, session strin
 			return err
 		}
 		if len(expectedVersion) != 0 && prev.Version != expectedVersion[0] {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		next := prev
 		next.SentAt, next.ReadAt = time.Unix(at.Unix(), 0), time.Time{}
@@ -475,7 +479,7 @@ func (w *WorkSystemV2) ReopenDirectTodo(ctx context.Context, id, session string,
 	return out, mapWorkV2Error(err)
 }
 
-func (w *WorkSystemV2) DeleteDirectTodo(ctx context.Context, id, session string, file func() (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
+func (w *WorkSystemV2) DeleteDirectTodo(ctx context.Context, id, session string, file func() (receipt.Key, receipt.Answer, bool)) error {
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		deleted, err := tx.Todos().DeleteDirectTodo(id, session)
 		if err != nil {
@@ -548,7 +552,7 @@ func (w *WorkSystemV2) PrepareFirstTodoSend(ctx context.Context, id, conversatio
 			return err
 		}
 		if td.Version != expectedVersion {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if err := CheckDirectTodoSend(td, conversation, w.now()); err != nil {
 			return err
@@ -595,4 +599,17 @@ func (w *WorkSystemV2) FinishFirstTodoSend(ctx context.Context, id string, at ti
 		return nil
 	})
 	return out, mapWorkV2Error(err)
+}
+
+// PendingTodoOwner pins an unrecorded Session to the kernel process, never
+// merely to a reusable terminal id. Missing process evidence cannot bind work.
+func PendingTodoOwner(s session.Session) string {
+	return TodoProcessOwner(s, ownrecords.ProcessStart(s.PID))
+}
+
+func TodoProcessOwner(s session.Session, started time.Time) string {
+	if !s.IsAssistant() || s.PID <= 0 || started.IsZero() || s.ID == "" {
+		return ""
+	}
+	return fmt.Sprintf("pending:%s:%s:%s:%d:%d", s.Assistant, s.Backend, s.ID, s.PID, started.Unix())
 }

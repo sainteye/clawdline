@@ -1,12 +1,12 @@
 package sessionlifecycle
 
 import (
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -39,7 +39,7 @@ type executionMemo struct {
 
 // executionScanKey is a scan's identity for the memo, or false when the scan
 // is too large to remember.
-func executionScanKey(machine string, seen []store.ExecutionSeen, present map[string]bool,
+func executionScanKey(machine string, seen []sessionstore.ExecutionSeen, present map[string]bool,
 	inv session.Inventory) (string, bool) {
 	if len(seen) > daemonports.ExecutionMemoLimit || len(present) > daemonports.ExecutionMemoLimit {
 		return "", false

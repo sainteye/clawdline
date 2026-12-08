@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -44,7 +45,7 @@ func TestCodexClassificationChangeReplaysStoredReading(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := usageFile{assistant: "codex", conversation: "c1", path: path, size: stat.Size(), modified: stat.ModTime()}
-	old := store.UsageRow{Assistant: "codex", Conversation: "c1", Path: path, Size: stat.Size(), ModifiedAt: stat.ModTime(), State: json.RawMessage(`{"offset":123,"spent":{"other":{"input":100}}}`)}
+	old := ledger.UsageRow{Assistant: "codex", Conversation: "c1", Path: path, Size: stat.Size(), ModifiedAt: stat.ModTime(), State: json.RawMessage(`{"offset":123,"spent":{"other":{"input":100}}}`)}
 	if !usageDue(f, old, true) {
 		t.Fatal("an old Codex classification was not due for replay")
 	}
@@ -87,7 +88,7 @@ func TestClaudeClassificationChangeReplaysStoredReading(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := usageFile{assistant: "claude", conversation: "c1", path: path, size: stat.Size(), modified: stat.ModTime()}
-	old := store.UsageRow{Assistant: "claude", Conversation: "c1", Path: path, Size: stat.Size(), ModifiedAt: stat.ModTime(),
+	old := ledger.UsageRow{Assistant: "claude", Conversation: "c1", Path: path, Size: stat.Size(), ModifiedAt: stat.ModTime(),
 		State: json.RawMessage(fmt.Sprintf(`{"offset":%d,"spent":{"impl":{"cache_read":1010}}}`, stat.Size()))}
 	if !usageDue(f, old, true) {
 		t.Fatal("an old Claude classification was not due for replay")
@@ -232,7 +233,7 @@ func categorySum(c map[transcript.Category]transcript.Tokens) transcript.Tokens 
 	return sum
 }
 
-func (h *usageHarness) row(conversation string) store.UsageRow {
+func (h *usageHarness) row(conversation string) ledger.UsageRow {
 	h.t.Helper()
 	r, ok, err := usagestore.NewUsage(h.store.DB()).UsageRow(context.Background(), "claude", conversation)
 	if err != nil || !ok {
@@ -284,7 +285,7 @@ func TestAPassReadsNewTranscriptsAndContinuesOldOnesFromTheirOffset(t *testing.T
 	}
 }
 
-func mustOffset(t *testing.T, r store.UsageRow) int64 {
+func mustOffset(t *testing.T, r ledger.UsageRow) int64 {
 	t.Helper()
 	var s transcript.LedgerState
 	if err := json.Unmarshal(r.State, &s); err != nil {
@@ -309,7 +310,7 @@ func TestARemovedTranscriptKeepsItsTotalsAndSaysItIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Reason != store.UsageTranscriptMissing || !sameTokens(got.Totals.Measured, want) {
+	if got.Reason != ledger.UsageTranscriptMissing || !sameTokens(got.Totals.Measured, want) {
 		t.Fatalf("a removed transcript: reason %q, measured %+v, want %+v", got.Reason, got.Totals.Measured, want)
 	}
 	if len(got.Gaps) != 1 || !got.Gaps[0].Counted {
@@ -321,7 +322,7 @@ func TestARemovedTranscriptKeepsItsTotalsAndSaysItIsMissing(t *testing.T) {
 	}
 	// A session never read is not yet read, not zero.
 	never, err := h.u.ForSession(context.Background(), "nobody")
-	if err != nil || never.Reason != store.UsageNotYetRead {
+	if err != nil || never.Reason != ledger.UsageNotYetRead {
 		t.Fatalf("an unknown session: %+v %v", never, err)
 	}
 }
@@ -344,14 +345,14 @@ func TestOneUnreadableTranscriptDoesNotStopTheOthersAndIsLoggedOnce(t *testing.T
 			t.Errorf("%s was not read beside the unreadable one: %+v", c, r)
 		}
 	}
-	if r := h.row("b"); r.Reason != store.UsageTranscriptUnreadable {
+	if r := h.row("b"); r.Reason != ledger.UsageTranscriptUnreadable {
 		t.Fatalf("the unreadable one: %+v", r)
 	}
 	h.pass()
 	h.pass()
 	unreadable := 0
 	for _, l := range h.lines {
-		if strings.Contains(l, store.UsageTranscriptUnreadable) {
+		if strings.Contains(l, ledger.UsageTranscriptUnreadable) {
 			unreadable++
 		}
 		if strings.Contains(l, h.home) {
@@ -509,7 +510,7 @@ func TestTheFirstMessageNamesTheTaskOrRootAssignment(t *testing.T) {
 
 func (h *usageHarness) task(id, root string, at time.Time) {
 	h.t.Helper()
-	row := store.BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "running", CreatedAt: at, UpdatedAt: at,
+	row := ledger.BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "running", CreatedAt: at, UpdatedAt: at,
 		SecretHash: "h", Record: json.RawMessage(`{"id":"` + id + `","root":{"session_id":"` + root + `"}}`)}
 	if err := h.store.Tasks.Broker.SaveBrokerTask(context.Background(), row, nil); err != nil {
 		h.t.Fatal(err)
@@ -549,7 +550,7 @@ func TestForTaskIncludesExactlyTheSessionsItsFirstMessageNames(t *testing.T) {
 		t.Fatalf("task-1 totals %+v, want %+v", got.Totals.Measured, want)
 	}
 	none, err := h.u.ForTask(context.Background(), "task-9")
-	if err != nil || len(none.Sessions) != 0 || len(none.Gaps) != 1 || none.Gaps[0].Reason != store.UsageNotYetRead {
+	if err != nil || len(none.Sessions) != 0 || len(none.Gaps) != 1 || none.Gaps[0].Reason != ledger.UsageNotYetRead {
 		t.Fatalf("an unread task: %+v %v", none, err)
 	}
 }
@@ -632,7 +633,7 @@ func TestForItemIncludesItsOwnersAndTheTasksTheyDispatchedWhileOwningIt(t *testi
 		t.Fatalf("child sessions: %s", s)
 	}
 	if len(got.Gaps) != 1 || got.Gaps[0].Kind != "task" || got.Gaps[0].ID != "t-unread" ||
-		got.Gaps[0].Reason != store.UsageNotYetRead {
+		got.Gaps[0].Reason != ledger.UsageNotYetRead {
 		t.Fatalf("gaps: %+v", got.Gaps)
 	}
 	var want transcript.Tokens

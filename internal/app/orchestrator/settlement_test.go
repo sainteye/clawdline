@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -424,7 +424,7 @@ func TestAReviewDocumentEffectSurvivesTheGapAfterSettlement(t *testing.T) {
 		t.Fatalf("settlement must durably owe one effect before executing it: ids=%v called=%d err=%v", ids, called, err)
 	}
 	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectPlanReviewDocument, id)
-	if err != nil || len(effects) != 1 || effects[0].State != store.EffectPending {
+	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectPending {
 		t.Fatalf("effect was not persisted with settlement: %+v %v", effects, err)
 	}
 	b.RunRecorded(ctx, ids)

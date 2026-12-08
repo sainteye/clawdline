@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"strings"
 	"time"
 
@@ -36,42 +37,25 @@ CREATE TABLE IF NOT EXISTS work_v2_issue_links (
 CREATE INDEX IF NOT EXISTS work_v2_issue_links_due ON work_v2_issue_links(next_attempt_at);
 `
 
-// IssueLink is one item's link row.
-type IssueLink struct {
-	WorkID        string
-	Target        work.IssueTarget
-	Observed      work.IssueObserved
-	ExternalKey   string
-	URL           string
-	LastError     string
-	Attempts      int
-	NextAttemptAt time.Time
-	UpdatedAt     time.Time
-}
-
 // DueIssueLink is a link joined with what its item owes the tracker.
 type DueIssueLink struct {
-	Link        IssueLink
+	Link        ledger.IssueLink
 	Title       string
 	Description string
 	Phase       work.Phase
 }
 
-// ErrIssueLinkMoved refuses changing the target of a link whose issue
-// already exists: the issue cannot follow it to another tracker.
-var ErrIssueLinkMoved = errors.New("issue_sync_already_linked")
-
 const issueLinkColumns = `l.work_id, l.provider, l.repo, l.jira_site, l.jira_project, l.jira_issue_type, l.observed,
   l.external_key, l.url, l.last_error, l.attempts, l.next_attempt_at, l.updated_at`
 
-func scanIssueLink(row interface{ Scan(...any) error }, extra ...any) (IssueLink, error) {
-	var l IssueLink
+func scanIssueLink(row interface{ Scan(...any) error }, extra ...any) (ledger.IssueLink, error) {
+	var l ledger.IssueLink
 	var provider, observed string
 	var next, updated int64
 	dest := append([]any{&l.WorkID, &provider, &l.Target.Repo, &l.Target.JiraSite, &l.Target.JiraProject,
 		&l.Target.JiraIssueType, &observed, &l.ExternalKey, &l.URL, &l.LastError, &l.Attempts, &next, &updated}, extra...)
 	if err := row.Scan(dest...); err != nil {
-		return IssueLink{}, err
+		return ledger.IssueLink{}, err
 	}
 	l.Target.Provider = work.IssueProvider(provider)
 	l.Observed = work.IssueObserved(observed)
@@ -102,7 +86,7 @@ func (t *IssueLinkTx) LinkIssue(item work.ItemV2, target work.IssueTarget, actor
 	case prev.Target == target:
 		return nil
 	case prev.Observed != work.IssueNotCreated:
-		return ErrIssueLinkMoved
+		return ledger.ErrIssueLinkMoved
 	default:
 		if _, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_issue_links SET provider = ?, repo = ?, jira_site = ?,
 		  jira_project = ?, jira_issue_type = ?, last_error = '', attempts = 0, next_attempt_at = 0, updated_at = ?
@@ -119,11 +103,11 @@ func (t *IssueLinkTx) LinkIssue(item work.ItemV2, target work.IssueTarget, actor
 }
 
 // IssueLinks answers the links of the given items, by item id.
-func (s *GateStore) IssueLinks(ctx context.Context, ids []string) (map[string]IssueLink, error) {
+func (s *GateStore) IssueLinks(ctx context.Context, ids []string) (map[string]ledger.IssueLink, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	out := map[string]IssueLink{}
+	out := map[string]ledger.IssueLink{}
 	for start := 0; start < len(ids); start += 200 {
 		end := min(start+200, len(ids))
 		chunk := ids[start:end]

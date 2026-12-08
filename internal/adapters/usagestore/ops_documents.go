@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/opsdocs"
 )
 
@@ -55,13 +56,6 @@ func EnsureOpsSchema(db *sql.DB) error {
 	return err
 }
 
-// ErrNoOps is an Ops entry or collection id this store does not hold.
-var ErrNoOps = errors.New("no Ops entry or collection has that id")
-
-// ErrOpsFull is a Project already holding as many entries or collections as
-// it keeps; nothing was written.
-var ErrOpsFull = errors.New("the Project's Ops list is full")
-
 const OpsEntryColumns = `id,project_key,kind,title,title_source,collection,position,path,url,type,status,
 access_note,resolve_terminal,resolve_todo,created_at,updated_at`
 
@@ -75,7 +69,7 @@ func ScanOpsEntry(r rowScanner) (opsdocs.Entry, error) {
 		&e.Path, &e.URL, &e.Type, &e.Status, &e.AccessNote, &e.ResolveTerminal, &e.ResolveTodo,
 		&e.CreatedAt, &e.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return e, ErrNoOps
+		return e, ledger.ErrNoOps
 	}
 	return e, err
 }
@@ -84,7 +78,7 @@ func ScanOpsCollection(r rowScanner) (opsdocs.Collection, error) {
 	var c opsdocs.Collection
 	err := r.Scan(&c.ID, &c.ProjectKey, &c.Name, &c.Position)
 	if errors.Is(err, sql.ErrNoRows) {
-		return c, ErrNoOps
+		return c, ledger.ErrNoOps
 	}
 	return c, err
 }

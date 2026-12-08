@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -105,7 +106,7 @@ func (s *Service) forgetArchived(w http.ResponseWriter, raw []byte) {
 
 // archivedWire is one row as the console reads it, the project's mark
 // computed now from its directory.
-func (s *Service) archivedWire(row store.ArchiveRow, installed func(string) bool) contract.ArchivedSession {
+func (s *Service) archivedWire(row ledger.ArchiveRow, installed func(string) bool) contract.ArchivedSession {
 	out := contract.ArchivedSession{ConversationID: row.ConversationID, Assistant: row.Assistant,
 		Place: row.Place, PlaceLabel: s.placeLabel(row.CWD), CWD: row.CWD, Title: row.Title,
 		Persona: restorablePersona(row.Persona, installed), ArchivedAt: row.ArchivedAt.Unix()}
@@ -172,7 +173,7 @@ func (s *Service) restoreArchived(w http.ResponseWriter, raw []byte) {
 	defer cancel()
 	inv := s.runtime.FreshReading(ctx)
 	starterFor := s.runtime.PrepareStarter(inv)
-	results, err := s.archive.RestoreArchived(ctx, ids, inv, func(ctx context.Context, row store.ArchiveRow) (app.Started, error) {
+	results, err := s.archive.RestoreArchived(ctx, ids, inv, func(ctx context.Context, row ledger.ArchiveRow) (app.Started, error) {
 		return s.resumeConversation(ctx, starterFor, resumeTarget{verb: "unarchive", cwd: row.CWD, place: row.Place,
 			conversation: row.ConversationID, assistant: row.Assistant, persona: row.Persona, recorded: true})
 	})

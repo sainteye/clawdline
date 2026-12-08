@@ -16,9 +16,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -483,7 +484,7 @@ func writeSessionBoardError(w http.ResponseWriter, err error) {
 		httptransport.WriteRefusal(w, http.StatusConflict, sb.ErrPostExpired.Error(), "The post for this request is outside the message board’s retention window.")
 	case errors.Is(err, sb.ErrReplay):
 		httptransport.WriteRefusal(w, http.StatusConflict, sb.ErrReplay.Error(), "This request key already belongs to different content.")
-	case errors.Is(err, store.ErrBusy):
+	case errors.Is(err, receipt.ErrBusy):
 		w.Header().Set("Retry-After", "1")
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_busy", "The message board store is busy. Retry with the same key.")
 	default:

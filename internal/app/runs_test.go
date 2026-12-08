@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -85,7 +86,7 @@ func TestARunsExcerptSurvivesARestartAndOlderRunsHaveNone(t *testing.T) {
 	}
 	const older = "0f0f0f0f-0000-4000-8000-000000000001"
 	legacy := []byte(`{"run":"` + older + `","session_id":"root-conv","terminal_id":"%4","principal":"local","at":1790000000}`)
-	if err := st.Append(ctx, store.Event{Kind: EventRunIssued, Subject: older, Payload: legacy}); err != nil {
+	if err := st.Append(ctx, ledger.Event{Kind: EventRunIssued, Subject: older, Payload: legacy}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {

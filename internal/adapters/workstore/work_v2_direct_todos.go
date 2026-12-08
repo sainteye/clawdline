@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -58,7 +59,7 @@ func (t *TodoTx) CreateDirectTodos(tds []work.DirectTodoV2) error {
     WHERE session_id=? AND completed_at IS NULL`, tds[0].SessionID).Scan(&n); err != nil {
 		return err
 	} else if n+int64(len(tds)) > t.s.policy.DirectTodos {
-		return ErrDirectTodoFull
+		return domainledger.ErrDirectTodoFull
 	}
 	for _, td := range tds {
 		if td.SessionID != tds[0].SessionID {
@@ -81,10 +82,10 @@ func (t *TodoTx) AddDirectTodoImage(i work.DirectTodoImageV2, data []byte) error
 		return err
 	}
 	if count >= t.s.policy.Images {
-		return ErrDirectTodoImagesFull
+		return domainledger.ErrDirectTodoImagesFull
 	}
 	if int64(len(data)) > t.s.policy.ImageItemBytes-todoBytes {
-		return ErrDirectTodoImageBytesFull
+		return domainledger.ErrDirectTodoImageBytesFull
 	}
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT
     COALESCE((SELECT SUM(byte_count) FROM work_v2_images),0) +
@@ -92,7 +93,7 @@ func (t *TodoTx) AddDirectTodoImage(i work.DirectTodoImageV2, data []byte) error
 		return err
 	}
 	if int64(len(data)) > t.s.policy.ImageStoreBytes-totalBytes {
-		return ErrDirectTodoImageBytesFull
+		return domainledger.ErrDirectTodoImageBytesFull
 	}
 	sum, err := (&WorkV2Tx{t.workV2State}).addImageFile(imageRef{i.ID, i.MediaType}, data)
 	if err != nil {
@@ -551,7 +552,7 @@ func (t *TodoTx) BindDirectTodos(from, to string) error {
 			return err
 		}
 		if int64(source+target) > t.s.policy.DirectTodos {
-			return ErrDirectTodoFull
+			return domainledger.ErrDirectTodoFull
 		}
 	}
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE session_direct_todos SET session_id=? WHERE session_id=?`, to, from)

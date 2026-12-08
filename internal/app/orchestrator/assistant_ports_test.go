@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -243,8 +243,8 @@ func TestWorkChangedOnlyBridgeFallbackForNonContinuingTask(t *testing.T) {
 			return nil
 		},
 	}
-	res := runAssistantWorkCompleted(ctx, b, store.Effect{Kind: EffectAssistantWorkCompleted, Subject: id})
-	if res.State != store.EffectDone || changedCalls.Load() != 1 {
+	res := runAssistantWorkCompleted(ctx, b, ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: id})
+	if res.State != ledger.EffectDone || changedCalls.Load() != 1 {
 		t.Fatalf("fallback result = %+v, changedCalls = %d; want done, 1", res, changedCalls.Load())
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -49,7 +50,7 @@ func historyBroker(tb testing.TB, finished, live int) (*Broker, context.Context)
 			State: StateSuccess, CreatedAt: at, FinishedAt: at.Add(time.Minute), Claims: []string{"internal/app"},
 			ProjectDir: "/repo", Repository: "/repo",
 			Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-		n := &store.BrokerNotice{ID: "n-" + id, TaskID: id, State: "acknowledged",
+		n := &ledger.BrokerNotice{ID: "n-" + id, TaskID: id, State: "acknowledged",
 			CreatedAt: at, AcknowledgedAt: at.Add(2 * time.Minute)}
 		if err := b.SaveWith(ctx, r, HashSecret("s"), "task.success", n); err != nil {
 			tb.Fatal(err)

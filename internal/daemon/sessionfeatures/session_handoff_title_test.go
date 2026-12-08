@@ -12,8 +12,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 const handoffSummaryForNaming = `## Goal
@@ -48,7 +49,7 @@ func storedMilestoneHandoff(t *testing.T, s *Service, broker *orchestrator.Broke
 		"milestone": true, "opened": map[string]any{"terminal_id": "%9", "backend": "tmux", "opened_at": 1_790_000_001}}
 	body, _ := json.Marshal(record)
 	at := time.Unix(1_790_000_000, 0)
-	if err := proposalstore.NewHandover(s.runtime.Store.DB()).CreateOpened(t.Context(), store.TableHandoffs, store.Opened{ID: id,
+	if err := proposalstore.NewHandover(s.runtime.Store.DB()).CreateOpened(t.Context(), ledger.TableHandoffs, ledger.Opened{ID: id,
 		State: orchestrator.HandoffDelivered, Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}

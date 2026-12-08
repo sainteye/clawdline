@@ -8,9 +8,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/icon"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
@@ -276,11 +277,11 @@ func OnScreenSessions(items []session.Session) []ownrecords.OnScreen { return on
 
 type rowInput struct {
 	live                            ownrecords.Live
-	latestRun, latestDelivery       store.Event
+	latestRun, latestDelivery       ledger.Event
 	latestRunErr, latestDeliveryErr error
 }
 
-func SessionReceiptSuperseded(live ownrecords.Live, run, delivery store.Event, runErr, deliveryErr error, receipt *contract.WorkDisposition) (bool, bool) {
+func SessionReceiptSuperseded(live ownrecords.Live, run, delivery ledger.Event, runErr, deliveryErr error, receipt *contract.WorkDisposition) (bool, bool) {
 	return receiptSuperseded(rowInput{live: live, latestRun: run, latestDelivery: delivery, latestRunErr: runErr, latestDeliveryErr: deliveryErr}, receipt)
 }
 

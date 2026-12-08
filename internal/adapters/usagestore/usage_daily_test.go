@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 func TestDailySnapshotIsIdempotentAndSurvivesReopen(t *testing.T) {
@@ -19,7 +20,7 @@ func TestDailySnapshotIsIdempotentAndSurvivesReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	row := usagestore.UsageRow{Assistant: "claude", Conversation: "a", ReadAt: time.Now(), State: json.RawMessage(`{"daily_version":1,"daily_cutoff":"2026-08-24","daily":{"2026-10-18":{"input":10,"cache_read":20,"output":3}}}`)}
+	row := ledger.UsageRow{Assistant: "claude", Conversation: "a", ReadAt: time.Now(), State: json.RawMessage(`{"daily_version":1,"daily_cutoff":"2026-08-24","daily":{"2026-10-18":{"input":10,"cache_read":20,"output":3}}}`)}
 	for i := 0; i < 2; i++ {
 		if err = usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, row); err != nil {
 			t.Fatal(err)
@@ -59,7 +60,7 @@ func TestDailyProjectMigrationPreservesHistoricalTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, usagestore.UsageRow{Assistant: "codex", Conversation: "old", State: json.RawMessage(`{"daily_version":1,"daily_project":"/removed/orphan","daily":{"2026-10-18":{"input":17}}}`)}); err != nil {
+	if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, ledger.UsageRow{Assistant: "codex", Conversation: "old", State: json.RawMessage(`{"daily_version":1,"daily_project":"/removed/orphan","daily":{"2026-10-18":{"input":17}}}`)}); err != nil {
 		t.Fatal(err)
 	}
 	// Recreate the previous on-disk shape, rather than only testing a fresh DB.
@@ -86,11 +87,11 @@ func TestDailyUsesRecordedRepositoryWhenOlderTaskColumnIsEmpty(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	at := time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC)
-	if err := s.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: "legacy", Assistant: "codex", Project: "/removed/source-worktree", CreatedAt: at,
+	if err := s.Tasks.Broker.SaveBrokerTask(ctx, ledger.BrokerRow{ID: "legacy", Assistant: "codex", Project: "/removed/source-worktree", CreatedAt: at,
 		Record: json.RawMessage(`{"worktree":{"path":"/removed/child","repository":"/example/source"}}`)}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, usagestore.UsageRow{Assistant: "codex", Conversation: "legacy", TaskID: "legacy",
+	if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, ledger.UsageRow{Assistant: "codex", Conversation: "legacy", TaskID: "legacy",
 		State: json.RawMessage(`{"daily_version":1,"daily_project":"/removed/child","daily":{"2026-10-18":{"input":19}}}`)}); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestDailyAmbiguousWorktreesAndParentCyclesStayUnattributed(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	for i, project := range []string{"/example/one", "/example/two"} {
-		if err := s.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: fmt.Sprint(i), Assistant: "claude", Project: project, Record: json.RawMessage(`{"child_conversation_id":"ambiguous","worktree":{"path":"/removed/shared"}}`)}, nil); err != nil {
+		if err := s.Tasks.Broker.SaveBrokerTask(ctx, ledger.BrokerRow{ID: fmt.Sprint(i), Assistant: "claude", Project: project, Record: json.RawMessage(`{"child_conversation_id":"ambiguous","worktree":{"path":"/removed/shared"}}`)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,7 +124,7 @@ func TestDailyAmbiguousWorktreesAndParentCyclesStayUnattributed(t *testing.T) {
 		} else if id == "cycle-two" {
 			parent = "cycle-one"
 		}
-		if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, usagestore.UsageRow{Assistant: "claude", Conversation: id, Parent: parent, State: json.RawMessage(`{"daily_version":1,"daily_project":"/removed/shared","daily":{"2026-10-18":{"input":11}}}`)}); err != nil {
+		if err := usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, ledger.UsageRow{Assistant: "claude", Conversation: id, Parent: parent, State: json.RawMessage(`{"daily_version":1,"daily_project":"/removed/shared","daily":{"2026-10-18":{"input":11}}}`)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -177,7 +178,7 @@ func TestDailyCountsOwnRowsWithoutFoldingParentsTwice(t *testing.T) {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	parent := usagestore.UsageRow{Assistant: "claude", Conversation: "parent", Measured: json.RawMessage(`{"input":999}`), State: json.RawMessage(`{"daily_version":1,"daily_project":"/example/repo","daily_project_key":"/example/repo","daily":{"2026-10-18":{"input":30}}}`)}
+	parent := ledger.UsageRow{Assistant: "claude", Conversation: "parent", Measured: json.RawMessage(`{"input":999}`), State: json.RawMessage(`{"daily_version":1,"daily_project":"/example/repo","daily_project_key":"/example/repo","daily":{"2026-10-18":{"input":30}}}`)}
 	if err = usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, parent); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +193,7 @@ func TestDailyCountsOwnRowsWithoutFoldingParentsTwice(t *testing.T) {
 	if sum != 30 {
 		t.Fatalf("inline fallback %v", sum)
 	}
-	child := usagestore.UsageRow{Assistant: "claude", Conversation: "child", Parent: "parent", State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-18":{"input":30}}}`)}
+	child := ledger.UsageRow{Assistant: "claude", Conversation: "child", Parent: "parent", State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-18":{"input":30}}}`)}
 	if err = usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, child); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +236,7 @@ func TestDailyCapacityEvictionIsDurablyVisible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := usagestore.UsageRow{Assistant: "claude", Conversation: "new", State: json.RawMessage(`{"daily_version":1,"daily_cutoff":"2026-09-01","daily":{"2026-10-18":{"input":2},"2026-10-19":{"input":3}}}`)}
+	row := ledger.UsageRow{Assistant: "claude", Conversation: "new", State: json.RawMessage(`{"daily_version":1,"daily_cutoff":"2026-09-01","daily":{"2026-10-18":{"input":2},"2026-10-19":{"input":3}}}`)}
 	if err = usagestore.NewUsage(s.DB()).SaveUsageRow(ctx, row); err != nil {
 		t.Fatal(err)
 	}
@@ -275,11 +276,11 @@ func TestDailyCoverageRequiresCaughtUpReadableSources(t *testing.T) {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	for i, r := range []usagestore.UsageRow{
+	for i, r := range []ledger.UsageRow{
 		{State: json.RawMessage(`{"daily_version":1}`)},
 		{State: json.RawMessage(`{"daily_version":1,"daily_replay":{"offset":64}}`)},
 		{State: json.RawMessage(`{"daily_version":1}`), More: true},
-		{State: json.RawMessage(`{"daily_version":1}`), Reason: usagestore.UsageTranscriptUnreadable},
+		{State: json.RawMessage(`{"daily_version":1}`), Reason: ledger.UsageTranscriptUnreadable},
 		{State: json.RawMessage(`{"daily_version":1,"daily_unknown":true}`)},
 	} {
 		r.Assistant = "claude"

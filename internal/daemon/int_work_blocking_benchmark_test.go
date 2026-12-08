@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"fmt"
@@ -11,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -105,7 +103,7 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 					_, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{
 						ProjectID: project, ProjectPath: "/project", Kind: work.KindIssue,
 						Title: fmt.Sprintf("Write %s %02d", mode, n), Description: "A concurrent write.", Actor: "benchmark",
-					}, func(v app.WorkV2View) (key store.ReceiptKey, answer store.ReceiptAnswer, complete bool) {
+					}, func(v app.WorkV2View) (key receipt.Key, answer receipt.Answer, complete bool) {
 						if mode == "legacy" {
 							_ = s.intWorkService.ItemWire(workV2Projects(s.Server, context.Background()), v)
 						} else {

@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -95,7 +96,7 @@ type SessionLifecycleRuntime struct {
 	RecordRootClosure            func(context.Context, string, session.Session, string, bool) error
 	AddUnacknowledgedCompletions func(context.Context, map[string]any, string)
 	RootCloseReport              func(context.Context, orchestrator.RootAssignment, session.Session, int64, bool) (WorkRootCloseReport, time.Time, string)
-	ChildCloseProof              func(context.Context, orchestrator.Record, session.Session, store.Event) string
+	ChildCloseProof              func(context.Context, orchestrator.Record, session.Session, ledger.Event) string
 	RefreshWorkViewer            func(context.Context, session.Session)
 	WorkAutoCloseViewer          func(context.Context, session.Session) string
 	WorkViewerChanged            func()

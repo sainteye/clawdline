@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/workv2"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -78,7 +79,7 @@ func (w *WorkSystemV2) addDocument(tx *store.WorkV2Tx, id string, c AddDocumentV
 			}
 		}
 		if !VersionHolds(c.ExpectedVersion, prev.Version) && !retry {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if err := agentItemWrite(prev, c.SessionID, "add documents to"); err != nil {
 			return err
@@ -134,7 +135,7 @@ func (w *WorkSystemV2) addDocument(tx *store.WorkV2Tx, id string, c AddDocumentV
 			if err := tx.Documents().ReviseDocument(doc); err != nil {
 				return err
 			}
-		} else if err := tx.Documents().AddDocument(doc); errors.Is(err, store.ErrWorkV2DocsFull) {
+		} else if err := tx.Documents().AddDocument(doc); errors.Is(err, ledger.ErrWorkV2DocsFull) {
 			return documentsFull(id, c.Role)
 		} else if err != nil {
 			return err
@@ -170,7 +171,7 @@ func (w *WorkSystemV2) DeleteDocument(ctx context.Context, id, docID, session st
 			return err
 		}
 		if !VersionHolds(expected, prev.Version) {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		if err := agentItemWrite(prev, session, "delete documents of"); err != nil {
 			return err
@@ -232,7 +233,7 @@ func (w *WorkSystemV2) AddPlanReviewFromTask(ctx context.Context, taskID string)
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		row, err := tx.BrokerTask(taskID)
-		if errors.Is(err, store.ErrNoTask) {
+		if errors.Is(err, ledger.ErrNoTask) {
 			return workV2Error(http.StatusUnprocessableEntity, "plan_review_task_unknown",
 				"No readable task has that id.")
 		}
@@ -282,7 +283,7 @@ func latestPlanReview(tx *store.WorkV2Tx, plans []work.DocumentV2) (work.PlanRev
 		return work.PlanReviewSummary{Legacy: true}, nil
 	}
 	row, err := tx.BrokerTask(ref)
-	if errors.Is(err, store.ErrNoTask) {
+	if errors.Is(err, ledger.ErrNoTask) {
 		return work.PlanReviewSummary{Legacy: true}, nil
 	}
 	if err != nil {
@@ -321,7 +322,7 @@ func checkPlanReviewTask(tx *store.WorkV2Tx, item work.ItemV2, taskID string) er
 		return unknown
 	}
 	row, err := tx.BrokerTask(taskID)
-	if errors.Is(err, store.ErrNoTask) {
+	if errors.Is(err, ledger.ErrNoTask) {
 		return unknown
 	}
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // NameOwnedSession changes the label of the Root this item's current
@@ -37,7 +38,7 @@ func (w *WorkSystemV2) NameOwnedSession(ctx context.Context, itemID, sessionID, 
 					"See its assignment with `clawdline item show "+itemID+"`.")
 		}
 		owner = assignment.SessionID
-		_, err = tx.UpdateOpened(store.TableRootAssignments, assignment.RootAssignment, func(opened store.Opened) (*store.Opened, []store.Event, error) {
+		_, err = tx.UpdateOpened(ledger.TableRootAssignments, assignment.RootAssignment, func(opened ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			if err := json.Unmarshal(opened.Record, &named); err != nil {
 				return nil, nil, workV2Error(http.StatusConflict, "root_assignment_unreadable", "The Root Assignment cannot be read.")
 			}
@@ -59,10 +60,10 @@ func (w *WorkSystemV2) NameOwnedSession(ctx context.Context, itemID, sessionID, 
 				return nil, nil, err
 			}
 			opened.Record, opened.UpdatedAt = body, w.now()
-			return &opened, []store.Event{{Kind: "root_assignment.session_named", Subject: named.ID,
+			return &opened, []ledger.Event{{Kind: "root_assignment.session_named", Subject: named.ID,
 				Payload: json.RawMessage(`{}`)}}, nil
 		})
-		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, store.ErrNoOpened) {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, ledger.ErrNoOpened) {
 			return workV2Error(http.StatusConflict, "root_assignment_missing", "The active assignment has no readable Root Assignment.")
 		}
 		return err

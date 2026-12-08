@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // What a task's end does to its child's tab used to be readable only in the
@@ -178,7 +179,7 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := store.BrokerRow{ID: id, Assistant: "claude", State: string(rec.State),
+	row := ledger.BrokerRow{ID: id, Assistant: "claude", State: string(rec.State),
 		CreatedAt: rec.CreatedAt, Record: raw}
 	if err := st.Tasks.Broker.SaveBrokerTask(ctx, row, nil); err != nil {
 		t.Fatal(err)

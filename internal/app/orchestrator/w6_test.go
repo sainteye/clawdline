@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -712,7 +713,7 @@ func TestARemedyIsBuiltFromTheTable(t *testing.T) {
 	}
 }
 
-var _ = store.Reclaim{}
+var _ = ledger.Reclaim{}
 
 // A new Claude Code session is opened in a project folder recorded as trusted
 // first, so its first screen is a composer rather than the workspace-trust

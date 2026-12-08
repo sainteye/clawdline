@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
 )
 
@@ -80,13 +81,13 @@ func TestPlaybookUpgradePreservesDefinitionsSourcesAndRunState(t *testing.T) {
 			t.Fatal("saved definition disappeared")
 		}
 		for _, key := range []string{"old-create", "old-order", "ordinary-snippet"} {
-			claim, err := st.Tasks.Receipts.LookupReceipt(context.Background(), store.ReceiptKey{Scope: "snippets", Actor: "agent", Key: key})
+			claim, err := st.Tasks.Receipts.LookupReceipt(context.Background(), receipt.Key{Scope: "snippets", Actor: "agent", Key: key})
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := store.ReceiptExpired
+			want := receipt.Expired
 			if key == "ordinary-snippet" {
-				want = store.ReceiptReplay
+				want = receipt.Replay
 			}
 			if claim.Outcome != want {
 				t.Fatalf("receipt %s: %s, want %s", key, claim.Outcome, want)

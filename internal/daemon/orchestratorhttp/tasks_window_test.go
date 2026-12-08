@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // The list's page is cut from a window of the ledger, not from the whole
@@ -34,12 +35,12 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 	s := New(Runtime{Broker: broker})
 	ctx := context.Background()
 	base := time.Now().Add(-90 * 24 * time.Hour).Truncate(time.Second)
-	put := func(r orchestrator.Record, notice *store.BrokerNotice, raw json.RawMessage) {
+	put := func(r orchestrator.Record, notice *ledger.BrokerNotice, raw json.RawMessage) {
 		t.Helper()
 		if raw == nil {
 			raw = r.Encode()
 		}
-		row := store.BrokerRow{ID: r.ID, Project: r.ProjectDir, Assistant: r.Assistant, State: string(r.State),
+		row := ledger.BrokerRow{ID: r.ID, Project: r.ProjectDir, Assistant: r.Assistant, State: string(r.State),
 			CreatedAt: r.CreatedAt, UpdatedAt: r.CreatedAt, SecretHash: "h", Record: raw}
 		if err := st.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, notice, nil); err != nil {
 			t.Fatal(err)
@@ -55,9 +56,9 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		if i%4 == 0 {
 			r.State = orchestrator.StateFailure
 		}
-		var n *store.BrokerNotice
+		var n *ledger.BrokerNotice
 		if i%2 == 0 {
-			n = &store.BrokerNotice{ID: "n-" + id, TaskID: id, State: "acknowledged", CreatedAt: at}
+			n = &ledger.BrokerNotice{ID: "n-" + id, TaskID: id, State: "acknowledged", CreatedAt: at}
 		}
 		put(r, n, nil)
 	}
@@ -123,7 +124,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := store.BrokerRow{ID: live.ID, Project: live.ProjectDir, Assistant: "claude", State: "success",
+	row := ledger.BrokerRow{ID: live.ID, Project: live.ProjectDir, Assistant: "claude", State: "success",
 		CreatedAt: live.CreatedAt, UpdatedAt: time.Now(), SecretHash: "h", Version: 0}
 	live.State, live.FinishedAt = orchestrator.StateSuccess, time.Now()
 	row.Record = live.Encode()
@@ -146,7 +147,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Fatal(err)
 	}
 	old.Title = "rewritten"
-	if err := st.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: old.ID, Project: "/repo", Assistant: "claude",
+	if err := st.Tasks.Broker.SaveBrokerTask(ctx, ledger.BrokerRow{ID: old.ID, Project: "/repo", Assistant: "claude",
 		State: string(old.State), CreatedAt: old.CreatedAt, UpdatedAt: base, SecretHash: "h",
 		Record: old.Encode()}, nil); err != nil {
 		t.Fatal(err)

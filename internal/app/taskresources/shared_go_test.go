@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -150,7 +151,7 @@ func TestSharedGoUseReconcilesAnInterruptedTrimWithoutRepeatingDeletion(t *testi
 				// The Store protocol permits one handle per daemon process. Use
 				// a genuinely live other process, not an unsupported second local
 				// handle, to prove its pending execution cannot be taken over.
-				key := store.ReceiptKey{Scope: "resources.cleanup", Actor: f.scope.Actor, Key: uuid.NewString()}
+				key := receipt.Key{Scope: "resources.cleanup", Actor: f.scope.Actor, Key: uuid.NewString()}
 				processCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				defer cancel()
 				process := exec.CommandContext(processCtx, os.Args[0], "-test.run=^TestSharedGoPendingTrimOwnerProcess$")
@@ -193,8 +194,8 @@ func TestSharedGoUseReconcilesAnInterruptedTrimWithoutRepeatingDeletion(t *testi
 				if readErr != nil || current.LastOutcome != "removing" {
 					t.Fatal("pending intent was changed", current, readErr)
 				}
-				pending, readErr := f.s.Store.LookupReceipt(ctx, store.ReceiptKey{Scope: "resources.cleanup", Actor: current.LastActor, Key: current.LastExecution})
-				if readErr != nil || pending.Outcome != store.ReceiptPending {
+				pending, readErr := f.s.Store.LookupReceipt(ctx, receipt.Key{Scope: "resources.cleanup", Actor: current.LastActor, Key: current.LastExecution})
+				if readErr != nil || pending.Outcome != receipt.Pending {
 					t.Fatal("another live execution's receipt was changed", pending, readErr)
 				}
 			} else if err != nil || !attached {
@@ -260,8 +261,8 @@ func TestSharedGoPendingTrimOwnerProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	key := store.ReceiptKey{Scope: "resources.cleanup", Actor: "person", Key: os.Getenv("CLAWDLINE_TEST_TRIM_KEY")}
-	if _, err := st.Tasks.Receipts.ClaimReceipt(context.Background(), key, os.Getenv("CLAWDLINE_TEST_TRIM_DIGEST"), store.ReceiptPolicy{}, time.Now()); err != nil {
+	key := receipt.Key{Scope: "resources.cleanup", Actor: "person", Key: os.Getenv("CLAWDLINE_TEST_TRIM_KEY")}
+	if _, err := st.Tasks.Receipts.ClaimReceipt(context.Background(), key, os.Getenv("CLAWDLINE_TEST_TRIM_DIGEST"), receipt.Policy{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Fprintln(os.Stdout, "ready")

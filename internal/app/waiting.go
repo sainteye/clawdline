@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/notificationrule"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -78,9 +78,9 @@ type Waiting struct {
 
 // WaitingStore is the part of the store a stop is written down in.
 type WaitingStore interface {
-	LatestEvents(ctx context.Context, kind string, subjects []string) (map[string]store.Event, error)
-	Append(ctx context.Context, e store.Event) error
-	AppendWithEffects(ctx context.Context, event store.Event, effects ...store.Effect) ([]int64, error)
+	LatestEvents(ctx context.Context, kind string, subjects []string) (map[string]ledger.Event, error)
+	Append(ctx context.Context, e ledger.Event) error
+	AppendWithEffects(ctx context.Context, event ledger.Event, effects ...ledger.Effect) ([]int64, error)
 }
 
 // WaitingRole is a terminal's place in the broker's work.
@@ -272,7 +272,7 @@ func (w *Waiting) Observe(ctx context.Context, r session.Inventory) (int, error)
 		st := w.stops[key]
 		if st.settled {
 			payload, _ := json.Marshal(map[string]any{"phase": WaitingEnded, "since": st.since.Unix()})
-			if err := w.Store.Append(ctx, store.Event{Kind: WaitingEvent, Subject: key, Payload: payload}); err != nil {
+			if err := w.Store.Append(ctx, ledger.Event{Kind: WaitingEvent, Subject: key, Payload: payload}); err != nil {
 				// Kept, so the next sweep writes the end again: without it the
 				// next stop in this terminal would read as this one.
 				errs = append(errs, err)
@@ -324,7 +324,7 @@ func (w *Waiting) settle(ctx context.Context, key string, s session.Session, st 
 	}
 	record := func(phase string) error {
 		payload, _ := json.Marshal(map[string]any{"phase": phase, "since": st.since.Unix(), "terminal": s.ID})
-		if err := w.Store.Append(ctx, store.Event{Kind: WaitingEvent, Subject: key, Payload: payload}); err != nil {
+		if err := w.Store.Append(ctx, ledger.Event{Kind: WaitingEvent, Subject: key, Payload: payload}); err != nil {
 			return err
 		}
 		st.settled = true
@@ -366,8 +366,8 @@ func (w *Waiting) settle(ctx context.Context, key string, s session.Session, st 
 	}
 	payload, _ := json.Marshal(map[string]any{"phase": WaitingPushed, "since": st.since.Unix(), "terminal": s.ID,
 		"push": orchestrator.EffectWaitingPush})
-	ids, err := w.Store.AppendWithEffects(ctx, store.Event{Kind: WaitingEvent, Subject: key, Payload: payload},
-		store.Effect{Kind: orchestrator.EffectWaitingPush, Subject: key, Payload: push})
+	ids, err := w.Store.AppendWithEffects(ctx, ledger.Event{Kind: WaitingEvent, Subject: key, Payload: payload},
+		ledger.Effect{Kind: orchestrator.EffectWaitingPush, Subject: key, Payload: push})
 	if err != nil {
 		return false, err
 	}
@@ -379,7 +379,7 @@ func (w *Waiting) settle(ctx context.Context, key string, s session.Session, st 
 	return true, nil
 }
 
-func waitingPhase(e store.Event) string {
+func waitingPhase(e ledger.Event) string {
 	var p struct {
 		Phase string `json:"phase"`
 	}

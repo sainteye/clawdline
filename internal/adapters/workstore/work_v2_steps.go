@@ -1,9 +1,12 @@
 package workstore
 
-import "context"
+import (
+	"context"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+)
 
-func (s *ItemStore) workV2StepCounts(ctx context.Context, ids string) (map[string]WorkV2StepCounts, error) {
-	out := map[string]WorkV2StepCounts{}
+func (s *ItemStore) workV2StepCounts(ctx context.Context, ids string) (map[string]ledger.WorkV2StepCounts, error) {
+	out := map[string]ledger.WorkV2StepCounts{}
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT work_id,
       COUNT(*),
       SUM(CASE WHEN done = 1 AND cancelled_at IS NULL THEN 1 ELSE 0 END),
@@ -23,7 +26,7 @@ func (s *ItemStore) workV2StepCounts(ctx context.Context, ids string) (map[strin
 		if open < 0 {
 			open = 0
 		}
-		out[workID] = WorkV2StepCounts{
+		out[workID] = ledger.WorkV2StepCounts{
 			Total: total, Done: doneCount, Open: open, Cancelled: cancelled,
 		}
 	}

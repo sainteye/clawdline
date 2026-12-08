@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 func TestOverviewConservesProjectsPartsAndCompletionTaskCohorts(t *testing.T) {
@@ -24,12 +24,12 @@ func TestOverviewConservesProjectsPartsAndCompletionTaskCohorts(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
 	h.u.Now = func() time.Time { return now }
-	task := store.BrokerRow{ID: "t", Project: "example", Assistant: "claude", State: "success", CreatedAt: now.AddDate(0, 0, -2), UpdatedAt: now,
+	task := ledger.BrokerRow{ID: "t", Project: "example", Assistant: "claude", State: "success", CreatedAt: now.AddDate(0, 0, -2), UpdatedAt: now,
 		Record: json.RawMessage(`{"spawned_at":"2026-10-17T12:00:00Z","finished_at":"2026-10-18T12:00:00Z","result":{"status":"success"}}`)}
 	if err := h.store.Tasks.Broker.SaveBrokerTask(ctx, task, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range []store.UsageRow{
+	for _, r := range []ledger.UsageRow{
 		{Assistant: "claude", Conversation: "root", TaskID: "t", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-17":{"input":10,"cache_read":20,"output":3}}}`)},
 		{Assistant: "claude", Conversation: "sub", Parent: "root", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-17":{"input":5,"output":2}}}`)},
 		{Assistant: "codex", Conversation: "unowned", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-18":{"input":7,"cache_write_1h":4},"2026-10-10":{"input":13}}}`)},
@@ -119,7 +119,7 @@ func TestOverviewBackgroundPassReplaysLegacyAndSurvivesRestart(t *testing.T) {
 	line := fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"id":"one","usage":{"input_tokens":100,"output_tokens":10},"content":[]}}`, stamp)
 	path := h.session("daily")
 	h.write(path, line, line)
-	if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(context.Background(), store.UsageRow{Assistant: "claude", Conversation: "daily", Path: path, ReadAt: now, State: json.RawMessage(`{"offset":9999}`)}); err != nil {
+	if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(context.Background(), ledger.UsageRow{Assistant: "claude", Conversation: "daily", Path: path, ReadAt: now, State: json.RawMessage(`{"offset":9999}`)}); err != nil {
 		t.Fatal(err)
 	}
 	h.pass()
@@ -183,7 +183,7 @@ func TestOverviewIncludesWorkCreatedBeforeTheWindowAndCompletedInsideIt(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = h.store.Tasks.Broker.SaveBrokerTask(context.Background(), store.BrokerRow{ID: "old-created", Project: "example", Assistant: "claude", State: "success", CreatedAt: now.AddDate(0, 0, -30), UpdatedAt: now, Record: raw}, nil)
+	err = h.store.Tasks.Broker.SaveBrokerTask(context.Background(), ledger.BrokerRow{ID: "old-created", Project: "example", Assistant: "claude", State: "success", CreatedAt: now.AddDate(0, 0, -30), UpdatedAt: now, Record: raw}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestOverviewCountsAgentDispatchesWithoutBackgroundCallbacks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := h.store.Tasks.Broker.SaveBrokerTask(context.Background(), store.BrokerRow{ID: kind, Project: "example", Assistant: "claude", State: "success", CreatedAt: at, UpdatedAt: at, Record: raw}, nil); err != nil {
+		if err := h.store.Tasks.Broker.SaveBrokerTask(context.Background(), ledger.BrokerRow{ID: kind, Project: "example", Assistant: "claude", State: "success", CreatedAt: at, UpdatedAt: at, Record: raw}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -224,7 +224,7 @@ func TestOverviewReturnsHistoricalWorktreeUsageToItsSourceProject(t *testing.T) 
 	ctx := context.Background()
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.Local)
 	h.u.Now = func() time.Time { return now }
-	for _, task := range []store.BrokerRow{
+	for _, task := range []ledger.BrokerRow{
 		{ID: "first", Assistant: "claude", Project: "/example/source", Repository: "/example/source", Record: json.RawMessage(`{"child_conversation_id":"from-conversation","worktree":{"path":"/removed/first"}}`)},
 		{ID: "next", Assistant: "codex", Project: "/removed/first", Repository: "/removed/first", Record: json.RawMessage(`{"worktree":{"path":"/removed/next"}}`)},
 	} {
@@ -245,7 +245,7 @@ func TestOverviewReturnsHistoricalWorktreeUsageToItsSourceProject(t *testing.T) 
 	} {
 		raw, _ := json.Marshal(map[string]any{"daily_version": 1, "daily_project": session.cwd,
 			"daily": map[string]any{"2026-10-19": map[string]any{"input": 10}, "2026-10-10": map[string]any{"input": 5}}})
-		if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, store.UsageRow{Assistant: session.assistant, Conversation: session.id, TaskID: session.task, Parent: session.parent, State: raw}); err != nil {
+		if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, ledger.UsageRow{Assistant: session.assistant, Conversation: session.id, TaskID: session.task, Parent: session.parent, State: raw}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -285,7 +285,7 @@ func TestOverviewBackfillsProjectIdentityWithoutReplayingMissingSources(t *testi
 	}
 	state, _ := json.Marshal(transcript.LedgerState{DailyVersion: 1, ClassificationVersion: transcript.LedgerClassificationVersion,
 		DailyProject: repo, Daily: map[string]transcript.Tokens{"2026-10-19": {Input: 23}}})
-	old := store.UsageRow{Assistant: "claude", Conversation: "gone", State: state, Reason: store.UsageTranscriptMissing, Measured: json.RawMessage(`{"input":23}`)}
+	old := ledger.UsageRow{Assistant: "claude", Conversation: "gone", State: state, Reason: ledger.UsageTranscriptMissing, Measured: json.RawMessage(`{"input":23}`)}
 	f := usageFile{assistant: old.Assistant, conversation: old.Conversation, gone: true}
 	if !usageDue(f, old, true) {
 		t.Fatal("old attribution never becomes due when a source is gone")
@@ -317,15 +317,15 @@ func TestOverviewAgentDistributionConservesFilteredTokens(t *testing.T) {
 		{"gemini", "alias", "source", 5}, {"grok", "future", "other", 50}, {"new-agent", "next", "other", 0},
 	} {
 		raw := json.RawMessage(fmt.Sprintf(`{"daily_version":1,"daily":{"2026-10-19":{"input":%d,"output":2,"cache_read":3,"cache_write_5m":4},"2026-10-10":{"input":999}}}`, sample.tokens))
-		if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, store.UsageRow{Assistant: sample.assistant, Conversation: sample.conversation, TaskID: sample.task, ReadAt: now, State: raw}); err != nil {
+		if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, ledger.UsageRow{Assistant: sample.assistant, Conversation: sample.conversation, TaskID: sample.task, ReadAt: now, State: raw}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, store.UsageRow{Assistant: "zero-agent", Conversation: "zero", TaskID: "other", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-19":{"input":0}}}`)}); err != nil {
+	if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, ledger.UsageRow{Assistant: "zero-agent", Conversation: "zero", TaskID: "other", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-19":{"input":0}}}`)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"source", "other"} {
-		if err := h.store.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: id, Project: id, Assistant: "claude", CreatedAt: now, UpdatedAt: now, Record: json.RawMessage(`{}`)}, nil); err != nil {
+		if err := h.store.Tasks.Broker.SaveBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: id, Assistant: "claude", CreatedAt: now, UpdatedAt: now, Record: json.RawMessage(`{}`)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -403,7 +403,7 @@ func TestOverviewCountsTodayAndSplitsProjectsByAgent(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 10, 14, 0, 0, 0, time.UTC)
 	h.u.Now = func() time.Time { return now }
-	for _, r := range []store.UsageRow{
+	for _, r := range []ledger.UsageRow{
 		{Assistant: "codex", Conversation: "night", TaskID: "a", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-11-09":{"input":100,"cache_read":1000,"output":10},"2026-11-10":{"input":200,"cache_read":2000,"output":20}}}`)},
 		{Assistant: "claude", Conversation: "day", TaskID: "a", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-11-10":{"input":10,"cache_read":100,"cache_write_5m":8,"output":4}}}`)},
 		{Assistant: "codex", Conversation: "other", TaskID: "b", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-11-10":{"input":50}}}`)},
@@ -413,7 +413,7 @@ func TestOverviewCountsTodayAndSplitsProjectsByAgent(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"a", "b"} {
-		if err := h.store.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: id, Project: "p-" + id, Assistant: "claude", CreatedAt: now, UpdatedAt: now, Record: json.RawMessage(`{}`)}, nil); err != nil {
+		if err := h.store.Tasks.Broker.SaveBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: "p-" + id, Assistant: "claude", CreatedAt: now, UpdatedAt: now, Record: json.RawMessage(`{}`)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

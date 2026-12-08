@@ -9,9 +9,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -285,7 +286,7 @@ func OwnChild(r orchestrator.Record, l ownrecords.Live) bool {
 // ownWaits converts the open waits. Their sessions are conversations; each is
 // named by its terminal when exactly one on screen holds it, and otherwise by
 // the conversation, which no row's id can be mistaken for.
-func ownWaits(waits []store.WaitRow, terminalOf map[string]string) []ownrecords.CoordinationWait {
+func ownWaits(waits []ledger.WaitRow, terminalOf map[string]string) []ownrecords.CoordinationWait {
 	name := func(conversation string) string {
 		if t, ok := terminalOf[conversation]; ok {
 			return t

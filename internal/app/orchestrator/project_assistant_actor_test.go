@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -332,7 +333,7 @@ func TestAssistantBrokerIdempotencyCapacityAndHistoricalRead(t *testing.T) {
 
 func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *testing.T) {
 	b, ctx, c, q, calls := assistantBrokerFixture(t)
-	b.Outbox.EffectFault = func(point string, _ store.Effect) {
+	b.Outbox.EffectFault = func(point string, _ ledger.Effect) {
 		if point == "started" {
 			panic("crash after durable acceptance")
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	termadapter "github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -458,7 +459,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 		},
 	}
 	raw, _ := json.Marshal(legacy)
-	if err := st.Tasks.Broker.SaveBrokerTask(context.Background(), store.BrokerRow{
+	if err := st.Tasks.Broker.SaveBrokerTask(context.Background(), ledger.BrokerRow{
 		ID: id, Project: "/p", Assistant: "claude", State: "success", CreatedAt: time.Now(),
 		SecretHash: HashSecret("s"), Record: raw,
 	}, nil); err != nil {

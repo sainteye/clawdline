@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // compareHarness is a store seeded with child tasks' broker records and their
@@ -74,7 +75,7 @@ func (h *compareHarness) task(c compareTask) {
 		rec["respawn_of"] = c.respawnOf
 	}
 	body, _ := json.Marshal(rec)
-	row := store.BrokerRow{ID: c.id, Project: "/p", Assistant: c.assistant, State: c.state, CreatedAt: at, UpdatedAt: at,
+	row := ledger.BrokerRow{ID: c.id, Project: "/p", Assistant: c.assistant, State: c.state, CreatedAt: at, UpdatedAt: at,
 		SecretHash: "h", Record: body}
 	if err := h.st.Tasks.Broker.SaveBrokerTask(context.Background(), row, nil); err != nil {
 		h.t.Fatal(err)
@@ -85,7 +86,7 @@ func (h *compareHarness) task(c compareTask) {
 // above what its calls past 200k cost; sub a subagent's cost, if any.
 func (h *compareHarness) session(conversation, taskID string, cost, above, sub float64, calls, compactions, peak int64) {
 	h.t.Helper()
-	save := func(r store.UsageRow, cost float64, state map[string]any) {
+	save := func(r ledger.UsageRow, cost float64, state map[string]any) {
 		spent := map[string]map[string]float64{"impl": {"input": cost * 10, "cost": cost}}
 		r.Spent, _ = json.Marshal(spent)
 		r.Measured, _ = json.Marshal(map[string]float64{"input": cost * 10})
@@ -95,10 +96,10 @@ func (h *compareHarness) session(conversation, taskID string, cost, above, sub f
 			h.t.Fatal(err)
 		}
 	}
-	save(store.UsageRow{Assistant: "claude", Conversation: conversation, TaskID: taskID}, cost,
+	save(ledger.UsageRow{Assistant: "claude", Conversation: conversation, TaskID: taskID}, cost,
 		map[string]any{"calls": calls, "compactions": compactions, "peak_context": peak, "above": map[string]any{"cost": above}})
 	if sub > 0 {
-		save(store.UsageRow{Assistant: "claude", Conversation: conversation + "-agent", Parent: conversation}, sub,
+		save(ledger.UsageRow{Assistant: "claude", Conversation: conversation + "-agent", Parent: conversation}, sub,
 			map[string]any{"calls": 1, "peak_context": 1000})
 	}
 }

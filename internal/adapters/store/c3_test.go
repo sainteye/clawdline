@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // limits N2: a write the database refuses is counted, turns the store.db row
@@ -34,7 +35,7 @@ func TestAWriteTheDatabaseRefusesIsCountedAndTurnsTheRowFailing(t *testing.T) {
 		mu.Unlock()
 	})
 
-	if err := s.Append(ctx, Event{Kind: "c3.before"}); err != nil {
+	if err := s.Append(ctx, ledger.Event{Kind: "c3.before"}); err != nil {
 		t.Fatal(err)
 	}
 	var pages int
@@ -44,7 +45,7 @@ func TestAWriteTheDatabaseRefusesIsCountedAndTurnsTheRowFailing(t *testing.T) {
 	if _, err := s.base.Writer().ExecContext(ctx, fmt.Sprintf(`PRAGMA max_page_count = %d`, pages)); err != nil {
 		t.Fatal(err)
 	}
-	big := Event{Kind: "c3.full", Payload: []byte(`"` + strings.Repeat("x", 256<<10) + `"`)}
+	big := ledger.Event{Kind: "c3.full", Payload: []byte(`"` + strings.Repeat("x", 256<<10) + `"`)}
 	for i := 0; i < 2; i++ {
 		if err := s.Append(ctx, big); err == nil {
 			t.Fatal("an insert past the page ceiling succeeded; nothing was injected")
@@ -69,7 +70,7 @@ func TestAWriteTheDatabaseRefusesIsCountedAndTurnsTheRowFailing(t *testing.T) {
 	if _, err := s.base.Writer().ExecContext(ctx, `PRAGMA max_page_count = 1073741823`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Append(ctx, Event{Kind: "c3.after"}); err != nil {
+	if err := s.Append(ctx, ledger.Event{Kind: "c3.after"}); err != nil {
 		t.Fatal(err)
 	}
 	if st := s.Stats(); st.Failing || st.StorageFailures != 2 {

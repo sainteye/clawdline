@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	workwire "github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -21,7 +21,7 @@ func TestSessionTodoQuestionLookupCannotHoldTheTodoList(t *testing.T) {
 	assigned := map[string]bool{"item-a": true}
 	started := time.Now()
 	rows, code := readSessionTodoDecisions(context.Background(), assigned, "session-a",
-		func(ctx context.Context, q store.DecisionQuery) ([]work.Decision, error) {
+		func(ctx context.Context, q ledger.DecisionQuery) ([]work.Decision, error) {
 			if q.Session != "session-a" || q.State != work.DecisionOpen {
 				t.Fatalf("wrong question scope: %+v", q)
 			}
@@ -36,7 +36,7 @@ func TestSessionTodoQuestionLookupCannotHoldTheTodoList(t *testing.T) {
 	}
 	called := false
 	rows, code = readSessionTodoDecisions(context.Background(), nil, "session-a",
-		func(context.Context, store.DecisionQuery) ([]work.Decision, error) {
+		func(context.Context, ledger.DecisionQuery) ([]work.Decision, error) {
 			called = true
 			return nil, errors.New("unexpected read")
 		})
@@ -246,7 +246,7 @@ func TestAClawdlineChildCannotWriteSessionTodos(t *testing.T) {
 		Assistant: "claude", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 		ChildTerminalID: p.s.ID, ChildBackend: "tmux", SpawnedAt: time.Now()}
 	body, _ := json.Marshal(r)
-	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: r.ID, Project: "/p",
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: r.ID, Project: "/p",
 		Assistant: "claude", State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: "h", Record: body}, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -9,10 +9,11 @@ import (
 
 	boardstore "github.com/sainteye/clawdline/internal/adapters/board"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -161,7 +162,7 @@ func (s *workCore) WorkSystem() *app.WorkSystemV2 { return s.system }
 
 func (s *workCore) workV2() *app.WorkSystemV2 { return s.system }
 
-func (s *workCore) beginWorkV2Write(w http.ResponseWriter, r *http.Request, actor string, raw []byte) (store.ReceiptKey, bool) {
+func (s *workCore) beginWorkV2Write(w http.ResponseWriter, r *http.Request, actor string, raw []byte) (receipt.Key, bool) {
 	return daemonports.BeginWorkV2Write(s.runtime.Store, w, r, actor, raw)
 }
 

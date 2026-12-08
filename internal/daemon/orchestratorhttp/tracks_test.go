@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -242,7 +243,7 @@ func TestTracksWriteNothing(t *testing.T) {
 	t.Logf("%d paths unchanged; total_changes %d, writes %d, data_version %d, before and after", len(after), changes, writes, version)
 
 	// Controls, same detectors.
-	if err := f.st.Append(ctx, store.Event{Kind: "tracks.control", Subject: "t1"}); err != nil {
+	if err := f.st.Append(ctx, ledger.Event{Kind: "tracks.control", Subject: "t1"}); err != nil {
 		t.Fatal(err)
 	}
 	if c, w, v := f.st.Health(ctx).Changes, f.st.Stats().Writes, dataVersion(t, conn); c != changes+1 || w != writes+1 || v == version {

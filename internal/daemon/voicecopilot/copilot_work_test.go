@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+
 	"github.com/sainteye/clawdline/internal/domain/copilot"
 	"github.com/sainteye/clawdline/internal/domain/voicework"
 )
@@ -363,7 +364,7 @@ func TestVoiceWorkCannotRetryAProviderWhenFailurePersistenceIsBroken(t *testing.
 	}
 	workCall(t, s, http.MethodPost, `{"action":"input","id":"one","text":"Read a Session","sessions":[]}`, "input", true)
 	<-started
-	db, err := sql.Open("sqlite", filepath.Join(s.stateDir, store.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(s.stateDir, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}

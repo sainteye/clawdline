@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+
 	"io"
 	"log"
 	"net/http"
@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // squadRoleDraft spends one explicit, tool-less assistant turn and returns
@@ -44,7 +46,7 @@ func (s *Service) squadRoleDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	provider := httptransport.NarrativeProvider(r)
-	receipt := store.ReceiptKey{Scope: "squad-role-draft", Actor: httptransport.ActorOf(r), Key: key}
+	receipt := domainreceipt.Key{Scope: "squad-role-draft", Actor: httptransport.ActorOf(r), Key: key}
 	s.receipted(w, r, receipt, httptransport.RequestDigest(raw), func(status int) bool {
 		return status != http.StatusTooManyRequests && status != http.StatusNotImplemented
 	}, func(w http.ResponseWriter) {

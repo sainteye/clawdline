@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -27,7 +28,7 @@ func TestInventoryDoesNotCountHiddenSettledCommits(t *testing.T) {
 		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -84,7 +85,7 @@ func TestInventoryRetainsCommitBasedAdvice(t *testing.T) {
 			}
 			r.ChildTerminalID = "%77"
 			r.ChildBackend = "tmux"
-			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 			b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})

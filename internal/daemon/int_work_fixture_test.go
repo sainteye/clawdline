@@ -26,6 +26,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/sessions"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/workv2"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	workwire "github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -48,7 +49,7 @@ type intWorkFixture struct {
 	intWorkLocalToken                string
 	intWorkMachineToken              string
 	intWorkPersonID                  string
-	intWorkReplaceMachineItemReceipt func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error
+	intWorkReplaceMachineItemReceipt func(context.Context, receipt.Key, receipt.Answer) error
 }
 
 // intWorkNewFixture assembles the Board and the daemon modules it calls, with
@@ -126,7 +127,7 @@ func intWorkNewFixture(t *testing.T, dir string, pane *intWorkPane) *intWorkFixt
 	}
 	rt := WorkRuntime(srv)
 	rt.Thumbnails = sess.ArtifactThumbnails()
-	rt.ReplaceMachineItemReceipt = func(ctx context.Context, key store.ReceiptKey, answer store.ReceiptAnswer) error {
+	rt.ReplaceMachineItemReceipt = func(ctx context.Context, key receipt.Key, answer receipt.Answer) error {
 		return fixture.intWorkReplaceMachineItemReceipt(ctx, key, answer)
 	}
 	work.BindRuntime(rt)

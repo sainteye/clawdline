@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
@@ -104,7 +105,7 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 	}
 	k.Scope += ".discovery"
 	raw, _ := json.Marshal(q)
-	previous, proceed := daemonports.ClaimReceipt(s.store.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(key.BotID), raw), store.ReceiptPolicy{}, "idempotency_key_reused")
+	previous, proceed := daemonports.ClaimReceipt(s.store.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(key.BotID), raw), receipt.Policy{}, "idempotency_key_reused")
 	if previous != nil {
 		daemonports.WriteReceiptReplay(w, previous)
 	}
@@ -113,10 +114,10 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 	}
 	var answer []byte
 	effect, err := board.NewDiscoveryService(&s.store.Work.Items, &s.store.Work.Assignments).JudgeDiscovery(r.Context(), key.MachineID, key.BotID, q.ID, actor, q.DiscoveryDecision,
-		func(result board.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer) {
+		func(result board.WorkV2View) (receipt.Key, receipt.Answer) {
 			reply := discoveryReply(key, map[string]any{"ok": true, "work_id": result.Item.ID, "version": q.Version + 1})
 			answer, _ = json.Marshal(reply)
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}
+			return k, receipt.Answer{Status: http.StatusOK, Body: answer}
 		})
 	if err != nil {
 		_ = s.store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)

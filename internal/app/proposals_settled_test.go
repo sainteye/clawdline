@@ -2,11 +2,12 @@ package app
 
 import (
 	"context"
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -34,7 +35,7 @@ func TestASettledSubjectLeavesTheToConfirmArea(t *testing.T) {
 	r.State, r.FinishedAt = orchestrator.StateSuccess, clock.at
 	r.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: clock.at, Commit: "abc"}
 	putTask(t, st, r)
-	if _, _, err := st.Tasks.Broker.UpdateBrokerTask(ctx, taskID(1), func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
+	if _, _, err := st.Tasks.Broker.UpdateBrokerTask(ctx, taskID(1), func(tx *taskstore.Tx, _ ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		prev, err := tx.Todos().Todo(work.TodoID(work.OriginDispatch, taskID(1)))
 		if err != nil {
 			return nil, err

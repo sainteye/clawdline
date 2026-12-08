@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/devices"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/observability"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -181,7 +182,7 @@ func drillDir(dir string, keep bool) (string, func(), error) {
 		// A daemon's directory has its token and its store in it; a person's
 		// has something. Either way, not ours to fill.
 		for _, e := range entries {
-			if e.Name() == devices.LocalTokenFile || e.Name() == store.DBFile {
+			if e.Name() == devices.LocalTokenFile || e.Name() == sqlitedb.DBFile {
 				return "", nil, fmt.Errorf(cliCopy("ops", "capacity.daemon_dir", "%s is a daemon's state directory (it has %s)"), dir, e.Name())
 			}
 		}

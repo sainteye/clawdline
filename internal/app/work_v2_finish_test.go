@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -89,10 +89,10 @@ func TestFinishTakesALandedItemToDoneInOneStep(t *testing.T) {
 	owned := implementingWorkV2Test(t, w)
 	before := len(phaseEvents(t, w, owned.Item.ID))
 	landedTaskFor(t, w, "7a5c0000-0000-4000-8000-0000000000f2", owned.Item.ID)
-	effect := store.Effect{Kind: "test.effect", Subject: owned.Item.ID, Payload: []byte(`{}`)}
+	effect := ledger.Effect{Kind: "test.effect", Subject: owned.Item.ID, Payload: []byte(`{}`)}
 	done, err := w.Finish(context.Background(), owned.Item.ID, FinishWorkV2{ExpectedVersion: owned.Item.Version,
 		SessionID: "session-a", Verification: "go test ./... passed", Deployment: "daemon rebuilt",
-		Actor: "session-a", Effects: []store.Effect{effect}}, nil)
+		Actor: "session-a", Effects: []ledger.Effect{effect}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestFinishTakesALandedItemToDoneInOneStep(t *testing.T) {
 	// before the first, answers the done item and writes nothing.
 	again, err := w.Finish(context.Background(), owned.Item.ID, FinishWorkV2{ExpectedVersion: owned.Item.Version,
 		SessionID: "session-a", Verification: "again", Deployment: "again", Actor: "session-a",
-		Effects: []store.Effect{effect}}, nil)
+		Effects: []ledger.Effect{effect}}, nil)
 	if err != nil || again.Item.Phase != work.PhaseDone || again.Item.Version != done.Item.Version || len(again.EffectIDs) != 0 {
 		t.Fatalf("second finish = %+v effects %v err %v", again.Item, again.EffectIDs, err)
 	}

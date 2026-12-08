@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -297,7 +299,7 @@ func TestBotRootReceiptAndSettlementSurviveCancellationAfterAdmission(t *testing
 	}
 	q.Actor = issue(execution)
 	var acceptedID string
-	b.Outbox.EffectFault = func(point string, e store.Effect) {
+	b.Outbox.EffectFault = func(point string, e ledger.Effect) {
 		if point == "root_assignment.accepted" && acceptedID == "" {
 			acceptedID = e.Subject
 			end()
@@ -321,12 +323,12 @@ func TestBotRootReceiptAndSettlementSurviveCancellationAfterAdmission(t *testing
 func TestRootAdmissionRollsBackWithoutAClaimedReceipt(t *testing.T) {
 	b, ctx, _, _ := assistantRootFixture(t)
 	id := b.AllocateTaskID()
-	receipt := store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: b.AllocateTaskID()}
+	receipt := domainreceipt.Key{Scope: ScopeRootAssignments, Actor: "machine", Key: b.AllocateTaskID()}
 	assignment := RootAssignment{ID: id, RequestID: receipt.Key, State: AssignmentAccepted}
-	if err := b.AcceptRootAssignment(ctx, assignment, receipt, b.Now()); !errors.Is(err, store.ErrConflict) {
+	if err := b.AcceptRootAssignment(ctx, assignment, receipt, b.Now()); !errors.Is(err, ledger.ErrConflict) {
 		t.Fatalf("admitting without a claimed receipt: %v", err)
 	}
-	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReadOpened(ctx, store.TableRootAssignments, id); !errors.Is(err, store.ErrNoOpened) {
+	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReadOpened(ctx, ledger.TableRootAssignments, id); !errors.Is(err, ledger.ErrNoOpened) {
 		t.Fatalf("root escaped the transaction rollback: %v", err)
 	}
 	events, err := b.Store.LatestEvents(ctx, "root_assignment.accepted", []string{id})

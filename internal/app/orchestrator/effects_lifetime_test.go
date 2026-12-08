@@ -5,10 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"testing"
 	"time"
-
-	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
 // The client goes away mid-flight, which is the ordinary way a request ends:
@@ -34,7 +34,7 @@ func cancelAt(t *testing.T, dir, point string) (*Broker, context.Context) {
 	b, _ := w2Broker(t, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	b.Outbox.EffectFault = func(p string, _ store.Effect) {
+	b.Outbox.EffectFault = func(p string, _ ledger.Effect) {
 		if p == point {
 			cancel()
 		}
@@ -112,16 +112,16 @@ func TestAnEffectItsRequestAbandonedIsSettledByTheBeat(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	msg := relayMessage()
 
-	receipt := store.ReceiptKey{Scope: ScopeMessages, Actor: "machine", Key: "stuck"}
+	receipt := domainreceipt.Key{Scope: ScopeMessages, Actor: "machine", Key: "stuck"}
 	sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.To + "\x00" + msg.Text))
-	claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, now)
-	if err != nil || claim.Outcome != store.ReceiptNew {
+	claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), domainreceipt.Policy{}, now)
+	if err != nil || claim.Outcome != domainreceipt.New {
 		t.Fatalf("claiming the receipt: %v %v", claim.Outcome, err)
 	}
 	payload, _ := json.Marshal(messageEffect{Target: w2Target, Source: w2Source, Accepted: now.Unix(),
 		Wire: "<clawdline-message>abandoned</clawdline-message>"})
 	if _, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil,
-		[]store.Effect{{Kind: EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}}); err != nil {
+		[]ledger.Effect{{Kind: EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -167,16 +167,16 @@ func TestAnAbandonedAttemptIsCalledUnknownAndNotRepeated(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	msg := relayMessage()
 
-	receipt := store.ReceiptKey{Scope: ScopeMessages, Actor: "machine", Key: "half"}
+	receipt := domainreceipt.Key{Scope: ScopeMessages, Actor: "machine", Key: "half"}
 	sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.To + "\x00" + msg.Text))
-	if claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, now); err != nil ||
-		claim.Outcome != store.ReceiptNew {
+	if claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), domainreceipt.Policy{}, now); err != nil ||
+		claim.Outcome != domainreceipt.New {
 		t.Fatalf("claiming the receipt: %v %v", claim.Outcome, err)
 	}
 	payload, _ := json.Marshal(messageEffect{Target: w2Target, Source: w2Source, Accepted: now.Unix(),
 		Wire: "<clawdline-message>half typed</clawdline-message>"})
 	ids, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil,
-		[]store.Effect{{Kind: EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}})
+		[]ledger.Effect{{Kind: EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}})
 	if err != nil || len(ids) != 1 {
 		t.Fatal(err)
 	}

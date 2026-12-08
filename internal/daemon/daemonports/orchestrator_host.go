@@ -7,7 +7,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
+
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -74,7 +75,7 @@ func WireWindows(windows []limits.Window) []contract.SessionLimitWindow { return
 func AgeSeconds(observedAt int64, now time.Time) *int64 { return ageSeconds(observedAt, now) }
 
 // BrokerNoticeCountsWire converts notice ledger tallies to diagnostic counters.
-func BrokerNoticeCountsWire(counts store.NoticeCounts, now time.Time) contract.BrokerNoticeCounts {
+func BrokerNoticeCountsWire(counts taskstore.NoticeCounts, now time.Time) contract.BrokerNoticeCounts {
 	return brokerNoticeCountsWire(counts, now)
 }
 

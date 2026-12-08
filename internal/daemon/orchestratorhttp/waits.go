@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -101,7 +101,7 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func wireWait(row store.WaitRow) contract.Wait {
+func wireWait(row ledger.WaitRow) contract.Wait {
 	out := contract.Wait{
 		ID: row.ID, Repository: row.Repository, Paths: append([]string{}, row.Paths...),
 		OwnerSessionID: row.Owner, ReleaseCondition: row.ReleaseCondition, CreatedAt: row.CreatedAt.Unix(),

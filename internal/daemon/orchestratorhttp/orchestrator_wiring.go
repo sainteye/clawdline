@@ -19,6 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -27,12 +28,12 @@ import (
 // kills itself, so that "the process died after the commit and before the
 // effect" can be made to happen on the real daemon rather than argued about.
 // Unset in every ordinary run.
-func outboxFault() func(point string, e store.Effect) {
+func outboxFault() func(point string, e ledger.Effect) {
 	want := os.Getenv("CLAWDLINE_NEXT_OUTBOX_FAULT")
 	if want == "" {
 		return nil
 	}
-	return func(point string, e store.Effect) {
+	return func(point string, e ledger.Effect) {
 		if point != want {
 			return
 		}

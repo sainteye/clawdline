@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -129,7 +130,7 @@ func TestALegacyLandingCopyReadsAsARootLandingAfterReopening(t *testing.T) {
 		t.Fatalf("legacy event reads as %s", last.Payload)
 	}
 	if len(read.Landings) != 1 || read.Landings[0].Source != LandingSourceRoot ||
-		read.Landings[0].ID != store.RootLandingID(v.Item.ID, "/p", "c0ffee", "main") ||
+		read.Landings[0].ID != taskstore.RootLandingID(v.Item.ID, "/p", "c0ffee", "main") ||
 		read.Landings[0].Commit != "c0ffee" || read.Landings[0].Repository != "/p" || read.Landings[0].Remote != "origin" {
 		t.Fatalf("legacy landing = %+v", read.Landings)
 	}

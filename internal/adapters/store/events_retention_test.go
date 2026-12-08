@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -88,7 +89,7 @@ func TestThePruneKeepsTheNewestRowEachReaderNeeds(t *testing.T) {
 		{young, "session.closed", "t2"},
 	})
 	ctx := context.Background()
-	before := map[string]map[string]Event{}
+	before := map[string]map[string]ledger.Event{}
 	for kind, subject := range map[string]string{"session.waiting": "t1|c1", "session.delivered": "t1", "run.latest": "c1"} {
 		got, err := st.LatestEvents(ctx, kind, []string{subject})
 		if err != nil {
@@ -210,7 +211,7 @@ func TestAHundredThousandRowPruneIsBatched(t *testing.T) {
 			default:
 			}
 			began := time.Now()
-			if err := st.Append(ctx, Event{Kind: "session.closed", Subject: "live"}); err != nil {
+			if err := st.Append(ctx, ledger.Event{Kind: "session.closed", Subject: "live"}); err != nil {
 				t.Error(err)
 				return
 			}
@@ -306,7 +307,7 @@ func TestThePruneResumesWhereTheLastOneStopped(t *testing.T) {
 
 	// c7 is written again. Its old row is behind the cursor; it goes, and no
 	// other kept row is touched.
-	if err := st.Append(ctx, Event{Kind: "run.latest", Subject: "c7"}); err != nil {
+	if err := st.Append(ctx, ledger.Event{Kind: "run.latest", Subject: "c7"}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.PruneEvents(ctx, now)
@@ -428,7 +429,7 @@ func TestARowSupersededDuringAPassGoesOnTheNext(t *testing.T) {
 		done <- err
 	}()
 	time.Sleep(5 * time.Millisecond)
-	if err := st.Append(ctx, Event{Kind: "run.latest", Subject: "superseded"}); err != nil {
+	if err := st.Append(ctx, ledger.Event{Kind: "run.latest", Subject: "superseded"}); err != nil {
 		t.Fatal(err)
 	}
 	appendedDuring := !finished.Load()

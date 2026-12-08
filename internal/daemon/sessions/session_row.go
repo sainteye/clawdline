@@ -6,10 +6,13 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
+
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -50,7 +53,7 @@ type rowInput struct {
 	owed                []task.Obligation
 	owedErr             error
 	ownErr              error // this daemon's own records not all read (ownrecords.go)
-	closure             []store.SessionResponsibility
+	closure             []sessionstore.SessionResponsibility
 	closureErr          error
 	inv                 session.Inventory
 	now                 time.Time
@@ -60,12 +63,12 @@ type rowInput struct {
 	// one; see sessionsPayload.
 	role       *coordinator.Record
 	ownRole    bool
-	epicParent store.EpicRootParent
+	epicParent workstore.EpicRootParent
 	// acceptance is shown only beside a Session's own delivery receipt.
 	acceptance        *contract.SessionAcceptance
-	latestRun         store.Event
+	latestRun         ledger.Event
 	latestRunErr      error
-	latestDelivery    store.Event
+	latestDelivery    ledger.Event
 	latestDeliveryErr error
 }
 
@@ -74,7 +77,7 @@ var errBoardUnreadable = errors.New("board store is not open")
 // rowAcceptance is one conversation's answer from the fleet's Board reading.
 // A row with no conversation id cannot own an item, which is unknown rather
 // than none: its delivery may well have one the reading could not name.
-func rowAcceptance(conversation string, pending map[string]store.PendingAcceptance, err error) *contract.SessionAcceptance {
+func rowAcceptance(conversation string, pending map[string]workstore.PendingAcceptance, err error) *contract.SessionAcceptance {
 	if err != nil || conversation == "" {
 		return &contract.SessionAcceptance{State: "unknown"}
 	}

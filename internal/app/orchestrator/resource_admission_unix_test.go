@@ -13,8 +13,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/taskresources"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
@@ -71,7 +72,7 @@ func TestCallbackRefusalRetainsResourceLookupCauseAndDeadlineAfterAttemptEnds(t 
 				_, err := b.Resources.Managed.Plan(c, ResourceOwnerScope(), []string{probe.Resource.ID})
 				return taskresource.Usage{}, err
 			}
-			b.RunCallbackStart(attempt, store.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
+			b.RunCallbackStart(attempt, ledger.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
 			got, _, err := b.Record(ctx, r.ID)
 			if err != nil || got.State != StateFailure || !got.Callback.NotStarted || attempted(files) {
 				t.Fatal("refusal lost or command attempted", got.State, err)

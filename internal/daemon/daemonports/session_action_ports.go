@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -142,9 +143,9 @@ func SessionActionWriteTimed(st *store.Store, w http.ResponseWriter, r *http.Req
 		act(w, raw)
 		return
 	}
-	k := store.ReceiptKey{Scope: scopeSessions, Actor: httptransport.ActorOf(r), Key: key}
+	k := receipt.Key{Scope: scopeSessions, Actor: httptransport.ActorOf(r), Key: key}
 	WriteReceiptWithPolicy(st.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
-		store.ReceiptPolicy{Window: sessionReceiptWindow}, sessionWriteFiled, wt,
+		receipt.Policy{Window: sessionReceiptWindow}, sessionWriteFiled, wt,
 		func(w http.ResponseWriter) { act(w, raw) })
 }
 

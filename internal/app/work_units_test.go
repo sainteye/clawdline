@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -76,16 +77,16 @@ func has(states []string, want string) bool {
 	return false
 }
 
-func (h *usageHarness) cursors(kind, id, cycle string) []store.WorkCursor {
+func (h *usageHarness) cursors(kind, id, cycle string) []ledger.WorkCursor {
 	h.t.Helper()
-	got, err := h.store.Work.Board.WorkCursorsOf(context.Background(), store.WorkCursorUnit{Kind: kind, ID: id, Cycle: cycle})
+	got, err := h.store.Work.Board.WorkCursorsOf(context.Background(), ledger.WorkCursorUnit{Kind: kind, ID: id, Cycle: cycle})
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	return got
 }
 
-func edges(rows []store.WorkCursor) string {
+func edges(rows []ledger.WorkCursor) string {
 	var out []string
 	for _, r := range rows {
 		out = append(out, r.Edge+":"+r.Session)
@@ -106,12 +107,12 @@ func TestADuplicateEdgeTakesNoSecondCursor(t *testing.T) {
 	h, rec := newWorkHarness(t)
 	h.child("k1", "t-dup")
 	h.pass()
-	start := WorkUnitEvent{Kind: WorkUnitTask, ID: "t-dup", Edge: store.WorkCursorStart, At: time.Unix(1_790_000_000, 0)}
+	start := WorkUnitEvent{Kind: WorkUnitTask, ID: "t-dup", Edge: ledger.WorkCursorStart, At: time.Unix(1_790_000_000, 0)}
 	h.record(rec, start)
 	h.child("k2", "t-dup")
 	h.pass()
 	h.record(rec, start)
-	end := WorkUnitEvent{Kind: WorkUnitTask, ID: "t-dup", Edge: store.WorkCursorEnd, Outcome: "success", At: time.Unix(1_790_000_100, 0)}
+	end := WorkUnitEvent{Kind: WorkUnitTask, ID: "t-dup", Edge: ledger.WorkCursorEnd, Outcome: "success", At: time.Unix(1_790_000_100, 0)}
 	h.record(rec, end)
 	end.Outcome = "failure"
 	h.record(rec, end)
@@ -127,9 +128,9 @@ func TestADuplicateEdgeTakesNoSecondCursor(t *testing.T) {
 	item := work.ItemV2{ID: "item-dup", Phase: work.PhaseImplementing, Cycle: 1, UpdatedAt: time.Unix(1_790_000_200, 0)}
 	before := item
 	before.Phase = work.PhaseAssigned
-	change := store.WorkV2Change{Prev: before, Next: item}
-	again := store.WorkV2Change{Prev: item, Next: item}
-	rec.ObserveBoard([]store.WorkV2Change{change, change, again})
+	change := ledger.WorkV2Change{Prev: before, Next: item}
+	again := ledger.WorkV2Change{Prev: item, Next: item}
+	rec.ObserveBoard([]ledger.WorkV2Change{change, change, again})
 	if n := rec.Waiting(); n != 4 {
 		t.Fatalf("%d edges queued, want two starts and two step starts", n)
 	}
@@ -141,12 +142,12 @@ func TestADuplicateEdgeTakesNoSecondCursor(t *testing.T) {
 // end cursor is still there as it was.
 func TestALateLedgerIsBehindAtTheEndAndSettledLater(t *testing.T) {
 	h, rec := newWorkHarness(t)
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-late", Edge: store.WorkCursorStart})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-late", Edge: ledger.WorkCursorStart})
 	h.child("k", "t-late")
 	h.pass()
 	read := reference(t, h.session("k"))
 	h.write(h.session("k"), call("m-late", 5000, 3000, 70))
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-late", Edge: store.WorkCursorEnd, Outcome: "success"})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-late", Edge: ledger.WorkCursorEnd, Outcome: "success"})
 
 	u := unitOf(t, h.units(), WorkUnitTask, "t-late")
 	if !has(u.States, WorkLedgerBehind) || u.CostKnown || u.Cost != nil {
@@ -164,7 +165,7 @@ func TestALateLedgerIsBehindAtTheEndAndSettledLater(t *testing.T) {
 		t.Fatalf("rows: %s", got)
 	}
 	for _, c := range h.cursors(WorkUnitTask, "t-late", "") {
-		if c.Edge == store.WorkCursorEnd && c.Session == "k" && c.State != WorkLedgerBehind {
+		if c.Edge == ledger.WorkCursorEnd && c.Session == "k" && c.State != WorkLedgerBehind {
 			t.Fatalf("the end cursor was rewritten: %+v", c)
 		}
 		if c.Edge == "settled:end" && c.State != WorkSettled {
@@ -185,9 +186,9 @@ func TestALateLedgerIsBehindAtTheEndAndSettledLater(t *testing.T) {
 // the end counted nobody, and a later settling finds it as an upper bound.
 func TestATaskTheLedgerHadNotFoundAtItsEndIsFoundLater(t *testing.T) {
 	h, rec := newWorkHarness(t)
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-unseen", Edge: store.WorkCursorStart})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-unseen", Edge: ledger.WorkCursorStart})
 	h.child("k", "t-unseen")
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-unseen", Edge: store.WorkCursorEnd, Outcome: "success"})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-unseen", Edge: ledger.WorkCursorEnd, Outcome: "success"})
 	u := unitOf(t, h.units(), WorkUnitTask, "t-unseen")
 	if !has(u.States, WorkNoSession) || u.CostKnown || u.Tokens.Total() != 0 {
 		t.Fatalf("before the ledger read it: %+v", u)
@@ -298,17 +299,17 @@ func TestAnItemHandedOverIsMeasuredPerSessionAcrossTheHandoff(t *testing.T) {
 // the tokens; so does a unit spanning two priced models.
 func TestAnUnpricedOrMixedUnitHasTokensAndNoCost(t *testing.T) {
 	h, rec := newWorkHarness(t)
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-codex", Edge: store.WorkCursorStart})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-codex", Edge: ledger.WorkCursorStart})
 	h.write(h.session("kc"), said("You are a Clawdline CHILD agent for task t-codex. Say this line first."),
 		modelCall("mc", "gpt-5.5-codex", 3000, 0, 20))
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-mixed", Edge: store.WorkCursorStart})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-mixed", Edge: ledger.WorkCursorStart})
 	h.write(h.session("km1"), said("You are a Clawdline CHILD agent for task t-mixed. Say this line first."),
 		modelCall("m1", "claude-opus-5-5", 3000, 0, 20))
 	h.write(h.session("km2"), said("You are a Clawdline CHILD agent for task t-mixed. Say this line first."),
 		modelCall("m2", "claude-sonnet-5", 3000, 0, 20))
 	h.pass()
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-codex", Edge: store.WorkCursorEnd, Outcome: "success"})
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-mixed", Edge: store.WorkCursorEnd, Outcome: "success"})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-codex", Edge: ledger.WorkCursorEnd, Outcome: "success"})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-mixed", Edge: ledger.WorkCursorEnd, Outcome: "success"})
 
 	rep := h.units()
 	codex := unitOf(t, rep, WorkUnitTask, "t-codex")
@@ -332,13 +333,13 @@ func TestAnUnpricedOrMixedUnitHasTokensAndNoCost(t *testing.T) {
 func TestAFailedOrCancelledTaskGetsAnEndWithItsOutcome(t *testing.T) {
 	h, rec := newWorkHarness(t)
 	ctx := context.Background()
-	rec.TaskEdge("t-fail", store.WorkCursorStart, "queued", time.Unix(1_790_000_000, 0))
-	rec.TaskEdge("t-cancel", store.WorkCursorStart, "queued", time.Unix(1_790_000_000, 0))
+	rec.TaskEdge("t-fail", ledger.WorkCursorStart, "queued", time.Unix(1_790_000_000, 0))
+	rec.TaskEdge("t-cancel", ledger.WorkCursorStart, "queued", time.Unix(1_790_000_000, 0))
 	rec.Drain(ctx)
 	h.child("kf", "t-fail")
 	h.pass()
-	rec.TaskEdge("t-fail", store.WorkCursorEnd, "failure", time.Unix(1_790_000_300, 0))
-	rec.TaskEdge("t-cancel", store.WorkCursorEnd, "cancelled", time.Unix(1_790_000_300, 0))
+	rec.TaskEdge("t-fail", ledger.WorkCursorEnd, "failure", time.Unix(1_790_000_300, 0))
+	rec.TaskEdge("t-cancel", ledger.WorkCursorEnd, "cancelled", time.Unix(1_790_000_300, 0))
 	rec.Drain(ctx)
 
 	rep := h.units()
@@ -362,7 +363,7 @@ func TestACursorThatCannotBeTakenIsMissingNotZero(t *testing.T) {
 	ctx := context.Background()
 	// A step's cursor reads its item; an item that cannot be read fails it.
 	if err := rec.Record(ctx, WorkUnitEvent{Kind: WorkUnitStep, ID: "no-such-step", Item: "no-such-item", Cycle: "1",
-		Edge: store.WorkCursorStart}); err == nil {
+		Edge: ledger.WorkCursorStart}); err == nil {
 		t.Fatal("a cursor of a step whose item is not there was taken")
 	}
 	u := unitOf(t, h.units(), WorkUnitStep, "no-such-step")
@@ -371,7 +372,7 @@ func TestACursorThatCannotBeTakenIsMissingNotZero(t *testing.T) {
 	}
 
 	for i := 0; i < workCursorQueueLimit+3; i++ {
-		rec.TaskEdge(fmt.Sprintf("t-q-%04d", i), store.WorkCursorEnd, "success", time.Unix(1_790_000_000, 0))
+		rec.TaskEdge(fmt.Sprintf("t-q-%04d", i), ledger.WorkCursorEnd, "success", time.Unix(1_790_000_000, 0))
 	}
 	if n := rec.Waiting(); n != workCursorQueueLimit+3 {
 		t.Fatalf("%d edges wait", n)
@@ -393,7 +394,7 @@ func TestACursorThatCannotBeTakenIsMissingNotZero(t *testing.T) {
 func TestAWorkCursorHoldsNoTranscriptText(t *testing.T) {
 	const marker = "MARKER-do-not-store-8c1f"
 	h, rec := newWorkHarness(t)
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-text", Edge: store.WorkCursorStart})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-text", Edge: ledger.WorkCursorStart})
 	h.write(h.session("kt"), said("You are a Clawdline CHILD agent for task t-text. "+marker+" in the prompt."),
 		strings.Replace(call("mt", 3000, 0, 20), `"text":"ok"`, `"text":"`+marker+` in the answer"`, 1),
 		`{"type":"assistant","message":{"id":"mt2","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"echo `+marker+`"}}],"usage":{"input_tokens":1,"cache_creation_input_tokens":10,"cache_read_input_tokens":3000,"output_tokens":5}}}`,
@@ -401,7 +402,7 @@ func TestAWorkCursorHoldsNoTranscriptText(t *testing.T) {
 	h.write(h.subagent("kt", "agent-t"), said(marker+" for the subagent."), call("st", 1000, 0, 10))
 	h.pass()
 	h.write(h.session("kt"), said(marker+" arrives late."))
-	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-text", Edge: store.WorkCursorEnd, Outcome: "success"})
+	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-text", Edge: ledger.WorkCursorEnd, Outcome: "success"})
 	h.pass()
 	rep := h.units()
 	rows, _, err := h.store.Work.Board.WorkCursorsBetween(context.Background(), time.Unix(0, 0), time.Time{}, 100)
@@ -449,7 +450,7 @@ func TestCancelledStepUsageEndsAsCancelledAndStartsTheNextOpenStep(t *testing.T)
 		t.Fatalf("cancelled step usage = %+v", cancelled)
 	}
 	next := h.cursors(WorkUnitStep, full.Steps[1].ID, "1")
-	if len(next) == 0 || next[0].Edge != store.WorkCursorStart {
+	if len(next) == 0 || next[0].Edge != ledger.WorkCursorStart {
 		t.Fatalf("next open step never started: %+v", next)
 	}
 }

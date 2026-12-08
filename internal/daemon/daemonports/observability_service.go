@@ -8,7 +8,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/healthupload"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -56,7 +57,7 @@ func countedCapacityReading(n int64, err error, note string) capacity.Reading {
 	return capacity.Reading{Known: true, Used: n, Note: note}
 }
 
-func brokerNoticeCountsWire(counts store.NoticeCounts, now time.Time) contract.BrokerNoticeCounts {
+func brokerNoticeCountsWire(counts taskstore.NoticeCounts, now time.Time) contract.BrokerNoticeCounts {
 	wire := contract.BrokerNoticeCounts{
 		Pending: int64(counts.Pending), Delivered: int64(counts.Delivered),
 		DeadLetter: int64(counts.DeadLetter), Acknowledged: int64(counts.Acknowledged),

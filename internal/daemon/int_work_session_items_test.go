@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"encoding/json"
@@ -23,6 +21,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -355,7 +355,7 @@ func TestMachineItemReceiptFailureKeepsTheCreatedItemForReplay(t *testing.T) {
 	_ = json.Unmarshal([]byte(intWorkSessionItemBody(t, machine.s.ConversationID, run, project, "feature")), &request)
 	request["assign"] = map[string]string{"mode": "existing_session", "terminal_id": projectPane.s.ID}
 	encoded, _ := json.Marshal(request)
-	s.intWorkReplaceMachineItemReceipt = func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error {
+	s.intWorkReplaceMachineItemReceipt = func(context.Context, receipt.Key, receipt.Answer) error {
 		return errors.New("injected receipt update failure")
 	}
 	failed := httptest.NewRecorder()
@@ -590,7 +590,7 @@ func TestAnExpiredRunOrAChildCreatesNoItem(t *testing.T) {
 		Assistant: "claude", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 		ChildTerminalID: p.s.ID, ChildBackend: "tmux", SpawnedAt: time.Now()}
 	body, _ := json.Marshal(r)
-	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: r.ID, Project: "/p",
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: r.ID, Project: "/p",
 		Assistant: "claude", State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: "h", Record: body}, nil); err != nil {
 		t.Fatal(err)
 	}

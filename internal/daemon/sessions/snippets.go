@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -147,10 +148,10 @@ func writeSnippetRefusal(w http.ResponseWriter, ref *snippet.Refusal) {
 // a contended store, a write that did not land.
 func writeSnippetFailure(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, store.SnippetRateLimited):
+	case errors.Is(err, usagestore.SnippetRateLimited):
 		httptransport.WriteRefusal(w, http.StatusTooManyRequests, "rate_limited",
 			"This machine has taken ten snippet writes in ten minutes.")
-	case errors.Is(err, store.ErrBusy):
+	case errors.Is(err, receipt.ErrBusy):
 		httptransport.WriteRefusal(w, http.StatusTooManyRequests, "busy",
 			"The store was held by another writer; nothing was done. Retry.")
 	default:
@@ -288,7 +289,7 @@ func (s *snippetRoutes) snippetWrite(w http.ResponseWriter, r *http.Request,
 	// its read-back must not leave a snippet no answer ever named.
 	ctx := context.WithoutCancel(r.Context())
 	s.runtime.Media.Receipted(w, r,
-		store.ReceiptKey{Scope: scopeSnippets, Actor: principal, Key: key},
+		receipt.Key{Scope: scopeSnippets, Actor: principal, Key: key},
 		httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
 		func(status int) bool { return status != http.StatusTooManyRequests && status < 500 },
 		func(out http.ResponseWriter) { answer(ctx, out, body) })
@@ -550,9 +551,9 @@ func snippetPathSpelling(path string) string {
 // snippetWhy is what an audit line calls a failure that is not a refusal.
 func snippetWhy(err error) string {
 	switch {
-	case errors.Is(err, store.SnippetRateLimited):
+	case errors.Is(err, usagestore.SnippetRateLimited):
 		return "rate_limited"
-	case errors.Is(err, store.ErrBusy):
+	case errors.Is(err, receipt.ErrBusy):
 		return "busy"
 	default:
 		return "write_failed"

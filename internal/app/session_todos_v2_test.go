@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 const ownTodoSession = "30000000-0000-4000-8000-000000000003"
@@ -150,7 +151,7 @@ func TestASessionReadingItsTodosDoesNotBlockTheirEdit(t *testing.T) {
 	if err != nil || edited.Text != "Check the release notes twice" {
 		t.Fatalf("edit after the Session read it: %+v %v", edited, err)
 	}
-	if _, err = w.EditDirectTodo(context.Background(), todo.ID, "session-a", "local", "A third text", todo.Version, nil); !errors.Is(err, store.ErrConflict) {
+	if _, err = w.EditDirectTodo(context.Background(), todo.ID, "session-a", "local", "A third text", todo.Version, nil); !errors.Is(err, ledger.ErrConflict) {
 		var typed *WorkError
 		if !errors.As(err, &typed) || typed.Code != "version_conflict" {
 			t.Fatalf("an edit over another edit: %v", err)

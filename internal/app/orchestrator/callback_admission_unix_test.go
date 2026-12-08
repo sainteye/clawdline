@@ -4,6 +4,7 @@ package orchestrator
 
 import (
 	"context"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -87,7 +87,7 @@ func TestCallbackAdmissionFailureIsRecordedAfterItsContextExpires(t *testing.T) 
 		cancel()
 		return taskresource.Usage{}, context.DeadlineExceeded
 	}
-	b.RunCallbackStart(attempt, store.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
+	b.RunCallbackStart(attempt, ledger.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
 	got, _, err := b.Record(ctx, r.ID)
 	if err != nil || got.State != StateFailure || !got.Callback.NotStarted {
 		t.Fatal("expired admission lost its failure receipt", got.State, err)

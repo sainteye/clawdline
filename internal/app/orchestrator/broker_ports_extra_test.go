@@ -9,11 +9,12 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -235,8 +236,8 @@ func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) 
 
 type fakeOutboxStore struct {
 	BrokerStorePort
-	effects      []store.Effect
-	started      map[int64]store.Effect
+	effects      []ledger.Effect
+	started      map[int64]ledger.Effect
 	finishedID   int64
 	finishedOut  string
 	perTask      int
@@ -244,21 +245,21 @@ type fakeOutboxStore struct {
 	recordedTask string
 }
 
-func (f *fakeOutboxStore) Effects(context.Context, string, string) ([]store.Effect, error) {
+func (f *fakeOutboxStore) Effects(context.Context, string, string) ([]ledger.Effect, error) {
 	return f.effects, nil
 }
-func (f *fakeOutboxStore) StartEffect(_ context.Context, id int64) (store.Effect, error) {
+func (f *fakeOutboxStore) StartEffect(_ context.Context, id int64) (ledger.Effect, error) {
 	if e, ok := f.started[id]; ok {
 		return e, nil
 	}
-	return store.Effect{ID: id}, nil
+	return ledger.Effect{ID: id}, nil
 }
-func (f *fakeOutboxStore) FinishEffect(_ context.Context, id int64, _, outcome string, _ []store.Event, _ *store.ReceiptAnswer) error {
+func (f *fakeOutboxStore) FinishEffect(_ context.Context, id int64, _, outcome string, _ []ledger.Event, _ *receipt.Answer) error {
 	f.finishedID = id
 	f.finishedOut = outcome
 	return nil
 }
-func (f *fakeOutboxStore) ReleaseReceipt(context.Context, store.ReceiptKey) error {
+func (f *fakeOutboxStore) ReleaseReceipt(context.Context, receipt.Key) error {
 	return nil
 }
 func (f *fakeOutboxStore) NotificationCounts(context.Context, string) (int, int, error) {
@@ -277,8 +278,8 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 		Bot: "bot-1", Conversation: "conv-1", Permission: "perm-1", Tag: "tag-1", Name: "Helper",
 	})
 	fake := &fakeOutboxStore{
-		effects: []store.Effect{{ID: 1, Kind: EffectBotDecisionPush, Outcome: "pushed"}},
-		started: map[int64]store.Effect{
+		effects: []ledger.Effect{{ID: 1, Kind: EffectBotDecisionPush, Outcome: "pushed"}},
+		started: map[int64]ledger.Effect{
 			2: {ID: 2, Kind: EffectBotDecisionRetract, Subject: "bot-1", Payload: payload},
 		},
 	}
@@ -306,7 +307,7 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 
 	// runEffect starts and finishes entirely via OutboxStorePort with Store == nil.
 	out, err := b.runEffect(ctx, 2)
-	if err != nil || out.State != store.EffectDone || out.Outcome != "retracted" || !gotDest.Quiet {
+	if err != nil || out.State != ledger.EffectDone || out.Outcome != "retracted" || !gotDest.Quiet {
 		t.Fatalf("runEffect = (%+v, %v), dest=%+v", out, err, gotDest)
 	}
 	if fake.finishedID != 2 || fake.finishedOut != "retracted" {
@@ -316,19 +317,19 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 
 type fakeLedgerReadStore struct {
 	BrokerStorePort
-	rows    map[string]store.BrokerRow
-	notices map[string]store.BrokerNotice
+	rows    map[string]ledger.BrokerRow
+	notices map[string]ledger.BrokerNotice
 }
 
-func (f *fakeLedgerReadStore) BrokerTask(_ context.Context, id string) (store.BrokerRow, error) {
+func (f *fakeLedgerReadStore) BrokerTask(_ context.Context, id string) (ledger.BrokerRow, error) {
 	row, ok := f.rows[id]
 	if !ok {
-		return store.BrokerRow{}, store.ErrNoTask
+		return ledger.BrokerRow{}, ledger.ErrNoTask
 	}
 	return row, nil
 }
-func (f *fakeLedgerReadStore) BrokerTaskTally(context.Context) (store.BrokerTally, error) {
-	var t store.BrokerTally
+func (f *fakeLedgerReadStore) BrokerTaskTally(context.Context) (ledger.BrokerTally, error) {
+	var t ledger.BrokerTally
 	for _, r := range f.rows {
 		t.Rows++
 		t.Versions += r.Version
@@ -338,21 +339,21 @@ func (f *fakeLedgerReadStore) BrokerTaskTally(context.Context) (store.BrokerTall
 	}
 	return t, nil
 }
-func (f *fakeLedgerReadStore) BrokerTaskHeads(context.Context) ([]store.BrokerHead, error) {
-	out := make([]store.BrokerHead, 0, len(f.rows))
+func (f *fakeLedgerReadStore) BrokerTaskHeads(context.Context) ([]ledger.BrokerHead, error) {
+	out := make([]ledger.BrokerHead, 0, len(f.rows))
 	for _, r := range f.rows {
-		out = append(out, store.BrokerHead{
+		out = append(out, ledger.BrokerHead{
 			ID: r.ID, Project: r.Project, Repository: r.Repository, Assistant: r.Assistant,
 			State: r.State, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Version: r.Version,
 		})
 	}
 	return out, nil
 }
-func (f *fakeLedgerReadStore) BrokerTaskHeadsSince(ctx context.Context, _ time.Time) ([]store.BrokerHead, error) {
+func (f *fakeLedgerReadStore) BrokerTaskHeadsSince(ctx context.Context, _ time.Time) ([]ledger.BrokerHead, error) {
 	return f.BrokerTaskHeads(ctx)
 }
-func (f *fakeLedgerReadStore) BrokerTaskRecords(_ context.Context, ids []string) (map[string]store.BrokerRow, error) {
-	out := make(map[string]store.BrokerRow, len(ids))
+func (f *fakeLedgerReadStore) BrokerTaskRecords(_ context.Context, ids []string) (map[string]ledger.BrokerRow, error) {
+	out := make(map[string]ledger.BrokerRow, len(ids))
 	for _, id := range ids {
 		if row, ok := f.rows[id]; ok {
 			out[id] = row
@@ -360,22 +361,22 @@ func (f *fakeLedgerReadStore) BrokerTaskRecords(_ context.Context, ids []string)
 	}
 	return out, nil
 }
-func (f *fakeLedgerReadStore) BrokerNotice(_ context.Context, taskID string) (store.BrokerNotice, error) {
+func (f *fakeLedgerReadStore) BrokerNotice(_ context.Context, taskID string) (ledger.BrokerNotice, error) {
 	n, ok := f.notices[taskID]
 	if !ok {
-		return store.BrokerNotice{}, store.ErrNoNotice
+		return ledger.BrokerNotice{}, ledger.ErrNoNotice
 	}
 	return n, nil
 }
-func (f *fakeLedgerReadStore) BrokerNotices(context.Context) (map[string]store.BrokerNotice, error) {
-	out := make(map[string]store.BrokerNotice, len(f.notices))
+func (f *fakeLedgerReadStore) BrokerNotices(context.Context) (map[string]ledger.BrokerNotice, error) {
+	out := make(map[string]ledger.BrokerNotice, len(f.notices))
 	for k, v := range f.notices {
 		out[k] = v
 	}
 	return out, nil
 }
-func (f *fakeLedgerReadStore) BrokerNoticesFor(_ context.Context, ids []string) (map[string]store.BrokerNotice, error) {
-	out := make(map[string]store.BrokerNotice, len(ids))
+func (f *fakeLedgerReadStore) BrokerNoticesFor(_ context.Context, ids []string) (map[string]ledger.BrokerNotice, error) {
+	out := make(map[string]ledger.BrokerNotice, len(ids))
 	for _, id := range ids {
 		if n, ok := f.notices[id]; ok {
 			out[id] = n
@@ -388,13 +389,13 @@ func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1_700_000_000, 0).UTC()
 	rec := Record{ID: "task-mem-1", Title: "In-memory task", Assistant: "claude", State: StateBriefed, CreatedAt: now}
-	row := store.BrokerRow{
+	row := ledger.BrokerRow{
 		ID: rec.ID, Assistant: rec.Assistant, State: string(rec.State),
 		CreatedAt: now, UpdatedAt: now, Version: 1, Record: rec.Encode(),
 	}
 	fake := &fakeLedgerReadStore{
-		rows:    map[string]store.BrokerRow{rec.ID: row},
-		notices: map[string]store.BrokerNotice{rec.ID: {ID: "notice-1", TaskID: rec.ID, State: string(NoticeDelivered)}},
+		rows:    map[string]ledger.BrokerRow{rec.ID: row},
+		notices: map[string]ledger.BrokerNotice{rec.ID: {ID: "notice-1", TaskID: rec.ID, State: string(NoticeDelivered)}},
 	}
 	b := New(Config{
 		Ledger: &TaskLedger{
@@ -441,7 +442,7 @@ func TestOutboxStoreNilGuardsNeverPanic(t *testing.T) {
 		t.Fatal("sendNotify with nil outboxStore succeeded, want error")
 	}
 	payload, _ := json.Marshal(completionPush{Terminal: "%1", After: time.Unix(1, 0), Tag: "done"})
-	n := b.settleDeliveryPush(ctx, store.Effect{ID: 7, Kind: EffectSessionDeliveryPush, Payload: payload}, reading{
+	n := b.settleDeliveryPush(ctx, ledger.Effect{ID: 7, Kind: EffectSessionDeliveryPush, Payload: payload}, reading{
 		At:      time.Unix(10, 0),
 		Sources: map[string]bool{"tmux": true},
 	})

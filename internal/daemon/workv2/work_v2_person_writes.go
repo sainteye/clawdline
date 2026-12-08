@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -58,9 +58,9 @@ func (s *workCore) workV2Create(w http.ResponseWriter, r *http.Request) {
 		Title: body.Title, Description: body.Description, AcceptanceCriteria: body.AcceptanceCriteria,
 		DeploymentPolicy: work.DeploymentPolicy(body.DeploymentPolicy), ReviewRequired: body.ReviewRequired,
 		Actor: actor, IssueTarget: target,
-	}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	}, func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer = workV2Answer(s.ItemWire(catalog, v))
-		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusCreated, Body: answer}, true
 	})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -158,9 +158,9 @@ func (s *workCore) workV2Edit(w http.ResponseWriter, r *http.Request, id string,
 		Title: body.Title, Description: body.Description, AcceptanceCriteria: body.AcceptanceCriteria,
 		Condition: condition, UserAction: body.UserAction, DecisionID: body.DecisionID,
 		ReviewRequired: body.ReviewRequired, Actor: actor, OwnerSession: body.SessionID, Person: person,
-	}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	}, func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer = workV2Answer(itemOf(v))
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 	})
 	if err != nil {
 		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
@@ -208,14 +208,14 @@ func (s *workCore) agentReviseAcceptance(w http.ResponseWriter, r *http.Request,
 	_, err = s.workV2().Edit(r.Context(), id, app.EditWorkV2{
 		ExpectedVersion: body.ExpectedVersion, AcceptanceCriteria: &criteria,
 		OwnerSession: sess.ConversationID, Actor: sess.ConversationID, RevisionRun: run,
-	}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	}, func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer, _ = json.Marshal(map[string]any{
 			"ok": true, "item": itemOf(v),
 			"acceptance_source": map[string]any{
 				"run": run.ID, "session_id": run.Session, "at": run.At.Unix(), "excerpt": run.Excerpt,
 			},
 		})
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 	})
 	if err != nil {
 		refuse(err)
@@ -281,9 +281,9 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 	}
 	itemOf := s.ItemProjector(r.Context())
 	var answer []byte
-	file := func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+	file := func(v app.WorkV2View) (receipt.Key, receipt.Answer, bool) {
 		answer = workV2Answer(itemOf(v))
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+		return k, receipt.Answer{Status: http.StatusOK, Body: answer}, true
 	}
 	var out app.WorkV2View
 	var err error
@@ -313,7 +313,7 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 		out, err = s.Remind(r.Context(), id, body.ExpectedVersion)
 		if err == nil {
 			answer = workV2Answer(itemOf(out))
-			err = s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
+			err = s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, receipt.Answer{Status: http.StatusOK, Body: answer})
 		}
 	case "unassign":
 		out, err = s.workV2().Unassign(r.Context(), id, body.ExpectedVersion, actor, file)

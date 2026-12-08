@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -316,7 +317,7 @@ func (s *Service) usageTask(ctx context.Context, w http.ResponseWriter, u *app.U
 	}
 	if len(got.Sessions) == 0 {
 		_, err := u.Store.Tasks.Broker.BrokerTask(ctx, id)
-		if errors.Is(err, store.ErrNoTask) {
+		if errors.Is(err, ledger.ErrNoTask) {
 			httptransport.WriteRefusal(w, http.StatusNotFound, "unknown_task",
 				"No child task has this id and no session's first message names it.")
 			return

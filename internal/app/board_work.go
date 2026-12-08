@@ -14,6 +14,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -97,7 +99,7 @@ func (w *WorkBoard) openLimit() int64 {
 // Facts reads what the board's rules need of a set of task rows. A row that
 // cannot be decoded is counted, not guessed at: its task might be the one
 // still running, and unknown moves nothing (DG-7).
-func Facts(rows []store.BrokerRow) ([]work.TaskFacts, int) {
+func Facts(rows []ledger.BrokerRow) ([]work.TaskFacts, int) {
 	out := []work.TaskFacts{}
 	unknown := 0
 	for _, row := range rows {
@@ -204,9 +206,9 @@ func (w *WorkBoard) applyRules(ctx context.Context, id string) (bool, error) {
 			return nil
 		}
 		moved = true
-		return tx.Put(it, c.Apply(it, now), store.MoveOf(id, c, now))
+		return tx.Put(it, c.Apply(it, now), ledger.MoveOf(id, c, now))
 	})
-	if errors.Is(err, store.ErrConflict) {
+	if errors.Is(err, ledger.ErrConflict) {
 		// Somebody changed it between the read and the write; the next pass
 		// decides from what they left.
 		return false, nil
@@ -255,14 +257,14 @@ func storeRefusal(err error) error {
 			return workRefusalRaw(r.Status, r.Code, r.Message)
 		}
 		return workRefusal(r.Status, r.Code, r.Message)
-	case errors.Is(err, store.ErrNoWork):
+	case errors.Is(err, ledger.ErrNoWork):
 		return workRefusal(404, "work_not_found", "No work item has that id.")
-	case errors.Is(err, store.ErrWorkFull):
+	case errors.Is(err, ledger.ErrWorkFull):
 		return workRefusal(507, "work_full",
 			"The board and the Backlog hold as many open items as this machine keeps; nothing was added. Close or drop some first.")
-	case errors.Is(err, store.ErrBusy):
+	case errors.Is(err, receipt.ErrBusy):
 		return workRefusal(503, "store_busy", "The store was held by another writer; nothing was done. Retry.")
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, ledger.ErrConflict):
 		return workRefusal(409, "version_conflict", "The item changed while this was being decided; nothing was done. Read it and decide again.")
 	case strings.Contains(err.Error(), "work_in_two_places"):
 		return workRefusal(409, "work_in_two_places", "A work item is on the board or in the Backlog, never both; nothing was done.")
@@ -287,7 +289,7 @@ type WorkCommand struct {
 
 // Filer is how a route files its answer inside the change's own
 // transaction: the answer for the item as it now is.
-type Filer func(WorkView) (store.ReceiptKey, store.ReceiptAnswer, bool)
+type Filer func(WorkView) (receipt.Key, receipt.Answer, bool)
 
 // Command carries out a person's command on one item, or refuses it and
 // writes nothing.
@@ -338,7 +340,7 @@ func (w *WorkBoard) Command(ctx context.Context, id string, cmd WorkCommand, fil
 			c.Evidence["run"] = cmd.Via.Evidence()
 		}
 		next := c.Apply(it, now)
-		if err := tx.Put(it, next, store.MoveOf(id, c, now)); err != nil {
+		if err := tx.Put(it, next, ledger.MoveOf(id, c, now)); err != nil {
 			return err
 		}
 		next.Version = it.Version + 1
@@ -446,7 +448,7 @@ func (w *WorkBoard) Create(ctx context.Context, n NewWork, file Filer) (WorkView
 	c.State = it.State
 	var out WorkView
 	err := w.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
-		if err := tx.Create(it, store.MoveOf(it.ID, c, now), w.openLimit()); err != nil {
+		if err := tx.Create(it, ledger.MoveOf(it.ID, c, now), w.openLimit()); err != nil {
 			return err
 		}
 		out = w.view(it, nil, 0)
@@ -623,7 +625,7 @@ type BacklogPage struct {
 
 // Backlog reads one page of the planned Backlog in its order.
 func (w *WorkBoard) Backlog(ctx context.Context, project, cursor string) (BacklogPage, error) {
-	q := store.BacklogQuery{Project: project, Limit: WorkPageSize + 1}
+	q := ledger.BacklogQuery{Project: project, Limit: WorkPageSize + 1}
 	if cursor != "" {
 		parts := strings.SplitN(cursor, ":", 3)
 		if len(parts) != 3 || parts[2] == "" {
@@ -670,7 +672,7 @@ func (w *WorkBoard) Backlog(ctx context.Context, project, cursor string) (Backlo
 }
 
 // Moves reads one page of an item's moves, oldest first.
-func (w *WorkBoard) Moves(ctx context.Context, id string, after int64) ([]store.WorkMove, int64, error) {
+func (w *WorkBoard) Moves(ctx context.Context, id string, after int64) ([]ledger.WorkMove, int64, error) {
 	if _, err := w.Store.WorkItem(ctx, id); err != nil {
 		return nil, 0, storeRefusal(err)
 	}
@@ -688,11 +690,11 @@ func (w *WorkBoard) Moves(ctx context.Context, id string, after int64) ([]store.
 
 type WorkBoardRepository interface {
 	WorkSweepCandidates(ctx context.Context) ([]string, error)
-	WorkTasks(ctx context.Context, ids []string) (map[string][]store.BrokerRow, error)
+	WorkTasks(ctx context.Context, ids []string) (map[string][]ledger.BrokerRow, error)
 	WorkItem(ctx context.Context, id string) (work.Item, error)
 	WriteWork(ctx context.Context, fn func(*store.WorkTx) error) error
 	WorkBoard(ctx context.Context, project string, since time.Time, limit int) ([]work.Item, bool, error)
-	WorkBacklog(ctx context.Context, q store.BacklogQuery) ([]work.Item, error)
+	WorkBacklog(ctx context.Context, q ledger.BacklogQuery) ([]work.Item, error)
 	BacklogCounts(ctx context.Context, project string) (map[work.ItemState]int, error)
-	WorkMoves(ctx context.Context, id string, after int64, limit int) ([]store.WorkMove, error)
+	WorkMoves(ctx context.Context, id string, after int64, limit int) ([]ledger.WorkMove, error)
 }

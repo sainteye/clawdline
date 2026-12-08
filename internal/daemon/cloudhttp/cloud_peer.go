@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	peerapp "github.com/sainteye/clawdline/internal/app/agenthandoff"
 	peercontract "github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	cloudpeer "github.com/sainteye/clawdline/internal/transport/cloud/peer"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -175,7 +175,7 @@ func (s *Service) cloudPeerInboxRoute(w http.ResponseWriter, r *http.Request) {
 	filtered := make([]inboxDelivery, 0, len(items))
 	for _, item := range items {
 		actor, key, _ := peercontract.ReceiptIdentity(item.Request)
-		claim, err := s.runtime.Store.Tasks.Receipts.LookupReceipt(r.Context(), store.ReceiptKey{
+		claim, err := s.runtime.Store.Tasks.Receipts.LookupReceipt(r.Context(), domainreceipt.Key{
 			Scope: peercontract.ReceiptScope, Actor: actor, Key: key,
 		})
 		if err != nil {
@@ -185,12 +185,12 @@ func (s *Service) cloudPeerInboxRoute(w http.ResponseWriter, r *http.Request) {
 		receipt := peerapp.Result{RequestID: item.Request.RequestID, Code: "handoff_receipt_unavailable",
 			MachineExecution: "unknown", RelayAccepted: "unknown", RelayDelivered: "unknown",
 			SessionDelivered: "unknown", AgentObserved: "unknown", AgentAcknowledged: "unknown"}
-		if claim.Outcome == store.ReceiptReplay {
+		if claim.Outcome == domainreceipt.Replay {
 			var saved peerapp.Result
 			if json.Unmarshal(claim.Answer.Body, &saved) == nil && saved.RequestID == item.Request.RequestID {
 				receipt = saved
 			}
-		} else if claim.Outcome == store.ReceiptPending {
+		} else if claim.Outcome == domainreceipt.Pending {
 			receipt.Code, receipt.MachineExecution = "handoff_receipt_pending", "pending"
 		}
 		filtered = append(filtered, inboxDelivery{Request: item.Request,

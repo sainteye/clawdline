@@ -505,7 +505,7 @@ func TestHostLazySendDisablePreservesUnknownAndExistingHostWork(t *testing.T) {
 	f.enable(t)
 	b := f.create(t, "bot")
 	now := time.Now()
-	seen := []hoststore.ExecutionSeen{{ID: "existing-session", Source: "fixture", Fingerprint: "same-execution"}}
+	seen := []sessionstore.ExecutionSeen{{ID: "existing-session", Source: "fixture", Fingerprint: "same-execution"}}
 	beforeSession, err := sessionstore.New(f.st.DB()).ObserveExecutions(context.Background(), "source", seen, func(string, string) bool { return false })
 	if err != nil {
 		t.Fatal(err)

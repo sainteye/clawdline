@@ -448,7 +448,7 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 	for row := range icon.Cells {
 		icon.Cells[row] = make([]*string, 8)
 	}
-	rows := make([]store.SquadEntityRow, 0, 2)
+	rows := make([]squadstore.SquadEntityRow, 0, 2)
 	for _, name := range []string{"one", "two"} {
 		skill := squad.Skill{SkillID: "example.skill." + name, Version: "1",
 			Source: "private", License: "MIT", Name: squad.Names{En: name},
@@ -458,7 +458,7 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows = append(rows, store.SquadEntityRow{Kind: "skill", ID: skill.SkillID,
+		rows = append(rows, squadstore.SquadEntityRow{Kind: "skill", ID: skill.SkillID,
 			Version: skill.Version, Digest: skill.Digest, Payload: payload})
 	}
 	if v, err := squadstore.New(f.st.DB()).SaveSquadEntities(context.Background(), rows, 0, "skills", squadstore.DefaultSquadLimits()); err != nil || v != 1 {
@@ -508,7 +508,7 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 	updated.Version, updated.Content, updated.Digest = "2", "new body", ""
 	updated.Digest = squad.Digest(updated)
 	updatedPayload, _ := json.Marshal(updated)
-	if _, err := squadstore.New(f.st.DB()).SaveSquadEntity(context.Background(), store.SquadEntityRow{
+	if _, err := squadstore.New(f.st.DB()).SaveSquadEntity(context.Background(), squadstore.SquadEntityRow{
 		Kind: "skill", ID: updated.SkillID, Version: updated.Version,
 		Digest: updated.Digest, Payload: updatedPayload}, 1, "skill-update", squadstore.DefaultSquadLimits()); err != nil {
 		t.Fatal(err)

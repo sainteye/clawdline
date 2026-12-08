@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 const usageDailySchema = `
@@ -24,8 +25,6 @@ CREATE TABLE IF NOT EXISTS usage_daily_meta (id INTEGER PRIMARY KEY CHECK(id=1),
 // the parser's per-source retention. Eviction is visible as partial coverage.
 const UsageDailyRowLimit = 50000
 
-const UsageOverviewTaskLimit = 10000
-
 // PruneUsageDaily runs even on idle passes, so old summaries expire when no
 // transcript changes. Cumulative ledger rows are deliberately unaffected.
 func (s *UsageStore) PruneUsageDaily(ctx context.Context, now time.Time) error {
@@ -42,7 +41,7 @@ func (s *UsageStore) PruneUsageDaily(ctx context.Context, now time.Time) error {
 	})
 }
 
-func saveUsageDaily(ctx context.Context, tx *sql.Tx, r UsageRow) error {
+func saveUsageDaily(ctx context.Context, tx *sql.Tx, r ledger.UsageRow) error {
 	var state struct {
 		Version    int                          `json:"daily_version"`
 		Daily      map[string]transcript.Tokens `json:"daily"`
@@ -99,13 +98,8 @@ func saveUsageDaily(ctx context.Context, tx *sql.Tx, r UsageRow) error {
 	return err
 }
 
-type UsageDailyRow struct {
-	Date, Assistant, Conversation, Parent, TaskID, Project string
-	Input, CacheRead, CacheWrite, Output                   float64
-}
-
 // UsageDaily reads only persisted primitive summaries, never transcript state.
-func (s *UsageStore) UsageDaily(ctx context.Context, since, until string) ([]UsageDailyRow, error) {
+func (s *UsageStore) UsageDaily(ctx context.Context, since, until string) ([]ledger.UsageDailyRow, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, usageProjectSQL+`,
  cwd_prefixes(path,prefix,rest) AS (
  SELECT DISTINCT project,'',replace(project,char(92),'/')||'/' FROM usage_daily WHERE project<>''
@@ -158,9 +152,9 @@ func (s *UsageStore) UsageDaily(ctx context.Context, since, until string) ([]Usa
 		return nil, err
 	}
 	defer rows.Close()
-	out := []UsageDailyRow{}
+	out := []ledger.UsageDailyRow{}
 	for rows.Next() {
-		var r UsageDailyRow
+		var r ledger.UsageDailyRow
 		if err := rows.Scan(&r.Date, &r.Assistant, &r.Conversation, &r.Parent, &r.TaskID, &r.Project, &r.Input, &r.CacheRead, &r.CacheWrite, &r.Output); err != nil {
 			return nil, err
 		}
@@ -183,26 +177,16 @@ func (s *UsageStore) UsageDailyCount(ctx context.Context) (n int64, err error) {
 	return
 }
 
-type UsageOverviewTask struct {
-	Project    string
-	CreatedAt  time.Time
-	SpawnedAt  time.Time `json:"spawned_at"`
-	FinishedAt time.Time `json:"finished_at"`
-	Result     *struct {
-		Status string `json:"status"`
-	} `json:"result"`
-}
-
 // UsageOverviewTasks projects only timing and outcome fields: no task text.
-func (s *UsageStore) UsageOverviewTasks(ctx context.Context, since, until time.Time) ([]UsageOverviewTask, error) {
-	rows, err := s.base.Reader().QueryContext(ctx, usageProjectSQL+` SELECT p.project,t.created_at,json_object('spawned_at',json_extract(t.record,'$.spawned_at'),'finished_at',json_extract(t.record,'$.finished_at'),'result',json_object('status',json_extract(t.record,'$.result.status'))) FROM broker_tasks t JOIN task_projects p ON p.id=t.id WHERE COALESCE(json_extract(t.record,'$.kind'),'')<>'callback' AND ((t.created_at>=? AND t.created_at<?) OR (unixepoch(json_extract(t.record,'$.finished_at'))>=? AND unixepoch(json_extract(t.record,'$.finished_at'))<?)) ORDER BY t.created_at DESC,t.id LIMIT ?`, since.Unix(), until.Unix(), since.Unix(), until.Unix(), UsageOverviewTaskLimit)
+func (s *UsageStore) UsageOverviewTasks(ctx context.Context, since, until time.Time) ([]ledger.UsageOverviewTask, error) {
+	rows, err := s.base.Reader().QueryContext(ctx, usageProjectSQL+` SELECT p.project,t.created_at,json_object('spawned_at',json_extract(t.record,'$.spawned_at'),'finished_at',json_extract(t.record,'$.finished_at'),'result',json_object('status',json_extract(t.record,'$.result.status'))) FROM broker_tasks t JOIN task_projects p ON p.id=t.id WHERE COALESCE(json_extract(t.record,'$.kind'),'')<>'callback' AND ((t.created_at>=? AND t.created_at<?) OR (unixepoch(json_extract(t.record,'$.finished_at'))>=? AND unixepoch(json_extract(t.record,'$.finished_at'))<?)) ORDER BY t.created_at DESC,t.id LIMIT ?`, since.Unix(), until.Unix(), since.Unix(), until.Unix(), ledger.UsageOverviewTaskLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []UsageOverviewTask{}
+	out := []ledger.UsageOverviewTask{}
 	for rows.Next() {
-		var t UsageOverviewTask
+		var t ledger.UsageOverviewTask
 		var created int64
 		var raw string
 		if err := rows.Scan(&t.Project, &created, &raw); err != nil {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
 func TestHumanDocumentLocatorUsesRouteSessionAndMachine(t *testing.T) {
@@ -70,25 +71,25 @@ func TestHumanInterventionsPruneOnlyResolvedHistoryAndPreserveCount(t *testing.T
 	ctx := context.Background()
 	for i := 0; i < store.HumanInterventionsTotalLimit; i++ {
 		c.TargetConversation = fmt.Sprintf("target-%d", i)
-		row, _, err := service.Create(ctx, c, store.ReceiptKey{}, nil)
+		row, _, err := service.Create(ctx, c, receipt.Key{}, nil)
 		if err != nil {
 			t.Fatal(i, err)
 		}
 		if i == 0 {
-			if _, _, err := service.Update(ctx, row.ID, c.TargetConversation, "resolve", "", 1, store.ReceiptKey{}, nil); err != nil {
+			if _, _, err := service.Update(ctx, row.ID, c.TargetConversation, "resolve", "", 1, receipt.Key{}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	c.TargetConversation = "fresh"
-	if _, _, err := service.Create(ctx, c, store.ReceiptKey{}, nil); err != nil {
+	if _, _, err := service.Create(ctx, c, receipt.Key{}, nil); err != nil {
 		t.Fatalf("prune resolved: %v", err)
 	}
 	_, pruned, err := service.List(ctx, "fresh")
 	if err != nil || pruned != 1 {
 		t.Fatalf("retention: %d %v", pruned, err)
 	}
-	if _, _, err := service.Create(ctx, c, store.ReceiptKey{}, nil); err == nil {
+	if _, _, err := service.Create(ctx, c, receipt.Key{}, nil); err == nil {
 		t.Fatal("full of open rows accepted another")
 	} else {
 		var typed *WorkError
@@ -107,11 +108,11 @@ func TestHumanInterventionReadAndResolutionSurviveStoreReopen(t *testing.T) {
 	h := NewHumanInterventions(&st.Work.Items, &st.Work.Workflow)
 	c := CreateHumanIntervention{SourceConversation: "source", SourceLabel: "Manager", TargetConversation: "target", TargetSession: "pane-17",
 		Kind: "answer", Title: "Choose a date", Summary: "A date is needed.", Action: "Choose the date.", Reason: "Only the person knows it."}
-	row, _, err := h.Create(context.Background(), c, store.ReceiptKey{}, nil)
+	row, _, err := h.Create(context.Background(), c, receipt.Key{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, _, err := h.Update(context.Background(), row.ID, "target", "read", "", row.Version, store.ReceiptKey{}, nil)
+	read, _, err := h.Update(context.Background(), row.ID, "target", "read", "", row.Version, receipt.Key{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +129,7 @@ func TestHumanInterventionReadAndResolutionSurviveStoreReopen(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].ReadAt == nil || rows[0].ResolvedAt != nil || rows[0].Version != read.Version {
 		t.Fatalf("reopened read: %+v, %v", rows, err)
 	}
-	resolved, _, err := h.Update(context.Background(), row.ID, "target", "resolve", "", read.Version, store.ReceiptKey{}, nil)
+	resolved, _, err := h.Update(context.Background(), row.ID, "target", "resolve", "", read.Version, receipt.Key{}, nil)
 	if err != nil || resolved.ResolvedAt == nil {
 		t.Fatalf("resolve: %+v, %v", resolved, err)
 	}
@@ -142,7 +143,7 @@ func TestBrowserTakeoverNoteSurvivesReading(t *testing.T) {
 	defer st.Close()
 	service := NewHumanInterventions(&st.Work.Items, &st.Work.Workflow)
 	c := CreateHumanIntervention{SourceConversation: "root", TargetConversation: "target", TargetSession: "pane-17", Kind: "browser", Title: "Sign in", Summary: "The page needs sign-in.", Action: "Take over the tab.", Reason: "The person signs in."}
-	note, _, err := service.Create(context.Background(), c, store.ReceiptKey{}, nil)
+	note, _, err := service.Create(context.Background(), c, receipt.Key{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,23 +164,23 @@ func TestHumanInterventionReadDoesNotBlockResolveFromOlderCopy(t *testing.T) {
 	h := NewHumanInterventions(&st.Work.Items, &st.Work.Workflow)
 	c := CreateHumanIntervention{SourceConversation: "source", TargetConversation: "target", TargetSession: "pane-17",
 		Kind: "answer", Title: "Choose a date", Summary: "A date is needed.", Action: "Choose the date.", Reason: "Only the person knows it."}
-	row, _, err := h.Create(context.Background(), c, store.ReceiptKey{}, nil)
+	row, _, err := h.Create(context.Background(), c, receipt.Key{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, _, err := h.Update(context.Background(), row.ID, "target", "read", "", row.Version, store.ReceiptKey{}, nil)
+	read, _, err := h.Update(context.Background(), row.ID, "target", "read", "", row.Version, receipt.Key{}, nil)
 	if err != nil || read.ReadAt == nil {
 		t.Fatalf("read: %+v %v", read, err)
 	}
-	if _, _, err = h.Update(context.Background(), row.ID, "target", "read", "", row.Version, store.ReceiptKey{}, nil); err != nil {
+	if _, _, err = h.Update(context.Background(), row.ID, "target", "read", "", row.Version, receipt.Key{}, nil); err != nil {
 		t.Fatalf("second read from an older copy: %v", err)
 	}
-	resolved, _, err := h.Update(context.Background(), row.ID, "target", "resolve", "done", row.Version, store.ReceiptKey{}, nil)
+	resolved, _, err := h.Update(context.Background(), row.ID, "target", "resolve", "done", row.Version, receipt.Key{}, nil)
 	if err != nil || resolved.ResolvedAt == nil {
 		t.Fatalf("resolve from the copy loaded before the read: %+v %v", resolved, err)
 	}
 	var typed *WorkError
-	if _, _, err = h.Update(context.Background(), row.ID, "target", "reopen", "", row.Version, store.ReceiptKey{}, nil); !errors.As(err, &typed) || typed.Code != "version_conflict" {
+	if _, _, err = h.Update(context.Background(), row.ID, "target", "reopen", "", row.Version, receipt.Key{}, nil); !errors.As(err, &typed) || typed.Code != "version_conflict" {
 		t.Fatalf("reopen against a resolution it did not see: %v", err)
 	}
 }

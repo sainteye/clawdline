@@ -9,9 +9,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -33,7 +34,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			if effects, err := s.runtime.Store.Tasks.Outbox.Effects(ctx, orchestrator.EffectPauseDelivery, row.ID); err == nil {
 				for i := len(effects) - 1; i >= 0; i-- {
 					effect := effects[i]
-					if effect.State == store.EffectUnknown {
+					if effect.State == ledger.EffectUnknown {
 						if !row.WakeRequestedAt.IsZero() && row.WakeDeliveredAt.IsZero() {
 							view.WakeError = "delivery_outcome_unknown"
 						} else if row.DeliveredAt.IsZero() {
@@ -41,7 +42,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 						}
 						break
 					}
-					if effect.State == store.EffectDone {
+					if effect.State == ledger.EffectDone {
 						break
 					}
 				}
@@ -99,7 +100,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	var row store.PauseRow
+	var row ledger.PauseRow
 	switch action {
 	case "observed", "safe", "resumed":
 		if _, err = s.runtime.Broker.LiveRootSession(ctx, body.Session); err != nil {

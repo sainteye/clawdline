@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -24,10 +25,10 @@ type SessionFeatureBroker interface {
 	NameHandoff(context.Context, string, string) (orchestrator.Handoff, bool, error)
 	Handoffs(context.Context) ([]orchestrator.Handoff, error)
 	LiveRootSession(context.Context, string) (session.Session, error)
-	RequestPause(context.Context, orchestrator.PauseRequest) (store.PauseRow, error)
-	PauseReceipt(context.Context, string, string, string) (store.PauseRow, error)
-	WakePause(context.Context, string, string) (store.PauseRow, error)
-	RetryPauseDelivery(context.Context, string) (store.PauseRow, error)
+	RequestPause(context.Context, orchestrator.PauseRequest) (ledger.PauseRow, error)
+	PauseReceipt(context.Context, string, string, string) (ledger.PauseRow, error)
+	WakePause(context.Context, string, string) (ledger.PauseRow, error)
+	RetryPauseDelivery(context.Context, string) (ledger.PauseRow, error)
 }
 
 // SessionNamingHost reads the provider-owned conversation and persists native titles.

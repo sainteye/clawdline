@@ -11,9 +11,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -86,7 +87,7 @@ func idleClaude(id string) session.Session {
 	return session.Session{ID: id, Assistant: session.AssistantClaude, State: session.StateIdle}
 }
 
-func lingerOwed(t *testing.T, b *Broker, ctx context.Context, id string) (store.Linger, bool) {
+func lingerOwed(t *testing.T, b *Broker, ctx context.Context, id string) (ledger.Linger, bool) {
 	t.Helper()
 	rows, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx)
 	if err != nil {
@@ -97,7 +98,7 @@ func lingerOwed(t *testing.T, b *Broker, ctx context.Context, id string) (store.
 			return l, true
 		}
 	}
-	return store.Linger{}, false
+	return ledger.Linger{}, false
 }
 
 func latestEvent(t *testing.T, b *Broker, ctx context.Context, kind, id string) (map[string]any, bool) {
@@ -559,7 +560,7 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	asked := launcher.closes()[0].id
 	subject := map[string]string{"GUID-A": first, "GUID-B": second}[asked]
 	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCloseChild, subject)
-	if len(effects) != 1 || effects[0].State != store.EffectUnknown {
+	if len(effects) != 1 || effects[0].State != ledger.EffectUnknown {
 		t.Fatalf("the unanswered close was recorded as %+v", effects)
 	}
 	b.CloseLingers(ctx, both)

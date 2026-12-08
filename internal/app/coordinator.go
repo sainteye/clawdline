@@ -11,6 +11,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -122,7 +124,7 @@ func (s Seen) sourceOf(terminal string) string {
 
 // State is the role as one reading sees it.
 type State struct {
-	Status   store.CoordinatorStatus
+	Status   ledger.CoordinatorStatus
 	Record   *coordinator.Record
 	Liveness coordinator.Liveness
 	Seen     Seen
@@ -176,7 +178,7 @@ func (c *Coordinator) Register(ctx context.Context, conversation string) (State,
 	if err != nil {
 		return State{}, false, err
 	}
-	if st.Status == store.CoordinatorCorrupt || st.Status == store.CoordinatorUnsupported {
+	if st.Status == ledger.CoordinatorCorrupt || st.Status == ledger.CoordinatorUnsupported {
 		return st, false, RoleRefusal{Status: http.StatusConflict, Code: "coordinator_store_invalid",
 			Message: "The stored role is not a record this daemon can vouch for (" + string(st.Status) +
 				"); it is left as it is for a person to look at, and nothing was registered.", RawMessage: true}
@@ -212,14 +214,14 @@ func (c *Coordinator) Register(ctx context.Context, conversation string) (State,
 	next.SessionLabel, next.CWD = live.Label, live.CWD
 	payload, _ := json.Marshal(map[string]any{"id": next.ID, "session": next.ConversationID, "terminal": next.TerminalID})
 	if err := c.Store.Tasks.Coord.CommitCoordinator(ctx, nil, next,
-		[]store.Event{{Kind: "coordinator.registered", Subject: next.ID, Payload: payload}}); err != nil {
-		if errors.Is(err, store.ErrCoordinatorExists) {
+		[]ledger.Event{{Kind: "coordinator.registered", Subject: next.ID, Payload: payload}}); err != nil {
+		if errors.Is(err, ledger.ErrCoordinatorExists) {
 			return st, false, RoleRefusal{Status: http.StatusConflict, Code: "coordinator_exists",
 				Message: "Another session registered the role while this one was being decided."}
 		}
 		return st, false, coordinatorStoreRefusal(err)
 	}
-	st.Record, st.Status, st.Liveness = &next, store.CoordinatorReady, coordinator.Online
+	st.Record, st.Status, st.Liveness = &next, ledger.CoordinatorReady, coordinator.Online
 	return st, true, nil
 }
 
@@ -231,7 +233,7 @@ func (c *Coordinator) Rebind(ctx context.Context, expectID string, expectGenerat
 	if err != nil {
 		return State{}, false, err
 	}
-	if st.Status == store.CoordinatorCorrupt || st.Status == store.CoordinatorUnsupported {
+	if st.Status == ledger.CoordinatorCorrupt || st.Status == ledger.CoordinatorUnsupported {
 		return st, false, RoleRefusal{Status: http.StatusConflict, Code: "coordinator_store_invalid",
 			Message: "The stored role is not a record this daemon can vouch for; nothing was moved."}
 	}
@@ -258,9 +260,9 @@ func (c *Coordinator) Rebind(ctx context.Context, expectID string, expectGenerat
 	next.SessionLabel, next.CWD = live.Label, live.CWD
 	payload, _ := json.Marshal(map[string]any{"id": next.ID, "generation": next.Generation,
 		"from": st.Record.ConversationID, "to": next.ConversationID, "terminal": next.TerminalID})
-	err = c.Store.Tasks.Coord.CommitCoordinator(ctx, &store.CoordinatorExpect{ID: expectID, Generation: expectGeneration}, next,
-		[]store.Event{{Kind: "coordinator.rebound", Subject: next.ID, Payload: payload}})
-	if errors.Is(err, store.ErrConflict) {
+	err = c.Store.Tasks.Coord.CommitCoordinator(ctx, &ledger.CoordinatorExpect{ID: expectID, Generation: expectGeneration}, next,
+		[]ledger.Event{{Kind: "coordinator.rebound", Subject: next.ID, Payload: payload}})
+	if errors.Is(err, ledger.ErrConflict) {
 		return st, false, RoleRefusal{Status: http.StatusConflict, Code: "coordinator_generation_mismatch",
 			Message: "The role moved while this rebind was being decided; read it again."}
 	}
@@ -289,7 +291,7 @@ func (c *Coordinator) refusal(err error, st State) error {
 }
 
 func coordinatorStoreRefusal(err error) error {
-	if errors.Is(err, store.ErrBusy) {
+	if errors.Is(err, receipt.ErrBusy) {
 		return RoleRefusal{Status: http.StatusServiceUnavailable, Code: "orchestrator_store_busy",
 			Message: "Another writer held the store longer than this one waits; nothing was changed. Retry.",
 			Extra:   map[string]any{"retry_after": 1}}

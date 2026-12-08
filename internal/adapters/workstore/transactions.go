@@ -3,8 +3,7 @@ package workstore
 import (
 	"context"
 	"database/sql"
-
-	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // WorkV2Tx exposes scoped operations that share one SQL transaction,
@@ -19,7 +18,7 @@ type workV2State struct {
 	// added records files written before commit. dropped records files removed
 	// once their rows have committed.
 	added, dropped []imageRef
-	changes        []WorkV2Change
+	changes        []domainledger.WorkV2Change
 }
 
 type ItemTx struct{ *workV2State }
@@ -63,8 +62,8 @@ type InterventionTx struct{ *workV2State }
 func (t *WorkV2Tx) Interventions() *InterventionTx { return &InterventionTx{t.workV2State} }
 
 type LandingTx interface {
-	RecordRootLanding(ledger.RootLanding) (ledger.RootLanding, error)
-	RootLandings(workID string) ([]ledger.RootLanding, error)
+	RecordRootLanding(domainledger.RootLanding) (domainledger.RootLanding, error)
+	RootLandings(workID string) ([]domainledger.RootLanding, error)
 }
 
 func (t *WorkV2Tx) Landings() LandingTx {

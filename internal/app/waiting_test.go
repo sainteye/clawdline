@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/notificationrule"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -59,7 +60,7 @@ func (r *waitingRig) at(d time.Duration, rows ...session.Session) int {
 }
 
 // pushes is every push recorded for a session, from the store.
-func (r *waitingRig) pushes(s session.Session) []store.Effect {
+func (r *waitingRig) pushes(s session.Session) []ledger.Effect {
 	r.t.Helper()
 	got, err := r.st.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectWaitingPush, WaitingKey(s))
 	if err != nil {
@@ -482,21 +483,21 @@ type faultyWaitingStore struct {
 
 var errInjected = errors.New("injected store failure")
 
-func (f *faultyWaitingStore) AppendWithEffects(ctx context.Context, ev store.Event, ef ...store.Effect) ([]int64, error) {
+func (f *faultyWaitingStore) AppendWithEffects(ctx context.Context, ev ledger.Event, ef ...ledger.Effect) ([]int64, error) {
 	if f.failIntent {
 		return nil, errInjected
 	}
 	return f.Store.AppendWithEffects(ctx, ev, ef...)
 }
 
-func (f *faultyWaitingStore) Append(ctx context.Context, e store.Event) error {
+func (f *faultyWaitingStore) Append(ctx context.Context, e ledger.Event) error {
 	if f.failAppend {
 		return errInjected
 	}
 	return f.Store.Append(ctx, e)
 }
 
-func (f *faultyWaitingStore) LatestEvents(ctx context.Context, kind string, subjects []string) (map[string]store.Event, error) {
+func (f *faultyWaitingStore) LatestEvents(ctx context.Context, kind string, subjects []string) (map[string]ledger.Event, error) {
 	if f.failRead {
 		return nil, errInjected
 	}

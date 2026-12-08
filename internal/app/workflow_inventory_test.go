@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"path/filepath"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestWorkflowReconciliationContinuesAfterACorruptSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(path, store.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(path, sqlitedb.DBFile))
 	if err != nil {
 		t.Fatal(err)
 	}

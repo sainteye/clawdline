@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -27,7 +28,7 @@ func TestTaskDetailSaysExpiredArtifactsAndKeepsTheSummary(t *testing.T) {
 		CreatedAt: ended.Add(-time.Hour), FinishedAt: ended, TimeoutMinutes: 60,
 		Result: &taskdir.Result{Protocol: orchestrator.Protocol, TaskID: id, Status: "success",
 			Summary: "The delivered summary", Artifacts: []string{"artifacts/report.md"}}}
-	if _, err := s.store.Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: id, Project: r.ProjectDir, Assistant: r.Assistant,
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: id, Project: r.ProjectDir, Assistant: r.Assistant,
 		State: string(r.State), CreatedAt: r.CreatedAt, UpdatedAt: ended, SecretHash: orchestrator.HashSecret("fixture"),
 		Record: r.Encode()}, nil); err != nil {
 		t.Fatal(err)
@@ -54,7 +55,7 @@ func TestTaskDetailSaysExpiredArtifactsAndKeepsTheSummary(t *testing.T) {
 		t.Fatalf("before expiry: %+v", got)
 	}
 	removedAt := ended.Add(31 * 24 * time.Hour)
-	if _, err := proposalstore.NewHandover(s.store.DB()).MarkReclaim(ctx, store.Reclaim{Task: id, Subject: orchestrator.ReclaimTaskArtifacts,
+	if _, err := proposalstore.NewHandover(s.store.DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: orchestrator.ReclaimTaskArtifacts,
 		Outcome: orchestrator.ReclaimRemoved, Reason: orchestrator.WhyArtifactRetention, Bytes: 4096, LastAt: removedAt}, nil); err != nil {
 		t.Fatal(err)
 	}

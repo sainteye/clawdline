@@ -1,7 +1,5 @@
 package daemon
 
-import ()
-
 import (
 	"context"
 	"encoding/json"
@@ -20,7 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
@@ -29,6 +27,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
@@ -142,7 +141,7 @@ func intSessAutoCloseInsertTask(t *testing.T, s *Server, p *intSessPane, repo, w
 		edit(&r)
 	}
 	raw, _ := json.Marshal(r)
-	if _, err := s.store.Tasks.Broker.CreateBrokerTask(t.Context(), store.BrokerRow{ID: id, Project: repo, Repository: repo,
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(t.Context(), ledger.BrokerRow{ID: id, Project: repo, Repository: repo,
 		Assistant: r.Assistant, State: string(r.State), Record: raw, CreatedAt: now, UpdatedAt: now,
 		SecretHash: orchestrator.HashSecret(intSessAutoCloseTaskSecret)}, nil); err != nil {
 		t.Fatal(err)
@@ -346,7 +345,7 @@ func TestIntSessWorkAutoCloseRootNeedsCurrentReportAndLanding(t *testing.T) {
 	intSessAutoCloseGit(t, repo, "branch", "-m", "master")
 	a := intSessBotRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000009")
 	now := time.Now()
-	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		var r orchestrator.RootAssignment
 		if err := json.Unmarshal(o.Record, &r); err != nil {
 			return nil, nil, err
@@ -383,7 +382,7 @@ func TestIntSessWorkAutoCloseRootNeedsCurrentReportAndLanding(t *testing.T) {
 	if err := json.Unmarshal(events[p.s.ID].Payload, &report); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		var assignment orchestrator.RootAssignment
 		if err := json.Unmarshal(o.Record, &assignment); err != nil {
 			return nil, nil, err
@@ -538,7 +537,7 @@ func TestIntSessWorkAutoCloseReadOnlyRootClosesWithoutLandedCommit(t *testing.T)
 				p.s.CWD = repo
 			}
 			a := intSessBotRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000011")
-			if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+			if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 				var r orchestrator.RootAssignment
 				if err := json.Unmarshal(o.Record, &r); err != nil {
 					return nil, nil, err
@@ -561,7 +560,7 @@ func TestIntSessWorkAutoCloseReadOnlyRootClosesWithoutLandedCommit(t *testing.T)
 			if err := json.Unmarshal(events[p.s.ID].Payload, &report); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+			if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 				var assignment orchestrator.RootAssignment
 				if err := json.Unmarshal(o.Record, &assignment); err != nil {
 					return nil, nil, err

@@ -11,7 +11,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -85,7 +87,7 @@ func sent(t *testing.T, st *store.Store, id, workID, kind, owner string, at time
 // owes gives a task its root's to-do, as the broker would.
 func owes(t *testing.T, st *store.Store, task, workID, owner string, at time.Time) {
 	t.Helper()
-	_, _, err := st.Tasks.Broker.UpdateBrokerTask(context.Background(), task, func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
+	_, _, err := st.Tasks.Broker.UpdateBrokerTask(context.Background(), task, func(tx *taskstore.Tx, _ ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		return nil, tx.Todos().PutTodo(work.Todo{ID: work.TodoID(work.OriginDispatch, task), Origin: work.OriginDispatch,
 			Task: task, WorkID: workID, Title: "task " + task[len(task)-2:], Project: "/p", Owner: owner,
 			State: work.TodoStateOpen, Reason: work.ReasonDispatched, CreatedAt: at, UpdatedAt: at}, nil)
@@ -699,7 +701,7 @@ func TestUnansweredDefaultsStand(t *testing.T) {
 	if got, _ := p.Proposal(ctx, v.Proposal.ID); got.State != work.ProposalExpired {
 		t.Fatalf("after the wait: %+v", got)
 	}
-	if _, err := st.Work.Board.WorkItem(ctx, line); !errors.Is(err, store.ErrNoWork) {
+	if _, err := st.Work.Board.WorkItem(ctx, line); !errors.Is(err, ledger.ErrNoWork) {
 		t.Fatalf("an unanswered proposal made a work item: %v", err)
 	}
 	// A late answer is still a person's answer.
@@ -1010,7 +1012,7 @@ func lands(t *testing.T, st *store.Store, task, workID, owner string, at time.Ti
 	r.State, r.FinishedAt = orchestrator.StateSuccess, at
 	r.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: at, Commit: "abc"}
 	putTask(t, st, r)
-	_, _, err = st.Tasks.Broker.UpdateBrokerTask(context.Background(), task, func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
+	_, _, err = st.Tasks.Broker.UpdateBrokerTask(context.Background(), task, func(tx *taskstore.Tx, _ ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		prev, err := tx.Todos().Todo(work.TodoID(work.OriginDispatch, task))
 		if err != nil {
 			return nil, err

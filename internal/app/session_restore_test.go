@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -19,7 +20,7 @@ type countingStore struct {
 	records, touches int
 }
 
-func (c *countingStore) RecordBoot(ctx context.Context, rd store.BootReading) (int64, error) {
+func (c *countingStore) RecordBoot(ctx context.Context, rd ledger.BootReading) (int64, error) {
 	c.records++
 	return c.Store.RecordBoot(ctx, rd)
 }
@@ -56,13 +57,13 @@ func complete(rows ...session.Session) session.Inventory {
 	return session.Inventory{Complete: true, Sessions: rows}
 }
 
-func recorded(t *testing.T, st RestoreStore, boot string) map[string]store.RestoreRow {
+func recorded(t *testing.T, st RestoreStore, boot string) map[string]ledger.RestoreRow {
 	t.Helper()
 	rows, err := st.RestoreRows(context.Background(), boot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]store.RestoreRow{}
+	out := map[string]ledger.RestoreRow{}
 	for _, r := range rows {
 		out[r.ConversationID] = r
 	}
@@ -301,7 +302,7 @@ func TestRestoreWithNoBootIdRecordsNothingAndSaysUnavailable(t *testing.T) {
 		t.Fatalf("offer = %+v, %v", offer, err)
 	}
 	results, err := r.Restore(context.Background(), []string{"c-1"}, complete(),
-		func(context.Context, store.RestoreRow) (Started, error) {
+		func(context.Context, ledger.RestoreRow) (Started, error) {
 			t.Fatal("a restore with no boot id opened something")
 			return Started{}, nil
 		})
@@ -332,7 +333,7 @@ func TestRestorableIsThePreviousBootLessAnsweredAndLiveRows(t *testing.T) {
 		t.Fatalf("same boot offered = %+v, %v", same, err)
 	}
 
-	if _, err := st.ResolveRestore(ctx, "boot-before", []string{"c-2"}, store.RestoreDismissed, clock); err != nil {
+	if _, err := st.ResolveRestore(ctx, "boot-before", []string{"c-2"}, ledger.RestoreDismissed, clock); err != nil {
 		t.Fatal(err)
 	}
 	offer, err := after.Restorable(ctx, complete(claudeRow("%40", "c-3")))
@@ -349,7 +350,7 @@ func TestRestoreOpensEachRowThroughResumeAndAnswersTypedFailures(t *testing.T) {
 		claudeRow("%3", "gone-conv"), claudeRow("%4", "broken"), claudeRow("%5", "busy"))
 	ctx := context.Background()
 	var asked []string
-	resume := func(_ context.Context, row store.RestoreRow) (Started, error) {
+	resume := func(_ context.Context, row ledger.RestoreRow) (Started, error) {
 		asked = append(asked, row.ConversationID)
 		switch row.ConversationID {
 		case "ok":
@@ -389,7 +390,7 @@ func TestRestoreOpensEachRowThroughResumeAndAnswersTypedFailures(t *testing.T) {
 		t.Fatalf("resume was asked for %v; a row not on offer must not be opened, and a repeat once", asked)
 	}
 	rows := recorded(t, st, "boot-before")
-	if rows["ok"].Resolution != store.RestoreRestored || rows["broken"].Resolution != "" {
+	if rows["ok"].Resolution != ledger.RestoreRestored || rows["broken"].Resolution != "" {
 		t.Fatalf("resolutions: ok=%q broken=%q", rows["ok"].Resolution, rows["broken"].Resolution)
 	}
 	// Restored is no longer offered.

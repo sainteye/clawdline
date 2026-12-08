@@ -3,9 +3,8 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"testing"
-
-	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
 func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
@@ -25,7 +24,7 @@ func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 		name string
 		kind string
 		body any
-		run  func(context.Context, *Broker, store.Effect) effectResult
+		run  func(context.Context, *Broker, ledger.Effect) effectResult
 	}{
 		{"waiting", EffectWaitingPush, WaitingPush{Key: "stop", Title: "answer", Body: "question"}, runWaitingPush},
 		{"board done", EffectWorkItemCompletedPush, WorkItemCompletedPush{WorkID: "item", Title: "done", Body: "finished"}, runWorkItemCompletedPush},
@@ -37,11 +36,11 @@ func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			e := store.Effect{Kind: row.kind, Payload: payload}
+			e := ledger.Effect{Kind: row.kind, Payload: payload}
 			if row.kind == EffectWorkItemCompletedPush {
 				e.Subject = "item"
 			}
-			if got := row.run(context.Background(), b, e); got.State != store.EffectDone || got.Outcome != "disabled_by_user" {
+			if got := row.run(context.Background(), b, e); got.State != ledger.EffectDone || got.Outcome != "disabled_by_user" {
 				t.Fatalf("disabled event = %+v", got)
 			}
 		})

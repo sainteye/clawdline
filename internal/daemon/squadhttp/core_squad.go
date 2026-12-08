@@ -27,8 +27,8 @@ type Core struct {
 	PlaceList func(context.Context) []projects.Place
 }
 
-func squadLimits() store.SquadLimits {
-	return store.SquadLimits{
+func squadLimits() squadstore.SquadLimits {
+	return squadstore.SquadLimits{
 		Entities:     httptransport.CapacityLimit(capacity.SquadEntities),
 		SettingsRows: httptransport.CapacityLimit(capacity.SquadSettingsRows),
 		Receipts:     httptransport.CapacityLimit(capacity.SquadReceipts),
@@ -91,8 +91,8 @@ func (c *Core) Catalog(ctx context.Context) (squad.Catalog, error) {
 	return out, nil
 }
 
-func squadRows(rows []store.SquadSettingRow) (map[string]store.SquadSettingRow, error) {
-	out := map[string]store.SquadSettingRow{}
+func squadRows(rows []squadstore.SquadSettingRow) (map[string]squadstore.SquadSettingRow, error) {
+	out := map[string]squadstore.SquadSettingRow{}
 	for _, row := range rows {
 		if !json.Valid(row.Payload) {
 			return nil, errors.New("invalid setting payload")
@@ -102,7 +102,7 @@ func squadRows(rows []store.SquadSettingRow) (map[string]store.SquadSettingRow, 
 	return out, nil
 }
 
-func squadOverrideRow(row store.SquadSettingRow) (squad.Override, error) {
+func squadOverrideRow(row squadstore.SquadSettingRow) (squad.Override, error) {
 	if row.Version == 0 {
 		return squad.Override{}, nil
 	}
@@ -111,7 +111,7 @@ func squadOverrideRow(row store.SquadSettingRow) (squad.Override, error) {
 	return v, err
 }
 
-func squadMotionRow(row store.SquadSettingRow) (squad.MotionOverride, error) {
+func squadMotionRow(row squadstore.SquadSettingRow) (squad.MotionOverride, error) {
 	if row.Version == 0 {
 		return squad.MotionOverride{}, nil
 	}
@@ -157,7 +157,7 @@ func (c *Core) Effective(ctx context.Context, scope projects.Scope, placeID stri
 	if err != nil {
 		return squad.Effective{}, err
 	}
-	project := map[string]store.SquadSettingRow{}
+	project := map[string]squadstore.SquadSettingRow{}
 	if scope.ID != "global" {
 		rows, err := squadstore.New(c.Store.DB()).SquadSettings(ctx, scope.ID)
 		if err != nil {

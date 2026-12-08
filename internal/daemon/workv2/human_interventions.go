@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -220,12 +221,12 @@ func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request
 		return b
 	}
 	language := s.runtime.ProductLanguage()
-	effect := func(v work.HumanIntervention) store.Effect {
+	effect := func(v work.HumanIntervention) ledger.Effect {
 		payload, _ := json.Marshal(orchestrator.HumanInterventionPush{NoteID: v.ID, Terminal: v.TargetSession,
 			Title: productcopy.Format(language, "note.title", nil),
 			Body:  productcopy.Format(language, "note.body", map[string]string{"title": v.Title}),
 			Tag:   "human-intervention-" + v.ID})
-		return store.Effect{Kind: orchestrator.EffectHumanInterventionPush, Subject: v.ID, Payload: payload}
+		return ledger.Effect{Kind: orchestrator.EffectHumanInterventionPush, Subject: v.ID, Payload: payload}
 	}
 	_, response, effectID, err := s.humanInterventions().CreateWithEffect(r.Context(), body, k, answer, effect)
 	if err != nil {

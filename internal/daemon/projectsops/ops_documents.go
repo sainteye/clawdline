@@ -13,12 +13,13 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	domain "github.com/sainteye/clawdline/internal/domain/opsdocs"
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -176,7 +177,7 @@ func (s *Service) opsWrite(w http.ResponseWriter, r *http.Request, do func(http.
 		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "The Ops change is too large.")
 		return
 	}
-	receipt := store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
+	receipt := domainreceipt.Key{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
 	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, receipt, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), body),
 		func(status int) bool { return status != http.StatusTooManyRequests && status < 500 },
 		func(w http.ResponseWriter) { do(w, body) })

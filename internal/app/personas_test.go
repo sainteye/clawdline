@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -175,7 +176,7 @@ func TestARestoredSessionComesBackAsItsPersona(t *testing.T) {
 		t.Fatalf("recorded: %+v / %+v", rows["p-1"], rows["p-2"])
 	}
 	handed := map[string]string{}
-	resume := func(_ context.Context, row store.RestoreRow) (Started, error) {
+	resume := func(_ context.Context, row ledger.RestoreRow) (Started, error) {
 		handed[row.ConversationID] = row.Persona
 		return Started{ID: "%9", Backend: "tmux"}, nil
 	}

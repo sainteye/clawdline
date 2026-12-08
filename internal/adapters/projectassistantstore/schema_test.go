@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	host "github.com/sainteye/clawdline/internal/adapters/store"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -327,7 +328,7 @@ func TestExistingHostStoreContinuesAcrossFeatureReinstall(t *testing.T) {
 		original.Close()
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(dir, host.DBFile))
+	db, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
 	if err != nil {
 		original.Close()
 		t.Fatal(err)

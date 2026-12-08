@@ -13,12 +13,13 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -220,7 +221,7 @@ func (s *Service) StartCoordinator(w http.ResponseWriter, r *http.Request, assis
 }
 
 func machineStartBlock(st app.State, stateDir string) string {
-	if st.Status == store.CoordinatorCorrupt || st.Status == store.CoordinatorUnsupported {
+	if st.Status == ledger.CoordinatorCorrupt || st.Status == ledger.CoordinatorUnsupported {
 		return "coordinator_store_invalid"
 	}
 	if st.Record != nil && st.Liveness != coordinator.Offline {

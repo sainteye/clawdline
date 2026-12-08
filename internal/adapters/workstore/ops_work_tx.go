@@ -4,6 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/opsdocs"
 )
 
@@ -40,7 +41,7 @@ func (t *OpsTx) InsertOpsEntry(e opsdocs.Entry) error {
 		return err
 	}
 	if n >= opsdocs.EntriesPerProjectLimit {
-		return ErrOpsFull
+		return ledger.ErrOpsFull
 	}
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO ops_entries (`+usagestore.OpsEntryColumns+`)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, e.ID, e.ProjectKey, e.Kind, e.Title, e.TitleSource, e.Collection,
@@ -61,7 +62,7 @@ func (t *OpsTx) PutOpsEntry(e opsdocs.Entry) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrNoOps
+		return ledger.ErrNoOps
 	}
 	t.wrote++
 	return nil
@@ -73,7 +74,7 @@ func (t *OpsTx) DeleteOpsEntry(id string) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrNoOps
+		return ledger.ErrNoOps
 	}
 	if _, err := t.tx.ExecContext(t.ctx, `DELETE FROM ops_pending_renames WHERE entry_id=?`, id); err != nil {
 		return err
@@ -92,7 +93,7 @@ func (t *OpsTx) InsertOpsCollection(c opsdocs.Collection, now int64) (opsdocs.Co
 		return c, err
 	}
 	if n >= opsdocs.CollectionsPerProjectLimit {
-		return c, ErrOpsFull
+		return c, ledger.ErrOpsFull
 	}
 	if last.Valid {
 		c.Position = last.Int64 + 1
@@ -112,7 +113,7 @@ func (t *OpsTx) PutOpsCollection(c opsdocs.Collection, now int64) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrNoOps
+		return ledger.ErrNoOps
 	}
 	t.wrote++
 	return nil
@@ -134,7 +135,7 @@ func (t *OpsTx) DeleteOpsCollection(c opsdocs.Collection, now int64) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrNoOps
+		return ledger.ErrNoOps
 	}
 	t.wrote++
 	return nil

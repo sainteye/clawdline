@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
 )
 
@@ -457,7 +458,7 @@ func TestArchiveInactiveSessionBoardRechecksTheRosterAndHandoff(t *testing.T) {
 	}
 	witness := read()
 	tryArchive(witness, false)
-	if _, err := proposalstore.NewHandover(st.DB()).UpdateOpened(ctx, proposalstore.TableHandoffs, handoffID, func(h proposalstore.Opened) (*proposalstore.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(st.DB()).UpdateOpened(ctx, proposalstore.TableHandoffs, handoffID, func(h proposalstore.Opened) (*proposalstore.Opened, []ledger.Event, error) {
 		h.Record = json.RawMessage(`{"board_transferred_at":1000,"session_boards":{"boards":["` + id + `"]}}`)
 		return &h, nil, nil
 	}); err != nil {

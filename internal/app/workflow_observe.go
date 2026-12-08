@@ -3,8 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -53,7 +53,7 @@ func ReconcileWorkflowLaunches(ctx context.Context, st WorkflowObservationReposi
 }
 
 type WorkflowObservationRepository interface {
-	WorkflowLaunchByID(ctx context.Context, id string) (store.WorkflowLaunch, bool, error)
+	WorkflowLaunchByID(ctx context.Context, id string) (ledger.WorkflowLaunch, bool, error)
 	RecordWorkflowTerminal(ctx context.Context, launchID, terminalID string) error
 	BindWorkflowConversation(ctx context.Context, launchID, terminalID, conversationID string) error
 }

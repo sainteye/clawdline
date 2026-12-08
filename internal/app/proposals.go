@@ -13,6 +13,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -203,15 +205,15 @@ func participationRefusal(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, store.ErrProposalsFull):
+	case errors.Is(err, ledger.ErrProposalsFull):
 		return workRefusal(429, "proposals_full",
 			"The \"to confirm\" area holds as many proposals as this machine keeps waiting; nothing was recorded. The work stays with its to-dos.")
-	case errors.Is(err, store.ErrDecisionsFull):
+	case errors.Is(err, ledger.ErrDecisionsFull):
 		return workRefusal(429, "decisions_full",
 			"As many decisions wait for a person as this machine keeps; nothing was recorded. Decide it in the session, or wait for one to be answered.")
-	case errors.Is(err, store.ErrNoProposal):
+	case errors.Is(err, ledger.ErrNoProposal):
 		return workRefusal(404, "proposal_not_found", "No proposal has that id.")
-	case errors.Is(err, store.ErrNoDecision):
+	case errors.Is(err, ledger.ErrNoDecision):
 		return workRefusal(404, "decision_not_found", "No decision has that id.")
 	}
 	return storeRefusal(err)
@@ -264,9 +266,9 @@ type ProposalView struct {
 }
 
 // ProposalFiler files a route's answer inside the change's transaction.
-type ProposalFiler func(ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool)
+type ProposalFiler func(ProposalView) (receipt.Key, receipt.Answer, bool)
 
-func mergeRows(rows []store.BrokerRow, more []store.BrokerRow) []store.BrokerRow {
+func mergeRows(rows []ledger.BrokerRow, more []ledger.BrokerRow) []ledger.BrokerRow {
 	seen := map[string]bool{}
 	for _, r := range rows {
 		seen[r.ID] = true
@@ -336,21 +338,21 @@ func validateProposalRequest(req *ProposalRequest) (leftover, needsUser bool, ef
 	return leftover, needsUser, effects, nil
 }
 
-func resolveProposalTaskLine(tx *store.WorkTx, req ProposalRequest, workID string) (string, *lineBinding, store.BrokerRow, error) {
+func resolveProposalTaskLine(tx *store.WorkTx, req ProposalRequest, workID string) (string, *lineBinding, ledger.BrokerRow, error) {
 	row, err := tx.BrokerTask(req.TaskID)
-	if errors.Is(err, store.ErrNoTask) {
-		return "", nil, store.BrokerRow{}, workRefusal(404, "task_not_found", "No broker task has that id.")
+	if errors.Is(err, ledger.ErrNoTask) {
+		return "", nil, ledger.BrokerRow{}, workRefusal(404, "task_not_found", "No broker task has that id.")
 	}
 	if err != nil {
-		return "", nil, store.BrokerRow{}, err
+		return "", nil, ledger.BrokerRow{}, err
 	}
 	r, err := orchestrator.Decode(row.Record)
 	if err != nil {
-		return "", nil, store.BrokerRow{}, workRefusal(409, "facts_unknown", "That task's record could not be read; nothing was recorded.")
+		return "", nil, ledger.BrokerRow{}, workRefusal(409, "facts_unknown", "That task's record could not be read; nothing was recorded.")
 	}
-	facts, _ := Facts([]store.BrokerRow{row})
+	facts, _ := Facts([]ledger.BrokerRow{row})
 	if facts[0].Owner != req.Session {
-		return "", nil, store.BrokerRow{}, workRefusal(409, "not_the_root",
+		return "", nil, ledger.BrokerRow{}, workRefusal(409, "not_the_root",
 			"A line of work is proposed for the root it belongs to, and that task's root is another session.")
 	}
 	var bind *lineBinding
@@ -359,7 +361,7 @@ func resolveProposalTaskLine(tx *store.WorkTx, req ProposalRequest, workID strin
 	case bound && workID == "":
 		workID = line
 	case bound && line != workID:
-		return "", nil, store.BrokerRow{}, workRefusalRaw(409, "work_id_mismatch", "That task is on another line of work ("+line+").")
+		return "", nil, ledger.BrokerRow{}, workRefusalRaw(409, "work_id_mismatch", "That task is on another line of work ("+line+").")
 	case bound:
 	case workID != "":
 		// The root names the line this unbound task is part of.
@@ -370,7 +372,7 @@ func resolveProposalTaskLine(tx *store.WorkTx, req ProposalRequest, workID strin
 		// other work the root chose to propose begins its own.
 		earlier, err := tx.PriorProposals("", r.ID)
 		if err != nil {
-			return "", nil, store.BrokerRow{}, err
+			return "", nil, ledger.BrokerRow{}, err
 		}
 		if named := work.ProposedLine(earlier, r.ID); named != "" {
 			line, from = named, work.WorkProposal
@@ -423,9 +425,9 @@ func collectProposalSubjectFacts(tx *store.WorkTx, req ProposalRequest, leftover
 		}
 		return out, nil
 	}
-	rows := []store.BrokerRow{}
+	rows := []ledger.BrokerRow{}
 	if req.TaskID != "" {
-		var row store.BrokerRow
+		var row ledger.BrokerRow
 		var err error
 		out.workID, out.bind, row, err = resolveProposalTaskLine(tx, req, out.workID)
 		if err != nil {
@@ -497,7 +499,7 @@ func (p *Participation) Propose(ctx context.Context, req ProposalRequest, file P
 		bind = sub.bind
 		item, err := tx.Item(sub.workID)
 		hasItem := err == nil
-		if err != nil && !errors.Is(err, store.ErrNoWork) {
+		if err != nil && !errors.Is(err, ledger.ErrNoWork) {
 			return err
 		}
 		inTurn, inDay, err := tx.AskCounts(req.Session, heard, p.Proposals.DayStart(now))
@@ -524,7 +526,7 @@ func (p *Participation) Propose(ctx context.Context, req ProposalRequest, file P
 		case prop.Ask:
 			prop.Question = work.Question(prop.Title, sub.signals, effects)
 		}
-		proposalLimit := limitOr(p.ProposalLimit, store.ProposalOpenLimit)
+		proposalLimit := limitOr(p.ProposalLimit, ledger.ProposalOpenLimit)
 		if leftover && !needsUser {
 			// A named unfinished thing needs no bookkeeping decision. Keep the
 			// proposal as the durable provenance and duplicate guard, but close
@@ -549,7 +551,7 @@ func (p *Participation) Propose(ctx context.Context, req ProposalRequest, file P
 			item.Acceptance = sub.leftoverAcceptance
 			change.Trigger = "leftover_backlog"
 			change.Evidence["default"] = "backlog"
-			if err := tx.Create(item, store.MoveOf(item.ID, change, now), p.Board.openLimit()); err != nil {
+			if err := tx.Create(item, ledger.MoveOf(item.ID, change, now), p.Board.openLimit()); err != nil {
 				return err
 			}
 			v := p.Board.view(item, nil, 0)
@@ -586,7 +588,7 @@ type leftoverSubjectRow struct {
 // root's to raise.
 func leftoverSubject(tx *store.WorkTx, req ProposalRequest) (leftoverSubjectRow, error) {
 	row, err := tx.BrokerTask(req.TaskID)
-	if errors.Is(err, store.ErrNoTask) {
+	if errors.Is(err, ledger.ErrNoTask) {
 		return leftoverSubjectRow{}, workRefusal(404, "task_not_found", "No broker task has that id.")
 	}
 	if err != nil {
@@ -597,7 +599,7 @@ func leftoverSubject(tx *store.WorkTx, req ProposalRequest) (leftoverSubjectRow,
 		return leftoverSubjectRow{}, workRefusal(409, "facts_unknown",
 			"That task's record could not be read; nothing was recorded.")
 	}
-	facts, _ := Facts([]store.BrokerRow{row})
+	facts, _ := Facts([]ledger.BrokerRow{row})
 	if facts[0].Owner != req.Session {
 		return leftoverSubjectRow{}, workRefusal(409, "not_the_root",
 			"A leftover is raised for the root the delivery belongs to, and that task's root is another session.")
@@ -729,7 +731,7 @@ func (p *Participation) Answer(ctx context.Context, id string, answer work.Answe
 				// and the item is where it already is.
 				v := p.Board.view(existing, facts, unknown)
 				out.Item = &v
-			case errors.Is(err, store.ErrNoWork):
+			case errors.Is(err, ledger.ErrNoWork):
 				if unknown > 0 {
 					return workRefusal(409, "facts_unknown",
 						"A task of this line of work could not be read; nothing was done.")
@@ -741,7 +743,7 @@ func (p *Participation) Answer(ctx context.Context, id string, answer work.Answe
 				if via != nil {
 					change.Evidence["run"] = via.Evidence()
 				}
-				if err := tx.Create(item, store.MoveOf(item.ID, change, now), p.Board.openLimit()); err != nil {
+				if err := tx.Create(item, ledger.MoveOf(item.ID, change, now), p.Board.openLimit()); err != nil {
 					return err
 				}
 				v := p.Board.view(item, facts, 0)
@@ -829,7 +831,7 @@ func (p *Participation) ResolveProposal(ctx context.Context, id, resolution, evi
 			change.Evidence["proposal"] = prev.ID
 			change.Evidence["resolution_evidence"] = strings.TrimSpace(evidence)
 			closed := change.Apply(item, now)
-			if err := tx.Put(item, closed, store.MoveOf(item.ID, change, now)); err != nil {
+			if err := tx.Put(item, closed, ledger.MoveOf(item.ID, change, now)); err != nil {
 				return err
 			}
 			closed.Version = item.Version + 1
@@ -860,7 +862,7 @@ type ProposalPage struct {
 
 // ProposalList reads one page of proposals, newest first.
 func (p *Participation) ProposalList(ctx context.Context, state work.ProposalState, project, cursor string) (ProposalPage, error) {
-	q := store.ProposalQuery{State: state, Project: project, Limit: WorkPageSize + 1}
+	q := ledger.ProposalQuery{State: state, Project: project, Limit: WorkPageSize + 1}
 	if cursor != "" {
 		at, id, err := parseCreatedCursor(cursor)
 		if err != nil {

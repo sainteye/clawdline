@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -97,15 +98,6 @@ CREATE INDEX IF NOT EXISTS broker_tasks_work ON broker_tasks(json_extract(record
 CREATE INDEX IF NOT EXISTS broker_tasks_also_work ON broker_tasks(created_at, id)
   WHERE json_valid(record) AND json_extract(record, '$.also_work_ids') IS NOT NULL;
 `
-
-// The last index is on the broker's table and is the board's: a task is
-// bound to a work item by the `work_id` its dispatch named (D36), and the
-// sweep asks which tasks name an item. Without it that question reads every
-// task ever dispatched (G33). It is partial on `json_valid` so that a row
-// nobody can decode (D05 ②) is not indexed rather than refused.
-
-// ErrWorkFull is a new item refused at WorkOpenLimit.
-var ErrWorkFull = errors.New("work items full")
 
 func openWork(db *sql.DB) error {
 	if _, err := db.Exec(workSchema); err != nil {
@@ -244,7 +236,7 @@ func (t *WorkTx) Create(it work.Item, m WorkMove, limit int64) error {
 	if n, err := t.OpenCount(); err != nil {
 		return err
 	} else if limit > 0 && n >= limit {
-		return ErrWorkFull
+		return domainledger.ErrWorkFull
 	}
 	if _, err := t.tx.ExecContext(t.ctx,
 		`INSERT INTO work (id, project_id, title, acceptance, created_at, created_by, placed_at, version)
@@ -389,23 +381,12 @@ func (s *BoardStore) WorkBoard(ctx context.Context, project string, since time.T
 	return items, false, nil
 }
 
-// BacklogQuery is one page of the planned Backlog, in its order: ranked
-// first, lowest rank first, then unranked, oldest first.
-type BacklogQuery struct {
-	Project string
-	// After is the last row of the page before, as BacklogCursor wrote it.
-	AfterRank    int64
-	AfterCreated int64
-	AfterID      string
-	Limit        int
-}
-
 // backlogOrderKey is the Backlog's order as one comparable value: a rank, or
 // a number past every rank for the unranked.
 const backlogOrderKey = `COALESCE(k.rank, 9223372036854775807)`
 
 // WorkBacklog reads one page of planned Backlog items.
-func (s *BoardStore) WorkBacklog(ctx context.Context, q BacklogQuery) ([]work.Item, error) {
+func (s *BoardStore) WorkBacklog(ctx context.Context, q domainledger.BacklogQuery) ([]work.Item, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}

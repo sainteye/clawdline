@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -28,8 +29,8 @@ func TestModelCapacityOutboxRechecksItsOwnSwitch(t *testing.T) {
 			},
 		})
 		payload, _ := json.Marshal(WaitingPush{Key: "A|c|model_capacity", Terminal: "A", Title: "Model at capacity: A", Reason: session.ProviderBlockModelCapacity})
-		result := runWaitingPush(context.Background(), b, store.Effect{Payload: payload})
-		if result.State != store.EffectDone || (calls == 1) != enabled {
+		result := runWaitingPush(context.Background(), b, ledger.Effect{Payload: payload})
+		if result.State != ledger.EffectDone || (calls == 1) != enabled {
 			t.Fatalf("enabled %v: calls %d, result %+v", enabled, calls, result)
 		}
 	}
@@ -51,8 +52,8 @@ func TestAWaitingPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 		key := terminal + "|conv"
 		payload, _ := json.Marshal(WaitingPush{Key: key, Terminal: terminal, Title: "等你回答：" + terminal,
 			Body: "停在一個問題上 10 分鐘了。", Tag: "waiting-" + terminal})
-		ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, []store.Event{{Kind: "session.waiting", Subject: key}},
-			[]store.Effect{{Kind: EffectWaitingPush, Subject: key, Payload: payload}})
+		ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, []ledger.Event{{Kind: "session.waiting", Subject: key}},
+			[]ledger.Effect{{Kind: EffectWaitingPush, Subject: key, Payload: payload}})
 		if err != nil || len(ids) != 1 {
 			t.Fatalf("record %s: %v %v", terminal, ids, err)
 		}
@@ -93,10 +94,10 @@ func TestAWaitingPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	}
 	done, _ := later.Tasks.Outbox.Effects(ctx, EffectWaitingPush, "never-begun|conv")
 	unknown, _ := later.Tasks.Outbox.Effects(ctx, EffectWaitingPush, "begun|conv")
-	if len(done) != 1 || done[0].State != store.EffectDone || done[0].Outcome != "pushed" {
+	if len(done) != 1 || done[0].State != ledger.EffectDone || done[0].Outcome != "pushed" {
 		t.Fatalf("the never-begun push: %+v", done)
 	}
-	if len(unknown) != 1 || unknown[0].State != store.EffectUnknown {
+	if len(unknown) != 1 || unknown[0].State != ledger.EffectUnknown {
 		t.Fatalf("the begun push: %+v", unknown)
 	}
 }
@@ -106,15 +107,15 @@ func TestAWaitingPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 func TestAWaitingPushSaysWhatThePushServicesAnswered(t *testing.T) {
 	ctx := context.Background()
 	payload, _ := json.Marshal(WaitingPush{Key: "A|c", Terminal: "A", Title: "等你回答：A", Body: "…", Tag: "waiting-A"})
-	e := store.Effect{ID: 7, Kind: EffectWaitingPush, Subject: "A|c", Payload: payload}
+	e := ledger.Effect{ID: 7, Kind: EffectWaitingPush, Subject: "A|c", Payload: payload}
 	for _, c := range []struct {
 		sent, failed int
 		state        string
 		outcome      string
 	}{
-		{0, 0, store.EffectDone, "not_subscribed"},
-		{0, 2, store.EffectFailed, "no push service accepted it"},
-		{1, 1, store.EffectDone, "pushed"},
+		{0, 0, ledger.EffectDone, "not_subscribed"},
+		{0, 2, ledger.EffectFailed, "no push service accepted it"},
+		{1, 1, ledger.EffectDone, "pushed"},
 	} {
 		b := New(Config{
 			Ledger: &TaskLedger{
@@ -129,10 +130,10 @@ func TestAWaitingPushSaysWhatThePushServicesAnswered(t *testing.T) {
 			t.Fatalf("sent %d failed %d: %+v", c.sent, c.failed, got)
 		}
 	}
-	if got := runWaitingPush(ctx, New(Config{}), e); got.State != store.EffectFailed {
+	if got := runWaitingPush(ctx, New(Config{}), e); got.State != ledger.EffectFailed {
 		t.Fatalf("a daemon that cannot push: %+v", got)
 	}
-	if got := runWaitingPush(ctx, New(Config{}), store.Effect{Payload: []byte(`{}`)}); got.State != store.EffectFailed {
+	if got := runWaitingPush(ctx, New(Config{}), ledger.Effect{Payload: []byte(`{}`)}); got.State != ledger.EffectFailed {
 		t.Fatalf("an effect with no stop: %+v", got)
 	}
 }
@@ -150,9 +151,9 @@ func TestCustomWaitingPushWorksWhenStandardWaitingIsOff(t *testing.T) {
 			}}},
 		},
 	})
-	effect := func(custom bool) store.Effect {
+	effect := func(custom bool) ledger.Effect {
 		body, _ := json.Marshal(WaitingPush{Key: "session-a|conv", Terminal: "session-a", Title: "Waiting", Custom: custom})
-		return store.Effect{Payload: body}
+		return ledger.Effect{Payload: body}
 	}
 	if got := runWaitingPush(context.Background(), b, effect(false)); got.Outcome != "disabled_by_user" {
 		t.Fatalf("standard: %+v", got)

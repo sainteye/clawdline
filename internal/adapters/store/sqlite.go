@@ -25,6 +25,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 type Store struct {
@@ -87,7 +88,7 @@ func openWithMedia(dir string, images *workstore.MediaFiles) (*Store, error) {
 		sqlitedb.WithSchema(schema+schedulestore.LegacySchema, sessionstore.ExecutionSchema),
 		sqlitedb.WithMigration(openStoreSchema),
 		sqlitedb.WithUpkeep(func(db *sql.DB) error {
-			return openUpkeep(db, images, filepath.Join(dir, DBFile))
+			return openUpkeep(db, images, filepath.Join(dir, sqlitedb.DBFile))
 		}),
 	)
 	if err != nil {
@@ -96,7 +97,7 @@ func openWithMedia(dir string, images *workstore.MediaFiles) (*Store, error) {
 	s := &Store{
 		base: base,
 		Work: workstore.New(base, images, workPolicy(), func(ctx context.Context, tx *sql.Tx, wrote *int64) workstore.LandingTx {
-			return taskstore.NewLandingTx(ctx, tx, wrote, WorkV2RootLandingLimit)
+			return taskstore.NewLandingTx(ctx, tx, wrote, domainledger.WorkV2RootLandingLimit)
 		}),
 		Tasks: taskstore.New(base),
 	}
@@ -148,7 +149,7 @@ func openStoreSchema(db *sql.DB) error {
 	if err := workstore.EnsureSchema(db); err != nil {
 		return err
 	}
-	if err := taskstore.MigrateLegacyLandings(db, WorkV2RootLandingLimit); err != nil {
+	if err := taskstore.MigrateLegacyLandings(db, domainledger.WorkV2RootLandingLimit); err != nil {
 		return err
 	}
 	if err := workstore.EnsureInterventionSchema(db); err != nil {
@@ -187,18 +188,17 @@ func openStoreSchema(db *sql.DB) error {
 	return sessionstore.EnsureCodegraphSchema(db)
 }
 
-// ReadConnectionsLimit is the bound registered for the query-only pool.
-const ReadConnectionsLimit = sqlitedb.ReadConnections
-
 // ReadPool is the read-only pool's own account, for the capacity register.
 func (s *Store) ReadPool() sql.DBStats { return s.base.Reader().Stats() }
 
 func (s *Store) Close() error { return s.base.Close() }
 
-func (s *Store) Append(ctx context.Context, e Event) error { return ledger.Append(ctx, s.base, e) }
+func (s *Store) Append(ctx context.Context, e domainledger.Event) error {
+	return ledger.Append(ctx, s.base, e)
+}
 
 // AppendWithEffects records a fact and its notification intents together.
-func (s *Store) AppendWithEffects(ctx context.Context, e Event, effects ...Effect) ([]int64, error) {
+func (s *Store) AppendWithEffects(ctx context.Context, e domainledger.Event, effects ...domainledger.Effect) ([]int64, error) {
 	var ids []int64
 	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
 		if _, err := tx.ExecContext(ctx,

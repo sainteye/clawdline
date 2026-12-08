@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A capacity push is an outbox row like any other, so a daemon that died
@@ -29,8 +30,8 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	owe := func(name, state string) int64 {
 		payload, _ := json.Marshal(CapacityPush{Name: name, State: state, Used: 10, Limit: 10,
 			Title: "容量已滿：" + name, Body: name + " 用了 10／10", Tag: "capacity-" + name})
-		ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, []store.Event{{Kind: "capacity.notify", Subject: name}},
-			[]store.Effect{{Kind: EffectCapacityPush, Subject: name, Payload: payload}})
+		ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, []ledger.Event{{Kind: "capacity.notify", Subject: name}},
+			[]ledger.Effect{{Kind: EffectCapacityPush, Subject: name, Payload: payload}})
 		if err != nil || len(ids) != 1 {
 			t.Fatalf("record %s: %v %v", name, ids, err)
 		}
@@ -74,10 +75,10 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	}
 	sent, _ := later.Tasks.Outbox.Effects(ctx, EffectCapacityPush, "store.db")
 	unknown, _ := later.Tasks.Outbox.Effects(ctx, EffectCapacityPush, "audit.security")
-	if len(sent) != 1 || sent[0].State != store.EffectDone || sent[0].Outcome != "pushed" {
+	if len(sent) != 1 || sent[0].State != ledger.EffectDone || sent[0].Outcome != "pushed" {
 		t.Fatalf("the never-begun push: %+v", sent)
 	}
-	if len(unknown) != 1 || unknown[0].State != store.EffectUnknown {
+	if len(unknown) != 1 || unknown[0].State != ledger.EffectUnknown {
 		t.Fatalf("the begun push: %+v", unknown)
 	}
 	if n, _ := later.EventCount(ctx, "capacity.notify.pushed"); n != 1 {

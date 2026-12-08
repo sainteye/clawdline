@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/workv2"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -72,7 +73,7 @@ func seedDescriptionSteps(tx *store.WorkV2Tx, item work.ItemV2, session string, 
 
 func validateAssignPreconditions(tx *store.WorkV2Tx, id string, prev work.ItemV2, c AssignWorkV2) error {
 	if !VersionHolds(c.ExpectedVersion, prev.Version) {
-		return store.ErrConflict
+		return ledger.ErrConflict
 	}
 	if c.ConvertKind != "" {
 		if c.Claim == nil || c.Claim.Assigned || prev.Kind != work.KindPlan ||
@@ -434,7 +435,7 @@ func (w *WorkSystemV2) Unassign(ctx context.Context, id string, expected int64, 
 			return err
 		}
 		if prev.Version != expected {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		a, err := tx.Assignments().ActiveAssignment(id)
 		if err != nil {
@@ -479,7 +480,7 @@ func (w *WorkSystemV2) ReleaseAtClose(ctx context.Context, id string, expected i
 			return err
 		}
 		if prev.Version != expected {
-			return store.ErrConflict
+			return ledger.ErrConflict
 		}
 		a, err := tx.Assignments().ActiveAssignment(id)
 		if err != nil {

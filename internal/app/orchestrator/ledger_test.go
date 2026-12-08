@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 type countingLedgerStore struct {
@@ -14,7 +15,7 @@ type countingLedgerStore struct {
 	fullScans int
 }
 
-func (s *countingLedgerStore) BrokerTaskHeads(ctx context.Context) ([]store.BrokerHead, error) {
+func (s *countingLedgerStore) BrokerTaskHeads(ctx context.Context) ([]ledger.BrokerHead, error) {
 	s.fullScans++
 	return s.BrokerStorePort.BrokerTaskHeads(ctx)
 }
@@ -32,7 +33,7 @@ func TestAFutureUpdatedAtDoesNotKeepTheLedgerOnFullScans(t *testing.T) {
 	ctx := context.Background()
 	create := func(id string, at time.Time) {
 		t.Helper()
-		row := store.BrokerRow{ID: id, Project: "/repo", Repository: "/repo", Assistant: "claude",
+		row := ledger.BrokerRow{ID: id, Project: "/repo", Repository: "/repo", Assistant: "claude",
 			State: string(StateBriefed), CreatedAt: at, UpdatedAt: at, Record: (Record{ID: id, State: StateBriefed}).Encode()}
 		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, row, nil); err != nil {
 			t.Fatal(err)
