@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/terminals"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 )
 
@@ -84,8 +83,9 @@ type DirectSettings struct {
 // owning terminalManager or directCarrier state.
 type TerminalIngress interface {
 	// Start synchronously initializes the bounded ingress queues and launches
-	// the terminal worker loop. Calling the returned wait function stops the
-	// worker, closes direct peers and terminal connections, and clears queues.
+	// the terminal worker loop. Callers must cancel ctx before calling wait;
+	// wait blocks until workers and in-flight direct tasks finish, closes direct
+	// peers and terminal connections, and clears queues.
 	Start(ctx context.Context) (wait func())
 	// CloseMux closes the shared WebRTC UDP mux when Link.Run exits.
 	CloseMux()
@@ -105,7 +105,6 @@ type TerminalIngress interface {
 	WatchesTerminal(id string) bool
 	DirectWatching() bool
 	AuthenticatedKey(viewer string) ed25519.PublicKey
-	Capacity(name string) capacity.Reading
 }
 
 // TerminalHost exposes the live Cloud link operations needed by the terminal

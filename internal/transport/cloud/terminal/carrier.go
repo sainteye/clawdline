@@ -92,7 +92,8 @@ func (s *Service) handleCarrierOffer(ctx context.Context, svc *terminals.Service
 		refuse(terminal.Refuse(terminal.CodeForbidden, "this device may not open a direct carrier to this machine"))
 		return
 	}
-	previous, err := s.reserveDirectOffer(viewer, true)
+	_, gen := s.currentRun()
+	previous, err := s.reserveDirectOffer(viewer, true, gen)
 	if err != nil {
 		refuse(err)
 		return
@@ -103,11 +104,13 @@ func (s *Service) handleCarrierOffer(ctx context.Context, svc *terminals.Service
 	if previous != nil {
 		s.closeDirectPeer(previous, "its viewer offered a new carrier")
 	}
-	go func() {
-		answer, err := s.answerDirectOffer(viewer, "", true, req.Connection, body.SDP)
+	if !s.spawnRunTask(gen, func(runCtx context.Context, runGen uint64) {
+		answer, err := s.answerDirectOffer(runCtx, runGen, viewer, "", true, req.Connection, body.SDP)
 		if err != nil {
-			s.direct.releaseReservation(viewer)
-			refuse(err)
+			s.direct.releaseReservation(viewer, runGen)
+			if runCtx.Err() == nil {
+				refuse(err)
+			}
 			return
 		}
 		peer := s.direct.peer(viewer)
@@ -116,13 +119,15 @@ func (s *Service) handleCarrierOffer(ctx context.Context, svc *terminals.Service
 			if peer != nil {
 				s.closeDirectPeer(peer, "the carrier answer could not be sealed")
 			}
-			refuse(terminal.Refuse(terminal.CodeUnreachable, "the carrier answer could not be sealed"))
+			if runCtx.Err() == nil {
+				refuse(terminal.Refuse(terminal.CodeUnreachable, "the carrier answer could not be sealed"))
+			}
 			return
 		}
 		// `direct_receipts` is the same offer the terminal's own `direct_offer`
 		// makes: a terminal that borrows this carrier may ask for its everyday
 		// receipts on the channel rather than the relay.
-		if s.publishCarrierAnswer(context.Background(), req.RequestID,
+		if s.publishCarrierAnswer(runCtx, req.RequestID,
 			map[string]any{"carrier": req.Connection, "sdp_sealed": sealed, "direct_receipts": true, "direct_local_network": s.host.DirectLocalNetworkEnabled()},
 			200, "") != nil {
 			if peer != nil {
@@ -131,7 +136,9 @@ func (s *Service) handleCarrierOffer(ctx context.Context, svc *terminals.Service
 			return
 		}
 		s.directAnswerSent(viewer)
-	}()
+	}) {
+		s.direct.releaseReservation(viewer, gen)
+	}
 }
 
 // publishCarrierAnswer puts one carrier answer on this machine's reply channel
@@ -232,6 +239,7 @@ func (s *Service) sendCarrierAtEpoch(viewer, channel string, class domaincloud.C
 	peer.carrierSendMu.Lock()
 	defer peer.carrierSendMu.Unlock()
 
+	pairingRequired := s.host.CarrierPairingRequired(viewer)
 	peer.mu.Lock()
 	if !peer.open || peer.closed {
 		peer.mu.Unlock()
@@ -239,7 +247,7 @@ func (s *Service) sendCarrierAtEpoch(viewer, channel string, class domaincloud.C
 	}
 	// This DTLS channel was authenticated by the signed carrier offer/answer.
 	// A fixed refusal carries no content or authority and needs no content key.
-	if s.host.CarrierPairingRequired(viewer) {
+	if pairingRequired {
 		dc := peer.dc
 		peer.mu.Unlock()
 		peer.sendMu.Lock()

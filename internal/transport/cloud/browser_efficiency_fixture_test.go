@@ -876,7 +876,9 @@ func TestBrowserEfficiencyFixtureSmoke(t *testing.T) {
 	_ = read(c) // read receipt
 	_ = read(c) // initial relay frame
 	const directConn = "AQEBAQEBAQEBAQEBAQEBAQ"
-	d.request(reqBody("rekey_connection", "c6000001-0000-4000-8000-000000000013", directConn, map[string]any{"old_connection": testConnection, "carrier": "direct"}))
+	d.request(reqBody("rekey_connection", "c6000001-0000-4000-8000-000000000013", directConn, map[string]any{
+		"old_connection": testConnection, "carrier": "direct", "direct_receipts": true,
+	}))
 	_ = read(c) // rekey receipt
 	message := browser.next(t)
 	if message.T != "env" {
@@ -890,7 +892,8 @@ func TestBrowserEfficiencyFixtureSmoke(t *testing.T) {
 	if err != nil || !strings.Contains(string(directPlain), "canary-native-direct") {
 		t.Fatalf("direct canary not decrypted: %v %s", err, directPlain)
 	}
-	requestBytes := reqBody("control", "c6000001-0000-4000-8000-000000000002", directConn, map[string]any{"action": "acquire"})
+	const controlReqID = "c6000001-0000-4000-8000-000000000002"
+	requestBytes := reqBody("control", controlReqID, directConn, map[string]any{"action": "acquire"})
 	inbound, err := domaincloud.Seal(requestBytes, domaincloud.SealParams{Ch: "termi/synthetic-machine/" + id, Seq: 2, Ts: uint64(time.Now().UnixMilli()), Class: domaincloud.ClassCtl, KeyID: "ms-1", Sender: id, Key: f.key, Signer: signer})
 	if err != nil {
 		t.Fatal(err)
@@ -900,8 +903,32 @@ func TestBrowserEfficiencyFixtureSmoke(t *testing.T) {
 	if err := browser.dc.SendText(string(wire)); err != nil {
 		t.Fatal(err)
 	}
-	if string(read(c)["type"]) != `"envelope"` {
-		t.Fatal("native direct request did not produce receipt")
+	// With direct_receipts enabled, the control receipt arrives on the direct channel.
+	ctrlMsg := browser.next(t)
+	if ctrlMsg.T != "env" {
+		t.Fatalf("expected direct receipt envelope, got %+v", ctrlMsg)
+	}
+	ctrlEnv, err := domaincloud.DecodeEnvelope(ctrlMsg.E)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrlPlain, err := ctrlEnv.Open(connectionKey, func(string) (ed25519.PublicKey, bool) { return f.signer.PublicKey(), true })
+	if err != nil {
+		t.Fatalf("direct control receipt failed to open: %v", err)
+	}
+	var ctrlReceipt struct {
+		Type       string `json:"type"`
+		RequestID  string `json:"request_id"`
+		Connection string `json:"connection"`
+		Operation  string `json:"operation"`
+		Status     string `json:"status"`
+	}
+	if err := json.Unmarshal(ctrlPlain, &ctrlReceipt); err != nil {
+		t.Fatal(err)
+	}
+	if ctrlReceipt.Type != "terminal_receipt" || ctrlReceipt.RequestID != controlReqID ||
+		ctrlReceipt.Connection != directConn || ctrlReceipt.Operation != "control" || ctrlReceipt.Status != "ok" {
+		t.Fatalf("unexpected direct control receipt: %+v (%s)", ctrlReceipt, ctrlPlain)
 	}
 	if d.l.transport.AcceptDirect(id, inboundRaw) {
 		t.Fatal("production direct admission accepted duplicate sequence")

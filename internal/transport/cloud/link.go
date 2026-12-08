@@ -284,33 +284,6 @@ type Link struct {
 	terminalIngress cloudport.TerminalIngress
 }
 
-// SetPeerIngress attaches the peer subsystem that receives inbound peer frames
-// and runs its workers for the lifetime of each socket pass.
-func (l *Link) SetPeerIngress(p cloudport.PeerIngress) {
-	l.mu.Lock()
-	l.peerIngress = p
-	l.mu.Unlock()
-}
-
-func (l *Link) currentPeerIngress() cloudport.PeerIngress {
-	l.mu.Lock()
-	p := l.peerIngress
-	l.mu.Unlock()
-	return p
-}
-
-func (l *Link) enqueuePeerFrame(frame []byte) {
-	if p := l.currentPeerIngress(); p != nil {
-		p.Enqueue(frame)
-	}
-}
-
-func (l *Link) enqueuePeerAckFrame(frame []byte) {
-	if p := l.currentPeerIngress(); p != nil {
-		p.EnqueueAck(frame)
-	}
-}
-
 const (
 	CloudTerminalRosterRefreshLimit  = 2
 	CloudTerminalRosterDeadlineLimit = 2
@@ -503,6 +476,7 @@ func (l *Link) wire() error {
 	var epoch *domaincloud.KeyEpoch
 	var rawRekey func([]byte) error
 	var resumeRevocation func(domaincloud.RevocationIntent) error
+	var authorityMu *sync.Mutex
 	keyID := domaincloud.MasterKeyID
 	if opts.ContentKeyRuntime {
 		state, loadErr := keys.LoadOrCreateContentKey(rand.Reader)
@@ -517,11 +491,8 @@ func (l *Link) wire() error {
 			return err
 		}
 		secret, keyID = state.Key, state.KeyID
-		l.mu.Lock()
-		l.contentEpoch = epoch
-		l.mu.Unlock()
 		if opts.OnContentEpoch != nil {
-			rawRekey, resumeRevocation, l.authorityMu = opts.OnContentEpoch(l.RekeyHost())
+			rawRekey, resumeRevocation, authorityMu = opts.OnContentEpoch(l.RekeyHost())
 		}
 	} else {
 		secret, err = domaincloud.LoadOrCreateMasterSecret(keys, rand.Reader)
@@ -552,12 +523,11 @@ func (l *Link) wire() error {
 	status := adaptercloud.NewStatusRecorder(opts.Now())
 	status.SetEnabled(true)
 	status.SetIdentity(identity.AccountID, identity.MachineID, settings.RelayURL)
-	l.status = status
 
 	if l.roster == nil {
 		l.roster = adaptercloud.NewRoster(settings.APIBase, identity.MachineCredential, opts.Now)
 	}
-	l.relay = &Relay{
+	relay := &Relay{
 		Spool:     spool,
 		MachineID: identity.MachineID,
 		Signer:    key,
@@ -581,9 +551,9 @@ func (l *Link) wire() error {
 		Spool:                  spool,
 		Status:                 status,
 		Replay:                 domaincloud.NewReplayWindow(0),
-		Inbound:                l.relay.Deliver,
-		DirectInbound:          l.relay.DeliverDirect,
-		InboundTraced:          l.relay.DeliverTraced,
+		Inbound:                relay.Deliver,
+		DirectInbound:          relay.DeliverDirect,
+		InboundTraced:          relay.DeliverTraced,
 		PeerInbound:            l.enqueuePeerFrame,
 		PeerAck:                l.enqueuePeerAckFrame,
 		PeerTaskStartInbound:   l.enqueuePeerFrame,
@@ -609,8 +579,8 @@ func (l *Link) wire() error {
 	if err != nil {
 		return err
 	}
-	l.publishTransport(key.Fingerprint(), transport)
-	l.relay.Transport = transport
+	relay.Transport = transport
+	l.publishGeneration(key.Fingerprint(), transport, relay, status, epoch, authorityMu)
 	if epoch != nil && resumeRevocation != nil {
 		if r, pending, err := keys.PendingRevocation(); err != nil {
 			return err
@@ -778,6 +748,10 @@ func (l *Link) Run(ctx context.Context) error {
 
 // runOnce holds one socket up until its context is done.
 func (l *Link) runOnce(ctx context.Context) error {
+	tr, relay := l.currentGeneration()
+	if tr == nil || relay == nil {
+		return errors.New("cloud link generation is not wired")
+	}
 	if peer := l.currentPeerIngress(); peer != nil {
 		peerCtx, stopPeer := context.WithCancel(ctx)
 		waitPeer := peer.Start(peerCtx)
@@ -807,14 +781,14 @@ func (l *Link) runOnce(ctx context.Context) error {
 	// report a roster from this morning, and the status route is read by a
 	// person asking "does this machine know about my phone yet".
 	go l.refreshRoster(ctx)
-	stopPub := l.startPublishGeneration(ctx)
+	stopPub := l.startPublishGeneration(ctx, tr)
 	defer stopPub()
 
-	err := l.transport.Run(ctx)
+	err := tr.Run(ctx)
 	// Closing the queue ends Service.Run. It is closed here rather than by the
 	// transport because this is the only place that knows the transport will
 	// deliver nothing more.
-	l.relay.Close()
+	relay.Close()
 	<-answers
 	if err != nil && !errors.Is(err, context.Canceled) {
 		l.fail(err)

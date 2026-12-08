@@ -270,16 +270,21 @@ func terminalConnectionID(viewer, connection string) string { return viewer + "/
 
 func (s *Service) Deliver(in cloudport.TerminalInbound) {
 	s.terminals.recordAuthenticated(in.Sender, in.VerifiedKey, &s.direct)
+	isList := in.Channel == "termi/"+s.host.MachineID()+"/"+in.Sender && in.Class == string(domaincloud.ClassCtl)
+	if isList {
+		if req, err := decodeTerminalRequest(in.Plaintext); err != nil || req.Operation != "list" {
+			isList = false
+		}
+	}
 	s.queueMu.RLock()
 	lane := s.requests
 	refusals := s.refusals
-	if in.Channel == "termi/"+s.host.MachineID()+"/"+in.Sender && in.Class == string(domaincloud.ClassCtl) {
-		if req, err := decodeTerminalRequest(in.Plaintext); err == nil && req.Operation == "list" {
-			lane = s.lists
-		}
+	if isList {
+		lane = s.lists
 	}
 	s.queueMu.RUnlock()
 	if lane == nil {
+		s.logf("cloud terminal: not running; sender=%s seq=%d dropped", in.Sender, in.Sequence)
 		return
 	}
 	select {
@@ -807,13 +812,14 @@ func (s *Service) retireTerminalConnection(c *terminalConnection) {
 	if !s.host.HasTransport() && s.terminals.metadata == nil {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	_, gen := s.currentRun()
+	s.spawnRunTask(gen, func(runCtx context.Context, _ uint64) {
+		ctx, cancel := context.WithTimeout(runCtx, 2*time.Second)
 		defer cancel()
 		if err := s.terminalMetadataAction(ctx, "retire", c); err != nil {
 			s.logf("cloud terminal: relay retirement failed viewer=%s connection=%s: %v", c.viewer, c.id, err)
 		}
-	}()
+	})
 }
 
 func (s *Service) sendTerminalReceipt(ctx context.Context, c *terminalConnection, receipt terminalReceipt) error {

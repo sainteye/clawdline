@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,8 @@ import (
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/terminals"
+	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
@@ -34,14 +37,22 @@ type baselineOwnedTerminals struct {
 	changed chan struct{}
 }
 
+func (h *baselineOwnedTerminals) List(context.Context) ([]terminal.Terminal, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return []terminal.Terminal{{ID: h.id, Status: terminal.Running, Cols: h.frame.Cols, Rows: h.frame.Rows}}, nil
+}
+
 func (h *baselineOwnedTerminals) Frame(context.Context, terminal.ID) (terminal.Frame, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.frame, nil
 }
+
 func (h *baselineOwnedTerminals) Changed(context.Context, terminal.ID) (<-chan struct{}, func(), error) {
 	return h.changed, func() {}, nil
 }
+
 func (h *baselineOwnedTerminals) push(f terminal.Frame) {
 	h.mu.Lock()
 	h.frame = f
@@ -54,9 +65,7 @@ func (h *baselineOwnedTerminals) push(f terminal.Frame) {
 
 type baselineTerminalHost struct {
 	cloudport.TerminalHost
-	term    *cloudterminal.Service
-	spool   *adaptercloud.Spool
-	onRetir chan string
+	onRetire chan string
 }
 
 func (h baselineTerminalHost) TerminalAuthority(string, bool) (cloudport.TerminalVerdict, string) {
@@ -64,13 +73,36 @@ func (h baselineTerminalHost) TerminalAuthority(string, bool) (cloudport.Termina
 }
 func (h baselineTerminalHost) TerminalViewerAccess(string) error { return nil }
 func (h baselineTerminalHost) TerminalConnection(_ context.Context, action, _, connection string, _ time.Time) error {
-	if action == "retire" && h.onRetir != nil {
+	if action == "retire" && h.onRetire != nil {
 		select {
-		case h.onRetir <- connection:
+		case h.onRetire <- connection:
 		default:
 		}
 	}
 	return nil
+}
+
+func baselineExpectedWireFrame(frame terminal.Frame) any {
+	lines := frame.Lines
+	if lines == nil {
+		lines = []string{}
+	}
+	mouse := contract.TerminalMouseMode(frame.Modes.Mouse)
+	if mouse == "" {
+		mouse = contract.TerminalMouseMode(terminal.MouseNone)
+	}
+	wire := contract.TerminalFrame{
+		Rev: frame.Rev, At: float64(frame.At.UnixMilli()) / 1000,
+		Cols: int64(frame.Cols), Rows: int64(frame.Rows), Lines: lines, Dead: frame.Dead,
+		Cursor: contract.TerminalCursor{X: int64(frame.Cursor.X), Y: int64(frame.Cursor.Y),
+			Visible: frame.Cursor.Visible, Shape: contract.TerminalCursorShape(frame.Cursor.Shape), Blinking: frame.Cursor.Blinking},
+		Modes: contract.TerminalModes{AppCursor: frame.Modes.AppCursor, AppKeypad: frame.Modes.AppKeypad,
+			Mouse: mouse, MouseSgr: frame.Modes.MouseSGR, Alt: frame.Modes.Alt},
+	}
+	raw, _ := json.Marshal(wire)
+	var out any
+	_ = json.Unmarshal(raw, &out)
+	return out
 }
 
 // This is a carrier comparison, not an optimization claim. All peers, relay,
@@ -91,7 +123,20 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 	initAt := time.Now()
 	iu, is := wireBenchCPUParts(t)
 
-	spool, err := adaptercloud.NewSpool(adaptercloud.DefaultSpoolLimits(), nil, time.Now)
+	var clockMu sync.Mutex
+	var clockShift time.Duration
+	nowFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return time.Now().Add(clockShift)
+	}
+	advanceClock := func(d time.Duration) {
+		clockMu.Lock()
+		clockShift += d
+		clockMu.Unlock()
+	}
+
+	spool, err := adaptercloud.NewSpool(adaptercloud.DefaultSpoolLimits(), nil, nowFn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,15 +167,13 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 
 	l := &Link{
 		identity: adaptercloud.Identity{MachineID: "machine"},
-		opts:     LinkOptions{Now: time.Now, TerminalService: func() (*terminals.Service, error) { return svc, nil }},
+		opts:     LinkOptions{Now: nowFn, TerminalService: func() (*terminals.Service, error) { return svc, nil }},
 		settings: cloudport.Settings{TerminalDirect: mode != "relay"},
 	}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: domaincloud.MasterKeyID}
 	retired := make(chan string, 8)
-	var termSvc *cloudterminal.Service
-	bh := baselineTerminalHost{TerminalHost: l.TerminalHost(), spool: spool, onRetir: retired}
-	termSvc = cloudterminal.NewLoopback(bh, nil)
-	bh.term = termSvc
+	bh := baselineTerminalHost{TerminalHost: l.TerminalHost(), onRetire: retired}
+	termSvc := cloudterminal.NewLoopback(bh, nil)
 	l.SetTerminalIngress(termSvc)
 
 	tr, err := adaptercloud.New(adaptercloud.Options{
@@ -146,10 +189,27 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	waitTerm := termSvc.Start(ctx)
+	var peer *fixtureBrowserPeer
+	var observedRetired bool
 	t.Cleanup(func() {
+		if !observedRetired {
+			termSvc.OnDisconnect()
+			select {
+			case <-retired:
+				observedRetired = true
+			case <-time.After(3 * time.Second):
+				t.Error("retirement worker did not complete")
+			}
+		}
 		cancel()
 		waitTerm()
+		if peer != nil {
+			if err := peer.pc.GracefulClose(); err != nil {
+				t.Error(err)
+			}
+		}
 		termSvc.CloseMux()
+		t.Log("CLEANUP peers_gracefully_joined=true retirement_observed=true")
 	})
 
 	deliverReq := func(op, reqID, conn string, body any) {
@@ -175,7 +235,7 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			if row, ok := spool.Row(seq); ok {
+			if row, ok := spool.Row(seq); ok && len(row.Sealed) > 0 {
 				return row
 			}
 			if time.Now().After(deadline) {
@@ -185,10 +245,11 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 		}
 	}
 
-	var peer *fixtureBrowserPeer
 	var receiver *adaptercloud.Conn
 	var relay *wireBenchRelay
 	activeConn := testConnection
+	var directSpoolGuardSeq uint64
+	var relayPubBefore, relayAcksBefore int
 
 	if mode != "relay" {
 		deliverReq("open_connection", testRequestID, testConnection, nil)
@@ -212,7 +273,9 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 				SDP string `json:"sdp"`
 			} `json:"result"`
 		}
-		_ = json.Unmarshal(plain, &ans)
+		if err := json.Unmarshal(plain, &ans); err != nil {
+			t.Fatal(err)
+		}
 		if err := peer.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: ans.Result.SDP}); err != nil {
 			t.Fatal(err)
 		}
@@ -233,9 +296,21 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 		deliverReq("rekey_connection", "c6000001-0000-4000-8000-000000000023", activeConn, map[string]any{"old_connection": testConnection, "carrier": "direct"})
 		row4 := waitRow(4)
 		termSvc.ReceiptSettled(row4.Recipient, row4.Seq, cloudport.SettleDelivered)
-		_ = peer.next(t) // initial frame
+		_ = peer.next(t) // initial direct frame (frame_seq=1)
 		ack0, _ := json.Marshal(fixtureDirectMessage{T: "ack", Connection: activeConn, FrameSeq: 1})
-		_ = peer.dc.SendText(string(ack0))
+		if err := peer.dc.SendText(string(ack0)); err != nil {
+			t.Fatal(err)
+		}
+		// Activate the direct connection so the old connection retires before active measurements.
+		deliverReq("activate_connection", "c6000001-0000-4000-8000-000000000025", activeConn, map[string]any{"old_connection": testConnection, "first_frame_seq": 1})
+		row5 := waitRow(5)
+		termSvc.ReceiptSettled(row5.Recipient, row5.Seq, cloudport.SettleDelivered)
+		select {
+		case <-retired:
+		case <-time.After(3 * time.Second):
+			t.Fatal("old connection did not retire after activate_connection")
+		}
+		directSpoolGuardSeq = 6
 	} else {
 		relay = &wireBenchRelay{signer: signer}
 		var handlers sync.WaitGroup
@@ -260,6 +335,7 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 				_ = machine.c.Close()
 			}
 			handlers.Wait()
+			t.Log("CLEANUP relay_handlers_joined=true receiver_closed=true")
 		})
 		url := "ws" + strings.TrimPrefix(relay.server.URL, "http") + "/v1/connect"
 		receiver, err = adaptercloud.Dial(url+"?role=viewer", adaptercloud.DialOptions{NetDial: relay.dial})
@@ -284,42 +360,81 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 		rctx, rcancel := context.WithCancel(context.Background())
 		rdone := make(chan struct{})
 		go func() { defer close(rdone); _ = rtr.Run(rctx) }()
-		t.Cleanup(func() { rcancel(); rtr.Stop(); <-rdone })
+		t.Cleanup(func() {
+			rcancel()
+			rtr.Stop()
+			<-rdone
+			t.Log("CLEANUP transport_run_joined=true")
+		})
 		select {
 		case <-rtr.Ready():
 		case <-time.After(5 * time.Second):
 			t.Fatal("local relay handshake timeout")
 		}
 		deliverReq("open_connection", testRequestID, testConnection, nil)
-		_, _ = receiver.Read(time.Now().Add(5 * time.Second))
+		if _, err := receiver.Read(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatalf("open_connection receipt read failed: %v", err)
+		}
 		deliverReq("read", "c6000001-0000-4000-8000-000000000024", testConnection, nil)
-		_, _ = receiver.Read(time.Now().Add(5 * time.Second))
-		_, _ = receiver.Read(time.Now().Add(5 * time.Second))
+		if _, err := receiver.Read(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatalf("read receipt read failed: %v", err)
+		}
+		if _, err := receiver.Read(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatalf("initial relay frame read failed: %v", err)
+		}
+		terminalBaselineWait(t, func() bool {
+			relay.mu.Lock()
+			defer relay.mu.Unlock()
+			return len(relay.published) == 3 && relay.acks == 3
+		})
+		relay.mu.Lock()
+		relayPubBefore, relayAcksBefore = len(relay.published), relay.acks
+		relay.mu.Unlock()
 	}
 
 	u, s := wireBenchCPUParts(t)
 	t.Logf("BASELINE carrier=%s phase=init wall_ns=%d combined_user_ns=%d combined_system_ns=%d", mode, time.Since(initAt).Nanoseconds(), u-iu, s-is)
 
+	idleAt := time.Now()
+	u, s = wireBenchCPUParts(t)
+	time.Sleep(100 * time.Millisecond)
+	u1, s1 := wireBenchCPUParts(t)
+	t.Logf("BASELINE carrier=%s phase=idle wall_ns=%d combined_user_ns=%d combined_system_ns=%d", mode, time.Since(idleAt).Nanoseconds(), u1-u, s1-s)
+
+	var envelopeBytes, plainBytes, directMessageBytes, directAckBytes int
+	var latencies []int64
+	var lastEnvelopeSeq uint64
 	activity := time.Now()
 	u, s = wireBenchCPUParts(t)
-	var envelopeBytes, plainBytes int
 	for i := 1; i <= 8; i++ {
 		frame.Rev = fmt.Sprint(i)
+		start := time.Now()
 		hostTerms.push(frame)
 		var raw []byte
 		if peer != nil {
-			m := peer.next(t)
+			var message []byte
+			select {
+			case message = <-peer.msgs:
+			case <-time.After(5 * time.Second):
+				t.Fatal("no direct frame")
+			}
+			var m fixtureDirectMessage
+			if err := json.Unmarshal(message, &m); err != nil {
+				t.Fatal(err)
+			}
+			if m.T != "env" {
+				t.Fatalf("unexpected direct message %s", m.T)
+			}
 			raw = m.E
-			ack, _ := json.Marshal(fixtureDirectMessage{T: "ack", Connection: activeConn, FrameSeq: uint64(i + 1)})
-			_ = peer.dc.SendText(string(ack))
+			directMessageBytes += len(message)
 		} else {
 			b, err := receiver.Read(time.Now().Add(5 * time.Second))
 			if err != nil {
 				t.Fatal(err)
 			}
 			var wrapper adaptercloud.EnvelopeFrame
-			if err := json.Unmarshal(b, &wrapper); err != nil {
-				t.Fatal(err)
+			if err := json.Unmarshal(b, &wrapper); err != nil || wrapper.Type != "envelope" {
+				t.Fatalf("relay wrapper: %v %s", err, b)
 			}
 			raw = wrapper.Envelope
 		}
@@ -327,16 +442,128 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if env.Ch != "term/machine/viewer/"+activeConn || env.Sender != "machine" || env.KeyID != testKeyID || (i > 1 && env.Seq != lastEnvelopeSeq+1) {
+			t.Fatalf("wrong envelope channel or sequence: %s %d", env.Ch, env.Seq)
+		}
+		lastEnvelopeSeq = env.Seq
 		plain, err := env.Open(key, func(string) (ed25519.PublicKey, bool) { return signer.PublicKey(), true })
 		if err != nil {
 			t.Fatal(err)
 		}
+		var got struct {
+			Type       string          `json:"type"`
+			Connection string          `json:"connection"`
+			TerminalID string          `json:"terminal_id"`
+			FrameSeq   uint64          `json:"frame_seq"`
+			Frame      json.RawMessage `json:"frame"`
+		}
+		if err := json.Unmarshal(plain, &got); err != nil {
+			t.Fatal(err)
+		}
+		var actual any
+		if err := json.Unmarshal(got.Frame, &actual); err != nil {
+			t.Fatal(err)
+		}
+		want := baselineExpectedWireFrame(frame)
+		if got.Type != "terminal_frame" || got.Connection != activeConn || got.TerminalID != string(termID) || got.FrameSeq != uint64(i+1) || !reflect.DeepEqual(want, actual) {
+			t.Fatalf("wrong full frame: %s", plain)
+		}
+		if peer != nil {
+			if _, ok := spool.Row(directSpoolGuardSeq + uint64(i-1)); ok {
+				t.Fatal("direct frame leaked onto relay spool")
+			}
+			ack, _ := json.Marshal(fixtureDirectMessage{T: "ack", Connection: activeConn, FrameSeq: uint64(i + 1)})
+			directAckBytes += len(ack)
+			if err := peer.dc.SendText(string(ack)); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			wantAcks := relayAcksBefore + i
+			terminalBaselineWait(t, func() bool {
+				relay.mu.Lock()
+				defer relay.mu.Unlock()
+				return relay.acks >= wantAcks
+			})
+		}
+		latencies = append(latencies, time.Since(start).Nanoseconds())
 		plainBytes += len(plain)
 		envelopeBytes += len(raw)
 	}
-	u1, s1 := wireBenchCPUParts(t)
-	t.Logf("BASELINE carrier=%s phase=active frames=8 viewers=1 wall_ns=%d combined_user_ns=%d combined_system_ns=%d plaintext_bytes=%d envelope_bytes=%d",
-		mode, time.Since(activity).Nanoseconds(), u1-u, s1-s, plainBytes, envelopeBytes)
+	u1, s1 = wireBenchCPUParts(t)
+	t.Logf("BASELINE carrier=%s phase=active frames=8 viewers=1 wall_ns=%d combined_user_ns=%d combined_system_ns=%d plaintext_bytes=%d envelope_bytes=%d direct_message_json_bytes=%d direct_ack_json_bytes=%d latency_ns=%v",
+		mode, time.Since(activity).Nanoseconds(), u1-u, s1-s, plainBytes, envelopeBytes, directMessageBytes, directAckBytes, latencies)
+
+	if relay != nil {
+		relay.mu.Lock()
+		pubDelta := len(relay.published) - relayPubBefore
+		ackDelta := relay.acks - relayAcksBefore
+		t.Logf("WIRE carrier=relay publish_ws_bytes=%d viewer_ws_bytes=%d relay_ack_ws_bytes=%d http_upgrade_bytes=%d publishes=%d acks=%d retries=%d",
+			relay.frameBytes, relay.viewerBytes, relay.ackBytes, relay.handshakeBytes, pubDelta, ackDelta, relay.retries)
+		if pubDelta != 8 || ackDelta != 8 || relay.retries != 0 {
+			t.Errorf("relay count mismatch: publishes=%d acks=%d retries=%d", pubDelta, ackDelta, relay.retries)
+		}
+		relay.mu.Unlock()
+		_ = receiver.Close()
+	} else {
+		select {
+		case m := <-peer.msgs:
+			t.Fatalf("unexpected duplicate message %s", m)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+
+	if mode == "direct" {
+		failureAt := time.Now()
+		fu, fs := wireBenchCPUParts(t)
+		// Send frame 10 and answer with a wrong ACK; the next frame stays deferred.
+		frame.Rev = "9"
+		hostTerms.push(frame)
+		m := peer.next(t)
+		env, err := domaincloud.DecodeEnvelope(m.E)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := env.Open(key, func(string) (ed25519.PublicKey, bool) { return signer.PublicKey(), true }); err != nil {
+			t.Fatal(err)
+		}
+		wrongAck, _ := json.Marshal(fixtureDirectMessage{T: "ack", Connection: activeConn, FrameSeq: 999})
+		if err := peer.dc.SendText(string(wrongAck)); err != nil {
+			t.Fatal(err)
+		}
+		frame.Rev = "10"
+		hostTerms.push(frame)
+		select {
+		case extra := <-peer.msgs:
+			t.Fatalf("wrong ACK released pending frame: %s", extra)
+		case <-time.After(50 * time.Millisecond):
+		}
+		// Advance clock past direct ACK timeout and let the sweep retire the connection.
+		advanceClock((cloudterminal.CloudTerminalDirectAckSecondsLimit + 1) * time.Second)
+		select {
+		case connID := <-retired:
+			if connID != activeConn {
+				t.Fatalf("retired connection = %q, want %q", connID, activeConn)
+			}
+			observedRetired = true
+		case <-time.After((cloudterminal.CloudTerminalSweepSecondsLimit + 3) * time.Second):
+			t.Fatal("late ACK did not retire connection")
+		}
+		if r := termSvc.Capacity(capacity.CloudTerminalConnections); r.Used != 0 {
+			t.Fatalf("retired connection still occupied slot: %+v", r)
+		}
+		lateAck, _ := json.Marshal(fixtureDirectMessage{T: "ack", Connection: activeConn, FrameSeq: 10})
+		_ = peer.dc.SendText(string(lateAck))
+		frame.Rev = "11"
+		hostTerms.push(frame)
+		select {
+		case extra := <-peer.msgs:
+			t.Fatalf("retired connection accepted frame: %s", extra)
+		case <-time.After(50 * time.Millisecond):
+		}
+		t.Log("FAILURE wrong_ack=deferred late_ack=retired retired_send=canceled recovery=separate_new_connection_subtest; no browser fallback claim")
+		fu1, fs1 := wireBenchCPUParts(t)
+		t.Logf("BASELINE carrier=direct phase=controlled_failure wall_ns=%d combined_user_ns=%d combined_system_ns=%d", time.Since(failureAt).Nanoseconds(), fu1-fu, fs1-fs)
+	}
 }
 
 func terminalBaselineWait(t *testing.T, condition func() bool) {

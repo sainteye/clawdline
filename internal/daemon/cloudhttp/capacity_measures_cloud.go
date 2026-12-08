@@ -251,12 +251,16 @@ func (s *Service) cloudBotFollowMeasure() capacity.Reading {
 }
 
 func (s *Service) terminalCapacity(name string) capacity.Reading {
-	if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
+	if !ok {
 		return capacity.Reading{Known: true, Note: "Cloud terminal line is off"}
+	}
+	if httptransport.CloudRuntimeBlocked(line) {
+		return capacity.Unmeasured("Cloud line does not report terminal capacity")
 	}
 	reader := s.terminalService()
 	if reader == nil {
-		return capacity.Unmeasured("Cloud line does not report terminal capacity")
+		return capacity.Unmeasured("Cloud terminal service is being replaced")
 	}
 	return reader.Capacity(name)
 }

@@ -52,6 +52,19 @@ func TestSyncCloudSubsystemsPreservesDisabledPeerContractAndWiresIngress(t *test
 	if termR := cloudSvc.CapacityMeasures()[capacity.CloudTerminalConnections](); !termR.Known || termR.Used != 0 {
 		t.Fatalf("disabled Link terminal connections reading = %+v, want Known=true Used=0", termR)
 	}
+	// Reload handover (service cleared while Link remains registered) must report
+	// the replacement note, distinct from CloudRuntimeBlocked.
+	cloudSvc.SetTerminalService(nil)
+	if r := cloudSvc.CapacityMeasures()[capacity.CloudTerminalConnections](); r.Known || !strings.Contains(r.Err, "replaced") {
+		t.Fatalf("reloading terminal capacity = %+v, want Unmeasured with replacement note", r)
+	}
+	syncCloudSubsystems(disabledLink, enroll, cloudSvc, srv, nil)
+	// Update-blocked sentinel overrides any mounted terminal reader.
+	httptransport.SetCloudUnavailable(dir)
+	if r := cloudSvc.CapacityMeasures()[capacity.CloudTerminalConnections](); r.Known || !strings.Contains(r.Err, "does not report") {
+		t.Fatalf("blocked terminal capacity = %+v, want Unmeasured sentinel note", r)
+	}
+	httptransport.SetCloudLine(dir, disabledLink)
 
 	handler := srv.Handler()
 	tokenRaw, err := os.ReadFile(filepath.Join(dir, "local-token"))
@@ -129,19 +142,27 @@ func TestSyncCloudSubsystemsPreservesDisabledPeerContractAndWiresIngress(t *test
 		defer close(done)
 		_ = enabledLink.Run(ctx)
 	}()
+	termIngress := cloudSvc.CapacityMeasures()[capacity.CloudTerminalIngress]
 	deadline := time.Now().Add(3 * time.Second)
-	active := false
+	peerActive, termActive := false, false
 	for time.Now().Before(deadline) {
-		r := measure()
-		if r.Known && r.Note == "" {
-			active = true
+		if r := measure(); r.Known && r.Note == "" {
+			peerActive = true
+		}
+		if r := termIngress(); r.Known && r.Note == "" {
+			termActive = true
+		}
+		if peerActive && termActive {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	cancel()
 	<-done
-	if !active {
+	if !peerActive {
 		t.Fatalf("Link.Run did not start peer ingress attached by syncCloudSubsystems; last reading = %+v", measure())
+	}
+	if !termActive {
+		t.Fatalf("Link.Run did not start terminal ingress attached by syncCloudSubsystems; last reading = %+v", termIngress())
 	}
 }

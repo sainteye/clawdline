@@ -5,6 +5,33 @@ import (
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
+// SetPeerIngress attaches the peer subsystem that receives inbound peer frames
+// and runs its workers for the lifetime of each socket pass.
+func (l *Link) SetPeerIngress(p cloudport.PeerIngress) {
+	l.mu.Lock()
+	l.peerIngress = p
+	l.mu.Unlock()
+}
+
+func (l *Link) currentPeerIngress() cloudport.PeerIngress {
+	l.mu.Lock()
+	p := l.peerIngress
+	l.mu.Unlock()
+	return p
+}
+
+func (l *Link) enqueuePeerFrame(frame []byte) {
+	if p := l.currentPeerIngress(); p != nil {
+		p.Enqueue(frame)
+	}
+}
+
+func (l *Link) enqueuePeerAckFrame(frame []byte) {
+	if p := l.currentPeerIngress(); p != nil {
+		p.EnqueueAck(frame)
+	}
+}
+
 // PeerRuntime returns a live cloudport.PeerRuntime view backed by this Link,
 // remaining current across signing-key rotations.
 func (l *Link) PeerRuntime() cloudport.PeerRuntime { return linkPeerRuntime{link: l} }
