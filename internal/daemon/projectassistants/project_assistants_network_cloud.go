@@ -1,6 +1,7 @@
 package projectassistants
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
@@ -256,12 +257,57 @@ func (s *networkHTTP) botNetworkTransport(ctx context.Context, machine string) (
 	return rail, nil
 }
 
+func (s *networkHTTP) refreshBotNetworkOwner(ctx context.Context) *projectAssistantNetwork {
+	s.projectAssistants.mu.RLock()
+	h := s.projectAssistants.host
+	cur := s.projectAssistants.network
+	s.projectAssistants.mu.RUnlock()
+	if h == nil {
+		return cur
+	}
+	i, err := s.hostRuntime().Identity()
+	if err != nil || !i.Valid() {
+		return cur
+	}
+	keys, err := cloudkeys.Open(s.cfg.Dir)
+	if err != nil {
+		return cur
+	}
+	key, found, err := keys.DeviceKey()
+	if err != nil || !found || !key.Valid() {
+		return cur
+	}
+	if cur != nil && cur.identity == i && bytes.Equal(key.PublicKey(), cur.signer.Public().(ed25519.PublicKey)) {
+		return cur
+	}
+	fresh := s.prepareBotNetwork(i)
+	if fresh == nil {
+		return cur
+	}
+	fresh.prepareAssistant(ctx)
+	fresh.host.Host = h
+	s.projectAssistants.mu.Lock()
+	if s.projectAssistants.host != h {
+		s.projectAssistants.mu.Unlock()
+		return s.projectAssistants.network
+	}
+	prev := s.projectAssistants.network
+	s.projectAssistants.network = fresh
+	s.projectAssistants.mu.Unlock()
+	projectassistanthost.SetHostNetworkServices(h, fresh.service(), fresh.assistantService())
+	if prev != nil {
+		prev.stop()
+	}
+	return fresh
+}
+
 // StartBotNetwork binds the normal authenticated Cloud socket. It does no
 // network IO or store creation while Bots are off. The Cloud lifecycle owner
 // must await done before attaching a replacement socket.
 func (s *networkHTTP) StartBotNetwork(ctx context.Context, socket *cloud.Transport) <-chan struct{} {
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(ctx)
+	s.refreshBotNetworkOwner(ctx)
 	go func() {
 		defer close(done)
 		defer cancel()
@@ -295,10 +341,20 @@ func (s *networkHTTP) StartBotNetwork(ctx context.Context, socket *cloud.Transpo
 			}
 		}()
 		for ctx.Err() == nil {
-			s.projectAssistants.mu.RLock()
-			n := s.projectAssistants.network
-			s.projectAssistants.mu.RUnlock()
+			n := s.refreshBotNetworkOwner(ctx)
 			if n != nil && n.current(ctx) == nil {
+				if owner != nil && owner != n {
+					owner.stop()
+					if railDone != nil {
+						<-railDone
+						railDone = nil
+					}
+					owner.mu.Lock()
+					owner.lease = cloud.BotCapabilities{}
+					owner.rail = nil
+					owner.cancel = nil
+					owner.mu.Unlock()
+				}
 				owner = n
 				n.mu.Lock()
 				rail := n.rail

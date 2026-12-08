@@ -24,6 +24,9 @@ func (l *Link) PairingKeys() (domaincloud.DeviceKey, domaincloud.ContentKey, err
 		state, err := epoch.Current()
 		return key, state.Key, err
 	}
+	if l.opts.ContentKeyRuntime {
+		return domaincloud.DeviceKey{}, domaincloud.ContentKey{}, domaincloud.ErrPairingUnavailable
+	}
 	secret, err := domaincloud.LoadOrCreateMasterSecret(l.keys, rand.Reader)
 	if err != nil {
 		return domaincloud.DeviceKey{}, domaincloud.ContentKey{}, err
@@ -46,7 +49,14 @@ type EnrollmentInfo struct {
 }
 
 func (l *Link) EnrollmentInfo() (EnrollmentInfo, bool) {
-	if l.keys == nil || !l.identity.Valid() {
+	if l == nil || l.keys == nil || !l.identity.Valid() {
+		return EnrollmentInfo{}, false
+	}
+	l.mu.Lock()
+	openErr := l.lifecycle.openErr
+	epoch := l.gen.contentEpoch
+	l.mu.Unlock()
+	if openErr != nil || (l.opts.ContentKeyRuntime && epoch == nil) {
 		return EnrollmentInfo{}, false
 	}
 	info := EnrollmentInfo{
@@ -151,6 +161,9 @@ func (h linkRekeyHost) RestateContentKey() {
 }
 
 func (h linkRekeyHost) RefreshRosterDevices(ctx context.Context) ([]cloudport.RosterDevice, error) {
+	if h.link.roster == nil {
+		return nil, domaincloud.ErrPairingUnavailable
+	}
 	if err := h.link.roster.Refresh(ctx); err != nil {
 		return nil, err
 	}

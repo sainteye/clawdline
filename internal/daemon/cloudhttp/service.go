@@ -174,10 +174,13 @@ func (s *Service) SetEnrollment(e *Enrollment) {
 	s.enrollmentMu.Unlock()
 	if prev != nil && prev != e {
 		if prev.Pairing != nil {
-			prev.Pairing.Cancel()
+			prev.Pairing.Close()
 		}
 		if prev.Identity != nil {
 			prev.Identity.Cancel()
+		}
+		if prev.Invites != nil {
+			prev.Invites.CancelAll()
 		}
 	}
 }

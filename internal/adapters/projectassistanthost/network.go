@@ -196,22 +196,49 @@ func (n NetworkHost) Result(ctx context.Context, r network.Receipt) (network.Rec
 	}
 	return r, failure(pa.OutcomeUnknown, "network_turn")
 }
+
+// SetHostNetworkServices swaps the signer-bound network and assistant services
+// on an already-initialized Host without recreating the Host or its stores.
+func SetHostNetworkServices(h *Host, net *network.Service, assistants *network.AssistantService) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.o.Network = net
+	h.o.Assistants = assistants
+	h.mu.Unlock()
+}
+
+func hostNetworkService(h *Host) *network.Service {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.o.Network
+}
+
+func hostAssistantService(h *Host) *network.AssistantService {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.o.Assistants
+}
+
 func (h *Host) checkNetworkHeader(ctx context.Context, header wire.BotHeader) error {
-	if h.o.Network == nil {
+	net := hostNetworkService(h)
+	if net == nil {
 		return failure(pa.Unsupported, "network_unconfigured")
 	}
-	return h.o.Network.CheckRequest(ctx, header)
+	return net.CheckRequest(ctx, header)
 }
 func (h *Host) checkNetworkTurn(ctx context.Context, t pa.Turn) error {
 	if t.Network == nil {
 		return failure(pa.ScopeDenied, "network_turn")
 	}
 	if t.Network.Assistant != nil {
-		if h.o.Assistants == nil {
+		assistants := hostAssistantService(h)
+		if assistants == nil {
 			return failure(pa.Unsupported, "assistant_unconfigured")
 		}
 		a := t.Network.Assistant
-		p, _, e := h.o.Assistants.Verify(ctx, a.Call, []byte(a.Body))
+		p, _, e := assistants.Verify(ctx, a.Call, []byte(a.Body))
 		if e != nil {
 			return e
 		}

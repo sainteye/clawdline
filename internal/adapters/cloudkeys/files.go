@@ -52,6 +52,10 @@ const (
 	// The name is the Swift app's Keychain account, kept so the two stores can
 	// be reasoned about together.
 	DeviceKeyFile = "device-ed25519-v1"
+	// PendingDeviceKeyFile stages a freshly generated signing key before the
+	// control-plane CAS so a crash or transient disk error after remote
+	// acceptance can still recover the accepted signer.
+	PendingDeviceKeyFile = "device-ed25519-v1.pending"
 	// ViewerKeyFile is a separate identity. A machine key must never become a viewer.
 	ViewerKeyFile = "viewer-ed25519-v1"
 	// MasterSecretFile holds the legacy machine content key, base64, one line.
@@ -109,7 +113,7 @@ func Open(root string, foreign ...string) (*Files, error) {
 		return nil, err
 	}
 	f := &Files{dir: dir}
-	for _, name := range []string{DeviceKeyFile, ViewerKeyFile, MasterSecretFile, contentStateFile, contentFloorFile} {
+	for _, name := range []string{DeviceKeyFile, PendingDeviceKeyFile, ViewerKeyFile, MasterSecretFile, contentStateFile, contentFloorFile} {
 		file, err := f.open(name, os.O_RDONLY, 0)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -153,6 +157,45 @@ func (f *Files) SaveDeviceKey(key cloud.DeviceKey) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.writeSecret(DeviceKeyFile, key.Seed())
+}
+
+// PendingDeviceKey reads a staged signing key written prior to a control-plane
+// rotation CAS, if one exists.
+func (f *Files) PendingDeviceKey() (cloud.DeviceKey, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	raw, found, err := f.readSecret(PendingDeviceKeyFile, cloud.DeviceKeySeedBytes)
+	if err != nil || !found {
+		return cloud.DeviceKey{}, false, err
+	}
+	key, err := cloud.DeviceKeyFromSeed(raw)
+	if err != nil {
+		return cloud.DeviceKey{}, false, fmt.Errorf("%w: %s: %v", ErrUnreadable, PendingDeviceKeyFile, err)
+	}
+	return key, true, nil
+}
+
+// SavePendingDeviceKey stages a candidate signing key atomically with 0600
+// permissions before calling the control plane's rotation CAS.
+func (f *Files) SavePendingDeviceKey(key cloud.DeviceKey) error {
+	if !key.Valid() {
+		return fmt.Errorf("%w: refusing to store an empty pending device key", cloud.ErrSeedLength)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.writeSecret(PendingDeviceKeyFile, key.Seed())
+}
+
+// ClearPendingDeviceKey removes the staged pending signing key once the
+// rotation has been promoted or confirmed unneeded.
+func (f *Files) ClearPendingDeviceKey() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	err := os.Remove(filepath.Join(f.dir, PendingDeviceKeyFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // ViewerKey reads the CLI viewer signing key, separate from the machine key.
@@ -493,7 +536,7 @@ func (f *Files) Forget() error {
 	migrated := !errors.Is(stateErr, os.ErrNotExist) || !errors.Is(floorErr, os.ErrNotExist)
 	// Remove the legacy key before the authority, and the floor last. A
 	// partial deletion must never make an old key look like an unmigrated one.
-	for _, name := range []string{DeviceKeyFile, ViewerKeyFile, MasterSecretFile, contentStateFile, contentFloorFile} {
+	for _, name := range []string{DeviceKeyFile, PendingDeviceKeyFile, ViewerKeyFile, MasterSecretFile, contentStateFile, contentFloorFile} {
 		if err := os.Remove(filepath.Join(f.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("cloud key material remains: %s: %w", name, err)
 		}

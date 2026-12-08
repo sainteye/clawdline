@@ -54,7 +54,7 @@
 | `closeability_unknown` | `internal/daemon/sessions/close_evidence.go` |
 | `cloud_not_signed_in` | `internal/daemon/cloudhttp/cloud.go`, `internal/daemon/cloudhttp/cloud_browser_invite.go`, `internal/daemon/cloudhttp/cloud_identity_pairing.go`, `internal/daemon/cloudhttp/cloud_onboarding.go`, `internal/daemon/cloudhttp/pairing_errors.go` |
 | `cloud_off` | `internal/daemon/cloudhttp/cloud.go`, `internal/daemon/cloudhttp/cloud_browser_invite.go`, `internal/daemon/cloudhttp/cloud_identity_pairing.go` |
-| `cloud_runtime_unavailable` | `internal/daemon/cloudhttp/cloud.go`, `internal/daemon/cloudhttp/cloud_onboarding.go` |
+| `cloud_runtime_unavailable` | `internal/daemon/cloudhttp/cloud.go`, `internal/daemon/cloudhttp/cloud_onboarding.go`, `internal/daemon/cloudhttp/pairing_errors.go` |
 | `cloud_unavailable` | `internal/daemon/schedules/webhook_create.go` |
 | `codegraph_directory_missing` | `internal/daemon/projectsops/codegraph.go` |
 | `codegraph_disabled` | `internal/daemon/projectsops/codegraph.go`, `internal/daemon/projectsops/codegraph_guidance.go` |

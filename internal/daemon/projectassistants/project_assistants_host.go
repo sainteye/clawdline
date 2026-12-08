@@ -100,6 +100,7 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 		if !same {
 			return h, paHTTPFailure(pa.ScopeDenied, "source_identity_changed")
 		}
+		s.networkHTTP().refreshBotNetworkOwner(ctx)
 		return h, nil
 	}
 	if s.store == nil || s.broker == nil {

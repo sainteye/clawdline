@@ -211,7 +211,7 @@ func answerChannel(machine, session string) string {
 // must not be able to sit in front of a relay answer's number.
 func (s *Service) SendCarrierEnvelope(viewer, channel string, class domaincloud.Class, payload []byte) error {
 	used, err := s.host.UseContentKey(func(state domaincloud.ContentKeyState) error {
-		return s.sendCarrierAtEpoch(viewer, channel, class, payload, state.Key, state.KeyID)
+		return s.sendCarrierAtEpoch(viewer, channel, class, payload, state.Key, state.KeyID, true)
 	})
 	if used {
 		return err
@@ -220,10 +220,10 @@ func (s *Service) SendCarrierEnvelope(viewer, channel string, class domaincloud.
 	if !ok {
 		return cloudport.ErrNoDirectCarrier
 	}
-	return s.sendCarrierAtEpoch(viewer, channel, class, payload, secret, keyID)
+	return s.sendCarrierAtEpoch(viewer, channel, class, payload, secret, keyID, false)
 }
 
-func (s *Service) sendCarrierAtEpoch(viewer, channel string, class domaincloud.Class, payload []byte, key domaincloud.ContentKey, keyID string) error {
+func (s *Service) sendCarrierAtEpoch(viewer, channel string, class domaincloud.Class, payload []byte, key domaincloud.ContentKey, keyID string, hasContentEpoch bool) error {
 	if !strings.HasPrefix(channel, "t/") {
 		// Only a read's answer travels this way. A status row or an
 		// orchestrator snapshot is the relay's retained value, and moving one
@@ -239,7 +239,14 @@ func (s *Service) sendCarrierAtEpoch(viewer, channel string, class domaincloud.C
 	peer.carrierSendMu.Lock()
 	defer peer.carrierSendMu.Unlock()
 
-	pairingRequired := s.host.CarrierPairingRequired(viewer)
+	peer.mu.Lock()
+	open := peer.open && !peer.closed
+	peer.mu.Unlock()
+	if !open {
+		return cloudport.ErrNoDirectCarrier
+	}
+
+	pairingRequired := hasContentEpoch && s.host.CarrierPairingRequired(viewer)
 	peer.mu.Lock()
 	if !peer.open || peer.closed {
 		peer.mu.Unlock()

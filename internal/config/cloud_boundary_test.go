@@ -46,15 +46,21 @@ func TestCloudPackagesHaveNoTransitiveAdaptersCloudDep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list deps failed: %v\n%s", err, out)
 	}
-	const forbidden = "github.com/sainteye/clawdline/internal/adapters/cloud"
+	forbidden := []string{
+		"github.com/sainteye/clawdline/internal/adapters/cloud",
+		"github.com/sainteye/clawdline/internal/adapters/cloudkeys",
+		"github.com/sainteye/clawdline/internal/adapters/peerstore",
+	}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
 			continue
 		}
 		pkg, deps, _ := strings.Cut(line, " ")
 		for _, dep := range strings.Split(deps, ",") {
-			if dep == forbidden {
-				t.Errorf("%s transitively depends on %s", pkg, forbidden)
+			for _, bad := range forbidden {
+				if dep == bad || strings.HasPrefix(dep, bad+"/") {
+					t.Errorf("%s transitively depends on %s", pkg, bad)
+				}
 			}
 		}
 	}

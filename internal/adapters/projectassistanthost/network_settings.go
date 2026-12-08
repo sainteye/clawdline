@@ -8,8 +8,8 @@ func (h *Host) networkAccount(ctx context.Context) (string, error) {
 	if h.o.NetworkAccount != nil {
 		return h.o.NetworkAccount(ctx)
 	}
-	if h.o.Network != nil {
-		return h.o.Network.AccountID(), nil
+	if net := hostNetworkService(h); net != nil {
+		return net.AccountID(), nil
 	}
 	return "unconfigured:" + h.o.MachineID, nil
 }

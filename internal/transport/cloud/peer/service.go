@@ -174,10 +174,6 @@ func (s *Service) Start(ctx context.Context) func() {
 	}
 }
 
-func (s *Service) Run(ctx context.Context) {
-	s.Start(ctx)()
-}
-
 func (s *Service) runQueue(ctx context.Context, ch <-chan []byte, timeout time.Duration, fn func(context.Context, []byte)) {
 	for {
 		select {

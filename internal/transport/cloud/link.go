@@ -36,6 +36,10 @@ type LinkOptions struct {
 	OpenKeys              cloudport.KeyStoreOpener
 	Backend               cloudport.LinkBackend
 	OnContentEpoch        func(cloudport.RekeyHost) (rawRekey func([]byte) error, resume func(domaincloud.RevocationIntent) error, authorityMu *sync.Mutex)
+	RawRekeyContext       func(ctx context.Context, raw []byte, send func([]byte) error) error
+	IsFinalOpenFailure    func(error) bool
+	RewireRetryDelay      func(failures int) time.Duration
+	BotStopTimeout        time.Duration
 	Authorize             func(*http.Request)
 	Version               string
 	APILevel              int
@@ -59,6 +63,7 @@ type linkGeneration struct {
 	transport    cloudport.WireTransport
 	relay        *Relay
 	service      Service
+	stopRekey    context.CancelFunc
 	fingerprint  string
 	peerGen      uint64
 }
@@ -73,6 +78,7 @@ type linkLifecycle struct {
 	refused        int
 	stopRun        context.CancelFunc
 	running        bool
+	retired        bool
 	signingVersion uint64
 	wiredVersion   uint64
 	recovery       *linkGeneration
@@ -141,6 +147,10 @@ var errRosterReadWait = errors.New("the device roster read did not finish within
 // ErrDisabledLink is Run's answer for a link whose switch is off.
 var ErrDisabledLink = errors.New("the cloud line is off in this app's settings")
 
+// ErrLinkRetired is RotateSigningKey's answer when a daemon reload has already
+// retired this Link instance in favor of a replacement.
+var ErrLinkRetired = errors.New("this cloud link has been retired by a reload; retry on the current link")
+
 // Open reads the settings and, when the switch is on, everything the line
 // needs. It connects nothing; Run does that.
 func Open(opts LinkOptions) (*Link, error) {
@@ -189,7 +199,13 @@ func Open(opts LinkOptions) (*Link, error) {
 		return link.failOpen(err), nil
 	}
 	link.identity = identity
-	link.pinned = opts.Backend.OpenPinned(keys.Dir())
+	if pinned := opts.Backend.OpenPinned(keys.Dir()); !cloudport.IsNilInterface(pinned) {
+		link.pinned = pinned
+	}
+	if roster := opts.Backend.NewRoster(settings.APIBase, identity.MachineCredential, opts.Now); !cloudport.IsNilInterface(roster) {
+		link.roster = roster
+	}
+	link.reconcilePendingDeviceKey(context.Background())
 	if err := link.wire(); err != nil {
 		return link.failOpen(err), nil
 	}
@@ -271,7 +287,7 @@ func (l *Link) wireContentKey(authorityMu *sync.Mutex) (domaincloud.ContentKey, 
 	}
 	if epoch := l.currentGeneration().contentEpoch; epoch != nil {
 		var secret domaincloud.ContentKey
-		keyID := domaincloud.MasterKeyID
+		keyID := ""
 		if state, err := epoch.Current(); err == nil {
 			secret, keyID = state.Key, state.KeyID
 		}
@@ -323,9 +339,6 @@ func (l *Link) wireOnce(backend cloudport.LinkBackend, targetVer uint64) (bool, 
 		return false, errors.New("cloud spool is not configured")
 	}
 	status := backend.NewStatusRecorder(opts.Now(), identity, settings.RelayURL)
-	if l.roster == nil {
-		l.roster = backend.NewRoster(settings.APIBase, identity.MachineCredential, opts.Now)
-	}
 	relay := &Relay{
 		Spool:     spool,
 		MachineID: identity.MachineID,
@@ -337,6 +350,7 @@ func (l *Link) wireOnce(backend cloudport.LinkBackend, targetVer uint64) (bool, 
 		Log:       opts.Log,
 		Depth:     opts.QueueDepth,
 	}
+	boundRekey, bindTr, stopRekey := l.wrapGenerationRekey(rawRekey)
 	transport, err := backend.NewTransport(cloudport.TransportOptions{
 		RelayURL:      settings.RelayURL,
 		APIBase:       settings.APIBase,
@@ -387,17 +401,20 @@ func (l *Link) wireOnce(backend cloudport.LinkBackend, targetVer uint64) (bool, 
 		PublicKeyFor:  func(sender string) (ed25519.PublicKey, bool) { return l.accessPolicy().publicKeyFor(sender) },
 		ContentKey:    secret,
 		KeyEpoch:      epoch,
-		RawRekeyOffer: rawRekey,
+		RawRekeyOffer: boundRekey,
 		Log:           func(line string) { l.logf("%s", line) },
 		Now:           opts.Now,
 		Health:        opts.Health,
 	})
 	if err != nil {
+		stopRekey()
 		return false, err
 	}
 	if cloudport.IsNilInterface(transport) {
+		stopRekey()
 		return false, errors.New("cloud transport is not configured")
 	}
+	bindTr(transport)
 	relay.Transport = transport
 	candidate := linkGeneration{
 		contentEpoch: epoch,
@@ -405,9 +422,14 @@ func (l *Link) wireOnce(backend cloudport.LinkBackend, targetVer uint64) (bool, 
 		transport:    transport,
 		relay:        relay,
 		service:      buildRelayAndService(l, relay),
+		stopRekey:    stopRekey,
 		fingerprint:  key.Fingerprint(),
 	}
-	return l.commitGeneration(candidate, targetVer, resumeRevocation)
+	committed, err := l.commitGeneration(candidate, targetVer, resumeRevocation)
+	if err != nil || !committed {
+		stopRekey()
+	}
+	return committed, err
 }
 
 func (l *Link) commitGeneration(candidate linkGeneration, targetVer uint64, resumeRevocation func(domaincloud.RevocationIntent) error) (bool, error) {
@@ -432,13 +454,18 @@ func (l *Link) commitGeneration(candidate linkGeneration, targetVer uint64, resu
 		}
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.lifecycle.signingVersion != targetVer {
+		l.mu.Unlock()
 		return false, nil
 	}
+	prevStopRekey := l.gen.stopRekey
 	candidate.peerGen = l.gen.peerGen + 1
 	l.gen = candidate
 	l.lifecycle.wiredVersion = targetVer
+	l.mu.Unlock()
+	if prevStopRekey != nil {
+		prevStopRekey()
+	}
 	return true, nil
 }
 
@@ -533,19 +560,10 @@ func (l *Link) Enabled() bool { return l.settings.Enabled }
 // The machine credential must stay captured by those adapters and never be
 // exposed to HTTP handlers, status JSON, or logs.
 func (l *Link) MachineCredentials() (cloudport.Identity, bool) {
-	if !l.settings.Enabled || !l.identity.Valid() || l.settings.APIBase == "" {
+	if l == nil || !l.settings.Enabled || !l.identity.Valid() || l.settings.APIBase == "" {
 		return cloudport.Identity{}, false
 	}
 	return linkPortIdentity(l.identity, l.settings), true
-}
-
-// RawTransport returns the active underlying wire transport object for
-// daemon-side wiring (such as the Bot network rail), or nil when unwired.
-func (l *Link) RawTransport() any {
-	if tr := l.currentGeneration().transport; tr != nil {
-		return tr.Raw()
-	}
-	return nil
 }
 
 // Run opens the line and answers requests until ctx is cancelled.
@@ -575,6 +593,7 @@ func (l *Link) Run(ctx context.Context) error {
 		l.lifecycle.stopRun = nil
 		l.mu.Unlock()
 	}()
+	rewireFailures := 0
 	for {
 		l.mu.Lock()
 		needsWire := l.lifecycle.wiredVersion != l.lifecycle.signingVersion || l.gen.transport == nil
@@ -582,8 +601,16 @@ func (l *Link) Run(ctx context.Context) error {
 		if needsWire {
 			if err := l.wire(); err != nil {
 				l.fail(err)
-				return err
+				if errors.Is(err, cloudport.ErrNoIdentity) || (l.opts.IsFinalOpenFailure != nil && l.opts.IsFinalOpenFailure(err)) {
+					return err
+				}
+				rewireFailures++
+				if !l.waitRewireBackoff(ctx, rewireFailures, err) {
+					return ctx.Err()
+				}
+				continue
 			}
+			rewireFailures = 0
 			l.logf("cloud: the line is coming back on the rotated key %s", l.Fingerprint())
 		}
 		runCtx, stop := context.WithCancel(ctx)
@@ -615,6 +642,9 @@ func (l *Link) runOnce(ctx context.Context) error {
 	if gen.transport == nil || gen.relay == nil {
 		return errors.New("cloud link generation is not wired")
 	}
+	if gen.stopRekey != nil {
+		defer gen.stopRekey()
+	}
 	if peer := l.ingress.peerOf(&l.mu); peer != nil {
 		peerCtx, stopPeer := context.WithCancel(ctx)
 		waitPeer := peer.Start(peerCtx)
@@ -628,12 +658,7 @@ func (l *Link) runOnce(ctx context.Context) error {
 	if l.opts.OnTransportGeneration != nil {
 		botCtx, stopBot := context.WithCancel(ctx)
 		botDone := l.opts.OnTransportGeneration(botCtx, gen.transport.Raw())
-		defer func() {
-			stopBot()
-			if botDone != nil {
-				<-botDone
-			}
-		}()
+		defer func() { stopBot(); l.waitBotWorkerStop(botDone) }()
 	}
 	if err := l.roster.Refresh(ctx); err != nil {
 		l.logf("cloud: the device roster could not be read: %v", err)

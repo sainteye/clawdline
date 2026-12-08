@@ -5,6 +5,7 @@ package cloudport
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	peerapp "github.com/sainteye/clawdline/internal/app/agenthandoff"
@@ -13,10 +14,12 @@ import (
 )
 
 // Identity is the machine's enrolled Cloud account identity and endpoints.
+// MachineCredential is excluded from JSON and formatted output so accidental
+// logging or marshaling cannot leak the long-lived bearer secret.
 type Identity struct {
 	AccountID         string
 	MachineID         string
-	MachineCredential string
+	MachineCredential string `json:"-"`
 	Name              string
 	RelayURL          string
 	APIBase           string
@@ -24,6 +27,29 @@ type Identity struct {
 
 func (i Identity) Valid() bool {
 	return i.AccountID != "" && i.MachineID != "" && i.MachineCredential != ""
+}
+
+func (i Identity) redactedCred() string {
+	if i.MachineCredential == "" {
+		return ""
+	}
+	return "[redacted]"
+}
+
+func (i Identity) String() string {
+	return fmt.Sprintf("Identity{AccountID:%q MachineID:%q MachineCredential:%q Name:%q RelayURL:%q APIBase:%q}",
+		i.AccountID, i.MachineID, i.redactedCred(), i.Name, i.RelayURL, i.APIBase)
+}
+
+func (i Identity) GoString() string { return "cloudport." + i.String() }
+
+// PendingDeviceKeyStore is an optional extension of KeyStore supporting
+// two-phase signing-key rotation persistence so a crash or transient disk
+// error after a control-plane CAS can recover the newly accepted signer.
+type PendingDeviceKeyStore interface {
+	PendingDeviceKey() (domaincloud.DeviceKey, bool, error)
+	SavePendingDeviceKey(domaincloud.DeviceKey) error
+	ClearPendingDeviceKey() error
 }
 
 // KeySource reads this machine's Ed25519 device signing key and key directory.
