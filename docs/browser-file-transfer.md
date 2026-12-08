@@ -2,8 +2,8 @@
 
 A Session supplies one or more explicit paths to `clawdline browser upload`. The CLI resolves
 relative paths against its own working directory, opens the files with its own filesystem
-permissions, and streams from those descriptors in a multipart request to the local daemon. A Bot supplies local paths inside its Host-assigned working directory on the machine
-running the daemon in `browser_command` with `op: "upload"` and
+permissions, and streams from those descriptors in a multipart request to the local daemon. A Bot supplies local paths inside its Host-assigned working directory or its own Bot scratch
+directory on the machine running the daemon in `browser_command` with `op: "upload"` and
 `args: {label, paths, within?, drop?, picker?, tab?}`. The existing Session and Bot admission rules still
 apply. This operation authorizes attaching only the listed files to the selected control in a tab
 owned by the caller. It does not authorize a separate form submission.
@@ -21,8 +21,8 @@ changes during preparation. Preparation releases the profile selector and tab lo
 per-profile concurrency budget, and cannot queue a delivery after a stop or control handoff.
 Snapshots offered to Chromium expire after 24 hours so sites can read them asynchronously,
 including after a daemon restart. Failed preparation and commands withheld from the worker
-discard their snapshots immediately. Bot paths can be absolute or relative to the Bot's working directory. The Bot handoff follows
-the same working-directory and symlink boundary as its existing file-sharing tool.
+discard their snapshots immediately. Use absolute paths for Bot scratch files. Relative paths start in the Bot's working directory.
+The handoff follows the same directory and symlink boundary as the Bot's file-sharing tool.
 Future features that already have an authorized on-disk file can submit the same bridge command
 with its path. They should establish their own authority to obtain the file first.
 

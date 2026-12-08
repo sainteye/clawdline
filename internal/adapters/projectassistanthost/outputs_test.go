@@ -3,10 +3,14 @@ package projectassistanthost
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -91,6 +95,75 @@ func TestOutputToolsUseCurrentTurnAndDurableIdempotency(t *testing.T) {
 		if m.Output != nil && m.Output.ID == "stale" {
 			t.Fatal("stale card")
 		}
+	}
+}
+
+func TestOutputToolsPublishFromBotScratch(t *testing.T) {
+	state, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := startNative(t, func(f *hostFixture) {
+		f.o.Outputs = store.Outputs{Dir: filepath.Join(state, "attachments"), ScratchDir: filepath.Join(state, "scratch")}
+	})
+	botScratch := func(botID string) string {
+		id := sha256.Sum256([]byte(n.bot.Key.MachineID + "\x00" + botID))
+		return filepath.Join(state, "scratch", hex.EncodeToString(id[:]))
+	}
+	own, other := botScratch(n.bot.Key.BotID), botScratch("another-bot")
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	opened := fixtureReceive(t, n.f.p.sessions)
+	if opened.q.ScratchDir != own {
+		t.Fatalf("advertised scratch = %q, want %q", opened.q.ScratchDir, own)
+	}
+	info, err := os.Stat(opened.q.ScratchDir)
+	if err != nil || !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0700) {
+		t.Fatalf("private scratch directory: %v %v", info, err)
+	}
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		data []byte
+		html bool
+	}{
+		{"report.html", []byte("<h1>Scratch delivery</h1>"), true},
+		{"result.png", pngBytes.Bytes(), false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			for _, dir := range []string{own, other, t.TempDir()} {
+				path := filepath.Join(dir, test.name)
+				if err := os.WriteFile(path, test.data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				request := app.OutputRequest{Path: path, HTML: test.html}
+				if test.html {
+					request.Title = "Scratch delivery"
+				}
+				out, err := n.tools.PublishOutput(t.Context(), test.name+"-"+filepath.Base(dir), request)
+				if dir != own {
+					var refusal *pa.OutputSourceRefusal
+					if pa.Code(err) != pa.ScopeDenied || !errors.As(err, &refusal) ||
+						refusal.Field != "output_path" || refusal.Scratch != own {
+						t.Errorf("outside source = %#v, %v", refusal, err)
+					}
+					continue
+				}
+				if err != nil {
+					t.Errorf("Bot scratch source: %v", err)
+					continue
+				}
+				got, err := n.f.h.o.Outputs.ReadAll(t.Context(), n.bot.Key, out)
+				if err != nil || !bytes.Equal(got, test.data) {
+					t.Fatalf("published bytes = %q, %v", got, err)
+				}
+			}
+		})
 	}
 }
 

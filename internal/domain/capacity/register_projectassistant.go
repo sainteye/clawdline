@@ -7,6 +7,13 @@ import (
 )
 
 const (
+	BotScratchBytesLimit            = 1 << 30
+	BotScratchRetentionSecondsLimit = 7 * 24 * 60 * 60
+	BotScratchSweepSecondsLimit     = 60
+	BotsScratchBytes                = "bots.scratch_bytes"
+	BotsScratchRetention            = "bots.scratch_retention_seconds"
+	BotsScratchSweep                = "bots.scratch_sweep_seconds"
+
 	// One offline Bot recovery input; reject before parsing or creating a target.
 	MaximumBotArchiveBytes = 32 << 20
 	// CodyNC 9f67eb09, host/src/agent/fallback/carry.rs:13-18 and
@@ -223,6 +230,9 @@ func projectAssistantBounds() []Entry {
 		{Name: BotsRosterWakeups, Class: Buffer, Unit: Rows, Limit: pa.MaxRosterWakeups, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxRosterWakeups", "internal/adapters/projectassistantstore.(*Store).SubscribeRoster:chan(pa.MaxRosterWakeups)", "internal/adapters/projectassistantstore.(*Store).SubscribeChat:chan(pa.MaxRosterWakeups)"}},
 		{Name: BotsRosterLifetime, Class: Buffer, Unit: Seconds, Limit: pa.MaxRosterLifetimeSeconds, AtLimit: Disconnect, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxRosterLifetimeSeconds"}},
 		{Name: BotsRosterRecheck, Class: Buffer, Unit: Milliseconds, Limit: pa.MaxRosterRecheckMilliseconds, AtLimit: Disconnect, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxRosterRecheckMilliseconds"}},
+		{Name: BotsScratchBytes, Class: Cache, Unit: Bytes, Limit: BotScratchBytesLimit, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.BotScratchBytesLimit"}},
+		{Name: BotsScratchRetention, Class: Cache, Unit: Seconds, Limit: BotScratchRetentionSecondsLimit, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.BotScratchRetentionSecondsLimit"}},
+		{Name: BotsScratchSweep, Class: Observation, Unit: Seconds, Limit: BotScratchSweepSecondsLimit, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.BotScratchSweepSecondsLimit"}},
 		{Name: BotsArtifactTitleBytes, Class: Buffer, Unit: Bytes, Limit: pa.MaxArtifactTitleBytes, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxArtifactTitleBytes"}},
 		{Name: BotsOutputBytes, Class: Buffer, Unit: Bytes, Limit: pa.MaxOutputBytes, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxOutputBytes"}},
 		// The oldest age a person can name when deleting Library files; an older one is refused.

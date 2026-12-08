@@ -97,6 +97,17 @@ func TestMCPFailureResultIncludesActionableGuidance(t *testing.T) {
 	if outPath["field"] != "output_path" || !strings.Contains(outPath["reason"].(string), "working directory") {
 		t.Fatalf("publish_artifact output_path missing actionable reason: %#v", outPath)
 	}
+	for _, tool := range []string{"send_file", "publish_artifact"} {
+		outside := &pa.OutputSourceRefusal{
+			Failure: &pa.Failure{Code: pa.ScopeDenied, Field: "output_path"},
+			Scratch: "/synthetic/state/scratch/this-bot",
+		}
+		result := extract(t, mcpFailureResult(tool, nil, outside))
+		if result["code"] != string(pa.ScopeDenied) || result["field"] != "output_path" ||
+			!strings.Contains(result["reason"].(string), outside.Scratch) {
+			t.Fatalf("%s outside result: %#v", tool, result)
+		}
+	}
 	outSym := extract(t, mcpFailureResult("send_file", nil, refusal(pa.ScopeDenied, "output_symlink")))
 	if outSym["field"] != "output_symlink" || !strings.Contains(outSym["reason"].(string), "symlink") {
 		t.Fatalf("send_file output_symlink missing actionable reason: %#v", outSym)

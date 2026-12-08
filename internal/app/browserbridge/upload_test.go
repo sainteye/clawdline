@@ -9,7 +9,51 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	bot "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
+
+func TestBotUploadUsesOnlyItsOwnScratch(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(root, "scratch", "bot-a")
+	other := filepath.Join(root, "scratch", "bot-b")
+	for _, dir := range []string{own, other} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "example.png"), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A workspace that contains state still cannot read another Bot's scratch.
+	scope := uploadSource{scope: bot.BotFileScope{Workspace: root, Scratch: own}}
+	raw, err := json.Marshal(uploadRequest{Label: "File", Paths: []string{filepath.Join(own, "example.png")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wire, err := prepareUpload(t.Context(), raw, scope, filepath.Join(root, "valid")); err != nil || !strings.Contains(string(wire), "example.png") {
+		t.Fatalf("own scratch upload: %s %v", wire, err)
+	}
+	forbiddenPaths := []string{filepath.Join(other, "example.png"), filepath.Join("scratch", "bot-b", "example.png")}
+	caseAlias := filepath.Join(root, "SCRATCH", "bot-b", "example.png")
+	if _, err := os.Stat(caseAlias); err == nil {
+		forbiddenPaths = append(forbiddenPaths, caseAlias)
+	}
+	for _, forbidden := range forbiddenPaths {
+		raw, err := json.Marshal(uploadRequest{Label: "File", Paths: []string{forbidden}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, err := prepareUpload(t.Context(), raw, scope, filepath.Join(root, "invalid"))
+		var arg *ArgError
+		if wire != nil || !errors.As(err, &arg) || arg.Field != "paths[0]" || !strings.Contains(arg.Message, own) {
+			t.Fatalf("outside upload: %s %v", wire, err)
+		}
+	}
+}
 
 func TestPrepareUploadChecksEveryPathAndKeepsContentsOffTheWire(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -38,7 +82,7 @@ func TestPrepareUploadChecksEveryPathAndKeepsContentsOffTheWire(t *testing.T) {
 		return raw
 	}
 	snapshot := filepath.Join(t.TempDir(), "snapshot")
-	wire, err := prepareUpload(t.Context(), request(filepath.Base(regular), regular), uploadSource{directory: root}, snapshot)
+	wire, err := prepareUpload(t.Context(), request(filepath.Base(regular), regular), uploadSource{scope: bot.BotFileScope{Workspace: root}}, snapshot)
 	var result struct {
 		Files []uploadFile `json:"files"`
 	}
@@ -70,7 +114,7 @@ func TestPrepareUploadChecksEveryPathAndKeepsContentsOffTheWire(t *testing.T) {
 			if tc.path == link && !linkCreated {
 				t.Skip("this test process cannot create symlinks")
 			}
-			wire, err := prepareUpload(t.Context(), request(regular, tc.path), uploadSource{directory: tc.directory}, filepath.Join(t.TempDir(), "snapshot"))
+			wire, err := prepareUpload(t.Context(), request(regular, tc.path), uploadSource{scope: bot.BotFileScope{Workspace: tc.directory}}, filepath.Join(t.TempDir(), "snapshot"))
 			var arg *ArgError
 			if wire != nil || !errors.As(err, &arg) || arg.Field != "paths[1]" || !strings.Contains(arg.Message, tc.reason) {
 				t.Fatalf("wire=%s err=%v", wire, err)
@@ -84,7 +128,7 @@ func TestPrepareUploadChecksEveryPathAndKeepsContentsOffTheWire(t *testing.T) {
 		json.RawMessage(`{"label":"Files","name":"legacy.txt","data":"Zg=="}`),
 		json.RawMessage(`{"label":"Files","files":[{"path":"synthetic.txt","bytes":1}]}`),
 	} {
-		if wire, err := prepareUpload(t.Context(), arg, uploadSource{directory: root}, filepath.Join(t.TempDir(), "snapshot")); wire != nil || !errors.Is(err, BadRequest) {
+		if wire, err := prepareUpload(t.Context(), arg, uploadSource{scope: bot.BotFileScope{Workspace: root}}, filepath.Join(t.TempDir(), "snapshot")); wire != nil || !errors.Is(err, BadRequest) {
 			t.Fatalf("untrusted file metadata was accepted: %s, %v", wire, err)
 		}
 	}

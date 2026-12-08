@@ -11,12 +11,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 // Outputs shares only the private storage root with input pictures. The output
 // namespace and message metadata remain separate. Snapshot never holds SQL locks.
-type Outputs struct{ Dir string }
+type Outputs struct {
+	Dir        string
+	ScratchDir string
+}
 
 // Path is for the owned native list tool, never the HTTP wire. A model must
 // edit a copy: mutating the snapshot makes authenticated reads refuse it.
@@ -40,20 +44,9 @@ func (s Outputs) Snapshot(ctx context.Context, key pa.BotKey, directory, path st
 	if s.Dir == "" || check == nil {
 		return out, failure(pa.Disabled, "output_store")
 	}
-	if filepath.IsAbs(path) {
-		var err error
-		path, err = filepath.Rel(directory, path)
-		if err != nil {
-			return out, failure(pa.ScopeDenied, "output_path")
-		}
-	}
-	path = filepath.Clean(path)
-	if !filepath.IsLocal(path) {
-		return out, failure(pa.ScopeDenied, "output_path")
-	}
-	root, err := os.OpenRoot(directory)
+	root, path, err := s.openSourceRoot(key, directory, path)
 	if err != nil {
-		return out, failure(pa.NotFound, "output_root")
+		return out, err
 	}
 	defer root.Close()
 	// Inspect every component, then open under the kernel-enforced root. The
@@ -160,6 +153,44 @@ func (s Outputs) Snapshot(ctx context.Context, key pa.BotKey, directory, path st
 		return out, err
 	}
 	return out, nil
+}
+
+func (s Outputs) openSourceRoot(key pa.BotKey, directory, path string) (*os.Root, string, error) {
+	scratch, err := s.Scratch(key)
+	if err != nil {
+		return nil, "", failure(pa.Invalid, "output_scratch")
+	}
+	scope := pa.BotFileScope{Workspace: directory, Scratch: scratch}
+	denied := &pa.OutputSourceRefusal{Failure: &pa.Failure{Code: pa.ScopeDenied, Field: "output_path"}, Scratch: scratch}
+	source, relative, ok := scope.Source(path)
+	if !ok {
+		return nil, "", denied
+	}
+	if scratch != "" && source == scratch {
+		parent, err := s.openScratchParent(false)
+		if err != nil {
+			return nil, "", failure(pa.NotFound, "output_root")
+		}
+		defer parent.Close()
+		root, err := openPrivate(parent, filepath.Base(scratch))
+		if err != nil {
+			return nil, "", failure(pa.NotFound, "output_root")
+		}
+		return root, relative, nil
+	}
+	// A configured workspace can itself resolve through a link.
+	physical, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return nil, "", failure(pa.NotFound, "output_root")
+	}
+	if !app.WorkspaceOutsideBotScratch(filepath.Join(physical, relative), scratch) {
+		return nil, "", denied
+	}
+	root, err := os.OpenRoot(physical)
+	if err != nil {
+		return nil, "", failure(pa.NotFound, "output_root")
+	}
+	return root, relative, nil
 }
 
 // Chunk hashes the entire snapshot on every read before returning any bytes.

@@ -262,6 +262,9 @@
 | `bots.rpc_rows` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.rules_file_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.runtime_orphan_grace_seconds` | 3600 | `seconds` | `expire` | `diagnostics` | — |
+| `bots.scratch_bytes` | 1073741824 | `bytes` | `evict_oldest` | `diagnostics` | — |
+| `bots.scratch_retention_seconds` | 604800 | `seconds` | `evict_oldest` | `diagnostics` | — |
+| `bots.scratch_sweep_seconds` | 60 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `bots.send_body_bytes` | 25165824 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.server_caller_receipts` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.server_definitions` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |

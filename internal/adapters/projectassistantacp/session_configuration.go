@@ -64,6 +64,9 @@ func sessionParameters(q app.OpenRequest, owned *OwnedMCP) (map[string]any, erro
 		}
 	}
 	params := map[string]any{"cwd": q.Directory, "mcpServers": servers}
+	if q.ScratchDir != "" && !q.RestartReadOnly && (q.Bot.Agent == pa.ClaudeCode || q.Bot.Agent == pa.Codex) {
+		params["additionalDirectories"] = []string{q.ScratchDir}
+	}
 	switch q.Bot.Agent {
 	case pa.ClaudeCode:
 		// As Codync's bot launch: the adapter's own setting sources stay, so

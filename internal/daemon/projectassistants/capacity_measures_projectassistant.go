@@ -3,6 +3,7 @@ package projectassistants
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
@@ -11,6 +12,36 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+func (s *capacityHTTP) scratchBytesMeasure() capacity.Reading {
+	if r := s.scratchReadings.Load(); r != nil {
+		return r.bytes
+	}
+	return s.unscannedScratchReading()
+}
+
+func (s *capacityHTTP) scratchRetentionMeasure() capacity.Reading {
+	if r := s.scratchReadings.Load(); r != nil {
+		return r.age
+	}
+	r := s.unscannedScratchReading()
+	r.WindowSeconds = capacity.BotScratchRetentionSecondsLimit
+	return r
+}
+
+func (s *capacityHTTP) scratchSweepMeasure() capacity.Reading {
+	if r := s.scratchReadings.Load(); r != nil {
+		return capacity.Reading{Known: true, Used: int64(time.Since(r.at) / time.Second)}
+	}
+	return s.unscannedScratchReading()
+}
+
+func (s *capacityHTTP) unscannedScratchReading() capacity.Reading {
+	if _, err := os.Lstat(s.hostRuntime().projectAssistantOutputs().ScratchDir); os.IsNotExist(err) {
+		return capacity.Reading{Known: true}
+	}
+	return capacity.Unmeasured("Bot scratch has not been scanned yet")
+}
 
 func botWorkContinuationsMeasure() capacity.Reading {
 	return capacity.Reading{Known: true, Note: "per-task continuation count, enforced from the durable round"}
@@ -349,6 +380,9 @@ func (s *capacityHTTP) measures() map[string]func() capacity.Reading {
 			return capacity.Unmeasured("each browser owns its retained Bot rows and removal revisions; the source does not observe client occupancy")
 		},
 		capacity.BotsArtifactTitleBytes:         pure,
+		capacity.BotsScratchBytes:               s.scratchBytesMeasure,
+		capacity.BotsScratchRetention:           s.scratchRetentionMeasure,
+		capacity.BotsScratchSweep:               s.scratchSweepMeasure,
 		capacity.BotsOutputBytes:                pure,
 		capacity.BotsArtifactBytes:              pure,
 		"bots.artifact_deferred_asset_bytes":    pure,

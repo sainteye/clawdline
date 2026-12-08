@@ -1272,6 +1272,19 @@
     "Note": true
   },
   {
+    "Name": "bots.scratch_bytes",
+    "Known": true
+  },
+  {
+    "Name": "bots.scratch_retention_seconds",
+    "Known": true,
+    "WindowSeconds": true
+  },
+  {
+    "Name": "bots.scratch_sweep_seconds",
+    "Known": true
+  },
+  {
     "Name": "bots.send_body_bytes",
     "Known": true,
     "Note": true

@@ -120,6 +120,9 @@ func (p *installedGrok) Open(ctx context.Context, q app.OpenRequest, sink func(c
 	if err != nil {
 		return nil, err
 	}
+	if q.ScratchDir != "" && !q.RestartReadOnly {
+		config.Arguments = append([]string{"--add-dir", q.ScratchDir}, config.Arguments...)
+	}
 	provider, err := NewProvider(ProviderOptions{
 		Configurations: map[pa.Agent]Configuration{pa.Grok: config},
 		Limits:         nativeLimits(),

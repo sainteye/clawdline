@@ -77,6 +77,7 @@ func TestProviderPassesCapturedInstructionsAndOwnedMCPOnNewAndLoad(t *testing.T)
 				}
 				p, q, path := configuredProvider(t, agent, mode)
 				q.Resume = resume
+				q.ScratchDir = t.TempDir()
 				if agent == pa.ClaudeCode && resume {
 					tools := &sessionConfigTeamTools{}
 					tools.enabled.Store(true)
@@ -109,6 +110,11 @@ func TestProviderPassesCapturedInstructionsAndOwnedMCPOnNewAndLoad(t *testing.T)
 				}
 				if wire.Method != map[bool]string{false: "session/new", true: "session/load"}[resume] {
 					t.Fatal(wire.Method)
+				}
+				var scratch []string
+				if err := json.Unmarshal(wire.Params["additionalDirectories"], &scratch); err != nil ||
+					len(scratch) != 1 || scratch[0] != q.ScratchDir {
+					t.Fatalf("additional directories = %q, %v", scratch, err)
 				}
 				var servers []struct {
 					Type, Name, URL string

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"os"
 	"runtime"
 	"strings"
@@ -426,5 +427,11 @@ func (d hostBotDeleter) DeleteBot(ctx context.Context, key pa.BotKey) error {
 			return err
 		}
 	}
-	return d.h.store.DeleteBot(ctx, key)
+	if err := d.h.store.DeleteBot(ctx, key); err != nil {
+		return err
+	}
+	if err := d.h.o.Outputs.RemoveScratch(key); err != nil {
+		log.Print("project assistant: Bot scratch removal deferred to upkeep")
+	}
+	return nil
 }

@@ -193,7 +193,7 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 		ReadViewByteLimit: cloudops.ReadPlaintextBytesLimit, ProjectMemory: projectassistanthost.ProjectMemoryOptions{ProjectMemory: s.projectAssistantProjectMemory, SharedProjectMemory: s.memoryStore()},
 		Projects: projectAssistantProjects{s.runtimeState}, Broker: s.broker, Clock: clock,
 		ID: projectAssistantID, Limits: limits, Authority: s.projectAssistantAuthority,
-		Source: s.projectAssistantSource, Provider: provider, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.projectAssistantAttachments().Dir}, Rules: rules,
+		Source: s.projectAssistantSource, Provider: provider, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: s.projectAssistantOutputs(), Rules: rules,
 		// The provider receives only execution-bound NativeTools from Host.
 		// Dispatch follows CodyNC: a Bot may hand isolated work on any file
 		// of its own repository Project to a Claude worker in Auto mode.
@@ -797,6 +797,13 @@ func (s *hostRuntime) projectAssistantDispatchPolicy(context.Context, pa.BotKey)
 // projectAssistantAttachments is where pictures sent to Bots are kept.
 func (s *hostRuntime) projectAssistantAttachments() projectassistantstore.Attachments {
 	return projectassistantstore.Attachments{Dir: filepath.Join(s.cfg.Dir, "project-assistants", "attachments")}
+}
+
+func (s *hostRuntime) projectAssistantOutputs() projectassistantstore.Outputs {
+	return projectassistantstore.Outputs{
+		Dir:        s.projectAssistantAttachments().Dir,
+		ScratchDir: filepath.Join(s.cfg.Dir, "project-assistants", "scratch"),
+	}
 }
 
 // unwiredBotRules fails closed without the native Claude rule store so Claude rule reads

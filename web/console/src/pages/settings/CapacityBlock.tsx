@@ -185,7 +185,7 @@ function CapacityRow({ row }: { row: CapacityEntry }) {
       {help && explaining && <div className="cap-help" id={`capacity-help-${row.name}`}>
         <p><b>{catalogWord("capacityHelp", "whatLabel")}</b>{help.what}</p>
         <p><b>{catalogWord("capacityHelp", "fullLabel")}</b>{help.full}</p>
-        {!row.error && row.note && <p className="cap-help-note">{catalogWord("capacityHelp", "noteLabel")}{row.note}</p>}
+        {row.note && <p className="cap-help-note">{catalogWord("capacityHelp", "noteLabel")}{row.note}</p>}
       </div>}
     </li>
   )

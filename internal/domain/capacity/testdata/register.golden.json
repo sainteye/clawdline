@@ -5119,6 +5119,63 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.scratch_bytes",
+    "Class": "cache",
+    "Unit": "bytes",
+    "Limit": 1073741824,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.BotScratchBytesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.scratch_retention_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 604800,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.BotScratchRetentionSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.scratch_sweep_seconds",
+    "Class": "observation",
+    "Unit": "seconds",
+    "Limit": 60,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.BotScratchSweepSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.send_body_bytes",
     "Class": "buffer",
     "Unit": "bytes",

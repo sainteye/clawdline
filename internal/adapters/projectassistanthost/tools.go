@@ -47,6 +47,13 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 	if err != nil {
 		return nil, NativeWork{}, err
 	}
+	if !pa.RestartReadOnlyTurn(s.turn) {
+		s.q.ScratchDir, err = h.o.Outputs.Scratch(q.Bot.Key)
+		if err != nil {
+			s.life.invalidate()
+			return nil, NativeWork{}, failure(pa.Invalid, "output_scratch")
+		}
+	}
 	s.watchLifetime()
 	tools := NativeWork{
 		scope:     s,

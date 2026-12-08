@@ -19,10 +19,10 @@ type BrowserTools interface {
 // arguments. Mode may name a browser profile only when automatic selection
 // already allows it.
 type BrowserCommand struct {
-	Op       string          `json:"op"`
-	Args     json.RawMessage `json:"args,omitempty"`
-	Mode     string          `json:"browser_mode,omitempty"`
-	FileRoot string          `json:"-"` // Host-derived working directory for an upload.
+	Op    string          `json:"op"`
+	Args  json.RawMessage `json:"args,omitempty"`
+	Mode  string          `json:"browser_mode,omitempty"`
+	Files pa.BotFileScope `json:"-"` // Host-derived roots for local upload.
 
 }
 

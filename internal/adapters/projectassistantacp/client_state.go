@@ -48,6 +48,7 @@ type clientSessionState struct {
 	compaction          *nativeCompaction
 	observed            observedCompactions
 	openingInstructions string
+	scratchDir          string
 	discoveryGuidance   string
 	failure             error
 	cancelled           bool

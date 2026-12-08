@@ -566,9 +566,13 @@ A Bot explicitly shares an output with `send_file` and publishes self-contained
 HTML with `publish_artifact`. Both tools require an `idempotency_key`: reuse the
 same key and arguments after an uncertain reply. A success means the snapshot
 and its chat card are already saved. Project files are never published by scanning
-the directory. Paths must name regular files inside the Bot's current Project;
-absolute paths inside that directory also work. Symlinks, directory traversal,
-directories and special files are refused.
+the directory. Give a regular file in the Bot's working directory or an absolute
+path in its own scratch directory. The turn includes the exact scratch path. The
+native process also receives `CLAWDLINE_BOT_SCRATCH` and the assistant gets that
+directory as an additional workspace root under its existing permission mode. Use this directory for
+temporary reports, pictures and browser attachments so the Project checkout stays
+clean. Relative paths still refer to the working directory. Symlinks, directory
+traversal, directories, and special files are refused.
 
 `send_file {idempotency_key, path, name?}` accepts binary, extensionless and empty
 files up to 100 MiB. `publish_artifact {idempotency_key, path, title?, artifact?, notify?}`
@@ -579,8 +583,7 @@ up to 200 UTF-8 bytes, with no control characters. For an update, pass the previ
 the title on an update keeps its current title. `list_artifacts {}` returns the
 Bot's latest artifact descriptors, newest first, including their stable
 `artifact_id`, display `name`, byte count, SHA-256 and the current HTML snapshot's
-`path`. That path is for reading; edit a copy inside the Project and publish the
-copy, rather than modifying stored snapshots.
+`path`. That path is for reading; edit a copy in Bot scratch and publish the copy. Leave the stored snapshot intact.
 
 Click a file card to download its verified snapshot. An artifact card opens the
 newest published HTML, including when opened from an earlier card. When a Bot

@@ -250,6 +250,7 @@ func (p *ownedProvider) Open(ctx context.Context, q app.OpenRequest, sink func(c
 		return nil, &app.OpenNotStarted{Cause: err}
 	}
 	q.Tools = tools
+	q.ScratchDir = tools.scope.q.ScratchDir
 	if len(q.Bot.Extensions.Skills)+len(q.Bot.Extensions.Connectors) > 0 {
 		if p.h.o.Extensions == nil {
 			life.invalidate()

@@ -8,10 +8,13 @@ import (
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/privacy"
+	bot "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 const (
@@ -33,8 +36,8 @@ type uploadFile struct {
 }
 
 type uploadSource struct {
-	directory string
-	parts     *multipart.Reader
+	scope bot.BotFileScope
+	parts *multipart.Reader
 }
 
 type uploadRequest struct {
@@ -92,13 +95,6 @@ func prepareUpload(ctx context.Context, raw json.RawMessage, source uploadSource
 	if err != nil {
 		return nil, err
 	}
-	var root string
-	if source.directory != "" {
-		root, err = filepath.EvalSymlinks(source.directory)
-		if err != nil || !filepath.IsAbs(root) {
-			return nil, badArg("paths", "use readable files in the Bot's working directory")
-		}
-	}
 	if ctx.Err() != nil {
 		return nil, Cancelled
 	}
@@ -126,7 +122,7 @@ func prepareUpload(ctx context.Context, raw json.RawMessage, source uploadSource
 		if source.parts != nil {
 			file, err = snapshotUploadPart(ctx, source.parts, path, field, folder)
 		} else {
-			file, err = snapshotUploadFile(ctx, path, field, source.directory, root, folder)
+			file, err = snapshotUploadFile(ctx, path, field, source.scope, folder)
 		}
 		if err != nil {
 			return nil, err
@@ -153,25 +149,26 @@ func prepareUpload(ctx context.Context, raw json.RawMessage, source uploadSource
 // OpenSessionUploadPath opens a regular file under the CLI caller's own
 // filesystem permissions. The caller sends bytes from this descriptor.
 func OpenSessionUploadPath(path string) (*os.File, os.FileInfo, error) {
-	return openUploadSource(path, "paths", "", "")
+	return openUploadSource(path, "paths", bot.BotFileScope{})
 }
 
-func openUploadSource(path, field, directory, root string) (*os.File, os.FileInfo, error) {
+func openUploadSource(path, field string, scope bot.BotFileScope) (*os.File, os.FileInfo, error) {
 	if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
 		return nil, nil, badArg(field, "give an explicit local file path")
 	}
-	if directory != "" {
-		if filepath.IsAbs(path) {
-			relative, err := filepath.Rel(directory, path)
-			if err != nil {
-				return nil, nil, badArg(field, "use a file in the Bot's working directory")
-			}
-			path = relative
+	if scope.Workspace != "" {
+		root, relative, ok := scope.Source(path)
+		if !ok {
+			return nil, nil, badArg(field, "%s", botUploadSourceHint(scope.Scratch))
 		}
-		if !filepath.IsLocal(path) {
-			return nil, nil, badArg(field, "use a file in the Bot's working directory")
+		physical, err := filepath.EvalSymlinks(root)
+		if err != nil || !filepath.IsAbs(physical) || root == scope.Scratch && physical != root {
+			return nil, nil, badArg(field, "%s", botUploadSourceHint(scope.Scratch))
 		}
-		path = filepath.Join(root, path)
+		path = filepath.Join(physical, relative)
+		if root != scope.Scratch && !app.WorkspaceOutsideBotScratch(path, scope.Scratch) {
+			return nil, nil, badArg(field, "%s", botUploadSourceHint(scope.Scratch))
+		}
 	}
 	if !filepath.IsAbs(path) {
 		return nil, nil, badArg(field, "give an absolute local file path")
@@ -187,14 +184,21 @@ func openUploadSource(path, field, directory, root string) (*os.File, os.FileInf
 	if privacy.CredentialPath(resolved) {
 		return nil, nil, badArg(field, "the path resolves to a credential store; choose a non-sensitive file")
 	}
-	if root != "" && path != resolved {
-		return nil, nil, badArg(field, "the path uses a symlink; use a regular file directly in the Bot's working directory")
+	if scope.Workspace != "" && path != resolved {
+		return nil, nil, badArg(field, "the path uses a symlink; use a regular file directly in the Bot's working directory or scratch directory")
 	}
 	file, info, err := openUploadPath(resolved)
 	if err != nil {
 		return nil, nil, badArg(field, "the path is unavailable or changed; choose a readable regular file on this machine")
 	}
 	return file, info, nil
+}
+
+func botUploadSourceHint(scratch string) string {
+	if scratch == "" {
+		return "use a readable file in the Bot's working directory"
+	}
+	return "use a readable file in your working directory or copy it to " + strconv.Quote(scratch) + " and give its absolute path"
 }
 
 type uploadReader struct {
@@ -209,8 +213,8 @@ func (r uploadReader) Read(p []byte) (int, error) {
 	return r.file.Read(p)
 }
 
-func snapshotUploadFile(ctx context.Context, path, field, directory, root, folder string) (uploadFile, error) {
-	source, before, err := openUploadSource(path, field, directory, root)
+func snapshotUploadFile(ctx context.Context, path, field string, scope bot.BotFileScope, folder string) (uploadFile, error) {
+	source, before, err := openUploadSource(path, field, scope)
 	if err != nil {
 		return uploadFile{}, err
 	}

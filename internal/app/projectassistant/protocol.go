@@ -54,6 +54,7 @@ type OpenRequest struct {
 	Bot          pa.Bot
 	Binding      pa.ExecutionBinding
 	Directory    string
+	ScratchDir   string `json:"-"` // Host-owned transfer staging for this Bot.
 	Resume       bool
 	// RestartReadOnly requires the provider to establish the requested restricted mode.
 	RestartReadOnly bool

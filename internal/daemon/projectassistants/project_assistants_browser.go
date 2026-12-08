@@ -66,7 +66,7 @@ func (s *hostRuntime) projectAssistantBrowserCommand(ctx, lifetime context.Conte
 		return app.BrowserResult{}, browserFailure(browserbridge.StateWriteFailed)
 	}
 	profiles := svc.Profiles()
-	value, err := profiles.DoBot(ctx, lifetime, owner, command.Op, command.Args, policy, command.Mode, command.FileRoot)
+	value, err := profiles.DoBot(ctx, lifetime, owner, command.Op, command.Args, policy, command.Mode, command.Files)
 	if err != nil {
 		return app.BrowserResult{}, browserFailure(err)
 	}

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 func registerUploadFixture(pages *http.ServeMux) {
@@ -98,6 +100,18 @@ func testBrowserFileUpload(t *testing.T, svc *Service, run func(...string) (stri
 		}
 		return result.Value
 	}
+	scratchParent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scratch := filepath.Join(scratchParent, "bot-scratch", "fixture")
+	if err := os.MkdirAll(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	scratchText := filepath.Join(scratch, filepath.Base(txt))
+	if err := os.WriteFile(scratchText, small, 0600); err != nil {
+		t.Fatal(err)
+	}
 	policy, err := svc.Policy()
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +119,7 @@ func testBrowserFileUpload(t *testing.T, svc *Service, run func(...string) (stri
 	bot := func(op string, args map[string]any) json.RawMessage {
 		t.Helper()
 		raw, _ := json.Marshal(args)
-		result, err := svc.Profiles().DoBot(t.Context(), nil, "bot-upload-fixture", op, raw, policy, mode, dir)
+		result, err := svc.Profiles().DoBot(t.Context(), nil, "bot-upload-fixture", op, raw, policy, mode, pa.BotFileScope{Workspace: dir, Scratch: scratch})
 		if err != nil {
 			t.Fatalf("Bot %s on %s: %v", op, mode, err)
 		}
@@ -174,7 +188,7 @@ func testBrowserFileUpload(t *testing.T, svc *Service, run func(...string) (stri
 	bot("open", map[string]any{"url": url})
 	checkAttachment(bot("upload", map[string]any{"label": "Supporting PDF", "paths": []string{filepath.Base(pdf)}}), []string{pdf})
 	wait(bot("wait", map[string]any{"text": "hidden " + wantPDF}))
-	checkAttachment(bot("upload", map[string]any{"label": "Drop documents", "drop": true, "paths": []string{pdf, txt}}), []string{pdf, txt})
+	checkAttachment(bot("upload", map[string]any{"label": "Drop documents", "drop": true, "paths": []string{pdf, scratchText}}), []string{pdf, scratchText})
 	wait(bot("wait", map[string]any{"text": "drop " + wantBoth}))
 	bot("close", nil)
 	t.Logf("%s delivered the 20 MiB fixture and both files with matching SHA-256 via Session and Bot bridge entry points", mode)

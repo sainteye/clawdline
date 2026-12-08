@@ -154,6 +154,9 @@ func (p *Provider) Open(ctx context.Context, q app.OpenRequest, sink func(contex
 		}
 	}
 	c.Environment = append(slices.Clip(c.Environment), config.BotNativeProcessEnv+"=1")
+	if q.ScratchDir != "" {
+		c.Environment = append(c.Environment, "CLAWDLINE_BOT_SCRATCH="+q.ScratchDir)
+	}
 	proc, err := StartProcess(ctx, ProcessOptions{Configuration: c, Directory: q.Directory, Limits: p.o.Limits})
 	if err != nil {
 		if steerSrv != nil {

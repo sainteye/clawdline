@@ -20,7 +20,7 @@ monitoring → Storage** and **Settings → Upkeep → Advanced**):
 | `build_cache` (`automatic`) | `task-resources-v1/` | Managed `shared_go` caches target 4 GiB per cache / 16 GiB aggregate with online LRU `go-build` trimming (`resources.shared_go_build_protect_seconds` = 2 h, `resources.shared_go_build_scan_files` = 2M). Non-Linux default `GOCACHE` is trimmed separately via `clawdline go-cache trim` (20 GiB budget / 30 GiB free-space reserve). | Inspect with `clawdline resources list` / `clawdline resources plan`. `go-mod` keeps the full consumer-absent fence; pinned resources are never trimmed. |
 | `tasks_and_scratch` (`mixed`) | `tasks/`, `root-assignments/` | Succeeded read-only `review`/`research`/`audit` tasks with `isolation=none`, no callback, and explicitly empty declared writes use a 2 h `work/` grace (`resources.review_scratch_seconds`); general and non-succeeded tasks keep 24 h (earlier under >16 GiB registered scratch pressure); task `artifacts/` expire after 30 days (`resources.artifact_seconds`). Aged (>7 d) idle Go build caches under `root-assignments/<id>/go-cache` verified by Go's README marker and strict cache layout sweep automatically (`resources.root_cache_seconds`). | Legacy `owner_unknown` dirs and non-cache files under `root-assignments/` stay kept for review. Inspect with `clawdline resources inspect-root-assignments` and safely reclaim one idle dir without populated `worktrees/` or `.git` via `clawdline resources reclaim-root-assignment <id> --dry-run\|--apply`. |
 | `worktrees` (`mixed`) | `worktrees/`, `root-worktrees/` | Broker sweeps task worktrees after landing/preservation proof; idle, clean, landed `root-worktrees/` sweep automatically after 7 days (`resources.root_worktree_retention_seconds`). Merged `clawdline/task/<uuid>` local branches are CAS-deleted after 7 days (`resources.merged_branch_retention_seconds`). | Unlanded commits, dirty trees, active processes and unknown-owner checkouts are always kept. Audit and clean proved landed checkouts with `tools/check-worktrees.sh` and `--apply`. |
-| `bot_runtime` (`automatic`) | `project-assistants/` | Managed Bot runtime data; finished Bot turn process traces/receipts in SQLite are pruned on startup/upkeep (`store/bot_process_retention.go`). | Still worth watching on heavy multi-Bot machines: on-disk runtime files under `project-assistants/` do not yet have a dedicated byte ceiling. |
+| `bot_runtime` (`automatic`) | `project-assistants/` | Finished Bot turn process traces/receipts in SQLite are pruned on startup/upkeep. Bot scratch is swept separately by age and per-Bot byte use. | Scratch usage and limits appear in Settings → Advanced → Capacity. |
 | `databases_and_backups` (`mixed`) | `clawdline.sqlite3*`, `conversations.sqlite*`, `antigravity-sessions/`, `api-performance/`, `refusal-metrics/`, `backups/`, `cloud/machine-peers-v1.sqlite*` | `peerstore` prunes expired inbox/outbox/events/tombstones; `clawdline.sqlite3` compacts aged `usage_transcripts` (preserving overview counters) and runs threshold `VACUUM` (32 MiB freelist / ratio threshold within startup budget). | Pre-upgrade snapshots under `backups/` (~400 MiB each on active machines) and `antigravity-sessions/` do not yet have automatic retention rotation. Keep at least the newest pre-upgrade backup. |
 | `browser_profile` (`mixed`) | `chrome-profile/`, `browser-shots/` | Isolated Chromium profile and browser screenshots. | Holds browser sign-in state and cookies — never auto-delete blindly. |
 | `reports_and_logs` (`automatic`) | `reports/`, `logs/`, `service.log`, `service.previous.log`, `remote-audit.jsonl` | `service.log` rotates at 2 × 10 MiB (`service.previous.log`); `logs/daemon.log` rotates automatically; `reports/` enforces 50 MiB total / 30-day retention (`diagnostics.reports_total_bytes`). | Failed macOS packaging and `dev install` staging dirs are cleaned by exit traps and defers. |
@@ -157,6 +157,36 @@ carries it as `artifacts_expired`, and `clawdline task show` prints that the fil
 were removed after the retention while keeping the summary. A result that lists
 expired artifacts is not treated as an unsaved output. The sweep's per-pass limit
 applies, so an existing backlog is worked through over several sweeps.
+
+### Bot scratch expires by age and disk use
+
+The daemon creates `<stateDir>/project-assistants/scratch/<bot-key-digest>/`
+as needed, with mode 0700 on POSIX. Only that Bot's tool calls may use it
+as an extra source for file transfers. On Windows the daemon's state directory
+permissions apply. The digest binds the Bot ID to its machine ID.
+
+Bot runtime upkeep inspects these directories every minute
+(`bots.scratch_sweep_seconds`). It removes regular files last modified at
+least seven days ago (`bots.scratch_retention_seconds`). Within each Bot's
+directory, it then removes files from oldest to newest until the remaining
+logical size is at most 1 GiB (`bots.scratch_bytes`). Seven days leaves a
+week to resume work across chats or routines. The byte budget leaves room
+for several large drafts but caps persistent pressure from one Bot. It is
+an upkeep target: a native writer can finish a large file before the next
+pass. The daemon claims a candidate by renaming it within the Bot's scratch,
+then checks its identity and metadata. If it changed, the daemon restores
+it without overwriting a replacement. Interrupted claims are recovered on
+the next sweep. When both versions exist, the claimed bytes and their
+original path remain in a reserved `.clawdline-scratch-reclaim-*` directory
+for recovery. The daemon reports incomplete usage for that directory and
+continues processing other expired files.
+
+Deleting a Bot also removes its scratch. Job teardown, chat completion and
+normal daemon restarts leave scratch available. Published HTML and shared
+files are verified copies in the separate output store. Browser uploads use
+separate handoff snapshots. Their existing retention is independent of scratch.
+The byte capacity row shows the largest directory against the per-Bot limit
+and lists individual measured directories under its explanation.
 
 ### Why task scratch stayed after its task ended (measured 2026-11-23)
 

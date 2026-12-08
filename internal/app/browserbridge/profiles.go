@@ -13,6 +13,8 @@ import (
 	"sync"
 
 	"github.com/sainteye/clawdline/internal/domain/browserpolicy"
+
+	bot "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 const (
@@ -271,12 +273,12 @@ func (h *Profiles) DoSessionUpload(ctx context.Context, conversation string, arg
 	return h.doSession(ctx, conversation, "upload", args, policy, requested, explicit, false, nil, uploadSource{parts: parts})
 }
 
-// DoBot applies the Host-derived working directory to local file handoffs.
-func (h *Profiles) DoBot(ctx, lifetime context.Context, owner, op string, args json.RawMessage, policy browserpolicy.Policy, requested, directory string) (json.RawMessage, error) {
-	if op == "upload" && directory == "" {
+// DoBot applies the Host-derived file scope to local file handoffs.
+func (h *Profiles) DoBot(ctx, lifetime context.Context, owner, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, scope bot.BotFileScope) (json.RawMessage, error) {
+	if op == "upload" && scope.Workspace == "" {
 		return nil, badArg("paths", "the Bot needs a working directory containing the files")
 	}
-	return h.doSession(ctx, owner, op, args, policy, requested, false, true, lifetime, uploadSource{directory: directory})
+	return h.doSession(ctx, owner, op, args, policy, requested, false, true, lifetime, uploadSource{scope: scope})
 }
 
 func (h *Profiles) doSession(ctx context.Context, conversation, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit, strict bool, lifetime context.Context, files uploadSource) (json.RawMessage, error) {

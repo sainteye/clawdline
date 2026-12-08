@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -150,6 +151,7 @@ func (c *Client) openMCP(parent context.Context, q app.OpenRequest) (OwnedMCP, e
 func (c *Client) initialize(ctx context.Context, q app.OpenRequest) error {
 	c.setRestartReadOnly(q.RestartReadOnly)
 	c.session.discoveryGuidance = acpmcp.DiscoveryTurnGuidance(q.Tools)
+	c.session.scratchDir = q.ScratchDir
 	err := c.initializeSession(ctx, q, false)
 	if err == nil && q.Bot.Agent == pa.Grok && !c.caps.discovery {
 		c.refreshGrokContext(ctx)
@@ -467,6 +469,9 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 	// all of memory as it is now. Forgetting or new instructions start a fresh
 	// session, so otherwise later prompts carry only the person's text.
 	text = withSendFileReminder(text, c.caps.remindFiles, q.Turn.Origin)
+	if dir := c.session.scratchDir; dir != "" {
+		text += "\n\nBot scratch directory: " + strconv.Quote(dir) + ". Put temporary files for the user, including HTML artifacts and images, here to keep the worktree clean. Use their absolute paths in Clawdline's file tools."
+	}
 	// Tool settings can change while the native chat retains its earlier context.
 	if c.session.discoveryGuidance != "" && pa.DirectUserTurn(q.Turn) {
 		text += "\n\n" + c.session.discoveryGuidance

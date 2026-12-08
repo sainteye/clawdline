@@ -210,6 +210,9 @@ func (p *installedGemini) Open(ctx context.Context, q app.OpenRequest, sink func
 		config.steerStateDir = state
 		config.steerHelper = helper
 	}
+	if q.ScratchDir != "" && !q.RestartReadOnly {
+		config.Arguments = append(config.Arguments, "--add-dir", q.ScratchDir)
+	}
 	provider, err := NewProvider(ProviderOptions{
 		Configurations: map[pa.Agent]Configuration{pa.Gemini: config},
 		Limits:         nativeLimits(),

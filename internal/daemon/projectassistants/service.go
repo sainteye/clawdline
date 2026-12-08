@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"sync/atomic"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
@@ -63,6 +64,7 @@ type runtimeState struct {
 	projectAssistants                    projectAssistantServer
 	botAgents                            func(string) (projectassistanthost.AgentCaller, bool)
 	artifactMediaCache                   *projectassistantstore.ArtifactMediaCache
+	scratchReadings                      atomic.Pointer[botScratchReadings]
 	projectAssistantTargetsBeforePublish func()
 	botWorkReader                        work.Reader
 	botShellEnv                          ports.BotShellEnvironment
