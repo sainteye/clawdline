@@ -323,6 +323,9 @@ func tellFormerOwner(s *Server, ctx context.Context, previous work.AssignmentV2,
 var errWorkBotUnavailable = errors.New("the Bot host is not running")
 
 func refreshWorkAutoCloseViewer(s *Server, ctx context.Context, row session.Session, lease time.Duration) {
+	if s.ext != nil && s.ext.cloudPublish != nil {
+		s.ext.cloudPublish.ProbeSessionViewer(ctx, row.ID, lease)
+	}
 	if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
 		if probe, ok := line.(interface {
 			ProbeSessionViewer(context.Context, string, time.Duration)
@@ -333,7 +336,19 @@ func refreshWorkAutoCloseViewer(s *Server, ctx context.Context, row session.Sess
 }
 
 func externalWorkViewerRefusal(s *Server, ctx context.Context, row session.Session, lease time.Duration) string {
-	if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
+	if s.ext != nil && s.ext.cloudPublish != nil {
+		if watching, wired := s.ext.cloudPublish.MayHaveSessionViewer(row.ID, lease); wired {
+			if watching {
+				return "cloud_viewer_present_or_unknown"
+			}
+		} else if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
+			if presence, known := line.(interface {
+				MayHaveSessionViewer(string, time.Duration) bool
+			}); !known || presence.MayHaveSessionViewer(row.ID, lease) {
+				return "cloud_viewer_present_or_unknown"
+			}
+		}
+	} else if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
 		if presence, known := line.(interface {
 			MayHaveSessionViewer(string, time.Duration) bool
 		}); !known || presence.MayHaveSessionViewer(row.ID, lease) {

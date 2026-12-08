@@ -8,6 +8,8 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
+	"github.com/sainteye/clawdline/internal/transport/cloud/publish"
 	"os"
 	"sync"
 	"testing"
@@ -22,7 +24,7 @@ type publisherCPUEnvelope struct {
 type publisherCPUDriver struct {
 	clocks    []int
 	settled   []uint64
-	p         *Publisher
+	p         *publish.Publisher
 	relay     *Relay
 	rows      []workingRow
 	body      []byte
@@ -42,12 +44,9 @@ func publisherCPUInput(sessions int) *publisherCPUDriver {
 func publisherCPUInit(t *testing.T, body []byte, relay *Relay) *publisherCPUDriver {
 	d := &publisherCPUDriver{relay: relay, now: time.Unix(5000, 0), body: body}
 	d.p = drivenPublisher(&collector{}, &d.body, &d.now)
-	d.p.published = map[string][32]byte{}
-	d.p.sent = map[string]time.Time{}
-	d.p.inventoried = map[string]inventoriedRow{}
-	d.p.Publish = func(ctx context.Context, out Outbound) error {
+	d.p.Publish = func(ctx context.Context, out cloudport.SnapshotFrame) error {
 		d.generated++
-		seq, err := relay.PublishTracked(ctx, out)
+		seq, err := relay.PublishTracked(ctx, Outbound{Channel: out.Channel, Class: out.Class, Payload: out.Payload})
 		if err != nil {
 			return err
 		}
@@ -59,11 +58,11 @@ func publisherCPUInit(t *testing.T, body []byte, relay *Relay) *publisherCPUDriv
 func (d *publisherCPUDriver) pass(t *testing.T, ctx context.Context, op int, settled <-chan uint64) []publisherCPUEnvelope {
 	t.Helper()
 	if op > 0 {
-		d.now = d.now.Add(SnapshotInterval)
+		d.now = d.now.Add(publish.SnapshotInterval)
 	}
 	before := len(d.all)
 	d.p.Pass(ctx)
-	if d.p.unsent != 0 || d.generated != len(d.all) {
+	if d.generated != len(d.all) {
 		t.Fatal("generated/accepted mismatch")
 	}
 	if op == 0 && before != 0 && len(d.all) != before {

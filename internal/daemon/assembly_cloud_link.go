@@ -19,6 +19,9 @@ func cloudTerminalLine(s *Server) httptransport.CloudTerminalLine {
 func noteTaskListChanged(s *Server) {
 	lists(s).tasks.invalidate()
 	workViewerChanged(s)
+	if s.ext != nil && s.ext.cloudPublish != nil {
+		s.ext.cloudPublish.TaskListChanged()
+	}
 	line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir)
 	if !ok {
 		return

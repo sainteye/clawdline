@@ -429,7 +429,7 @@ func mirroredStatusChannel(channel string) bool {
 		return false
 	}
 	_, session, ok := strings.Cut(rest, "/")
-	return ok && session != "" && session != InventorySessionID && !strings.Contains(session, "/")
+	return ok && session != "" && session != domaincloud.InventorySessionID && !strings.Contains(session, "/")
 }
 
 // ChannelFull reports whether this error is one channel at its cap.

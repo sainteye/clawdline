@@ -9489,8 +9489,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.SessionRowAsksLimit",
-      "internal/transport/cloud.(*Publisher).open:chan(SessionRowAsksLimit)"
+      "internal/transport/cloud/publish.SessionRowAsksLimit",
+      "internal/transport/cloud/publish.(*Publisher).open:chan(SessionRowAsksLimit)"
     ]
   },
   {
@@ -9529,7 +9529,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.SessionRowVolatileSecondsLimit"
+      "internal/transport/cloud/publish.SessionRowVolatileSecondsLimit"
     ]
   },
   {
@@ -9641,7 +9641,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.TaskListRereadSecondsLimit"
+      "internal/transport/cloud/publish.TaskListRereadSecondsLimit"
     ]
   },
   {
@@ -19544,7 +19544,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/cloud.SessionNoMovementSecondsLimit"
+      "internal/transport/cloud/publish.SessionNoMovementSecondsLimit"
     ]
   },
   {

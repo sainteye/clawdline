@@ -1,7 +1,8 @@
-package cloud
+package publish
 
 import (
 	"context"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"testing"
 	"time"
 
@@ -31,8 +32,8 @@ func TestDecideTickScheduleMatrix(t *testing.T) {
 func TestPublisherAudienceSeenAckedAndReconnectReset(t *testing.T) {
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	p := &Publisher{
-		MachineID: "machine-a",
-		Now:       func() time.Time { return now },
+		Descriptor: Descriptor{MachineID: "machine-a"},
+		Now:        func() time.Time { return now },
 	}
 
 	// New socket starts watched until an empty status ack arrives.
@@ -179,10 +180,10 @@ func TestPublisherRichRowWindowAndSnapshotBounds(t *testing.T) {
 	p := &Publisher{
 		Now:           func() time.Time { return now },
 		VolatileEvery: 15 * time.Second,
-		richAudiences: map[string]richAudience{
+		audience: Audience{richAudiences: map[string]richAudience{
 			"s/m/zero": {sequence: 1, fanout: 0, at: now},
 			"s/m/live": {sequence: 1, fanout: 1, at: now},
-		},
+		}},
 	}
 
 	if got := p.richRowWindow("s/m/zero", false); got != UnwatchedProbe {
@@ -212,14 +213,14 @@ func TestTickReEvaluatesProbeDeadlineAfterUnwatchedLog(t *testing.T) {
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	var reads int
 	p := &Publisher{
-		MachineID: "machine-a",
-		Now:       func() time.Time { return now },
-		Router:    &fixedRouter{body: `{"sessions":[]}`},
+		Descriptor: Descriptor{MachineID: "machine-a"},
+		Now:        func() time.Time { return now },
+		Router:     &fixedRouter{body: `{"sessions":[]}`},
 		Sessions: func(context.Context) ([]byte, bool) {
 			reads++
 			return []byte(`{"sessions":[]}`), true
 		},
-		Publish: func(context.Context, Outbound) error { return nil },
+		Publish: func(context.Context, cloudport.SnapshotFrame) error { return nil },
 		Log: func(string, ...any) {
 			// Simulate synchronous log write crossing the probe deadline.
 			now = now.Add(UnwatchedProbe)
@@ -246,7 +247,7 @@ func TestPublisherCloseDrainsPendingStateRowWaiters(t *testing.T) {
 		done <- refusal
 	}()
 	deadline := time.Now().Add(time.Second)
-	for len(p.rows) == 0 && time.Now().Before(deadline) {
+	for len(p.sched.rows) == 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
 	p.close()

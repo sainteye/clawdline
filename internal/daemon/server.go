@@ -101,6 +101,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		schedules: sched, computer: comp, sessionFeatures: sessFeat.Hooks(),
 		startVoiceWork: voice.StartVoiceWork, antigravity: ag, browser: browser,
 		observability: observe, orchestrator: orch.TransportHooks(), projectsOps: projectOps, configOps: configs.Hooks(),
+		cloudPublish:         cloud,
 		updateCheckerFactory: func(webRoot string) daemonports.UpdateCheckerPort { return updatecheck.New(webRoot) },
 	})
 	if err != nil {

@@ -107,7 +107,14 @@ type featureBindings struct {
 	orchestrator         daemonports.OrchestratorHooks
 	sessions             daemonports.SessionService
 	sessionFeatures      daemonports.SessionFeaturesHooks
+	cloudPublish         cloudPublishHook
 	runs                 *app.Runs
+}
+
+type cloudPublishHook interface {
+	TaskListChanged()
+	MayHaveSessionViewer(id string, maxAge time.Duration) (bool, bool)
+	ProbeSessionViewer(ctx context.Context, id string, maxAge time.Duration)
 }
 
 func newAssembly(cfg config.Config, bindings *featureBindings) (*Server, error) {
