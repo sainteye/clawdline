@@ -8,9 +8,11 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
@@ -203,6 +205,14 @@ func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutc
 	l.rotateMu.Lock()
 	defer l.rotateMu.Unlock()
 
+	l.mu.Lock()
+	retired := l.lifecycle.retired
+	l.mu.Unlock()
+	if retired {
+		return RotationOutcome{Repair: cost}, ErrLinkRetired
+	}
+	l.reconcilePendingDeviceKey(ctx)
+
 	previous := l.Fingerprint()
 	if cur, found, err := l.keys.DeviceKey(); err == nil && found {
 		previous = cur.Fingerprint()
@@ -211,17 +221,34 @@ func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutc
 	if err != nil {
 		return RotationOutcome{Repair: cost}, err
 	}
+	pendingStore, hasPending := l.keys.(cloudport.PendingDeviceKeyStore)
+	if hasPending {
+		if err := pendingStore.SavePendingDeviceKey(fresh); err != nil {
+			return RotationOutcome{Repair: cost}, fmt.Errorf("could not stage the replacement signing key before rotating: %w", err)
+		}
+	}
 	rotated, err := backend.RotateMachineKey(ctx, l.settings.APIBase, l.identity.MachineCredential,
 		l.identity.MachineID, fresh.PublicKey(), fresh.Fingerprint())
 	if err != nil {
+		// Leave pending custody staged on uncertain errors so startup or retry
+		// reconciliation can compare against the control plane's accepted key.
 		return RotationOutcome{Repair: cost}, err
 	}
-	if err := l.keys.SaveDeviceKey(fresh); err != nil {
-		saveErr := fmt.Errorf(
+	saveErr := l.keys.SaveDeviceKey(fresh)
+	if saveErr != nil {
+		// Retry once immediately for transient local write errors before leaving
+		// the staged pending key on disk for crash/restart reconciliation.
+		saveErr = l.keys.SaveDeviceKey(fresh)
+	}
+	if saveErr != nil {
+		wrapped := fmt.Errorf(
 			"the control plane accepted the new key but this machine could not store it, "+
-				"so it is now signing with a key the account has replaced: %w", err)
-		l.fail(saveErr)
-		return RotationOutcome{Repair: cost}, saveErr
+				"so it is now signing with a key the account has replaced: %w", saveErr)
+		l.fail(wrapped)
+		return RotationOutcome{Repair: cost}, wrapped
+	}
+	if hasPending {
+		_ = pendingStore.ClearPendingDeviceKey()
 	}
 	l.logf("cloud: this machine's signing key is now %s (was %s)", fresh.Fingerprint(), previous)
 
@@ -236,6 +263,8 @@ func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutc
 	l.lifecycle.signingVersion++
 	l.gen.peerGen++
 	l.gen.transport = nil
+	l.gen.relay = nil
+	l.gen.fingerprint = fresh.Fingerprint()
 	stop := l.lifecycle.stopRun
 	running := l.lifecycle.running
 	l.mu.Unlock()
@@ -244,6 +273,136 @@ func (l *Link) RotateSigningKey(ctx context.Context, confirm bool) (RotationOutc
 	}
 	outcome.Reconnected = running
 	return outcome, nil
+}
+
+// Retire marks this Link as superseded by a daemon reload after waiting for any
+// in-flight signing-key rotation to finish persisting its key to disk.
+func (l *Link) Retire() {
+	if l == nil {
+		return
+	}
+	l.rotateMu.Lock()
+	defer l.rotateMu.Unlock()
+	l.mu.Lock()
+	l.lifecycle.retired = true
+	stopRekey := l.gen.stopRekey
+	l.mu.Unlock()
+	if stopRekey != nil {
+		stopRekey()
+	}
+}
+
+// reconcilePendingDeviceKey resolves any staged signing key left on disk by an
+// interrupted rotation against the control plane's accepted fingerprint.
+func (l *Link) reconcilePendingDeviceKey(ctx context.Context) {
+	if l == nil || l.keys == nil || !l.identity.Valid() {
+		return
+	}
+	pendingStore, ok := l.keys.(cloudport.PendingDeviceKeyStore)
+	if !ok {
+		return
+	}
+	pending, found, err := pendingStore.PendingDeviceKey()
+	if err != nil || !found {
+		return
+	}
+	reader, ok := l.backend().(cloudport.MachineKeyReader)
+	if !ok {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	remoteFP, _, err := reader.CurrentMachineKey(checkCtx, l.settings.APIBase, l.identity.MachineCredential, l.identity.MachineID)
+	if err != nil || remoteFP == "" {
+		return
+	}
+	if remoteFP == pending.Fingerprint() {
+		if err := l.keys.SaveDeviceKey(pending); err != nil {
+			l.logf("cloud: could not promote pending signing key %s: %v", pending.Fingerprint(), err)
+			return
+		}
+		_ = pendingStore.ClearPendingDeviceKey()
+		l.logf("cloud: recovered accepted signing key %s from pending custody", pending.Fingerprint())
+		return
+	}
+	if cur, hasCur, curErr := l.keys.DeviceKey(); curErr == nil && hasCur && remoteFP == cur.Fingerprint() {
+		_ = pendingStore.ClearPendingDeviceKey()
+	}
+}
+
+func (l *Link) wrapGenerationRekey(rawRekey func([]byte) error) (func([]byte) error, func(cloudport.WireTransport), context.CancelFunc) {
+	rekeyCtx, stopRekey := context.WithCancel(context.Background())
+	var (
+		mu sync.RWMutex
+		tr cloudport.WireTransport
+	)
+	bind := func(t cloudport.WireTransport) {
+		mu.Lock()
+		tr = t
+		mu.Unlock()
+	}
+	if l.opts.RawRekeyContext == nil && rawRekey == nil {
+		return nil, bind, stopRekey
+	}
+	fn := func(raw []byte) error {
+		if rekeyCtx.Err() != nil {
+			return rekeyCtx.Err()
+		}
+		mu.RLock()
+		cur := tr
+		mu.RUnlock()
+		if cur == nil || l.currentGeneration().transport != cur {
+			return domaincloud.ErrRekey
+		}
+		if l.opts.RawRekeyContext != nil {
+			return l.opts.RawRekeyContext(rekeyCtx, raw, func(answer []byte) error {
+				if rekeyCtx.Err() != nil || l.currentGeneration().transport != cur {
+					return domaincloud.ErrRekey
+				}
+				return cur.PublishRekeyAnswer(answer)
+			})
+		}
+		return rawRekey(raw)
+	}
+	return fn, bind, stopRekey
+}
+
+func (l *Link) waitRewireBackoff(ctx context.Context, failures int, err error) bool {
+	delay := OpenRetryDelay(failures)
+	if l.opts.RewireRetryDelay != nil {
+		delay = l.opts.RewireRetryDelay(failures)
+	}
+	l.logf("cloud: rewire failed (%v); retrying in %s", err, delay)
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (l *Link) waitBotWorkerStop(botDone <-chan struct{}) {
+	if botDone == nil {
+		return
+	}
+	limit := l.opts.BotStopTimeout
+	if limit <= 0 {
+		limit = time.Duration(min(int64(15), capacity.Default(capacity.CloudReloadStopSeconds))) * time.Second
+	}
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-botDone:
+	case <-timer.C:
+		stopErr := fmt.Errorf("the Bot network worker did not stop within %s", limit)
+		l.logf("cloud: %v", stopErr)
+		l.fail(stopErr)
+	}
 }
 
 // MachineName picks this machine's display name: first non-empty entry in

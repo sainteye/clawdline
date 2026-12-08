@@ -119,6 +119,7 @@ func OpenLink(opts cloudtransport.LinkOptions) (*cloudtransport.Link, *Enrollmen
 			bindHost.Do(func() { rekey.Host = host })
 			return rekey.EnqueueRekey, rekey.ResumeRevocation, &rekey.Mu
 		}
+		opts.RawRekeyContext = rekey.EnqueueRekeyWithSender
 	}
 	link, err := cloudtransport.Open(opts)
 	if err != nil || !link.Enabled() {

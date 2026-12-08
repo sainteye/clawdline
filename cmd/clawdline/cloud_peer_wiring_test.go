@@ -166,3 +166,65 @@ func TestSyncCloudSubsystemsPreservesDisabledPeerContractAndWiresIngress(t *test
 		t.Fatalf("Link.Run did not start terminal ingress attached by syncCloudSubsystems; last reading = %+v", termIngress())
 	}
 }
+
+func TestSyncCloudSubsystemsWiresSharedPublisherForTaskListSignal(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := t.TempDir()
+	srv, cloudSvc, err := daemon.NewWithCloud(config.Config{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"devices":[]}`))
+	}))
+	t.Cleanup(apiSrv.Close)
+
+	keys, err := cloudkeys.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adaptercloud.NewIdentityStore(keys.Dir()).Save(adaptercloud.Identity{
+		AccountID: "acct-tasklist", MachineID: "mac-tasklist", MachineCredential: "cred-tasklist", APIBase: apiSrv.URL,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nextconfig.Open(dir).Set(map[string]any{
+		"cloud_enabled": true, "cloud_relay_url": "ws://127.0.0.1:1/v1/connect", "cloud_api_base": apiSrv.URL,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	link, enroll, err := cloudwiring.OpenLink(cloudtransport.LinkOptions{
+		Dir:     dir,
+		Handler: srv.Handler(),
+		Now:     time.Now,
+	})
+	if err != nil || link.OpenFailure() != nil {
+		t.Fatalf("OpenLink err=%v openFailure=%v", err, link.OpenFailure())
+	}
+	httptransport.SetCloudLine(dir, link)
+	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
+
+	syncCloudSubsystems(link, enroll, cloudSvc, srv, func(string, ...any) {})
+
+	// Clearing the publish service drops CloudTaskListReread to Unmeasured; re-syncing
+	// restores it and routes TaskListChanged through the wired Publisher instance.
+	if r := cloudSvc.CapacityMeasures()[capacity.CloudTaskListReread](); !r.Known {
+		t.Fatalf("CloudTaskListReread should be Known after syncCloudSubsystems; got %+v", r)
+	}
+	cloudSvc.TaskListChanged()
+	cloudSvc.SetPublishService(nil)
+	if r := cloudSvc.CapacityMeasures()[capacity.CloudTaskListReread](); r.Known {
+		t.Fatalf("CloudTaskListReread should be Unmeasured after SetPublishService(nil); got %+v", r)
+	}
+	syncCloudSubsystems(link, enroll, cloudSvc, srv, func(string, ...any) {})
+	cloudSvc.TaskListChanged()
+	if r := cloudSvc.CapacityMeasures()[capacity.CloudTaskListReread](); !r.Known {
+		t.Fatalf("CloudTaskListReread should be Known after re-sync; got %+v", r)
+	}
+}

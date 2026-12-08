@@ -30,10 +30,11 @@ func (n NetworkHost) DirectoryAssistant(ctx context.Context, target wire.BotEndp
 	return nil, failure(pa.ScopeDenied, "assistant_bot_scope")
 }
 func (n NetworkHost) SubmitAssistant(ctx context.Context, call wire.AssistantCall, principal wire.VerifiedAssistant, text string, body []byte) (string, error) {
-	if n.Host.o.Assistants == nil || principal.PrincipalID() == "" {
+	assistants := hostAssistantService(n.Host)
+	if assistants == nil || principal.PrincipalID() == "" {
 		return "", failure(pa.Unsupported, "assistant_unconfigured")
 	}
-	fresh, _, err := n.Host.o.Assistants.Verify(ctx, call, body)
+	fresh, _, err := assistants.Verify(ctx, call, body)
 	if err != nil {
 		return "", err
 	}

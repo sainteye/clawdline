@@ -335,21 +335,22 @@ func (s *toolScope) bindChatTools(tools *NativeWork) {
 			return network.Response{}, e
 		}
 		defer cancel()
-		if h.o.Network == nil || h.o.NetworkTransport == nil {
+		net := hostNetworkService(h)
+		if net == nil || h.o.NetworkTransport == nil {
 			return network.Response{}, failure(pa.Unsupported, "network_unconfigured")
 		}
 		if e = journal(ctx, "networkBot"); e != nil {
 			return network.Response{}, e
 		}
-		source := wire.BotEndpoint{AccountID: h.o.Network.AccountID(), MachineID: q.Bot.Key.MachineID, ProjectID: q.Bot.Project.ProjectID, BotID: q.Bot.Key.BotID, ConversationID: q.Binding.Fence.ConversationID, Generation: q.Binding.Fence.Generation}
+		source := wire.BotEndpoint{AccountID: net.AccountID(), MachineID: q.Bot.Key.MachineID, ProjectID: q.Bot.Project.ProjectID, BotID: q.Bot.Key.BotID, ConversationID: q.Binding.Fence.ConversationID, Generation: q.Binding.Fence.Generation}
 		if request.Kind == "routes" {
-			return h.o.Network.Routes(ctx, source, h.o.NetworkTransport)
+			return net.Routes(ctx, source, h.o.NetworkTransport)
 		}
 		transport, e := h.o.NetworkTransport(ctx, request.AuthorityID)
 		if e != nil {
 			return network.Response{}, e
 		}
-		result, e := h.o.Network.Call(ctx, network.Call{RequestID: request.RequestID, CorrelationID: request.CorrelationID, Kind: request.Kind, AuthorityID: request.AuthorityID, Source: source, Target: request.Target, Text: request.Text}, transport)
+		result, e := net.Call(ctx, network.Call{RequestID: request.RequestID, CorrelationID: request.CorrelationID, Kind: request.Kind, AuthorityID: request.AuthorityID, Source: source, Target: request.Target, Text: request.Text}, transport)
 		if e != nil {
 			return network.Response{}, e
 		}
@@ -942,7 +943,7 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	if !h.o.Browser.available(turn) || browserScope(q.Binding, turn) != nil {
 		hide("browser_status", "browser_command")
 	}
-	if h.o.Network == nil || h.o.NetworkTransport == nil || pa.IsPeerRequest(turn.Origin) || turn.Origin == pa.BotReplyOrigin {
+	if hostNetworkService(h) == nil || h.o.NetworkTransport == nil || pa.IsPeerRequest(turn.Origin) || turn.Origin == pa.BotReplyOrigin {
 		hide("network_bot")
 	}
 	if turn.Origin == pa.BotRequestOrigin {

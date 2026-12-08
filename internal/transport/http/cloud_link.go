@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 // CloudLine is the half of a Cloud link this route reads. It is an interface so
@@ -38,7 +39,7 @@ func SetCloudUnavailable(dir string) { cloudLines.Store(dir, cloudUnavailable{})
 // SetCloudLine registers the link that answers for a state directory. Passing
 // nil unregisters it, which is what a daemon whose switch is off does.
 func SetCloudLine(dir string, line CloudLine) {
-	if line == nil {
+	if cloudport.IsNilInterface(line) {
 		cloudLines.Delete(dir)
 		return
 	}

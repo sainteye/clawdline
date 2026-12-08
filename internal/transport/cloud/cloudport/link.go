@@ -198,3 +198,10 @@ type LinkBackend interface {
 	DescribeFailure(err error) FailureDescription
 	PeerFrameBytesLimit() int
 }
+
+// MachineKeyReader is an optional LinkBackend capability that reads the
+// control plane's current machine signing-key fingerprint and epoch to
+// reconcile a staged pending signing key after a crash or transient disk error.
+type MachineKeyReader interface {
+	CurrentMachineKey(ctx context.Context, apiBase, credential, machineID string) (fingerprint string, keyEpoch int, err error)
+}

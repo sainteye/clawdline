@@ -53,11 +53,18 @@ func TestLinkClientWiringHelpers(t *testing.T) {
 	if _, _, ok := BotRoutineHooks(disabled); ok {
 		t.Fatal("disabled link should not expose BotRoutineHooks")
 	}
-	if BotNetworkTransport(disabled) != nil {
-		t.Fatal("disabled link should have nil BotNetworkTransport")
-	}
 	if _, ok := PushClientFor(disabled); ok {
 		t.Fatal("disabled link should not expose PushClient")
+	}
+	var nilLink *cloudtransport.Link
+	if _, ok := PushClientFor(nilLink); ok {
+		t.Fatal("typed-nil Link should not expose PushClient")
+	}
+	if _, _, ok := ScheduleWebhooks(nilLink); ok {
+		t.Fatal("nil Link should not expose ScheduleWebhooks")
+	}
+	if _, _, ok := BotRoutineHooks(nilLink); ok {
+		t.Fatal("nil Link should not expose BotRoutineHooks")
 	}
 
 	dir, _ := setupEnabledCloudDir(t, api.URL)
@@ -70,9 +77,6 @@ func TestLinkClientWiringHelpers(t *testing.T) {
 	}
 	if id, client, ok := BotRoutineHooks(enabled); !ok || id.MachineID != "mac-1" || client == nil {
 		t.Fatalf("BotRoutineHooks = (%+v, %v, %v), want active mac-1 client", id, client, ok)
-	}
-	if BotNetworkTransport(enabled) == nil {
-		t.Fatal("enabled link should expose non-nil BotNetworkTransport")
 	}
 	if _, ok := PushClientFor(enabled); !ok {
 		t.Fatal("enabled link should expose PushClient")

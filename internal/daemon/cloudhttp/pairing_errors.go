@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -13,6 +14,8 @@ func validViewerScope(scope string) bool { return domaincloud.ValidViewerScope(s
 
 func writeCloudPairingError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, cloudtransport.ErrLinkRetired):
+		httptransport.WriteRawAuthRefusal(w, http.StatusServiceUnavailable, "cloud_runtime_unavailable", err.Error())
 	case errors.Is(err, domaincloud.ErrPairingUnavailable):
 		httptransport.WriteAuthRefusal(w, http.StatusConflict, "cloud_not_signed_in", err.Error())
 	case errors.Is(err, domaincloud.ErrPairingPending):

@@ -83,6 +83,7 @@ type BrowserInvites struct {
 	mu      sync.Mutex
 	live    map[string]*browserInvite
 	history []BrowserInviteView
+	closed  bool
 }
 
 type browserInvite struct {
@@ -106,6 +107,10 @@ func (b *BrowserInvites) Start(ctx context.Context, expiry string) (BrowserInvit
 		return BrowserInviteView{}, ErrInviteExpiry
 	}
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return BrowserInviteView{}, domaincloud.ErrPairingUnavailable
+	}
 	full := len(b.live) >= BrowserInvitesLiveLimit
 	b.mu.Unlock()
 	if full {
@@ -135,6 +140,11 @@ func (b *BrowserInvites) Start(ctx context.Context, expiry string) (BrowserInvit
 		secret: secret, expires: expires, cancel: cancel, decide: make(chan bool, 1),
 	}
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		cancel()
+		return BrowserInviteView{}, domaincloud.ErrPairingUnavailable
+	}
 	if b.live == nil {
 		b.live = map[string]*browserInvite{}
 	}
@@ -149,6 +159,27 @@ func (b *BrowserInvites) Start(ctx context.Context, expiry string) (BrowserInvit
 	go b.run(run, inv)
 	b.logf("cloud: browser invitation %s is waiting until %s", started.InviteID, expires.Format(time.RFC3339))
 	return view, nil
+}
+
+// CancelAll retires this BrowserInvites instance on Cloud reload or shutdown,
+// cancelling every active invitation poll and refusing late admissions.
+func (b *BrowserInvites) CancelAll() {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	b.closed = true
+	cancels := make([]context.CancelFunc, 0, len(b.live))
+	for _, inv := range b.live {
+		inv.cancelled = true
+		if inv.cancel != nil {
+			cancels = append(cancels, inv.cancel)
+		}
+	}
+	b.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 func (b *BrowserInvites) List() []BrowserInviteView {
@@ -364,6 +395,12 @@ func (b *BrowserInvites) admit(ctx context.Context, inv *browserInvite) (int64, 
 	if b.Authority != nil {
 		b.Authority.Lock()
 		defer b.Authority.Unlock()
+	}
+	b.mu.Lock()
+	retired := b.closed || inv.cancelled
+	b.mu.Unlock()
+	if retired || ctx.Err() != nil {
+		return 0, domaincloud.ErrInviteUnusable
 	}
 	seconds, _ := domaincloud.InviteExpirySeconds(inv.view.Expiry)
 	now := b.now()

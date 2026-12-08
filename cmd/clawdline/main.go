@@ -450,8 +450,10 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		// connection-health monitoring is off.
 		Health:                srv.ConnectionHealth().Probe(),
 		OnTransportGeneration: cloudwiring.BindBotNetwork(srv.StartBotNetwork),
+		IsFinalOpenFailure:    cloudwiring.OpenRefusedForGood,
 	}
 	var mu sync.Mutex
+	var currentLink *cloudtransport.Link
 	var stop context.CancelFunc
 	var done chan struct{}
 	var webhooksDone <-chan struct{}
@@ -461,11 +463,15 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 	reload := func() error {
 		mu.Lock()
 		defer mu.Unlock()
-		// Close enrollment, publisher, and terminal entry points before retiring
-		// the previous line or publishing a replacement Link.
+		// Close peer, enrollment, publisher, and terminal entry points before
+		// retiring the previous line or publishing a replacement Link.
+		cloud.SetPeerService(nil)
 		cloud.SetEnrollment(nil)
 		cloud.SetPublishService(nil)
 		cloud.SetTerminalService(nil)
+		if currentLink != nil {
+			currentLink.Retire()
+		}
 		if stop != nil {
 			stop()
 			for _, w := range []struct {
@@ -487,6 +493,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		}
 		link, enroll, err := cloudwiring.OpenLink(opts)
 		if err != nil {
+			currentLink = nil
 			httptransport.SetCloudLine(cfg.Dir, nil)
 			syncCloudSubsystems(nil, nil, cloud, srv, opts.Log)
 			return err
@@ -494,6 +501,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		currentLink = link
 		httptransport.SetCloudLine(cfg.Dir, link)
 		syncCloudSubsystems(link, enroll, cloud, srv, opts.Log)
 		if !link.Enabled() {
@@ -541,6 +549,10 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		cloud.SetEnrollment(nil)
 		cloud.SetPublishService(nil)
 		cloud.SetTerminalService(nil)
+		if currentLink != nil {
+			currentLink.Retire()
+			currentLink = nil
+		}
 		if stop != nil {
 			stop()
 		}

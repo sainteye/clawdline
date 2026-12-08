@@ -549,6 +549,10 @@ func (s *Service) CloseDirectPeerOf(viewer, why string) {
 // viewer: their frames have nowhere else to go, and the browser falls back
 // to the relay by rekeying (docs/cloud-terminal-wire.md, Fallback).
 func (s *Service) closeDirectPeer(peer *directPeer, why string) {
+	s.closeDirectPeerWith(peer, why, false)
+}
+
+func (s *Service) closeDirectPeerWith(peer *directPeer, why string, drained bool) {
 	peer.mu.Lock()
 	if peer.closed {
 		peer.mu.Unlock()
@@ -560,7 +564,7 @@ func (s *Service) closeDirectPeer(peer *directPeer, why string) {
 		peer.partTimer.Stop()
 	}
 	peer.mu.Unlock()
-	s.direct.removeIfMatch(peer)
+	removed := drained || s.direct.removeIfMatch(peer)
 	s.logDirectTrace(peer.trace, false, why == directWhyOpenTimeout)
 	if peer.trace != nil {
 		timeline, pair := peer.trace.closeFacts()
@@ -570,15 +574,23 @@ func (s *Service) closeDirectPeer(peer *directPeer, why string) {
 	} else {
 		s.logf("cloud terminal carrier=direct closed: %s", why)
 	}
-	s.spawnRunClose(func() { _ = peer.pc.Close() })
-	for _, c := range s.terminals.directConnectionsFor(peer.viewer) {
-		s.closeTerminalConnection(c)
+	if peer.pc != nil {
+		s.spawnRunClose(func() { _ = peer.pc.Close() })
+	}
+	// Only retire this viewer's active direct terminals when this peer was still
+	// the registered peer (or was explicitly drained on relay shutdown); a delayed
+	// callback from a superseded generation must not tear down a replacement direct
+	// connection.
+	if removed {
+		for _, c := range s.terminals.directConnectionsFor(peer.viewer) {
+			s.closeTerminalConnection(c)
+		}
 	}
 }
 
 func (s *Service) closeAllDirectPeers() {
 	for _, peer := range s.direct.drainPeers() {
-		s.closeDirectPeer(peer, "the relay connection ended")
+		s.closeDirectPeerWith(peer, "the relay connection ended", true)
 	}
 }
 

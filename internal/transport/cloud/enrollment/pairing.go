@@ -68,6 +68,7 @@ type Pairing struct {
 	state      PairingState
 	invitation domaincloud.PairingInvitation
 	cancel     context.CancelFunc
+	closed     bool
 }
 
 var ErrViewerScopeApplied = errors.New("viewer scope was persisted but terminal lease revalidation failed")
@@ -131,6 +132,10 @@ func (p *Pairing) Begin(ctx context.Context, scopes ...string) (PairingState, er
 	}
 
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return PairingState{}, domaincloud.ErrPairingUnavailable
+	}
 	if p.cancel != nil {
 		p.cancel()
 	}
@@ -147,6 +152,25 @@ func (p *Pairing) Begin(ctx context.Context, scopes ...string) (PairingState, er
 	go p.wait(loop, invitation, scope)
 	p.logf("cloud: pairing invitation %s is waiting until %s", invitation.InvitationID, expires.Format(time.RFC3339))
 	return state, nil
+}
+
+// Close retires this Pairing instance for a reload or shutdown, cancelling any
+// in-flight invitation and refusing late Begin registrations.
+func (p *Pairing) Close() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.closed = true
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
+	if p.state.Phase == PairingWaiting || p.state.Phase == PairingSealing {
+		p.state = PairingState{Phase: PairingIdle}
+	}
+	p.invitation = domaincloud.PairingInvitation{}
+	p.mu.Unlock()
 }
 
 func (p *Pairing) Cancel() PairingState {

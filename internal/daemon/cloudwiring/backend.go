@@ -57,16 +57,6 @@ func BotRoutineHooks(link *cloudtransport.Link) (botroutinehooks.Identity, botro
 		adaptercloud.NewBotRoutineHookClient(id.APIBase, id.MachineCredential), true
 }
 
-// BotNetworkTransport returns the underlying adaptercloud.Transport for link's
-// independent Bot network rail, or nil when not wired.
-func BotNetworkTransport(link *cloudtransport.Link) *adaptercloud.Transport {
-	if link == nil {
-		return nil
-	}
-	tr, _ := link.RawTransport().(*adaptercloud.Transport)
-	return tr
-}
-
 // BindBotNetwork adapts a Bot network worker starter to LinkOptions.OnTransportGeneration
 // so signing-key rotations stop the previous Bot rail and assistant sources before
 // attaching them to the replacement transport generation.
@@ -83,7 +73,7 @@ func BindBotNetwork(start func(context.Context, *adaptercloud.Transport) <-chan 
 // PushClientFor builds an adaptercloud.PushClient from any registered Cloud
 // line exposing MachineCredentials.
 func PushClientFor(line any) (adaptercloud.PushClient, bool) {
-	if line == nil {
+	if cloudport.IsNilInterface(line) {
 		return adaptercloud.PushClient{}, false
 	}
 	creds, ok := line.(interface {
@@ -241,6 +231,20 @@ func buildAdapterTransportOptions(opts cloudport.TransportOptions) (adaptercloud
 		Now:           opts.Now,
 		Health:        opts.Health,
 	}, nil
+}
+
+func (adapterLinkBackend) CurrentMachineKey(ctx context.Context, apiBase, credential, machineID string) (string, int, error) {
+	client := adaptercloud.NewAccountClient(apiBase)
+	machines, err := client.Machines(ctx, credential)
+	if err != nil {
+		return "", 0, err
+	}
+	for _, machine := range machines {
+		if machine.ID == machineID {
+			return machine.KeyFingerprint, machine.KeyEpoch, nil
+		}
+	}
+	return "", 0, fmt.Errorf("the control plane does not list %s", machineID)
 }
 
 func (adapterLinkBackend) RotateMachineKey(ctx context.Context, apiBase, credential, machineID string, pub ed25519.PublicKey, fingerprint string) (cloudport.RotatedMachineKey, error) {

@@ -30,7 +30,13 @@ type RekeyController struct {
 }
 
 func (c *RekeyController) ResumeRevocation(r domaincloud.RevocationIntent) error {
+	if c == nil || c.Host == nil {
+		return domaincloud.ErrPairingUnavailable
+	}
 	keys, pinned, epoch := c.Host.Keys(), c.Host.Pinned(), c.Host.ContentEpoch()
+	if keys == nil || pinned == nil || epoch == nil {
+		return domaincloud.ErrPairingUnavailable
+	}
 	recoverRotation := func() (domaincloud.ContentKeyState, error) {
 		if _, err := pinned.Revoke(r.Viewer, c.Host.Now()); err != nil {
 			return domaincloud.ContentKeyState{}, err
@@ -55,13 +61,26 @@ func (c *RekeyController) ResumeRevocation(r domaincloud.RevocationIntent) error
 }
 
 func (c *RekeyController) RevokeViewer(viewer string) (bool, error) {
-	return c.RevokeViewerWithJournal(viewer, c.Host.Keys().BeginRevocation)
+	if c == nil || c.Host == nil {
+		return false, domaincloud.ErrPairingUnavailable
+	}
+	keys := c.Host.Keys()
+	if keys == nil {
+		return false, domaincloud.ErrPairingUnavailable
+	}
+	return c.RevokeViewerWithJournal(viewer, keys.BeginRevocation)
 }
 
 func (c *RekeyController) RevokeViewerWithJournal(viewer string, begin func(string, uint64) (domaincloud.RevocationIntent, error)) (bool, error) {
+	if c == nil || c.Host == nil {
+		return false, domaincloud.ErrPairingUnavailable
+	}
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	keys, pinned, epoch := c.Host.Keys(), c.Host.Pinned(), c.Host.ContentEpoch()
+	if keys == nil || pinned == nil || epoch == nil {
+		return false, domaincloud.ErrPairingUnavailable
+	}
 	if r, pending, err := keys.PendingRevocation(); err != nil {
 		_, halted := epoch.Recover(func() (domaincloud.ContentKeyState, error) {
 			return domaincloud.ContentKeyState{}, err
@@ -119,8 +138,18 @@ func (c *RekeyController) RevokeViewerWithJournal(viewer string, begin func(stri
 }
 
 func (c *RekeyController) EnqueueRekey(raw []byte) error {
+	return c.EnqueueRekeyWithSender(context.Background(), raw, nil)
+}
+
+// EnqueueRekeyWithSender admits a raw rekey offer bound to one transport
+// generation's context and answer sender so a late offer cannot answer through
+// a replacement transport after a signing-key rotation or reload.
+func (c *RekeyController) EnqueueRekeyWithSender(ctx context.Context, raw []byte, send func([]byte) error) error {
 	if c == nil || c.Host == nil || len(raw) > domaincloud.MaxRekeyBodyBytes {
 		return domaincloud.ErrRekey
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
 	}
 	c.admission.Lock()
 	now := c.Host.Now()
@@ -130,12 +159,25 @@ func (c *RekeyController) EnqueueRekey(raw []byte) error {
 	}
 	c.last = now
 	c.admission.Unlock()
-	return c.AnswerRekey(raw, c.Host.SendRekeyAnswer)
+	if send == nil {
+		send = c.Host.SendRekeyAnswer
+	}
+	return c.AnswerRekeyContext(ctx, raw, send)
 }
 
 func (c *RekeyController) AnswerRekey(raw []byte, send func([]byte) error) error {
+	return c.AnswerRekeyContext(context.Background(), raw, send)
+}
+
+func (c *RekeyController) AnswerRekeyContext(parent context.Context, raw []byte, send func([]byte) error) error {
 	if c == nil || c.Host == nil {
 		return domaincloud.ErrRekey
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	if parent.Err() != nil {
+		return parent.Err()
 	}
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
@@ -144,6 +186,9 @@ func (c *RekeyController) AnswerRekey(raw []byte, send func([]byte) error) error
 		return domaincloud.ErrRekey
 	}
 	identity, pinned, keys, epoch := c.Host.Identity(), c.Host.Pinned(), c.Host.Keys(), c.Host.ContentEpoch()
+	if pinned == nil || keys == nil || epoch == nil {
+		return domaincloud.ErrRekey
+	}
 	key, err := pinned.ActiveRekeyPin(identity.AccountID, offer.ViewerDeviceID)
 	if err != nil {
 		return err
@@ -159,7 +204,7 @@ func (c *RekeyController) AnswerRekey(raw []byte, send func([]byte) error) error
 	if deadline <= 0 {
 		deadline = RawRekeyIntervalSecondsLimit * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), deadline)
+	ctx, cancel := context.WithTimeout(parent, deadline)
 	defer cancel()
 	devices, err := c.Host.RefreshRosterDevices(ctx)
 	if err != nil {

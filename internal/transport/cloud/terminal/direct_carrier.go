@@ -161,12 +161,14 @@ func (d *directCarrier) moveOwner(viewer, connection string) {
 	d.mu.Unlock()
 }
 
-func (d *directCarrier) removeIfMatch(peer *directPeer) {
+func (d *directCarrier) removeIfMatch(peer *directPeer) bool {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.peers[peer.viewer] == peer {
 		delete(d.peers, peer.viewer)
+		return true
 	}
-	d.mu.Unlock()
+	return false
 }
 
 func (d *directCarrier) snapshotPeers(carriersOnly bool) []*directPeer {
