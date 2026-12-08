@@ -1,7 +1,6 @@
 package projectassistantacp
 
 import (
-	"context"
 	"encoding/json"
 	"net"
 	"net/url"
@@ -17,13 +16,7 @@ import (
 // It carries no machine credential. Revoke must be idempotent and honor ctx.
 // The HTTP owner must revalidate the current actor before every tool effect;
 // copying this descriptor does not grant authority to another execution.
-type OwnedMCP struct {
-	Extensions  []app.NativeConnector
-	Fence       pa.Fence
-	URL         string
-	BearerToken string
-	Revoke      func(context.Context) error
-}
+type OwnedMCP acpmcp.Owned
 
 func (m OwnedMCP) validate(fence pa.Fence) error {
 	if err := pa.CheckFence(m.Fence, fence); err != nil {

@@ -326,6 +326,21 @@ func TestOwnedMCPAndACPShareRegisteredRPCBudget(t *testing.T) {
 	f.initialize(t)
 }
 
+func TestOwnedMCPRevokePrefersCompletedCleanupOverCancelledContext(t *testing.T) {
+	f := newMCPFixture(t, mcpTestTools{})
+	f.initialize(t)
+	if err := f.lease.Revoke(context.Background()); err != nil {
+		t.Fatalf("initial revoke failed: %v", err)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := range 100 {
+		if err := f.lease.Revoke(cancelled); err != nil {
+			t.Fatalf("iteration %d: completed cleanup misreported under cancelled ctx: %v", i, err)
+		}
+	}
+}
+
 // As in Codync's memory server, a Bot reads, searches and edits its memory
 // through its own tools; an edit reaches the host with its idempotency key.
 func TestOwnedMCPMemoryToolsReadSearchAndEdit(t *testing.T) {

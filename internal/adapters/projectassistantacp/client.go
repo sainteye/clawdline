@@ -120,10 +120,6 @@ type initializeReply struct {
 	} `json:"_meta"`
 }
 
-func (c *Client) mcpHost() acpmcp.Host {
-	return newMCPHost(c.l, c.rpcSlots)
-}
-
 func newMCPHost(l Limits, slots chan struct{}) acpmcp.Host {
 	return acpmcp.Host{
 		Limits: acpmcp.Limits{
@@ -148,14 +144,8 @@ func newMCPHost(l Limits, slots chan struct{}) acpmcp.Host {
 }
 
 func (c *Client) openMCP(parent context.Context, q app.OpenRequest) (OwnedMCP, error) {
-	owned, err := acpmcp.Open(parent, q, c.mcpHost())
-	return OwnedMCP{
-		Extensions:  owned.Extensions,
-		Fence:       owned.Fence,
-		URL:         owned.URL,
-		BearerToken: owned.BearerToken,
-		Revoke:      owned.Revoke,
-	}, err
+	owned, err := acpmcp.Open(parent, q, newMCPHost(c.l, c.rpcSlots))
+	return OwnedMCP(owned), err
 }
 
 func (c *Client) initialize(ctx context.Context, q app.OpenRequest) error {
