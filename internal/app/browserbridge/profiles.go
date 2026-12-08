@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime/multipart"
 	"os"
 	"path/filepath"
 	"sort"
@@ -243,7 +244,7 @@ func (h *Profiles) selection(conversation string, policy browserpolicy.Policy) S
 }
 
 func (h *Profiles) DoSession(ctx context.Context, conversation, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit bool) (json.RawMessage, error) {
-	return h.doSession(ctx, conversation, op, args, policy, requested, explicit, false, nil)
+	return h.doSession(ctx, conversation, op, args, policy, requested, explicit, false, nil, uploadSource{})
 }
 
 // DoOwned runs one command for a Host-derived owner that is not a terminal
@@ -252,17 +253,33 @@ func (h *Profiles) DoSession(ctx context.Context, conversation, op string, args 
 // from its caller, acts only on tabs this owner opened in the chosen profile,
 // and never hands a host the command of a caller cancelled first.
 func (h *Profiles) DoOwned(ctx context.Context, owner, op string, args json.RawMessage, policy browserpolicy.Policy, requested string) (json.RawMessage, error) {
-	return h.doSession(ctx, owner, op, args, policy, requested, false, true, nil)
+	return h.doSession(ctx, owner, op, args, policy, requested, false, true, nil, uploadSource{})
 }
 
 // DoScoped uses an execution lifetime in addition to the command's own
 // context. Each Chrome bridge keeps enough information to close its tabs even
 // if this process disappears before the lifetime can be cancelled.
 func (h *Profiles) DoScoped(ctx, lifetime context.Context, owner, op string, args json.RawMessage, policy browserpolicy.Policy, requested string) (json.RawMessage, error) {
-	return h.doSession(ctx, owner, op, args, policy, requested, false, true, lifetime)
+	return h.doSession(ctx, owner, op, args, policy, requested, false, true, lifetime, uploadSource{})
 }
 
-func (h *Profiles) doSession(ctx context.Context, conversation, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit, strict bool, lifetime context.Context) (json.RawMessage, error) {
+// DoSessionUpload handles files supplied by the authenticated Session CLI.
+func (h *Profiles) DoSessionUpload(ctx context.Context, conversation string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit bool, parts *multipart.Reader) (json.RawMessage, error) {
+	if parts == nil {
+		return nil, badArg("paths", "send the files using clawdline browser upload")
+	}
+	return h.doSession(ctx, conversation, "upload", args, policy, requested, explicit, false, nil, uploadSource{parts: parts})
+}
+
+// DoBot applies the Host-derived working directory to local file handoffs.
+func (h *Profiles) DoBot(ctx, lifetime context.Context, owner, op string, args json.RawMessage, policy browserpolicy.Policy, requested, directory string) (json.RawMessage, error) {
+	if op == "upload" && directory == "" {
+		return nil, badArg("paths", "the Bot needs a working directory containing the files")
+	}
+	return h.doSession(ctx, owner, op, args, policy, requested, false, true, lifetime, uploadSource{directory: directory})
+}
+
+func (h *Profiles) doSession(ctx context.Context, conversation, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit, strict bool, lifetime context.Context, files uploadSource) (json.RawMessage, error) {
 	h.mu.Lock()
 	if h.err != nil {
 		h.mu.Unlock()
@@ -365,10 +382,7 @@ func (h *Profiles) doSession(ctx context.Context, conversation, op string, args 
 		h.mu.Unlock()
 		return nil, NativeTools
 	}
-	if strict {
-		return b.doOwnedWithAdmission(ctx, conversation, op, args, lifetime, h.mu.Unlock)
-	}
-	return b.DoWithAdmission(ctx, conversation, op, args, h.mu.Unlock)
+	return b.runWithAdmission(ctx, lifetime, conversation, op, args, strict, h.mu.Unlock, files)
 }
 
 // SelectedStatus is the current Session's channel, with mode-tagged tabs.

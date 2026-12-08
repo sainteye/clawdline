@@ -6190,10 +6190,10 @@
   },
   {
     "Register": "daemon",
-    "Name": "browser.upload_file_bytes",
+    "Name": "browser.upload_preparations",
     "Class": "buffer",
-    "Unit": "bytes",
-    "Limit": 49152,
+    "Unit": "rows",
+    "Limit": 4,
     "WarnAt": 0,
     "AtLimit": "refuse",
     "Deviation": "",
@@ -6205,7 +6205,26 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "cmd/clawdline.maxBrowserUploadBytes"
+      "internal/app/browserbridge.MaxUploadPreparations"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "browser.upload_retention_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 86400,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/browserbridge.UploadSnapshotRetentionSecondsLimit"
     ]
   },
   {

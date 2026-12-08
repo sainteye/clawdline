@@ -139,10 +139,6 @@ func (b *broker) request(method, path string, query url.Values, body any, key st
 // requestContext lets a native host cancel an outstanding poll or receipt POST
 // when Chrome closes its port; ordinary CLI requests keep their usual timeout.
 func (b *broker) requestContext(ctx context.Context, method, path string, query url.Values, body any, key string) (answer, error) {
-	target := b.base + path
-	if len(query) > 0 {
-		target += "?" + query.Encode()
-	}
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -150,6 +146,18 @@ func (b *broker) requestContext(ctx context.Context, method, path string, query 
 			return answer{}, err
 		}
 		reader = bytes.NewReader(data)
+	}
+	contentType := ""
+	if body != nil {
+		contentType = "application/json"
+	}
+	return b.requestBody(ctx, method, path, query, reader, contentType, key)
+}
+
+func (b *broker) requestBody(ctx context.Context, method, path string, query url.Values, reader io.Reader, contentType, key string) (answer, error) {
+	target := b.base + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
@@ -163,8 +171,8 @@ func (b *broker) requestContext(ctx context.Context, method, path string, query 
 		}
 		req.Header.Set("X-Clawdline-Session-Capability", capability)
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -188,7 +189,11 @@ func readBrowserBody(w http.ResponseWriter, r *http.Request, limit int64, into a
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST only")
 		return false
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	return readBrowserJSON(w, r.Body, limit, into)
+}
+
+func readBrowserJSON(w http.ResponseWriter, body io.Reader, limit int64, into any) bool {
+	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
 	if err != nil || int64(len(raw)) > limit {
 		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "browser_bad_request", "The browser request is too large or unreadable.")
 		return false
@@ -214,7 +219,28 @@ func (s *Service) browserCommandRoute(w http.ResponseWriter, r *http.Request) {
 		Op           string          `json:"op"`
 		Args         json.RawMessage `json:"args"`
 	}
-	if !readBrowserBody(w, r, browserbridge.MaxArgBytes+4096, &in) {
+	var files *multipart.Reader
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if r.Method == http.MethodPost && mediaType == "multipart/form-data" {
+		var err error
+		files, err = r.MultipartReader()
+		if err != nil {
+			writeBrowserError(w, &browserbridge.ArgError{Code: browserbridge.BadRequest, Field: "paths", Message: "send the files using clawdline browser upload"})
+			return
+		}
+		metadata, err := files.NextPart()
+		if err != nil || metadata.FormName() != "command" || metadata.FileName() != "" {
+			writeBrowserError(w, &browserbridge.ArgError{Code: browserbridge.BadRequest, Field: "args", Message: "send the command metadata ahead of the local files"})
+			return
+		}
+		if !readBrowserJSON(w, metadata, browserbridge.MaxArgBytes+4096, &in) {
+			return
+		}
+	} else if !readBrowserBody(w, r, browserbridge.MaxArgBytes+4096, &in) {
+		return
+	}
+	if (in.Op == "upload") != (files != nil) {
+		writeBrowserError(w, &browserbridge.ArgError{Code: browserbridge.BadRequest, Field: "paths", Message: "send local files using clawdline browser upload"})
 		return
 	}
 	if s.broker == nil {
@@ -230,7 +256,12 @@ func (s *Service) browserCommandRoute(w http.ResponseWriter, r *http.Request) {
 		writeBrowserError(w, browserbridge.StateWriteFailed)
 		return
 	}
-	value, err := s.Profiles().DoSession(r.Context(), in.Conversation, in.Op, in.Args, policy, in.Mode, in.Explicit)
+	var value json.RawMessage
+	if files != nil {
+		value, err = s.Profiles().DoSessionUpload(r.Context(), in.Conversation, in.Args, policy, in.Mode, in.Explicit, files)
+	} else {
+		value, err = s.Profiles().DoSession(r.Context(), in.Conversation, in.Op, in.Args, policy, in.Mode, in.Explicit)
+	}
 	if err != nil {
 		writeBrowserError(w, err)
 		return

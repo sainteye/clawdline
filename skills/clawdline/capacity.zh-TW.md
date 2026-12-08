@@ -316,7 +316,8 @@
 | `browser.session_choices` | 256 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `browser.shot_retention_seconds` | 86400 | `seconds` | `expire` | `diagnostics` | — |
 | `browser.stdin_text_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |
-| `browser.upload_file_bytes` | 49152 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `browser.upload_preparations` | 4 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `browser.upload_retention_seconds` | 86400 | `seconds` | `expire` | `diagnostics` | — |
 | `browser.viewport_height` | 2160 | `pixels` | `refuse` | `diagnostics, sender` | — |
 | `browser.viewport_width` | 3840 | `pixels` | `refuse` | `diagnostics, sender` | — |
 | `cache.assistant_quota` | 32 | `rows` | `evict_oldest` | `diagnostics, notice` | — |

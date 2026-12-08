@@ -6,6 +6,7 @@
 // tabs never rearrange the person's own windows, and answers each command
 // with one result. It holds no secret and opens no network connection.
 
+import { forgetUploadFrames, uploadFiles } from "./upload.js"
 import { readPage, locate, editableRects, focusedEditableKind, focusedField, selectFocusedField, pageAction, pageLabels } from "./page.js"
 
 const HOST = "com.clawdline.browser"
@@ -19,6 +20,7 @@ let state = { host: "connecting", daemon: "unknown", since: Date.now() }
 const attached = new Set()
 const layouts = new Map()
 const scopedCommands = new Map()
+const tabCommands = new Map()
 
 function setState(next) {
   state = { ...state, ...next, since: Date.now() }
@@ -29,7 +31,7 @@ function setState(next) {
 // registered worker after the folder's manifest changes (2026-11-15), so the
 // hello reports the code's version, not the manifest's. A test keeps it equal
 // to manifest.json.
-const WORKER_VERSION = "0.5.4"
+const WORKER_VERSION = "0.5.5"
 
 let loadedFolderKind = "revision"
 
@@ -55,7 +57,7 @@ function connect() {
   // releases at Chrome's next start, an older one-off folder needs a one-time
   // move. The folder is read once, before the first connection (a second,
   // later hello never reached the daemon on 2026-11-15).
-  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", editing: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
+  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", editing: "1", upload_paths: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
   port.onMessage.addListener(onHostMessage)
   port.onDisconnect.addListener(() => {
     const error = chrome.runtime.lastError ? chrome.runtime.lastError.message : ""
@@ -105,7 +107,18 @@ async function onHostMessage(msg) {
 
 async function answerCommand(c, scopeKey) {
   let result
+  const current = c.tab ? tabCommands.get(c.tab) : null
+  const viewer = c.person && c.op === "screenshot"
+  const closing = c.op === "close" || c.op === "close_scoped"
+  const conflict = !viewer && !closing && (current?.has("upload") || c.op === "upload" && current?.size)
+  const active = c.tab && !conflict ? current || new Set() : null
+  if (active) {
+    active.add(c.id)
+    if (c.op === "upload") active.add("upload")
+    tabCommands.set(c.tab, active)
+  }
   try {
+    if (conflict) throw new Error("browser_session_busy")
     const out = await run(c, scopeKey)
     result = { id: c.id, ok: true, ...out }
   } catch (e) {
@@ -113,6 +126,12 @@ async function answerCommand(c, scopeKey) {
     let url = ""
     if (tab) url = (await chrome.tabs.get(tab).catch(() => ({}))).url || ""
     result = { id: c.id, ok: false, error: String(e && e.message || e).slice(0, 500), tab, url }
+  } finally {
+    if (active) {
+      active.delete(c.id)
+      if (c.op === "upload") active.delete("upload")
+      if (!active.size) tabCommands.delete(c.tab)
+    }
   }
   if (port) port.postMessage({ results: [result] })
 }
@@ -297,8 +316,14 @@ async function thumb(tabId) {
   }
 }
 
-chrome.debugger.onDetach.addListener((source) => { attached.delete(source.tabId); layouts.delete(source.tabId) })
-chrome.tabs.onRemoved.addListener((tabId) => { attached.delete(tabId); layouts.delete(tabId) })
+function forgetTab(tabId) {
+  attached.delete(tabId)
+  layouts.delete(tabId)
+  forgetUploadFrames(tabId)
+}
+
+chrome.debugger.onDetach.addListener(source => forgetTab(source.tabId))
+chrome.tabs.onRemoved.addListener(forgetTab)
 
 const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params)
 
@@ -453,12 +478,12 @@ async function run(c, scopeKey) {
     await ensureAttached(tab)
     const url = await tabURL(tab)
     await chrome.tabs.remove(tab)
-    attached.delete(tab); layouts.delete(tab)
+    forgetTab(tab)
     return { tab, url, value: { tab, closed: true } }
   }
   if (c.op === "release") {
     if (attached.has(tab)) await chrome.debugger.detach({ tabId: tab }).catch(() => {})
-    attached.delete(tab)
+    forgetTab(tab)
     return { tab, url: await tabURL(tab), value: { tab } }
   }
   await ensureAttached(tab)
@@ -539,8 +564,9 @@ async function run(c, scopeKey) {
     case "paste":
     case "select":
     case "check":
-    case "upload":
       return editPage(tab, c.op, a)
+    case "upload":
+      return uploadFiles(tab, a, Math.min(Date.now() + LOAD_WAIT_MS, c.expires_at_millis || 0), c.id)
     case "wait":
       return { tab, value: { tab, ...(await evaluate(tab, pageAction, c.op, a, FIELD_LIMIT, LOAD_WAIT_MS)) } }
     case "key": {

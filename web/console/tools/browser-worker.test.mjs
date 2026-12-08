@@ -38,7 +38,7 @@ test("every successful type result is private even when focus classification is 
             return {}
           } },
       }
-      runInNewContext(workerSource.replace(/^import .*$/m, ""),
+      runInNewContext(workerSource.replace(/^import .*$/gm, ""),
         {...page, chrome, navigator:{userAgent:"test"}, setTimeout, clearTimeout})
       // The worker connects after reading its folder marker (no fetch here).
       for (let i = 0; i < 50 && !receive; i++) await new Promise(resolve => setTimeout(resolve, 5))
@@ -77,7 +77,7 @@ test("a first scoped tab closes if saving the agent window and tab fails", async
       return { id: 9, tabs: [{ id: 47 }] }
     } },
   }
-  const openTab = runInNewContext(workerSource.replace(/^import .*$/m, "") + "\nopenTab", {
+  const openTab = runInNewContext(workerSource.replace(/^import .*$/gm, "") + "\nopenTab", {
     chrome, navigator: { userAgent: "test" }, setTimeout: () => {}, clearTimeout,
   })
   await assert.rejects(openTab("https://example.test/", "desktop", "scoped-tab-fixture"), /storage unavailable/)
@@ -112,7 +112,7 @@ test("a replacement worker closes the staged tab after its create reply is lost"
     windows: {get: async id => ({id})},
   }
   const fromWorker = name => runInNewContext(
-    workerSource.replace(/^import .*$/m, "").replace(/loadedFolder\(\)\.then\(.*\)\.finally\(connect\)/, "") + "\n" + name,
+    workerSource.replace(/^import .*$/gm, "").replace(/loadedFolder\(\)\.then\(.*\)\.finally\(connect\)/, "") + "\n" + name,
     {chrome, navigator: {userAgent: "test"}, setTimeout, clearTimeout},
   )
   const key = "scoped-tab-crash-fixture"

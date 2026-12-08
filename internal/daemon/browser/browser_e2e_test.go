@@ -30,7 +30,7 @@ import (
 // both are named:
 //
 //	CLAWDLINE_BROWSER_E2E_BIN=<built clawdline> CLAWDLINE_BROWSER_E2E_CHROMIUM=<Chromium binary> \
-//	  go test ./internal/transport/http -run TestBrowserBridgeEndToEnd -v
+//	  go test ./internal/daemon/browser -run TestBrowserBridgeEndToEnd -v
 //
 // The isolated harness uses Chromium or Chrome for Testing with --load-extension. Nothing
 // touches the person's daemon or Chrome profile: the profile is a temporary
@@ -112,6 +112,8 @@ attachment.onchange=async()=>{ const file=attachment.files[0]; document.getEleme
 </script>`))
 	})
 
+	registerUploadFixture(pages)
+
 	pageListener, _ := net.Listen("tcp", "127.0.0.1:0")
 	pageSrv := &http.Server{Handler: pages}
 	go pageSrv.Serve(pageListener)
@@ -152,7 +154,7 @@ attachment.onchange=async()=>{ const file=attachment.files[0]; document.getEleme
 		t.Fatalf("an explicit browser request bypassed missing setup: %d %s", code, errOut)
 	}
 	chrome := exec.Command(chromium, "--user-data-dir="+profile, "--load-extension="+ext, "--disable-extensions-except="+ext,
-		"--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--disable-features=OmniboxEverywhere", "--window-size=1280,860", "about:blank")
+		"--headless=new", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--disable-features=OmniboxEverywhere", "--window-size=1280,860", "about:blank")
 	// TestMain gives this package an empty HOME; --use-mock-keychain keeps
 	// Chromium from stalling on the macOS keychain there. The launcher pins
 	// the daemon itself, so the host needs nothing else from this environment.
@@ -438,6 +440,7 @@ attachment.onchange=async()=>{ const file=attachment.files[0]; document.getEleme
 	out, errOut, code = run("browser", "close")
 	mustJSON("close", out, errOut, code, nil)
 	testBrowserEditing(t, selectedBridge, mode, strings.TrimSuffix(formURL, "/form")+"/draft", journalDir, run)
+	testBrowserFileUpload(t, s, run, mode, strings.TrimSuffix(formURL, "/form")+"/upload")
 
 	var remaining struct {
 		Value struct {
@@ -572,7 +575,7 @@ func testConcurrentNativeProfiles(t *testing.T, s *Service, bin, chromium, exten
 	if _, err := browserlaunch.InstallHostForMode(s.cfg.Dir, s.cfg.Port, bin, id, profile, "user_chrome"); err != nil {
 		t.Fatal(err)
 	}
-	chrome := exec.Command(chromium, "--user-data-dir="+profile, "--load-extension="+extension, "--disable-extensions-except="+extension, "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--disable-features=OmniboxEverywhere", "about:blank")
+	chrome := exec.Command(chromium, "--user-data-dir="+profile, "--load-extension="+extension, "--disable-extensions-except="+extension, "--headless=new", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--disable-features=OmniboxEverywhere", "about:blank")
 	if err := chrome.Start(); err != nil {
 		t.Fatal(err)
 	}

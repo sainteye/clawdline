@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -86,11 +87,12 @@ var agentOps = map[string]bool{
 
 // Command is one request handed to the host.
 type Command struct {
-	ID    string          `json:"id"`
-	Op    string          `json:"op"`
-	Tab   int             `json:"tab,omitempty"`
-	Args  json.RawMessage `json:"args,omitempty"`
-	Scope string          `json:"scope,omitempty"`
+	ID              string          `json:"id"`
+	Op              string          `json:"op"`
+	Tab             int             `json:"tab,omitempty"`
+	Args            json.RawMessage `json:"args,omitempty"`
+	Scope           string          `json:"scope,omitempty"`
+	ExpiresAtMillis int64           `json:"expires_at_millis,omitempty"`
 	// Person marks the person's own command: the extension keeps no picture of it.
 	Person       bool `json:"person,omitempty"`
 	conversation string
@@ -130,10 +132,11 @@ type HostInfo struct {
 	// Folder is "stable" when Chrome loaded the stable extension folder,
 	// which picks up new releases at Chrome's next start, or "revision" for
 	// an older one-off folder (extension 0.4.0 or later says which).
-	Folder     string `json:"folder,omitempty"`
-	ScopedTabs string `json:"scoped_tabs,omitempty"`
-	Editing    string `json:"editing,omitempty"`
-	LastPoll   int64  `json:"last_poll"`
+	Folder      string `json:"folder,omitempty"`
+	ScopedTabs  string `json:"scoped_tabs,omitempty"`
+	Editing     string `json:"editing,omitempty"`
+	UploadPaths string `json:"upload_paths,omitempty"`
+	LastPoll    int64  `json:"last_poll"`
 }
 
 // AuditRow is one recorded command.
@@ -187,6 +190,10 @@ type Bridge struct {
 	person          map[int]bool   // tabs the person has taken over
 	owner           map[int]string // tab → conversation that opened it
 	scopedTabs      map[string]scopedTab
+	uploadDirectory string
+	stageUpload     func(context.Context, json.RawMessage, uploadSource, string) (json.RawMessage, error)
+	uploading       map[string]uploadPreparation
+	uploadSent      map[int]string
 	closing         map[int]string // outstanding destructive operations, bounded by owned tabs
 	current         map[string]int // conversation → the tab it last used
 	sites           map[string]map[string]bool
@@ -208,6 +215,9 @@ type Bridge struct {
 func New(onSite func(NewSite)) *Bridge {
 	return &Bridge{
 		waiting:      map[string]chan Result{},
+		stageUpload:  prepareUpload,
+		uploading:    map[string]uploadPreparation{},
+		uploadSent:   map[int]string{},
 		inflight:     map[string]string{},
 		withheld:     map[string]bool{},
 		mode:         "isolated",
@@ -427,7 +437,11 @@ func (b *Bridge) setEnabledLocked(on bool) []Command {
 	if on {
 		return nil
 	}
+	b.cancelUploadPreparations(0)
 	dropped := b.queue
+	for _, c := range dropped {
+		b.withholdUpload(c)
+	}
 	b.queue = nil
 	return dropped
 }
@@ -450,12 +464,14 @@ func (b *Bridge) SetStopped(on bool) error {
 	}
 	var dropped []Command
 	if b.stopped {
+		b.cancelUploadPreparations(0)
 		kept := b.queue[:0]
 		for _, c := range b.queue {
 			if c.Person {
 				kept = append(kept, c)
 			} else {
 				dropped = append(dropped, c)
+				b.withholdUpload(c)
 			}
 		}
 		b.queue = kept
@@ -525,8 +541,13 @@ func (b *Bridge) setPersonControl(tab int, on bool, mode string, scope tabScope)
 		return Closing
 	}
 
+	if on && b.uploadSent[tab] != "" {
+		b.mu.Unlock()
+		return SessionBusy
+	}
 	was := b.person[tab]
 	if on {
+		b.cancelUploadPreparations(tab)
 		b.person[tab] = true
 	} else {
 		delete(b.person, tab)
@@ -539,6 +560,7 @@ func (b *Bridge) setPersonControl(tab int, on bool, mode string, scope tabScope)
 		for _, c := range b.queue {
 			if c.Tab == tab && ((!c.Person && on) || (c.Person && !on && c.Op != "screenshot")) {
 				dropped = append(dropped, c)
+				b.withholdUpload(c)
 			} else {
 				kept = append(kept, c)
 			}
@@ -782,62 +804,7 @@ func (b *Bridge) RecentActivity(conversation string, limit int) []Activity {
 	return out
 }
 
-// Do runs one agent command and waits for the extension's answer.
-func (b *Bridge) Do(ctx context.Context, conversation, op string, args json.RawMessage) (json.RawMessage, error) {
-	return b.do(ctx, conversation, op, args, nil, false)
-}
-
-// DoWithAdmission releases the selector fence after command admission, before
-// waiting for a host. This gives profile selection and in-flight bookkeeping
-// one order without holding the selector lock across a long poll.
-func (b *Bridge) DoWithAdmission(ctx context.Context, conversation, op string, args json.RawMessage, release func()) (json.RawMessage, error) {
-	var once sync.Once
-	unlock := func() { once.Do(release) }
-	defer unlock()
-	return b.do(ctx, conversation, op, args, unlock, false)
-}
-
-// DoOwnedWithAdmission is DoWithAdmission for an owner that may act only on
-// tabs it opened itself, in this profile: no foreign or unowned tab, no full
-// tab listing, and a cancelled caller's queued command is never handed out.
-func (b *Bridge) DoOwnedWithAdmission(ctx context.Context, owner, op string, args json.RawMessage, release func()) (json.RawMessage, error) {
-	return b.doOwnedWithAdmission(ctx, owner, op, args, nil, release)
-}
-
-func (b *Bridge) doOwnedWithAdmission(ctx context.Context, owner, op string, args json.RawMessage, lifetime context.Context, release func()) (json.RawMessage, error) {
-	var once sync.Once
-	unlock := func() { once.Do(release) }
-	defer unlock()
-	return b.run(ctx, owner, op, args, unlock, false, true, lifetime)
-}
-
-// PersonOpenWithAdmission opens a new tab for a Session at the person's own
-// request. The tab belongs to the Session like one its agent opened, but it
-// starts taken over by the person, so the agent's commands to it wait until
-// the person hands it back. The stop, the machine switch and the audit apply
-// exactly as to an agent's open; the row is marked as the person's.
-func (b *Bridge) PersonOpenWithAdmission(ctx context.Context, conversation, address, layout string, release func()) (json.RawMessage, error) {
-	var once sync.Once
-	unlock := func() { once.Do(release) }
-	defer unlock()
-	open := map[string]string{"url": address}
-	// A phone layout is set before the first request (extension 0.3.0; an
-	// older one ignores it and the viewer switches the layout afterwards).
-	if layout == "mobile" {
-		open["viewport"] = "mobile"
-	}
-	args, err := json.Marshal(open)
-	if err != nil {
-		return nil, BadRequest
-	}
-	return b.do(ctx, conversation, "open", args, unlock, true)
-}
-
-func (b *Bridge) do(ctx context.Context, conversation, op string, args json.RawMessage, admitted func(), person bool) (json.RawMessage, error) {
-	return b.run(ctx, conversation, op, args, admitted, person, false, nil)
-}
-
-func (b *Bridge) run(ctx context.Context, conversation, op string, args json.RawMessage, admitted func(), person, strict bool, lifetime context.Context) (value json.RawMessage, err error) {
+func (b *Bridge) run(ctx context.Context, conversation, op string, args json.RawMessage, admitted func(), person, strict bool, lifetime context.Context, files uploadSource) (value json.RawMessage, err error) {
 	if !agentOps[op] || conversation == "" || len(args) > MaxArgBytes || (person && op != "open") || (strict && op == "tabs") || (lifetime != nil && op == "release") {
 		return nil, BadRequest
 	}
@@ -857,51 +824,10 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		return nil, BadRequest
 	}
 	b.mu.Lock()
-	if b.disabled {
+	tab, err = b.agentCommandTabLocked(conversation, op, tab, strict)
+	if err != nil {
 		b.mu.Unlock()
-		return nil, Disabled
-	}
-	if b.stateErr != nil {
-		b.mu.Unlock()
-		return nil, StateWriteFailed
-	}
-	if b.stopped {
-		b.mu.Unlock()
-		return nil, Stopped
-	}
-	if !b.hostConnected() {
-		b.mu.Unlock()
-		return nil, HostMissing
-	}
-	if tab == 0 && op != "open" && op != "tabs" {
-		tab = b.current[conversation]
-		if tab == 0 {
-			b.mu.Unlock()
-			return nil, NoTab
-		}
-	}
-	if tab != 0 {
-		if b.closing[tab] != "" {
-			b.mu.Unlock()
-			return nil, Closing
-		}
-
-		if (op == "close" || b.mode == "user_chrome") && b.owner[tab] != conversation {
-			b.mu.Unlock()
-			return nil, OtherSessionsTab
-		}
-		if owner := b.owner[tab]; owner != "" && owner != conversation {
-			b.mu.Unlock()
-			return nil, OtherSessionsTab
-		}
-		if strict && op != "open" && b.owner[tab] != conversation {
-			b.mu.Unlock()
-			return nil, OtherSessionsTab
-		}
-		if b.person[tab] {
-			b.mu.Unlock()
-			return nil, PersonControlling
-		}
+		return nil, err
 	}
 	if err := b.checkCommandLifetimeLocked(ctx, lifetime, op, strict, editing); err != nil {
 		b.mu.Unlock()
@@ -911,14 +837,39 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		b.mu.Unlock()
 		return nil, QueueFull
 	}
-	stopEpoch, controlEpoch, permissionEpoch := b.stopEpoch, b.controlEpoch[tab], b.permissionEpoch
-	ownerAtStart := b.owner[tab]
+	scope := commandTabState{
+		owner: b.owner[tab], stopEpoch: b.stopEpoch,
+		controlEpoch: b.controlEpoch[tab], permissionEpoch: b.permissionEpoch,
+	}
 	c, err := b.prepareCommandLocked(conversation, op, tab, args, lifetime)
 	if err != nil {
 		b.mu.Unlock()
 		return nil, err
 	}
-	if strict {
+	var retainUpload bool
+	if op == "upload" {
+		var snapshot string
+		snapshot, err = b.stageCommandUploadLocked(ctx, files, &c, scope, admitted)
+		if snapshot != "" {
+			defer func() {
+				if !retainUpload {
+					_ = os.RemoveAll(snapshot)
+				}
+			}()
+		}
+		if err == nil {
+			err = b.checkCommandLifetimeLocked(ctx, lifetime, op, strict, editing)
+		}
+		if err != nil {
+			b.mu.Unlock()
+			var arg *ArgError
+			if errors.As(err, &arg) {
+				recorded.Error = string(arg.Code)
+			}
+			return nil, err
+		}
+	}
+	if strict || op == "upload" {
 		c.ctx = ctx
 	}
 	ch := make(chan Result, 1)
@@ -957,20 +908,21 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		b.saveTabs()
 	}
 	b.dropQueued(c.ID)
+	retainUpload = !unsent && !knownUnattached(res.Error)
 	// An owned caller learns that its command never left the daemon. Once a
 	// host took it, the effect may have happened and the result stays a timeout.
-	if strict && unsent && !res.OK && (ctx.Err() != nil || lifetime != nil && lifetime.Err() != nil) {
+	if (strict || op == "upload") && unsent && !res.OK && (ctx.Err() != nil || lifetime != nil && lifetime.Err() != nil) {
 		res = Result{ID: c.ID, Tab: tab, Error: string(Cancelled)}
 	}
 	// A late answer cannot cross a stop or control handoff, even if control
 	// was handed back before the extension answered. Discard frames and text.
-	if b.disabled || b.permissionEpoch != permissionEpoch {
+	if b.disabled || b.permissionEpoch != scope.permissionEpoch {
 		res = Result{ID: c.ID, Tab: tab, Error: string(Disabled)}
-	} else if b.stopped || b.stopEpoch != stopEpoch {
+	} else if b.stopped || b.stopEpoch != scope.stopEpoch {
 		res = Result{ID: c.ID, Tab: tab, Error: string(Stopped)}
-	} else if tab != 0 && ownerAtStart != "" && b.owner[tab] != ownerAtStart && !(op == "close" && res.OK && res.Tab == tab) {
+	} else if tab != 0 && scope.owner != "" && b.owner[tab] != scope.owner && !(op == "close" && res.OK && res.Tab == tab) {
 		res = Result{ID: c.ID, Tab: tab, Error: string(NoTab)}
-	} else if tab != 0 && (b.person[tab] || b.controlEpoch[tab] != controlEpoch) && !(op == "close" && res.OK && res.Tab == tab) {
+	} else if tab != 0 && (b.person[tab] || b.controlEpoch[tab] != scope.controlEpoch) && !(op == "close" && res.OK && res.Tab == tab) {
 		res = Result{ID: c.ID, Tab: tab, Error: string(PersonControlling)}
 	}
 	if res.OK && lifetime != nil && lifetime.Err() != nil {
@@ -987,6 +939,7 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		if op == "release" || op == "close" {
 			delete(b.owner, res.Tab)
 			if op == "close" {
+				delete(b.uploadSent, res.Tab)
 				delete(b.person, res.Tab)
 				delete(b.controlEpoch, res.Tab)
 			}
@@ -1016,41 +969,10 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	if res.OK {
 		return res.Value, nil
 	}
+	if op == "upload" {
+		return nil, uploadFailure(res.Error)
+	}
 	return nil, extensionFailure(op, res.Error)
-}
-
-func (b *Bridge) checkCommandLifetimeLocked(ctx, lifetime context.Context, op string, strict, editing bool) error {
-	if editing && b.host.Editing != "1" {
-		return ExtensionReloadRequired
-	}
-	if strict && ctx.Err() != nil {
-		return Cancelled
-	}
-	if lifetime != nil && lifetime.Err() != nil {
-		return Cancelled
-	}
-	if lifetime != nil && op == "open" && b.host.ScopedTabs != "1" {
-		return ExtensionReloadRequired
-	}
-	return nil
-}
-
-func (b *Bridge) prepareCommandLocked(conversation, op string, tab int, args json.RawMessage, lifetime context.Context) (Command, error) {
-	c := Command{ID: newID(), Op: op, Tab: tab, Args: args, conversation: conversation, lifetime: lifetime}
-	if lifetime != nil && op == "open" {
-		c.Op, c.Tab = scopedOpenOp, 0
-	}
-	if op == "close" {
-		if id := b.scopedOpenID(conversation, tab); id != "" {
-			c.Op, c.Scope = scopedCloseOp, id
-		}
-		b.closing[tab] = c.ID
-		if b.saveTabs() != nil {
-			delete(b.closing, tab)
-			return Command{}, StateWriteFailed
-		}
-	}
-	return c, nil
 }
 
 // ExtensionError is a failure the extension reported (no such element, a
@@ -1103,6 +1025,32 @@ func (b *Bridge) Poll(ctx context.Context, info HostInfo) []Command {
 			kept = append(kept, c)
 			continue
 		}
+		if c.Op == "upload" {
+			if info.UploadPaths != "1" || info.Editing != "1" {
+				b.withholdUpload(c)
+				select {
+				case b.waiting[c.ID] <- Result{ID: c.ID, Error: string(ExtensionReloadRequired)}:
+				default:
+				}
+				continue
+			}
+			if ctx.Err() != nil || b.uploadSent[c.Tab] != "" {
+				kept = append(kept, c)
+				continue
+			}
+			b.uploadSent[c.Tab] = c.ID
+			if err := b.saveTabs(); err != nil {
+				delete(b.uploadSent, c.Tab)
+				b.withholdUpload(c)
+				select {
+				case b.waiting[c.ID] <- Result{ID: c.ID, Error: string(StateWriteFailed)}:
+				default:
+				}
+				continue
+			}
+			c.ExpiresAtMillis = b.now().Add(b.timeout).UnixMilli()
+		}
+
 		if c.Op == scopedOpenOp {
 			if err := b.admitScopedOpen(info, c); err != nil {
 				select {
@@ -1133,6 +1081,18 @@ func (b *Bridge) Deliver(results []Result) error {
 
 func (b *Bridge) deliver(r Result) error {
 	b.mu.Lock()
+	for tab, upload := range b.uploadSent {
+		if upload == r.ID {
+			delete(b.uploadSent, tab)
+			if err := b.saveTabs(); err != nil {
+				b.uploadSent[tab] = upload
+				b.mu.Unlock()
+				return err
+			}
+			b.signal()
+			break
+		}
+	}
 	r, scoped, cleanup, persistErr := b.deliverScoped(r)
 	if !scoped {
 		for tab, id := range b.closing {
@@ -1297,8 +1257,10 @@ func webURL(raw string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && len(raw) <= 8<<10
 }
 
+const commandIDBytes = 9
+
 func newID() string {
-	buf := make([]byte, 9)
+	buf := make([]byte, commandIDBytes)
 	_, _ = rand.Read(buf)
 	return hex.EncodeToString(buf)
 }

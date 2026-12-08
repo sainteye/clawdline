@@ -19,9 +19,11 @@ type BrowserTools interface {
 // arguments. Mode may name a browser profile only when automatic selection
 // already allows it.
 type BrowserCommand struct {
-	Op   string          `json:"op"`
-	Args json.RawMessage `json:"args,omitempty"`
-	Mode string          `json:"browser_mode,omitempty"`
+	Op       string          `json:"op"`
+	Args     json.RawMessage `json:"args,omitempty"`
+	Mode     string          `json:"browser_mode,omitempty"`
+	FileRoot string          `json:"-"` // Host-derived working directory for an upload.
+
 }
 
 // BrowserResult is the extension's value for the command.
@@ -48,6 +50,7 @@ type BrowserTab struct {
 // browser_page_error with the page's own message, across the MCP boundary.
 type BrowserFailure struct {
 	Code    string `json:"code"`
+	Field   string `json:"field,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 

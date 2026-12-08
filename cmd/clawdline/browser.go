@@ -53,7 +53,7 @@ const browserUsage = `usage: clawdline browser <command>
   select --label <field> <option>  choose an option by its label
   check --label <field> <true|false>  set a checkbox or radio button
   wait <visible text> | --label <element>  wait for the page to show it
-  upload --label <field> <file>  attach one specified local file (command size limit applies)
+  upload --label <field> [--drop|--picker] <file>...  attach local files to a file field, picker button or drop zone
   --within <name>                scope a field label to a named form, dialog or section
   scroll <down|up>               scroll the page by about one screen
   viewport <mobile|desktop>      switch this tab's responsive layout and browser user agent
@@ -138,6 +138,10 @@ func runBrowser(args []string, getenv func(string) string, out, errOut io.Writer
 		body["explicit"] = explicit
 		delete(cmdArgs, "explicit")
 	}
+	if op == "upload" {
+		return runBrowserUpload(b, body, cmdArgs, out, errOut)
+	}
+
 	a, err := b.request(http.MethodPost, "/v1/browser/commands", nil, body, "")
 	if err != nil {
 		fmt.Fprintln(errOut, err)
@@ -160,6 +164,8 @@ func browserArgs(op string, rest []string, stdin io.Reader, errOut io.Writer) (m
 	fromStdin := fs.Bool("stdin", false, "read the text from standard input")
 	label := fs.String("label", "", "exact field or element label")
 	within := fs.String("within", "", "accessible name of the enclosing section")
+	drop := fs.Bool("drop", false, "target a named drop zone with upload")
+	picker := fs.Bool("picker", false, "activate a standalone file-picker button with upload")
 	editText := fs.String("text", "", "replacement or paste text")
 	browser := fs.String("browser", "", "native, isolated or user_chrome")
 	explicit := fs.Bool("explicit", false, "the person explicitly requested this browser for this Session")
@@ -203,6 +209,12 @@ func browserArgs(op string, rest []string, stdin io.Reader, errOut io.Writer) (m
 			args["text"] = *editText
 		}
 	})
+	if op == "upload" && *drop {
+		args["drop"] = true
+	}
+	if op == "upload" && *picker {
+		args["picker"] = true
+	}
 	if handled, ok := browserEditingArgs(op, fs.Args(), args, errOut); handled {
 		if !ok {
 			return nil, "", 2
@@ -441,15 +453,7 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 			if json.Unmarshal(msg, &m) != nil {
 				continue
 			}
-			if m.Hello != nil {
-				infoMu.Lock()
-				for k, v := range m.Hello {
-					if k == "version" || k == "browser" || ((k == "scoped_tabs" || k == "editing") && v == "1") || (k == "folder" && (v == "stable" || v == "revision")) {
-						info[k] = v
-					}
-				}
-				infoMu.Unlock()
-			}
+			updateBrowserHostInfo(&infoMu, info, m.Hello)
 			if len(m.Results) > 0 {
 				resultsPending.Store(true)
 				closeMu.Lock()
@@ -525,19 +529,22 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 		}
 		_ = send(map[string]any{"daemon": "connected", "extension_outdated": polled.ExtensionOutdated})
 		for _, c := range polled.Commands {
-			var command struct {
-				ID, Op string
-				Tab    int
+			var command browserbridge.Command
+			_ = json.Unmarshal(c, &command)
+			if refusal := browserHostUploadRefusal(command, &infoMu, info); refusal != "" {
+				if !postBrowserHostRefusal(hostCtx, b, command, refusal, errOut, mode) {
+					return 1
+				}
+				continue
 			}
 			// Automatic scoped cleanup can be retried by its open identity.
 			// An explicit close still owes the original caller its receipt.
-			if json.Unmarshal(c, &command) == nil && (command.Op == "close" || command.Op == "close_scoped" && command.Tab > 0) {
+			if command.Op == "close" || command.Op == "close_scoped" && command.Tab > 0 {
 				closeMu.Lock()
 				if len(closes) >= maxBrowserCloseReceipts {
 					closeMu.Unlock()
 					fmt.Fprintln(errOut, cliCopy("core", "browser_host.too_many_closes", "browser-host: too many unsettled close commands"))
-					refused, _ := json.Marshal([]browserbridge.Result{{ID: command.ID, Tab: command.Tab, Error: string(browserbridge.QueueFull)}})
-					if !postBrowserHostResults(hostCtx, b, refused, errOut, mode) {
+					if !postBrowserHostRefusal(hostCtx, b, command, browserbridge.QueueFull, errOut, mode) {
 						return 1
 					}
 					continue
@@ -550,6 +557,42 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 			}
 		}
 	}
+}
+
+func updateBrowserHostInfo(mu *sync.Mutex, info, hello map[string]string) {
+	if hello == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+
+	delete(info, "upload_paths")
+	for k, v := range hello {
+		if k == "version" || k == "browser" || ((k == "scoped_tabs" || k == "editing" || k == "upload_paths") && v == "1") || (k == "folder" && (v == "stable" || v == "revision")) {
+			info[k] = v
+		}
+	}
+}
+
+func browserHostUploadRefusal(c browserbridge.Command, mu *sync.Mutex, info map[string]string) browserbridge.Refusal {
+	if c.Op != "upload" {
+		return ""
+	}
+	mu.Lock()
+	ready := info["upload_paths"] == "1" && info["editing"] == "1"
+	mu.Unlock()
+	if !ready {
+		return browserbridge.ExtensionReloadRequired
+	}
+	if time.Now().UnixMilli() >= c.ExpiresAtMillis {
+		return browserbridge.Cancelled
+	}
+	return ""
+}
+
+func postBrowserHostRefusal(ctx context.Context, b *broker, c browserbridge.Command, refusal browserbridge.Refusal, errOut io.Writer, mode string) bool {
+	body, _ := json.Marshal([]browserbridge.Result{{ID: c.ID, Tab: c.Tab, Error: string(refusal)}})
+	return postBrowserHostResults(ctx, b, body, errOut, mode)
 }
 
 func readNativeMessage(r io.Reader) ([]byte, error) {

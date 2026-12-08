@@ -2,7 +2,7 @@
 # the guard was written (2026-11-25): path, name, statements, branches,
 # tab-separated. A listed function may not grow; this list only shrinks.
 # See internal/config/codeshape_test.go.
-cmd/clawdline/browser.go	relayBrowserHost	165	48
+cmd/clawdline/browser.go	relayBrowserHost	165	47
 cmd/clawdline/dispatch.go	dispatchTask	121	42
 cmd/clawdline/item.go	itemCommand	177	46
 cmd/clawdline/item.go	sessionItem	303	101
@@ -29,7 +29,7 @@ internal/adapters/projects/launch.go	Admit	93	42
 internal/adapters/squadfiles/launch.go	PublishFor	105	32
 internal/adapters/store/events_retention.go	Store.pruneEvents	110	27
 internal/adapters/subagents/reader.go	Reader.readClaude	104	35
-internal/app/browserbridge/bridge.go	Bridge.run	140	46
+internal/app/browserbridge/bridge.go	Bridge.run	129	42
 internal/app/orchestrator/beatsvc/landing_receipt.go	Maintenance.ApplyLanding	137	52
 internal/app/orchestrator/dispatchsvc/dispatch.go	Service.Dispatch	116	39
 internal/app/orchestrator/dispatchsvc/draft.go	Service.admitOwned	109	42

@@ -352,7 +352,7 @@ func (g *gate) wrapWithPolicies(policies *routePolicyTable, next http.Handler) h
 				refuseGate(w, r, writePolicyRule(msg), status, code, msg)
 				return
 			}
-			if !gateEvidenceBody(r) && !jsonOrNothing(r) {
+			if !gateEvidenceBody(r) && !gateBrowserUploadBody(r, machine) && !jsonOrNothing(r) {
 				refuseGate(w, r, "gate.unsupported_media_type", http.StatusUnsupportedMediaType, "unsupported_media_type", "A change is sent as application/json.")
 				return
 			}
@@ -366,13 +366,23 @@ func (g *gate) wrapWithPolicies(policies *routePolicyTable, next http.Handler) h
 	})
 }
 
-// gateEvidenceBody is the one changing body that is intentionally not JSON:
+// gateEvidenceBody admits a task artifact whose changing body is not JSON:
 // its exact bytes are the evidence artifact and its Content-Type is persisted
 // in the receipt. The custom task-secret and metadata headers force a browser
 // preflight; the handler authenticates that secret before storing any bytes.
 func gateEvidenceBody(r *http.Request) bool {
 	return r.Method == http.MethodPost && strings.HasPrefix(routePath(r), "/v1/orchestrator/tasks/") &&
 		strings.HasSuffix(routePath(r), "/gate-evidence")
+}
+
+// Only the exact local machine-authenticated browser command route accepts
+// multipart data. It is read only by that route's live-Session upload handler.
+func gateBrowserUploadBody(r *http.Request, machine bool) bool {
+	if !machine || r.Method != http.MethodPost || r.URL.EscapedPath() != "/v1/browser/commands" {
+		return false
+	}
+	mediaType, parameters, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && mediaType == "multipart/form-data" && parameters["boundary"] != ""
 }
 
 // Only these two POSTs acknowledge this reader's own metadata. No suffix,

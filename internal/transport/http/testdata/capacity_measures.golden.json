@@ -1538,7 +1538,12 @@
     "Note": true
   },
   {
-    "Name": "browser.upload_file_bytes",
+    "Name": "browser.upload_preparations",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "browser.upload_retention_seconds",
     "Known": true,
     "Note": true
   },

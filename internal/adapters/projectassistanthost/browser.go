@@ -121,6 +121,7 @@ func (w NativeWork) BrowserCommand(ctx context.Context, command app.BrowserComma
 		return app.BrowserResult{}, e
 	}
 	browser, owner, scoped := w.browserTarget()
+	command.FileRoot = s.q.Directory
 	// A Bot hands a page to the person by keeping its tab: release would
 	// drop the Bot as owner, and the person could no longer reach the tab
 	// from the Bot's chat. Close still ends a tab the Bot is done with.

@@ -1707,7 +1707,9 @@ clawdline browser paste --text <text>
 clawdline browser select --label <field> <option>
 clawdline browser check --label <field> true
 clawdline browser wait <visible-text>
-clawdline browser upload --label <field> <file>
+clawdline browser upload --label <field> <file> [<file> ...]
+clawdline browser upload --drop --label <drop-zone> <file> [<file> ...]
+clawdline browser upload --picker --label <picker-button> <file> [<file> ...]
 clawdline browser scroll
 clawdline browser viewport mobile
 clawdline browser screenshot
@@ -1717,7 +1719,9 @@ clawdline browser --help
 ```
 
 - Use the label shown by `read`. For repeated labels add `--within`; an empty `--text ''` clears a field. Check `verified`, then use `wait` to see the site's saved state.
-- Editing keys include `SelectAll`, `Clear`, `Copy`, `Cut`, `Undo` and `Redo`. Copy and cut return selected text. Paste takes explicit text. Upload attaches a user-specified file within the command-size budget.
+- Editing keys include `SelectAll`, `Clear`, `Copy`, `Cut`, `Undo` and `Redo`. Copy and cut return selected text. Paste takes explicit text.
+- Upload takes paths the person explicitly asked you to attach, in order. Relative paths are relative to your current directory. Give the file field or linked picker label. Use `--drop` for a named drop zone, or `--picker` to activate a standalone file-picker button you are authorized to click. Multiple paths require a control that accepts multiple files. There is no Clawdline per-file byte limit. Check the receipt's `files` and confirm the site's own completion state. The local upload snapshot is retained for 24 hours. Cross-site iframe targeting requires Chrome 125 or newer.
+- In a Bot tool call use `browser_command` with `op: "upload"` and `args: {label, paths}`. Include `drop: true` for a drop zone or `picker: true` for a standalone file-picker button. Use paths inside the Bot's working directory on the daemon machine.
 - `viewport mobile` switches to a responsive phone layout and reloads the page so the site serves its phone version; `viewport desktop` restores the window layout and reloads.
 - `close` closes your current tab (`--tab N` names another tab you own). `release` only gives up control and leaves the tab open. Neither may close a tab the person has taken over.
 - Prefer `read` and the labels it returns over coordinates. Take a screenshot only when you must
@@ -1726,6 +1730,8 @@ clawdline browser --help
 - `browser_stopped`: the person stopped the Clawdline browser channel. Do not retry.
 - `browser_setup_required` or `browser_extension_missing`: the selected Chrome is not ready. Ask the person to set it up from Settings → Chrome. Do not invent installation success or silently substitute another browser for an explicit request.
 - `browser_extension_reload_required`: Chrome is connected and its Clawdline extension is too old for the requested operation. Ask the person to follow the update steps in Settings → Chrome. With a stable-folder install, turn on Developer mode at `chrome://extensions` and click the reload arrow. An older one-off folder needs the one-time move to the stable folder.
+- `browser_upload_multiple`: give one file or choose a control that accepts multiple files.
+- `browser_upload_file_access`: this profile has disabled local file access for the extension. Ask the person to attach the file with Chrome's picker, or have them restore the setting if they choose.
 - `browser_disabled`: this browser's automatic switch is off. Only the person's explicit request permits `--explicit` for this Session.
 - `browser_native_tools`: use your available native tools; this refusal did not execute a browser action.
 - `browser_session_busy` or `browser_tab_closing`: wait for the admitted operation; do not switch to replay it.

@@ -41,8 +41,8 @@ func (s *Service) StartBrowserUpkeep(ctx context.Context) {
 	if reaped := browserlaunch.ReapOrphanedTestBrowsers(); reaped > 0 {
 		log.Printf("browser: initial upkeep reaped %d orphaned test browser(s)", reaped)
 	}
-	browserlaunch.PruneOldShots(s.cfg.Dir, time.Now())
-	lastShotPrune := time.Now()
+	s.pruneBrowserFiles(time.Now())
+	lastFilePrune := time.Now()
 	go func() {
 		tick := time.NewTicker(browserUpkeepTick)
 		defer tick.Stop()
@@ -53,14 +53,23 @@ func (s *Service) StartBrowserUpkeep(ctx context.Context) {
 			case <-tick.C:
 				browserlaunch.ReapOrphanedTestBrowsers()
 				now := time.Now()
-				if now.Sub(lastShotPrune) >= time.Hour {
-					browserlaunch.PruneOldShots(s.cfg.Dir, now)
-					lastShotPrune = now
+				if now.Sub(lastFilePrune) >= time.Hour {
+					s.pruneBrowserFiles(now)
+					lastFilePrune = now
 				}
 				s.relaunchStaleTestChrome(now)
 			}
 		}
 	}()
+}
+
+func (s *Service) pruneBrowserFiles(now time.Time) {
+	browserlaunch.PruneOldShots(s.cfg.Dir, now)
+	for _, mode := range []string{browserpolicy.Isolated, browserpolicy.UserChrome} {
+		if bridge, err := s.Profiles().Channel(mode); err == nil {
+			bridge.PruneUploadSnapshots(now)
+		}
+	}
 }
 
 // relaunchStaleTestChrome restarts Clawdline's test Chrome when it runs an
