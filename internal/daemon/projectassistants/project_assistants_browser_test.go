@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -347,8 +348,16 @@ func TestBotBrowserACPSubprocess(t *testing.T) {
 				var wg sync.WaitGroup
 				wg.Add(1)
 				go func() { defer wg.Done(); command("close", nil, "") }()
-				time.Sleep(150 * time.Millisecond)
+				closing, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				err := waitBrowserCloseMarker(closing, logPath+".close-admitted")
+				cancel()
+				if err != nil {
+					fail("close admission: " + err.Error())
+				}
 				command("read", nil, "")
+				if err := os.WriteFile(logPath+".close-read-returned", nil, 0600); err != nil {
+					fail("concurrent read marker: " + err.Error())
+				}
 				wg.Wait()
 				reply = "Browser control checks complete"
 			case strings.HasPrefix(prompt, "browser-probe-"):
@@ -380,19 +389,38 @@ func newestBrowserMarker(prompt string) string {
 	return newest
 }
 
+// The scripted host holds the close result until the subprocess has read
+// through MCP. The markers coordinate processes without a timing window.
+func waitBrowserCloseMarker(ctx context.Context, marker string) error {
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
 // scriptedNativeHost stands in for the native host and extension behind the
 // production Bridge: it Polls and Delivers. It is not Chrome.
 type scriptedNativeHost struct {
 	bridge *browserbridge.Bridge
 	// profiles is where the person's stop and takeover land, as the
 	// console's /v1/browser routes call them.
-	profiles *browserbridge.Profiles
-	shot     string
-	mu       sync.Mutex
-	ops      []browserbridge.Command
-	clicks   int
-	text     string
-	next     int
+	profiles      *browserbridge.Profiles
+	shot          string
+	closeMarkers  string
+	holdNextClose atomic.Bool
+	mu            sync.Mutex
+	ops           []browserbridge.Command
+	clicks        int
+	text          string
+	next          int
 }
 
 func (h *scriptedNativeHost) seen() []browserbridge.Command {
@@ -448,7 +476,17 @@ func (h *scriptedNativeHost) serve(ctx context.Context, t *testing.T) {
 					}
 				}
 			case "close":
-				time.Sleep(400 * time.Millisecond)
+				if h.holdNextClose.Swap(false) {
+					err := os.WriteFile(h.closeMarkers+".close-admitted", nil, 0600)
+					if err == nil {
+						wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+						err = waitBrowserCloseMarker(wait, h.closeMarkers+".close-read-returned")
+						cancel()
+					}
+					if err != nil {
+						t.Errorf("close marker: %v", err)
+					}
+				}
 			}
 			if err := h.bridge.Deliver([]browserbridge.Result{result}); err != nil {
 				t.Errorf("deliver %s: %v", c.Op, err)
@@ -529,13 +567,13 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
 	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"})
-	native := &scriptedNativeHost{bridge: bridge, profiles: f.s.browserService().Profiles(), shot: scriptedJPEG(t)}
+	logPath := filepath.Join(t.TempDir(), "browser-peer.log")
+	native := &scriptedNativeHost{bridge: bridge, profiles: f.s.browserService().Profiles(), shot: scriptedJPEG(t), closeMarkers: logPath}
 	hostCtx, stopHost := context.WithCancel(context.Background())
 	served := make(chan struct{})
 	go func() { defer close(served); native.serve(hostCtx, t) }()
 	defer func() { stopHost(); <-served }()
 
-	logPath := filepath.Join(t.TempDir(), "browser-peer.log")
 	t.Cleanup(func() {
 		if t.Failed() {
 			b, _ := os.ReadFile(logPath)
@@ -720,6 +758,7 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 	// 2. Typed refusals cross MCP unchanged; the person's takeover and stop
 	// refuse without reaching the host, and their end restores the tab.
 	before := len(native.seen())
+	native.holdNextClose.Store(true)
 	turnFinished("browser-control")
 	lines, _, _ = readBrowserPeer(t, logPath)
 	order = order[:0]

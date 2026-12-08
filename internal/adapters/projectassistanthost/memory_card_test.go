@@ -103,8 +103,17 @@ func TestPeerRequestMemoryBecomesACardThePersonSaves(t *testing.T) {
 	if err = press("skip", cards[drop], pa.MemorySkipOptionID); err != nil {
 		t.Fatal(err)
 	}
+	replyWorker := fixtureReceive(t, f.p.sessions)
+	if prompt := fixtureReceive(t, f.p.sent); prompt.Turn.Origin != pa.BotReplyOrigin {
+		t.Fatalf("unexpected correlated reply: %+v", prompt.Turn)
+	}
+	replyWorker.reply <- app.PromptResult{FinalText: "Lens proposed the fact."}
 	if _, err = f.send(t, b, "One unrelated message."); err != nil {
 		t.Fatal(err)
+	}
+	unrelatedWorker := fixtureReceive(t, f.p.sessions)
+	if prompt := fixtureReceive(t, f.p.sent); prompt.Turn.Origin != pa.UserOrigin || prompt.Turn.Fence.Key != b.Key {
+		t.Fatalf("unexpected unrelated prompt: %+v", prompt.Turn)
 	}
 	if err = press("save", cards[keep], pa.MemorySaveOptionID); err != nil {
 		t.Fatalf("a chat message closed the independent memory proposal: %v", err)
@@ -122,6 +131,7 @@ func TestPeerRequestMemoryBecomesACardThePersonSaves(t *testing.T) {
 			t.Fatalf("card left pending: %+v", p)
 		}
 	}
+	unrelatedWorker.reply <- app.PromptResult{FinalText: "Answered the unrelated message."}
 	t.Logf("peer edit_memory -> card; Save wrote %q as an approved Bot entry; Don't save wrote nothing", keep)
 }
 

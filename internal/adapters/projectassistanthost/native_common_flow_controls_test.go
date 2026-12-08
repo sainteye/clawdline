@@ -617,6 +617,12 @@ func commonFlowScript(ctx context.Context, n *fixtureSession, q app.PromptReques
 	t := n.q.Tools
 	send := func(id, text string) error { return t.SendMessage(ctx, id, text) }
 	final := "Done."
+	// The scripted user requests each fit in one paragraph. A resumed
+	// prompt can prepend a separate paragraph of quoted chat history.
+	current := q.Text
+	if boundary := strings.LastIndex(current, "\n\n"); boundary >= 0 {
+		current = current[boundary+2:]
+	}
 	var err error
 	switch {
 	case q.Turn.Room != nil:
@@ -627,17 +633,17 @@ func commonFlowScript(ctx context.Context, n *fixtureSession, q app.PromptReques
 		final = stem + "-peer-reviewed"
 	case q.Turn.Origin == pa.BotReplyOrigin:
 		err = send("peer-summary", stem+"-peer-reviewed")
-	case strings.HasPrefix(q.Text, "Read your own memory with"):
+	case strings.HasPrefix(current, "Read your own memory with"):
 		_, err = t.Memory(ctx)
 		if err == nil {
 			err = send("second", stem+"-approved-token "+stem+"-chat-token")
 		}
-	case strings.HasPrefix(q.Text, "Read your own memory"):
+	case strings.HasPrefix(current, "Read your own memory"):
 		_, err = t.Memory(ctx)
 		if err == nil {
 			err = send("first", stem+"-first")
 		}
-	case strings.HasPrefix(q.Text, "Use send_file"):
+	case strings.HasPrefix(current, "Use send_file"):
 		p := t.(app.OutputTools)
 		path := filepath.Join(n.q.Directory, "common.html")
 		_, err = p.PublishOutput(ctx, "file", app.OutputRequest{Path: path, Name: "common.html"})
@@ -650,7 +656,7 @@ func commonFlowScript(ctx context.Context, n *fixtureSession, q app.PromptReques
 		if err == nil {
 			err = send("outputs", stem+"-outputs")
 		}
-	case strings.HasPrefix(q.Text, "Call save_routine"):
+	case strings.HasPrefix(current, "Call save_routine"):
 		p := t.(app.RoutineTools)
 		paused := false
 		var saved app.RoutineResult
@@ -661,7 +667,7 @@ func commonFlowScript(ctx context.Context, n *fixtureSession, q app.PromptReques
 		if err == nil {
 			err = send("routine-ready", stem+"-routine-ready")
 		}
-	case strings.HasPrefix(q.Text, "Call list_bots"):
+	case strings.HasPrefix(current, "Call list_bots"):
 		p := t.(app.CollaborationTools)
 		_, err = p.ListBots(ctx, pa.BotDirectoryQuery{})
 		if err == nil {
@@ -670,7 +676,7 @@ func commonFlowScript(ctx context.Context, n *fixtureSession, q app.PromptReques
 		if err == nil {
 			err = send("peer-start", stem+"-peer-start")
 		}
-	case strings.HasPrefix(q.Text, "Read memory using"):
+	case strings.HasPrefix(current, "Read memory using"):
 		_, err = t.Memory(ctx)
 		if err == nil {
 			err = send("after-forget", stem+"-forgotten")
