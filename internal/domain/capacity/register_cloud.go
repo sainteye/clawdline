@@ -205,8 +205,8 @@ func cloudBounds() []Entry {
 		{
 			Name: "cloud.peer_discovery_reply", Class: Buffer, Unit: Rows,
 			Limit: 1, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.DiscoveryReplyLimit",
-				"internal/transport/cloud.(*Link).InspectPeer:chan(DiscoveryReplyLimit)"},
+			Sources: []string{"internal/transport/cloud/peer.DiscoveryReplyLimit",
+				"internal/transport/cloud/peer.(*Service).InspectPeer:chan(DiscoveryReplyLimit)"},
 		},
 		{
 			// Peer frames, starts and source probes wait off the socket reader
@@ -215,14 +215,14 @@ func cloudBounds() []Entry {
 			Limit: 16, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Log, Sender},
 			EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.PeerIngressLimit",
-				"internal/transport/cloud.PeerAckIngressLimit",
-				"internal/transport/cloud.PeerTaskStartIngressLimit",
-				"internal/transport/cloud.PeerProbeIngressLimit",
-				"internal/transport/cloud.(*Link).runOnce:chan(PeerIngressLimit)",
-				"internal/transport/cloud.(*Link).runOnce:chan(PeerAckIngressLimit)",
-				"internal/transport/cloud.(*Link).runOnce:chan(PeerTaskStartIngressLimit)",
-				"internal/transport/cloud.(*Link).runOnce:chan(PeerProbeIngressLimit)"},
+			Sources: []string{"internal/transport/cloud/peer.PeerIngressLimit",
+				"internal/transport/cloud/peer.PeerAckIngressLimit",
+				"internal/transport/cloud/peer.PeerTaskStartIngressLimit",
+				"internal/transport/cloud/peer.PeerProbeIngressLimit",
+				"internal/transport/cloud/peer.(*Service).Run:chan(PeerIngressLimit)",
+				"internal/transport/cloud/peer.(*Service).Run:chan(PeerAckIngressLimit)",
+				"internal/transport/cloud/peer.(*Service).Run:chan(PeerTaskStartIngressLimit)",
+				"internal/transport/cloud/peer.(*Service).Run:chan(PeerProbeIngressLimit)"},
 		},
 		{
 			// Busy replies must not synchronously hold the request dispatcher.

@@ -68,27 +68,27 @@ func hashParts(parts ...[]byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func fingerprintInbox(item InboxItem) string {
+func fingerprintInbox(item agenthandoff.InboxItem) string {
 	req, _ := json.Marshal(item.Request)
 	return hashParts(req, []byte(item.Body))
 }
 
-func fingerprintOutbox(item OutboxItem) string {
+func fingerprintOutbox(item agenthandoff.OutboxItem) string {
 	req, _ := json.Marshal(item.Request)
 	return hashParts(req)
 }
 
-func fingerprintTaskStart(item TaskStartOutboxItem) string {
+func fingerprintTaskStart(item agenthandoff.TaskStartOutboxItem) string {
 	start, _ := json.Marshal(item.Start)
 	return hashParts(start, item.Frame)
 }
 
-func fingerprintRemoteTask(task RemoteTask) string {
+func fingerprintRemoteTask(task agenthandoff.RemoteTask) string {
 	start, _ := json.Marshal(task.Start)
 	return hashParts(start, []byte(task.Body))
 }
 
-func fingerprintTaskEvent(rec TaskEventRecord) string {
+func fingerprintTaskEvent(rec agenthandoff.TaskEventRecord) string {
 	ev, _ := json.Marshal(rec.Event)
 	return hashParts(ev, []byte(rec.Direction), []byte(rec.Body), rec.Frame)
 }
@@ -221,12 +221,12 @@ func retireInboxTx(ctx context.Context, tx *sql.Tx, cutoff time.Time, retiredUni
 	}
 	type victim struct {
 		id   string
-		item InboxItem
+		item agenthandoff.InboxItem
 	}
 	var victims []victim
 	for rows.Next() {
 		var id string
-		var item InboxItem
+		var item agenthandoff.InboxItem
 		if err := rows.Scan(&id, &pairBody{into: &item}); err != nil {
 			rows.Close()
 			return 0, err
@@ -259,12 +259,12 @@ func retireOutboxTx(ctx context.Context, tx *sql.Tx, cutoff time.Time, retiredUn
 	}
 	type victim struct {
 		id   string
-		item OutboxItem
+		item agenthandoff.OutboxItem
 	}
 	var victims []victim
 	for rows.Next() {
 		var id string
-		var item OutboxItem
+		var item agenthandoff.OutboxItem
 		if err := rows.Scan(&id, &pairBody{into: &item}); err != nil {
 			rows.Close()
 			return 0, err
@@ -300,7 +300,7 @@ func retireSourceTasksTx(ctx context.Context, tx *sql.Tx, cutoff time.Time, reti
 	ackedTasks := map[string]bool{}
 	for rows.Next() {
 		var taskID string
-		var rec TaskEventRecord
+		var rec agenthandoff.TaskEventRecord
 		if err := rows.Scan(&taskID, &pairBody{into: &rec}); err != nil {
 			rows.Close()
 			return 0, 0, err
@@ -317,7 +317,7 @@ func retireSourceTasksTx(ctx context.Context, tx *sql.Tx, cutoff time.Time, reti
 
 	tasksRetired, eventsRetired := 0, 0
 	for taskID := range ackedTasks {
-		var start TaskStartOutboxItem
+		var start agenthandoff.TaskStartOutboxItem
 		err := tx.QueryRowContext(ctx, `SELECT body FROM peer_task_starts WHERE id=?`, taskID).Scan(&pairBody{into: &start})
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -357,7 +357,7 @@ func retireTargetTasksTx(ctx context.Context, tx *sql.Tx, cutoff time.Time, reti
 	deliveredTasks := map[string]bool{}
 	for rows.Next() {
 		var taskID string
-		var rec TaskEventRecord
+		var rec agenthandoff.TaskEventRecord
 		if err := rows.Scan(&taskID, &pairBody{into: &rec}); err != nil {
 			rows.Close()
 			return 0, 0, err
@@ -374,7 +374,7 @@ func retireTargetTasksTx(ctx context.Context, tx *sql.Tx, cutoff time.Time, reti
 
 	tasksRetired, eventsRetired := 0, 0
 	for taskID := range deliveredTasks {
-		var task RemoteTask
+		var task agenthandoff.RemoteTask
 		err := tx.QueryRowContext(ctx, `SELECT body FROM peer_remote_tasks WHERE id=?`, taskID).Scan(&pairBody{into: &task})
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -416,12 +416,12 @@ func retireTaskEventsForTaskTx(ctx context.Context, tx *sql.Tx, taskID string, r
 	}
 	type evRow struct {
 		id  string
-		rec TaskEventRecord
+		rec agenthandoff.TaskEventRecord
 	}
 	var list []evRow
 	for rows.Next() {
 		var id string
-		var rec TaskEventRecord
+		var rec agenthandoff.TaskEventRecord
 		if err := rows.Scan(&id, &pairBody{into: &rec}); err != nil {
 			rows.Close()
 			return 0, err
@@ -458,7 +458,7 @@ const (
 
 // ensureCapacityTx checks countQuery against limit; if full, it retires any
 // eligible terminal records into tombstones within the same transaction and
-// re-checks once before returning ErrFull.
+// re-checks once before returning agenthandoff.ErrRecordsFull.
 func ensureCapacityTx(ctx context.Context, tx *sql.Tx, countQuery string, limit int) error {
 	var count int
 	if err := tx.QueryRowContext(ctx, countQuery).Scan(&count); err != nil {
@@ -474,7 +474,7 @@ func ensureCapacityTx(ctx context.Context, tx *sql.Tx, countQuery string, limit 
 		return err
 	}
 	if count >= limit {
-		return ErrFull
+		return agenthandoff.ErrRecordsFull
 	}
 	return nil
 }
@@ -500,7 +500,7 @@ func (s *Store) MarkInboxRead(ctx context.Context, id string, at time.Time) erro
 	return s.replace(ctx, "peer_inbox", id, item)
 }
 
-func (s *Store) markInboxPageRead(ctx context.Context, items []InboxItem) {
+func (s *Store) markInboxPageRead(ctx context.Context, items []agenthandoff.InboxItem) {
 	now := time.Now().UTC()
 	for i := range items {
 		if items[i].ReadAt.IsZero() {
@@ -511,7 +511,7 @@ func (s *Store) markInboxPageRead(ctx context.Context, items []InboxItem) {
 	}
 }
 
-func (s *Store) saveOutboxTx(ctx context.Context, item OutboxItem) error {
+func (s *Store) saveOutboxTx(ctx context.Context, item agenthandoff.OutboxItem) error {
 	encoded, err := json.Marshal(item)
 	if err != nil {
 		return err
@@ -533,7 +533,7 @@ func (s *Store) saveOutboxTx(ctx context.Context, item OutboxItem) error {
 	return tx.Commit()
 }
 
-func checkInboxTombstone(ctx context.Context, q rowQuerier, item InboxItem) (bool, error) {
+func checkInboxTombstone(ctx context.Context, q rowQuerier, item agenthandoff.InboxItem) (bool, error) {
 	m, err := checkTombstone(ctx, q, tombstoneInbox, item.Request.RequestID, item.Request.RequestID, fingerprintInbox(item))
 	if err != nil {
 		return false, err
@@ -544,7 +544,7 @@ func checkInboxTombstone(ctx context.Context, q rowQuerier, item InboxItem) (boo
 	return m == tombstoneIdentical, nil
 }
 
-func checkOutboxTombstone(ctx context.Context, q rowQuerier, item OutboxItem) (bool, error) {
+func checkOutboxTombstone(ctx context.Context, q rowQuerier, item agenthandoff.OutboxItem) (bool, error) {
 	m, err := checkTombstone(ctx, q, tombstoneOutbox, item.Request.RequestID, item.Request.RequestID, fingerprintOutbox(item))
 	if err != nil {
 		return false, err
@@ -555,7 +555,7 @@ func checkOutboxTombstone(ctx context.Context, q rowQuerier, item OutboxItem) (b
 	return m == tombstoneIdentical, nil
 }
 
-func checkTaskStartTombstone(ctx context.Context, q rowQuerier, item TaskStartOutboxItem) (bool, error) {
+func checkTaskStartTombstone(ctx context.Context, q rowQuerier, item agenthandoff.TaskStartOutboxItem) (bool, error) {
 	m, err := checkTombstone(ctx, q, tombstoneTaskStart, item.Start.TaskID, item.Start.RequestID, fingerprintTaskStart(item))
 	if err != nil {
 		return false, err
@@ -566,7 +566,7 @@ func checkTaskStartTombstone(ctx context.Context, q rowQuerier, item TaskStartOu
 	return m == tombstoneIdentical, nil
 }
 
-func checkRemoteTaskTombstone(ctx context.Context, q rowQuerier, task RemoteTask) (bool, error) {
+func checkRemoteTaskTombstone(ctx context.Context, q rowQuerier, task agenthandoff.RemoteTask) (bool, error) {
 	m, err := checkTombstone(ctx, q, tombstoneRemoteTask, task.Start.TaskID, task.Start.RequestID, fingerprintRemoteTask(task))
 	if err != nil {
 		return false, err
@@ -577,7 +577,7 @@ func checkRemoteTaskTombstone(ctx context.Context, q rowQuerier, task RemoteTask
 	return m == tombstoneIdentical, nil
 }
 
-func checkTaskEventTombstone(ctx context.Context, q rowQuerier, rec TaskEventRecord) (bool, error) {
+func checkTaskEventTombstone(ctx context.Context, q rowQuerier, rec agenthandoff.TaskEventRecord) (bool, error) {
 	key := taskEventKey(rec.Event)
 	m, err := checkTombstone(ctx, q, tombstoneTaskEvent, key, rec.Event.RequestID, fingerprintTaskEvent(rec))
 	if err != nil {

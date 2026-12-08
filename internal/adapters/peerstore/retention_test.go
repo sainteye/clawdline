@@ -51,7 +51,7 @@ func TestPeerstoreRetiresCompletedItemsPast512AndDeduplicatesReplays(t *testing.
 		if i == 0 {
 			firstReq = req
 		}
-		if err := st.SaveOutbox(ctx, OutboxItem{
+		if err := st.SaveOutbox(ctx, agenthandoff.OutboxItem{
 			Request: req, RelayAccepted: "unknown", RelayDelivered: "unknown", At: oldAt,
 		}); err != nil {
 			t.Fatalf("SaveOutbox %d: %v", i, err)
@@ -59,7 +59,7 @@ func TestPeerstoreRetiresCompletedItemsPast512AndDeduplicatesReplays(t *testing.
 		if err := st.MarkOutbox(ctx, req.RequestID, "accepted", "delivered"); err != nil {
 			t.Fatalf("MarkOutbox %d: %v", i, err)
 		}
-		if err := st.PutInbox(ctx, InboxItem{Request: req, Body: body, At: oldAt}); err != nil {
+		if err := st.PutInbox(ctx, agenthandoff.InboxItem{Request: req, Body: body, At: oldAt}); err != nil {
 			t.Fatalf("PutInbox %d: %v", i, err)
 		}
 		if err := st.MarkInboxRead(ctx, req.RequestID, oldAt); err != nil {
@@ -77,12 +77,12 @@ func TestPeerstoreRetiresCompletedItemsPast512AndDeduplicatesReplays(t *testing.
 		GrantID:    "grant-1",
 		BodyDigest: testDigest(nextBody),
 	}
-	if err := st.SaveOutbox(ctx, OutboxItem{
+	if err := st.SaveOutbox(ctx, agenthandoff.OutboxItem{
 		Request: nextReq, RelayAccepted: "unknown", RelayDelivered: "unknown", At: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("513th SaveOutbox failed after completed items: %v", err)
 	}
-	if err := st.PutInbox(ctx, InboxItem{Request: nextReq, Body: nextBody, At: time.Now().UTC()}); err != nil {
+	if err := st.PutInbox(ctx, agenthandoff.InboxItem{Request: nextReq, Body: nextBody, At: time.Now().UTC()}); err != nil {
 		t.Fatalf("513th PutInbox failed after completed items: %v", err)
 	}
 
@@ -96,20 +96,20 @@ func TestPeerstoreRetiresCompletedItemsPast512AndDeduplicatesReplays(t *testing.
 	}
 	defer st.Close()
 
-	if err := st.PutInbox(ctx, InboxItem{Request: firstReq, Body: "msg-0", At: time.Now().UTC()}); err != nil {
+	if err := st.PutInbox(ctx, agenthandoff.InboxItem{Request: firstReq, Body: "msg-0", At: time.Now().UTC()}); err != nil {
 		t.Fatalf("identical inbox replay after retirement should succeed: %v", err)
 	}
-	if err := st.PutInbox(ctx, InboxItem{Request: firstReq, Body: "tampered", At: time.Now().UTC()}); err == nil {
+	if err := st.PutInbox(ctx, agenthandoff.InboxItem{Request: firstReq, Body: "tampered", At: time.Now().UTC()}); err == nil {
 		t.Fatal("conflicting inbox replay against tombstone should fail")
 	}
-	if err := st.SaveOutbox(ctx, OutboxItem{
+	if err := st.SaveOutbox(ctx, agenthandoff.OutboxItem{
 		Request: firstReq, RelayAccepted: "unknown", RelayDelivered: "unknown", At: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("identical outbox replay after retirement should succeed: %v", err)
 	}
 	badReq := firstReq
 	badReq.BodyDigest = testDigest("other")
-	if err := st.SaveOutbox(ctx, OutboxItem{
+	if err := st.SaveOutbox(ctx, agenthandoff.OutboxItem{
 		Request: badReq, RelayAccepted: "unknown", RelayDelivered: "unknown", At: time.Now().UTC(),
 	}); err == nil {
 		t.Fatal("conflicting outbox replay against tombstone should fail")
@@ -145,12 +145,12 @@ func TestPeerstoreStillRefuses512UnfinishedItems(t *testing.T) {
 			BodyDigest: testDigest(body),
 		}
 		// Outbox remains undelivered (unknown); inbox is >14d old but UNREAD so must stay.
-		if err := st.SaveOutbox(ctx, OutboxItem{
+		if err := st.SaveOutbox(ctx, agenthandoff.OutboxItem{
 			Request: req, RelayAccepted: "unknown", RelayDelivered: "unknown", At: oldAt,
 		}); err != nil {
 			t.Fatalf("SaveOutbox %d: %v", i, err)
 		}
-		if err := st.PutInbox(ctx, InboxItem{Request: req, Body: body, At: oldAt}); err != nil {
+		if err := st.PutInbox(ctx, agenthandoff.InboxItem{Request: req, Body: body, At: oldAt}); err != nil {
 			t.Fatalf("PutInbox %d: %v", i, err)
 		}
 	}
@@ -163,13 +163,13 @@ func TestPeerstoreStillRefuses512UnfinishedItems(t *testing.T) {
 		GrantID:    "grant-1",
 		BodyDigest: testDigest("overflow"),
 	}
-	if err := st.SaveOutbox(ctx, OutboxItem{
+	if err := st.SaveOutbox(ctx, agenthandoff.OutboxItem{
 		Request: overflowReq, RelayAccepted: "unknown", RelayDelivered: "unknown", At: recentAt,
-	}); !errors.Is(err, ErrFull) {
-		t.Fatalf("expected ErrFull for 513th undelivered outbox, got %v", err)
+	}); !errors.Is(err, agenthandoff.ErrRecordsFull) {
+		t.Fatalf("expected agenthandoff.ErrRecordsFull for 513th undelivered outbox, got %v", err)
 	}
-	if err := st.PutInbox(ctx, InboxItem{Request: overflowReq, Body: "overflow", At: recentAt}); !errors.Is(err, ErrFull) {
-		t.Fatalf("expected ErrFull for 513th recent inbox, got %v", err)
+	if err := st.PutInbox(ctx, agenthandoff.InboxItem{Request: overflowReq, Body: "overflow", At: recentAt}); !errors.Is(err, agenthandoff.ErrRecordsFull) {
+		t.Fatalf("expected agenthandoff.ErrRecordsFull for 513th recent inbox, got %v", err)
 	}
 }
 
@@ -204,7 +204,7 @@ func TestPeerstoreSourceAndTargetTasksRetireAfterAckAndRejectDuplicateFinish(t *
 	oldAt := time.Now().UTC().Add(-time.Duration(PeerTerminalRetentionSecondsLimit+3600) * time.Second)
 
 	// Source side: save start + inbound finish, observe + ack.
-	startItem := TaskStartOutboxItem{
+	startItem := agenthandoff.TaskStartOutboxItem{
 		Start: start, Frame: []byte(`{"sealed":"start"}`),
 		RelayAccepted: "unknown", RelayDelivered: "unknown", At: oldAt,
 	}
@@ -220,7 +220,7 @@ func TestPeerstoreSourceAndTargetTasksRetireAfterAckAndRejectDuplicateFinish(t *
 		Recipient:  srcEP,
 		BodyDigest: testDigest(finishBody),
 	}
-	if err := srcStore.SaveTaskEvent(ctx, TaskEventRecord{
+	if err := srcStore.SaveTaskEvent(ctx, agenthandoff.TaskEventRecord{
 		Event: inFinish, Direction: "in", Body: finishBody, At: oldAt,
 	}); err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestPeerstoreSourceAndTargetTasksRetireAfterAckAndRejectDuplicateFinish(t *
 	// Duplicate finish event with a new RequestID is rejected by task_finish tombstone.
 	dupFinish := inFinish
 	dupFinish.RequestID = "finish-req-2"
-	if err := srcStore.SaveTaskEvent(ctx, TaskEventRecord{
+	if err := srcStore.SaveTaskEvent(ctx, agenthandoff.TaskEventRecord{
 		Event: dupFinish, Direction: "in", Body: finishBody, At: future,
 	}); err == nil {
 		t.Fatal("duplicate inbound finish after retirement must be rejected")
@@ -261,14 +261,14 @@ func TestPeerstoreSourceAndTargetTasksRetireAfterAckAndRejectDuplicateFinish(t *
 	lateMsg := inFinish
 	lateMsg.RequestID = "msg-after-retire"
 	lateMsg.Kind = agenthandoff.TaskEventMessage
-	if err := srcStore.SaveTaskEvent(ctx, TaskEventRecord{
+	if err := srcStore.SaveTaskEvent(ctx, agenthandoff.TaskEventRecord{
 		Event: lateMsg, Direction: "in", Body: finishBody, At: future,
 	}); err == nil {
 		t.Fatal("late message event after task retirement must be rejected")
 	}
 
 	// Target side: accept, open, finish, deliver outbound finish -> retires past 14d.
-	remoteTask := RemoteTask{Start: start, Body: startBody, State: "accepted", At: oldAt}
+	remoteTask := agenthandoff.RemoteTask{Start: start, Body: startBody, State: "accepted", At: oldAt}
 	if err := dstStore.SaveRemoteTask(ctx, remoteTask); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestPeerstoreSourceAndTargetTasksRetireAfterAckAndRejectDuplicateFinish(t *
 		t.Fatal(err)
 	}
 	outFinish := inFinish
-	if err := dstStore.SaveTaskEvent(ctx, TaskEventRecord{
+	if err := dstStore.SaveTaskEvent(ctx, agenthandoff.TaskEventRecord{
 		Event: outFinish, Direction: "out", Frame: []byte(`{"sealed":"finish"}`),
 		RelayDelivered: "unknown", At: oldAt,
 	}); err != nil {

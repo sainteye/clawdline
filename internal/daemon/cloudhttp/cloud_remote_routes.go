@@ -15,24 +15,11 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-type remoteTaskLine interface {
-	PublishTaskStart(context.Context, agenthandoff.TaskStart, []byte) (cloudtransport.TaskStartSubmission, error)
-	RetryTaskStart(context.Context, string) (cloudtransport.TaskStartSubmission, error)
-	PublishTaskEvent(context.Context, agenthandoff.TaskEvent, []byte) error
-	RetryTaskEvent(context.Context, string) error
-}
-
-func (s *Service) remoteLine() remoteTaskLine {
-	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
-	if !ok {
-		return nil
-	}
-	remote, _ := line.(remoteTaskLine)
-	return remote
+func (s *Service) remoteLine() PeerService {
+	return s.peerService()
 }
 
 // currentRemoteSession resolves a CLI conversation or terminal ID to exactly

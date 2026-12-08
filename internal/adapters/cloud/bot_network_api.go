@@ -299,8 +299,8 @@ func (c *BotNetworkClient) Consent(ctx context.Context, id string) (BotConsent, 
 	}
 	return out, nil
 }
-func (c *BotNetworkClient) Pair(ctx context.Context, id string) (PeerPair, error) {
-	var out PeerPair
+func (c *BotNetworkClient) Pair(ctx context.Context, id string) (wire.PeerPair, error) {
+	var out wire.PeerPair
 	if !botSegment(id) {
 		return out, botFail(pa.Invalid, "bot_cloud_pair")
 	}

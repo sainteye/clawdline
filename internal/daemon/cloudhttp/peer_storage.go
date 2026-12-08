@@ -26,10 +26,10 @@ func (s *Service) openPeerStore() (*peerStore, error) {
 	return &peerStore{st}, nil
 }
 
-func isMissingPeerRecord(err error) bool { return errors.Is(err, peerstore.ErrNotFound) }
+func isMissingPeerRecord(err error) bool { return errors.Is(err, agenthandoff.ErrRecordNotFound) }
 
 func (st *peerStore) putMessage(ctx context.Context, request agenthandoff.Request, body []byte) error {
-	return st.PutInbox(ctx, peerstore.InboxItem{Request: request, Body: string(body), At: time.Now().UTC()})
+	return st.PutInbox(ctx, agenthandoff.InboxItem{Request: request, Body: string(body), At: time.Now().UTC()})
 }
 
 func (st *peerStore) acceptRemoteTask(ctx context.Context, start agenthandoff.TaskStart, body []byte) error {
@@ -38,7 +38,7 @@ func (st *peerStore) acceptRemoteTask(ctx context.Context, start agenthandoff.Ta
 	} else if !isMissingPeerRecord(err) {
 		return err
 	}
-	return st.SaveRemoteTask(ctx, peerstore.RemoteTask{Start: start, Body: string(body),
+	return st.SaveRemoteTask(ctx, agenthandoff.RemoteTask{Start: start, Body: string(body),
 		State: "accepted", At: time.Now().UTC()})
 }
 

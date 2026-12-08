@@ -13,10 +13,6 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-type remoteInspector interface {
-	InspectPeer(context.Context, agenthandoff.Endpoint, string, string) ([]byte, error)
-}
-
 // PeerInventory uses the same Project IDs that dispatch resolves locally, and
 // the same Session projection as the Console. It never returns a transcript.
 func (s *Service) PeerInventory(ctx context.Context) ([]byte, error) {
@@ -84,9 +80,8 @@ func (s *Service) remoteInspectRoute(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusConflict, err.Error(), "No unique active outgoing pair covers this machine.")
 		return
 	}
-	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
-	inspector, supported := line.(remoteInspector)
-	if !ok || !supported {
+	inspector := s.peerService()
+	if inspector == nil {
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "remote_discovery_unavailable", "The machine inventory line is unavailable.")
 		return
 	}

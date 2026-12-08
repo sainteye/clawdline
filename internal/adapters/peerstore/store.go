@@ -27,102 +27,6 @@ const (
 	databaseFile   = "machine-peers-v1.sqlite"
 )
 
-var (
-	ErrNotFound = errors.New("peer_record_not_found")
-	ErrFull     = errors.New("peer_records_full")
-	ErrRevoked  = errors.New("peer_record_revoked")
-)
-
-// Pair is installed only after both signatures and displayed fingerprints
-// have been checked. PrivateKey is the local X25519 key's raw 32 bytes.
-type Pair struct {
-	ID                  string    `json:"id"`
-	AccountID           string    `json:"account_id"`
-	SourceMachineID     string    `json:"source_machine_id"`
-	TargetMachineID     string    `json:"target_machine_id"`
-	SourcePublicKey     string    `json:"source_public_key"`
-	TargetPublicKey     string    `json:"target_public_key"`
-	SourceFingerprint   string    `json:"source_fingerprint"`
-	TargetFingerprint   string    `json:"target_fingerprint"`
-	SourceEncryptionKey string    `json:"source_encryption_key"`
-	TargetEncryptionKey string    `json:"target_encryption_key"`
-	SourceSignature     string    `json:"source_signature"`
-	TargetSignature     string    `json:"target_signature"`
-	LocalPrivateKey     []byte    `json:"local_private_key"`
-	ExpiresAt           time.Time `json:"expires_at"`
-	RevokedAt           time.Time `json:"revoked_at,omitempty"`
-}
-
-type Grant struct {
-	ID                   string                `json:"id"`
-	PairID               string                `json:"pair_id"`
-	Source               agenthandoff.Endpoint `json:"source"`
-	Target               agenthandoff.Endpoint `json:"target"`
-	SourceKeyFingerprint string                `json:"source_key_fingerprint"`
-	AllowMessage         bool                  `json:"allow_message"`
-	AllowHandoff         bool                  `json:"allow_handoff"`
-	ExpiresAt            time.Time             `json:"expires_at"`
-	RevokedAt            time.Time             `json:"revoked_at,omitempty"`
-}
-
-// InboxItem is a structured peer message or handoff, separate from chat.
-// Reading this row alone does not prove that an Agent observed it.
-type InboxItem struct {
-	Request agenthandoff.Request `json:"request"`
-	Body    string               `json:"body"`
-	At      time.Time            `json:"at"`
-	ReadAt  time.Time            `json:"read_at,omitempty"`
-}
-
-// OutboxItem is source-side evidence only. It never claims target execution.
-type OutboxItem struct {
-	Request        agenthandoff.Request `json:"request"`
-	RelayAccepted  string               `json:"relay_accepted"`
-	RelayDelivered string               `json:"relay_delivered"`
-	RelayConflict  bool                 `json:"relay_conflict,omitempty"`
-	At             time.Time            `json:"at"`
-}
-
-// TaskStartOutboxItem records source-side submission and relay evidence. It
-// does not claim that the target machine opened a Session or observed work.
-type TaskStartOutboxItem struct {
-	Start            agenthandoff.TaskStart `json:"start"`
-	Frame            []byte                 `json:"frame"`
-	TargetSessionID  string                 `json:"target_session_id,omitempty"`
-	TargetGeneration string                 `json:"target_generation,omitempty"`
-	RelayAccepted    string                 `json:"relay_accepted"`
-	RelayDelivered   string                 `json:"relay_delivered"`
-	RelayConflict    bool                   `json:"relay_conflict,omitempty"`
-	At               time.Time              `json:"at"`
-}
-
-// RemoteTask is the target machine's local task record. A claimed task whose
-// opening is unknown is never started again merely because its sender retries.
-type RemoteTask struct {
-	Start            agenthandoff.TaskStart `json:"start"`
-	Body             string                 `json:"body"`
-	State            string                 `json:"state"`
-	TargetSessionID  string                 `json:"target_session_id,omitempty"`
-	TargetGeneration string                 `json:"target_generation,omitempty"`
-	Result           string                 `json:"result,omitempty"`
-	At               time.Time              `json:"at"`
-}
-
-// TaskEventRecord keeps an encrypted outbound frame for exact retry or a
-// decrypted inbound body for the owning Agent to read. Relay delivery alone
-// never marks the recipient Session as observed.
-type TaskEventRecord struct {
-	Event           agenthandoff.TaskEvent `json:"event"`
-	Direction       string                 `json:"direction"`
-	Body            string                 `json:"body,omitempty"`
-	Frame           []byte                 `json:"frame,omitempty"`
-	RelayDelivered  string                 `json:"relay_delivered,omitempty"`
-	NoticeDelivered bool                   `json:"notice_delivered,omitempty"`
-	ObservedAt      time.Time              `json:"observed_at,omitempty"`
-	AcknowledgedAt  time.Time              `json:"acknowledged_at,omitempty"`
-	At              time.Time              `json:"at"`
-}
-
 type Store struct{ db *sql.DB }
 
 func Open(dir string) (*Store, error) {
@@ -208,7 +112,7 @@ func ReadUsage(ctx context.Context, dir string) (Usage, error) {
 // SavePending keeps the source's private X25519 key after the Cloud start
 // receipt. The source later reads the accepted transcript and promotes this
 // same row. An absent receipt leaves no valid pair.
-func (s *Store) SavePending(ctx context.Context, pair Pair) error {
+func (s *Store) SavePending(ctx context.Context, pair agenthandoff.Pair) error {
 	if pair.ID == "" || pair.AccountID == "" || pair.SourceMachineID == "" ||
 		pair.TargetMachineID == "" || pair.TargetFingerprint == "" ||
 		pair.SourceEncryptionKey == "" || pair.SourceSignature == "" ||
@@ -221,7 +125,7 @@ func (s *Store) SavePending(ctx context.Context, pair Pair) error {
 
 // PinPair stores an already authenticated transcript and never overwrites an
 // existing pair ID. Re-pairing creates a new ID and key.
-func (s *Store) PinPair(ctx context.Context, pair Pair, localMachineID, comparedPeerFingerprint string) error {
+func (s *Store) PinPair(ctx context.Context, pair agenthandoff.Pair, localMachineID, comparedPeerFingerprint string) error {
 	if pair.ID == "" || len(pair.LocalPrivateKey) != 32 || pair.AccountID == "" ||
 		pair.SourcePublicKey == "" || pair.TargetPublicKey == "" ||
 		pair.SourceSignature == "" || pair.TargetSignature == "" ||
@@ -271,17 +175,17 @@ func (s *Store) PinPair(ctx context.Context, pair Pair, localMachineID, compared
 		}
 		return s.replace(ctx, "peer_pairs", pair.ID, pair)
 	}
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, agenthandoff.ErrRecordNotFound) {
 		return err
 	}
 	return s.insert(ctx, "peer_pairs", PairLimit, pair.ID, "", pair)
 }
 
-func (s *Store) Pair(ctx context.Context, id string) (Pair, error) {
-	var pair Pair
+func (s *Store) Pair(ctx context.Context, id string) (agenthandoff.Pair, error) {
+	var pair agenthandoff.Pair
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_pairs WHERE id=?", id).Scan(&pairBody{into: &pair})
 	if errors.Is(err, sql.ErrNoRows) {
-		return Pair{}, ErrNotFound
+		return agenthandoff.Pair{}, agenthandoff.ErrRecordNotFound
 	}
 	return pair, err
 }
@@ -289,22 +193,22 @@ func (s *Store) Pair(ctx context.Context, id string) (Pair, error) {
 // ListPairs reads the bounded durable table, including pending and revoked
 // rows. The caller decides which rows are currently displayable. An oversized
 // or unreadable table is an error, not an apparently empty authority list.
-func (s *Store) ListPairs(ctx context.Context) ([]Pair, error) {
+func (s *Store) ListPairs(ctx context.Context) ([]agenthandoff.Pair, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id,body FROM peer_pairs ORDER BY rowid DESC LIMIT ?", PairLimit+1)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	pairs := make([]Pair, 0)
+	pairs := make([]agenthandoff.Pair, 0)
 	for rows.Next() {
 		var id string
-		var pair Pair
+		var pair agenthandoff.Pair
 		if err := rows.Scan(&id, &pairBody{into: &pair}); err != nil {
 			return nil, err
 		}
 		pairs = append(pairs, pair)
 		if len(pairs) > PairLimit {
-			return nil, ErrFull
+			return nil, agenthandoff.ErrRecordsFull
 		}
 		if pair.ID == "" || pair.ID != id {
 			return nil, errors.New("peer_record_unreadable")
@@ -313,7 +217,7 @@ func (s *Store) ListPairs(ctx context.Context) ([]Pair, error) {
 	return pairs, rows.Err()
 }
 
-func (s *Store) PinGrant(ctx context.Context, grant Grant) error {
+func (s *Store) PinGrant(ctx context.Context, grant agenthandoff.PinnedGrant) error {
 	if grant.ID == "" || grant.PairID == "" || grant.Source.MachineID == "" ||
 		grant.Source.SessionID == "" || grant.Source.ExecutionGeneration == "" ||
 		grant.Target.MachineID == "" || grant.Target.SessionID == "" ||
@@ -342,39 +246,39 @@ func (s *Store) PinGrant(ctx context.Context, grant Grant) error {
 		}
 		return errors.New("peer_grant_mismatch")
 	}
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, agenthandoff.ErrRecordNotFound) {
 		return err
 	}
 	return s.insert(ctx, "peer_grants", GrantLimit, grant.ID, grant.PairID, grant)
 }
 
-func (s *Store) Grant(ctx context.Context, id string) (Grant, error) {
-	var grant Grant
+func (s *Store) Grant(ctx context.Context, id string) (agenthandoff.PinnedGrant, error) {
+	var grant agenthandoff.PinnedGrant
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_grants WHERE id=?", id).Scan(&pairBody{into: &grant})
 	if errors.Is(err, sql.ErrNoRows) {
-		return Grant{}, ErrNotFound
+		return agenthandoff.PinnedGrant{}, agenthandoff.ErrRecordNotFound
 	}
 	return grant, err
 }
 
 // ListGrants has the same complete-or-error bound as ListPairs. It does not
 // put request bodies, encryption material or receipt contents on the wire.
-func (s *Store) ListGrants(ctx context.Context) ([]Grant, error) {
+func (s *Store) ListGrants(ctx context.Context) ([]agenthandoff.PinnedGrant, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id,pair_id,body FROM peer_grants ORDER BY rowid DESC LIMIT ?", GrantLimit+1)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	grants := make([]Grant, 0)
+	grants := make([]agenthandoff.PinnedGrant, 0)
 	for rows.Next() {
 		var id, pairID string
-		var grant Grant
+		var grant agenthandoff.PinnedGrant
 		if err := rows.Scan(&id, &pairID, &pairBody{into: &grant}); err != nil {
 			return nil, err
 		}
 		grants = append(grants, grant)
 		if len(grants) > GrantLimit {
-			return nil, ErrFull
+			return nil, agenthandoff.ErrRecordsFull
 		}
 		if grant.ID == "" || grant.ID != id || grant.PairID == "" || grant.PairID != pairID {
 			return nil, errors.New("peer_record_unreadable")
@@ -385,7 +289,7 @@ func (s *Store) ListGrants(ctx context.Context) ([]Grant, error) {
 
 // PutInbox is idempotent only for byte-identical request and content. The
 // caller has already claimed the request receipt and rechecked admission.
-func (s *Store) PutInbox(ctx context.Context, item InboxItem) error {
+func (s *Store) PutInbox(ctx context.Context, item agenthandoff.InboxItem) error {
 	if item.Request.RequestID == "" || item.Request.Target.SessionID == "" ||
 		item.Body == "" || item.At.IsZero() {
 		return errors.New("peer_inbox_invalid")
@@ -397,7 +301,7 @@ func (s *Store) PutInbox(ctx context.Context, item InboxItem) error {
 		}
 		return errors.New("peer_inbox_request_conflict")
 	}
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, agenthandoff.ErrRecordNotFound) {
 		return err
 	}
 	encoded, err := json.Marshal(item)
@@ -422,11 +326,11 @@ func (s *Store) PutInbox(ctx context.Context, item InboxItem) error {
 	return tx.Commit()
 }
 
-func (s *Store) Inbox(ctx context.Context, id string) (InboxItem, error) {
-	var item InboxItem
+func (s *Store) Inbox(ctx context.Context, id string) (agenthandoff.InboxItem, error) {
+	var item agenthandoff.InboxItem
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_inbox WHERE id=?", id).Scan(&pairBody{into: &item})
 	if errors.Is(err, sql.ErrNoRows) {
-		return InboxItem{}, ErrNotFound
+		return agenthandoff.InboxItem{}, agenthandoff.ErrRecordNotFound
 	}
 	return item, err
 }
@@ -434,17 +338,17 @@ func (s *Store) Inbox(ctx context.Context, id string) (InboxItem, error) {
 // InboxPage returns one exact execution's newest work before an optional
 // request ID. The caller receives a cursor only when another matching item
 // exists, so no Cloud reply grows with the durable inbox's total size.
-func (s *Store) InboxPage(ctx context.Context, target agenthandoff.Endpoint, beforeID string) ([]InboxItem, string, error) {
+func (s *Store) InboxPage(ctx context.Context, target agenthandoff.Endpoint, beforeID string) ([]agenthandoff.InboxItem, string, error) {
 	before := int64(1<<63 - 1)
 	if beforeID != "" {
-		var cursor InboxItem
+		var cursor agenthandoff.InboxItem
 		if err := s.db.QueryRowContext(ctx, "SELECT rowid,body FROM peer_inbox WHERE id=?", beforeID).
 			Scan(&before, &pairBody{into: &cursor}); errors.Is(err, sql.ErrNoRows) {
-			return nil, "", ErrNotFound
+			return nil, "", agenthandoff.ErrRecordNotFound
 		} else if err != nil {
 			return nil, "", err
 		} else if cursor.Request.Target != target {
-			return nil, "", ErrNotFound
+			return nil, "", agenthandoff.ErrRecordNotFound
 		}
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT body FROM peer_inbox WHERE target_session=? AND rowid<? ORDER BY rowid DESC LIMIT ?",
@@ -453,9 +357,9 @@ func (s *Store) InboxPage(ctx context.Context, target agenthandoff.Endpoint, bef
 		return nil, "", err
 	}
 	defer rows.Close()
-	items := make([]InboxItem, 0, InboxPageLimit)
+	items := make([]agenthandoff.InboxItem, 0, InboxPageLimit)
 	for rows.Next() {
-		var item InboxItem
+		var item agenthandoff.InboxItem
 		if err := rows.Scan(&pairBody{into: &item}); err != nil {
 			return nil, "", err
 		}
@@ -477,7 +381,7 @@ func (s *Store) InboxPage(ctx context.Context, target agenthandoff.Endpoint, bef
 	return items, "", err
 }
 
-func (s *Store) SaveOutbox(ctx context.Context, item OutboxItem) error {
+func (s *Store) SaveOutbox(ctx context.Context, item agenthandoff.OutboxItem) error {
 	if item.Request.RequestID == "" || item.At.IsZero() ||
 		item.RelayAccepted != "unknown" || item.RelayDelivered != "unknown" {
 		return errors.New("peer_outbox_invalid")
@@ -489,17 +393,17 @@ func (s *Store) SaveOutbox(ctx context.Context, item OutboxItem) error {
 		}
 		return errors.New("peer_outbox_request_conflict")
 	}
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, agenthandoff.ErrRecordNotFound) {
 		return err
 	}
 	return s.saveOutboxTx(ctx, item)
 }
 
-func (s *Store) Outbox(ctx context.Context, id string) (OutboxItem, error) {
-	var item OutboxItem
+func (s *Store) Outbox(ctx context.Context, id string) (agenthandoff.OutboxItem, error) {
+	var item agenthandoff.OutboxItem
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_outbox WHERE id=?", id).Scan(&pairBody{into: &item})
 	if errors.Is(err, sql.ErrNoRows) {
-		return OutboxItem{}, ErrNotFound
+		return agenthandoff.OutboxItem{}, agenthandoff.ErrRecordNotFound
 	}
 	return item, err
 }
@@ -533,7 +437,7 @@ func (s *Store) MarkOutbox(ctx context.Context, id, accepted, delivered string) 
 	return s.replace(ctx, "peer_outbox", id, item)
 }
 
-func (s *Store) SaveTaskStartOutbox(ctx context.Context, item TaskStartOutboxItem) error {
+func (s *Store) SaveTaskStartOutbox(ctx context.Context, item agenthandoff.TaskStartOutboxItem) error {
 	if item.Start.TaskID == "" || item.Start.RequestID == "" || item.At.IsZero() ||
 		item.RelayAccepted != "unknown" || item.RelayDelivered != "unknown" {
 		return errors.New("peer_task_start_outbox_invalid")
@@ -545,7 +449,7 @@ func (s *Store) SaveTaskStartOutbox(ctx context.Context, item TaskStartOutboxIte
 		}
 		return errors.New("peer_task_start_outbox_conflict")
 	}
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, agenthandoff.ErrRecordNotFound) {
 		return err
 	}
 	encoded, err := json.Marshal(item)
@@ -570,22 +474,22 @@ func (s *Store) SaveTaskStartOutbox(ctx context.Context, item TaskStartOutboxIte
 	return tx.Commit()
 }
 
-func (s *Store) TaskStartOutbox(ctx context.Context, id string) (TaskStartOutboxItem, error) {
-	var item TaskStartOutboxItem
+func (s *Store) TaskStartOutbox(ctx context.Context, id string) (agenthandoff.TaskStartOutboxItem, error) {
+	var item agenthandoff.TaskStartOutboxItem
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_task_starts WHERE id=?", id).
 		Scan(&pairBody{into: &item})
 	if errors.Is(err, sql.ErrNoRows) {
-		return TaskStartOutboxItem{}, ErrNotFound
+		return agenthandoff.TaskStartOutboxItem{}, agenthandoff.ErrRecordNotFound
 	}
 	return item, err
 }
 
-func (s *Store) TaskStartOutboxByRequest(ctx context.Context, requestID string) (TaskStartOutboxItem, error) {
-	var item TaskStartOutboxItem
+func (s *Store) TaskStartOutboxByRequest(ctx context.Context, requestID string) (agenthandoff.TaskStartOutboxItem, error) {
+	var item agenthandoff.TaskStartOutboxItem
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_task_starts WHERE request_id=?", requestID).
 		Scan(&pairBody{into: &item})
 	if errors.Is(err, sql.ErrNoRows) {
-		return TaskStartOutboxItem{}, ErrNotFound
+		return agenthandoff.TaskStartOutboxItem{}, agenthandoff.ErrRecordNotFound
 	}
 	return item, err
 }
@@ -631,7 +535,7 @@ func (s *Store) MarkTaskStartOpened(ctx context.Context, id, sessionID, generati
 
 // SaveRemoteTask claims a target task before any Session is opened. It shares
 // the inbox capacity and refuses a request ID reused for another task.
-func (s *Store) SaveRemoteTask(ctx context.Context, task RemoteTask) error {
+func (s *Store) SaveRemoteTask(ctx context.Context, task agenthandoff.RemoteTask) error {
 	if task.Start.TaskID == "" || task.Start.RequestID == "" || task.At.IsZero() ||
 		task.State != "accepted" || task.TargetSessionID != "" || task.TargetGeneration != "" ||
 		task.Result != "" || agenthandoff.ValidateTaskStart(task.Start, []byte(task.Body)) != nil {
@@ -644,7 +548,7 @@ func (s *Store) SaveRemoteTask(ctx context.Context, task RemoteTask) error {
 		}
 		return errors.New("peer_remote_task_conflict")
 	}
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, agenthandoff.ErrRecordNotFound) {
 		return err
 	}
 	encoded, err := json.Marshal(task)
@@ -669,12 +573,12 @@ func (s *Store) SaveRemoteTask(ctx context.Context, task RemoteTask) error {
 	return tx.Commit()
 }
 
-func (s *Store) RemoteTask(ctx context.Context, id string) (RemoteTask, error) {
-	var task RemoteTask
+func (s *Store) RemoteTask(ctx context.Context, id string) (agenthandoff.RemoteTask, error) {
+	var task agenthandoff.RemoteTask
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_remote_tasks WHERE id=?", id).
 		Scan(&pairBody{into: &task})
 	if errors.Is(err, sql.ErrNoRows) {
-		return RemoteTask{}, ErrNotFound
+		return agenthandoff.RemoteTask{}, agenthandoff.ErrRecordNotFound
 	}
 	return task, err
 }
@@ -693,12 +597,12 @@ func (s *Store) MarkRemoteTaskOpened(ctx context.Context, id, sessionID, generat
 	var raw []byte
 	err = tx.QueryRowContext(ctx, "SELECT body FROM peer_remote_tasks WHERE id=?", id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
+		return agenthandoff.ErrRecordNotFound
 	}
 	if err != nil {
 		return err
 	}
-	var task RemoteTask
+	var task agenthandoff.RemoteTask
 	if err := json.Unmarshal(raw, &task); err != nil {
 		return err
 	}
@@ -731,11 +635,11 @@ func (s *Store) MarkRemoteTaskFinished(ctx context.Context, id, result string) e
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT body FROM peer_remote_tasks WHERE id=?", id).Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+			return agenthandoff.ErrRecordNotFound
 		}
 		return err
 	}
-	var task RemoteTask
+	var task agenthandoff.RemoteTask
 	if err := json.Unmarshal(raw, &task); err != nil {
 		return err
 	}
@@ -760,7 +664,7 @@ func taskEventKey(event agenthandoff.TaskEvent) string {
 	return event.Start.TaskID + "/" + event.Sender.MachineID + "/" + event.RequestID
 }
 
-func (s *Store) SaveTaskEvent(ctx context.Context, record TaskEventRecord) error {
+func (s *Store) SaveTaskEvent(ctx context.Context, record agenthandoff.TaskEventRecord) error {
 	if record.At.IsZero() || (record.Direction != "in" && record.Direction != "out") ||
 		agenthandoff.ValidateTaskEventHeader(record.Event) != nil ||
 		agenthandoff.ValidateTaskEvent(record.Event, []byte(record.Body)) != nil && record.Direction == "in" ||
@@ -778,7 +682,7 @@ func (s *Store) SaveTaskEvent(ctx context.Context, record TaskEventRecord) error
 		}
 		return errors.New("peer_task_event_conflict")
 	}
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, agenthandoff.ErrRecordNotFound) {
 		return err
 	}
 	encoded, err := json.Marshal(record)
@@ -808,35 +712,35 @@ func (s *Store) SaveTaskEvent(ctx context.Context, record TaskEventRecord) error
 	return tx.Commit()
 }
 
-func (s *Store) TaskEvent(ctx context.Context, event agenthandoff.TaskEvent) (TaskEventRecord, error) {
-	var record TaskEventRecord
+func (s *Store) TaskEvent(ctx context.Context, event agenthandoff.TaskEvent) (agenthandoff.TaskEventRecord, error) {
+	var record agenthandoff.TaskEventRecord
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_task_events WHERE id=?", taskEventKey(event)).
 		Scan(&pairBody{into: &record})
 	if errors.Is(err, sql.ErrNoRows) {
-		return TaskEventRecord{}, ErrNotFound
+		return agenthandoff.TaskEventRecord{}, agenthandoff.ErrRecordNotFound
 	}
 	return record, err
 }
 
-func (s *Store) TaskEventByRequest(ctx context.Context, requestID string) (TaskEventRecord, error) {
-	var record TaskEventRecord
+func (s *Store) TaskEventByRequest(ctx context.Context, requestID string) (agenthandoff.TaskEventRecord, error) {
+	var record agenthandoff.TaskEventRecord
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_task_events WHERE request_id=?", requestID).
 		Scan(&pairBody{into: &record})
 	if errors.Is(err, sql.ErrNoRows) {
-		return TaskEventRecord{}, ErrNotFound
+		return agenthandoff.TaskEventRecord{}, agenthandoff.ErrRecordNotFound
 	}
 	return record, err
 }
 
-func (s *Store) TaskEvents(ctx context.Context, taskID string) ([]TaskEventRecord, error) {
+func (s *Store) TaskEvents(ctx context.Context, taskID string) ([]agenthandoff.TaskEventRecord, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT body FROM peer_task_events WHERE task_id=? ORDER BY rowid", taskID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var records []TaskEventRecord
+	var records []agenthandoff.TaskEventRecord
 	for rows.Next() {
-		var record TaskEventRecord
+		var record agenthandoff.TaskEventRecord
 		if err := rows.Scan(&pairBody{into: &record}); err != nil {
 			return nil, err
 		}
@@ -845,15 +749,15 @@ func (s *Store) TaskEvents(ctx context.Context, taskID string) ([]TaskEventRecor
 	return records, rows.Err()
 }
 
-func (s *Store) PendingTaskFinishes(ctx context.Context) ([]TaskEventRecord, error) {
+func (s *Store) PendingTaskFinishes(ctx context.Context) ([]agenthandoff.TaskEventRecord, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT body FROM peer_task_events WHERE direction='in' ORDER BY rowid")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var records []TaskEventRecord
+	var records []agenthandoff.TaskEventRecord
 	for rows.Next() {
-		var record TaskEventRecord
+		var record agenthandoff.TaskEventRecord
 		if err := rows.Scan(&pairBody{into: &record}); err != nil {
 			return nil, err
 		}
@@ -866,14 +770,14 @@ func (s *Store) PendingTaskFinishes(ctx context.Context) ([]TaskEventRecord, err
 }
 
 func (s *Store) MarkTaskFinishNotified(ctx context.Context, event agenthandoff.TaskEvent) error {
-	return s.updateTaskFinish(ctx, event, func(record *TaskEventRecord) error {
+	return s.updateTaskFinish(ctx, event, func(record *agenthandoff.TaskEventRecord) error {
 		record.NoticeDelivered = true
 		return nil
 	})
 }
 
 func (s *Store) MarkTaskFinishObserved(ctx context.Context, event agenthandoff.TaskEvent) error {
-	return s.updateTaskFinish(ctx, event, func(record *TaskEventRecord) error {
+	return s.updateTaskFinish(ctx, event, func(record *agenthandoff.TaskEventRecord) error {
 		if record.ObservedAt.IsZero() {
 			record.ObservedAt = time.Now().UTC()
 		}
@@ -882,7 +786,7 @@ func (s *Store) MarkTaskFinishObserved(ctx context.Context, event agenthandoff.T
 }
 
 func (s *Store) MarkTaskFinishAcknowledged(ctx context.Context, event agenthandoff.TaskEvent) error {
-	return s.updateTaskFinish(ctx, event, func(record *TaskEventRecord) error {
+	return s.updateTaskFinish(ctx, event, func(record *agenthandoff.TaskEventRecord) error {
 		if record.ObservedAt.IsZero() {
 			return errors.New("peer_task_finish_unobserved")
 		}
@@ -896,14 +800,14 @@ func (s *Store) MarkTaskFinishAcknowledged(ctx context.Context, event agenthando
 // Compare the original blob when advancing independent notice and Agent-read
 // rungs, so concurrent updates cannot silently erase each other.
 func (s *Store) updateTaskFinish(ctx context.Context, event agenthandoff.TaskEvent,
-	change func(*TaskEventRecord) error) error {
+	change func(*agenthandoff.TaskEventRecord) error) error {
 	key := taskEventKey(event)
 	for attempt := 0; attempt < 8; attempt++ {
 		var original []byte
 		if err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_task_events WHERE id=?", key).Scan(&original); err != nil {
 			return errors.New("peer_task_finish_missing")
 		}
-		var record TaskEventRecord
+		var record agenthandoff.TaskEventRecord
 		if json.Unmarshal(original, &record) != nil || record.Direction != "in" ||
 			record.Event != event || record.Event.Kind != agenthandoff.TaskEventFinish {
 			return errors.New("peer_task_finish_missing")
@@ -961,7 +865,7 @@ func (s *Store) insert(ctx context.Context, table string, limit int, id, pairID 
 			return err
 		}
 		if count >= limit {
-			return ErrFull
+			return agenthandoff.ErrRecordsFull
 		}
 	}
 	query := "INSERT INTO peer_pairs(id,body) VALUES(?,?)"
@@ -1018,7 +922,7 @@ func (s *Store) replace(ctx context.Context, table, id string, value any) error 
 		return err
 	}
 	if count == 0 {
-		return ErrNotFound
+		return agenthandoff.ErrRecordNotFound
 	}
 	return nil
 }
@@ -1037,15 +941,15 @@ func (p *pairBody) Scan(src any) error {
 }
 
 // PendingTaskMessages is the durable wake outbox for received task messages.
-func (s *Store) PendingTaskMessages(ctx context.Context) ([]TaskEventRecord, error) {
+func (s *Store) PendingTaskMessages(ctx context.Context) ([]agenthandoff.TaskEventRecord, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT body FROM peer_task_events WHERE direction='in' AND kind='message' ORDER BY rowid")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var records []TaskEventRecord
+	var records []agenthandoff.TaskEventRecord
 	for rows.Next() {
-		var record TaskEventRecord
+		var record agenthandoff.TaskEventRecord
 		if err := rows.Scan(&pairBody{into: &record}); err != nil {
 			return nil, err
 		}
@@ -1061,7 +965,7 @@ func (s *Store) MarkTaskMessageNotified(ctx context.Context, event agenthandoff.
 	if err := s.db.QueryRowContext(ctx, "SELECT body FROM peer_task_events WHERE id=?", key).Scan(&original); err != nil {
 		return err
 	}
-	var record TaskEventRecord
+	var record agenthandoff.TaskEventRecord
 	if json.Unmarshal(original, &record) != nil || record.Direction != "in" || record.Event != event || event.Kind != agenthandoff.TaskEventMessage {
 		return errors.New("peer_task_message_missing")
 	}

@@ -15,7 +15,6 @@ import (
 
 	cloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
-	"github.com/sainteye/clawdline/internal/adapters/peerstore"
 	acp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	appnet "github.com/sainteye/clawdline/internal/app/botnetwork"
@@ -42,7 +41,7 @@ func TestBotCloudPrivateSourceSpine(t *testing.T) {
 		Sources    []struct {
 			Identity cloud.Identity `json:"identity"`
 			Seed     string         `json:"seed"`
-			Pair     peerstore.Pair `json:"pair"`
+			Pair     botwire.Pair   `json:"pair"`
 		} `json:"sources"`
 	}
 	raw, e := os.ReadFile(path)

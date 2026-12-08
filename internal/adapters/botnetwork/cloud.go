@@ -24,12 +24,12 @@ type CloudAuthority struct {
 	Current func(context.Context) error
 }
 
-func pairTranscript(p peerstore.Pair) wire.PairTranscript {
+func pairTranscript(p wire.Pair) wire.PairTranscript {
 	return wire.PairTranscript{PairID: p.ID, SourceMachineID: p.SourceMachineID, TargetMachineID: p.TargetMachineID, SourcePublicKey: p.SourcePublicKey, TargetPublicKey: p.TargetPublicKey, SourceFingerprint: p.SourceFingerprint, TargetFingerprint: p.TargetFingerprint, SourceEncryptionKey: p.SourceEncryptionKey, TargetEncryptionKey: p.TargetEncryptionKey, SourceOfferSignature: p.SourceSignature, TargetAcceptSignature: p.TargetSignature}
 }
-func (a *CloudAuthority) Pair(ctx context.Context, id string) (peerstore.Pair, error) {
+func (a *CloudAuthority) Pair(ctx context.Context, id string) (wire.Pair, error) {
 	if a.Current == nil || a.Current(ctx) != nil || a.Client == nil || a.Pairs == nil {
-		return peerstore.Pair{}, refuse(pa.Unsupported, "bot_cloud_current")
+		return wire.Pair{}, refuse(pa.Unsupported, "bot_cloud_current")
 	}
 	p, e := a.Pairs.Pair(ctx, id)
 	if e != nil || p.AccountID != a.Client.Identity.AccountID || !p.RevokedAt.IsZero() || !a.Client.Clock().Before(p.ExpiresAt) {

@@ -36,16 +36,15 @@ import (
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	peerapp "github.com/sainteye/clawdline/internal/app/agenthandoff"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/terminals"
-	peercontract "github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/botroutinehooks"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 // Status is what the status route answers: enough to tell "the switch is off"
@@ -196,20 +195,8 @@ type LinkOptions struct {
 	// signed Cloud envelopes. The regular Router remains forbidden.
 	TerminalService func() (*terminals.Service, error)
 	TerminalProject func(context.Context, string) (string, bool)
-	// PeerReceipts and PeerExecute are the daemon's durable peer inbox seam.
-	// Without all three hooks, peer ingress is refused.
-	PeerReceipts    peerapp.Receipts
-	PeerAdmitTarget func(context.Context, string, string, string) error
-	PeerExecute     func(context.Context, peercontract.Request, []byte) error
-	// PeerTaskStartOpen is the target-owned effect. Facts can be injected for
-	// isolated tests; the built-in facts fail closed until a source execution
-	// challenge can be verified.
-	PeerTaskStartFacts    func(context.Context, peercontract.TaskStart, peercontract.Principal) (peercontract.TaskStartFacts, error)
-	PeerTaskStartOpen     func(context.Context, peercontract.TaskStart, []byte) (string, string, error)
-	PeerTaskProject       func(context.Context, string) (string, bool)
-	PeerTaskNotice        func(context.Context, peercontract.TaskStart) error
-	PeerInventory         func(context.Context) ([]byte, error)
-	PeerTaskMessageNotice func(context.Context, peercontract.TaskEvent) error
+	// PeerIngress connects the external peer subsystem's inbound workers.
+	PeerIngress cloudport.PeerIngress
 	// Authorize stamps the credential the gate judges an in-process request by.
 	Authorize func(*http.Request)
 	// Version is this build, for the machine registration record.
@@ -306,15 +293,40 @@ type Link struct {
 	direct             directCarrier
 	terminals          terminalManager
 	machineIncarnation string
+	peerIngress        cloudport.PeerIngress
 	terminalRequests   chan Inbound
-	peerRequests       chan []byte
-	peerAcks           chan []byte
-	peerTaskStarts     chan []byte
-	peerTaskProbes     chan []byte
-	peerTaskPending    map[string]pendingTaskProof
-	peerDiscovery      map[string]pendingDiscovery
 	terminalLists      chan Inbound
 	terminalRefusals   chan Inbound
+}
+
+// SetPeerIngress attaches the peer subsystem that receives inbound peer frames
+// and runs its workers for the lifetime of each socket pass.
+func (l *Link) SetPeerIngress(p cloudport.PeerIngress) {
+	l.mu.Lock()
+	l.peerIngress = p
+	l.mu.Unlock()
+}
+
+func (l *Link) currentPeerIngress() cloudport.PeerIngress {
+	l.mu.Lock()
+	p := l.peerIngress
+	if p == nil {
+		p = l.opts.PeerIngress
+	}
+	l.mu.Unlock()
+	return p
+}
+
+func (l *Link) enqueuePeerFrame(frame []byte) {
+	if p := l.currentPeerIngress(); p != nil {
+		p.Enqueue(frame)
+	}
+}
+
+func (l *Link) enqueuePeerAckFrame(frame []byte) {
+	if p := l.currentPeerIngress(); p != nil {
+		p.EnqueueAck(frame)
+	}
 }
 
 const (
@@ -665,16 +677,16 @@ func (l *Link) wire() error {
 		Inbound:                l.relay.Deliver,
 		DirectInbound:          l.relay.DeliverDirect,
 		InboundTraced:          l.relay.DeliverTraced,
-		PeerInbound:            l.enqueuePeer,
-		PeerAck:                l.enqueuePeerAck,
-		PeerTaskStartInbound:   l.enqueuePeer,
-		PeerTaskStartAck:       l.enqueuePeerAck,
-		PeerTaskProbeInbound:   l.enqueuePeer,
-		PeerTaskProbeAck:       l.enqueuePeerAck,
-		PeerTaskEventInbound:   l.enqueuePeer,
-		PeerDiscoveryInbound:   l.enqueuePeer,
-		PeerDiscoveryStatus:    l.enqueuePeerAck,
-		PeerTaskEventAck:       l.enqueuePeerAck,
+		PeerInbound:            l.enqueuePeerFrame,
+		PeerAck:                l.enqueuePeerAckFrame,
+		PeerTaskStartInbound:   l.enqueuePeerFrame,
+		PeerTaskStartAck:       l.enqueuePeerAckFrame,
+		PeerTaskProbeInbound:   l.enqueuePeerFrame,
+		PeerTaskProbeAck:       l.enqueuePeerAckFrame,
+		PeerTaskEventInbound:   l.enqueuePeerFrame,
+		PeerDiscoveryInbound:   l.enqueuePeerFrame,
+		PeerDiscoveryStatus:    l.enqueuePeerAckFrame,
+		PeerTaskEventAck:       l.enqueuePeerAckFrame,
 		OnDisconnect:           l.closeAllTerminalConnections,
 		TerminalConnectionGone: l.terminalConnectionGone,
 		OnSettled:              l.terminalReceiptSettled,
@@ -906,25 +918,12 @@ func (l *Link) Run(ctx context.Context) error {
 
 // runOnce holds one socket up until its context is done.
 func (l *Link) runOnce(ctx context.Context) error {
-	l.mu.Lock()
-	l.peerRequests = make(chan []byte, PeerIngressLimit)
-	l.peerAcks = make(chan []byte, PeerAckIngressLimit)
-	l.peerTaskStarts = make(chan []byte, PeerTaskStartIngressLimit)
-	l.peerTaskProbes = make(chan []byte, PeerProbeIngressLimit)
-	l.peerTaskPending = make(map[string]pendingTaskProof)
-	l.mu.Unlock()
-	peerCtx, stopPeer := context.WithCancel(ctx)
-	peerDone := make(chan struct{})
-	go func() { defer close(peerDone); l.runPeer(peerCtx) }()
-	defer func() { stopPeer(); <-peerDone }()
-	taskDone := make(chan struct{})
-	probeDone := make(chan struct{})
-	go func() { defer close(taskDone); l.runTaskStarts(peerCtx) }()
-	go func() { defer close(probeDone); l.runTaskProbes(peerCtx) }()
-	defer func() { stopPeer(); <-taskDone; <-probeDone }()
-	noticeDone := make(chan struct{})
-	go func() { defer close(noticeDone); l.runTaskNotices(peerCtx) }()
-	defer func() { stopPeer(); <-noticeDone }()
+	if peer := l.currentPeerIngress(); peer != nil {
+		peerCtx, stopPeer := context.WithCancel(ctx)
+		peerDone := make(chan struct{})
+		go func() { defer close(peerDone); peer.Run(peerCtx) }()
+		defer func() { stopPeer(); <-peerDone }()
+	}
 	l.terminalRequests = make(chan Inbound, CloudTerminalIngressLimit)
 	l.terminalLists = make(chan Inbound, CloudTerminalListIngressLimit)
 	l.terminalRefusals = make(chan Inbound, CloudTerminalRefusalsLimit)

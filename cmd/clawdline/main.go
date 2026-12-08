@@ -26,9 +26,11 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon"
 	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
+	"github.com/sainteye/clawdline/internal/daemon/cloudwiring"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -417,18 +419,10 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		// The daemon's own routes, gate and all. A Cloud request is answered by
 		// exactly the handler a paired browser on this machine's own network
 		// reaches — one set of permission checks, not two.
-		Handler:               srv.Handler(),
-		OnRefusal:             srv.RecordCloudRefusal,
-		TerminalService:       srv.CloudTerminalService,
-		TerminalProject:       srv.CloudTerminalProject,
-		PeerReceipts:          cloud.PeerReceipts(),
-		PeerAdmitTarget:       srv.AdmitExecutionTarget,
-		PeerExecute:           cloud.PeerExecute,
-		PeerTaskStartOpen:     cloud.PeerTaskStartOpen,
-		PeerTaskProject:       srv.CloudTerminalProject,
-		PeerInventory:         cloud.PeerInventory,
-		PeerTaskMessageNotice: cloud.PeerTaskMessageNotice,
-		PeerTaskNotice:        cloud.PeerTaskNotice,
+		Handler:         srv.Handler(),
+		OnRefusal:       srv.RecordCloudRefusal,
+		TerminalService: srv.CloudTerminalService,
+		TerminalProject: srv.CloudTerminalProject,
 		Authorize: func(r *http.Request) {
 			local, machine, err := srv.CloudCredentials()
 			if err != nil {
@@ -469,36 +463,20 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		defer mu.Unlock()
 		if stop != nil {
 			stop()
-			select {
-			case <-done:
-			case <-time.After(stopWait):
-				return fmt.Errorf("the previous Cloud connection did not stop within %s", stopWait)
-			}
-			if webhooksDone != nil {
-				select {
-				case <-webhooksDone:
-				case <-time.After(stopWait):
-					return fmt.Errorf("the previous Cloud schedule poller did not stop within %s", stopWait)
+			for _, w := range []struct {
+				ch   <-chan struct{}
+				name string
+			}{
+				{done, "connection"},
+				{webhooksDone, "schedule poller"},
+				{botHooksDone, "Bot webhook worker"},
+				{botNetworkDone, "Bot network worker"},
+			} {
+				if err := waitCloudWorker(w.ch, stopWait, w.name); err != nil {
+					return err
 				}
 			}
-			if botHooksDone != nil {
-				select {
-				case <-botHooksDone:
-				case <-time.After(stopWait):
-					return fmt.Errorf("the previous Bot webhook worker did not stop within %s", stopWait)
-				}
-			}
-			if botNetworkDone != nil {
-				select {
-				case <-botNetworkDone:
-				case <-time.After(stopWait):
-					return fmt.Errorf("the previous Bot network worker did not stop within %s", stopWait)
-				}
-			}
-			stop, done = nil, nil
-			webhooksDone = nil
-			botHooksDone = nil
-			botNetworkDone = nil
+			stop, done, webhooksDone, botHooksDone, botNetworkDone = nil, nil, nil, nil, nil
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -506,12 +484,14 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		link, err := cloudtransport.Open(opts)
 		if err != nil {
 			httptransport.SetCloudLine(cfg.Dir, nil)
+			syncCloudPeer(nil, cloud, srv, opts.Log)
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		httptransport.SetCloudLine(cfg.Dir, link)
+		syncCloudPeer(link, cloud, srv, opts.Log)
 		if !link.Enabled() {
 			return nil
 		}
@@ -554,6 +534,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		stopAll()
 		mu.Lock()
 		defer mu.Unlock()
+		cloud.SetPeerService(nil)
 		if stop != nil {
 			stop()
 		}
@@ -568,6 +549,33 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 			}
 		}
 	}
+}
+
+func waitCloudWorker(ch <-chan struct{}, limit time.Duration, name string) error {
+	if ch == nil {
+		return nil
+	}
+	select {
+	case <-ch:
+		return nil
+	case <-time.After(limit):
+		return fmt.Errorf("the previous Cloud %s did not stop within %s", name, limit)
+	}
+}
+
+func syncCloudPeer(link *cloudtransport.Link, cloud *cloudhttp.Service, srv *daemon.Server, logf func(string, ...any)) {
+	if link == nil || !link.Enabled() {
+		cloud.SetPeerService(nil)
+		return
+	}
+	peerSvc := cloudwiring.NewPeerService(link.PeerRuntime(), cloudport.PeerHooks{
+		Receipts: cloud.PeerReceipts(), AdmitTarget: srv.AdmitExecutionTarget,
+		Execute: cloud.PeerExecute, TaskStartOpen: cloud.PeerTaskStartOpen,
+		TaskProject: srv.CloudTerminalProject, Inventory: cloud.PeerInventory,
+		TaskMessageNotice: cloud.PeerTaskMessageNotice, TaskNotice: cloud.PeerTaskNotice, Log: logf,
+	})
+	link.SetPeerIngress(peerSvc)
+	cloud.SetPeerService(peerSvc)
 }
 
 func doctor() {
