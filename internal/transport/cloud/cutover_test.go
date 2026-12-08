@@ -63,7 +63,7 @@ func TestTheStatusRouteNamesWhyTheLineIsNotUp(t *testing.T) {
 			if want := string(adaptercloud.KindNotSignedIn) + " (" + c.code + ")"; !strings.HasPrefix(status.LastError, want) {
 				t.Errorf("last_error %q does not lead with %q", status.LastError, want)
 			}
-			if link.transport != nil {
+			if link.gen.transport != nil {
 				t.Error("a line with no usable identity built a transport, which is the part that dials")
 			}
 		})

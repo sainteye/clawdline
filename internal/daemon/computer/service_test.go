@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/config"
@@ -23,6 +22,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/computer"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 const (
@@ -254,11 +254,11 @@ func (f *fixture) cloudRouter(writable bool, grantErr error) cloudtransport.Rout
 	return cloudtransport.Router{
 		Handler:   f.h,
 		Authorize: cloudtransport.LocalAuthorizer(f.local, f.machine),
-		ViewerGrant: func(context.Context, string, string, ed25519.PublicKey) (cloud.AssistantViewerGrant, error) {
+		ViewerGrant: func(context.Context, string, string, ed25519.PublicKey) (cloudport.AssistantViewerGrant, error) {
 			if grantErr != nil {
-				return cloud.AssistantViewerGrant{}, grantErr
+				return cloudport.AssistantViewerGrant{}, grantErr
 			}
-			return cloud.AssistantViewerGrant{PrincipalID: "principal:viewer", ReaderID: "reader:viewer", Writable: writable}, nil
+			return cloudport.AssistantViewerGrant{PrincipalID: "principal:viewer", ReaderID: "reader:viewer", Writable: writable}, nil
 		},
 	}
 }

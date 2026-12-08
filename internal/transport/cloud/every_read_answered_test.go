@@ -65,7 +65,7 @@ func newRecordingRelay(t *testing.T, limits adaptercloud.SpoolLimits) (*recordin
 	}
 	// The transport is never run: Publish reserves, seals and hands the row
 	// to the spool, and nothing writes it, so nothing is ever answered.
-	relay := &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "mac-01",
+	relay := &Relay{Transport: wrapTestTransport(&adaptercloud.Transport{}), Spool: wrapTestSpool(spool), MachineID: "mac-01",
 		Signer: signer, Secret: secret}
 	return &recordingRelay{Relay: relay}, spool
 }

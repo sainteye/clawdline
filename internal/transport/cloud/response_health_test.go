@@ -71,7 +71,7 @@ func newResponseRig(t *testing.T, tracker *connectionhealth.Tracker, fence adapt
 	if err != nil {
 		t.Fatal(err)
 	}
-	relay := &Relay{MachineID: "mac-01", Depth: 4, Spool: spool, Signer: machine, Secret: secret}
+	relay := &Relay{MachineID: "mac-01", Depth: 4, Spool: wrapTestSpool(spool), Signer: machine, Secret: secret}
 	transport, err := adaptercloud.New(adaptercloud.Options{
 		RelayURL: "wss://relay.invalid", Token: &adaptercloud.TokenSource{},
 		Identity: adaptercloud.Identity{AccountID: "account", MachineID: "mac-01", MachineCredential: "credential"},
@@ -88,7 +88,7 @@ func newResponseRig(t *testing.T, tracker *connectionhealth.Tracker, fence adapt
 	if err != nil {
 		t.Fatal(err)
 	}
-	relay.Transport = transport
+	relay.Transport = wrapTestTransport(transport)
 	return &responseRig{tracker: tracker, spool: spool, transport: transport, relay: relay, viewer: viewer, secret: secret}
 }
 
@@ -140,8 +140,8 @@ func TestOneCorrelationRunsFromTheFrameThroughTheAnswerToTheSpoolRow(t *testing.
 	}
 	l := &Link{opts: LinkOptions{Health: tracker}}
 	service := Service{MachineID: "mac-01", Bridge: responseBridge(t), Transport: rig.relay, Log: t.Logf}
-	h := l.lanePhase(in, connectionhealth.ClassRead, connectionhealth.LocReadLane)
-	l.answerTraced(context.Background(), service, in, h, connectionhealth.LocReadHandler)
+	h := newLinkIngressScheduler(l).lanePhase(in, connectionhealth.ClassRead, connectionhealth.LocReadLane)
+	newLinkIngressScheduler(l).answerTraced(context.Background(), service, in, h, connectionhealth.LocReadHandler)
 
 	if phases, _ := tracker.Snapshot(); len(phases) != 0 {
 		t.Fatalf("phases left open: %+v", phases)
@@ -292,7 +292,7 @@ func TestAnAnswerWithoutHealthIsUnchanged(t *testing.T) {
 	}
 	l := &Link{}
 	service := Service{MachineID: "mac-01", Bridge: responseBridge(t), Transport: rig.relay, Log: t.Logf}
-	l.answerTraced(context.Background(), service, in, l.lanePhase(in, connectionhealth.ClassRead, connectionhealth.LocReadLane),
+	newLinkIngressScheduler(l).answerTraced(context.Background(), service, in, newLinkIngressScheduler(l).lanePhase(in, connectionhealth.ClassRead, connectionhealth.LocReadLane),
 		connectionhealth.LocReadHandler)
 	d := rig.spool.SendNext()
 	if rig.spool.Rows() != 1 || d.Row == nil || d.Row.Correlation != "" {

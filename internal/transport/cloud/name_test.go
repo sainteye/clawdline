@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"github.com/sainteye/clawdline/internal/transport/cloud/publish"
 )
@@ -30,7 +29,7 @@ func TestAnUnnamedMachineNeverPublishesItselfAsAMac(t *testing.T) {
 		{goos: "linux", host: "localhost.localdomain", want: "Unnamed Linux machine"},
 		{goos: "linux", host: "  ", want: "Unnamed Linux machine"},
 	} {
-		got := machineName(adaptercloud.Identity{}, cloudport.Settings{}, tc.host, tc.goos)
+		got := machineName(cloudport.Identity{}, cloudport.Settings{}, tc.host, tc.goos)
 		if got != tc.want {
 			t.Errorf("a nameless %s machine with host %q publishes %q, want %q", tc.goos, tc.host, got, tc.want)
 		}
@@ -44,7 +43,7 @@ func TestAnUnnamedMachineNeverPublishesItselfAsAMac(t *testing.T) {
 // A Mac with no name is still allowed to say Mac — the fix is that the word is
 // read off the platform rather than assumed.
 func TestAnUnnamedMacStillSaysMac(t *testing.T) {
-	if got := machineName(adaptercloud.Identity{}, cloudport.Settings{}, "", "darwin"); got != "Unnamed Mac" {
+	if got := machineName(cloudport.Identity{}, cloudport.Settings{}, "", "darwin"); got != "Unnamed Mac" {
 		t.Errorf("a nameless Mac publishes %q", got)
 	}
 }
@@ -59,7 +58,7 @@ func TestTheHostNameIsTheRungAboveNoNameAtAll(t *testing.T) {
 		{"studio.local.", "studio"},
 		{"  studio  ", "studio"},
 	} {
-		if got := machineName(adaptercloud.Identity{}, cloudport.Settings{}, tc.host, "linux"); got != tc.want {
+		if got := machineName(cloudport.Identity{}, cloudport.Settings{}, tc.host, "linux"); got != tc.want {
 			t.Errorf("host %q publishes %q, want %q", tc.host, got, tc.want)
 		}
 	}
@@ -69,7 +68,7 @@ func TestTheHostNameIsTheRungAboveNoNameAtAll(t *testing.T) {
 // settings override over the registered name because renaming a machine must
 // not need the control plane.
 func TestTheChosenNameOutranksTheRegisteredOneWhichOutranksTheHost(t *testing.T) {
-	identity := adaptercloud.Identity{Name: "registered"}
+	identity := cloudport.Identity{Name: "registered"}
 	settings := cloudport.Settings{MachineName: "chosen"}
 
 	if got := machineName(identity, settings, "the-host", "linux"); got != "chosen" {
@@ -78,7 +77,7 @@ func TestTheChosenNameOutranksTheRegisteredOneWhichOutranksTheHost(t *testing.T)
 	if got := machineName(identity, cloudport.Settings{}, "the-host", "linux"); got != "registered" {
 		t.Errorf("the registered name did not win over the host: %q", got)
 	}
-	if got := machineName(adaptercloud.Identity{}, cloudport.Settings{}, "the-host", "linux"); got != "the-host" {
+	if got := machineName(cloudport.Identity{}, cloudport.Settings{}, "the-host", "linux"); got != "the-host" {
 		t.Errorf("the host name did not win over having no name: %q", got)
 	}
 	// Login states the other order — its `-name` flag over the settings — and
@@ -95,7 +94,7 @@ func TestTheDescriptorNeverNamesAPlatformThisMachineIsNot(t *testing.T) {
 	p := &publish.Publisher{
 		Descriptor: publish.Descriptor{
 			MachineID:   "mac-01",
-			MachineName: machineName(adaptercloud.Identity{}, cloudport.Settings{}, "", "linux"),
+			MachineName: machineName(cloudport.Identity{}, cloudport.Settings{}, "", "linux"),
 			Platform:    "linux",
 			Version:     "0.0.1-test",
 		},

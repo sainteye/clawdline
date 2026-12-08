@@ -39,9 +39,9 @@ func TestMayHaveSessionViewerProtectsCloudTerminalWatch(t *testing.T) {
 	p.RichRowAcked("s/machine/target", 1, 0)
 	watch := &stubWatchTerminalIngress{watching: "other"}
 	l := &Link{
-		opts: LinkOptions{Now: p.Now}, state: adaptercloud.StateConnected,
+		opts: LinkOptions{Now: p.Now}, lifecycle: linkLifecycle{state: adaptercloud.StateConnected},
 		settings: cloudport.Settings{Enabled: true},
-		identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "fixture"},
+		identity: cloudport.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "fixture"},
 	}
 	l.SetTerminalIngress(watch)
 	bindPublisherHost(l, p)
@@ -56,7 +56,7 @@ func TestMayHaveSessionViewerProtectsCloudTerminalWatch(t *testing.T) {
 	if p.MayHaveSessionViewer("target", time.Minute) {
 		t.Fatal("an expired watch kept the target open")
 	}
-	l.state = adaptercloud.StateReconnecting
+	l.lifecycle.state = adaptercloud.StateReconnecting
 	if !p.MayHaveSessionViewer("target", time.Minute) {
 		t.Fatal("a disconnected relay cannot establish target absence")
 	}
@@ -106,10 +106,10 @@ func TestMayHaveSessionViewerReadsLiveTransportState(t *testing.T) {
 	}
 	l := &Link{
 		opts:      LinkOptions{Now: p.Now},
-		transport: tr,
-		state:     adaptercloud.StateIdle,
+		gen:       linkGeneration{transport: wrapTestTransport(tr)},
+		lifecycle: linkLifecycle{state: adaptercloud.StateIdle},
 		settings:  cloudport.Settings{Enabled: true},
-		identity:  adaptercloud.Identity{AccountID: "usr_test", MachineID: "mac-01", MachineCredential: "credential"},
+		identity:  cloudport.Identity{AccountID: "usr_test", MachineID: "mac-01", MachineCredential: "credential"},
 	}
 	bindPublisherHost(l, p)
 	if p.MayHaveSessionViewer("pane-target", 2*time.Minute) {
@@ -176,10 +176,10 @@ func TestProbeSessionViewerRefreshesExpiredReceipt(t *testing.T) {
 				time.Sleep(5 * time.Millisecond)
 			}
 			l := &Link{
-				opts:     LinkOptions{Now: clock},
-				state:    adaptercloud.StateConnected,
-				settings: cloudport.Settings{Enabled: true},
-				identity: adaptercloud.Identity{AccountID: "usr_test", MachineID: "mac-01", MachineCredential: "credential"},
+				opts:      LinkOptions{Now: clock},
+				lifecycle: linkLifecycle{state: adaptercloud.StateConnected},
+				settings:  cloudport.Settings{Enabled: true},
+				identity:  cloudport.Identity{AccountID: "usr_test", MachineID: "mac-01", MachineCredential: "credential"},
 			}
 			bindPublisherHost(l, p)
 			beforeFresh := richPublishes.Load()

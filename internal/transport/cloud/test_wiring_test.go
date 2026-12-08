@@ -42,6 +42,9 @@ func testOpenLink(opts LinkOptions) (*Link, *enrollment.RekeyController, error) 
 	if opts.OpenKeys == nil {
 		opts.OpenKeys = testOpenKeys
 	}
+	if opts.Backend == nil {
+		opts.Backend = testLinkBackend{}
+	}
 	if opts.ContentKeyRuntime && opts.OnContentEpoch == nil {
 		rekey = &enrollment.RekeyController{}
 		opts.OnContentEpoch = func(host cloudport.RekeyHost) (func([]byte) error, func(domaincloud.RevocationIntent) error, *sync.Mutex) {

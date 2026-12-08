@@ -8,6 +8,7 @@ import (
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/daemon/cloudwiring"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
@@ -81,7 +82,7 @@ func TestCloudUpdateGateStopsOnAnAuthoritativeRefusal(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var opens atomic.Int32
-	g := &cloudUpdateGate{ctx: ctx, ready: func() bool { return true }, final: cloudtransport.OpenRefusedForGood,
+	g := &cloudUpdateGate{ctx: ctx, ready: func() bool { return true }, final: cloudwiring.OpenRefusedForGood,
 		open: func() error {
 			opens.Add(1)
 			return cloudLineNotUp{adaptercloud.ErrNoIdentity}
@@ -109,7 +110,7 @@ func TestALineThatIsNotUpIsRetriedButNotReportedAsAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var opens atomic.Int32
-	g := &cloudUpdateGate{ctx: ctx, ready: func() bool { return true }, final: cloudtransport.OpenRefusedForGood,
+	g := &cloudUpdateGate{ctx: ctx, ready: func() bool { return true }, final: cloudwiring.OpenRefusedForGood,
 		open: func() error {
 			if opens.Add(1) == 1 {
 				return cloudLineNotUp{errors.New("injected: read device key: input/output error")}

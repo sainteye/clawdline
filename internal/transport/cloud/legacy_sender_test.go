@@ -49,9 +49,9 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := &Link{readSettings: testReadSettingsFile(file), settings: cloudport.Settings{Enabled: true}, opts: LinkOptions{Now: time.Now},
-		pinned:   adaptercloud.NewPinnedStore(t.TempDir()),
-		roster:   adaptercloud.NewRoster(server.URL, "credential", time.Now),
-		identity: adaptercloud.Identity{MachineID: "machine"}}
+		pinned:   wrapTestPinned(adaptercloud.NewPinnedStore(t.TempDir())),
+		roster:   wrapTestRoster(adaptercloud.NewRoster(server.URL, "credential", time.Now)),
+		identity: cloudport.Identity{MachineID: "machine"}}
 	termSvc := cloudterminal.New(l.TerminalHost())
 	l.SetTerminalIngress(termSvc)
 	if err := l.roster.Refresh(context.Background()); err != nil {
@@ -62,7 +62,7 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 		RelayURL: "wss://relay.invalid", Token: &adaptercloud.TokenSource{},
 		Identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "credential"},
 		Signer:   machine, Replay: domaincloud.NewReplayWindow(64), ContentKey: secret,
-		PublicKeyFor: l.publicKeyFor,
+		PublicKeyFor: func(sender string) (ed25519.PublicKey, bool) { return l.accessPolicy().publicKeyFor(sender) },
 		Inbound: func(env domaincloud.Envelope, plain []byte, verifiedKey ed25519.PublicKey) {
 			opened++
 			termSvc.Deliver(cloudport.TerminalInbound{Channel: env.Ch, Class: string(env.Class), Sender: env.Sender,
@@ -90,11 +90,11 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 	if !transport.AcceptDirect("viewer", seal(1, secret)) {
 		t.Fatal("legacy viewer's authenticated machine envelope was refused")
 	}
-	a := l.authority(context.Background(), "viewer", viewer.PublicKey(), true)
+	a := l.accessPolicy().authority(context.Background(), "viewer", viewer.PublicKey(), true)
 	if opened != 1 || !a.RosterAllowsSender || !a.WriteGateAllows {
 		t.Fatal("a readable legacy pairing did not grant command authority")
 	}
-	if l.authority(context.Background(), "viewer", nil, true).RosterAllowsSender {
+	if l.accessPolicy().authority(context.Background(), "viewer", nil, true).RosterAllowsSender {
 		t.Fatal("account membership without an envelope's verified key granted a command")
 	}
 	if err := l.TerminalViewerAccess("viewer"); err != nil {
@@ -106,7 +106,7 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 	if _, err := file.Set(map[string]any{"cloud_commands": false}); err != nil {
 		t.Fatal(err)
 	}
-	if !l.authority(context.Background(), "viewer", viewer.PublicKey(), true).WriteGateAllows {
+	if !l.accessPolicy().authority(context.Background(), "viewer", viewer.PublicKey(), true).WriteGateAllows {
 		t.Fatal("a saved legacy switch blocked an authenticated paired viewer")
 	}
 	if err := l.pinned.Pin("account", domaincloud.PinnedDevice{DeviceID: "viewer", PublicKey: row.PublicKey}); err != nil {
@@ -115,7 +115,7 @@ func TestLegacyViewerReadingMachineCanSendOnlyWithItsContentKey(t *testing.T) {
 	if changed, err := l.pinned.Revoke("viewer", time.Now()); err != nil || !changed {
 		t.Fatalf("revoke: changed=%v error=%v", changed, err)
 	}
-	if transport.AcceptDirect("viewer", seal(3, secret)) || l.authority(context.Background(), "viewer", viewer.PublicKey(), true).RosterAllowsSender {
+	if transport.AcceptDirect("viewer", seal(3, secret)) || l.accessPolicy().authority(context.Background(), "viewer", viewer.PublicKey(), true).RosterAllowsSender {
 		t.Fatal("local revocation did not beat the account roster and machine key")
 	}
 }

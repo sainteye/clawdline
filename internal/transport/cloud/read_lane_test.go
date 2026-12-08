@@ -92,14 +92,14 @@ func laneLink(t *testing.T, router cloudops.LocalRouter) (*Link, *Fake) {
 	fake := NewFake(1)
 	bridge := cloudops.Bridge{MachineID: "mac-01", AllowCommands: func() bool { return true }, Router: router}
 	return &Link{
-		relay:   &Relay{Depth: 64},
+		gen:     linkGeneration{relay: &Relay{Depth: 64}},
 		service: Service{MachineID: "mac-01", Bridge: bridge, Transport: fake, Log: func(string, ...any) {}},
 	}, fake
 }
 
 func deliver(t *testing.T, l *Link, seq uint64, object map[string]any) {
 	t.Helper()
-	l.relay.Deliver(domaincloud.Envelope{Ch: "ctl/mac-01", Class: "ctl", Sender: "viewer-01", Seq: seq},
+	l.gen.relay.Deliver(domaincloud.Envelope{Ch: "ctl/mac-01", Class: "ctl", Sender: "viewer-01", Seq: seq},
 		plaintext(t, object), nil)
 }
 
@@ -195,7 +195,7 @@ func TestAReadPastTheBoundIsRefusedByNameAndCommandsStillGo(t *testing.T) {
 	hold := make(chan struct{})
 	router.holdRead = hold
 	l, fake := laneLink(t, router)
-	l.relay.Depth = 1
+	l.gen.relay.Depth = 1
 	serve(t, l)
 	defer close(hold)
 
@@ -234,7 +234,7 @@ func TestAReadPastTheBoundIsRefusedByNameAndCommandsStillGo(t *testing.T) {
 		return ok
 	})
 	l.mu.Lock()
-	refused := l.refused
+	refused := l.lifecycle.refused
 	l.mu.Unlock()
 	if refused < 1 {
 		t.Fatal("the refused read was not counted")
@@ -268,7 +268,7 @@ func TestBotFollowWaitsDoNotOccupyOrdinaryReadSlots(t *testing.T) {
 		if i == 0 {
 			payload = []byte(strings.Replace(string(payload), "project-assistants.view-follow", `project-assistants\u002eview-follow`, 1))
 		}
-		link.relay.Deliver(domaincloud.Envelope{Ch: "ctl/mac-01", Class: "ctl", Sender: "viewer-01", Seq: uint64(i + 1)}, payload, nil)
+		link.gen.relay.Deliver(domaincloud.Envelope{Ch: "ctl/mac-01", Class: "ctl", Sender: "viewer-01", Seq: uint64(i + 1)}, payload, nil)
 		select {
 		case <-router.entered:
 		case <-time.After(time.Second):
@@ -300,7 +300,7 @@ func TestTheServiceWaitsForAReadStillOut(t *testing.T) {
 
 	deliver(t, l, 1, placesRead("late"))
 	waitFor(t, "the read to reach its route", func() bool { return router.readsInside() == 1 })
-	l.relay.Close()
+	l.gen.relay.Close()
 	select {
 	case <-done:
 		t.Fatal("the service returned with a read still out")
@@ -319,7 +319,7 @@ func TestTheServiceWaitsForAReadStillOut(t *testing.T) {
 func TestACommandPastTheLaneIsRefusedByNameAndReadsStillGo(t *testing.T) {
 	router := newGatedRouter()
 	l, fake := laneLink(t, router)
-	l.relay.Depth = 2
+	l.gen.relay.Depth = 2
 	serve(t, l)
 
 	deliver(t, l, 1, sendCommand("stuck"))
@@ -330,7 +330,7 @@ func TestACommandPastTheLaneIsRefusedByNameAndReadsStillGo(t *testing.T) {
 		sendCommand("over"), placesRead("p1")} {
 		deliver(t, l, uint64(2+i), body)
 		waitFor(t, "the queue to be sorted", func() bool {
-			waiting, _, _ := l.relay.Queue()
+			waiting, _, _ := l.gen.relay.Queue()
 			return waiting == 0
 		})
 	}
@@ -375,7 +375,7 @@ func TestRuntimeReadDoesNotHoldOtherReadsOrKeyAuthority(t *testing.T) {
 	})
 	l, fake := laneLink(t, router)
 	var authorityMu sync.Mutex
-	l.authorityMu = &authorityMu
+	l.gen.authorityMu = &authorityMu
 	// Stop after releasing the held route, including on failure.
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -389,8 +389,8 @@ func TestRuntimeReadDoesNotHoldOtherReadsOrKeyAuthority(t *testing.T) {
 	}
 	deliver(t, l, 2, map[string]any{"type": "personas", "session": cloudops.MachineReplySession, "request": "fast"})
 	waitFor(t, "another read to answer while the first is held", func() bool { _, ok := publishedNamed(fake, "read:fast"); return ok })
-	if !l.authorityMu.TryLock() {
+	if !l.gen.authorityMu.TryLock() {
 		t.Fatal("slow read prevents pairing/revocation from acquiring authority")
 	}
-	l.authorityMu.Unlock()
+	l.gen.authorityMu.Unlock()
 }

@@ -10,7 +10,7 @@
 
 # This machine really is one: the platform word for a nameless Mac, and the
 # tests that drive the linux and windows shapes of the same ladder.
-internal/transport/cloud/name.go	"Unnamed Mac"
+internal/transport/cloud/link_status.go	"Unnamed Mac"
 internal/transport/cloud/name_test.go	"Unnamed Mac"
 internal/transport/cloud/name_test.go	"Mac"
 internal/transport/cloud/name_test.go	"a %s machine published itself as %q: the account's machine list would show a Mac that is not one"

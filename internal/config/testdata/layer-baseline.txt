@@ -17,4 +17,3 @@ internal/app/issuesync internal/adapters/githubissues
 internal/app/issuesync internal/adapters/jiraissues
 internal/app/launchplan internal/adapters/projects
 internal/app/taskresources internal/adapters/resourcefs
-internal/transport/cloud internal/adapters/cloud

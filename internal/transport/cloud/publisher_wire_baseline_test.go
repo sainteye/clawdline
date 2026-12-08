@@ -204,7 +204,7 @@ func TestPublisherWireBaseline(t *testing.T) {
 				t.Fatal("handshake")
 			}
 			result := wireBenchResult{Scenario: s.name, Sessions: s.sessions, Viewers: s.viewers, Operations: s.ops, InitNS: time.Since(initStart).Nanoseconds()}
-			relay := &Relay{Transport: tr, Spool: spool, MachineID: "mac-01", Signer: signer, Secret: key}
+			relay := &Relay{Transport: wrapTestTransport(tr), Spool: wrapTestSpool(spool), MachineID: "mac-01", Signer: signer, Secret: key}
 			var passes, generated, accepted int
 			var passNS, passCompletionNS []int64
 			p.Publish = func(ctx context.Context, out cloudport.SnapshotFrame) error {

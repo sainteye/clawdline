@@ -63,9 +63,9 @@ func newUnverifiedFixture(t *testing.T) *unverifiedFixture {
 	f.l = &Link{
 		readSettings: testReadSettingsFile(file),
 		settings:     cloudport.Settings{Enabled: true},
-		pinned:       pins,
-		roster:       adaptercloud.NewRoster(server.URL, "credential", clock),
-		identity:     adaptercloud.Identity{MachineID: "machine"},
+		pinned:       wrapTestPinned(pins),
+		roster:       wrapTestRoster(adaptercloud.NewRoster(server.URL, "credential", clock)),
+		identity:     cloudport.Identity{MachineID: "machine"},
 		opts: LinkOptions{
 			Now: clock,
 			Log: func(format string, args ...any) {

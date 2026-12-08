@@ -11,11 +11,11 @@ import (
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"testing"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
 type fakePinnedStore struct {
+	cloudport.LinkPinnedStore
 	refused      map[string]bool
 	refusedErr   error
 	keys         map[string]ed25519.PublicKey
@@ -70,15 +70,19 @@ func (f *fakePinnedStore) ViewerScope(sender string) (string, error) {
 type fakeDeviceRoster struct {
 	readable bool
 	readErr  error
-	devices  []adaptercloud.RosterDevice
+	devices  []cloudport.RosterEntry
 	keys     map[string]ed25519.PublicKey
+}
+
+func (f *fakeDeviceRoster) Refresh(context.Context) error {
+	return f.readErr
 }
 
 func (f *fakeDeviceRoster) Readable() (bool, error) {
 	return f.readable, f.readErr
 }
 
-func (f *fakeDeviceRoster) Devices() []adaptercloud.RosterDevice {
+func (f *fakeDeviceRoster) Devices() []cloudport.RosterEntry {
 	return f.devices
 }
 
@@ -141,7 +145,7 @@ func TestAccessPolicyPublicKeyForPrecedence(t *testing.T) {
 			policy: accessPolicy{
 				pinned: &fakePinnedStore{},
 				roster: &fakeDeviceRoster{
-					devices: []adaptercloud.RosterDevice{{ID: "inv1", Kind: adaptercloud.RosterKindInvitedBrowser}},
+					devices: []cloudport.RosterEntry{{ID: "inv1", Kind: cloudport.RosterKindInvitedBrowser}},
 					keys:    map[string]ed25519.PublicKey{"inv1": invitedKey},
 				},
 			},
@@ -153,7 +157,7 @@ func TestAccessPolicyPublicKeyForPrecedence(t *testing.T) {
 			policy: accessPolicy{
 				pinned: &fakePinnedStore{},
 				roster: &fakeDeviceRoster{
-					devices: []adaptercloud.RosterDevice{{ID: "v2", Kind: "browser"}},
+					devices: []cloudport.RosterEntry{{ID: "v2", Kind: "browser"}},
 					keys:    map[string]ed25519.PublicKey{"v2": rosterKey},
 				},
 			},
@@ -265,7 +269,7 @@ func TestAccessPolicyTerminalAuthorityAndOperate(t *testing.T) {
 				readSettings:  enabledSettings,
 				pinned:        &fakePinnedStore{keys: map[string]ed25519.PublicKey{"v1": pub}},
 				roster: &fakeDeviceRoster{
-					devices: []adaptercloud.RosterDevice{{ID: "v1", PublicKey: pubB64, RevokedAt: &revokedAt}},
+					devices: []cloudport.RosterEntry{{ID: "v1", PublicKey: pubB64, RevokedAt: &revokedAt}},
 				},
 				rosterFresh: func() error { return nil },
 			},
@@ -280,7 +284,7 @@ func TestAccessPolicyTerminalAuthorityAndOperate(t *testing.T) {
 				readSettings:  enabledSettings,
 				pinned:        &fakePinnedStore{keys: map[string]ed25519.PublicKey{"v1": pub}},
 				roster: &fakeDeviceRoster{
-					devices: []adaptercloud.RosterDevice{{ID: "v1", PublicKey: otherB64}},
+					devices: []cloudport.RosterEntry{{ID: "v1", PublicKey: otherB64}},
 				},
 				rosterFresh: func() error { return nil },
 			},
@@ -296,7 +300,7 @@ func TestAccessPolicyTerminalAuthorityAndOperate(t *testing.T) {
 				pinned:           &fakePinnedStore{},
 				authenticatedKey: func(string) ed25519.PublicKey { return otherPub },
 				roster: &fakeDeviceRoster{
-					devices: []adaptercloud.RosterDevice{{ID: "v1", PublicKey: otherB64}},
+					devices: []cloudport.RosterEntry{{ID: "v1", PublicKey: otherB64}},
 				},
 				rosterFresh: func() error { return nil },
 			},
@@ -347,7 +351,7 @@ func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 			},
 			roster: &fakeDeviceRoster{
 				readable: true,
-				devices:  []adaptercloud.RosterDevice{{ID: "v1", PublicKey: pubB64}},
+				devices:  []cloudport.RosterEntry{{ID: "v1", PublicKey: pubB64}},
 			},
 		}
 		got := p.authority(context.Background(), "v1", pub, true)
@@ -370,7 +374,7 @@ func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 
 	t.Run("nil roster reports unreadable and denies authority", func(t *testing.T) {
 		l := &Link{settings: cloudport.Settings{Enabled: true}}
-		got := l.authority(context.Background(), "v1", pub, true)
+		got := l.accessPolicy().authority(context.Background(), "v1", pub, true)
 		if got.RosterReadable || got.RosterAllowsSender || got.WriteGateAllows {
 			t.Fatalf("nil roster must fail closed: %+v", got)
 		}
@@ -383,7 +387,7 @@ func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 			pinned:        &fakePinnedStore{},
 			roster: &fakeDeviceRoster{
 				readable: true,
-				devices:  []adaptercloud.RosterDevice{{ID: "inv1", Kind: adaptercloud.RosterKindInvitedBrowser, PublicKey: pubB64}},
+				devices:  []cloudport.RosterEntry{{ID: "inv1", Kind: cloudport.RosterKindInvitedBrowser, PublicKey: pubB64}},
 			},
 		}
 		got := p.authority(context.Background(), "inv1", pub, false)
@@ -398,7 +402,7 @@ func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 			readSettings:  enabledSettings,
 			roster: &fakeDeviceRoster{
 				readable: true,
-				devices:  []adaptercloud.RosterDevice{{ID: "v1", PublicKey: pubB64, Caps: []string{"read_transcript"}}},
+				devices:  []cloudport.RosterEntry{{ID: "v1", PublicKey: pubB64, Caps: []string{"read_transcript"}}},
 			},
 			rosterFresh: func() error { return errRosterReadWait },
 		}
@@ -412,7 +416,7 @@ func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 			pinned:        &fakePinnedStore{keys: map[string]ed25519.PublicKey{"v1": pub}},
 			roster: &fakeDeviceRoster{
 				readable: true,
-				devices:  []adaptercloud.RosterDevice{{ID: "v1", PublicKey: pubB64, Caps: []string{"read_transcript"}}},
+				devices:  []cloudport.RosterEntry{{ID: "v1", PublicKey: pubB64, Caps: []string{"read_transcript"}}},
 			},
 			rosterFresh: func() error { return nil },
 		}
@@ -438,7 +442,7 @@ func TestAccessPolicyViewerSummaryMergesPinsAndRoster(t *testing.T) {
 		},
 		roster: &fakeDeviceRoster{
 			readable: true,
-			devices: []adaptercloud.RosterDevice{
+			devices: []cloudport.RosterEntry{
 				{ID: "v1", Kind: "browser", Name: "New Name", Caps: []string{"read_transcript"}},
 				{ID: "v2", Kind: "phone", Name: "Phone", Fingerprint: "FP2"},
 				{ID: "v3", Kind: "browser", RevokedAt: &revokedAt},

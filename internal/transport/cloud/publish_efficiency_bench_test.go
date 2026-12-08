@@ -34,7 +34,7 @@ func (m *efficiencyMeter) publish(ctx context.Context, out cloudport.SnapshotFra
 	}
 	m.plain += int64(len(out.Payload))
 	start = time.Now()
-	d := m.relay.Spool.SendNext()
+	d := rawTestSpool(m.relay.Spool).SendNext()
 	if d.Row == nil {
 		return fmt.Errorf("benchmark spool did not drain: %+v", d)
 	}
@@ -43,7 +43,7 @@ func (m *efficiencyMeter) publish(ctx context.Context, out cloudport.SnapshotFra
 	m.wire += int64(len(adaptercloud.PublishFrame(d.Row.Sealed)))
 	m.drainNS += time.Since(start).Nanoseconds()
 	start = time.Now()
-	_, err = m.relay.Spool.Settle(d.Row.Seq, d.Row.Recipient, adaptercloud.SettleDelivered)
+	_, err = rawTestSpool(m.relay.Spool).Settle(d.Row.Seq, d.Row.Recipient, adaptercloud.SettleDelivered)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func BenchmarkPublisherEfficiency(b *testing.B) {
 				}
 				body := bodies[0]
 				p := drivenPublisher(&collector{}, &body, &now)
-				m := &efficiencyMeter{relay: &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "mac-01", Signer: signer, Secret: secret, Now: func() time.Time { return now }}, publisher: p, fanout: 1}
+				m := &efficiencyMeter{relay: &Relay{Transport: wrapTestTransport(&adaptercloud.Transport{}), Spool: wrapTestSpool(spool), MachineID: "mac-01", Signer: signer, Secret: secret, Now: func() time.Time { return now }}, publisher: p, fanout: 1}
 				if workload.unwatched {
 					m.fanout = 0
 				}

@@ -325,7 +325,7 @@ func TestTheTaskListIsSentOnChangeAndKeptThroughAFailedRead(t *testing.T) {
 		t.Errorf("a failed task read republished: %v", out.channels())
 	}
 	if len(publisher.tasks.tasks) != 1 {
-		t.Errorf("a failed task read dropped the list a viewer holds: %v", publisher.tasks)
+		t.Errorf("a failed task read dropped the list a viewer holds: %v", publisher.tasks.tasks)
 	}
 
 	// The task finishes: that is a change. Nothing is signalled here — the

@@ -42,7 +42,7 @@ func epochRelay(t *testing.T, keys *domaincloud.KeyEpoch) (*Relay, *adaptercloud
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "mac-01",
+	return &Relay{Transport: wrapTestTransport(&adaptercloud.Transport{}), Spool: wrapTestSpool(spool), MachineID: "mac-01",
 		Signer: signer, Keys: keys}, spool, signer
 }
 

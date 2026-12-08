@@ -102,6 +102,9 @@ func OpenLink(opts cloudtransport.LinkOptions) (*cloudtransport.Link, *Enrollmen
 	if opts.OpenKeys == nil {
 		opts.OpenKeys = OpenKeyStore
 	}
+	if opts.Backend == nil {
+		opts.Backend = DefaultLinkBackend()
+	}
 	if opts.ContentKeyRuntime {
 		if opts.OnContentEpoch != nil {
 			return nil, nil, errors.New("cloudwiring: custom OnContentEpoch is not supported by OpenLink")
