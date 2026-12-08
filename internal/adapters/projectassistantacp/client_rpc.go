@@ -16,14 +16,14 @@ import (
 
 func (c *Client) fail(err error) {
 	err = acprpc.StripBeforeWrite(err)
-	c.stop.Do(func() {
+	c.life.stop.Do(func() {
 		c.mu.Lock()
-		c.failure = err
-		c.permissionsSealed = true
-		c.permissions = make(map[string]nativePermission)
+		c.session.failure = err
+		c.perms.sealed = true
+		c.perms.pending = make(map[string]nativePermission)
 		c.queue.Close()
 		c.mu.Unlock()
-		c.cancel()
+		c.life.cancel()
 		c.pending.FailAll(err)
 	})
 }
@@ -52,8 +52,8 @@ func (c *Client) begin(ctx context.Context, method string, params any) (*pending
 
 func (c *Client) beginChecked(ctx context.Context, method string, params any, before func() error) (*pendingRPC, error) {
 	c.mu.Lock()
-	if c.failure != nil {
-		err := c.failure
+	if c.session.failure != nil {
+		err := c.session.failure
 		c.mu.Unlock()
 		return nil, acprpc.WrapBeforeWrite(err)
 	}
@@ -69,7 +69,7 @@ func (c *Client) beginChecked(ctx context.Context, method string, params any, be
 		return nil, err
 	}
 	if method == "session/prompt" {
-		c.promptID = entry.ID
+		c.turn.promptID = entry.ID
 	}
 	c.mu.Unlock()
 	if err := c.writeWhen(ctx, frame{ID: json.RawMessage(entry.ID), Method: method, Params: raw(params)}, before); err != nil {
@@ -99,7 +99,7 @@ func (p *pendingRPC) waitResult(ctx context.Context) (json.RawMessage, error) {
 		return resp.Value, resp.Err
 	case acprpc.WaitContextDone:
 		p.c.mu.Lock()
-		waiting := p.entry.ID == p.c.promptID && len(p.c.permissions) > 0
+		waiting := p.entry.ID == p.c.turn.promptID && len(p.c.perms.pending) > 0
 		p.c.removePending(p.entry.ID)
 		p.c.mu.Unlock()
 		var cancelErr error
@@ -128,8 +128,8 @@ func (p *pendingRPC) waitResult(ctx context.Context) (json.RawMessage, error) {
 func (c *Client) err() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.failure != nil {
-		return c.failure
+	if c.session.failure != nil {
+		return c.session.failure
 	}
 	return refusal(pa.ExecutionEffectUnknown, "acp_closed")
 }
@@ -186,11 +186,11 @@ func (c *Client) read() {
 func (c *Client) enqueue(item incoming) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.failure != nil {
+	if c.session.failure != nil {
 		return false
 	}
 	if item.f.Method == "session/request_permission" {
-		c.permissionInbox++
+		c.perms.inbox++
 	}
 	return c.queue.Enqueue(item)
 }
@@ -198,9 +198,9 @@ func (c *Client) enqueue(item incoming) bool {
 func (c *Client) resolve(f frame) {
 	id := string(f.ID)
 	c.mu.Lock()
-	if id == c.promptID {
-		c.permissionsSealed = true
-		c.permissions = make(map[string]nativePermission)
+	if id == c.turn.promptID {
+		c.perms.sealed = true
+		c.perms.pending = make(map[string]nativePermission)
 	}
 	c.pending.ResolveFunc(id, func(meta pendingMeta) response {
 		x := response{Value: f.Result}
@@ -209,7 +209,7 @@ func (c *Client) resolve(f frame) {
 			if c.agent == pa.Grok && f.Error.Code == -32003 {
 				x.Err = &app.ProviderFailure{Reason: app.ProviderRateLimited, RPCCode: f.Error.Code, Cause: refusal(pa.Unsupported, "rpc_-32003")}
 			}
-			if meta.steering && c.adapterVersion == CodexAdapterVersion && codexSteerImageRefusal(f.Error) {
+			if meta.steering && c.caps.adapterVersion == CodexAdapterVersion && codexSteerImageRefusal(f.Error) {
 				x.Err = errSteerImagesUnsupported
 			}
 		}
@@ -219,7 +219,7 @@ func (c *Client) resolve(f frame) {
 }
 
 func (c *Client) consume() {
-	defer close(c.workerDone)
+	defer close(c.life.workerDone)
 	for {
 		item, ok := c.queue.Dequeue()
 		if !ok {
@@ -228,7 +228,7 @@ func (c *Client) consume() {
 		// Recheck terminal failure under Client.mu after dequeue so a frame
 		// dequeued concurrently with fail() is never dispatched or answered.
 		c.mu.Lock()
-		failed := c.failure != nil
+		failed := c.session.failure != nil
 		c.mu.Unlock()
 		if failed {
 			return
@@ -245,12 +245,12 @@ func (c *Client) consume() {
 		err := c.handle(f)
 		if f.Method == "session/request_permission" {
 			c.mu.Lock()
-			c.permissionInbox--
+			c.perms.inbox--
 			c.mu.Unlock()
 		}
 		if err != nil {
 			if len(f.ID) > 0 {
-				_ = c.write(c.ctx, frame{ID: f.ID, Error: &rpcError{Code: -32603, Message: string(pa.Code(err))}})
+				_ = c.write(c.life.ctx, frame{ID: f.ID, Error: &rpcError{Code: -32603, Message: string(pa.Code(err))}})
 			}
 			c.fail(err)
 			return
@@ -261,14 +261,14 @@ func (c *Client) consume() {
 func (c *Client) eventID() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.sequence++
-	return strconv.FormatUint(c.sequence, 10)
+	c.session.sequence++
+	return strconv.FormatUint(c.session.sequence, 10)
 }
 
 func (c *Client) event(id string) app.ProtocolEvent {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return app.ProtocolEvent{ID: id, Fence: c.fence, TurnID: c.turnID}
+	return app.ProtocolEvent{ID: id, Fence: c.fence, TurnID: c.turn.id}
 }
 
 func (c *Client) handle(f frame) error {
@@ -283,7 +283,7 @@ func (c *Client) handle(f frame) error {
 		// No host filesystem, terminal, browser or arbitrary MCP execution is
 		// granted by the client. Native tool enforcement is a separate admission.
 		if len(f.ID) > 0 {
-			return c.write(c.ctx, frame{ID: f.ID, Error: &rpcError{Code: -32601, Message: "method unavailable"}})
+			return c.write(c.life.ctx, frame{ID: f.ID, Error: &rpcError{Code: -32601, Message: "method unavailable"}})
 		}
 		return nil
 	}
@@ -292,16 +292,16 @@ func (c *Client) handle(f frame) error {
 func (c *Client) Answer(ctx context.Context, nativeID, optionID string) error {
 	ctx, cancel := context.WithTimeout(ctx, c.l.RPCTimeout)
 	defer cancel()
-	c.answerMu.Lock()
-	defer c.answerMu.Unlock()
+	c.perms.answerMu.Lock()
+	defer c.perms.answerMu.Unlock()
 	c.mu.Lock()
-	p, ok := c.permissions[nativeID]
+	p, ok := c.perms.pending[nativeID]
 	option, exists := p.options[optionID]
-	if !ok || !exists || c.permissionsSealed || c.failure != nil || p.turnID != c.turnID {
+	if !ok || !exists || c.perms.sealed || c.session.failure != nil || p.turnID != c.turn.id {
 		c.mu.Unlock()
 		return refusal(pa.NotFound, "native_permission")
 	}
-	deadline := c.promptDeadline
+	deadline := c.turn.promptDeadline
 	if !deadline.IsZero() && !time.Now().Before(deadline) {
 		c.mu.Unlock()
 		return refusal(pa.Expired, "native_permission")
@@ -311,7 +311,7 @@ func (c *Client) Answer(ctx context.Context, nativeID, optionID string) error {
 		c.mu.Unlock()
 		return refusal(pa.Invalid, "native_permission")
 	}
-	delete(c.permissions, nativeID)
+	delete(c.perms.pending, nativeID)
 	c.mu.Unlock()
 	if !deadline.IsZero() {
 		var cancel context.CancelFunc
@@ -328,20 +328,20 @@ func (c *Client) Cancel(ctx context.Context) error {
 }
 
 func (c *Client) cancelPrompt(ctx context.Context, waitingPromptID string) error {
-	c.answerMu.Lock()
-	defer c.answerMu.Unlock()
+	c.perms.answerMu.Lock()
+	defer c.perms.answerMu.Unlock()
 	c.mu.Lock()
 	// A prompt reply seals permission offers. An explicit cancellation can still retire the context.
-	if c.failure != nil || c.cancelled ||
-		(waitingPromptID != "" && (c.permissionsSealed || c.promptID != waitingPromptID || len(c.permissions) == 0)) {
-		err := c.failure
+	if c.session.failure != nil || c.session.cancelled ||
+		(waitingPromptID != "" && (c.perms.sealed || c.turn.promptID != waitingPromptID || len(c.perms.pending) == 0)) {
+		err := c.session.failure
 		c.mu.Unlock()
 		return err
 	}
-	c.permissionsSealed, c.cancelled = true, true
-	permissions := c.permissions
-	c.permissions = make(map[string]nativePermission)
-	sid := c.sessionID
+	c.perms.sealed, c.session.cancelled = true, true
+	permissions := c.perms.pending
+	c.perms.pending = make(map[string]nativePermission)
+	sid := c.session.id
 	c.mu.Unlock()
 	for _, p := range permissions {
 		if err := c.write(ctx, frame{ID: p.id, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})}); err != nil {
@@ -352,38 +352,22 @@ func (c *Client) cancelPrompt(ctx context.Context, waitingPromptID string) error
 }
 
 func (c *Client) Close(ctx context.Context) error {
-	c.answerMu.Lock()
-	defer c.answerMu.Unlock()
+	c.perms.answerMu.Lock()
+	defer c.perms.answerMu.Unlock()
 	cleanup, cancel := context.WithTimeout(ctx, c.l.CleanupTimeout)
 	defer cancel()
 	c.fail(refusal(pa.ExecutionEffectUnknown, "closed"))
 	c.closeSteerHook()
-	err := c.revokeMCP(cleanup)
+	err := c.mcp.revoke(cleanup)
 	err = errors.Join(err, c.p.Close(cleanup))
-	if !waitOwnedDone(cleanup, c.workerDone) {
+	if !waitOwnedDone(cleanup, c.life.workerDone) {
 		err = errors.Join(err, refusal(pa.ExecutionEffectUnknown, "incoming_cleanup"))
 	}
-	if err == nil && c.extensionFiles != "" {
-		if os.RemoveAll(c.extensionFiles) != nil {
+	if err == nil && c.caps.extensionFiles != "" {
+		if os.RemoveAll(c.caps.extensionFiles) != nil {
 			return refusal(pa.ExecutionEffectUnknown, "skill_cleanup")
 		}
-		c.extensionFiles = ""
+		c.caps.extensionFiles = ""
 	}
 	return err
-}
-
-func (c *Client) revokeMCP(ctx context.Context) error {
-	c.mcpMu.Lock()
-	defer c.mcpMu.Unlock()
-	if c.ownedMCP == nil || c.mcpRevoked {
-		return nil
-	}
-	if c.ownedMCP.Revoke == nil {
-		return refusal(pa.ExecutionEffectUnknown, "owned_mcp_cleanup")
-	}
-	if err := c.ownedMCP.Revoke(ctx); err != nil {
-		return errors.Join(refusal(pa.ExecutionEffectUnknown, "owned_mcp_cleanup"), err)
-	}
-	c.mcpRevoked = true
-	return nil
 }

@@ -26,11 +26,11 @@ func (c *Client) handlePermission(f frame) error {
 	id := string(f.ID)
 	e := c.event("permission-" + id)
 	c.mu.Lock()
-	sealed := c.permissionsSealed || c.failure != nil
-	deadline := c.promptDeadline
+	sealed := c.perms.sealed || c.session.failure != nil
+	deadline := c.turn.promptDeadline
 	c.mu.Unlock()
 	if sealed {
-		return c.write(c.ctx, frame{ID: f.ID, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})})
+		return c.write(c.life.ctx, frame{ID: f.ID, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})})
 	}
 	if e.TurnID == "" {
 		return refusal(pa.StaleGeneration, "permission_turn")
@@ -57,22 +57,22 @@ func (c *Client) handlePermission(f frame) error {
 		options[o.ID] = o
 	}
 	c.mu.Lock()
-	if c.permissionsSealed || c.failure != nil || c.turnID != e.TurnID {
+	if c.perms.sealed || c.session.failure != nil || c.turn.id != e.TurnID {
 		c.mu.Unlock()
-		return c.write(c.ctx, frame{ID: f.ID, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})})
+		return c.write(c.life.ctx, frame{ID: f.ID, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})})
 	}
-	if _, exists := c.permissions[id]; exists {
+	if _, exists := c.perms.pending[id]; exists {
 		c.mu.Unlock()
 		return nil
 	}
-	prior := c.traceTools[tool.ID]
+	prior := c.turn.traceTools[tool.ID]
 	if tool.ID != "" && (prior.Status == "in_progress" || prior.Status == "pending") && prior.Approval.mcp == meta.MCPToolApproval {
 		prior.Approval.fill(offer.Action)
 	}
-	c.permissions[id] = nativePermission{turnID: e.TurnID, id: append(json.RawMessage(nil), f.ID...), options: options}
+	c.perms.pending[id] = nativePermission{turnID: e.TurnID, id: append(json.RawMessage(nil), f.ID...), options: options}
 	c.mu.Unlock()
 	e.Permission = &offer
-	err := c.sink(c.ctx, e)
+	err := c.sink(c.life.ctx, e)
 	if handled, writeErr := c.cancelReadOnlyPermission(id, f.ID, err); handled {
 		return writeErr
 	}

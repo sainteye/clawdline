@@ -60,23 +60,6 @@ func withoutControlTag(text string) string {
 	return rest
 }
 
-// closeSegment ends the current reply segment, dropping it when it is only
-// tool-call markup and dropping a leading control tag. The caller holds c.mu.
-func (c *Client) closeSegment() {
-	if c.segmentStart <= len(c.partial) {
-		if seg := withoutControlTag(c.partial[c.segmentStart:]); len(seg) != len(c.partial)-c.segmentStart {
-			c.partial = c.partial[:c.segmentStart] + seg
-			c.answerStart = min(c.answerStart, len(c.partial))
-		}
-	}
-	if c.segmentStart <= len(c.partial) && toolMarkup.MatchString(strings.TrimSpace(c.partial[c.segmentStart:])) {
-		c.partial = strings.TrimRight(c.partial[:c.segmentStart], "\n")
-		c.segmentStart = len(c.partial)
-		c.answerStart = min(c.answerStart, c.segmentStart)
-	}
-	c.segmentClosed = false
-}
-
 // VerifiedImageSteering lists the adapter builds a real model was observed
 // reading a picture sent into a running reply (verified 2026-11-27).
 // A picture follow-up for any other build waits for its own turn; text
@@ -98,17 +81,17 @@ type AdapterBuild struct {
 func (c *Client) setInputCapabilities(build AdapterBuild, steering, images bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.steering, c.promptImages = steering, images
-	c.imageSteering = steering && images && slices.Contains(VerifiedImageSteering, build)
-	if !steering && c.steerServer != nil {
-		c.steering, c.imageSteering, c.hookSteering = true, false, true
+	c.caps.steering, c.caps.promptImages = steering, images
+	c.caps.imageSteering = steering && images && slices.Contains(VerifiedImageSteering, build)
+	if !steering && c.steer.server != nil {
+		c.caps.steering, c.caps.imageSteering, c.caps.hookSteering = true, false, true
 	}
 }
 
 func (c *Client) SupportsSteering(images bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.steering && (!images || c.imageSteering)
+	return c.caps.steering && (!images || c.caps.imageSteering)
 }
 
 // Steer is Codync's hand_to_agent: the message goes into the running turn
@@ -195,22 +178,22 @@ var (
 func (c *Client) beforeSteer(turnID string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.failure != nil {
-		return c.failure
+	if c.session.failure != nil {
+		return c.session.failure
 	}
-	if turnID == "" || c.turnID != turnID || c.promptID == "" {
+	if turnID == "" || c.turn.id != turnID || c.turn.promptID == "" {
 		return errSteerNext
 	}
-	if c.permissionsSealed {
-		if c.cancelled {
+	if c.perms.sealed {
+		if c.session.cancelled {
 			return errSteerDeferred
 		}
 		return errSteerNext
 	}
-	if c.permissionInbox != 0 || len(c.permissions) != 0 {
+	if c.perms.inbox != 0 || len(c.perms.pending) != 0 {
 		return errSteerPermissionPending
 	}
-	c.segmentClosed = true
+	c.turn.segmentClosed = true
 	return nil
 }
 

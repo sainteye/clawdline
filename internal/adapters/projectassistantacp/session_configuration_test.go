@@ -15,13 +15,42 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
+type noopNativeTools struct{}
+
+func (noopNativeTools) SendMessage(context.Context, string, string) error { return nil }
+func (noopNativeTools) Dispatch(context.Context, string, string, string, []string) (pa.WorkLink, error) {
+	return pa.WorkLink{}, nil
+}
+func (noopNativeTools) Status(context.Context, string) (pa.WorkLink, error) {
+	return pa.WorkLink{}, nil
+}
+func (noopNativeTools) Memory(context.Context) ([]pa.MemoryEntry, error) { return nil, nil }
+func (noopNativeTools) EditMemory(context.Context, string, app.MemoryEdit) error {
+	return refusal(pa.Disabled, "native_memory")
+}
+
+type sessionConfigTeamTools struct {
+	noopNativeTools
+	enabled atomic.Bool
+}
+
+func (t *sessionConfigTeamTools) TeamAvailable(context.Context) error {
+	if !t.enabled.Load() {
+		return refusal(pa.ScopeDenied, "manage_team")
+	}
+	return nil
+}
+func (*sessionConfigTeamTools) Team(context.Context, string, json.RawMessage) (any, error) {
+	return nil, nil
+}
+
 func configuredProvider(t *testing.T, agent pa.Agent, mode string) (*Provider, app.OpenRequest, string) {
 	t.Helper()
 	if runtime.GOOS == "windows" || inventoryUnavailable() {
 		t.Skip("native supervisor unavailable")
 	}
 	fence := testFence()
-	q := app.OpenRequest{Bot: pa.Bot{Key: fence.Key, Project: fence.Project, Agent: agent, ConversationID: fence.ConversationID, Instructions: pa.InstructionSnapshot{Revision: 7, Text: "Answer within this Project's fixed role."}}, Binding: pa.ExecutionBinding{Fence: fence, Agent: agent, InstructionRevision: 7}, Directory: t.TempDir(), Tools: mcpTestTools{}}
+	q := app.OpenRequest{Bot: pa.Bot{Key: fence.Key, Project: fence.Project, Agent: agent, ConversationID: fence.ConversationID, Instructions: pa.InstructionSnapshot{Revision: 7, Text: "Answer within this Project's fixed role."}}, Binding: pa.ExecutionBinding{Fence: fence, Agent: agent, InstructionRevision: 7}, Directory: t.TempDir(), Tools: noopNativeTools{}}
 	path := filepath.Join(t.TempDir(), "session-request.json")
 	cfg := peerConfiguration(t, mode)
 	cfg.Environment = append(cfg.Environment, "CLAWDLINE_ACP_PARAMS_FILE="+path)
@@ -49,7 +78,7 @@ func TestProviderPassesCapturedInstructionsAndOwnedMCPOnNewAndLoad(t *testing.T)
 				p, q, path := configuredProvider(t, agent, mode)
 				q.Resume = resume
 				if agent == pa.ClaudeCode && resume {
-					tools := &mcpTeamFixtureTools{}
+					tools := &sessionConfigTeamTools{}
 					tools.enabled.Store(true)
 					q.Bot.Lead, q.Tools = true, tools
 				}

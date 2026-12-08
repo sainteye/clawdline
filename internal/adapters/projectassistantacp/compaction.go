@@ -45,9 +45,9 @@ type observedCompactions struct {
 
 // observeCompactionLocked records one compaction. The caller holds c.mu.
 func (c *Client) observeCompactionLocked(before, after int64) {
-	o := &c.observed
-	if o.turnID != c.turnID {
-		o.turnID, o.count, o.before, o.after = c.turnID, 0, 0, 0
+	o := &c.session.observed
+	if o.turnID != c.turn.id {
+		o.turnID, o.count, o.before, o.after = c.turn.id, 0, 0, 0
 	}
 	if o.count == 0 {
 		o.before = before
@@ -59,29 +59,29 @@ func (c *Client) observeCompactionLocked(before, after int64) {
 // observeCompletedCompactionLocked handles a compaction_update outside
 // Clawdline's own maintenance operation. The caller holds c.mu.
 func (c *Client) observeCompletedCompactionLocked(status string) {
-	c.observed.reportsCompaction = true
-	if status != "completed" || c.failure != nil || c.cancelled {
+	c.session.observed.reportsCompaction = true
+	if status != "completed" || c.session.failure != nil || c.session.cancelled {
 		return
 	}
 	before := int64(0)
-	if c.nativeContext.UsageKnown {
-		before = c.nativeContext.UsedTokens
+	if c.session.nativeContext.UsageKnown {
+		before = c.session.nativeContext.UsedTokens
 	}
 	c.observeCompactionLocked(before, 0)
-	c.observed.awaitUsage = true
+	c.session.observed.awaitUsage = true
 }
 
 // observeUsageLocked compares a new usage reading with the previous one of
 // the same session. The caller holds c.mu and has not yet replaced it.
 func (c *Client) observeUsageLocked(prevKnown bool, prev, used int64) {
-	if c.observed.awaitUsage {
-		c.observed.awaitUsage = false
-		if c.observed.turnID == c.turnID {
-			c.observed.after = used
+	if c.session.observed.awaitUsage {
+		c.session.observed.awaitUsage = false
+		if c.session.observed.turnID == c.turn.id {
+			c.session.observed.after = used
 		}
 		return
 	}
-	if !c.observed.reportsCompaction && prevKnown && prev >= compactionDropFloor && used*2 < prev {
+	if !c.session.observed.reportsCompaction && prevKnown && prev >= compactionDropFloor && used*2 < prev {
 		c.observeCompactionLocked(prev, used)
 	}
 }
@@ -120,30 +120,30 @@ func (c *Client) sendCompact(ctx context.Context, q app.PromptRequest) (app.Pend
 	}
 	deadline, _ := ctx.Deadline()
 	c.mu.Lock()
-	if c.compaction != nil {
+	if c.session.compaction != nil {
 		c.mu.Unlock()
 		return nil, refusal(pa.Revoked, "compaction_lifetime")
 	}
-	if c.permissionsSealed {
+	if c.perms.sealed {
 		c.mu.Unlock()
 		return nil, refusal(pa.Revoked, "prompt_lifetime")
 	}
-	if c.turnID != "" {
+	if c.turn.id != "" {
 		c.mu.Unlock()
 		return nil, refusal(pa.CapacityFull, "active_prompt")
 	}
 	// An agent that listed its commands without compact would read the text
 	// as an ordinary message; nothing is sent then.
-	if c.nativeContext.CommandsKnown && !c.nativeContext.CompactAdvertised {
+	if c.session.nativeContext.CommandsKnown && !c.session.nativeContext.CompactAdvertised {
 		c.mu.Unlock()
 		return nil, refusal(pa.Unsupported, "native_compaction")
 	}
-	c.turnID = q.Turn.ID
-	c.promptDeadline = deadline
-	c.partial, c.segmentStart, c.segmentClosed, c.messageID = "", 0, false, ""
-	c.answerStart, c.toolSinceText = 0, false
-	c.traceSegment, c.traceTools = pa.Trace{}, nil
-	sid := c.sessionID
+	c.turn.id = q.Turn.ID
+	c.turn.promptDeadline = deadline
+	c.turn.partial, c.turn.segmentStart, c.turn.segmentClosed, c.turn.messageID = "", 0, false, ""
+	c.turn.answerStart, c.turn.toolSinceText = 0, false
+	c.turn.traceSegment, c.turn.traceTools = pa.Trace{}, nil
+	sid := c.session.id
 	c.mu.Unlock()
 	p, err := c.begin(ctx, "session/prompt", map[string]any{"sessionId": sid, "prompt": []any{map[string]string{"type": "text", "text": text}}})
 	if err != nil {

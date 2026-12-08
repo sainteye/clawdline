@@ -34,7 +34,7 @@ func TestFailureDropsQueuedRequestBeforeNativeWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.mu.Lock()
-	c.sessionID, c.turnID = "synthetic-session", "turn"
+	c.session.id, c.turn.id = "synthetic-session", "turn"
 	c.mu.Unlock()
 
 	if !c.enqueue(incoming{f: frame{
@@ -53,10 +53,10 @@ func TestFailureDropsQueuedRequestBeforeNativeWrite(t *testing.T) {
 		t.Fatal("second frame was not queued")
 	}
 
-	// Simulate the exact race window where fail() has recorded c.failure under
+	// Simulate the exact race window where fail() has recorded c.session.failure under
 	// c.mu while c.queue has not been closed yet and the sink is finishing.
 	c.mu.Lock()
-	c.failure = errors.New("synthetic failure")
+	c.session.failure = errors.New("synthetic failure")
 	close(releaseSink)
 
 	reply := make(chan string, 1)
@@ -72,7 +72,7 @@ func TestFailureDropsQueuedRequestBeforeNativeWrite(t *testing.T) {
 	time.Sleep(30 * time.Millisecond)
 	c.mu.Unlock()
 	c.fail(errors.New("synthetic failure"))
-	<-c.workerDone
+	<-c.life.workerDone
 
 	select {
 	case line := <-reply:

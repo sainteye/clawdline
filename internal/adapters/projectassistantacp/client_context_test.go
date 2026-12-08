@@ -25,7 +25,7 @@ func contextUpdate(t *testing.T, c *Client, session, update string) error {
 }
 
 func TestNativeContextReadsIdleACPMetadata(t *testing.T) {
-	c := &Client{sessionID: "own-session", fence: testFence()}
+	c := &Client{session: clientSessionState{id: "own-session"}, fence: testFence()}
 	// The wire shapes are those of the pinned adapter; counts are synthetic.
 	if err := contextUpdate(t, c, "own-session", `{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Synthetic compact command"}]}`); err != nil {
 		t.Fatal(err)
@@ -37,13 +37,13 @@ func TestNativeContextReadsIdleACPMetadata(t *testing.T) {
 	if got.Fence != testFence() || got.NativeSessionID != "own-session" || !got.CommandsKnown || !got.CompactAdvertised || !got.UsageKnown || got.UsedTokens != 80000 || got.WindowTokens != 100000 {
 		t.Fatalf("idle metadata lost identity or actual readings: %+v", got)
 	}
-	if c.turnID != "" {
+	if c.turn.id != "" {
 		t.Fatal("reading native metadata created a prompt turn")
 	}
 }
 
 func TestNativeContextSeparatesUnknownFromZeroAndUnsupported(t *testing.T) {
-	c := &Client{sessionID: "own-session", fence: testFence()}
+	c := &Client{session: clientSessionState{id: "own-session"}, fence: testFence()}
 	r := nativeContextReader(t, c)
 	if got := r.NativeContext(); got.CommandsKnown || got.UsageKnown {
 		t.Fatal("an unreported value became known", got)
@@ -87,7 +87,7 @@ func TestNativeContextSeparatesUnknownFromZeroAndUnsupported(t *testing.T) {
 }
 
 func TestNativeContextReadsTheObservedModelWithoutUsage(t *testing.T) {
-	c := &Client{sessionID: "own-session", fence: testFence(), agent: pa.Gemini}
+	c := &Client{session: clientSessionState{id: "own-session"}, fence: testFence(), agent: pa.Gemini}
 	update := `{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","category":"model","type":"select","currentValue":"fixture-pro","options":[{"value":"fixture-pro","name":"Fixture Pro"},{"value":"fixture-flash","name":"Fixture Flash"}]}]}`
 	if err := contextUpdate(t, c, "own-session", update); err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestNativeContextReadsTheObservedModelWithoutUsage(t *testing.T) {
 }
 
 func TestNativeContextRejectsForeignAndRetiredSessions(t *testing.T) {
-	c := &Client{sessionID: "own-session", fence: testFence()}
+	c := &Client{session: clientSessionState{id: "own-session"}, fence: testFence()}
 	r := nativeContextReader(t, c)
 	if err := contextUpdate(t, c, "own-session", `{"sessionUpdate":"usage_update","used":4,"size":100}`); err != nil {
 		t.Fatal(err)
@@ -121,12 +121,12 @@ func TestNativeContextRejectsForeignAndRetiredSessions(t *testing.T) {
 	if r.NativeContext().UsedTokens != 4 {
 		t.Fatal("foreign metadata changed the current session")
 	}
-	c.cancelled = true
+	c.session.cancelled = true
 	if got := r.NativeContext(); got.UsageKnown || got.CommandsKnown || got.CompactAdvertised {
 		t.Fatal("a cancelled session still advertised usable context", got)
 	}
-	c.cancelled = false
-	c.failure = refusal(pa.ExecutionEffectUnknown, "closed")
+	c.session.cancelled = false
+	c.session.failure = refusal(pa.ExecutionEffectUnknown, "closed")
 	if got := r.NativeContext(); got.UsageKnown || got.CommandsKnown || got.CompactAdvertised {
 		t.Fatal("a closed session still advertised usable context", got)
 	}
@@ -141,11 +141,11 @@ func TestNativeContextWaitsForTheAuthoritativeNativeIdentity(t *testing.T) {
 	if r.NativeContext().UsageKnown {
 		t.Fatal("unbound metadata acquired authority")
 	}
-	c.sessionID = "pending-session"
+	c.session.id = "pending-session"
 	if got := r.NativeContext(); !got.UsageKnown || got.UsedTokens != 8 || got.NativeSessionID != "pending-session" {
 		t.Fatal("matching session reply did not qualify the reading", got)
 	}
-	c.sessionID = "replacement-session"
+	c.session.id = "replacement-session"
 	if r.NativeContext().UsageKnown {
 		t.Fatal("a replacement session inherited another session's reading")
 	}
@@ -165,11 +165,11 @@ func TestGeminiContextKeepsTheOpeningUsageForTheBoundSession(t *testing.T) {
 	if got := c.NativeContext(); got.UsageKnown {
 		t.Fatal("unbound metadata acquired authority", got)
 	}
-	c.sessionID = "other-session"
+	c.session.id = "other-session"
 	if got := c.NativeContext(); got.UsageKnown {
 		t.Fatal("a different session inherited the opening usage", got)
 	}
-	c.sessionID = "pending-session"
+	c.session.id = "pending-session"
 	if got := c.NativeContext(); !got.UsageKnown || got.UsedTokens != 0 || got.WindowTokens != 1048576 {
 		t.Fatal("the matching Gemini session lost its opening usage", got)
 	}
@@ -177,8 +177,7 @@ func TestGeminiContextKeepsTheOpeningUsageForTheBoundSession(t *testing.T) {
 
 func TestGrokContextIgnoresReplayedAndNonOccupancyMetadata(t *testing.T) {
 	c := &Client{
-		agent: pa.Grok, sessionID: "session", turnID: "turn", fence: testFence(),
-		nativeContext: app.NativeContextState{NativeSessionID: "session", UsageKnown: true, UsedTokens: 20_000, WindowTokens: 256_000},
+		agent: pa.Grok, session: clientSessionState{id: "session", nativeContext: app.NativeContextState{NativeSessionID: "session", UsageKnown: true, UsedTokens: 20_000, WindowTokens: 256_000}}, turn: clientTurnState{id: "turn"}, fence: testFence(),
 	}
 	for _, meta := range []string{
 		`{"totalTokens":90000,"isReplay":true}`,
@@ -203,14 +202,14 @@ func TestNativeContextDoesNotCombineUnboundIdentities(t *testing.T) {
 	if err := contextUpdate(t, c, "other-session", `{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact"}]}`); pa.Code(err) != pa.StaleGeneration {
 		t.Fatal("unbound metadata mixed native identities", err)
 	}
-	c.sessionID = "other-session"
+	c.session.id = "other-session"
 	if got := nativeContextReader(t, c).NativeContext(); got.UsageKnown || got.CommandsKnown {
 		t.Fatal("the authoritative reply qualified another identity's report", got)
 	}
 }
 
 func TestNativeContextSurvivesInstalledSessionIsolation(t *testing.T) {
-	c := &Client{sessionID: "own-session", fence: testFence()}
+	c := &Client{session: clientSessionState{id: "own-session"}, fence: testFence()}
 	if err := contextUpdate(t, c, "own-session", `{"sessionUpdate":"usage_update","used":8,"size":100}`); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +239,7 @@ func TestNativeContextTraversesTheACPWireWithoutARealModel(t *testing.T) {
 		t.Fatal("idle pipe metadata did not survive initialization", got)
 	}
 	c.mu.Lock()
-	turn := c.turnID
+	turn := c.turn.id
 	c.mu.Unlock()
 	if turn != "" {
 		t.Fatal("metadata reading created a prompt", turn)
@@ -265,7 +264,7 @@ func TestNativeContextTraversesTheACPWireWithoutARealModel(t *testing.T) {
 // compaction_update. That reading is not the context left afterwards, so the
 // turn reports usage as unknown until a reading follows the compaction.
 func TestNativeContextIsUnknownUntilAReadingFollowsACompaction(t *testing.T) {
-	c := &Client{sessionID: "own-session", fence: testFence(), turnID: "compact-turn"}
+	c := &Client{session: clientSessionState{id: "own-session"}, fence: testFence(), turn: clientTurnState{id: "compact-turn"}}
 	for _, u := range []string{`{"sessionUpdate":"usage_update","used":28959,"size":475000}`, `{"sessionUpdate":"compaction_update","compactionId":"c1","status":"completed"}`} {
 		if err := contextUpdate(t, c, "own-session", u); err != nil {
 			t.Fatal(err)

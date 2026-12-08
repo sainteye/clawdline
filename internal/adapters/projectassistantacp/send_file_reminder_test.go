@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	acpmcp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp/mcp"
 	"github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -20,7 +21,7 @@ func TestEveryBotFrameSaysToSendFilesNotPaths(t *testing.T) {
 			}
 		}
 	}
-	for _, tool := range mcpTools() {
+	for _, tool := range acpmcp.Tools() {
 		m := tool.(map[string]any)
 		if m["name"] == "send_file" {
 			d := m["description"].(string)
@@ -56,7 +57,7 @@ func TestResumedSessionHearsTheSendFileReminderOnPersonTurnsOnly(t *testing.T) {
 
 func TestOnlyResumedNonGeminiSessionsAreReminded(t *testing.T) {
 	fresh, _ := openTestClient(t, "explicit", func(context.Context, projectassistant.ProtocolEvent) error { return nil })
-	if fresh.remindFiles {
+	if fresh.caps.remindFiles {
 		t.Fatal("a fresh session already has the current frame")
 	}
 	l := testLimits()
@@ -65,7 +66,7 @@ func TestOnlyResumedNonGeminiSessionsAreReminded(t *testing.T) {
 	if err := resumed.initialize(context.Background(), projectassistant.OpenRequest{Directory: t.TempDir(), Resume: true, Binding: pa.ExecutionBinding{NativeSessionID: "scripted-session"}}); err != nil {
 		t.Fatal(err)
 	}
-	if !resumed.remindFiles {
+	if !resumed.caps.remindFiles {
 		t.Fatal("a resumed session may hold a frame frozen before send_file was described")
 	}
 }

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/acprpc"
-	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/grok"
+	acpmcp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp/mcp"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -36,76 +36,24 @@ type nativePermission struct {
 }
 
 type Client struct {
-	extensionFiles  string
-	discovery       bool
-	discoveryApply  bool
-	configuration   pa.ConfigurationCatalog
-	p               *Process
-	l               Limits
-	fence           pa.Fence
-	sink            func(context.Context, app.ProtocolEvent) error
-	readOnly        func([]byte) bool
-	mu              sync.Mutex
-	pending         *acprpc.PendingTable[pendingMeta]
-	permissions     map[string]nativePermission
-	permissionInbox int
-	queue           *acprpc.Queue[incoming]
-	workerDone      chan struct{}
-	stop            sync.Once
-	failure         error
-	sessionID       string
-	observedModel   string
-	nativeContext   app.NativeContextState
-	compaction      *nativeCompaction
-	turnID          string
-	partial         string
-	traceSegment    pa.Trace
-	traceTools      map[string]nativeToolTrace
-	// reply segments, as Codync's text segments: a tool call or a new message
-	// closes one, and the next starts after a blank line.
-	segmentStart  int
-	segmentClosed bool
-	// answerStart is where the text after the turn's last tool call begins.
-	// A new message id, a thought or a plan splits a reply segment but not
-	// this answer, which is what a correlated Bot reply carries.
-	answerStart         int
-	toolSinceText       bool
-	messageID           string
-	steering            bool
-	sequence            uint64
-	ctx                 context.Context
-	cancel              context.CancelFunc
-	agent               pa.Agent
-	adapterVersion      string
-	geminiSettings      string
-	openingInstructions string
-	discoveryGuidance   string
-	// observed: compactions the agent performed by itself.
-	observed observedCompactions
-	// remindFiles: a resumed native session may hold a system prompt frozen
-	// before send_file was described, so each person's turn names it (Codync
-	// host/src/agent/bot/turn.rs). Gemini hears the whole frame every open.
-	remindFiles  bool
-	promptImages bool
-	// imageSteering: this adapter version is verified to take pictures while
-	// it replies, and its initialize declared both steering and images.
-	imageSteering     bool
-	hookSteering      bool
-	steerServer       *antigravity.SteerHookServer
-	steerHooksPath    string
-	steerPuller       func(context.Context) ([]app.PromptRequest, error)
-	steerPeer         func(context.Context, int, int) bool
-	sessionFailures   bool
-	restartReadOnly   bool
-	ownedMCP          *OwnedMCP
-	mcpMu             sync.Mutex
-	mcpRevoked        bool
-	permissionsSealed bool
-	cancelled         bool
-	promptID          string
-	promptDeadline    time.Time
-	answerMu          sync.Mutex
-	rpcSlots          chan struct{}
+	p        *Process
+	l        Limits
+	fence    pa.Fence
+	agent    pa.Agent
+	sink     func(context.Context, app.ProtocolEvent) error
+	readOnly func([]byte) bool
+	mu       sync.Mutex
+	pending  *acprpc.PendingTable[pendingMeta]
+	queue    *acprpc.Queue[incoming]
+	rpcSlots chan struct{}
+
+	life    clientLifecycle
+	caps    clientCapabilities
+	session clientSessionState
+	turn    clientTurnState
+	perms   clientPermissionState
+	steer   clientSteerState
+	mcp     clientMCPState
 }
 
 func NewClient(p *Process, l Limits, fence pa.Fence, sink func(context.Context, app.ProtocolEvent) error, readOnly func([]byte) bool) (*Client, error) {
@@ -124,19 +72,23 @@ func newClient(p *Process, l Limits, fence pa.Fence, sink func(context.Context, 
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
-		p:           p,
-		l:           l,
-		fence:       fence,
-		agent:       agent,
-		sink:        sink,
-		readOnly:    readOnly,
-		pending:     acprpc.NewPendingTable[pendingMeta](),
-		permissions: make(map[string]nativePermission),
-		queue:       acprpc.NewQueue[incoming](),
-		workerDone:  make(chan struct{}),
-		ctx:         ctx,
-		cancel:      cancel,
-		rpcSlots:    make(chan struct{}, l.RPCPending),
+		p:        p,
+		l:        l,
+		fence:    fence,
+		agent:    agent,
+		sink:     sink,
+		readOnly: readOnly,
+		pending:  acprpc.NewPendingTable[pendingMeta](),
+		queue:    acprpc.NewQueue[incoming](),
+		rpcSlots: make(chan struct{}, l.RPCPending),
+		life: clientLifecycle{
+			ctx:        ctx,
+			cancel:     cancel,
+			workerDone: make(chan struct{}),
+		},
+		perms: clientPermissionState{
+			pending: make(map[string]nativePermission),
+		},
 	}
 	go c.consume()
 	go c.read()
@@ -168,11 +120,49 @@ type initializeReply struct {
 	} `json:"_meta"`
 }
 
+func (c *Client) mcpHost() acpmcp.Host {
+	return newMCPHost(c.l, c.rpcSlots)
+}
+
+func newMCPHost(l Limits, slots chan struct{}) acpmcp.Host {
+	return acpmcp.Host{
+		Limits: acpmcp.Limits{
+			RPCPending:     l.RPCPending,
+			Notifications:  l.Notifications,
+			FrameBytes:     l.FrameBytes,
+			WriteTimeout:   l.WriteTimeout,
+			CleanupTimeout: l.CleanupTimeout,
+			RPCTimeout:     l.RPCTimeout,
+		},
+		Slots: slots,
+		StartConnector: func(ctx context.Context, executable string, args, env []string, dir string) (acpmcp.ConnectorProcess, error) {
+			return StartProcess(ctx, ProcessOptions{
+				Configuration: Configuration{Executable: executable, Arguments: args, Environment: env},
+				Directory:     dir,
+				Limits:        l,
+			})
+		},
+		ReserveExtension: reserveExtension,
+		OnToolRefusal:    notifyToolRefusalObservers,
+	}
+}
+
+func (c *Client) openMCP(parent context.Context, q app.OpenRequest) (OwnedMCP, error) {
+	owned, err := acpmcp.Open(parent, q, c.mcpHost())
+	return OwnedMCP{
+		Extensions:  owned.Extensions,
+		Fence:       owned.Fence,
+		URL:         owned.URL,
+		BearerToken: owned.BearerToken,
+		Revoke:      owned.Revoke,
+	}, err
+}
+
 func (c *Client) initialize(ctx context.Context, q app.OpenRequest) error {
 	c.setRestartReadOnly(q.RestartReadOnly)
-	c.discoveryGuidance = discoveryTurnGuidance(q.Tools)
+	c.session.discoveryGuidance = acpmcp.DiscoveryTurnGuidance(q.Tools)
 	err := c.initializeSession(ctx, q, false)
-	if err == nil && q.Bot.Agent == pa.Grok && !c.discovery {
+	if err == nil && q.Bot.Agent == pa.Grok && !c.caps.discovery {
 		c.refreshGrokContext(ctx)
 	}
 	return err
@@ -192,7 +182,7 @@ func (c *Client) validateInitializedCapabilities(ctx context.Context, q app.Open
 	if q.Bot.Agent == pa.Gemini {
 		adapterName = "Antigravity ACP Server"
 	}
-	if q.Bot.Agent != pa.Grok && c.adapterVersion != "" && (initialized.AgentInfo.Version != c.adapterVersion || initialized.AgentInfo.Name != adapterName) {
+	if q.Bot.Agent != pa.Grok && c.caps.adapterVersion != "" && (initialized.AgentInfo.Version != c.caps.adapterVersion || initialized.AgentInfo.Name != adapterName) {
 		return initializeReply{}, refusal(pa.ProviderVersionUnsupported, "acp_adapter_identity")
 	}
 	if !maintenance && q.Bot.Agent == pa.Codex && !hasCapability(initialized.AgentCapabilities.SessionCapabilities["systemPrompt"]) {
@@ -201,7 +191,7 @@ func (c *Client) validateInitializedCapabilities(ctx context.Context, q app.Open
 	if q.Bot.Agent == pa.ClaudeCode && !hasCapability(initialized.AgentCapabilities.Meta["claudeCode"]) {
 		return initializeReply{}, refusal(pa.Unsupported, "claude_session_options")
 	}
-	if c.ownedMCP != nil && !initialized.AgentCapabilities.MCPCapabilities.HTTP {
+	if c.mcp.owned != nil && !initialized.AgentCapabilities.MCPCapabilities.HTTP {
 		return initializeReply{}, refusal(pa.Unsupported, "http_mcp")
 	}
 	if q.Bot.Agent == pa.Grok {
@@ -213,8 +203,8 @@ func (c *Client) validateInitializedCapabilities(ctx context.Context, q app.Open
 		if err := c.authenticateGemini(ctx, rawInit); err != nil {
 			return initializeReply{}, err
 		}
-		if !c.discovery {
-			c.openingInstructions = systemPrompt(q)
+		if !c.caps.discovery {
+			c.session.openingInstructions = systemPrompt(q)
 		}
 	}
 	return initialized, nil
@@ -241,12 +231,12 @@ func (c *Client) resolveOpenSessionMethod(q app.OpenRequest, initialized initial
 }
 
 func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maintenance bool) error {
-	if maintenance && (!q.Resume || q.Bot.Agent != pa.Codex || c.ownedMCP != nil) {
+	if maintenance && (!q.Resume || q.Bot.Agent != pa.Codex || c.mcp.owned != nil) {
 		return refusal(pa.ScopeDenied, "native_maintenance_open")
 	}
 	caps := map[string]any{"session": map[string]any{"compaction": map[string]any{}}}
-	c.sessionFailures = !maintenance && q.Bot.Agent == pa.ClaudeCode
-	if c.sessionFailures {
+	c.caps.sessionFailures = !maintenance && q.Bot.Agent == pa.ClaudeCode
+	if c.caps.sessionFailures {
 		caps["_meta"] = map[string]any{"jetbrains": map[string]any{"air": map[string]any{
 			"version": 1, "capabilities": []string{"sessionFailure"},
 		}}}
@@ -263,7 +253,7 @@ func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maint
 	if err != nil {
 		return err
 	}
-	c.remindFiles = q.Resume && q.Bot.Agent != pa.Gemini
+	c.caps.remindFiles = q.Resume && q.Bot.Agent != pa.Gemini
 	if q.Resume && q.PersistNativeSession && !nativeSessionUUID.MatchString(q.Binding.NativeSessionID) {
 		return refusal(pa.ScopeDenied, "native_session_id")
 	}
@@ -271,7 +261,7 @@ func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maint
 	// tool server, model, mode or runtime setting.
 	params := map[string]any{"cwd": q.Directory, "mcpServers": []any{}}
 	if !maintenance {
-		params, err = sessionParameters(q, c.ownedMCP)
+		params, err = sessionParameters(q, c.mcp.owned)
 		if err != nil {
 			return err
 		}
@@ -283,11 +273,11 @@ func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maint
 	if q.Resume {
 		params["sessionId"] = q.Binding.NativeSessionID
 		c.mu.Lock()
-		c.sessionID = q.Binding.NativeSessionID
+		c.session.id = q.Binding.NativeSessionID
 		c.mu.Unlock()
 	}
 	if q.Bot.Agent == pa.Gemini {
-		if err := checkGeminiSettings(c.geminiSettings); err != nil {
+		if err := checkGeminiSettings(c.caps.geminiSettings); err != nil {
 			return err
 		}
 	}
@@ -330,21 +320,21 @@ func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maint
 		return refusal(pa.Invalid, "session_id")
 	}
 	c.mu.Lock()
-	c.sessionID = session.SessionID
+	c.session.id = session.SessionID
 	c.mu.Unlock()
 	if maintenance {
 		return nil
 	}
-	c.configuration, err = c.configureModel(ctx, q.Bot, b, !c.discovery || c.discoveryApply)
+	c.caps.configuration, err = c.configureModel(ctx, q.Bot, b, !c.caps.discovery || c.caps.discoveryApply)
 	if err != nil {
 		return err
 	}
-	if c.discovery {
+	if c.caps.discovery {
 		return nil
 	}
-	if model := modelLabel(c.configuration); model != "" {
+	if model := modelLabel(c.caps.configuration); model != "" {
 		c.mu.Lock()
-		c.observedModel = model
+		c.session.observedModel = model
 		c.mu.Unlock()
 	}
 	// Grok's session modes are a separate control from its launch-level
@@ -397,7 +387,7 @@ func geminiSignIn() error {
 }
 
 func (c *Client) authenticateGemini(ctx context.Context, initialized []byte) error {
-	if err := checkGeminiSettings(c.geminiSettings); err != nil {
+	if err := checkGeminiSettings(c.caps.geminiSettings); err != nil {
 		return err
 	}
 	var offer struct {
@@ -450,11 +440,11 @@ func (c *Client) applyMode(ctx context.Context, bot pa.Bot, sid, current string,
 	return nil
 }
 
-func (c *Client) SessionID() string { c.mu.Lock(); defer c.mu.Unlock(); return c.sessionID }
+func (c *Client) SessionID() string { c.mu.Lock(); defer c.mu.Unlock(); return c.session.id }
 
 func (c *Client) Usage() app.SessionUsage {
 	c.mu.Lock()
-	usage := app.SessionUsage{PendingRPC: len(c.rpcSlots), PendingPermissions: len(c.permissions), QueuedNotifications: c.queue.Len(), CapturedBytes: len(c.partial)}
+	usage := app.SessionUsage{PendingRPC: len(c.rpcSlots), PendingPermissions: len(c.perms.pending), QueuedNotifications: c.queue.Len(), CapturedBytes: len(c.turn.partial)}
 	c.mu.Unlock()
 	c.p.mu.Lock()
 	usage.StderrBytes = len(c.p.stderr)
@@ -469,11 +459,11 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 	if q.Compact {
 		return c.sendCompact(ctx, q)
 	}
-	if (c.agent == pa.Grok || c.agent == pa.Gemini) && len(q.Images) > 0 && !c.promptImages {
+	if (c.agent == pa.Grok || c.agent == pa.Gemini) && len(q.Images) > 0 && !c.caps.promptImages {
 		return nil, refusal(pa.Unsupported, "images")
 	}
 	if c.agent == pa.Gemini {
-		if err := checkGeminiSettings(c.geminiSettings); err != nil {
+		if err := checkGeminiSettings(c.caps.geminiSettings); err != nil {
 			return nil, err
 		}
 	}
@@ -487,10 +477,10 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 	// already holds both; when memory changed since, its next prompt carries
 	// all of memory as it is now. Forgetting or new instructions start a fresh
 	// session, so otherwise later prompts carry only the person's text.
-	text = withSendFileReminder(text, c.remindFiles, q.Turn.Origin)
+	text = withSendFileReminder(text, c.caps.remindFiles, q.Turn.Origin)
 	// Tool settings can change while the native chat retains its earlier context.
-	if c.discoveryGuidance != "" && pa.DirectUserTurn(q.Turn) {
-		text += "\n\n" + c.discoveryGuidance
+	if c.session.discoveryGuidance != "" && pa.DirectUserTurn(q.Turn) {
+		text += "\n\n" + c.session.discoveryGuidance
 	}
 	if q.Handoff != nil {
 		opening, err := q.Handoff.Opening(q.Turn, q.Context)
@@ -508,24 +498,24 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 	}
 	deadline, _ := ctx.Deadline()
 	c.mu.Lock()
-	if c.compaction != nil {
+	if c.session.compaction != nil {
 		c.mu.Unlock()
 		return nil, refusal(pa.Revoked, "compaction_lifetime")
 	}
-	if c.permissionsSealed {
+	if c.perms.sealed {
 		c.mu.Unlock()
 		return nil, refusal(pa.Revoked, "prompt_lifetime")
 	}
-	if c.turnID != "" {
+	if c.turn.id != "" {
 		c.mu.Unlock()
 		return nil, refusal(pa.CapacityFull, "active_prompt")
 	}
-	c.turnID = q.Turn.ID
-	c.promptDeadline = deadline
-	c.partial, c.segmentStart, c.segmentClosed, c.messageID = "", 0, false, ""
-	c.answerStart, c.toolSinceText = 0, false
-	c.traceSegment, c.traceTools = pa.Trace{}, nil
-	sid, instructions := c.sessionID, c.openingInstructions
+	c.turn.id = q.Turn.ID
+	c.turn.promptDeadline = deadline
+	c.turn.partial, c.turn.segmentStart, c.turn.segmentClosed, c.turn.messageID = "", 0, false, ""
+	c.turn.answerStart, c.turn.toolSinceText = 0, false
+	c.turn.traceSegment, c.turn.traceTools = pa.Trace{}, nil
+	sid, instructions := c.session.id, c.session.openingInstructions
 	c.mu.Unlock()
 	if instructions != "" {
 		text = "<clawdline_instructions>\n" + instructions + "\n</clawdline_instructions>\n\n" + text
@@ -539,7 +529,7 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 		return nil, err
 	}
 	c.mu.Lock()
-	c.openingInstructions = ""
+	c.session.openingInstructions = ""
 	c.mu.Unlock()
 	return &promptPending{rpc: p, deadline: deadline}, nil
 }
@@ -610,12 +600,12 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 		return app.PromptResult{}, refusal(pa.ExecutionEffectUnknown, "prompt_result")
 	}
 	p.rpc.c.mu.Lock()
-	p.rpc.c.closeSegment()
-	partial := strings.TrimSpace(p.rpc.c.partial[p.rpc.c.segmentStart:])
-	answer := strings.TrimSpace(p.rpc.c.partial[p.rpc.c.answerStart:])
-	p.rpc.c.traceSegment, p.rpc.c.traceTools = pa.Trace{}, nil
-	cancelled := p.rpc.c.cancelled
-	p.rpc.c.turnID = ""
+	p.rpc.c.turn.closeSegment()
+	partial := strings.TrimSpace(p.rpc.c.turn.partial[p.rpc.c.turn.segmentStart:])
+	answer := strings.TrimSpace(p.rpc.c.turn.partial[p.rpc.c.turn.answerStart:])
+	p.rpc.c.turn.traceSegment, p.rpc.c.turn.traceTools = pa.Trace{}, nil
+	cancelled := p.rpc.c.session.cancelled
+	p.rpc.c.turn.id = ""
 	p.rpc.c.mu.Unlock()
 	result.Text = withoutControlTag(result.Text)
 	if result.Text != "" {
@@ -629,7 +619,7 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 	if (p.rpc.c.agent == pa.Grok && result.StopReason != "end_turn") || (p.rpc.c.agent == pa.Gemini && result.StopReason == "") {
 		return app.PromptResult{}, refusal(pa.ExecutionEffectUnknown, "prompt_result")
 	}
-	if p.rpc.c.sessionFailures {
+	if p.rpc.c.caps.sessionFailures {
 		if err := claudePromptFailure(b, result.StopReason, result.Text); err != nil {
 			return app.PromptResult{}, err
 		}

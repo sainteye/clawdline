@@ -35,14 +35,15 @@ func TestGeminiClientHookSoftSteerEndToEnd(t *testing.T) {
 	}
 
 	cl = &Client{
-		agent:          pa.Gemini,
-		sessionID:      "gem-sess-1",
-		turnID:         "turn-1",
-		promptID:       "1",
-		steerServer:    srv,
-		steerHooksPath: hooksPath,
-		steerPeer: func(_ context.Context, peerPID, ownerPID int) bool {
-			return peerPID == os.Getpid() && ownerPID == os.Getpid()
+		agent:   pa.Gemini,
+		session: clientSessionState{id: "gem-sess-1"},
+		turn:    clientTurnState{id: "turn-1", promptID: "1"},
+		steer: clientSteerState{
+			server:    srv,
+			hooksPath: hooksPath,
+			peer: func(_ context.Context, peerPID, ownerPID int) bool {
+				return peerPID == os.Getpid() && ownerPID == os.Getpid()
+			},
 		},
 	}
 	// Attach a fake process handle whose PID matches this test process.
@@ -55,7 +56,7 @@ func TestGeminiClientHookSoftSteerEndToEnd(t *testing.T) {
 	}
 
 	// Verify native steering takes precedence when declared.
-	nativeClient := &Client{agent: pa.Gemini, steerServer: srv}
+	nativeClient := &Client{agent: pa.Gemini, steer: clientSteerState{server: srv}}
 	nativeClient.setInputCapabilities(AdapterBuild{Agent: pa.Gemini, Name: "Antigravity ACP Server", Version: "2.0.0"}, true, true)
 	nativeClient.enableHookSteering()
 	if nativeClient.UsesHookSteering() || !nativeClient.SupportsSteering(false) {
@@ -110,14 +111,15 @@ func TestGeminiClientHookSoftSteerEndToEnd(t *testing.T) {
 	defer srv2.Close()
 
 	live = &Client{
-		p:           proc,
-		agent:       pa.Gemini,
-		sessionID:   "gem-live-1",
-		turnID:      "turn-live-1",
-		promptID:    "1",
-		steerServer: srv2,
-		steerPeer: func(_ context.Context, peerPID, ownerPID int) bool {
-			return peerPID == os.Getpid() && ownerPID == proc.PID()
+		p:       proc,
+		agent:   pa.Gemini,
+		session: clientSessionState{id: "gem-live-1"},
+		turn:    clientTurnState{id: "turn-live-1", promptID: "1"},
+		steer: clientSteerState{
+			server: srv2,
+			peer: func(_ context.Context, peerPID, ownerPID int) bool {
+				return peerPID == os.Getpid() && ownerPID == proc.PID()
+			},
 		},
 	}
 	live.enableHookSteering()

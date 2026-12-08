@@ -7,7 +7,6 @@
 # Lower or remove entries with CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 go test ./internal/config
 internal/adapters/antigravitysession	conversation	59	100
 internal/adapters/ownrecords	Task	44	100
-internal/adapters/projectassistantacp	Client	59	100
 internal/adapters/projectassistanthost	Host	40	105
 internal/adapters/projectassistanthost	NativeWork	61	100
 internal/adapters/projectassistanthost	Options	44	100

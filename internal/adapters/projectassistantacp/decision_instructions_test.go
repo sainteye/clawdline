@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	acpmcp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp/mcp"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -93,7 +94,7 @@ func TestClaudeBotsCanAskThePersonWithoutANativePrompt(t *testing.T) {
 }
 
 func TestMessageBotToolTellsTheRequesterWhereThePersonAnswers(t *testing.T) {
-	raw, err := json.Marshal(mcpTools())
+	raw, err := json.Marshal(acpmcp.Tools())
 	if err != nil {
 		t.Fatal(err)
 	}

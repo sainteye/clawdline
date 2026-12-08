@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/botcapabilities"
+	acpmcp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp/mcp"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -101,6 +102,13 @@ func TestOwnedConnectorStdioPeer(t *testing.T) {
 	}
 	os.Exit(0)
 }
+
+type extensionTestTools struct {
+	noopNativeTools
+	check func() error
+}
+
+func (t extensionTestTools) CheckExtension(context.Context, pa.ExtensionRef) error { return t.check() }
 
 func ownedConnectorFixture(t *testing.T, mode string) (OwnedMCP, string, *atomic.Bool) {
 	limits := testLimits()
@@ -280,35 +288,35 @@ func TestQueuedStdioCallRechecksAuthorityBeforeWriting(t *testing.T) {
 	}}
 	limits := testLimits()
 	limits.CleanupTimeout = 3 * time.Second
-	connector, e := startConnector(context.Background(), app.OpenRequest{Directory: state, Binding: pa.ExecutionBinding{Fence: testFence()}, Tools: tools, Extensions: app.NativeExtensions{State: state}}, app.NativeConnector{Ref: pa.ExtensionRef{ID: "connector:queued", Fingerprint: strings.Repeat("a", 64)}, Executable: exe, Arguments: []string{"-test.run=^TestOwnedConnectorStdioPeer$", "--", "owned-connector-peer", state, "ordinary"}}, limits)
+	connector, e := acpmcp.StartConnector(context.Background(), app.OpenRequest{Directory: state, Binding: pa.ExecutionBinding{Fence: testFence()}, Tools: tools, Extensions: app.NativeExtensions{State: state}}, app.NativeConnector{Ref: pa.ExtensionRef{ID: "connector:queued", Fingerprint: strings.Repeat("a", 64)}, Executable: exe, Arguments: []string{"-test.run=^TestOwnedConnectorStdioPeer$", "--", "owned-connector-peer", state, "ordinary"}}, newMCPHost(limits, nil))
 	if e != nil {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if e := connector.close(ctx); e != nil {
+		if e := connector.Close(ctx); e != nil {
 			t.Error(e)
 		}
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	for _, body := range []string{`{"jsonrpc":"2.0","id":1,"method":"initialize"}`, `{"jsonrpc":"2.0","method":"notifications/initialized"}`} {
-		if _, e = connector.exchange(ctx, []byte(body)); e != nil {
+		if _, e = connector.Exchange(ctx, []byte(body)); e != nil {
 			t.Fatal(e)
 		}
 	}
-	connector.gate <- struct{}{}
+	connector.Gate() <- struct{}{}
 	started := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
 		close(started)
-		_, e := connector.exchange(ctx, []byte(ownedConnectorCall))
+		_, e := connector.Exchange(ctx, []byte(ownedConnectorCall))
 		done <- e
 	}()
 	<-started
 	revoked.Store(true)
-	<-connector.gate
+	<-connector.Gate()
 	if e = <-done; pa.Code(e) != pa.Revoked {
 		t.Fatal("queued call did not recheck authority before writing", e)
 	}
@@ -327,29 +335,39 @@ func TestStdioUnknownCleanupQuarantinesAndKeepsReservation(t *testing.T) {
 	tools := extensionTestTools{check: func() error { return nil }}
 	limits := testLimits()
 	limits.CleanupTimeout = 3 * time.Second
-	connector, e := startConnector(context.Background(), app.OpenRequest{Directory: state, Binding: pa.ExecutionBinding{Fence: testFence()}, Tools: tools, Extensions: app.NativeExtensions{State: state}}, app.NativeConnector{Ref: pa.ExtensionRef{ID: "connector:cleanup", Fingerprint: strings.Repeat("a", 64)}, Executable: exe, Arguments: []string{"-test.run=^TestOwnedConnectorStdioPeer$", "--", "owned-connector-peer", state, "ordinary"}, Quarantine: func(context.Context) error { quarantined.Store(true); return nil }}, limits)
+	var startedProc *Process
+	host := newMCPHost(limits, nil)
+	origStart := host.StartConnector
+	host.StartConnector = func(ctx context.Context, executable string, args, env []string, dir string) (acpmcp.ConnectorProcess, error) {
+		p, err := origStart(ctx, executable, args, env, dir)
+		if proc, ok := p.(*Process); ok {
+			startedProc = proc
+		}
+		return p, err
+	}
+	connector, e := acpmcp.StartConnector(context.Background(), app.OpenRequest{Directory: state, Binding: pa.ExecutionBinding{Fence: testFence()}, Tools: tools, Extensions: app.NativeExtensions{State: state}}, app.NativeConnector{Ref: pa.ExtensionRef{ID: "connector:cleanup", Fingerprint: strings.Repeat("a", 64)}, Executable: exe, Arguments: []string{"-test.run=^TestOwnedConnectorStdioPeer$", "--", "owned-connector-peer", state, "ordinary"}, Quarantine: func(context.Context) error { quarantined.Store(true); return nil }}, host)
 	if e != nil {
 		t.Fatal(e)
 	}
 	// The subprocess is real; only its cleanup census fails. Its direct reap
 	// receipt does not establish that every possible descendant was observed.
-	connector.p.mu.Lock()
-	connector.p.censusOverride = func(context.Context) ([]processIdentity, error) {
+	startedProc.mu.Lock()
+	startedProc.censusOverride = func(context.Context) ([]processIdentity, error) {
 		return nil, errors.New("owned_fixture_inventory_denied")
 	}
-	connector.p.mu.Unlock()
+	startedProc.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if e = connector.close(ctx); pa.Code(e) != pa.ExecutionEffectUnknown {
+	if e = connector.Close(ctx); pa.Code(e) != pa.ExecutionEffectUnknown {
 		t.Fatal("ambiguous cleanup claimed success", e)
 	}
 	if !quarantined.Load() {
 		t.Fatal("uncertain cleanup discarded credential quarantine")
 	}
-	if _, e = os.Stat(filepath.Join(connector.owner, "owner.json")); e != nil {
+	if _, e = os.Stat(filepath.Join(connector.OwnerDir(), "owner.json")); e != nil {
 		t.Fatal("uncertain cleanup removed durable reservation", e)
 	}
-	if !waitOwnedDone(ctx, connector.p.done) {
+	if !waitOwnedDone(ctx, startedProc.done) {
 		t.Fatal("owned direct subprocess was not reaped")
 	}
 }

@@ -27,34 +27,34 @@ func geminiSteerHelper() string {
 func (c *Client) enableHookSteering() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.steering || c.steerServer == nil {
+	if c.caps.steering || c.steer.server == nil {
 		return
 	}
-	c.steering = true
-	c.imageSteering = false
-	c.hookSteering = true
+	c.caps.steering = true
+	c.caps.imageSteering = false
+	c.caps.hookSteering = true
 }
 
 func (c *Client) UsesHookSteering() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.hookSteering
+	return c.caps.hookSteering
 }
 
 func (c *Client) SetSteerPuller(fn func(context.Context) ([]app.PromptRequest, error)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.steerPuller = fn
+	c.steer.puller = fn
 }
 
 func (c *Client) closeSteerHook() {
 	c.mu.Lock()
-	srv := c.steerServer
-	hooksPath := c.steerHooksPath
-	c.steerServer = nil
-	c.steerHooksPath = ""
-	c.steerPuller = nil
-	c.hookSteering = false
+	srv := c.steer.server
+	hooksPath := c.steer.hooksPath
+	c.steer.server = nil
+	c.steer.hooksPath = ""
+	c.steer.puller = nil
+	c.caps.hookSteering = false
 	c.mu.Unlock()
 	if srv != nil {
 		srv.Close()
@@ -66,11 +66,11 @@ func (c *Client) closeSteerHook() {
 
 func (c *Client) handleHookSteer(ctx context.Context, req antigravity.SteerHookRequest) ([]string, error) {
 	c.mu.Lock()
-	enabled := c.hookSteering
-	sid := c.sessionID
-	turnID := c.turnID
-	puller := c.steerPuller
-	peerCheck := c.steerPeer
+	enabled := c.caps.hookSteering
+	sid := c.session.id
+	turnID := c.turn.id
+	puller := c.steer.puller
+	peerCheck := c.steer.peer
 	ownerPID := c.p.PID()
 	c.mu.Unlock()
 	if !enabled || sid == "" || req.ConversationID != sid || turnID == "" || puller == nil || ownerPID <= 0 {
@@ -102,7 +102,7 @@ func (c *Client) handleHookSteer(ctx context.Context, req antigravity.SteerHookR
 	}
 	if len(out) > 0 {
 		c.mu.Lock()
-		c.closeSegment()
+		c.turn.closeSegment()
 		c.mu.Unlock()
 	}
 	return out, nil

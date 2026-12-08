@@ -3670,7 +3670,7 @@
           "symbol": "systemPrompt"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp.go"
+          "path": "internal/adapters/projectassistantacp/mcp/mcp.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/installation.go"
@@ -3709,7 +3709,7 @@
           "path": "internal/adapters/projectassistantacp/login_profiles.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_extensions.go"
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_extensions.go"
         },
         {
           "path": "internal/app/projectassistant/login_profiles.go"
@@ -3779,7 +3779,7 @@
           "path": "internal/adapters/botdevserverstore/catalog.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_devservers.go"
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_devservers.go"
         },
         {
           "path": "internal/adapters/projectassistanthost/devservers.go"
@@ -3788,7 +3788,7 @@
           "path": "internal/app/botdevserver/revoke.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_devserver_publication.go"
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_devserver_publication.go"
         },
         {
           "path": "internal/app/projectassistant/devservers.go"
@@ -4047,7 +4047,7 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/projectassistantacp/mcp_work.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_work.go",
           "symbol": "ownedMCPServer.outputTool"
         },
         {
@@ -4240,7 +4240,7 @@
           "path": "internal/adapters/projectassistanthost/tools.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_work.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_work.go",
           "symbol": "ownedMCPServer.routineTool"
         },
         {
@@ -4262,7 +4262,7 @@
           "path": "internal/domain/projectassistant/routine_schedule.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/routine_schema.go"
+          "path": "internal/adapters/projectassistantacp/mcp/routine_schema.go"
         },
         {
           "path": "web/console/src/project-assistants/routine-intent.ts"
@@ -4489,7 +4489,7 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/projectassistantacp/mcp_charter.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_charter.go",
           "symbol": "ownedMCPServer.teamTool"
         },
         {
@@ -4539,7 +4539,7 @@
           "symbol": "systemPrompt"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_charter.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_charter.go",
           "symbol": "mcpLeadBotTool"
         },
         {
@@ -4632,7 +4632,7 @@
           "path": "internal/app/projectassistant/routines_human.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_work.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_work.go",
           "symbol": "ownedMCPServer.routineTool"
         },
         {
@@ -4987,13 +4987,13 @@
           "path": "internal/adapters/squadfiles/bot_skills.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_stdio.go"
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_stdio.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/extension_files.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_extensions.go"
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_extensions.go"
         },
         {
           "path": "internal/adapters/botconnectorvault/registry.go"
@@ -5260,11 +5260,11 @@
           "path": "internal/adapters/projectassistanthost/charters.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_charter.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_charter.go",
           "symbol": "ownedMCPServer.charterTool"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_playbooks.go"
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_playbooks.go"
         },
         {
           "path": "internal/adapters/projectassistanthost/charter_playbooks.go"
@@ -5277,7 +5277,7 @@
           "symbol": "systemPrompt"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_charter_lead.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_charter_lead.go",
           "symbol": "ownedMCPServer.manageProjectCharterTool"
         },
         {
@@ -5326,7 +5326,7 @@
           "symbol": "systemPrompt"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_work.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_work.go",
           "symbol": "ownedMCPServer.dispatchWorkTool"
         },
         {
@@ -5365,7 +5365,7 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/projectassistantacp/mcp_message_work.go"
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_message_work.go"
         },
         {
           "path": "internal/app/orchestrator/botsvc/message.go"
@@ -5415,7 +5415,7 @@
           "symbol": "systemPrompt"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_work.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_work.go",
           "symbol": "ownedMCPServer.dispatchWorkTool"
         },
         {
@@ -5427,7 +5427,7 @@
           "symbol": "CheckActor"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_work_receipt.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_work_receipt.go",
           "symbol": "workStatusDescription"
         },
         {
@@ -5487,7 +5487,7 @@
           "path": "internal/adapters/projectassistanthost/tools.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_charter.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_charter.go",
           "symbol": "ownedMCPServer.listBotsTool"
         },
         {
@@ -5524,7 +5524,7 @@
           "path": "internal/adapters/projectassistantstore/decisions_withdraw.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_registry.go",
+          "path": "internal/adapters/projectassistantacp/mcp/mcp_registry.go",
           "symbol": "filterVisibleTools"
         },
         {
@@ -5693,23 +5693,23 @@
     "internal/adapters/projectassistantacp/installation_grok.go": "3da0718173665eb19e4e9ffa8384db06bd94b92906da5cd736a9298c4f8b7a66",
     "internal/adapters/projectassistantacp/installation_isolation.go": "fe1f6cc473bad47d57f327da4f7ba2f61d7fe10989b8fe39fbb8fbe2bf4d863c",
     "internal/adapters/projectassistantacp/login_profiles.go": "6983a9dcfc6c0e5522779f6bcab175b5aa493339ee46122c8e2bc968490eaf5c",
-    "internal/adapters/projectassistantacp/mcp.go": "e74fe6aff1de8b00f420521b8ef49f2c70c6dc0e895354234127e82b2a3a8a11",
-    "internal/adapters/projectassistantacp/mcp_charter.go": "1742f832bac5676d9301feab44824f7c3d9493397249fc6b3e1f1d53cd17962b",
-    "internal/adapters/projectassistantacp/mcp_charter_lead.go": "4c2f0809c4d331c2414423a99eeafba560d25a83e4489af1ac697b77880a2cde",
-    "internal/adapters/projectassistantacp/mcp_devserver_publication.go": "f9a4a033dc98823e871f5e6003a3af8ffc46ae9889191a347482795ff74ccb9c",
-    "internal/adapters/projectassistantacp/mcp_devservers.go": "f80014cabe3b4e96fe936e7c6a964fca6fb9921a27f7f34b3ccd4526b39826ad",
-    "internal/adapters/projectassistantacp/mcp_extensions.go": "8ad8c15815e6781cc2578b4abf4b04e361800bdd1b2415d31d7c301cc5cf6cd4",
-    "internal/adapters/projectassistantacp/mcp_message_work.go": "5deda7a8c163426048aa8661e98bd79af5e0f5916c98ca1d99b10e1e60eadf2d",
-    "internal/adapters/projectassistantacp/mcp_playbooks.go": "1893a7658561de282aad89dc198503fbae69d93bd172f07f59df978188086cc8",
-    "internal/adapters/projectassistantacp/mcp_registry.go": "00d455e24f1801354f39edff48e442dd8735ddf5f88a90610d01dcc9f77f3d7f",
-    "internal/adapters/projectassistantacp/mcp_stdio.go": "bdab87c552a4a7a0fc2ea267819a7d368d5b16300960dee802b7dddc761d9c2c",
-    "internal/adapters/projectassistantacp/mcp_work.go": "b22cf2c368a017ac428f8cb93e6dc34a45b08ec9768b626bdabe1aca52386425",
-    "internal/adapters/projectassistantacp/mcp_work_receipt.go": "138c4d1e44fa8fcf1068aa1aecdeebd3a9b81d83de84f35bcdb7d4946b4c8ab5",
+    "internal/adapters/projectassistantacp/mcp/mcp.go": "e74fe6aff1de8b00f420521b8ef49f2c70c6dc0e895354234127e82b2a3a8a11",
+    "internal/adapters/projectassistantacp/mcp/mcp_charter.go": "1742f832bac5676d9301feab44824f7c3d9493397249fc6b3e1f1d53cd17962b",
+    "internal/adapters/projectassistantacp/mcp/mcp_charter_lead.go": "4c2f0809c4d331c2414423a99eeafba560d25a83e4489af1ac697b77880a2cde",
+    "internal/adapters/projectassistantacp/mcp/mcp_devserver_publication.go": "f9a4a033dc98823e871f5e6003a3af8ffc46ae9889191a347482795ff74ccb9c",
+    "internal/adapters/projectassistantacp/mcp/mcp_devservers.go": "f80014cabe3b4e96fe936e7c6a964fca6fb9921a27f7f34b3ccd4526b39826ad",
+    "internal/adapters/projectassistantacp/mcp/mcp_extensions.go": "8ad8c15815e6781cc2578b4abf4b04e361800bdd1b2415d31d7c301cc5cf6cd4",
+    "internal/adapters/projectassistantacp/mcp/mcp_message_work.go": "5deda7a8c163426048aa8661e98bd79af5e0f5916c98ca1d99b10e1e60eadf2d",
+    "internal/adapters/projectassistantacp/mcp/mcp_playbooks.go": "1893a7658561de282aad89dc198503fbae69d93bd172f07f59df978188086cc8",
+    "internal/adapters/projectassistantacp/mcp/mcp_registry.go": "00d455e24f1801354f39edff48e442dd8735ddf5f88a90610d01dcc9f77f3d7f",
+    "internal/adapters/projectassistantacp/mcp/mcp_stdio.go": "bdab87c552a4a7a0fc2ea267819a7d368d5b16300960dee802b7dddc761d9c2c",
+    "internal/adapters/projectassistantacp/mcp/mcp_work.go": "b22cf2c368a017ac428f8cb93e6dc34a45b08ec9768b626bdabe1aca52386425",
+    "internal/adapters/projectassistantacp/mcp/mcp_work_receipt.go": "138c4d1e44fa8fcf1068aa1aecdeebd3a9b81d83de84f35bcdb7d4946b4c8ab5",
     "internal/adapters/projectassistantacp/model_configuration.go": "fd3e6f39b96f7abc2dc14411b08eefae6529336360114fda331ccf05e3c91a3f",
     "internal/adapters/projectassistantacp/native_history.go": "e2d008abb4d86c00b12cf8e809ffc6c6dc8432de6481c11b0ec69a09ab5c4310",
     "internal/adapters/projectassistantacp/permission_action.go": "a653cfb5941e059ee8b76fb896c3677474ab3201b9ac55619501d111ff92b543",
     "internal/adapters/projectassistantacp/process.go": "a79565021cd30ff79058c8969416ff050489611d0091174027b33d6ea2c18e62",
-    "internal/adapters/projectassistantacp/routine_schema.go": "b2f1377c4621d557f10fc0981e0f682e0f741e0f42136e7f3bd7d8582d0f6490",
+    "internal/adapters/projectassistantacp/mcp/routine_schema.go": "b2f1377c4621d557f10fc0981e0f682e0f741e0f42136e7f3bd7d8582d0f6490",
     "internal/adapters/projectassistantacp/session_configuration.go": "2c168f2c055d8967b61dde963b71525f33ec24be1148e994cc399c227ae60a6a",
     "internal/adapters/projectassistantacp/tcp.go": "7e6752c2f4ae6c7ace382853ebf0ae257bf10278a909a16ae0603c548522b30a",
     "internal/adapters/projectassistantacp/tcp_darwin.go": "a2bce0740704ba649ce41fcd7198d3e956273fb0725c52cf837eebb09fb05616",

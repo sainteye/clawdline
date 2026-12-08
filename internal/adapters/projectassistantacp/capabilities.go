@@ -182,13 +182,13 @@ func (p *Provider) Open(ctx context.Context, q app.OpenRequest, sink func(contex
 		return nil, errors.Join(err, proc.Close(cleanup))
 	}
 	if steerSrv != nil {
-		client.steerServer = steerSrv
-		client.steerHooksPath = c.steerHooksPath
+		client.steer.server = steerSrv
+		client.steer.hooksPath = c.steerHooksPath
 		steerClient.Store(client)
 	}
-	client.adapterVersion = caps.AdapterVersion
-	client.geminiSettings = c.geminiSettings
-	client.extensionFiles = assets
+	client.caps.adapterVersion = caps.AdapterVersion
+	client.caps.geminiSettings = c.geminiSettings
+	client.caps.extensionFiles = assets
 	if caps.SendMessage || len(q.Extensions.Connectors) > 0 {
 		var lease OwnedMCP
 		if p.o.OpenMCP != nil {
@@ -198,7 +198,7 @@ func (p *Provider) Open(ctx context.Context, q app.OpenRequest, sink func(contex
 		}
 		// A partial allocation remains owned even when its factory fails.
 		if lease.Revoke != nil || lease.URL != "" || lease.BearerToken != "" {
-			client.ownedMCP = &lease
+			client.mcp.owned = &lease
 		}
 		if err == nil {
 			err = lease.validate(q.Binding.Fence)

@@ -122,7 +122,7 @@ func openPermissionLifetimeClient(t *testing.T, mode string, sink func(context.C
 		_ = stdout.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second*3)
 		defer cancel()
-		if !waitOwnedDone(ctx, c.workerDone) {
+		if !waitOwnedDone(ctx, c.life.workerDone) {
 			t.Error("client consumer did not stop")
 		}
 		select {
