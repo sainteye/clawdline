@@ -82,7 +82,7 @@ func isRootReminder(task, message string) bool {
 // WakeRootReminder queues a host turn under the reminder's own receipt. The
 // real report still has its usual, independent review receipt.
 func (r *Engine) WakeRootReminder(ctx context.Context, link pa.WorkLink, message string, feature pa.FeatureState, source pa.SourceStatus) error {
-	return r.wakeWorkCompletion(ctx, link, message, link.TaskID+"/reminder/"+message, feature, source)
+	return wakeWorkCompletion(r, ctx, link, message, link.TaskID+"/reminder/"+message, feature, source)
 }
 
 // rootReminderReason names the strongest condition, in the order its text

@@ -62,7 +62,7 @@ func (s *Service) ReceiveRoutineHook(ctx context.Context, id string, verify func
 	// Other Bot writers can still move the version between read and commit;
 	// a bounded re-read replaces refusing the sender for that race.
 	for attempt := 1; ; attempt++ {
-		result, err := s.admitRoutineDelivery(ctx, repo, id, d, secret, in, check)
+		result, err := admitRoutineDelivery(s, ctx, repo, id, d, secret, in, check)
 		var failure *pa.Failure
 		if attempt < routineHookCommitAttempts && errors.As(err, &failure) && failure.Code == pa.StaleVersion && failure.Field == "bot" {
 			if d, _, err = repo.RoutineHook(ctx, id); err != nil {
@@ -76,7 +76,7 @@ func (s *Service) ReceiveRoutineHook(ctx context.Context, id string, verify func
 
 const routineHookCommitAttempts = 3
 
-func (s *Service) admitRoutineDelivery(ctx context.Context, repo RoutineHookRepository, id string, d pa.Routine, secret string, in RoutineDelivery, check func(context.Context, pa.BotKey, pa.ProjectScope) error) (RoutineDeliveryResult, error) {
+func admitRoutineDelivery(s *Service, ctx context.Context, repo RoutineHookRepository, id string, d pa.Routine, secret string, in RoutineDelivery, check func(context.Context, pa.BotKey, pa.ProjectScope) error) (RoutineDeliveryResult, error) {
 	bot, err := s.opts.Repository.Bot(ctx, d.Key)
 	if err != nil {
 		return RoutineDeliveryResult{}, err
@@ -84,7 +84,7 @@ func (s *Service) admitRoutineDelivery(ctx context.Context, repo RoutineHookRepo
 	if bot.Project != d.Project || bot.ConversationID != d.ConversationID {
 		return RoutineDeliveryResult{}, serviceFailure(pa.ScopeDenied, "routine_owner")
 	}
-	if err = s.routineProject(ctx, bot); err != nil {
+	if err = routineProject(s, ctx, bot); err != nil {
 		return RoutineDeliveryResult{}, err
 	}
 	if !d.Enabled || d.Deleted {
@@ -136,7 +136,7 @@ func (s *Service) admitRoutineDelivery(ctx context.Context, repo RoutineHookRepo
 	if err = check(ctx, d.Key, d.Project); err != nil {
 		return RoutineDeliveryResult{}, err
 	}
-	if err = s.routineProject(ctx, bot); err != nil {
+	if err = routineProject(s, ctx, bot); err != nil {
 		return RoutineDeliveryResult{}, err
 	}
 	run := pa.RoutineRun{ID: s.opts.ID(), RoutineID: d.ID, Source: "webhook", DeliveryID: in.DeliveryID, Event: in.Event, MemoryRevision: x.Memory.Revision, Key: d.Key, Project: d.Project, ConversationID: d.ConversationID, State: pa.TurnQueued, CreatedAt: s.opts.Clock(), TimeoutSeconds: d.TimeoutSeconds, NotBefore: plan.NotBefore}
@@ -195,10 +195,10 @@ func (s *Service) HumanRoutineHook(ctx context.Context, q HumanRoutineCommand, r
 	if !rotate && !d.DefinitionRevisionMatches(q.ExpectedRevision) {
 		return RoutineHookResult{}, serviceFailure(pa.StaleVersion, "routine_revision")
 	}
-	if err = s.routineProject(ctx, bot); err != nil {
+	if err = routineProject(s, ctx, bot); err != nil {
 		return RoutineHookResult{}, err
 	}
-	if _, err = s.authorizeEffect(ctx, bot.Key, true, a); err != nil {
+	if _, err = authorizeEffect(s, ctx, bot.Key, true, a); err != nil {
 		return RoutineHookResult{}, err
 	}
 	return RoutineHookResult{URL: RoutineHookPath(d.ID), Key: secret}, nil
@@ -246,7 +246,7 @@ func (r RoutineReadResult) Revalidate(ctx context.Context) error {
 	return r.check(ctx)
 }
 
-func (s *Service) routineProject(ctx context.Context, bot pa.Bot) error {
+func routineProject(s *Service, ctx context.Context, bot pa.Bot) error {
 	selection := pa.ProjectSelection{MachineID: bot.Project.MachineID, ProjectID: bot.Project.ProjectID}
 	p, err := s.opts.Projects.Resolve(ctx, selection)
 	if err != nil {
@@ -265,7 +265,7 @@ func (s *Service) RoutinePage(ctx context.Context, q RoutineQuery) (RoutineReadR
 	if err := pa.CheckPage(q.PageSize, false); err != nil {
 		return RoutineReadResult{}, err
 	}
-	a, err := s.readViewAuthority(ctx, q.Key)
+	a, err := readViewAuthority(s, ctx, q.Key)
 	if err != nil {
 		return RoutineReadResult{}, err
 	}
@@ -276,7 +276,7 @@ func (s *Service) RoutinePage(ctx context.Context, q RoutineQuery) (RoutineReadR
 	binding := readViewBinding(a)
 	q.AuthorizationBinding = binding
 	check := func(ctx context.Context) error {
-		current, e := s.readViewAuthority(ctx, q.Key)
+		current, e := readViewAuthority(s, ctx, q.Key)
 		if e != nil {
 			return e
 		}
@@ -337,7 +337,7 @@ func (s *Service) HumanRoutine(ctx context.Context, q HumanRoutineCommand) (pa.R
 		if e != nil {
 			return pa.Receipt{}, e
 		}
-		if _, e = s.authorizeEffect(ctx, c.Key, true, a); e != nil {
+		if _, e = authorizeEffect(s, ctx, c.Key, true, a); e != nil {
 			return pa.Receipt{}, e
 		}
 		return *prior, nil
@@ -358,7 +358,7 @@ func (s *Service) HumanRoutine(ctx context.Context, q HumanRoutineCommand) (pa.R
 	if err = checkHumanRoutineFence(q.Fence, f); err != nil {
 		return pa.Receipt{}, err
 	}
-	if err = s.routineProject(ctx, bot); err != nil {
+	if err = routineProject(s, ctx, bot); err != nil {
 		return pa.Receipt{}, err
 	}
 	if q.Request.Action == "test" && conversation.BindingID == "" {
@@ -409,13 +409,13 @@ func (s *Service) HumanRoutine(ctx context.Context, q HumanRoutineCommand) (pa.R
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if _, err = s.authorizeEffect(ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
-	if err = s.routineProject(ctx, bot); err != nil {
+	if err = routineProject(s, ctx, bot); err != nil {
 		return pa.Receipt{}, err
 	}
-	if _, err = s.authorizeEffect(ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	m.ExpectedVersion = bot.Version

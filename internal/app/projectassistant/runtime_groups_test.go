@@ -14,6 +14,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/app/projectassistant/teampolicy"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -579,7 +580,7 @@ func TestDefaultRoomActivityBounds(t *testing.T) {
 	if r.MemberWait != 600*time.Second || r.HistoryLines != 24 || r.PeerLineRunes != 2000 || r.Validate() != nil {
 		t.Fatalf("room limits %+v", r)
 	}
-	if app.DefaultManagerLimits().MaxCreated != 20 {
+	if teampolicy.DefaultManagerLimits().MaxCreated != 20 {
 		t.Fatal("manager limit")
 	}
 }

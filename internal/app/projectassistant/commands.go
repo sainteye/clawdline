@@ -78,7 +78,7 @@ func (n nativeCommandSession) settled(c BotCommand) BotCommand {
 // commandSessions are the native Claude Code sessions whose commands belong
 // to this Bot's chat: its current and main bindings, unrevoked. A Bot on
 // another agent has none.
-func (s *Service) commandSessions(ctx context.Context, bot pa.Bot) ([]nativeCommandSession, error) {
+func commandSessions(s *Service, ctx context.Context, bot pa.Bot) ([]nativeCommandSession, error) {
 	if s.opts.Commands == nil {
 		return nil, nil
 	}
@@ -135,7 +135,7 @@ func (s *Service) BotCommands(ctx context.Context, key pa.BotKey) ([]BotCommand,
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := s.commandSessions(ctx, bot)
+	sessions, err := commandSessions(s, ctx, bot)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func (s *Service) BotCommandOutput(ctx context.Context, key pa.BotKey, id string
 	if err != nil {
 		return BotCommandOutput{}, err
 	}
-	sessions, err := s.commandSessions(ctx, bot)
+	sessions, err := commandSessions(s, ctx, bot)
 	if err != nil {
 		return BotCommandOutput{}, err
 	}
@@ -179,7 +179,7 @@ func (s *Service) RefreshRunningCommands(ctx context.Context, bot pa.Bot) error 
 	if !ok || s.opts.Commands == nil {
 		return nil
 	}
-	sessions, err := s.commandSessions(ctx, bot)
+	sessions, err := commandSessions(s, ctx, bot)
 	if err != nil {
 		return err
 	}

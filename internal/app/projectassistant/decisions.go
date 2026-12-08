@@ -8,7 +8,7 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func (r *Engine) decisions() (DecisionRepository, error) {
+func decisions(r *Engine) (DecisionRepository, error) {
 	p, ok := r.o.Repository.(DecisionRepository)
 	if !ok {
 		return nil, runtimeFailure(pa.Unsupported, "decisions")
@@ -19,7 +19,7 @@ func (r *Engine) decisions() (DecisionRepository, error) {
 // AskPerson records a question for the person from the Bot's active turn.
 // In a peer request the question lands in the visible recipient's main chat.
 func (r *Engine) AskPerson(ctx context.Context, fence pa.Fence, turnID string, q pa.AskPersonRequest) (pa.PermissionOffer, error) {
-	p, err := r.decisions()
+	p, err := decisions(r)
 	if err != nil {
 		return pa.PermissionOffer{}, err
 	}
@@ -46,7 +46,7 @@ func (r *Engine) AskPerson(ctx context.Context, fence pa.Fence, turnID string, q
 	return p.OfferDecision(ctx, fence, turnID, q, r.o.Clock())
 }
 
-func (r *Engine) questions() (QuestionRepository, error) {
+func questions(r *Engine) (QuestionRepository, error) {
 	p, ok := r.o.Repository.(QuestionRepository)
 	if !ok {
 		return nil, runtimeFailure(pa.Unsupported, "questions")
@@ -57,7 +57,7 @@ func (r *Engine) questions() (QuestionRepository, error) {
 // ListQuestions returns the open questions in the Bot's visible chat, from
 // its active turn.
 func (r *Engine) ListQuestions(ctx context.Context, fence pa.Fence, turnID string) ([]pa.PendingQuestion, error) {
-	p, err := r.questions()
+	p, err := questions(r)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (r *Engine) ListQuestions(ctx context.Context, fence pa.Fence, turnID strin
 // WithdrawQuestion closes one of the Bot's own open questions from its
 // active turn. A requesting Bot that waited on it is woken with the reason.
 func (r *Engine) WithdrawQuestion(ctx context.Context, fence pa.Fence, turnID string, q pa.WithdrawQuestionRequest) (pa.PermissionOffer, error) {
-	p, err := r.questions()
+	p, err := questions(r)
 	if err != nil {
 		return pa.PermissionOffer{}, err
 	}
@@ -90,7 +90,7 @@ func (r *Engine) WithdrawQuestion(ctx context.Context, fence pa.Fence, turnID st
 		return pa.PermissionOffer{}, err
 	}
 	if x.Delivery == "queued" || x.Delivery == "waiting" {
-		r.wakeBot(x.Source.Key)
+		wakeBot(r, x.Source.Key)
 	}
 	return offer, nil
 }
@@ -105,7 +105,7 @@ func (r *Engine) ExpireWaitingDecisions(ctx context.Context, machine string, at 
 	expired, err := p.ExpireWaitingDecisions(ctx, machine, at)
 	for _, x := range expired {
 		if x.Delivery == "queued" || x.Delivery == "waiting" {
-			r.wakeBot(x.Source.Key)
+			wakeBot(r, x.Source.Key)
 		}
 	}
 	return err
@@ -125,8 +125,8 @@ func (r *Engine) ProposeMemory(ctx context.Context, fence pa.Fence, turnID, text
 
 // forwardDecision sends the result of the person's answer turn back to the
 // Bot that was waiting for it.
-func (r *Engine) forwardDecision(ctx context.Context, key pa.BotKey, t pa.Turn, text string) error {
-	p, err := r.decisions()
+func forwardDecision(r *Engine, ctx context.Context, key pa.BotKey, t pa.Turn, text string) error {
+	p, err := decisions(r)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func (r *Engine) forwardDecision(ctx context.Context, key pa.BotKey, t pa.Turn, 
 		return err
 	}
 	if x.Delivery == "queued" || x.Delivery == "waiting" {
-		r.wakeBot(x.Source.Key)
+		wakeBot(r, x.Source.Key)
 	}
 	return nil
 }
@@ -145,9 +145,9 @@ func (r *Engine) forwardDecision(ctx context.Context, key pa.BotKey, t pa.Turn, 
 // A press whose reply was lost replays its receipt before any state check,
 // so the same answer never turns into "already answered". Every refusal
 // before Submit has written nothing and stays a typed, retryable one.
-func (s *Service) answerDecision(ctx context.Context, c pa.Command, answer pa.PermissionAnswer, offer pa.PermissionOffer, a Authority) (pa.Receipt, error) {
+func answerDecision(s *Service, ctx context.Context, c pa.Command, answer pa.PermissionAnswer, offer pa.PermissionOffer, a Authority) (pa.Receipt, error) {
 	if offer.Kind == pa.DecisionOfferKind && offer.Decision != nil && offer.Decision.Memory != "" {
-		return s.answerMemoryProposal(ctx, c, answer, offer, a)
+		return answerMemoryProposal(s, ctx, c, answer, offer, a)
 	}
 	text, err := pa.DecisionAnswerText(offer, answer)
 	if err != nil {
@@ -194,7 +194,7 @@ func (s *Service) answerDecision(ctx context.Context, c pa.Command, answer pa.Pe
 		return pa.Receipt{}, err
 	}
 	authorityCheck := func(ctx context.Context) error {
-		_, e := s.authorizeEffect(ctx, c.Key, true, a)
+		_, e := authorizeEffect(s, ctx, c.Key, true, a)
 		return e
 	}
 	return s.opts.Runtime.Submit(ctx, Submission{Command: cmd, Message: message, CallerReaderID: a.ReaderID, Decision: &resolved, InputOwner: InputOwner{Authority: readViewBinding(a)}, AuthorityCheck: authorityCheck, Feature: a.Feature, Source: a.Source})
@@ -213,7 +213,7 @@ type decisionAnswerPayload struct {
 // As for any decision, a repeated press replays its receipt before any state
 // check; the entry is written before the card resolves, and a retried press
 // finds the entry already there, so a failed resolve never loses it.
-func (s *Service) answerMemoryProposal(ctx context.Context, c pa.Command, answer pa.PermissionAnswer, offer pa.PermissionOffer, a Authority) (pa.Receipt, error) {
+func answerMemoryProposal(s *Service, ctx context.Context, c pa.Command, answer pa.PermissionAnswer, offer pa.PermissionOffer, a Authority) (pa.Receipt, error) {
 	if answer.Text != "" || answer.OptionID != pa.MemorySaveOptionID && answer.OptionID != pa.MemorySkipOptionID {
 		return pa.Receipt{}, serviceFailure(pa.Invalid, "memory_answer")
 	}
@@ -241,7 +241,7 @@ func (s *Service) answerMemoryProposal(ctx context.Context, c pa.Command, answer
 		return pa.Receipt{}, err
 	}
 	if answer.OptionID == pa.MemorySaveOptionID {
-		if err = s.saveProposedMemory(ctx, c, offer, bot, a); err != nil {
+		if err = saveProposedMemory(s, ctx, c, offer, bot, a); err != nil {
 			return pa.Receipt{}, err
 		}
 		// Saving advanced the Bot's version; resolve against the current one.
@@ -249,7 +249,7 @@ func (s *Service) answerMemoryProposal(ctx context.Context, c pa.Command, answer
 			return pa.Receipt{}, err
 		}
 	}
-	if _, err = s.authorizeEffect(ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	resolved := offer
@@ -265,7 +265,7 @@ func (s *Service) answerMemoryProposal(ctx context.Context, c pa.Command, answer
 	return s.opts.Repository.Commit(ctx, m)
 }
 
-func (s *Service) saveProposedMemory(ctx context.Context, c pa.Command, offer pa.PermissionOffer, bot pa.Bot, a Authority) error {
+func saveProposedMemory(s *Service, ctx context.Context, c pa.Command, offer pa.PermissionOffer, bot pa.Bot, a Authority) error {
 	id := pa.MemoryProposalEntryID(offer.ID)
 	x, err := s.opts.Repository.Export(ctx, bot.Key)
 	if err != nil {
@@ -291,7 +291,7 @@ func (s *Service) saveProposedMemory(ctx context.Context, c pa.Command, offer pa
 	if err != nil {
 		return err
 	}
-	if _, err = s.authorizeEffect(ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
 		return err
 	}
 	_, err = s.opts.Memory.Save(ctx, MemoryWrite{Command: cmd, Entry: entry, ExpectedRevision: current.Revision})

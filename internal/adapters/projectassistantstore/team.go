@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/app/projectassistant/teampolicy"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -58,8 +59,8 @@ func (s *Store) CommitManaged(ctx context.Context, execution app.ManagerExecutio
 			}
 			manager.Bot = before.Bot
 		}
-		current := app.ManagerContext{Caller: manager.Bot, Grant: app.GrantFor(manager.Bot), Project: manager.Bot.Project}
-		if err = app.ConfirmManagerPlan(execution.Under, current); err != nil {
+		current := teampolicy.ManagerContext{Caller: manager.Bot, Grant: teampolicy.GrantFor(manager.Bot), Project: manager.Bot.Project}
+		if err = teampolicy.ConfirmManagerPlan(execution.Under, current); err != nil {
 			return err
 		}
 		turn, err := exchangeActive(manager, execution.Fence, execution.TurnID)

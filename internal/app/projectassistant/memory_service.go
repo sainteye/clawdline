@@ -26,7 +26,7 @@ func (s *Service) Forget(ctx context.Context, request ForgetRequest) (pa.MemoryR
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
-	if _, err = s.authorizeEffect(ctx, request.Command.Key, true, a); err != nil {
+	if _, err = authorizeEffect(s, ctx, request.Command.Key, true, a); err != nil {
 		return pa.MemoryRevision{}, err
 	}
 	return s.opts.Memory.Forget(ctx, request)
@@ -47,22 +47,22 @@ func (s *Service) UndoDream(ctx context.Context, command pa.Command, id string) 
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
-	if _, err = s.authorizeEffect(ctx, command.Key, true, a); err != nil {
+	if _, err = authorizeEffect(s, ctx, command.Key, true, a); err != nil {
 		return pa.MemoryRevision{}, err
 	}
 	return UndoDream(ctx, st, command, id)
 }
 
 func (s *Service) SaveMemory(ctx context.Context, request MemoryWrite) (pa.MemoryRevision, error) {
-	return s.saveMemory(ctx, request, pa.PersonMemorySource(request.Entry.ID))
+	return saveMemory(s, ctx, request, pa.PersonMemorySource(request.Entry.ID))
 }
 
 // SaveApprovedBotMemory saves a Bot's wording after the person approves it.
 func (s *Service) SaveApprovedBotMemory(ctx context.Context, request MemoryWrite) (pa.MemoryRevision, error) {
-	return s.saveMemory(ctx, request, pa.ApprovedBotMemorySource)
+	return saveMemory(s, ctx, request, pa.ApprovedBotMemorySource)
 }
 
-func (s *Service) saveMemory(ctx context.Context, request MemoryWrite, author string) (pa.MemoryRevision, error) {
+func saveMemory(s *Service, ctx context.Context, request MemoryWrite, author string) (pa.MemoryRevision, error) {
 	a, err := s.authorize(ctx, request.Command.Key, true)
 	if err != nil {
 		return pa.MemoryRevision{}, err
@@ -88,7 +88,7 @@ func (s *Service) saveMemory(ctx context.Context, request MemoryWrite, author st
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
-	if _, err = s.authorizeEffect(ctx, request.Command.Key, true, a); err != nil {
+	if _, err = authorizeEffect(s, ctx, request.Command.Key, true, a); err != nil {
 		return pa.MemoryRevision{}, err
 	}
 	return s.opts.Memory.Save(ctx, request)

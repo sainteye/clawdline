@@ -28,7 +28,7 @@ type queueEditor interface {
 
 func (s *Service) EditQueue(ctx context.Context, q QueueEditRequest) (pa.Receipt, error) {
 	// Queue editing is scoped to the human's own chat, not a hidden worker.
-	if _, background, err := s.backgroundChannel(ctx, q.Command.Key); err != nil {
+	if _, background, err := backgroundChannel(s, ctx, q.Command.Key); err != nil {
 		return pa.Receipt{}, err
 	} else if background {
 		return pa.Receipt{}, serviceFailure(pa.ScopeDenied, "queue_edit")
@@ -64,7 +64,7 @@ func (s *Service) EditQueue(ctx context.Context, q QueueEditRequest) (pa.Receipt
 		return pa.Receipt{}, serviceFailure(pa.Unsupported, "queue_edit")
 	}
 	check := func(ctx context.Context) error {
-		_, err := s.authorizeEffect(ctx, q.Command.Key, true, a)
+		_, err := authorizeEffect(s, ctx, q.Command.Key, true, a)
 		return err
 	}
 	return editor.EditQueue(ctx, q, check)
@@ -90,7 +90,7 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	r.setProject(a, bot.Project)
+	setProject(r, a, bot.Project)
 	if err := r.authorized(ctx, a.key, bot.Project); err != nil {
 		return pa.Receipt{}, err
 	}
@@ -121,7 +121,7 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 	var edited *pa.Message
 	switch q.Action {
 	case "begin", "save":
-		m, err := r.queueEditMessage(ctx, turn)
+		m, err := queueEditMessage(r, ctx, turn)
 		if err != nil {
 			return pa.Receipt{}, err
 		}
@@ -155,12 +155,12 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 	receipt, err := r.mutate(ctx, bot, Mutation{Command: q.Command, Turn: &turn, QueuedMessageEdit: edited,
 		Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: editID}, Events: events})
 	if err == nil && q.Action != "begin" {
-		r.kickLocked(a)
+		kickLocked(r, a)
 	}
 	return receipt, err
 }
 
-func (r *Engine) queueEditMessage(ctx context.Context, turn pa.Turn) (pa.Message, error) {
+func queueEditMessage(r *Engine, ctx context.Context, turn pa.Turn) (pa.Message, error) {
 	export, err := r.o.Repository.Export(ctx, turn.Fence.Key)
 	if err != nil {
 		return pa.Message{}, err

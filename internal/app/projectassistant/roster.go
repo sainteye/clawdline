@@ -89,7 +89,7 @@ func (r *RosterSubscription) Read(ctx context.Context, cursor string) (RosterRes
 
 func (s *Service) SubscribeRoster(ctx context.Context, request pa.RosterRequest) (*RosterSubscription, error) {
 	key := pa.BotKey{MachineID: request.MachineID}
-	a, err := s.readViewAuthority(ctx, key)
+	a, err := readViewAuthority(s, ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (s *Service) SubscribeRoster(ctx context.Context, request pa.RosterRequest)
 	}
 	binding := rosterBinding(a)
 	check := func(ctx context.Context) error {
-		current, err := s.readViewAuthority(ctx, key)
+		current, err := readViewAuthority(s, ctx, key)
 		if err != nil {
 			return err
 		}
@@ -170,7 +170,7 @@ func (s *Service) SubscribeRoster(ctx context.Context, request pa.RosterRequest)
 				return err
 			}
 			for _, id := range page.Identities {
-				current, err := s.readViewAuthority(ctx, id.Key)
+				current, err := readViewAuthority(s, ctx, id.Key)
 				if err != nil {
 					return err
 				}

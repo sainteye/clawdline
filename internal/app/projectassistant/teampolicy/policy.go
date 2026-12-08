@@ -1,10 +1,11 @@
-package projectassistant
+package teampolicy
 
 import (
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -38,15 +39,16 @@ type ManagerContext struct {
 	Project pa.ProjectScope
 }
 
-func (m ManagerContext) check() error {
+// Check validates that the manager context holds an enabled grant for the caller's project.
+func (m ManagerContext) Check() error {
 	if m.Grant.Bot != m.Caller.Key || !m.Grant.Enabled || m.Grant.Revision < 1 {
-		return serviceFailure(pa.ScopeDenied, "manage_team")
+		return policyFailure(pa.ScopeDenied, "manage_team")
 	}
 	if err := pa.ValidateScope(m.Project); err != nil {
 		return err
 	}
 	if m.Caller.Project != m.Project {
-		return serviceFailure(pa.ScopeDenied, "manage_team_project")
+		return policyFailure(pa.ScopeDenied, "manage_team_project")
 	}
 	return nil
 }
@@ -63,10 +65,10 @@ var managerRefused = []string{"manageTeam", "createdBy", "permission", "approval
 func CheckManagerFields(keys []string) error {
 	for _, k := range keys {
 		if slices.Contains(managerRefused, k) {
-			return serviceFailure(pa.ScopeDenied, "manager_field_"+k)
+			return policyFailure(pa.ScopeDenied, "manager_field_"+k)
 		}
 		if !slices.Contains(managerFields, k) && k != "botId" {
-			return serviceFailure(pa.Invalid, "manager_field")
+			return policyFailure(pa.Invalid, "manager_field")
 		}
 	}
 	return nil
@@ -116,39 +118,39 @@ type ManagerLimits struct {
 // manager asks first and works in Auto mode: a native mode is its agent's,
 // and Ask is the only approval policy whose meaning is the host's own.
 func PlanManagedCreate(m ManagerContext, req ManagedCreate, createdLive int, l ManagerLimits) (ManagedBotPlan, error) {
-	if err := m.check(); err != nil {
+	if err := m.Check(); err != nil {
 		return ManagedBotPlan{}, err
 	}
 	if l.MaxCreated < 1 {
-		return ManagedBotPlan{}, serviceFailure(pa.Invalid, "manager_limits")
+		return ManagedBotPlan{}, policyFailure(pa.Invalid, "manager_limits")
 	}
 	if createdLive < 0 || createdLive >= l.MaxCreated {
-		return ManagedBotPlan{}, serviceFailure(pa.CapacityFull, "manager_created")
+		return ManagedBotPlan{}, policyFailure(pa.CapacityFull, "manager_created")
 	}
 	src := m.Caller
 	if req.PermissionPolicy != "" && req.PermissionPolicy != src.PermissionPolicy {
-		return ManagedBotPlan{}, serviceFailure(pa.ScopeDenied, "manager_permission_ceiling")
+		return ManagedBotPlan{}, policyFailure(pa.ScopeDenied, "manager_permission_ceiling")
 	}
 	if req.Mode != "" && req.Mode != src.Mode {
-		return ManagedBotPlan{}, serviceFailure(pa.ScopeDenied, "manager_mode_ceiling")
+		return ManagedBotPlan{}, policyFailure(pa.ScopeDenied, "manager_mode_ceiling")
 	}
 	agent := req.Agent
 	if agent == "" {
 		agent = src.Agent
 	}
 	if !agent.Valid() {
-		return ManagedBotPlan{}, serviceFailure(pa.Invalid, "agent")
+		return ManagedBotPlan{}, policyFailure(pa.Invalid, "agent")
 	}
 	if agent != src.Agent {
 		if src.Mode != "" && src.Mode != pa.AutoMode {
-			return ManagedBotPlan{}, serviceFailure(pa.Unsupported, "manager_mode_compatibility")
+			return ManagedBotPlan{}, policyFailure(pa.Unsupported, "manager_mode_compatibility")
 		}
 		if src.PermissionPolicy != pa.Ask {
-			return ManagedBotPlan{}, serviceFailure(pa.Unsupported, "manager_policy_compatibility")
+			return ManagedBotPlan{}, policyFailure(pa.Unsupported, "manager_policy_compatibility")
 		}
 	}
 	if strings.TrimSpace(req.Name) == "" || !utf8.ValidString(req.Name) || utf8.RuneCountInString(req.Name) > pa.MaxNameRunes {
-		return ManagedBotPlan{}, serviceFailure(pa.Invalid, "name")
+		return ManagedBotPlan{}, policyFailure(pa.Invalid, "name")
 	}
 	if err := pa.ValidateAppearance(req.Appearance); err != nil {
 		return ManagedBotPlan{}, err
@@ -161,7 +163,7 @@ func PlanManagedCreate(m ManagerContext, req ManagedCreate, createdLive int, l M
 			return ManagedBotPlan{}, err
 		}
 		if project.MachineID != src.Key.MachineID || project.Kind == pa.PersonalWorkspace {
-			return ManagedBotPlan{}, serviceFailure(pa.ScopeDenied, "manager_folder")
+			return ManagedBotPlan{}, policyFailure(pa.ScopeDenied, "manager_folder")
 		}
 	}
 	return ManagedBotPlan{Project: project, Name: req.Name, Instructions: req.Instructions, Appearance: req.Appearance, Agent: agent, PermissionPolicy: src.PermissionPolicy, Mode: src.Mode, ManageTeam: src.ManageTeam, CreatedBy: src.Key, Under: m.Grant}, nil
@@ -186,17 +188,17 @@ func (m ManagerContext) CanManageBotSetup(target pa.Bot) bool {
 
 // CheckManagedEdit validates a proposal for the target Bot's editable setup.
 func CheckManagedEdit(m ManagerContext, target pa.Bot, e ManagedEdit) error {
-	if err := m.check(); err != nil {
+	if err := m.Check(); err != nil {
 		return err
 	}
 	if target.Key != e.Target || target.Key.BotID == "" {
-		return serviceFailure(pa.NotFound, "bot")
+		return policyFailure(pa.NotFound, "bot")
 	}
 	if !m.CanManageBotSetup(target) {
-		return serviceFailure(pa.ScopeDenied, "manager_target_project")
+		return policyFailure(pa.ScopeDenied, "manager_target_project")
 	}
 	if e.Name == nil && e.Instructions == nil && e.Appearance == nil && e.Hidden == nil {
-		return serviceFailure(pa.Invalid, "manager_nothing_to_change")
+		return policyFailure(pa.Invalid, "manager_nothing_to_change")
 	}
 	if e.Appearance != nil {
 		return pa.ValidateAppearance(*e.Appearance)
@@ -209,11 +211,20 @@ func CheckManagedEdit(m ManagerContext, target pa.Bot, e ManagedEdit) error {
 // one, still enabled, and the caller still in the same Project. Revoking the
 // switch while a card waits makes the late Allow change nothing.
 func ConfirmManagerPlan(under TeamManagerGrant, now ManagerContext) error {
-	if err := now.check(); err != nil {
+	if err := now.Check(); err != nil {
 		return err
 	}
 	if now.Grant.Bot != under.Bot || now.Project != under.Project || now.Grant.Revision != under.Revision || now.Grant.Enabled != under.Enabled {
-		return serviceFailure(pa.Revoked, "manage_team")
+		return policyFailure(pa.Revoked, "manage_team")
 	}
 	return nil
+}
+
+// DefaultManagerLimits is the registered manager bound (chat/manage.rs).
+func DefaultManagerLimits() ManagerLimits {
+	return ManagerLimits{MaxCreated: capacity.MaximumBotManagerCreated}
+}
+
+func policyFailure(code pa.ErrorCode, field string) error {
+	return &pa.Failure{Code: code, Field: field}
 }

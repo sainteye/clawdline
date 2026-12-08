@@ -10,8 +10,6 @@ internal/adapters/ownrecords	Task	44	100
 internal/adapters/transcript	LedgerState	49	100
 internal/app/orchestrator	Broker	40	179
 internal/app/orchestrator/brokerstate	Record	71	100
-internal/app/projectassistant	Engine	40	224
-internal/app/projectassistant	Service	40	105
 internal/daemon/sessions	Service	40	139
 internal/daemon/workv2	Service	40	146
 internal/transport/http/workv2	ItemWire	43	100

@@ -13,9 +13,9 @@ type AgentRestRepository interface {
 	AgentRest(context.Context, string, pa.Agent) (*pa.AgentRest, error)
 }
 
-func (r *Engine) checkAttemptBoundary(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, checkMemory bool) error {
+func checkAttemptBoundary(r *Engine, ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, checkMemory bool) error {
 	if t.Room != nil {
-		if err := r.admitRoomTurn(ctx, *t.Room); err != nil {
+		if err := admitRoomTurn(r, ctx, *t.Room); err != nil {
 			return err
 		}
 	}
@@ -43,7 +43,7 @@ func (r *Engine) checkAttemptBoundary(ctx context.Context, a *runtimeActor, bot 
 	if err := r.authorized(ctx, a.key, bot.Project); err != nil {
 		return err
 	}
-	_, current, err := r.currentForStart(ctx, a.key, bot, c)
+	_, current, err := currentForStart(r, ctx, a.key, bot, c)
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func (r *Engine) selectStep(ctx context.Context, bot pa.Bot, t pa.Turn) (selecte
 	return selectedFallbackStep{}, runtimeFailure(pa.Unsupported, "agents_resting_or_attempted")
 }
 
-func (r *Engine) appendAttempt(ctx context.Context, a *runtimeActor, t *pa.Turn, stage pa.AttemptStage, binding *pa.ExecutionBinding, rest *pa.AgentRest) error {
+func appendAttempt(r *Engine, ctx context.Context, a *runtimeActor, t *pa.Turn, stage pa.AttemptStage, binding *pa.ExecutionBinding, rest *pa.AgentRest) error {
 	if len(t.Attempts) == 0 {
 		return nil
 	}
@@ -191,7 +191,7 @@ func (r *Engine) appendAttempt(ctx context.Context, a *runtimeActor, t *pa.Turn,
 
 // Only this explicit provider guarantee can enter the no-send transition. It
 // is checked before Send is called, never in a Send/Wait/permission error path.
-func (r *Engine) refuseBeforeSend(ctx context.Context, a *runtimeActor, t *pa.Turn, binding pa.ExecutionBinding, err error) (bool, error) {
+func refuseBeforeSend(r *Engine, ctx context.Context, a *runtimeActor, t *pa.Turn, binding pa.ExecutionBinding, err error) (bool, error) {
 	if len(t.Attempts) == 0 {
 		return false, nil
 	}
@@ -260,7 +260,7 @@ func terminalQuota(t pa.Turn, err error) *TerminalQuotaFailure {
 // closeQuotaAttempt runs after confirmed native cleanup. It re-reads the
 // ledger because output, permissions and tool calls can arrive during Wait
 // or cleanup. The transition, revocation and login rest are one transaction.
-func (r *Engine) closeQuotaAttempt(ctx context.Context, a *runtimeActor, t *pa.Turn, binding pa.ExecutionBinding, reason ProviderFailureReason) (bool, error) {
+func closeQuotaAttempt(r *Engine, ctx context.Context, a *runtimeActor, t *pa.Turn, binding pa.ExecutionBinding, reason ProviderFailureReason) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.stopped.Load() || ctx.Err() != nil {
@@ -287,7 +287,7 @@ func (r *Engine) closeQuotaAttempt(ctx context.Context, a *runtimeActor, t *pa.T
 	}
 	f.Stage, f.Reason, f.Effect, f.CleanupConfirmed = pa.AttemptClosed, string(reason), "none", true
 	latest.Attempts = append(slices.Clone(latest.Attempts), f)
-	rest, err := r.attemptRest(ctx, bot, latest)
+	rest, err := attemptRest(r, ctx, bot, latest)
 	if err != nil {
 		return false, err
 	}
@@ -302,7 +302,7 @@ func (r *Engine) closeQuotaAttempt(ctx context.Context, a *runtimeActor, t *pa.T
 	return true, nil
 }
 
-func (r *Engine) attemptRest(ctx context.Context, bot pa.Bot, t pa.Turn) (*pa.AgentRest, error) {
+func attemptRest(r *Engine, ctx context.Context, bot pa.Bot, t pa.Turn) (*pa.AgentRest, error) {
 	store, ok := r.o.Repository.(AgentRestRepository)
 	if !ok {
 		return nil, runtimeFailure(pa.Unsupported, "agent_rests")
@@ -321,7 +321,7 @@ func (r *Engine) attemptRest(ctx context.Context, bot pa.Bot, t pa.Turn) (*pa.Ag
 
 // holdAttempt records cleanup knowledge without granting replay authority. It
 // never promotes a diagnostic provider category to no-effect evidence.
-func (r *Engine) holdAttempt(a *runtimeActor, turn pa.Turn, cause error, cleanup bool) error {
+func holdAttempt(r *Engine, a *runtimeActor, turn pa.Turn, cause error, cleanup bool) error {
 	if len(turn.Attempts) == 0 {
 		return nil
 	}
@@ -353,7 +353,7 @@ func (r *Engine) holdAttempt(a *runtimeActor, turn pa.Turn, cause error, cleanup
 		}
 		var rest *pa.AgentRest
 		if cleanup && terminalQuota(latest, cause) != nil {
-			rest, err = r.attemptRest(ctx, bot, latest)
+			rest, err = attemptRest(r, ctx, bot, latest)
 			if err != nil {
 				return err
 			}

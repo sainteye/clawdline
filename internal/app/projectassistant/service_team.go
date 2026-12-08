@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/projectassistant/teampolicy"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -24,7 +25,7 @@ type TeamTools interface {
 type ManagerExecution struct {
 	Fence                 pa.Fence
 	TurnID                string
-	Under                 TeamManagerGrant
+	Under                 teampolicy.TeamManagerGrant
 	TargetSettingsVersion int64
 	CreationProject       pa.ProjectScope
 }
@@ -43,7 +44,7 @@ type TeamRuntime interface{ TeamCoordinator() *TeamCoordinator }
 type TeamCoordinatorOptions struct {
 	Repository ManagedRepository
 	Projects   ProjectResolver
-	Check      func(context.Context, pa.Fence, string) (ManagerContext, error)
+	Check      func(context.Context, pa.Fence, string) (teampolicy.ManagerContext, error)
 	Clock      func() time.Time
 	ID         func() string
 	Review     func(context.Context, TeamPlan, ManagerExecution, func(context.Context, bool, pa.SourceStatus) error) error
@@ -90,44 +91,44 @@ func NewTeamCoordinator(o TeamCoordinatorOptions) (*TeamCoordinator, error) {
 	return &TeamCoordinator{o: o, pending: map[string]*teamPending{}}, nil
 }
 
-// ManagerContext validates the real running turn and its binding. Neither a
+// teampolicy.ManagerContext validates the real running turn and its binding. Neither a
 // peer Bot's review request nor a stale native session may manage the team.
-func (r *Engine) ManagerContext(ctx context.Context, fence pa.Fence, turnID string) (ManagerContext, error) {
+func (r *Engine) ManagerContext(ctx context.Context, fence pa.Fence, turnID string) (teampolicy.ManagerContext, error) {
 	bot, err := r.o.Repository.Bot(ctx, fence.Key)
 	if err != nil {
-		return ManagerContext{}, err
+		return teampolicy.ManagerContext{}, err
 	}
 	if err = r.authorized(ctx, bot.Key, bot.Project); err != nil {
-		return ManagerContext{}, err
+		return teampolicy.ManagerContext{}, err
 	}
 	c, err := r.o.Repository.Conversation(ctx, bot.Key, bot.ConversationID)
 	if err != nil {
-		return ManagerContext{}, err
+		return teampolicy.ManagerContext{}, err
 	}
 	t, err := r.o.Repository.Turn(ctx, bot.Key, turnID)
 	if err != nil {
-		return ManagerContext{}, err
+		return teampolicy.ManagerContext{}, err
 	}
 	b, err := r.o.Repository.Binding(ctx, bot.Key, fence.BindingID)
 	if err != nil {
-		return ManagerContext{}, err
+		return teampolicy.ManagerContext{}, err
 	}
 	if b.Revoked {
-		return ManagerContext{}, serviceFailure(pa.Revoked, "manager_binding")
+		return teampolicy.ManagerContext{}, serviceFailure(pa.Revoked, "manager_binding")
 	}
 	if currentFence(bot, c) != fence || t.Fence != fence || c.ActiveTurnID != turnID || t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
-		return ManagerContext{}, serviceFailure(pa.StaleGeneration, "manager_turn")
+		return teampolicy.ManagerContext{}, serviceFailure(pa.StaleGeneration, "manager_turn")
 	}
 	if pa.IsPeerRequest(t.Origin) {
-		return ManagerContext{}, serviceFailure(pa.ScopeDenied, "bot_request_tools")
+		return teampolicy.ManagerContext{}, serviceFailure(pa.ScopeDenied, "bot_request_tools")
 	}
 	if t.Room != nil {
-		if err = r.admitRoomTurn(ctx, *t.Room); err != nil {
-			return ManagerContext{}, err
+		if err = admitRoomTurn(r, ctx, *t.Room); err != nil {
+			return teampolicy.ManagerContext{}, err
 		}
 	}
-	m := ManagerContext{Caller: bot, Grant: GrantFor(bot), Project: bot.Project}
-	return m, m.check()
+	m := teampolicy.ManagerContext{Caller: bot, Grant: teampolicy.GrantFor(bot), Project: bot.Project}
+	return m, m.Check()
 }
 
 func (t *TeamCoordinator) Available(ctx context.Context, fence pa.Fence, turn string) error {
@@ -163,7 +164,7 @@ func (t *TeamCoordinator) projectFolder(ctx context.Context, scope pa.ProjectSco
 	return resolved.Directory
 }
 
-func (t *TeamCoordinator) managedTarget(ctx context.Context, m ManagerContext, key pa.BotKey) (pa.Bot, error) {
+func (t *TeamCoordinator) managedTarget(ctx context.Context, m teampolicy.ManagerContext, key pa.BotKey) (pa.Bot, error) {
 	if repo, ok := t.o.Repository.(backgroundOwnership); ok {
 		owner, err := repo.BackgroundOwner(ctx, key)
 		if err != nil {
@@ -237,7 +238,7 @@ func (t *TeamCoordinator) Plans(ctx context.Context, key pa.BotKey) ([]TeamPlan,
 	out := []TeamPlan{}
 	for _, p := range candidates {
 		m, err := t.o.Check(ctx, p.execution.Fence, p.execution.TurnID)
-		if err != nil || ConfirmManagerPlan(p.execution.Under, m) != nil {
+		if err != nil || teampolicy.ConfirmManagerPlan(p.execution.Under, m) != nil {
 			continue
 		}
 		if t.o.Review != nil {
@@ -276,7 +277,7 @@ func (t *TeamCoordinator) Decide(ctx context.Context, key pa.BotKey, id string, 
 	}
 	m, err := t.o.Check(ctx, p.execution.Fence, p.execution.TurnID)
 	if err == nil {
-		err = ConfirmManagerPlan(p.execution.Under, m)
+		err = teampolicy.ConfirmManagerPlan(p.execution.Under, m)
 	}
 	if err == nil {
 		err = check(ctx)
@@ -314,7 +315,7 @@ func (t *TeamCoordinator) Decide(ctx context.Context, key pa.BotKey, id string, 
 		}
 	}
 	// The repository repeats the grant/fence/count/target checks atomically.
-	_, err = t.o.Repository.CommitManaged(ctx, p.execution, p.mutation, DefaultManagerLimits().MaxCreated)
+	_, err = t.o.Repository.CommitManaged(ctx, p.execution, p.mutation, teampolicy.DefaultManagerLimits().MaxCreated)
 	if err != nil {
 		finish(teamOutcome{err: err})
 		return "", err
@@ -366,5 +367,5 @@ func (s *Service) AnswerTeamPlan(ctx context.Context, cmd pa.Command, id string,
 		_, err = s.Answer(ctx, cmd, pa.PermissionAnswer{Fence: card.Fence, TurnID: card.TurnID, OfferID: id, OptionID: option})
 		return state, err
 	}
-	return t.Decide(ctx, cmd.Key, id, allow, a.Source, func(ctx context.Context) error { _, err := s.authorizeEffect(ctx, cmd.Key, true, a); return err })
+	return t.Decide(ctx, cmd.Key, id, allow, a.Source, func(ctx context.Context) error { _, err := authorizeEffect(s, ctx, cmd.Key, true, a); return err })
 }

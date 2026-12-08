@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/app/projectassistant/teampolicy"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -26,7 +27,7 @@ func managedStoreFixture(t *testing.T) (*Store, pa.Bot, app.ManagerExecution) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, next, app.ManagerExecution{Fence: f, TurnID: "turn", Under: app.GrantFor(next)}
+	return s, next, app.ManagerExecution{Fence: f, TurnID: "turn", Under: teampolicy.GrantFor(next)}
 }
 func managedStoreCreate(manager pa.Bot, id string) app.Mutation {
 	b := manager

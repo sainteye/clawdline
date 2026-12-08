@@ -34,7 +34,7 @@ type SessionHandoff struct {
 	sharedMemory string
 }
 
-func (r *Engine) sharedMachineMemory(ctx context.Context, bot pa.Bot) string {
+func sharedMachineMemory(r *Engine, ctx context.Context, bot pa.Bot) string {
 	if r.o.SharedMemory == nil {
 		return ""
 	}
