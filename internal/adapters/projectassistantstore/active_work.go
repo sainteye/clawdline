@@ -131,8 +131,6 @@ func noteBackgroundOwner(ctx context.Context, tx *sql.Tx, owner pa.BotKey) error
 	return err
 }
 
-// SettledWorkRepairs finds existing projected links whose owner already
-// settled the broker obligation. Older failed projections carry no retry row.
 // WorkRepairStore runs read-side startup reconciliation queries for Bot work links.
 type WorkRepairStore struct {
 	reader *sql.DB
@@ -140,6 +138,8 @@ type WorkRepairStore struct {
 
 func NewWorkRepairStore(reader *sql.DB) *WorkRepairStore { return &WorkRepairStore{reader: reader} }
 
+// SettledWorkRepairs finds existing projected links whose owner already
+// settled the broker obligation. Older failed projections carry no retry row.
 func (s *WorkRepairStore) SettledWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT t.id

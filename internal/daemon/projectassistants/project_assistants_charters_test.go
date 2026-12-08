@@ -189,3 +189,27 @@ func TestProjectAssistantChartersListingOmitsPersonalWorkspaces(t *testing.T) {
 		t.Fatalf("listing: %+v", list.ProjectsWithoutCharter)
 	}
 }
+
+// Charter HTTP reads intentionally route through the query-only WAL reader pool
+// (projectAssistantCharterStore -> WithReader) so holding the single writer
+// connection does not stall committed charter reads.
+func TestCharterHTTPReadUsesWALReaderWhileWriterIsBusy(t *testing.T) {
+	f := newPAServerFixture(t, true)
+	f.enable(t)
+	m, p := f.key.MachineID, "project-wal"
+	paCharterWrite(t, f, "PUT", chartersPath+"/charter", f.lan, map[string]any{
+		"machine_id": m, "project_id": p, "idempotency_key": "wal-save-1", "expected_version": 0, "text": "WAL reader check.", "reason": "seed",
+	})
+	tx, err := f.s.store.ProjectAssistantDatabase().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(t.Context(), `CREATE TEMP TABLE _wal_hold(x INT)`); err != nil {
+		t.Fatal(err)
+	}
+	got := paCharterAnswer[contract.ProjectAssistantCharterResponse](t, f.request(t, "GET", chartersPath+"/charter?machine_id="+m+"&project_id="+p+"&version=0", f.readonly, nil))
+	if got.Version != 1 || got.Text != "WAL reader check." {
+		t.Fatalf("WAL reader read unexpected charter while writer busy: %+v", got)
+	}
+}
