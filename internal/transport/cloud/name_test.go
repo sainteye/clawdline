@@ -7,6 +7,7 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
+	"github.com/sainteye/clawdline/internal/transport/cloud/publish"
 )
 
 // A machine that has never been named must not publish a platform it is not.
@@ -91,10 +92,17 @@ func TestTheChosenNameOutranksTheRegisteredOneWhichOutranksTheHost(t *testing.T)
 // where a viewer would see it break: one snapshot carrying both fields.
 func TestTheDescriptorNeverNamesAPlatformThisMachineIsNot(t *testing.T) {
 	out := &collector{}
-	publisher := newPublisher(&fixedRouter{body: completeScan}, out)
-	publisher.MachineName = machineName(adaptercloud.Identity{}, cloudport.Settings{}, "", "linux")
-	publisher.Platform = "linux"
-	publisher.firstPass(context.Background())
+	p := &publish.Publisher{
+		Descriptor: publish.Descriptor{
+			MachineID:   "mac-01",
+			MachineName: machineName(adaptercloud.Identity{}, cloudport.Settings{}, "", "linux"),
+			Platform:    "linux",
+			Version:     "0.0.1-test",
+		},
+		Router:  &fixedRouter{body: completeScan},
+		Publish: out.publishFrame,
+	}
+	p.Pass(context.Background())
 
 	body := out.payload(t, "orch/mac-01")
 	machine, _ := body["machine"].(map[string]any)

@@ -1,9 +1,10 @@
-package cloud
+package publish
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"strings"
 	"testing"
 	"time"
@@ -178,8 +179,8 @@ func TestNativePermissionStatusRequiresExactOwnedProtocolOffer(t *testing.T) {
 }
 
 func TestStatusRelayFailureDoesNotBlockLegacyInventory(t *testing.T) {
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}}
-	p.Publish = func(_ context.Context, out Outbound) error {
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}}
+	p.Publish = func(_ context.Context, out cloudport.SnapshotFrame) error {
 		if strings.HasPrefix(out.Channel, "ss/") {
 			return errors.New("relay does not accept ss yet")
 		}
@@ -187,14 +188,14 @@ func TestStatusRelayFailureDoesNotBlockLegacyInventory(t *testing.T) {
 	}
 	reading := sessionReading{sessions: []map[string]any{{"id": "%19", "state": "idle"}}, at: json.RawMessage(`100`), complete: true}
 	p.publishStatuses(context.Background(), reading, []string{"%19"})
-	if p.unsent != 0 || p.published["status_snapshot"] != ([32]byte{}) {
-		t.Fatalf("status failure blocked legacy inventory: unsent=%d published=%v", p.unsent, p.published)
+	if p.index.unsent != 0 || p.index.published["status_snapshot"] != ([32]byte{}) {
+		t.Fatalf("status failure blocked legacy inventory: unsent=%d published=%v", p.index.unsent, p.index.published)
 	}
 }
 
 func TestStatusInventoryFollowsTheRows(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	reading := sessionReading{sessions: []map[string]any{{"id": "%19", "state": "idle"}}, at: json.RawMessage(`100`), complete: true}
 	p.publishStatuses(context.Background(), reading, []string{"%19"})
 	channels := c.channels()
@@ -215,7 +216,7 @@ func TestStatusInventoryFollowsTheRows(t *testing.T) {
 // its nine idle neighbours a frame each every fifteen seconds.
 func TestStatusNotifiesOneMachineListReadWhenOnlyItsWorkLineChanges(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	row := map[string]any{"id": "%19", "state": "working", "line": "private first line"}
 	reading := sessionReading{sessions: []map[string]any{row}, at: json.RawMessage(`100`), complete: true}
 	p.publishStatuses(context.Background(), reading, []string{"%19"})
@@ -257,7 +258,7 @@ func TestStatusNotifiesOneMachineListReadWhenOnlyItsWorkLineChanges(t *testing.T
 // them again.
 func TestStatusNotifiesOneMachineListReadWhenItsTitleSettles(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	row := map[string]any{"id": "%19", "state": "working"}
 	reading := sessionReading{sessions: []map[string]any{row}, at: json.RawMessage(`100`), complete: true}
 	p.publishStatuses(context.Background(), reading, []string{"%19"})
@@ -283,7 +284,7 @@ func TestStatusNotifiesOneMachineListReadWhenItsTitleSettles(t *testing.T) {
 
 func TestBotDispatchNameRefreshesOnlyTheAuthorizedListPresentation(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	row := map[string]any{"id": "%19", "state": "working", "label": "Restore drafts", "bot_dispatch": map[string]any{}}
 	reading := sessionReading{sessions: []map[string]any{row}, at: json.RawMessage(`100`), complete: true}
 	p.publishStatuses(context.Background(), reading, []string{"%19"})
@@ -310,7 +311,7 @@ func TestBotDispatchNameRefreshesOnlyTheAuthorizedListPresentation(t *testing.T)
 // cwd does, and like the cwd it never rides on ss/.
 func TestStatusNotifiesOneMachineListReadWhenItsProjectKeySettles(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	row := map[string]any{"id": "%19", "state": "working", "cwd": "/private/project/sub"}
 	reading := sessionReading{sessions: []map[string]any{row}, at: json.RawMessage(`100`), complete: true}
 	p.publishStatuses(context.Background(), reading, []string{"%19"})
@@ -335,7 +336,7 @@ func TestStatusNotifiesOneMachineListReadWhenItsProjectKeySettles(t *testing.T) 
 // ticked (2026-10-16). Whatever the card draws from the menu wakes the list.
 func TestStatusNotifiesOneMachineListReadWhenABoxIsTicked(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	menu := func(ticked bool) map[string]any {
 		return map[string]any{"question": "private question", "options": []any{
 			map[string]any{"n": float64(1), "label": "private alpha", "can": true, "selected": true, "checked": false},
@@ -366,7 +367,7 @@ func TestStatusNotifiesOneMachineListReadWhenABoxIsTicked(t *testing.T) {
 
 func TestStatusNotifiesOneMachineListReadWhenItsRoleAppears(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	row := map[string]any{"id": "%19", "state": "idle"}
 	reading := sessionReading{sessions: []map[string]any{row}, at: json.RawMessage(`100`), complete: true}
 	p.publishStatuses(context.Background(), reading, []string{"%19"})
@@ -395,7 +396,7 @@ func TestStatusNotifiesOneMachineListReadWhenItsRoleAppears(t *testing.T) {
 // pass, so this is the property that had to be proved again.
 func TestARetainedStatusRowOfAnotherSetCannotSatisfyTheMarker(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	first := "0123456789abcdef0123456789abcdef"
 	second := "fedcba9876543210fedcba9876543210"
 	alive := map[string]any{"id": "%19", "state": "idle", "execution_generation": first,
@@ -447,7 +448,7 @@ func TestARetainedStatusRowOfAnotherSetCannotSatisfyTheMarker(t *testing.T) {
 // went away.
 func TestAReturningSessionIsStatedAgainRatherThanLeftToTheRelay(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	row := map[string]any{"id": "%19", "state": "idle", "execution_generation": "0123456789abcdef0123456789abcdef",
 		"source": map[string]any{"freshness": "current", "observed_at": float64(90), "provenance": "tmux"}}
 	other := map[string]any{"id": "%20", "state": "idle"}
@@ -467,8 +468,8 @@ func TestAReturningSessionIsStatedAgainRatherThanLeftToTheRelay(t *testing.T) {
 
 func TestStatusCarriesOnlyExistingTaskAndEpicAncestry(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish,
-		tasks: []map[string]any{{"child": map[string]any{"terminalId": "child"}, "root": map[string]any{"terminalId": "root"}}}}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish,
+		tasks: TaskCache{tasks: []map[string]any{{"child": map[string]any{"terminalId": "child"}, "root": map[string]any{"terminalId": "root"}}}}}
 	reading := sessionReading{sessions: []map[string]any{
 		{"id": "root", "sessionId": "root-conversation", "state": "working", "machine_scope": true},
 		{"id": "child", "state": "working", "label": "private child title"},
@@ -546,8 +547,8 @@ func TestPublishedStatusUsesTaskConversationWhenProjectedTaskHasNoRootLink(t *te
 		"child": map[string]any{"terminalId": "child"},
 		"root":  map[string]any{"sessionId": "root-conversation", "terminalId": ""},
 	}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish,
-		taskRows: []map[string]any{task}, tasks: []map[string]any{cloudTaskProjection(task)}}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish,
+		tasks: TaskCache{rows: []map[string]any{task}, tasks: []map[string]any{cloudTaskProjection(task)}}}
 	reading := sessionReading{sessions: []map[string]any{
 		{"id": "root", "sessionId": "root-conversation", "state": "working"},
 		{"id": "child", "state": "working"},
@@ -560,7 +561,7 @@ func TestPublishedStatusUsesTaskConversationWhenProjectedTaskHasNoRootLink(t *te
 
 func TestTaskAncestryArrivingAfterTheSessionSetStartsANewStatusPass(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	reading := sessionReading{sessions: []map[string]any{
 		{"id": "root", "state": "working", "execution_generation": "0123456789abcdef0123456789abcdef"},
 		{"id": "child", "state": "working", "execution_generation": "abcdef0123456789abcdef0123456789"},
@@ -572,7 +573,7 @@ func TestTaskAncestryArrivingAfterTheSessionSetStartsANewStatusPass(t *testing.T
 	}
 
 	c.reset()
-	p.tasks = []map[string]any{{
+	p.tasks.tasks = []map[string]any{{
 		"child": map[string]any{"terminalId": "child"},
 		"root":  map[string]any{"terminalId": "root"},
 	}}
@@ -588,7 +589,7 @@ func TestTaskAncestryArrivingAfterTheSessionSetStartsANewStatusPass(t *testing.T
 
 func TestStatusInventoryPublishesAnEmptySet(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	p.publishStatuses(context.Background(), sessionReading{at: json.RawMessage(`100`), complete: true}, nil)
 	channels := c.channels()
 	if len(channels) != 1 || channels[0] != "ss/mac_a/"+InventorySessionID {
@@ -605,7 +606,7 @@ func TestStatusInventoryPublishesAnEmptySet(t *testing.T) {
 
 func TestPartialScanPublishesHealthyRowsAndRetainsUnobservedSessions(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	old := map[string]any{"id": "old", "backend": "ps", "state": "idle", "execution_generation": strings.Repeat("a", 32),
 		"source": map[string]any{"freshness": "current", "observed_at": float64(100), "provenance": "ps"}}
 	complete := sessionReading{sessions: []map[string]any{old}, at: json.RawMessage(`100`), complete: true}
@@ -636,7 +637,7 @@ func TestPartialScanPublishesHealthyRowsAndRetainsUnobservedSessions(t *testing.
 
 func TestAuthoritativeEmptyScanPublishesACompleteStatusBarrier(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	p.publishStatuses(context.Background(), sessionReading{at: json.RawMessage(`100`), emptyAuthoritative: true}, nil)
 	if got := c.payload(t, "ss/mac_a/"+InventorySessionID); got["complete"] != true {
 		t.Fatalf("authoritative empty scan did not establish completeness: %v", got)
@@ -659,7 +660,7 @@ func TestAScanTurnedOffStillPublishesTheStatusSet(t *testing.T) {
 	}
 	off := read(`[{"source":"iterm","complete":false,"disabled":"setting"},{"source":"ps","complete":true},{"source":"tmux","complete":true}]`)
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	p.publishStatuses(context.Background(), off, off.ids)
 	if got := c.payload(t, "ss/mac_a/"+InventorySessionID); got["complete"] != true {
 		t.Fatalf("a scan with iTerm2 turned off published no complete status set: %v", c.channels())
@@ -675,7 +676,7 @@ func TestAScanTurnedOffStillPublishesTheStatusSet(t *testing.T) {
 // A changed wait must still tell an already open fleet list to read it again.
 func TestCallbackWaitChangesRefreshOnlyTheListPresentation(t *testing.T) {
 	c := &collector{}
-	p := &Publisher{MachineID: "mac_a", published: map[string][32]byte{}, sent: map[string]time.Time{}, Publish: c.publish}
+	p := &Publisher{Descriptor: Descriptor{MachineID: "mac_a"}, index: SnapshotIndex{published: map[string][32]byte{}, sent: map[string]time.Time{}}, Publish: c.publish}
 	row := map[string]any{"id": "%19", "state": "idle", "work_state": "waiting_session"}
 	reading := sessionReading{sessions: []map[string]any{row}, at: json.RawMessage(`100`), complete: true}
 	p.publishStatuses(context.Background(), reading, []string{"%19"})

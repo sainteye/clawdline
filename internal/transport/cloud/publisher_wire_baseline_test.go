@@ -11,6 +11,8 @@ import (
 	"fmt"
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
+	"github.com/sainteye/clawdline/internal/transport/cloud/publish"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -182,9 +184,6 @@ func TestPublisherWireBaseline(t *testing.T) {
 			}
 			body := scanOf(0, rows)
 			p := drivenPublisher(&collector{}, &body, &now)
-			p.published = map[string][32]byte{}
-			p.sent = map[string]time.Time{}
-			p.inventoried = map[string]inventoriedRow{}
 			tr, e := adaptercloud.New(adaptercloud.Options{RelayURL: url, NetDial: r.dial, Token: &adaptercloud.TokenSource{Client: adaptercloud.NewAccountClient(r.server.URL), Credential: "credential"}, Identity: adaptercloud.Identity{AccountID: "usr_test", MachineID: "mac-01", MachineCredential: "credential"}, Signer: signer, Spool: spool, Replay: domaincloud.NewReplayWindow(0), ContentKey: key, Jitter: func() float64 { return 0.5 }, OnAck: func(a adaptercloud.AckFrame) { p.Acked(a.Ch, a.Fanout) }, OnSettled: func(_ string, seq uint64, kind adaptercloud.SettleKind) {
 				if kind != adaptercloud.SettleDelivered {
 					t.Errorf("non-delivery settlement: %v", kind)
@@ -208,18 +207,18 @@ func TestPublisherWireBaseline(t *testing.T) {
 			relay := &Relay{Transport: tr, Spool: spool, MachineID: "mac-01", Signer: signer, Secret: key}
 			var passes, generated, accepted int
 			var passNS, passCompletionNS []int64
-			p.Publish = func(ctx context.Context, out Outbound) error {
+			p.Publish = func(ctx context.Context, out cloudport.SnapshotFrame) error {
 				generated++
 				expectedMu.Lock()
 				defer expectedMu.Unlock()
 				start := time.Now()
-				seq, err := relay.PublishTracked(ctx, out)
+				seq, err := relay.PublishTracked(ctx, Outbound{Channel: out.Channel, Class: out.Class, Payload: out.Payload})
 				result.SealNS = append(result.SealNS, time.Since(start).Nanoseconds())
 				if err != nil {
 					return err
 				}
 				out.Payload = append([]byte(nil), out.Payload...)
-				expectedPublications = append(expectedPublications, publication{seq, out})
+				expectedPublications = append(expectedPublications, publication{seq, Outbound{Channel: out.Channel, Class: out.Class, Payload: out.Payload}})
 				accepted++
 				result.PlaintextBytes += int64(len(out.Payload))
 				return nil
@@ -231,8 +230,8 @@ func TestPublisherWireBaseline(t *testing.T) {
 				p.Pass(ctx)
 				passes++
 				passNS = append(passNS, time.Since(start).Nanoseconds())
-				if p.unsent != 0 || generated != accepted {
-					t.Fatalf("Publisher refused publications: %d", p.unsent)
+				if generated != accepted {
+					t.Fatalf("Publisher refused publications: generated=%d accepted=%d", generated, accepted)
 				}
 				for j := before; j < accepted; j++ {
 					select {
@@ -281,7 +280,7 @@ func TestPublisherWireBaseline(t *testing.T) {
 			r.mu.Unlock()
 			wallStart, cpuStart := time.Now(), wireBenchCPU(t)
 			for i := 0; i < s.ops; i++ {
-				now = now.Add(SnapshotInterval)
+				now = now.Add(publish.SnapshotInterval)
 				row := &rows[i%len(rows)]
 				if row.state == "working" {
 					row.state = "waiting"

@@ -19,4 +19,4 @@ internal/app/taskresources/service.go	1098
 internal/domain/session/menu.go	1044
 internal/domain/work/board.go	1017
 internal/domain/work/proposals.go	1200
-internal/transport/cloud/link.go	1457
+internal/transport/cloud/link.go	1397

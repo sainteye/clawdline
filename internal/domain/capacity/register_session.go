@@ -62,7 +62,7 @@ func sessionBounds() []Entry {
 			Name: SessionNoMovement, Class: Cache, Unit: Seconds,
 			Limit: 1800, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.SessionNoMovementSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/publish.SessionNoMovementSecondsLimit"},
 		},
 		{
 			// The live tasks one waiting Session row names. The first ones in

@@ -1,10 +1,11 @@
-package cloud
+package publish
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net/http"
 	"sort"
 	"strings"
@@ -12,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/contract"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
@@ -330,7 +330,7 @@ func TestTheTaskListIsSentOnChangeAndKeptThroughAFailedRead(t *testing.T) {
 	if len(out.channels()) != 0 {
 		t.Errorf("a failed task read republished: %v", out.channels())
 	}
-	if len(publisher.tasks) != 1 {
+	if len(publisher.tasks.tasks) != 1 {
 		t.Errorf("a failed task read dropped the list a viewer holds: %v", publisher.tasks)
 	}
 
@@ -430,8 +430,8 @@ func TestTheTaskListIsReadWhenSomethingMovedItAndNotOnEveryPass(t *testing.T) {
 	router.set("/v1/orchestrator/tasks", `{}`, http.StatusInternalServerError)
 	wrote()
 	tick()
-	if reads() != 4 || len(publisher.tasks) != 1 {
-		t.Errorf("a failed read: %d reads, %d records held", reads(), len(publisher.tasks))
+	if reads() != 4 || len(publisher.tasks.tasks) != 1 {
+		t.Errorf("a failed read: %d reads, %d records held", reads(), len(publisher.tasks.tasks))
 	}
 	router.set("/v1/orchestrator/tasks", tasksBody(live), 0)
 	tick()
@@ -547,10 +547,6 @@ type measuredPass struct {
 
 func measurePass(t *testing.T, sessions, tasks string) measuredPass {
 	t.Helper()
-	spool, err := adaptercloud.NewSpool(adaptercloud.DefaultSpoolLimits(), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	signer, err := domaincloud.NewDeviceKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -559,34 +555,36 @@ func measurePass(t *testing.T, sessions, tasks string) measuredPass {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The transport is never run: Publish reserves, seals and hands the row to
-	// the spool, and the spool's drain worker is what would write it.
-	relay := &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "mac-01", Signer: signer, Secret: secret}
 	var m measuredPass
-	first := spool.NextSequence()
+	var seq uint64
 	publisher := newPublisher(newPathRouter(sessions, tasks), &collector{})
-	publisher.Publish = func(ctx context.Context, out Outbound) error {
-		m.passPlain += len(out.Payload)
-		if strings.HasPrefix(out.Channel, "orch/") {
-			m.orchPlain = len(out.Payload)
+	publisher.Publish = func(_ context.Context, out cloudport.SnapshotFrame) error {
+		seq++
+		env, err := domaincloud.Seal(out.Payload, domaincloud.SealParams{
+			Ch: out.Channel, Seq: seq, Ts: uint64(time.Now().UnixMilli()),
+			Class: domaincloud.Class(out.Class), KeyID: domaincloud.MasterKeyID,
+			Sender: "mac-01", Key: secret, Signer: signer,
+		})
+		if err != nil {
+			return err
 		}
-		return relay.Publish(ctx, out)
-	}
-	publisher.firstPass(context.Background())
-	for seq := first; seq < spool.NextSequence(); seq++ {
-		row, ok := spool.Row(seq)
-		if !ok {
-			continue
+		sealed, err := json.Marshal(env)
+		if err != nil {
+			return err
 		}
 		m.envelopes++
-		m.passSealed += len(row.Sealed)
-		if row.Channel == adaptercloud.SpoolChannelOrch {
-			m.orchSealed = len(row.Sealed)
+		m.passPlain += len(out.Payload)
+		m.passSealed += len(sealed)
+		if strings.HasPrefix(out.Channel, "orch/") {
+			m.orchPlain = len(out.Payload)
+			m.orchSealed = len(sealed)
 		}
+		return nil
 	}
-	if len(publisher.tasks) > 0 {
-		m.tasksBytes = len(mustJSON(publisher.tasks))
-		m.projectedRow = m.tasksBytes / len(publisher.tasks)
+	publisher.firstPass(context.Background())
+	if len(publisher.tasks.tasks) > 0 {
+		m.tasksBytes = len(mustJSON(publisher.tasks.tasks))
+		m.projectedRow = m.tasksBytes / len(publisher.tasks.tasks)
 	}
 	m.routeBody = len(tasks)
 	return m
@@ -665,30 +663,16 @@ func TestMeasureTheOrchSnapshotThroughTheRelay(t *testing.T) {
 // last hop of the signal: the broker tells the HTTP server, the server tells
 // the link, and the link is what the publisher asks. A publisher built without
 // it reads the route on every pass, so the wiring is asserted and not assumed.
-func TestTheLinkTellsItsPublisherWhenTheTaskListMoved(t *testing.T) {
-	dir := t.TempDir()
-	// Production settings and an enrolled identity, which is what it takes to
-	// reach `wire`. Nothing here dials: that is `Run`.
-	writeSettings(t, dir, `{"cloud_enabled":true}`)
-	writeIdentity(t, dir, "")
-	link, err := openTestLinkOnly(LinkOptions{Dir: dir})
-	if err != nil {
-		t.Fatalf("open: %v", err)
+func TestPublisherTaskListChangedSignalIsTakenOnce(t *testing.T) {
+	p := newPublisher(&fixedRouter{body: completeScan}, &collector{})
+	if p.takeTaskListMoved() {
+		t.Error("a publisher nobody has notified says the list moved")
 	}
-	if link.publisher == nil {
-		t.Fatalf("the link built no publisher: %s", link.Status().LastError)
-	}
-	if link.publisher.TaskListMoved == nil {
-		t.Fatal("the publisher was not given the signal, so it would read its own task list on every five-second pass")
-	}
-	if link.publisher.TaskListMoved() {
-		t.Error("a link nobody has written to says the list moved")
-	}
-	link.TaskListChanged()
-	if !link.publisher.TaskListMoved() {
+	p.TaskListChanged()
+	if !p.takeTaskListMoved() {
 		t.Error("a committed write did not reach the publisher")
 	}
-	if link.publisher.TaskListMoved() {
+	if p.takeTaskListMoved() {
 		t.Error("the fact was not taken: every later pass would read the list again")
 	}
 }

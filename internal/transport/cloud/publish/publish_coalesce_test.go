@@ -1,4 +1,4 @@
-package cloud
+package publish
 
 import (
 	"context"
@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 )
 
 // workingRow is one working Session as the shared list states it.
@@ -77,11 +75,11 @@ func TestUnsubscribedRichRowsCoalesceVolatileUpdatesUntilTheNextProbe(t *testing
 	body := scanOf(0, []workingRow{row})
 	out := &collector{}
 	p := drivenPublisher(out, &body, &now)
-	link := &Link{publisher: p}
 	channel, light := "s/mac-01/%257", "ss/mac-01/%257"
 	p.firstPass(ctx)
 	ack := func(seq uint64, fanout int) {
-		link.publicationAcked(adaptercloud.AckFrame{Ch: channel, Seq: seq, Status: adaptercloud.AckDelivered, Fanout: fanout})
+		p.Acked(channel, fanout)
+		p.RichRowAcked(channel, seq, fanout)
 	}
 	ack(10, 0)
 	step := func(seconds int) {

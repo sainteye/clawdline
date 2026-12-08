@@ -1,4 +1,4 @@
-package cloud
+package publish
 
 import (
 	"encoding/json"

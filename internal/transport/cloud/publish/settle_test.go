@@ -1,4 +1,4 @@
-package cloud
+package publish
 
 import (
 	"context"
@@ -117,15 +117,15 @@ func TestOneSessionRowIsStatedNowEvenUnchanged(t *testing.T) {
 }
 
 func TestSessionRowQueueFullDoesNotConsumeRateLimit(t *testing.T) {
-	publisher := &Publisher{running: true, rowAsked: make(map[string]time.Time), rows: make(chan rowAsk, 1)}
-	publisher.rows <- rowAsk{}
+	publisher := &Publisher{sched: Scheduler{running: true, rowAsked: make(map[string]time.Time), rows: make(chan rowAsk, 1)}}
+	publisher.sched.rows <- rowAsk{}
 	for i := 0; i < 2; i++ {
 		_, refusal := publisher.StateRow(context.Background(), "viewer-01", "%19")
 		if refusal == nil || refusal.Code != "cloud_read_busy" || refusal.Field != "session_row_queue_full" {
 			t.Fatalf("attempt %d returned %+v while the queue was full", i+1, refusal)
 		}
 	}
-	<-publisher.rows
+	<-publisher.sched.rows
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	result := make(chan *cloudops.Refusal, 1)
@@ -134,7 +134,7 @@ func TestSessionRowQueueFullDoesNotConsumeRateLimit(t *testing.T) {
 		result <- refusal
 	}()
 	select {
-	case ask := <-publisher.rows:
+	case ask := <-publisher.sched.rows:
 		ask.answer <- snapshotResult{}
 	case <-ctx.Done():
 		t.Fatal("a new request could not enter the queue after it drained")
@@ -230,7 +230,7 @@ func TestATaskChangePublishesSessionWorkBeforeThePollingPass(t *testing.T) {
 	p.Every = time.Hour
 	var reads atomic.Int32
 	p.Fresh = func(context.Context) ([]byte, bool) { reads.Add(1); return []byte(after), true }
-	link := &Link{publisher: p}
+	// TaskListChanged notifies Publisher directly.
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { _ = p.Run(ctx); close(done) }()
@@ -240,10 +240,11 @@ func TestATaskChangePublishesSessionWorkBeforeThePollingPass(t *testing.T) {
 		t.Fatal("control: an unchanged list was refreshed")
 	}
 	out.reset()
-	link.TaskListChanged()
-	link.TaskListChanged()
+	taskReadsBefore := p.tasks.reads.Load()
+	p.TaskListChanged()
+	p.TaskListChanged()
 	waitFor(t, "task change publication", func() bool { return strings.Contains(strings.Join(out.channels(), " "), "s/mac-01/%2520") })
-	if !link.takeTaskListMoved() {
-		t.Fatal("task list dirty signal was lost")
+	if p.tasks.reads.Load() <= taskReadsBefore {
+		t.Fatal("task list dirty signal did not trigger a task list re-read")
 	}
 }

@@ -461,10 +461,10 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 	reload := func() error {
 		mu.Lock()
 		defer mu.Unlock()
-		// Close enrollment entry points before retiring the previous line or
-		// publishing a replacement Link so HTTP routes never pair a new Link
-		// with an old enrollment authority.
+		// Close enrollment and publisher entry points before retiring the previous
+		// line or publishing a replacement Link.
 		cloud.SetEnrollment(nil)
+		cloud.SetPublishService(nil)
 		if stop != nil {
 			stop()
 			for _, w := range []struct {
@@ -540,6 +540,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, 
 		defer mu.Unlock()
 		cloud.SetPeerService(nil)
 		cloud.SetEnrollment(nil)
+		cloud.SetPublishService(nil)
 		if stop != nil {
 			stop()
 		}
@@ -572,6 +573,7 @@ func syncCloudSubsystems(link *cloudtransport.Link, enroll *cloudwiring.Enrollme
 	if link == nil {
 		cloud.SetPeerService(nil)
 		cloud.SetEnrollment(nil)
+		cloud.SetPublishService(nil)
 		return
 	}
 	if link.Enabled() && enroll != nil {
@@ -581,6 +583,13 @@ func syncCloudSubsystems(link *cloudtransport.Link, enroll *cloudwiring.Enrollme
 		})
 	} else {
 		cloud.SetEnrollment(nil)
+	}
+	if pub := cloudwiring.NewPublisher(link); pub != nil {
+		link.SetPublishIngress(pub)
+		cloud.SetPublishService(pub)
+	} else {
+		link.SetPublishIngress(nil)
+		cloud.SetPublishService(nil)
 	}
 	peerSvc := cloudwiring.NewPeerService(link.PeerRuntime(), cloudport.PeerHooks{
 		Receipts: cloud.PeerReceipts(), AdmitTarget: srv.AdmitExecutionTarget,

@@ -3,7 +3,6 @@ package cloud
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"testing"
@@ -11,6 +10,8 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
+	"github.com/sainteye/clawdline/internal/transport/cloud/publish"
 )
 
 // efficiencyMeter exercises real reservation, encryption/signing, envelope
@@ -18,15 +19,15 @@ import (
 // settlement is synchronous and synthetic, NOT a measured relay receipt.
 type efficiencyMeter struct {
 	relay                                    *Relay
-	publisher                                *Publisher
+	publisher                                *publish.Publisher
 	fanout                                   int
 	reads, frames, plain, sealed, wire, acks int64
 	relayNS, drainNS, ackNS                  int64
 }
 
-func (m *efficiencyMeter) publish(ctx context.Context, out Outbound) error {
+func (m *efficiencyMeter) publish(ctx context.Context, out cloudport.SnapshotFrame) error {
 	start := time.Now()
-	_, err := m.relay.PublishTracked(ctx, out)
+	_, err := m.relay.PublishTracked(ctx, Outbound{Channel: out.Channel, Class: out.Class, Payload: out.Payload})
 	m.relayNS += time.Since(start).Nanoseconds()
 	if err != nil {
 		return err
@@ -117,10 +118,7 @@ func BenchmarkPublisherEfficiency(b *testing.B) {
 				}
 				p.Sessions = func(context.Context) ([]byte, bool) { m.reads++; return body, true }
 				p.Publish = m.publish
-				p.firstPass(ctx)
-				if p.unsent != 0 {
-					b.Fatalf("warm-up refused %d publications", p.unsent)
-				}
+				p.Pass(ctx)
 				// Advance past the warm receipt's timestamp so zero fanout
 				// is newer than the last viewer evidence on an unwatched pass.
 				if workload.unwatched {
@@ -130,18 +128,14 @@ func BenchmarkPublisherEfficiency(b *testing.B) {
 				m.reads, m.frames, m.plain, m.sealed, m.wire, m.acks, m.relayNS, m.drainNS, m.ackNS = 0, 0, 0, 0, 0, 0, 0, 0, 0
 				b.StartTimer()
 				for step := 1; step <= 60; step++ {
-					now = now.Add(SnapshotInterval)
+					now = now.Add(publish.SnapshotInterval)
 					body = bodies[step]
 					start := time.Now()
 					if workload.restate {
-						p.restatePass(ctx)
-					} else {
-						p.Pass(ctx)
+						p.RestateContentKey()
 					}
+					p.Pass(ctx)
 					latencies = append(latencies, time.Since(start).Nanoseconds())
-					if p.unsent != 0 {
-						b.Fatalf("pass %d refused %d publications", step, p.unsent)
-					}
 				}
 				b.StopTimer()
 				total.reads += m.reads
@@ -169,39 +163,6 @@ func BenchmarkPublisherEfficiency(b *testing.B) {
 				b.ReportMetric(float64(metric.value)/passes, metric.name)
 			}
 			b.ReportAllocs()
-		})
-	}
-}
-
-// BenchmarkPublisherEncoding isolates repeatable serialization stages from
-// one synthetic row. These are component costs, not additive pass accounting.
-func BenchmarkPublisherEncoding(b *testing.B) {
-	var root struct {
-		Sessions []map[string]any `json:"sessions"`
-	}
-	body := scanOf(0, []workingRow{{id: "%10", state: "working", verb: "Thinking", activity: 100, tokens: 50, agents: 2}})
-	if err := json.Unmarshal(body, &root); err != nil {
-		b.Fatal(err)
-	}
-	row := root.Sessions[0]
-	for _, name := range []string{"wire_body", "identity", "steady", "parse_list"} {
-		b.Run(name, func(b *testing.B) {
-			b.ReportAllocs()
-			for i := 0; i < b.N; i++ {
-				switch name {
-				case "wire_body":
-					_ = mustJSON(map[string]any{"session": row, "at": json.RawMessage(`1000`), "scan": json.RawMessage(`{"complete":true}`)})
-				case "identity":
-					_ = mustJSON(withoutFreshness(row))
-				case "steady":
-					_ = mustJSON(volatileFree(withoutFreshness(row)))
-				case "parse_list":
-					var value map[string]any
-					if err := json.Unmarshal(body, &value); err != nil {
-						b.Fatal(err)
-					}
-				}
-			}
 		})
 	}
 }

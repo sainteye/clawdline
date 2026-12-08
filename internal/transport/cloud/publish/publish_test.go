@@ -1,8 +1,9 @@
-package cloud
+package publish
 
 import (
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"net/http"
 	"sort"
 	"strings"
@@ -12,6 +13,12 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 )
+
+type routerFunc func(context.Context, cloudops.LocalRequest) (cloudops.LocalResponse, error)
+
+func (f routerFunc) Do(ctx context.Context, req cloudops.LocalRequest) (cloudops.LocalResponse, error) {
+	return f(ctx, req)
+}
 
 // A fake local router that answers one canned `/v1/sessions` body.
 type fixedRouter struct {
@@ -41,10 +48,10 @@ func (r *fixedRouter) set(body string) {
 // A collector standing in for the relay.
 type collector struct {
 	mu  sync.Mutex
-	out []Outbound
+	out []cloudport.SnapshotFrame
 }
 
-func (c *collector) publish(_ context.Context, out Outbound) error {
+func (c *collector) publish(_ context.Context, out cloudport.SnapshotFrame) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.out = append(c.out, out)
@@ -110,18 +117,30 @@ const completeScan = `{"at":17,"scan":{"complete":true},"sessions":[
 
 func newPublisher(router cloudops.LocalRouter, out *collector) *Publisher {
 	return &Publisher{
-		MachineID: "mac-01", MachineName: "Test machine", Platform: "darwin", Version: "0.0.1-test",
-		Router: router, Publish: out.publish,
+		Descriptor: Descriptor{MachineID: "mac-01", MachineName: "Test machine", Platform: "darwin", Version: "0.0.1-test"},
+		Router:     router, Publish: out.publish,
 	}
 	// Run is not started: each test drives passes itself, so nothing here
 	// depends on a ticker.
 }
 
 func (p *Publisher) firstPass(ctx context.Context) {
-	p.published = map[string][32]byte{}
-	p.sent = map[string]time.Time{}
-	p.inventoried = map[string]inventoriedRow{}
+	p.index.published = map[string][32]byte{}
+	p.index.sent = map[string]time.Time{}
+	p.index.inventoried = map[string]inventoriedRow{}
 	p.Pass(ctx)
+}
+
+func waitFor(t *testing.T, what string, check func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if check() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
 }
 
 func TestTheDescriptorNamesTheWordsThisMacAnswers(t *testing.T) {

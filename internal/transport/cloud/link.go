@@ -30,7 +30,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
@@ -251,7 +250,6 @@ type Link struct {
 
 	transport *adaptercloud.Transport
 	relay     *Relay
-	publisher *Publisher
 	roster    *adaptercloud.Roster
 	status    *adaptercloud.StatusRecorder
 	service   Service
@@ -270,13 +268,6 @@ type Link struct {
 	// readLane owns the read queue, Bot-chat follow slots, active-flight
 	// pressure snapshots, and refusal queue metrics under its own lock.
 	readLane readLaneLimiter
-	// taskListMoved is set when this machine has written a task row and
-	// cleared by the publisher pass that reads the list because of it
-	// (TaskListChanged, tasklist.go). It is on the Link rather than on the
-	// publisher because the broker calls in from its own goroutine at any
-	// moment, including while a key rotation is building a new publisher, and
-	// a flag that outlives both of them needs no lock and loses no signal.
-	taskListMoved atomic.Bool
 
 	// stopRun cancels the socket currently up, and rotated says the next
 	// `Run` iteration should rebuild rather than return. They are one pair:
@@ -295,6 +286,7 @@ type Link struct {
 	machineIncarnation string
 	peerGen            uint64
 	peerIngress        cloudport.PeerIngress
+	publishIngress     cloudport.PublishIngress
 	terminalRequests   chan Inbound
 	terminalLists      chan Inbound
 	terminalRefusals   chan Inbound
@@ -676,110 +668,55 @@ func (l *Link) wire() error {
 		Log:       opts.Log,
 		OnRefusal: opts.OnRefusal,
 	}
-	l.mu.Lock()
-	l.publisher = &Publisher{
-		MachineID:     identity.MachineID,
-		MachineName:   machineName(identity, settings, HostName(), runtime.GOOS),
-		Platform:      runtime.GOOS,
-		Version:       opts.Version,
-		APILevel:      opts.APILevel,
-		ReadContentV1: l.service.Bridge.TranscriptAuthority != nil,
-		// A carrier is offered on the same switch the terminal's direct path
-		// is, because it is the same channel and the same authority.
-		SessionCarrierV1: settings.TerminalDirect,
-		OperationAccess:  l.operationAccess,
-		Router: Router{Handler: opts.Handler, Authorize: opts.Authorize,
-			AppOrigin: settings.AppOrigin},
-		Sessions:      opts.Sessions,
-		PromptChanges: opts.PromptChanges,
-		Fresh:         opts.SessionsFresh,
-		Look:          opts.SessionLook,
-		// Whether a task row was written since the last pass asked. Without
-		// it the publisher cannot tell a list that moved from one that did
-		// not, and read it on every pass to find out (tasklist.go).
-		TaskListMoved:  l.takeTaskListMoved,
-		DirectWatching: l.direct.watching,
-		Publish:        l.relay.Publish,
-		Log:            opts.Log,
+	l.relay.Audience = func(device string) {
+		if pub := l.currentPublishIngress(); pub != nil {
+			pub.Seen(device)
+		}
 	}
-	l.mu.Unlock()
-	// The publisher hears every viewer the relay hears from, which is how a
-	// viewer that arrived after this machine's last change gets the current
-	// state instead of waiting for the heartbeat (`Publisher.Seen`).
-	l.relay.Audience = l.publisher.Seen
 	l.relay.Terminal = l.deliverTerminal
-	// A read that arrived on a viewer's carrier is answered there. The relay
-	// holds the hook rather than the carrier holding the relay, because what
-	// decides the route is the request, and only the relay sees both.
 	l.relay.Direct = l.sendCarrierEnvelope
-	// A Session row goes to the relay as it always did and to every open
-	// carrier at the same time, so a page reads a row it would otherwise
-	// spend a subscription and a round trip asking for.
 	l.relay.MirrorStatus = l.mirrorStatusRow
-	// `sessions.snapshot` is answered by the publisher, which is the only
-	// thing that can put the rows back on their channels.
-	l.service.Bridge.Sessions = l.publisher.Snapshot
-	l.service.Bridge.SessionsFor = l.publisher.SnapshotFrom
-	l.service.Bridge.SessionRow = l.publisher.StateRow
-	// A press from a page is shown landing at the next look, not the next pass.
-	l.service.Acted = l.publisher.Settle
+	starting := func() (cloudops.SessionsStated, *cloudops.Refusal) {
+		return cloudops.SessionsStated{}, &cloudops.Refusal{Status: 503, Code: "cloud_starting",
+			Message: "This machine has not started publishing its Sessions yet; try again shortly."}
+	}
+	l.service.Bridge.Sessions = func(ctx context.Context) (cloudops.SessionsStated, *cloudops.Refusal) {
+		if pub := l.currentPublishIngress(); pub != nil {
+			return pub.Snapshot(ctx)
+		}
+		return starting()
+	}
+	l.service.Bridge.SessionsFor = func(ctx context.Context, sender string, first bool) (cloudops.SessionsStated, *cloudops.Refusal) {
+		if pub := l.currentPublishIngress(); pub != nil {
+			return pub.SnapshotFrom(ctx, sender, first)
+		}
+		return starting()
+	}
+	l.service.Bridge.SessionRow = func(ctx context.Context, sender, id string) (cloudops.SessionsStated, *cloudops.Refusal) {
+		if pub := l.currentPublishIngress(); pub != nil {
+			return pub.StateRow(ctx, sender, id)
+		}
+		return starting()
+	}
+	l.service.Acted = func() {
+		if pub := l.currentPublishIngress(); pub != nil {
+			pub.Settle()
+		}
+	}
 	return nil
 }
 
-// publicationAcked hands the relay's fan-out count for each publication to
-// the publisher, which stops building Session rows while they reach nobody
-// (`Publisher.Acked`). The publisher is built after the transport and before
-// the line starts, so every receipt finds it.
 func (l *Link) publicationAcked(frame adaptercloud.AckFrame) {
-	if l.publisher != nil && frame.Status == adaptercloud.AckDelivered {
-		l.publisher.Acked(frame.Ch, frame.Fanout)
+	if pub := l.currentPublishIngress(); pub != nil && frame.Status == adaptercloud.AckDelivered {
+		pub.Acked(frame.Ch, frame.Fanout)
 		if mirroredStatusChannel(frame.Ch) {
-			l.publisher.richRowAcked(frame.Ch, frame.Seq, frame.Fanout)
+			pub.RichRowAcked(frame.Ch, frame.Seq, frame.Fanout)
 		}
 	}
 }
 
-// machineName is the name this machine publishes to the account's machine
-// list. The identity's name is what was registered; the settings key overrides
-// it without re-registering, because renaming a machine should not need the
-// control plane. `host` and `goos` are parameters rather than reads so that a
-// test can drive the shape of a machine it is not running on — the whole
-// defect this answers was invisible on the machine that shipped it.
-//
-// The rungs below the two names are `MachineName`'s, shared with the name
-// login registers (name.go).
 func machineName(identity adaptercloud.Identity, settings cloudport.Settings, host, goos string) string {
 	return MachineName(host, goos, settings.MachineName, identity.Name)
-}
-
-// TaskListChanged is `http.CloudTaskLine`: this machine has written a task
-// row, so the list a viewer reads off the machine descriptor is not what the
-// publisher last projected. Reuse the coalesced settle lane so the Session
-// queue change is read fresh without waiting for the five-second poll.
-// No viewers means no additional inventory work.
-func (l *Link) TaskListChanged() {
-	l.taskListMoved.Store(true)
-	l.mu.Lock()
-	publisher := l.publisher
-	l.mu.Unlock()
-	if publisher != nil && publisher.Watched() {
-		publisher.Settle()
-	}
-}
-
-// takeTaskListMoved answers whether a task row was written since it was last
-// asked, and clears the fact. Only the publisher's pass asks.
-func (l *Link) takeTaskListMoved() bool { return l.taskListMoved.Swap(false) }
-
-// TaskListReading is the `cloud.task_list_reread_seconds` row: how long ago
-// the publisher last asked this machine for its own task list, and what the
-// asking has cost. ok is false when this link has no publisher, which is a
-// line that was never built.
-func (l *Link) TaskListReading() (capacity.Reading, bool) {
-	if l.publisher == nil {
-		return capacity.Reading{}, false
-	}
-	return l.publisher.TaskListReading(), true
 }
 
 // Enabled reports whether the switch was on when this link was opened.
@@ -903,14 +840,20 @@ func (l *Link) runOnce(ctx context.Context) error {
 	// only once the first handshake has completed: a snapshot reserved before
 	// the socket is up spends a sequence the relay has not seen a connection
 	// for, and the spool would hold it until the line came up anyway.
+	pubCtx, stopPub := context.WithCancel(ctx)
+	pubDone := make(chan struct{})
 	go func() {
+		defer close(pubDone)
 		select {
-		case <-ctx.Done():
+		case <-pubCtx.Done():
 			return
 		case <-l.transport.Ready():
 		}
-		_ = l.publisher.Run(ctx)
+		if pub := l.currentPublishIngress(); pub != nil {
+			_ = pub.Run(pubCtx)
+		}
 	}()
+	defer func() { stopPub(); <-pubDone }()
 
 	err := l.transport.Run(ctx)
 	// Closing the queue ends Service.Run. It is closed here rather than by the

@@ -56,7 +56,7 @@ func cloudBounds() []Entry {
 			Name: CloudSessionRowVolatile, Class: Cache, Unit: Seconds,
 			Limit: 15, AtLimit: Expire,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.SessionRowVolatileSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/publish.SessionRowVolatileSecondsLimit"},
 		},
 		{
 			// The task list the machine descriptor carries is read when a task
@@ -69,7 +69,7 @@ func cloudBounds() []Entry {
 			Name: CloudTaskListReread, Class: Cache, Unit: Seconds,
 			Limit: 240, AtLimit: Expire,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.TaskListRereadSecondsLimit"},
+			Sources: []string{"internal/transport/cloud/publish.TaskListRereadSecondsLimit"},
 		},
 		{
 			// Locally pinned machine-to-machine pairs are authorization evidence.
@@ -165,8 +165,8 @@ func cloudBounds() []Entry {
 			Limit: 64, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources: []string{"internal/transport/cloud.SessionRowAsksLimit",
-				"internal/transport/cloud.(*Publisher).open:chan(SessionRowAsksLimit)"},
+			Sources: []string{"internal/transport/cloud/publish.SessionRowAsksLimit",
+				"internal/transport/cloud/publish.(*Publisher).open:chan(SessionRowAsksLimit)"},
 		},
 		{
 			// One reported row's log line; a longer one is cut and says so.

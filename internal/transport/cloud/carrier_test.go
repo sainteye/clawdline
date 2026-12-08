@@ -565,7 +565,7 @@ func TestAPublishedSessionRowTakesTheCarrierToo(t *testing.T) {
 	// device of the account without one, so mirroring it would only duplicate
 	// it. The `s/` inventory drives the older whole-list recovery, which the
 	// hosted list does not use. Both stay on the relay.
-	for _, channel := range []string{"ss/machine/session", "s/machine/" + InventorySessionID, "orch/machine"} {
+	for _, channel := range []string{"ss/machine/session", "s/machine/" + domaincloud.InventorySessionID, "orch/machine"} {
 		if _, err := f.l.relay.PublishTracked(context.Background(), row(channel)); err != nil {
 			t.Fatalf("%s: %v", channel, err)
 		}

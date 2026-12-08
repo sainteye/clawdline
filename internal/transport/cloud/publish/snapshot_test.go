@@ -1,8 +1,9 @@
-package cloud
+package publish
 
 import (
 	"context"
 	"errors"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"strings"
 	"testing"
 	"time"
@@ -99,7 +100,7 @@ func TestSessionsSnapshotWaitersAreBoundedAndTheLineGoingDownAnswersThem(t *test
 	waitFor(t, "every waiter", func() bool {
 		publisher.mu.Lock()
 		defer publisher.mu.Unlock()
-		return len(publisher.asks) == SessionSnapshotWaitersLimit
+		return len(publisher.sched.asks) == SessionSnapshotWaitersLimit
 	})
 
 	_, refusal := publisher.Snapshot(context.Background())
@@ -229,7 +230,7 @@ func TestImmediateRecoveryReportsARowRejectedByTheRelay(t *testing.T) {
 	at := time.Unix(1_700_000_000, 0)
 	publisher.Now = func() time.Time { return at }
 	reject := make(chan struct{})
-	publisher.Publish = func(ctx context.Context, outbound Outbound) error {
+	publisher.Publish = func(ctx context.Context, outbound cloudport.SnapshotFrame) error {
 		select {
 		case <-reject:
 			if outbound.Channel == "s/mac-01/%2519" {
@@ -292,7 +293,7 @@ func TestARestatementSendsTheHeldRowOfACarriedID(t *testing.T) {
 	router.set(scanBody(t, true, map[string]bool{"ps": true, "tmux": true, "iterm": true},
 		scanRow{id: "GUID-A", tty: "ttys001", backend: "iterm"}))
 	publisher.Pass(context.Background())
-	if _, held := publisher.held["GUID-B"]; held {
+	if _, held := publisher.index.held["GUID-B"]; held {
 		t.Fatal("a Session its source proved gone is still held for re-sending")
 	}
 }
@@ -335,7 +336,7 @@ func TestARowTheRelayRefusedIsNotAnsweredAsStated(t *testing.T) {
 	out := &collector{}
 	refuse := true
 	publisher := newPublisher(&fixedRouter{body: completeScan}, out)
-	publisher.Publish = func(ctx context.Context, o Outbound) error {
+	publisher.Publish = func(ctx context.Context, o cloudport.SnapshotFrame) error {
 		if refuse && o.Channel == "s/mac-01/%2519" {
 			return errors.New("spool full")
 		}
@@ -346,7 +347,7 @@ func TestARowTheRelayRefusedIsNotAnsweredAsStated(t *testing.T) {
 
 	publisher.mu.Lock()
 	answer := make(chan snapshotResult, 1)
-	publisher.asks = []chan snapshotResult{answer}
+	publisher.sched.asks = []chan snapshotResult{answer}
 	publisher.mu.Unlock()
 	publisher.restatePass(context.Background())
 	result := <-answer
@@ -408,7 +409,7 @@ func restated(t *testing.T, publisher *Publisher) snapshotResult {
 	t.Helper()
 	publisher.mu.Lock()
 	answer := make(chan snapshotResult, 1)
-	publisher.asks = []chan snapshotResult{answer}
+	publisher.sched.asks = []chan snapshotResult{answer}
 	publisher.mu.Unlock()
 	publisher.restatePass(context.Background())
 	return <-answer
@@ -439,7 +440,7 @@ func TestARestatementNamesNoPassItsMarkerDidNotState(t *testing.T) {
 			router := &fixedRouter{body: completeScan}
 			publisher := newPublisher(router, out)
 			refuse := ""
-			publisher.Publish = func(ctx context.Context, o Outbound) error {
+			publisher.Publish = func(ctx context.Context, o cloudport.SnapshotFrame) error {
 				if o.Channel == refuse {
 					return errors.New("spool full")
 				}

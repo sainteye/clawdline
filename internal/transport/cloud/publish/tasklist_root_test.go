@@ -1,4 +1,4 @@
-package cloud
+package publish
 
 import (
 	"context"
@@ -311,10 +311,10 @@ func TestAResolvedRootIsCountedInTheByteBound(t *testing.T) {
 		t.Fatalf("the fixture does not fill the bound: %d bytes, %d left out", len(mustJSON(filled))-2, omitted)
 	}
 	publisher := newPublisher(newPathRouter("", ""), &collector{})
-	publisher.taskRows = rows
-	publisher.taskRoots = map[string]string{taskID(0): "%8", taskID(1): "%8"}
+	publisher.tasks.rows = rows
+	publisher.tasks.roots = map[string]string{taskID(0): "%8", taskID(1): "%8"}
 	publisher.projectKeptTasks()
-	if size := len(mustJSON(publisher.tasks)) - 2; size > TaskListBytesLimit {
+	if size := len(mustJSON(publisher.tasks.tasks)) - 2; size > TaskListBytesLimit {
 		t.Fatalf("the records take %d bytes with their resolved roots; the bound is %d", size, TaskListBytesLimit)
 	}
 }

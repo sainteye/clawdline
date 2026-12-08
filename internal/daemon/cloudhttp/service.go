@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
 	cloudpeer "github.com/sainteye/clawdline/internal/transport/cloud/peer"
@@ -25,6 +26,15 @@ type Enrollment struct {
 	Identity *enrollment.IdentityPairing
 	Invites  *enrollment.BrowserInvites
 	Rekey    *enrollment.RekeyController
+}
+
+// PublishService is the wired snapshot publisher injected directly by the
+// daemon without forwarding through cloud.Link.
+type PublishService interface {
+	TaskListChanged()
+	TaskListReading() capacity.Reading
+	MayHaveSessionViewer(id string, maxAge time.Duration) bool
+	ProbeSessionViewer(ctx context.Context, id string, maxAge time.Duration)
 }
 
 // PeerService is the wired machine-peer subsystem injected directly by the
@@ -79,6 +89,47 @@ type Service struct {
 
 	enrollmentMu sync.RWMutex
 	enroll       *Enrollment
+
+	publishMu sync.RWMutex
+	publish   PublishService
+}
+
+// SetPublishService binds or clears the live snapshot publisher for this daemon.
+func (s *Service) SetPublishService(p PublishService) {
+	s.publishMu.Lock()
+	s.publish = p
+	s.publishMu.Unlock()
+}
+
+func (s *Service) publishService() PublishService {
+	s.publishMu.RLock()
+	p := s.publish
+	s.publishMu.RUnlock()
+	return p
+}
+
+// TaskListChanged notifies the active snapshot publisher that a task row moved.
+func (s *Service) TaskListChanged() {
+	if pub := s.publishService(); pub != nil {
+		pub.TaskListChanged()
+	}
+}
+
+// MayHaveSessionViewer reports whether the active publisher knows a Cloud viewer
+// may be watching id. The second return is false when no publisher is wired.
+func (s *Service) MayHaveSessionViewer(id string, maxAge time.Duration) (bool, bool) {
+	if pub := s.publishService(); pub != nil {
+		return pub.MayHaveSessionViewer(id, maxAge), true
+	}
+	return false, false
+}
+
+// ProbeSessionViewer refreshes one Session's rich-row audience receipt when a
+// snapshot publisher is wired.
+func (s *Service) ProbeSessionViewer(ctx context.Context, id string, maxAge time.Duration) {
+	if pub := s.publishService(); pub != nil {
+		pub.ProbeSessionViewer(ctx, id, maxAge)
+	}
 }
 
 // SetEnrollment binds or clears the live Cloud enrollment services for this daemon,

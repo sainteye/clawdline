@@ -121,13 +121,9 @@ func (h linkRekeyHost) CloseDirectPeerOf(viewer, reason string) {
 	h.link.closeDirectPeerOf(viewer, reason)
 }
 func (h linkRekeyHost) RestateContentKey() {
-	if h.link.publisher == nil {
-		return
+	if pub := h.link.currentPublishIngress(); pub != nil {
+		pub.RestateContentKey()
 	}
-	h.link.publisher.mu.Lock()
-	h.link.publisher.restate = true
-	h.link.publisher.viewerAt = h.link.opts.Now()
-	h.link.publisher.mu.Unlock()
 }
 
 func (h linkRekeyHost) RefreshRosterDevices(ctx context.Context) ([]cloudport.RosterDevice, error) {
