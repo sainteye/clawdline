@@ -28,7 +28,7 @@ func TestPeerPinsGrantsAndReceiptsSurviveRestartAndLocalRevoke(t *testing.T) {
 	target := ed25519.NewKeyFromSeed(fill(2))
 	sourceX, _ := ecdh.X25519().NewPrivateKey(fill(3))
 	targetX, _ := ecdh.X25519().NewPrivateKey(fill(4))
-	pair := Pair{ID: "pair-1", AccountID: "account-1", SourceMachineID: "machine-a", TargetMachineID: "machine-b",
+	pair := agenthandoff.Pair{ID: "pair-1", AccountID: "account-1", SourceMachineID: "machine-a", TargetMachineID: "machine-b",
 		SourcePublicKey:     base64.StdEncoding.EncodeToString(source.Public().(ed25519.PublicKey)),
 		TargetPublicKey:     base64.StdEncoding.EncodeToString(target.Public().(ed25519.PublicKey)),
 		SourceFingerprint:   cloud.Fingerprint(source.Public().(ed25519.PublicKey)),
@@ -54,7 +54,7 @@ func TestPeerPinsGrantsAndReceiptsSurviveRestartAndLocalRevoke(t *testing.T) {
 	if err := st.PinPair(ctx, pair, "machine-a", pair.TargetFingerprint); err != nil {
 		t.Fatalf("idempotent pair pin: %v", err)
 	}
-	grant := Grant{ID: "grant-1", PairID: pair.ID,
+	grant := agenthandoff.PinnedGrant{ID: "grant-1", PairID: pair.ID,
 		Source: agenthandoff.Endpoint{MachineID: "machine-a", SessionID: "session-a",
 			ExecutionGeneration: "11111111111111111111111111111111"},
 		Target: agenthandoff.Endpoint{MachineID: "machine-b", SessionID: "session-b",
@@ -68,7 +68,7 @@ func TestPeerPinsGrantsAndReceiptsSurviveRestartAndLocalRevoke(t *testing.T) {
 	sum := sha256.Sum256(body)
 	request := agenthandoff.Request{RequestID: "request-1", Kind: agenthandoff.Message,
 		Source: grant.Source, Target: grant.Target, GrantID: grant.ID, BodyDigest: hex.EncodeToString(sum[:])}
-	if err := st.SaveOutbox(ctx, OutboxItem{Request: request, RelayAccepted: "unknown", RelayDelivered: "unknown", At: time.Now()}); err != nil {
+	if err := st.SaveOutbox(ctx, agenthandoff.OutboxItem{Request: request, RelayAccepted: "unknown", RelayDelivered: "unknown", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if saved, err := st.Outbox(ctx, request.RequestID); err != nil || saved.RelayAccepted != "unknown" || saved.RelayDelivered != "unknown" {
@@ -83,7 +83,7 @@ func TestPeerPinsGrantsAndReceiptsSurviveRestartAndLocalRevoke(t *testing.T) {
 	if err := st.MarkOutbox(ctx, request.RequestID, "accepted", "delivered"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.PutInbox(ctx, InboxItem{Request: request, Body: string(body), At: time.Now()}); err != nil {
+	if err := st.PutInbox(ctx, agenthandoff.InboxItem{Request: request, Body: string(body), At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
@@ -129,7 +129,7 @@ func TestTaskStartOutboxKeepsRelayEvidenceSeparateFromTargetExecution(t *testing
 			ExecutionGeneration: "11111111111111111111111111111111"},
 		TargetMachineID: "machine-b", TargetProjectID: "project-b", PairID: "pair-1",
 		BodyDigest: "a" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
-	item := TaskStartOutboxItem{Start: start, Frame: []byte(`{"sealed":"first"}`),
+	item := agenthandoff.TaskStartOutboxItem{Start: start, Frame: []byte(`{"sealed":"first"}`),
 		RelayAccepted: "unknown", RelayDelivered: "unknown", At: time.Now()}
 	if err := st.SaveTaskStartOutbox(ctx, item); err != nil {
 		t.Fatal(err)
@@ -188,7 +188,7 @@ func TestTaskEventsSurviveRestartAndCannotSwitchTheTargetExecution(t *testing.T)
 			ExecutionGeneration: "11111111111111111111111111111111"},
 		TargetMachineID: "target", TargetProjectID: "project", PairID: "pair",
 		BodyDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
-	item := TaskStartOutboxItem{Start: start, Frame: []byte(`{"sealed":"start"}`),
+	item := agenthandoff.TaskStartOutboxItem{Start: start, Frame: []byte(`{"sealed":"start"}`),
 		RelayAccepted: "unknown", RelayDelivered: "unknown", At: time.Now()}
 	if err := st.SaveTaskStartOutbox(ctx, item); err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestTaskEventsSurviveRestartAndCannotSwitchTheTargetExecution(t *testing.T)
 		Sender: agenthandoff.Endpoint{MachineID: "target", SessionID: "target-session",
 			ExecutionGeneration: "22222222222222222222222222222222"},
 		Recipient: start.Source, BodyDigest: hex.EncodeToString(sum[:])}
-	record := TaskEventRecord{Event: event, Direction: "in", Body: body, At: time.Now()}
+	record := agenthandoff.TaskEventRecord{Event: event, Direction: "in", Body: body, At: time.Now()}
 	if err := st.SaveTaskEvent(ctx, record); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestRemoteTaskClaimSurvivesRestartAndCannotSwitchExecution(t *testing.T) {
 			ExecutionGeneration: "11111111111111111111111111111111"},
 		TargetMachineID: "machine-b", TargetProjectID: "project-b", PairID: "pair-1",
 		BodyDigest: hex.EncodeToString(digest[:])}
-	task := RemoteTask{Start: start, Body: instructions, State: "accepted", At: time.Now()}
+	task := agenthandoff.RemoteTask{Start: start, Body: instructions, State: "accepted", At: time.Now()}
 	if err := st.SaveRemoteTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestPeerInboxPagePinsExecutionAndBoundsTheCloudReply(t *testing.T) {
 	} {
 		request := agenthandoff.Request{RequestID: row.id, Target: target}
 		request.Target.ExecutionGeneration = row.generation
-		if err := st.PutInbox(ctx, InboxItem{Request: request, Body: row.id, At: time.Now()}); err != nil {
+		if err := st.PutInbox(ctx, agenthandoff.InboxItem{Request: request, Body: row.id, At: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -332,7 +332,7 @@ func TestPeerInboxPagePinsExecutionAndBoundsTheCloudReply(t *testing.T) {
 	if err != nil || len(second) != 1 || second[0].Request.RequestID != "first" || cursor != "" {
 		t.Fatalf("second page: %+v, %q, %v", second, cursor, err)
 	}
-	if _, _, err := st.InboxPage(ctx, target, "other-generation"); !errors.Is(err, ErrNotFound) {
+	if _, _, err := st.InboxPage(ctx, target, "other-generation"); !errors.Is(err, agenthandoff.ErrRecordNotFound) {
 		t.Fatalf("foreign generation cursor accepted: %v", err)
 	}
 }
@@ -366,14 +366,14 @@ func TestPeerAuthorityListsRefuseAnOversizedStore(t *testing.T) {
 		id := fmt.Sprintf("pair-%d", i)
 		return []any{id, []byte(fmt.Sprintf(`{"id":%q}`, id))}
 	})
-	if _, err := st.ListPairs(ctx); !errors.Is(err, ErrFull) {
+	if _, err := st.ListPairs(ctx); !errors.Is(err, agenthandoff.ErrRecordsFull) {
 		t.Fatalf("oversized pair authority list: %v", err)
 	}
 	fill(GrantLimit+1, "INSERT INTO peer_grants(id,pair_id,body) VALUES(?,?,?)", func(i int) []any {
 		id := fmt.Sprintf("grant-%d", i)
 		return []any{id, "pair", []byte(fmt.Sprintf(`{"id":%q,"pair_id":"pair"}`, id))}
 	})
-	if _, err := st.ListGrants(ctx); !errors.Is(err, ErrFull) {
+	if _, err := st.ListGrants(ctx); !errors.Is(err, agenthandoff.ErrRecordsFull) {
 		t.Fatalf("oversized grant authority list: %v", err)
 	}
 }

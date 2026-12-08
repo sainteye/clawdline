@@ -7,7 +7,6 @@ cmd/clawdline/dispatch.go	dispatchTask	121	42
 cmd/clawdline/item.go	itemCommand	177	46
 cmd/clawdline/item.go	sessionItem	303	101
 cmd/clawdline/main.go	main	140	65
-cmd/clawdline/main.go	startCloudLine	110	27
 cmd/clawdline/memory.go	runMemory	292	95
 cmd/clawdline/opsdocs.go	runOps	196	61
 cmd/clawdline/playbook.go	runPlaybook	103	33
@@ -48,6 +47,5 @@ internal/app/work_units.go	FoldWorkUnit	166	52
 internal/domain/voicework/work.go	State.ApplyPlan	127	44
 internal/domain/work/board.go	Decide	111	42
 internal/transport/cloud/pairing.go	IdentityPairing.Begin	101	27
-internal/transport/cloud/peer_control.go	Link.ControlPeer	129	46
 internal/transport/cloud/session_status.go	ProjectSessionStatus	105	33
 internal/transport/cloud/session_status.go	Publisher.publishStatuses	106	23

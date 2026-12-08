@@ -1,4 +1,4 @@
-package cloud
+package peer
 
 import (
 	"context"
@@ -28,7 +28,8 @@ func TestPeerControlStatusRecoversIDsWithoutPrivateMaterialAndHidesRevokedAuthor
 	target := ed25519.NewKeyFromSeed([]byte(strings.Repeat("b", 32)))
 	sourceX, _ := ecdh.X25519().NewPrivateKey([]byte(strings.Repeat("c", 32)))
 	targetX, _ := ecdh.X25519().NewPrivateKey([]byte(strings.Repeat("d", 32)))
-	pair := peerstore.Pair{ID: "pair-active", AccountID: "account-1",
+	pair := agenthandoff.Pair{
+		ID: "pair-active", AccountID: "account-1",
 		SourceMachineID: "machine-a", TargetMachineID: "machine-b",
 		SourcePublicKey:     base64.StdEncoding.EncodeToString(source.Public().(ed25519.PublicKey)),
 		TargetPublicKey:     base64.StdEncoding.EncodeToString(target.Public().(ed25519.PublicKey)),
@@ -36,12 +37,14 @@ func TestPeerControlStatusRecoversIDsWithoutPrivateMaterialAndHidesRevokedAuthor
 		TargetFingerprint:   domaincloud.Fingerprint(target.Public().(ed25519.PublicKey)),
 		SourceEncryptionKey: base64.StdEncoding.EncodeToString(sourceX.PublicKey().Bytes()),
 		TargetEncryptionKey: base64.StdEncoding.EncodeToString(targetX.PublicKey().Bytes()),
-		LocalPrivateKey:     sourceX.Bytes(), ExpiresAt: now.Add(2 * time.Hour)}
-	transcript := agenthandoff.PairTranscript{PairID: pair.ID,
-		SourceMachineID: pair.SourceMachineID, TargetMachineID: pair.TargetMachineID,
+		LocalPrivateKey:     sourceX.Bytes(), ExpiresAt: now.Add(2 * time.Hour),
+	}
+	transcript := agenthandoff.PairTranscript{
+		PairID: pair.ID, SourceMachineID: pair.SourceMachineID, TargetMachineID: pair.TargetMachineID,
 		SourcePublicKey: pair.SourcePublicKey, TargetPublicKey: pair.TargetPublicKey,
 		SourceFingerprint: pair.SourceFingerprint, TargetFingerprint: pair.TargetFingerprint,
-		SourceEncryptionKey: pair.SourceEncryptionKey, TargetEncryptionKey: pair.TargetEncryptionKey}
+		SourceEncryptionKey: pair.SourceEncryptionKey, TargetEncryptionKey: pair.TargetEncryptionKey,
+	}
 	pair.SourceSignature = agenthandoff.SignOffer(transcript, source)
 	transcript.SourceOfferSignature = pair.SourceSignature
 	pair.TargetSignature = agenthandoff.SignAcceptance(transcript, target)
@@ -54,13 +57,15 @@ func TestPeerControlStatusRecoversIDsWithoutPrivateMaterialAndHidesRevokedAuthor
 	if err := st.SavePending(ctx, pending); err != nil {
 		t.Fatal(err)
 	}
-	grant := peerstore.Grant{ID: "grant-active", PairID: pair.ID,
+	grant := agenthandoff.PinnedGrant{
+		ID: "grant-active", PairID: pair.ID,
 		Source: agenthandoff.Endpoint{MachineID: "machine-a", SessionID: "session-a",
 			ExecutionGeneration: strings.Repeat("1", 32)},
 		Target: agenthandoff.Endpoint{MachineID: "machine-b", SessionID: "session-b",
 			ExecutionGeneration: strings.Repeat("2", 32)},
 		SourceKeyFingerprint: pair.SourceFingerprint, AllowMessage: true, AllowHandoff: true,
-		ExpiresAt: now.Add(time.Hour)}
+		ExpiresAt: now.Add(time.Hour),
+	}
 	if err := st.PinGrant(ctx, grant); err != nil {
 		t.Fatal(err)
 	}

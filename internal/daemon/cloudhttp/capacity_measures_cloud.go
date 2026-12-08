@@ -117,15 +117,14 @@ func (s *Service) cloudLaneRefusalsMeasure() capacity.Reading {
 }
 
 func (s *Service) cloudPeerIngressMeasure() capacity.Reading {
-	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
-	if !ok {
+	if _, ok := httptransport.RegisteredCloudLine(s.stateDir); !ok {
 		return capacity.Reading{Known: true, Note: "the Cloud peer line is off"}
 	}
-	reader, ok := line.(interface{ PeerIngressUsage() (int, bool) })
-	if !ok {
+	reader := s.peerService()
+	if reader == nil {
 		return capacity.Unmeasured("this Cloud line does not report peer ingress")
 	}
-	waiting, active := reader.PeerIngressUsage()
+	waiting, active := reader.IngressUsage()
 	if !active {
 		return capacity.Reading{Known: true, Note: "the Cloud peer line has no socket"}
 	}

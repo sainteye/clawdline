@@ -17,14 +17,9 @@ import (
 	peerapp "github.com/sainteye/clawdline/internal/app/agenthandoff"
 	peercontract "github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/auth"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	cloudpeer "github.com/sainteye/clawdline/internal/transport/cloud/peer"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
-
-type CloudPeerLine interface {
-	PublishPeer(context.Context, peercontract.Request, []byte) (peerapp.Result, error)
-	ControlPeer(context.Context, cloudtransport.PeerControlInput) (cloudtransport.PeerControlResult, error)
-}
 
 func (s *Service) cloudPeerControlRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -36,12 +31,12 @@ func (s *Service) cloudPeerControlRoute(w http.ResponseWriter, r *http.Request) 
 		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This device may not manage machine peer grants.")
 		return
 	}
-	line := s.peerLine()
+	line := s.peerService()
 	if line == nil {
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The machine peer line is unavailable.")
 		return
 	}
-	var input cloudtransport.PeerControlInput
+	var input cloudpeer.PeerControlInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&input); err != nil {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The peer control request is invalid.")
 		return
@@ -52,15 +47,6 @@ func (s *Service) cloudPeerControlRoute(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	httptransport.WriteJSON(w, answer)
-}
-
-func (s *Service) peerLine() CloudPeerLine {
-	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
-	if !ok {
-		return nil
-	}
-	peer, _ := line.(CloudPeerLine)
-	return peer
 }
 
 // PeerReceipts gives the machine peer receiver this daemon's existing durable
@@ -114,7 +100,7 @@ func (s *Service) cloudPeerSendRoute(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This device may not send peer work.")
 		return
 	}
-	line := s.peerLine()
+	line := s.peerService()
 	if line == nil {
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The machine peer line is unavailable.")
 		return

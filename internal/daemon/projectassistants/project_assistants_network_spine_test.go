@@ -21,7 +21,6 @@ import (
 	adapter "github.com/sainteye/clawdline/internal/adapters/botnetwork"
 	cloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
-	"github.com/sainteye/clawdline/internal/adapters/peerstore"
 	acp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	appnet "github.com/sainteye/clawdline/internal/app/botnetwork"
@@ -104,7 +103,7 @@ type spineCloud struct {
 	sockets        map[string]*spineSocket
 	caps           map[string]cloud.BotCapabilities
 	consent        cloud.BotConsent
-	pair           cloud.PeerPair
+	pair           botwire.PeerPair
 	revoked        bool
 	authorizations atomic.Int32
 	acks           atomic.Int32
@@ -266,7 +265,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 	defer backend.Close()
 	fixtures := []*paServerFixture{newPAServerFixture(t, true), newPAServerFixture(t, true)}
 	var endpoints []botwire.BotEndpoint
-	var pairs []peerstore.Pair
+	var pairs []botwire.Pair
 	signers := []ed25519.PrivateKey{}
 	privates := []*ecdh.PrivateKey{}
 	for i, f := range fixtures {
@@ -333,7 +332,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 	p.TargetAcceptSignature = botwire.SignAcceptance(p, signers[b])
 	expiry := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	accepted := time.Now().UTC().Format(time.RFC3339)
-	c.pair = cloud.PeerPair{PairID: p.PairID, SourceMachineID: p.SourceMachineID, TargetMachineID: p.TargetMachineID, SourcePublicKey: p.SourcePublicKey, TargetPublicKey: p.TargetPublicKey, SourceKeyFingerprint: p.SourceFingerprint, TargetKeyFingerprint: p.TargetFingerprint, SourceEncryptionKey: p.SourceEncryptionKey, TargetEncryptionKey: &p.TargetEncryptionKey, SourceOfferSignature: p.SourceOfferSignature, TargetAcceptSignature: &p.TargetAcceptSignature, AcceptedAt: &accepted, ExpiresAt: expiry.Format(time.RFC3339)}
+	c.pair = botwire.PeerPair{PairID: p.PairID, SourceMachineID: p.SourceMachineID, TargetMachineID: p.TargetMachineID, SourcePublicKey: p.SourcePublicKey, TargetPublicKey: p.TargetPublicKey, SourceKeyFingerprint: p.SourceFingerprint, TargetKeyFingerprint: p.TargetFingerprint, SourceEncryptionKey: p.SourceEncryptionKey, TargetEncryptionKey: &p.TargetEncryptionKey, SourceOfferSignature: p.SourceOfferSignature, TargetAcceptSignature: &p.TargetAcceptSignature, AcceptedAt: &accepted, ExpiresAt: expiry.Format(time.RFC3339)}
 	c.consent = cloud.BotConsent{ID: "consent", AccountID: "synthetic-account", PairID: "pair", Epoch: 1, Source: endpoints[0], Target: endpoints[1], Kinds: []string{"directory", "message", "read"}, CreatedAt: time.Now().Unix() - 1, ExpiresAt: expiry.Unix()}
 	for i, f := range fixtures {
 		n := f.s.projectAssistants.network
@@ -344,7 +343,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		pp := peerstore.Pair{ID: p.PairID, AccountID: f.identity.AccountID, SourceMachineID: p.SourceMachineID, TargetMachineID: p.TargetMachineID, SourcePublicKey: p.SourcePublicKey, TargetPublicKey: p.TargetPublicKey, SourceFingerprint: p.SourceFingerprint, TargetFingerprint: p.TargetFingerprint, SourceEncryptionKey: p.SourceEncryptionKey, TargetEncryptionKey: p.TargetEncryptionKey, SourceSignature: p.SourceOfferSignature, TargetSignature: p.TargetAcceptSignature, LocalPrivateKey: privates[i].Bytes(), ExpiresAt: expiry}
+		pp := botwire.Pair{ID: p.PairID, AccountID: f.identity.AccountID, SourceMachineID: p.SourceMachineID, TargetMachineID: p.TargetMachineID, SourcePublicKey: p.SourcePublicKey, TargetPublicKey: p.TargetPublicKey, SourceFingerprint: p.SourceFingerprint, TargetFingerprint: p.TargetFingerprint, SourceEncryptionKey: p.SourceEncryptionKey, TargetEncryptionKey: p.TargetEncryptionKey, SourceSignature: p.SourceOfferSignature, TargetSignature: p.TargetAcceptSignature, LocalPrivateKey: privates[i].Bytes(), ExpiresAt: expiry}
 		pairs = append(pairs, pp)
 		fp := p.TargetFingerprint
 		if f.identity.MachineID == p.TargetMachineID {

@@ -176,7 +176,7 @@ func (p *peerCLI) send(ctx context.Context, args []string) error {
 			pair.TargetSignature == "" || !pair.RevokedAt.IsZero() || !time.Now().Before(pair.ExpiresAt) {
 			return errors.New("peer_pair_inactive")
 		}
-	} else if errors.Is(err, peerstore.ErrNotFound) {
+	} else if errors.Is(err, contract.ErrRecordNotFound) {
 		grant, err := p.store.Grant(ctx, args[0])
 		if err != nil {
 			return err
@@ -241,7 +241,7 @@ func (p *peerCLI) outbox(ctx context.Context, id string) error {
 	if resp.StatusCode != http.StatusOK {
 		return errors.New(refusalText(resp))
 	}
-	var item peerstore.OutboxItem
+	var item contract.OutboxItem
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&item); err != nil {
 		return err
 	}
@@ -338,7 +338,7 @@ func (p *peerCLI) start(ctx context.Context, target, compared string) error {
 		TargetMachineID: target, SourceFingerprint: p.key.Fingerprint(),
 		TargetFingerprint: compared, SourceEncryptionKey: sourceEncryption}
 	signature := base64.StdEncoding.EncodeToString(p.key.Sign(contract.OfferBytes(transcript)))
-	started, err := p.api.StartPeerPair(ctx, p.identity.MachineCredential, adaptercloud.PeerPairStart{
+	started, err := p.api.StartPeerPair(ctx, p.identity.MachineCredential, contract.PeerPairStart{
 		TargetMachineID: target, TargetKeyFingerprint: compared,
 		SourceEncryptionKey: sourceEncryption, SourceOfferSignature: signature,
 	})
@@ -350,7 +350,7 @@ func (p *peerCLI) start(ctx context.Context, target, compared string) error {
 		started.TargetMachineID != target || started.TargetKeyFingerprint != compared {
 		return errors.New("the peer API returned an inconsistent pair")
 	}
-	err = p.store.SavePending(ctx, peerstore.Pair{
+	err = p.store.SavePending(ctx, contract.Pair{
 		ID: started.PairID, AccountID: p.identity.AccountID,
 		SourceMachineID: p.identity.MachineID, TargetMachineID: target,
 		SourcePublicKey:   base64.StdEncoding.EncodeToString(p.key.PublicKey()),
@@ -387,7 +387,7 @@ func (p *peerCLI) accept(ctx context.Context, id, compared string) error {
 	if err := contract.VerifyTranscript(transcript, p.identity.MachineID, compared); err != nil {
 		return err
 	}
-	accepted, err := p.api.AcceptPeerPair(ctx, p.identity.MachineCredential, id, adaptercloud.PeerPairAccept{
+	accepted, err := p.api.AcceptPeerPair(ctx, p.identity.MachineCredential, id, contract.PeerPairAccept{
 		SourceKeyFingerprint: compared, TargetEncryptionKey: targetEncryption,
 		TargetAcceptSignature: transcript.TargetAcceptSignature,
 	})
@@ -421,7 +421,7 @@ func (p *peerCLI) sync(ctx context.Context, id, compared string) error {
 	return nil
 }
 
-func pairTranscript(pair adaptercloud.PeerPair) contract.PairTranscript {
+func pairTranscript(pair contract.PeerPair) contract.PairTranscript {
 	t := contract.PairTranscript{
 		PairID: pair.PairID, SourceMachineID: pair.SourceMachineID, TargetMachineID: pair.TargetMachineID,
 		SourcePublicKey: pair.SourcePublicKey, TargetPublicKey: pair.TargetPublicKey,
@@ -437,7 +437,7 @@ func pairTranscript(pair adaptercloud.PeerPair) contract.PairTranscript {
 	return t
 }
 
-func (p *peerCLI) pinAccepted(ctx context.Context, pair adaptercloud.PeerPair, private []byte, compared string) error {
+func (p *peerCLI) pinAccepted(ctx context.Context, pair contract.PeerPair, private []byte, compared string) error {
 	if pair.PairID == "" || pair.AcceptedAt == nil || pair.RevokedAt != nil ||
 		pair.TargetEncryptionKey == nil || pair.TargetAcceptSignature == nil {
 		return errors.New("the peer API has no active signed pair")
@@ -446,7 +446,7 @@ func (p *peerCLI) pinAccepted(ctx context.Context, pair adaptercloud.PeerPair, p
 	if err != nil {
 		return err
 	}
-	return p.store.PinPair(ctx, peerstore.Pair{
+	return p.store.PinPair(ctx, contract.Pair{
 		ID: pair.PairID, AccountID: p.identity.AccountID,
 		SourceMachineID: pair.SourceMachineID, TargetMachineID: pair.TargetMachineID,
 		SourcePublicKey: pair.SourcePublicKey, TargetPublicKey: pair.TargetPublicKey,
@@ -472,7 +472,7 @@ func (p *peerCLI) grant(ctx context.Context, args []string) error {
 	} else if args[5] != "message" && args[5] != "handoff" {
 		return errors.New("scope must be message, handoff or both")
 	}
-	created, err := p.api.CreatePeerGrant(ctx, p.identity.MachineCredential, adaptercloud.PeerGrantCreate{
+	created, err := p.api.CreatePeerGrant(ctx, p.identity.MachineCredential, contract.PeerGrantCreate{
 		PairID: pair.ID, SourceSessionID: args[1], SourceExecutionGeneration: args[2],
 		TargetSessionID: args[3], TargetExecutionGeneration: args[4],
 		Scopes: scopes, ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
@@ -500,7 +500,7 @@ func (p *peerCLI) grantSync(ctx context.Context, id string) error {
 	return nil
 }
 
-func (p *peerCLI) pinGrant(ctx context.Context, grant adaptercloud.PeerGrant) error {
+func (p *peerCLI) pinGrant(ctx context.Context, grant contract.PeerGrant) error {
 	if grant.RevokedAt != nil || grant.GrantID == "" {
 		return errors.New("the peer grant is revoked or missing")
 	}
@@ -508,7 +508,7 @@ func (p *peerCLI) pinGrant(ctx context.Context, grant adaptercloud.PeerGrant) er
 	if err != nil {
 		return err
 	}
-	row := peerstore.Grant{ID: grant.GrantID, PairID: grant.PairID,
+	row := contract.PinnedGrant{ID: grant.GrantID, PairID: grant.PairID,
 		Source: grant.Source, Target: grant.Target,
 		SourceKeyFingerprint: grant.SourceKeyFingerprint, ExpiresAt: expires}
 	for _, scope := range grant.Scopes {

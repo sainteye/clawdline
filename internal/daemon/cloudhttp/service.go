@@ -8,11 +8,26 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	peerapp "github.com/sainteye/clawdline/internal/app/agenthandoff"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	cloudpeer "github.com/sainteye/clawdline/internal/transport/cloud/peer"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+// PeerService is the wired machine-peer subsystem injected directly by the
+// daemon without forwarding through cloud.Link.
+type PeerService interface {
+	PublishPeer(context.Context, agenthandoff.Request, []byte) (peerapp.Result, error)
+	ControlPeer(context.Context, cloudpeer.PeerControlInput) (cloudpeer.PeerControlResult, error)
+	PublishTaskStart(context.Context, agenthandoff.TaskStart, []byte) (cloudpeer.TaskStartSubmission, error)
+	RetryTaskStart(context.Context, string) (cloudpeer.TaskStartSubmission, error)
+	PublishTaskEvent(context.Context, agenthandoff.TaskEvent, []byte) error
+	InspectPeer(context.Context, agenthandoff.Endpoint, string, string) ([]byte, error)
+	IngressUsage() (int, bool)
+}
 
 // Options locates the module's persistent state.
 type Options struct {
@@ -48,6 +63,23 @@ type Service struct {
 	cloudReload  func() error
 	cloudLoginMu sync.Mutex
 	cloudLogin   cloudLoginAttempt
+
+	peerMu sync.RWMutex
+	peer   PeerService
+}
+
+// SetPeerService binds or clears the live machine-peer service for this daemon.
+func (s *Service) SetPeerService(p PeerService) {
+	s.peerMu.Lock()
+	s.peer = p
+	s.peerMu.Unlock()
+}
+
+func (s *Service) peerService() PeerService {
+	s.peerMu.RLock()
+	p := s.peer
+	s.peerMu.RUnlock()
+	return p
 }
 
 // New constructs a standalone Cloud module.

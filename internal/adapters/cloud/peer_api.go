@@ -15,90 +15,32 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 )
 
-type PeerPair struct {
-	PairID                string  `json:"pair_id"`
-	SourceMachineID       string  `json:"source_machine_id"`
-	TargetMachineID       string  `json:"target_machine_id"`
-	SourcePublicKey       string  `json:"source_public_key"`
-	TargetPublicKey       string  `json:"target_public_key"`
-	SourceKeyFingerprint  string  `json:"source_key_fingerprint"`
-	TargetKeyFingerprint  string  `json:"target_key_fingerprint"`
-	SourceEncryptionKey   string  `json:"source_encryption_key"`
-	TargetEncryptionKey   *string `json:"target_encryption_key"`
-	SourceOfferSignature  string  `json:"source_offer_signature"`
-	TargetAcceptSignature *string `json:"target_accept_signature"`
-	AcceptedAt            *string `json:"accepted_at"`
-	RevokedAt             *string `json:"revoked_at"`
-	ExpiresAt             string  `json:"expires_at"`
+func (c *AccountClient) PeerMachines(ctx context.Context, credential string) ([]agenthandoff.PeerMachine, error) {
+	records, err := c.Machines(ctx, credential)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]agenthandoff.PeerMachine, len(records))
+	for i, r := range records {
+		out[i] = agenthandoff.PeerMachine{ID: r.ID, KeyFingerprint: r.KeyFingerprint, RevokedAt: r.RevokedAt}
+	}
+	return out, nil
 }
 
-type PeerPairStart struct {
-	TargetMachineID      string `json:"target_machine_id"`
-	TargetKeyFingerprint string `json:"target_key_fingerprint"`
-	SourceEncryptionKey  string `json:"source_encryption_key"`
-	SourceOfferSignature string `json:"source_offer_signature"`
-}
-
-type PeerPairAccept struct {
-	SourceKeyFingerprint  string `json:"source_key_fingerprint"`
-	TargetEncryptionKey   string `json:"target_encryption_key"`
-	TargetAcceptSignature string `json:"target_accept_signature"`
-}
-
-type PeerGrantCreate struct {
-	PairID                    string   `json:"pair_id"`
-	SourceSessionID           string   `json:"source_session_id"`
-	SourceExecutionGeneration string   `json:"source_execution_generation"`
-	TargetSessionID           string   `json:"target_session_id"`
-	TargetExecutionGeneration string   `json:"target_execution_generation"`
-	Scopes                    []string `json:"scopes"`
-	ExpiresAt                 string   `json:"expires_at"`
-}
-
-type PeerGrant struct {
-	GrantID              string                `json:"grant_id"`
-	PairID               string                `json:"pair_id"`
-	Source               agenthandoff.Endpoint `json:"source"`
-	Target               agenthandoff.Endpoint `json:"target"`
-	SourceKeyFingerprint string                `json:"source_key_fingerprint"`
-	Scopes               []string              `json:"scopes"`
-	CreatedAt            string                `json:"created_at"`
-	ExpiresAt            string                `json:"expires_at"`
-	RevokedAt            *string               `json:"revoked_at"`
-}
-
-type PeerAuthorization struct {
-	Authorized           bool   `json:"authorized"`
-	SourcePublicKey      string `json:"source_public_key"`
-	SourceKeyFingerprint string `json:"source_key_fingerprint"`
-	TargetMachineID      string `json:"target_machine_id"`
-	GrantID              string `json:"grant_id"`
-	ExpiresAt            string `json:"expires_at"`
-}
-
-type PeerTaskStartAuthorization struct {
-	Authorized           bool   `json:"authorized"`
-	SourcePublicKey      string `json:"source_public_key"`
-	SourceKeyFingerprint string `json:"source_key_fingerprint"`
-	TargetMachineID      string `json:"target_machine_id"`
-	PairID               string `json:"pair_id"`
-	ExpiresAt            string `json:"expires_at"`
-}
-
-func (c *AccountClient) StartPeerPair(ctx context.Context, credential string, input PeerPairStart) (PeerPair, error) {
-	var out PeerPair
+func (c *AccountClient) StartPeerPair(ctx context.Context, credential string, input agenthandoff.PeerPairStart) (agenthandoff.PeerPair, error) {
+	var out agenthandoff.PeerPair
 	err := c.post(ctx, "/v1/peer/pairs", credential, input, &out)
 	return out, err
 }
 
-func (c *AccountClient) GetPeerPair(ctx context.Context, credential, id string) (PeerPair, error) {
-	var out PeerPair
+func (c *AccountClient) GetPeerPair(ctx context.Context, credential, id string) (agenthandoff.PeerPair, error) {
+	var out agenthandoff.PeerPair
 	err := c.getJSON(ctx, "/v1/peer/pairs/"+url.PathEscape(id), credential, &out)
 	return out, err
 }
 
-func (c *AccountClient) AcceptPeerPair(ctx context.Context, credential, id string, input PeerPairAccept) (PeerPair, error) {
-	var out PeerPair
+func (c *AccountClient) AcceptPeerPair(ctx context.Context, credential, id string, input agenthandoff.PeerPairAccept) (agenthandoff.PeerPair, error) {
+	var out agenthandoff.PeerPair
 	err := c.post(ctx, "/v1/peer/pairs/"+url.PathEscape(id)+"/accept", credential, input, &out)
 	return out, err
 }
@@ -107,14 +49,14 @@ func (c *AccountClient) RevokePeerPair(ctx context.Context, credential, id strin
 	return c.deletePeer(ctx, "/v1/peer/pairs/"+url.PathEscape(id), credential)
 }
 
-func (c *AccountClient) CreatePeerGrant(ctx context.Context, credential string, input PeerGrantCreate) (PeerGrant, error) {
-	var out PeerGrant
+func (c *AccountClient) CreatePeerGrant(ctx context.Context, credential string, input agenthandoff.PeerGrantCreate) (agenthandoff.PeerGrant, error) {
+	var out agenthandoff.PeerGrant
 	err := c.post(ctx, "/v1/peer/grants", credential, input, &out)
 	return out, err
 }
 
-func (c *AccountClient) GetPeerGrant(ctx context.Context, credential, id string) (PeerGrant, error) {
-	var out PeerGrant
+func (c *AccountClient) GetPeerGrant(ctx context.Context, credential, id string) (agenthandoff.PeerGrant, error) {
+	var out agenthandoff.PeerGrant
 	err := c.getJSON(ctx, "/v1/peer/grants/"+url.PathEscape(id), credential, &out)
 	return out, err
 }
@@ -123,8 +65,8 @@ func (c *AccountClient) RevokePeerGrant(ctx context.Context, credential, id stri
 	return c.deletePeer(ctx, "/v1/peer/grants/"+url.PathEscape(id), credential)
 }
 
-func (c *AccountClient) AuthorizePeer(ctx context.Context, credential string, request agenthandoff.Request, sourcePublicKey string) (PeerAuthorization, error) {
-	var out PeerAuthorization
+func (c *AccountClient) AuthorizePeer(ctx context.Context, credential string, request agenthandoff.Request, sourcePublicKey string) (agenthandoff.PeerAuthorization, error) {
+	var out agenthandoff.PeerAuthorization
 	err := c.post(ctx, "/v1/peer/authorize", credential, map[string]any{
 		"request": request, "source_public_key": sourcePublicKey,
 	}, &out)
@@ -132,8 +74,8 @@ func (c *AccountClient) AuthorizePeer(ctx context.Context, credential string, re
 }
 
 func (c *AccountClient) AuthorizePeerTaskStart(ctx context.Context, credential string,
-	start agenthandoff.TaskStart, sourcePublicKey string) (PeerTaskStartAuthorization, error) {
-	var out PeerTaskStartAuthorization
+	start agenthandoff.TaskStart, sourcePublicKey string) (agenthandoff.PeerTaskStartAuthorization, error) {
+	var out agenthandoff.PeerTaskStartAuthorization
 	err := c.post(ctx, "/v1/peer/task-start/authorize", credential, map[string]any{
 		"start": start, "source_public_key": sourcePublicKey,
 	}, &out)

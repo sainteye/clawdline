@@ -20,4 +20,3 @@ internal/app/taskresources internal/adapters/resourcefs
 internal/transport/cloud internal/adapters/cloud
 internal/transport/cloud internal/adapters/cloudkeys
 internal/transport/cloud internal/adapters/nextconfig
-internal/transport/cloud internal/adapters/peerstore

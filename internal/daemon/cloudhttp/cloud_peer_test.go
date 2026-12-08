@@ -27,7 +27,7 @@ func TestPeerInboxHTTPRejectsUnpinnedExecutionBeforeReadingStoredBody(t *testing
 	}
 	defer st.Close()
 	const secret = "private peer inbox body"
-	if err := st.PutInbox(context.Background(), peerstore.InboxItem{
+	if err := st.PutInbox(context.Background(), agenthandoff.InboxItem{
 		Request: agenthandoff.Request{RequestID: "peer-request", Target: agenthandoff.Endpoint{
 			MachineID: "target-machine", SessionID: "%19",
 			ExecutionGeneration: strings.Repeat("a", 32)}},
