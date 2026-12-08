@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -47,7 +49,7 @@ func TestDiagnosticsNamesEveryPlatformCapability(t *testing.T) {
 			},
 		},
 	})
-	d := s.platformDiagnostics(context.Background())
+	d := platformDiagnostics(s, context.Background())
 	if d.Os != runtime.GOOS || d.Arch != runtime.GOARCH || len(d.Capabilities) != len(ports.CapabilityNames) {
 		t.Fatalf("%+v", d)
 	}

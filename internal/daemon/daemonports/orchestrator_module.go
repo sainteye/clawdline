@@ -156,7 +156,6 @@ type OrchestratorHooks struct {
 	StartCoordinator func(http.ResponseWriter, *http.Request, string)
 	PrepareWorkflow  func(context.Context, string, string, string, projects.LaunchAudience) (workflowlaunch.Prepared, error)
 	FillWorkflowInfo func(context.Context, session.Session, *contract.SessionInfo)
-	WorkflowRetired  func() *contract.BrokerWorkflowRetired
 	LowDiskSources   func(context.Context) []capacity.DiskSource
 }
 

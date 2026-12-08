@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -78,12 +80,12 @@ func TestAuditedRootCloseRejectsAReusedTerminal(t *testing.T) {
 			PID: 100, ConversationID: "20000000-0000-4000-8000-000000000002"}}
 	closed := audit.Target
 	closed.PID = 101
-	if err := s.recordAuditedRootClosure(context.Background(), audit, closed, "scheduled"); err == nil {
+	if err := recordAuditedRootClosure(s, context.Background(), audit, closed, "scheduled"); err == nil {
 		t.Fatal("a reused terminal recorded the previous Root's close")
 	}
 	closed = audit.Target
 	closed.ConversationID = "20000000-0000-4000-8000-000000000003"
-	if err := s.recordAuditedRootClosure(context.Background(), audit, closed, "close"); err == nil {
+	if err := recordAuditedRootClosure(s, context.Background(), audit, closed, "close"); err == nil {
 		t.Fatal("another conversation recorded the previous Root's close")
 	}
 }

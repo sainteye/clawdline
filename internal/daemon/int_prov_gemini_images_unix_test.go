@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -98,7 +100,7 @@ func TestGeminiImageSendBindsNextReplyWithoutAMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	intProvSendAutomaticFixture(t, s, row, "A later request")
-	h := s.ownedHost(session.AssistantAntigravity)
+	h := ownedHost(s, session.AssistantAntigravity)
 	deadline := time.Now().Add(time.Second)
 	var newest contract.TranscriptPage
 	for time.Now().Before(deadline) {

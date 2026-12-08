@@ -1,5 +1,5 @@
-# Production Go types exceeding 40 struct fields or 100 distinct receiver
-# methods on 2026-12-07.
+# Production Go types exceeding 40 struct fields or 100 distinct methods.
+# Measurements include inline struct fields and same-package embedded methods.
 # Format: pkg<TAB>type<TAB>fields_ceiling<TAB>methods_ceiling
 # Each dimension's ceiling is max(measured, global limit), so an under-limit
 # dimension may grow up to the global limit (40 fields / 100 methods) while
@@ -17,6 +17,8 @@ internal/app/orchestrator	Broker	40	179
 internal/app/orchestrator/brokerstate	Record	71	100
 internal/app/projectassistant	Engine	40	224
 internal/app/projectassistant	Service	40	105
+internal/daemon/sessions	Service	40	139
+internal/daemon/workv2	Service	40	146
 internal/transport/cloud	Link	44	182
 internal/transport/cloud	Publisher	63	100
 internal/transport/cloud	terminalConnection	53	100

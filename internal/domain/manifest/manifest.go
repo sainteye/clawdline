@@ -82,7 +82,7 @@ var policies = map[PolicyID]policySpec{
 	MachineBoard:          {ScopeMixed, true},
 	Orchestrator:          {ScopeMachine, true},
 	Squad:                 {ScopeMixed, true},
-	SquadPackages:         {ScopeMixed, true},
+	SquadPackages:         {ScopeDevice, true},
 	ToolLibrary:           {ScopeMixed, true},
 	Push:                  {ScopeDevice, false},
 	DispatchPolicy:        {ScopeLocal, true},

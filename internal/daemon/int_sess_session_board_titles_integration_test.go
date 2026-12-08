@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -72,7 +74,7 @@ func intSessLiveRowLabels(t *testing.T, s *Server, ctx context.Context, rows ...
 	t.Helper()
 	s.intSessConfigureInventory(app.Inventory{Process: intSessFixedInventory{session.Inventory{Sessions: rows,
 		Complete: true, Provenance: "ps", Sources: map[string]bool{"ps": true}}}})
-	snap := s.sessionsPayloadFrom(ctx, s.Inventory().Read(ctx))
+	snap := sessionsPayloadFrom(s, ctx, s.Inventory().Read(ctx))
 	if len(snap.Sessions) != len(rows) {
 		t.Fatalf("the payload carried %d rows of %d", len(snap.Sessions), len(rows))
 	}
@@ -81,7 +83,7 @@ func intSessLiveRowLabels(t *testing.T, s *Server, ctx context.Context, rows ...
 		out[row.ID] = row.Label
 	}
 	for _, row := range rows {
-		if info := s.sessionDisplayLabel(ctx, row); info != out[row.ID] {
+		if info := sessionDisplayLabel(s, ctx, row); info != out[row.ID] {
 			t.Errorf("the info route says %q and the list says %q", info, out[row.ID])
 		}
 	}

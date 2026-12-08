@@ -70,7 +70,7 @@ func TestProjectAssistantCloudWordAdmissionMatrix(t *testing.T) {
 		row := row
 		o := catalog()[row.Op]
 		t.Run(strings.TrimPrefix(row.Op, "project-assistants."), func(t *testing.T) {
-			write := !o.read && !o.readLevel
+			write := row.WriteGate
 			// E1: admitted words reach the source exactly once as the verified
 			// sender, and commands carry their own idempotency identity.
 			got := run(t, row.Op, projectAssistantExample(t, row), true, allowAll, nil)

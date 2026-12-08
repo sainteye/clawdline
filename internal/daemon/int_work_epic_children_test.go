@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -27,13 +29,13 @@ func intWorkEpicChildrenServer(t *testing.T, phase work.Phase) (*intWorkFixture,
 	t.Helper()
 	s, p, feature := intWorkAssignmentServer(t, session.StateIdle)
 	ctx := context.Background()
-	epic, err := s.workV2().Create(ctx, app.NewWorkV2{ProjectID: "project-1", ProjectPath: feature.Item.ProjectPath,
+	epic, err := workV2(s.Server).Create(ctx, app.NewWorkV2{ProjectID: "project-1", ProjectPath: feature.Item.ProjectPath,
 		Kind: work.KindEpic, Title: "Big rework", Description: "All of it.",
 		AcceptanceCriteria: "Every part of the rework is complete.", Actor: "local"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owned, err := s.workV2().Assign(ctx, epic.Item.ID, app.AssignWorkV2{ExpectedVersion: epic.Item.Version,
+	owned, err := workV2(s.Server).Assign(ctx, epic.Item.ID, app.AssignWorkV2{ExpectedVersion: epic.Item.Version,
 		Mode: "existing_session", SessionID: intWorkEpicOwnerConversation, Actor: "local"}, false, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +53,7 @@ func intWorkEpicChildrenServer(t *testing.T, phase work.Phase) (*intWorkFixture,
 			t.Fatal(err)
 		}
 	}
-	owned, err = s.workV2().Item(ctx, owned.Item.ID)
+	owned, err = workV2(s.Server).Item(ctx, owned.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +181,7 @@ func TestAnEpicChildWhoseAssignmentFailsStaysAndSaysSo(t *testing.T) {
 		got.AssignmentError != nil || got.Item.OwnerSession != nil || got.Item.Area != "unassigned" {
 		t.Fatalf("unassigned child: %d %s", plain.Code, plain.Body)
 	}
-	fresh, _ := s.workV2().Item(context.Background(), epic.Item.ID)
+	fresh, _ := workV2(s.Server).Item(context.Background(), epic.Item.ID)
 	failed := intWorkAgentPost(t, s, path, "epic-child-new", map[string]any{"expected_version": fresh.Item.Version,
 		"session_id": intWorkEpicOwnerConversation, "kind": "feature", "title": "Another part", "description": "Build it.",
 		"acceptance_criteria": "The part is built.",
@@ -190,7 +192,7 @@ func TestAnEpicChildWhoseAssignmentFailsStaysAndSaysSo(t *testing.T) {
 		got.Item.ParentID != epic.Item.ID {
 		t.Fatalf("failed assignment: %d %s", failed.Code, failed.Body)
 	}
-	child, err := s.workV2().Item(context.Background(), got.Item.ID)
+	child, err := workV2(s.Server).Item(context.Background(), got.Item.ID)
 	if err != nil || len(child.Assignments) != 1 || child.Assignments[0].State != "failed" ||
 		child.Assignments[0].HumanActor != work.EpicOwnerActor(intWorkEpicOwnerConversation) {
 		t.Fatalf("the failed assignment's record: %+v %v", child.Assignments, err)
@@ -231,13 +233,13 @@ func TestTheChildrenRouteRefusesByName(t *testing.T) {
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"error":"epic_not_planned"`) {
 		t.Errorf("before the plan gate: %d %s", rec.Code, rec.Body)
 	}
-	feature, err := s.workV2().Create(context.Background(), app.NewWorkV2{ProjectID: "project-1",
+	feature, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{ProjectID: "project-1",
 		ProjectPath: epic.Item.ProjectPath, Kind: work.KindFeature, Title: "Loose", Description: "Not an Epic.",
 		AcceptanceCriteria: "The loose feature is complete.", Actor: "local"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owned, err := s.workV2().Assign(context.Background(), feature.Item.ID, app.AssignWorkV2{ExpectedVersion: feature.Item.Version,
+	owned, err := workV2(s.Server).Assign(context.Background(), feature.Item.ID, app.AssignWorkV2{ExpectedVersion: feature.Item.Version,
 		Mode: "existing_session", SessionID: intWorkEpicOwnerConversation, Actor: "local"}, false, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +281,7 @@ func TestTheEpicsOwnerAssignsAnExistingChild(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"owner_session":"`+p.s.ConversationID+`"`) {
 		t.Fatalf("the owner: %d %s", rec.Code, rec.Body)
 	}
-	feature, err := s.workV2().Create(context.Background(), app.NewWorkV2{ProjectID: "project-1",
+	feature, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{ProjectID: "project-1",
 		ProjectPath: epic.Item.ProjectPath, Kind: work.KindFeature, Title: "Loose", Description: "Nobody's child.",
 		AcceptanceCriteria: "The loose feature is complete.", Actor: "local"}, nil)
 	if err != nil {

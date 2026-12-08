@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -47,7 +49,7 @@ func TestPersonEditSurvivesAgentStepsAndNamesRealConflicts(t *testing.T) {
 		"rebase-step-add")); rec.Code != http.StatusCreated {
 		t.Fatalf("step add: %d %s", rec.Code, rec.Body)
 	}
-	read, err := s.workV2().Item(context.Background(), v.Item.ID)
+	read, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || len(read.Steps) != 1 {
 		t.Fatalf("steps = %+v %v", read.Steps, err)
 	}
@@ -59,7 +61,7 @@ func TestPersonEditSurvivesAgentStepsAndNamesRealConflicts(t *testing.T) {
 	if rec := edit("Renamed while the agent works", "rebase-edit-1", ""); rec.Code != http.StatusOK {
 		t.Fatalf("person title edit after an agent step = %d %s", rec.Code, rec.Body)
 	}
-	after, err := s.workV2().Item(context.Background(), v.Item.ID)
+	after, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || after.Item.Title != "Renamed while the agent works" || len(after.Steps) != 1 || !after.Steps[0].Done {
 		t.Fatalf("after edit = %+v steps %+v %v", after.Item, after.Steps, err)
 	}
@@ -80,7 +82,7 @@ func TestPersonEditSurvivesAgentStepsAndNamesRealConflicts(t *testing.T) {
 	if rec := edit("Another title", "rebase-edit-3", `,"overwrite_conflicts":true`); rec.Code != http.StatusOK {
 		t.Fatalf("overwrite = %d %s", rec.Code, rec.Body)
 	}
-	final, err := s.workV2().Item(context.Background(), v.Item.ID)
+	final, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || final.Item.Title != "Another title" {
 		t.Fatalf("after overwrite = %+v %v", final.Item, err)
 	}

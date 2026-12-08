@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -174,7 +176,7 @@ func TestIntSessWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 			}
 		}},
 		{name: "local console", want: "console_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *intSessPane, _ string) {
-			s.viewWorkSession(p.s.ID, time.Now())
+			viewWorkSession(s, p.s.ID, time.Now())
 		}},
 		{name: "cloud phone", want: "cloud_viewer_present_or_unknown", merge: true, change: func(t *testing.T, s *Server, p *intSessPane, _ string) {
 			httptransport.SetCloudLine(s.cfg.Dir, intSessAutoCloseCloud{watchedSession: p.s.ID})
@@ -413,7 +415,7 @@ func TestIntSessWorkAutoCloseKeepsReportedReasonAcrossRestart(t *testing.T) {
 				t.Fatalf("Bot report = %q", line)
 			}
 			if !tc.didClose {
-				own, _ := s.ownOverlayOf(t.Context(), []ownrecords.Live{daemonports.SessionLive(p.s)}, []orchestrator.Record{record}, nil, nil)
+				own, _ := ownOverlayOf(s, t.Context(), []ownrecords.Live{daemonports.SessionLive(p.s)}, []orchestrator.Record{record}, nil, nil)
 				if len(own.Tasks) != 1 || own.Tasks[0].ReportClose == nil || *own.Tasks[0].ReportClose != want {
 					t.Fatalf("Session list decision = %+v", own)
 				}
@@ -450,8 +452,8 @@ func TestIntSessWorkAutoCloseGitCost(t *testing.T) {
 			trace := filepath.Join(t.TempDir(), "git.jsonl")
 			t.Setenv("GIT_TRACE2_EVENT", trace)
 			if tc.view {
-				s.viewWorkSession(p.s.ID, time.Now())
-				defer s.viewWorkSession(p.s.ID, time.Now().Add(-intSessWorkAutoCloseIdleLimit))
+				viewWorkSession(s, p.s.ID, time.Now())
+				defer viewWorkSession(s, p.s.ID, time.Now().Add(-intSessWorkAutoCloseIdleLimit))
 			}
 			start := time.Now()
 			s.intSessSweeps().SweepAutoClose(t.Context(), tc.now, tc.fallback)
@@ -669,7 +671,9 @@ func TestIntSessBotCloseChildAuditsAndClosesLandedOrNoChangeSession(t *testing.T
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p, repo, w, base := intSessAutoCloseFixture(t)
-			s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
+			s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: func(ctx context.Context, r orchestrator.Record) error {
+				return closeBotChild(s, ctx, r)
+			}}
 			if tc.resetBase {
 				intSessAutoCloseGit(t, w, "reset", "--hard", base)
 			}
@@ -770,7 +774,9 @@ func TestIntSessWorkAutoCloseProbesStaleCloudViewerBeforeClosing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p, repo, w, base := intSessAutoCloseFixture(t)
-			s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
+			s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: func(ctx context.Context, r orchestrator.Record) error {
+				return closeBotChild(s, ctx, r)
+			}}
 			intSessAutoCloseGit(t, repo, "merge", "--ff-only", intSessAutoCloseBranch)
 			cloud := &intSessAutoCloseProbingCloud{watching: true, afterProbe: tc.afterProbe}
 			httptransport.SetCloudLine(s.cfg.Dir, cloud)
@@ -927,7 +933,9 @@ func TestIntSessWorkAutoCloseClosesCleanedUpLandedAndReadOnlyChildren(t *testing
 
 	t.Run("bot close after merging and removing worktree and branch records landed and closes", func(t *testing.T) {
 		s, p, repo, w, base := intSessAutoCloseFixture(t)
-		s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
+		s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: func(ctx context.Context, r orchestrator.Record) error {
+			return closeBotChild(s, ctx, r)
+		}}
 		key := pa.BotKey{MachineID: "m", BotID: "fixture-bot"}
 		scope := pa.ProjectScope{MachineID: "m", ProjectID: "proj", CanonicalID: "canon", Kind: pa.RepositoryProject}
 		fence := pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "bind", Generation: 1}
@@ -982,7 +990,9 @@ func TestIntSessAmendedLandedChildCanCloseAfterItsReply(t *testing.T) {
 		Project: pa.ProjectScope{MachineID: "m", ProjectID: "project", CanonicalID: "canonical", Kind: pa.RepositoryProject},
 	}
 	actor := intSessExplicitCloseActor(t, s, repo, fence)
-	s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
+	s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: func(ctx context.Context, r orchestrator.Record) error {
+		return closeBotChild(s, ctx, r)
+	}}
 	c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
 		disabled := false
 		r.AssistantOwner = &orchestrator.AssistantOwner{Fence: fence, AutoClose: &disabled}

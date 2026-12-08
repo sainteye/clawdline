@@ -17,10 +17,6 @@ import (
 
 func (s *sessionCore) Providers() *daemonports.SessionProviders { return s.providers }
 
-func (s *sessionCore) UseProviders(providers *daemonports.SessionProviders) {
-	s.providers = providers
-}
-
 func (s *sessionCore) freshReading(ctx context.Context) session.Inventory {
 	if read := s.runtime.FreshReading; read != nil {
 		return read(ctx)

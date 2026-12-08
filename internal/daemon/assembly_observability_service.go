@@ -20,8 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func (part *machineAssembly) observabilityService() daemonports.ObservabilityService {
-	s := part.server
+func observabilityService(s *Server) daemonports.ObservabilityService {
 	if s.ext == nil {
 		return nil
 	}
@@ -30,42 +29,37 @@ func (part *machineAssembly) observabilityService() daemonports.ObservabilitySer
 
 // SetConnectionHealth hands the per-boot connection-health runtime to the
 // observability module. Without one it is dropped: monitoring is off.
-func (part *machineAssembly) SetConnectionHealth(rt *connectionhealth.Runtime) {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func (s *Server) SetConnectionHealth(rt *connectionhealth.Runtime) {
+	if obs := observabilityService(s); obs != nil {
 		obs.SetConnectionHealth(rt)
 	}
 }
 
 // ConnectionHealth is the runtime SetConnectionHealth installed, or nil.
-func (part *machineAssembly) ConnectionHealth() *connectionhealth.Runtime {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func (s *Server) ConnectionHealth() *connectionhealth.Runtime {
+	if obs := observabilityService(s); obs != nil {
 		return obs.ConnectionHealth()
 	}
 	return nil
 }
 
 // SetConnectionHealthStore records the outcome of opening the durable store.
-func (part *machineAssembly) SetConnectionHealthStore(st *healthjournal.Store, err error, opening bool) {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func (s *Server) SetConnectionHealthStore(st *healthjournal.Store, err error, opening bool) {
+	if obs := observabilityService(s); obs != nil {
 		obs.SetConnectionHealthStore(st, err, opening)
 	}
 }
 
 // SetConnectionHealthUpload hands over the health uploader's status reader.
-func (part *machineAssembly) SetConnectionHealthUpload(status func() healthupload.Status) {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func (s *Server) SetConnectionHealthUpload(status func() healthupload.Status) {
+	if obs := observabilityService(s); obs != nil {
 		obs.SetConnectionHealthUpload(status)
 	}
 }
 
 // ReleaseUpdater is the release updater on a release install, or nil.
-func (part *machineAssembly) ReleaseUpdater() *updater.Daemon {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func ReleaseUpdater(s *Server) *updater.Daemon {
+	if obs := observabilityService(s); obs != nil {
 		return obs.ReleaseUpdater()
 	}
 	return nil
@@ -79,9 +73,8 @@ var (
 // quotaReader is the observability module's plan-window reader. A Server
 // built in tests without that module reads a process-local reader that
 // makes no external CLI probes.
-func (part *machineAssembly) quotaReader() *limits.Reader {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func quotaReader(s *Server) *limits.Reader {
+	if obs := observabilityService(s); obs != nil {
 		return obs.QuotaReader()
 	}
 	fallbackQuotasOnce.Do(func() {
@@ -91,84 +84,74 @@ func (part *machineAssembly) quotaReader() *limits.Reader {
 	return fallbackQuotas
 }
 
-func (part *machineAssembly) recordNativeGeminiQuota(reading *contract.SessionLimits, err error) {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func recordNativeGeminiQuota(s *Server, reading *contract.SessionLimits, err error) {
+	if obs := observabilityService(s); obs != nil {
 		obs.RecordNativeGeminiQuota(reading, err)
 	}
 }
 
-func (part *machineAssembly) grokSessionLimits(now time.Time) *contract.SessionLimits {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func grokSessionLimits(s *Server, now time.Time) *contract.SessionLimits {
+	if obs := observabilityService(s); obs != nil {
 		return obs.GrokSessionLimits(now)
 	}
 	return nil
 }
 
-func (part *machineAssembly) geminiSessionLimits(now time.Time) *contract.SessionLimits {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func geminiSessionLimits(s *Server, now time.Time) *contract.SessionLimits {
+	if obs := observabilityService(s); obs != nil {
 		return obs.GeminiSessionLimits(now)
 	}
 	return nil
 }
 
-func (part *machineAssembly) workUnitsWaiting() int {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func workUnitsWaiting(s *Server) int {
+	if obs := observabilityService(s); obs != nil {
 		return obs.WorkUnitsWaiting()
 	}
 	return 0
 }
 
 // workUnitEdge is the broker's Broker.WorkUnitEdge: it only queues.
-func (part *machineAssembly) workUnitEdge() func(taskID, edge, outcome string, at time.Time) {
-	s := part.server
+func workUnitEdge(s *Server) func(taskID, edge, outcome string, at time.Time) {
 	return func(taskID, edge, outcome string, at time.Time) {
-		if obs := s.observabilityService(); obs != nil {
+		if obs := observabilityService(s); obs != nil {
 			obs.WorkUnitEdge(taskID, edge, outcome, at)
 		}
 	}
 }
 
 // StartUsage runs the token ledger's reading passes in the observability module.
-func (part *machineAssembly) StartUsage(ctx context.Context) {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func (s *Server) StartUsage(ctx context.Context) {
+	if obs := observabilityService(s); obs != nil {
 		obs.StartUsage(ctx)
 	}
 }
 
 // StartCapacity starts the observability module's background measurements.
-func (part *machineAssembly) StartCapacity(ctx context.Context) {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func (s *Server) StartCapacity(ctx context.Context) {
+	if obs := observabilityService(s); obs != nil {
 		obs.Capacity().StartCapacity(ctx)
 	}
 }
 
 // CapacityHealth contributes the observability module's verdict to open health.
-func (part *machineAssembly) CapacityHealth(h *contract.Health) {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func CapacityHealth(s *Server, h *contract.Health) {
+	if obs := observabilityService(s); obs != nil {
 		obs.Capacity().CapacityHealth(h)
 	}
 }
 
-func (part *machineAssembly) humanInterventionCapacityReading(open bool) capacity.Reading {
-	s := part.server
-	if obs := s.observabilityService(); obs != nil {
+func humanInterventionCapacityReading(s *Server, open bool) capacity.Reading {
+	if obs := observabilityService(s); obs != nil {
 		return obs.Capacity().HumanInterventionCapacityReading(open)
 	}
 	return capacity.Unmeasured("the observability service is not configured")
 }
 
-func (part *machineAssembly) observabilityCapacityRuntime() daemonports.ObservabilityCapacityRuntime {
-	s := part.server
+func observabilityCapacityRuntime(s *Server) daemonports.ObservabilityCapacityRuntime {
 	return daemonports.ObservabilityCapacityRuntime{
 		LowDiskSources: func(ctx context.Context) []capacity.DiskSource {
-			if read := s.orchestratorHooks().LowDiskSources; read != nil {
+			if read := orchestratorHooks(s).LowDiskSources; read != nil {
 				return read(ctx)
 			}
 			return nil
@@ -178,7 +161,9 @@ func (part *machineAssembly) observabilityCapacityRuntime() daemonports.Observab
 				svc.OnPicturesStored(nudge)
 			}
 		},
-		Diagnostics: s.populateDiagnostics,
+		Diagnostics: func(ctx context.Context, out *contract.Diagnostics) {
+			populateDiagnostics(s, ctx, out)
+		},
 		Inventory: func() *app.Inventory {
 			if s.SessionProviders == nil {
 				return nil
@@ -197,50 +182,59 @@ func (part *machineAssembly) observabilityCapacityRuntime() daemonports.Observab
 			}
 			return s.agents.Reading()
 		},
-		ModelCatalog: s.modelCatalogUsage, TranscriptPages: s.transcriptBaselinesReading,
-		SessionSkills: func() capacity.Reading { return configOpsReading(s.configOpsHooks().SkillsReading)() },
-		SessionLinks:  s.linksReading, ExecutionMemo: s.executionMemoReading,
+		ModelCatalog: func() (int, int64, int) {
+			return modelCatalogUsage(s)
+		},
+		TranscriptPages: func(rows bool) capacity.Reading {
+			return transcriptBaselinesReading(s, rows)
+		},
+		SessionSkills: func() capacity.Reading { return configOpsReading(configOpsHooks(s).SkillsReading)() },
+		SessionLinks: func() capacity.Reading {
+			return linksReading(s)
+		},
+		ExecutionMemo: func() (int, int64) {
+			return executionMemoReading(s)
+		},
 		Thumbnails: func() capacity.Reading {
 			if svc := s.sessionService(); svc != nil {
 				return svc.ThumbnailReading()
 			}
 			return capacity.Unmeasured("no Session media service is attached")
 		},
-		BotShell:          s.botShellObservation,
+		BotShell: func() ports.BotShellObservation {
+			return botShellObservation(s)
+		},
 		Devices:           func() capacity.Reading { return s.GateCapacityReading(false) },
 		SecurityAudit:     func() capacity.Reading { return s.GateCapacityReading(true) },
-		PushSubscriptions: func() capacity.Reading { return configOpsReading(s.configOpsHooks().PushReading)() },
+		PushSubscriptions: func() capacity.Reading { return configOpsReading(configOpsHooks(s).PushReading)() },
 		NotificationRules: func() capacity.Reading {
-			return configOpsReading(s.configOpsHooks().NotificationRulesReading)()
+			return configOpsReading(configOpsHooks(s).NotificationRulesReading)()
 		},
 		ScreenStreams: s.ScreenEventReading,
 		RouteKeys:     s.RouteKeyReading,
 	}
 }
 
-func (part *machineAssembly) populateDiagnostics(ctx context.Context, out *contract.Diagnostics) {
-	s := part.server
-	if read := s.orchestratorHooks().BrokerDiagnostics; read != nil {
+func populateDiagnostics(s *Server, ctx context.Context, out *contract.Diagnostics) {
+	if read := orchestratorHooks(s).BrokerDiagnostics; read != nil {
 		out.Broker = read(ctx)
 	}
 	out.OK = out.OK && (out.Broker == nil || !out.Broker.Beat.Stalled)
-	out.Platform = s.platformDiagnostics(ctx)
-	out.Proposals = s.proposalDiagnostics(ctx)
+	out.Platform = platformDiagnostics(s, ctx)
+	out.Proposals = proposalDiagnostics(s, ctx)
 	out.Terminals = terminalDiagnostics(s)
 	s.Server.PopulateDiagnostics(ctx, out)
 }
 
 // BotShellState is the Bot shell environment's current state, for Doctor.
-func (part *machineAssembly) BotShellState() ports.BotShellState {
-	s := part.server
-	return s.botShellObservation().State
+func BotShellState(s *Server) ports.BotShellState {
+	return botShellObservation(s).State
 }
 
 // AntigravityAccountQuota is the live Antigravity host's account quota
 // reader, or nil when no host runs.
-func (part *machineAssembly) AntigravityAccountQuota() func(context.Context) (*contract.SessionLimits, error) {
-	s := part.server
-	host := s.ownedHost(session.AssistantAntigravity)
+func AntigravityAccountQuota(s *Server) func(context.Context) (*contract.SessionLimits, error) {
+	host := ownedHost(s, session.AssistantAntigravity)
 	if host == nil {
 		return nil
 	}
@@ -250,7 +244,7 @@ func (part *machineAssembly) AntigravityAccountQuota() func(context.Context) (*c
 // StartRefusalMetrics starts HTTP accounting and subscribes to Bot tool refusals.
 func (s *Server) StartRefusalMetrics(ctx context.Context) func() {
 	return s.Server.StartRefusalMetrics(ctx, func(rt *refusalmetrics.Runtime) func() {
-		bots := s.projectAssistantRuntime()
+		bots := projectAssistantRuntime(s)
 		if bots == nil {
 			return func() {}
 		}

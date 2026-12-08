@@ -22,11 +22,11 @@ func TestIntSessCloseUsesFreshIdleWorkEvidenceWithoutAnAttestation(t *testing.T)
 		t.Helper()
 		intSessCheckCloseEvidence(t, s, inv.Sessions[0].ID, name, version, force, allowed, code)
 	}
-	current := s.sessionsPayloadFrom(t.Context(), *inv).Sessions[0].Closeability.Version
+	current := sessionsPayloadFrom(s, t.Context(), *inv).Sessions[0].Closeability.Version
 	check("fresh idle", current, false, true, "")
 	check("changed reading", "stale", false, false, "close_not_proven")
 	inv.Sessions[0].State = session.StateWorking
-	blocked := s.sessionsPayloadFrom(t.Context(), *inv).Sessions[0].Closeability.Version
+	blocked := sessionsPayloadFrom(s, t.Context(), *inv).Sessions[0].Closeability.Version
 	check("outstanding work", blocked, false, false, "close_blocked")
 	check("force after reading work", blocked, true, true, "")
 	inv.Complete = false
@@ -37,7 +37,7 @@ func TestIntSessProcessOnlyRecoveryRequiresFreshEvidenceAndASecondDecision(t *te
 	s, inv := intSessCloseEvidenceFixture(t)
 	row := &inv.Sessions[0]
 	row.ID, row.Backend, row.ConversationID, row.State = "ttys004", "", "", session.StateUnknown
-	current := s.sessionsPayloadFrom(t.Context(), *inv).Sessions[0].Closeability.Version
+	current := sessionsPayloadFrom(s, t.Context(), *inv).Sessions[0].Closeability.Version
 	for _, tc := range []struct {
 		name, version  string
 		force, allowed bool
@@ -125,7 +125,7 @@ func TestIntSessUnknownWorkCanBeOverriddenOnlyAgainstAFreshOwnedTerminal(t *test
 	})
 	id := inv.Sessions[0].ID
 	inv.Sessions[0].ConversationID = ""
-	current := s.sessionsPayloadFrom(t.Context(), *inv).Sessions[0].Closeability.Version
+	current := sessionsPayloadFrom(s, t.Context(), *inv).Sessions[0].Closeability.Version
 	intSessCheckCloseEvidence(t, s, id, "first decision", current, false, false, "close_blocked")
 	intSessCheckCloseEvidence(t, s, id, "confirmed override", current, true, true, "")
 	intSessCheckCloseEvidence(t, s, id, "changed evidence", "old", true, false, "close_not_proven")

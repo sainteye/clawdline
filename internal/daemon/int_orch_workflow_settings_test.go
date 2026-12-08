@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"encoding/json"
 	"fmt"
@@ -34,7 +36,7 @@ func TestWorkflowSettingsDefaultsAndIndependentPersistentSwitches(t *testing.T) 
 		if state.CodexPermissionMode == nil || *state.CodexPermissionMode != want {
 			t.Fatalf("Codex Session permission is not %q: %+v", want, state)
 		}
-		if actual := s.starter(startReading{}).CodexSessionPermission(); actual != want {
+		if actual := starter(s, startReading{}).CodexSessionPermission(); actual != want {
 			t.Fatalf("new Codex Session reads %q, want %q", actual, want)
 		}
 	}
@@ -71,7 +73,7 @@ func TestWorkflowSettingsDefaultsAndIndependentPersistentSwitches(t *testing.T) 
 		if got = call("GET", ""); got.Terminal == nil || *got.Terminal != choice {
 			t.Fatalf("terminal %q did not persist: %+v", choice, got)
 		}
-		if actual := s.starter(startReading{}).Terminal(); string(actual) != choice {
+		if actual := starter(s, startReading{}).Terminal(); string(actual) != choice {
 			t.Fatalf("new Session reads %q after saving %q", actual, choice)
 		}
 	}
@@ -94,7 +96,7 @@ func TestWorkflowSettingsDefaultsAndIndependentPersistentSwitches(t *testing.T) 
 	if got.DispatchFullPermission || got.SessionAutoDiscovery {
 		t.Fatalf("saved switches: %+v", got)
 	}
-	values, err := s.settingsFile().Read()
+	values, err := settingsFile(s).Read()
 	if err != nil || values.DispatchPermission() != "ask" || values.SessionAutoDiscovery() {
 		t.Fatalf("runtime values: %+v %v", values, err)
 	}
@@ -137,7 +139,7 @@ func TestWarmShellsAreOnByDefaultAndFollowTheSwitch(t *testing.T) {
 		}
 		return got
 	}
-	warm := s.warmShells()
+	warm := warmShells(s)
 	if warm == nil || warm.Enabled == nil {
 		t.Fatal("the start route's launcher has no warm shells")
 	}

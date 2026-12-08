@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -30,7 +32,7 @@ func TestIntSessStartRegisteredProjectDoesNotWaitForSessionDiscovery(t *testing.
 			t.Fatal(err)
 		}
 	}
-	registry := s.ProjectRegistry()
+	registry := ProjectRegistry(s)
 	if _, err := registry.Add([]string{registered}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

@@ -316,82 +316,66 @@ func serve() {
 		refuseToServe(1, err.Error())
 	}
 	srv.SetVersion(version)
-	// One connection-health runtime per boot, before anything it instruments
-	// starts and whether or not Cloud is on (health.go).
-	// A stopping daemon stops it first, so the durable store is flushed and
-	// closed rather than abandoned mid-write.
-	cloudCtx, stopCloud := computerShutdownContext(srv.CloseComputer)
-	defer stopCloud()
-	srv.StartVoiceWork(cloudCtx)
-	stopAPIPerformance := startLocalObservability(cloudCtx, srv)
-	defer stopAPIPerformance()
-	stopCodeGraph := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), connectionHealthStopTimeout)
-		defer cancel()
-		if err := srv.StopCodeGraph(ctx); err != nil {
-			log.Print("codegraph: shutdown cleanup did not finish")
-		}
-	}
-	defer stopCodeGraph()
-	defer srv.CloseTaskResources()
-	defer srv.StopGitHub()
-	stopIssueSync := srv.StartIssueSync(cloudCtx)
-	defer stopIssueSync()
-	// A device file that cannot be read stops the daemon here, rather than
-	// letting it listen and refuse everybody.
+	// An unreadable device file fences startup before any worker starts.
 	if err := srv.AuthReady(); err != nil {
+		if closeErr := srv.Close(); closeErr != nil {
+			log.Print(closeErr)
+		}
 		refuseToServe(1, err.Error())
 	}
+	cloudCtx, stopCloud := computerShutdownContext(srv.CloseComputer)
+	srv.StartVoiceWork(cloudCtx)
+	stopAPIPerformance := startLocalObservability(cloudCtx, srv)
+	stopIssueSync := srv.StartIssueSync(cloudCtx)
 	if err := srv.BootProjectAssistants(cloudCtx, shellenv.New(owned.Machine{})); err != nil {
 		log.Print("project assistants: startup remains fenced; inspect feature status and cleanup")
 	}
-	stopProjectAssistants := func() {
+	stopAntigravityAll := srv.StartAntigravityRuntime(cloudCtx)
+	stopOwnedHosts := func() {
 		// The feature owns its registered total cleanup deadline. It must
 		// stop before any owner can close the shared database.
 		if err := srv.StopProjectAssistants(context.Background()); err != nil {
 			log.Print("project assistants: shutdown cleanup remains unknown")
 		}
-	}
-	defer stopProjectAssistants()
-	stopAntigravityAll := srv.StartAntigravityRuntime(cloudCtx)
-	defer stopAntigravityAll()
-	stopOwnedHosts := func() {
-		stopProjectAssistants()
 		stopAntigravityAll()
 	}
-	closeModules := sync.OnceFunc(func() {
+	health := startConnectionHealth(cfg.Dir, srv)
+	teardown, bindCloudLineStop := newServingTeardown(stopOwnedHosts, stopCloud, func() {
+		stopIssueSync()
+		stopAPIPerformance()
+		stopConnectionHealth(health)
+	}, func() {
 		if err := srv.Close(); err != nil {
 			log.Print(err)
 		}
 	})
-	go stopConnectionHealthOnSignal(startConnectionHealth(cfg.Dir, srv), func() {
-		stopServing(stopOwnedHosts, stopCloud, stopCodeGraph, closeModules)
-	})
-	srv.StartScheduler(context.Background())
+	stopServingOnSignal(teardown)
+	ctx := srv.BackgroundContext()
+	srv.StartScheduler(ctx)
 	// The broker's beat: collect what children wrote, run the two clocks, and
 	// keep telling a root its child finished until somebody acknowledges it.
-	srv.StartBroker(context.Background())
+	srv.StartBroker(ctx)
 	// Verification rounds depend on the broker's durable task ledger and are
 	// therefore supervised only after the broker beat is running.
-	srv.StartWorkGateCoordinator(context.Background())
+	srv.StartWorkGateCoordinator(ctx)
 	// The push for a session standing on a question nobody has answered; its
 	// push is a broker outbox effect, so it starts after the beat.
-	srv.StartWaiting(context.Background())
+	srv.StartWaiting(ctx)
 	// The capacity register's beat: every bounded thing measured on the same
 	// tick, and health red when evidence has nowhere left to go.
-	srv.StartCapacity(context.Background())
+	srv.StartCapacity(ctx)
 	// The token ledger: transcripts read, a bounded pass a minute, into what
 	// each session spent (docs/token-ledger.md).
-	srv.StartUsage(context.Background())
+	srv.StartUsage(ctx)
 	// An Ops rename the last daemon stopped in is finished or undone before
 	// anything reads the list (docs/ops-documents.md).
-	if err := srv.SettleOpsRenames(context.Background()); err != nil {
+	if err := srv.SettleOpsRenames(cloudCtx); err != nil {
 		log.Printf("ops: pending renames were not settled: %v", err)
 	}
-	stopCloudLine := startCloudLine(cloudCtx, cfg, srv, cloud)
-	defer stopCloudLine()
-	if err := srv.Serve(ln); err != nil {
-		stopServing(stopOwnedHosts, func() { stopCloud(); stopCloudLine() }, stopCodeGraph, closeModules)
+	bindCloudLineStop(startCloudLine(cloudCtx, cfg, srv, cloud))
+	err = srv.Serve(ln)
+	teardown()
+	if err != nil {
 		refuseToServe(1, err.Error())
 	}
 }

@@ -1182,8 +1182,8 @@ func TestSessionsSnapshotAnswersTheIdsThePublisherStated(t *testing.T) {
 		{"type": "sessions.snapshot", "session": MachineReplySession, "request": "req-1", "initial": false},
 		{"type": "sessions.snapshot.initial", "session": MachineReplySession, "request": "req-1"},
 		// The page's own first recovery when it holds no `orch/` snapshot:
-		// `_askSessionSnapshot` in web/console/src/legacy/js/net/cloud-client.js
-		// sends `Object.assign({request}, {orchestrator: true})` under the
+		// `_askSessionSnapshot` in web/console/src/cloud/cloud-client-snapshots.ts
+		// adds `orchestrator: true` to the machine request under the
 		// initial word (refused as malformed_read before 2026-10-09).
 		{"type": "sessions.snapshot.initial", "session": MachineReplySession, "request": "req-1", "orchestrator": true},
 	} {

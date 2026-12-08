@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"net/http"
@@ -39,7 +41,7 @@ func intSessSeedOwnedItem(t *testing.T, s *Server, id, conversation string, phas
 
 func intSessOwnerOf(t *testing.T, s *Server, id string) string {
 	t.Helper()
-	v, err := s.workV2().Item(context.Background(), id)
+	v, err := workV2(s).Item(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +57,7 @@ func TestIntSessAForcedCloseReleasesOnlyUnstartedBoardItems(t *testing.T) {
 	intSessSeedOwnedItem(t, s, "10000000-0000-4000-8000-000000000001", "conv-quiet", work.PhaseAssigned, false)
 	intSessSeedOwnedItem(t, s, "10000000-0000-4000-8000-000000000002", "conv-quiet", work.PhaseAssigned, true)
 
-	c := s.sessionsPayloadFrom(context.Background(), s.freshReading(context.Background())).Sessions[0].Closeability
+	c := sessionsPayloadFrom(s, context.Background(), s.freshReading(context.Background())).Sessions[0].Closeability
 	codes := map[string]string{}
 	for _, r := range c.Reasons {
 		codes[r.SubjectID] = r.Code
@@ -84,7 +86,7 @@ func TestIntSessAForcedCloseReleasesOnlyUnstartedBoardItems(t *testing.T) {
 		t.Fatalf("the started item was released: owner %q", got)
 	}
 	// A second release of the same conversation finds nothing left to do.
-	if err := s.releaseUnstarted(context.Background(), "conv-quiet", "local"); err != nil {
+	if err := releaseUnstarted(s, context.Background(), "conv-quiet", "local"); err != nil {
 		t.Fatalf("retried release: %v", err)
 	}
 }
@@ -107,12 +109,12 @@ func TestIntSessACloseLeavesTheDeployDecisionWithThePerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiting := work.ConditionWaitingUser
-	if _, err := s.workV2().Edit(ctx, asked, app.EditWorkV2{ExpectedVersion: 1, Condition: &waiting,
+	if _, err := workV2(s).Edit(ctx, asked, app.EditWorkV2{ExpectedVersion: 1, Condition: &waiting,
 		DecisionID: &d.ID, Actor: "conv-quiet", OwnerSession: "conv-quiet"}, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	c := s.sessionsPayloadFrom(ctx, s.freshReading(ctx)).Sessions[0].Closeability
+	c := sessionsPayloadFrom(s, ctx, s.freshReading(ctx)).Sessions[0].Closeability
 	if len(c.Reasons) != 1 || c.Reasons[0].SubjectID != bare || c.Reasons[0].Code != "board_item_open" {
 		t.Fatalf("reasons: %+v", c.Reasons)
 	}
@@ -128,12 +130,12 @@ func TestIntSessACloseLeavesTheDeployDecisionWithThePerson(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c = s.sessionsPayloadFrom(ctx, s.freshReading(ctx)).Sessions[0].Closeability
+	c = sessionsPayloadFrom(s, ctx, s.freshReading(ctx)).Sessions[0].Closeability
 	closed := intSessAct(t, s, "close", "%4", "close-1", `{"expected_closeability_version":"`+c.Version+`"}`)
 	if closed.Code != http.StatusOK || len(p.intSessDone()) != 1 {
 		t.Fatalf("close: %d %s, terminal=%q", closed.Code, closed.Body, p.intSessDone())
 	}
-	v, err := s.workV2().Item(ctx, asked)
+	v, err := workV2(s).Item(ctx, asked)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +146,7 @@ func TestIntSessACloseLeavesTheDeployDecisionWithThePerson(t *testing.T) {
 		t.Fatalf("decision after close: %+v %v", got, err)
 	}
 	// A replayed release finds nothing left to do.
-	if err := s.releaseAwaitingDeploy(ctx, "conv-quiet", "local"); err != nil {
+	if err := releaseAwaitingDeploy(s, ctx, "conv-quiet", "local"); err != nil {
 		t.Fatalf("retried release: %v", err)
 	}
 }

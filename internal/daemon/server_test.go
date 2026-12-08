@@ -55,9 +55,6 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = srv.Close()
-		_ = srv.StopCodeGraph(context.Background())
-		_ = srv.CloseTaskResources()
-		srv.StopGitHub()
 	})
 	if projectassistantwebhook.FailureFieldBodyTooLarge != projectassistants.RoutineWebhookBodyField {
 		t.Fatalf("routine webhook body field drift: adapter=%q transport=%q",
@@ -227,9 +224,6 @@ func TestDaemonNewWiresProjectAssistantPorts(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = srv.Close()
-		_ = srv.StopCodeGraph(context.Background())
-		_ = srv.CloseTaskResources()
-		srv.StopGitHub()
 	})
 	token, _, err := srv.CloudCredentials()
 	if err != nil {
@@ -366,9 +360,6 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 		}
 		t.Cleanup(func() {
 			_ = srv.Close()
-			_ = srv.StopCodeGraph(context.Background())
-			_ = srv.CloseTaskResources()
-			srv.StopGitHub()
 		})
 		token, _, err := srv.CloudCredentials()
 		if err != nil {

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -34,7 +36,7 @@ func intWorkDirectTodoServer(t *testing.T) (*intWorkFixture, *intWorkPane, strin
 	p := &intWorkPane{s: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
 		ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle}}
 	s := intWorkPaneServer(t, p)
-	todo, err := s.workV2().CreateDirectTodo(context.Background(), app.NewDirectTodoV2{
+	todo, err := workV2(s.Server).CreateDirectTodo(context.Background(), app.NewDirectTodoV2{
 		SessionID: p.s.ConversationID, Text: "handle this", Actor: "device:" + s.intWorkPersonID,
 	}, nil)
 	if err != nil {
@@ -45,11 +47,11 @@ func intWorkDirectTodoServer(t *testing.T) (*intWorkFixture, *intWorkPane, strin
 
 func TestPersonEditsDirectTodoAndMustSendTheRevision(t *testing.T) {
 	s, p, id := intWorkDirectTodoServer(t)
-	first, err := s.workV2().MarkDirectTodoSent(context.Background(), id, p.s.ConversationID, time.Now())
+	first, err := workV2(s.Server).MarkDirectTodoSent(context.Background(), id, p.s.ConversationID, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.workV2().DirectTodos(context.Background(), p.s.ConversationID, false, true); err != nil {
+	if _, _, err := workV2(s.Server).DirectTodos(context.Background(), p.s.ConversationID, false, true); err != nil {
 		t.Fatal(err)
 	}
 	path := "/v1/work/v2/session-todos/pane-4/" + id + "/edit"
@@ -83,7 +85,7 @@ func TestPersonEditsDirectTodoAndMustSendTheRevision(t *testing.T) {
 
 func TestPersonTodoReadRetainsACompletedDirectTodo(t *testing.T) {
 	s, p, id := intWorkDirectTodoServer(t)
-	if _, err := s.workV2().CompleteDirectTodo(context.Background(), id, p.s.ConversationID,
+	if _, err := workV2(s.Server).CompleteDirectTodo(context.Background(), id, p.s.ConversationID,
 		p.s.ConversationID, false, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -105,13 +107,13 @@ func TestPersonTodoReadRetainsACompletedDirectTodo(t *testing.T) {
 
 func TestPersonCanReopenACompletedDirectTodo(t *testing.T) {
 	s, p, id := intWorkDirectTodoServer(t)
-	if _, err := s.workV2().MarkDirectTodoSent(context.Background(), id, p.s.ConversationID, time.Now()); err != nil {
+	if _, err := workV2(s.Server).MarkDirectTodoSent(context.Background(), id, p.s.ConversationID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.workV2().DirectTodos(context.Background(), p.s.ConversationID, false, true); err != nil {
+	if _, _, err := workV2(s.Server).DirectTodos(context.Background(), p.s.ConversationID, false, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.workV2().CompleteDirectTodo(context.Background(), id, p.s.ConversationID,
+	if _, err := workV2(s.Server).CompleteDirectTodo(context.Background(), id, p.s.ConversationID,
 		p.s.ConversationID, false, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +170,7 @@ func TestPersonReadsSessionTodosByConversationWhenTheTerminalIsUnavailable(t *te
 	if write.Code != http.StatusConflict || intWorkCodeOf(t, write) != "session_unavailable" {
 		t.Fatalf("write through a conversation selector: %d %s", write.Code, write.Body)
 	}
-	if rows, _, err := s.workV2().DirectTodos(context.Background(), p.s.ConversationID, true, false); err != nil || len(rows) != 1 {
+	if rows, _, err := workV2(s.Server).DirectTodos(context.Background(), p.s.ConversationID, true, false); err != nil || len(rows) != 1 {
 		t.Fatalf("refused write changed durable todos: %+v %v", rows, err)
 	}
 
@@ -184,7 +186,7 @@ func TestPersonCanRemindOnlyAfterThePreviousDeliveryWasRead(t *testing.T) {
 	s, p, id := intWorkDirectTodoServer(t)
 	// Sent just now: inside app.DirectTodoResendAfter an unread delivery is
 	// still protected from being typed twice.
-	if _, err := s.workV2().MarkDirectTodoSent(context.Background(), id, p.s.ConversationID,
+	if _, err := workV2(s.Server).MarkDirectTodoSent(context.Background(), id, p.s.ConversationID,
 		time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +201,7 @@ func TestPersonCanRemindOnlyAfterThePreviousDeliveryWasRead(t *testing.T) {
 		t.Fatalf("unread reminder typed: %v", effects)
 	}
 
-	rows, _, err := s.workV2().DirectTodos(context.Background(), p.s.ConversationID, false, true)
+	rows, _, err := workV2(s.Server).DirectTodos(context.Background(), p.s.ConversationID, false, true)
 	if err != nil || len(rows) != 1 || rows[0].ReadAt.IsZero() {
 		t.Fatalf("Agent read: %+v %v", rows, err)
 	}
@@ -236,7 +238,7 @@ func TestFirstSendTypesTheWordsAndTheRowThatChecksThemOff(t *testing.T) {
 	if effects := p.intWorkDone(); len(effects) != 1 || effects[0] != want {
 		t.Fatalf("typed %q, want %q", effects, want)
 	}
-	if run, ok, err := s.runs().Latest(context.Background(), p.s.ConversationID); err != nil || !ok || run.Excerpt != "handle this" {
+	if run, ok, err := runs(s.Server).Latest(context.Background(), p.s.ConversationID); err != nil || !ok || run.Excerpt != "handle this" {
 		t.Fatalf("sent to-do has no new-work run: %+v, %t, %v", run, ok, err)
 	}
 }
@@ -246,7 +248,7 @@ func TestSessionTodosDecodeTerminalNamesOnce(t *testing.T) {
 		t.Run(terminal, func(t *testing.T) {
 			s, p, v := intWorkAssignmentServer(t, session.StateIdle)
 			p.s.ID = terminal
-			if _, err := s.workV2().Assign(context.Background(), v.Item.ID, app.AssignWorkV2{
+			if _, err := workV2(s.Server).Assign(context.Background(), v.Item.ID, app.AssignWorkV2{
 				ExpectedVersion: v.Item.Version, Mode: "existing_session", SessionID: p.s.ConversationID,
 				TerminalID: terminal, Assistant: "codex", Model: "default", Actor: "local",
 			}, false, nil); err != nil {
@@ -343,7 +345,7 @@ func TestWorkflowCanBeTheFirstInstruction(t *testing.T) {
 	if queue.Code != http.StatusOK || !strings.Contains(queue.Body.String(), answer.Todo.ID) {
 		t.Fatalf("bound queue: %d %s", queue.Code, queue.Body)
 	}
-	rows, _, err := s.workV2().DirectTodos(context.Background(), p.s.ConversationID, true, false)
+	rows, _, err := workV2(s.Server).DirectTodos(context.Background(), p.s.ConversationID, true, false)
 	if err != nil || len(rows) != 1 || rows[0].ID != answer.Todo.ID || rows[0].ReadAt.IsZero() || rows[0].SentAt.IsZero() {
 		t.Fatalf("bound row: %+v %v", rows, err)
 	}
@@ -400,7 +402,7 @@ func TestFirstWorkflowDeliveryFailuresNeverDuplicateAnUncertainWrite(t *testing.
 			if owner == "" {
 				t.Skip("kernel process identity is unavailable")
 			}
-			td, err := s.workV2().CreateDirectTodo(context.Background(), app.NewDirectTodoV2{SessionID: owner, Text: "First instruction", Actor: "device:" + s.intWorkPersonID}, nil)
+			td, err := workV2(s.Server).CreateDirectTodo(context.Background(), app.NewDirectTodoV2{SessionID: owner, Text: "First instruction", Actor: "device:" + s.intWorkPersonID}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -436,7 +438,7 @@ func TestFirstWorkflowQueueCanBindWhileTheTerminalSendIsReturning(t *testing.T) 
 	if owner == "" {
 		t.Skip("kernel process identity is unavailable")
 	}
-	td, err := s.workV2().CreateDirectTodo(context.Background(), app.NewDirectTodoV2{SessionID: owner, Text: "First instruction", Actor: "device:" + s.intWorkPersonID}, nil)
+	td, err := workV2(s.Server).CreateDirectTodo(context.Background(), app.NewDirectTodoV2{SessionID: owner, Text: "First instruction", Actor: "device:" + s.intWorkPersonID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +457,7 @@ func TestFirstWorkflowQueueCanBindWhileTheTerminalSendIsReturning(t *testing.T) 
 	if sent.Code != http.StatusOK {
 		t.Fatalf("send: %d %s", sent.Code, sent.Body)
 	}
-	rows, _, err := s.workV2().DirectTodos(context.Background(), p.s.ConversationID, true, false)
+	rows, _, err := workV2(s.Server).DirectTodos(context.Background(), p.s.ConversationID, true, false)
 	if err != nil || len(rows) != 1 || rows[0].ID != td.ID || rows[0].SentAt.IsZero() || rows[0].ReadAt.IsZero() {
 		t.Fatalf("racing bind: %+v %v", rows, err)
 	}

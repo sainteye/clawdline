@@ -8,7 +8,7 @@ may write; a read-only device may only read. Writes merge named fields atomicall
 so repeating the same write is idempotent and other provider defaults survive.
 
 The route (`defaultModelsRoute` and `defaultModelsSnapshot` in
-`internal/transport/http/settings.go`; contract in `api/v1/settings.schema.json`)
+`internal/daemon/configops/default_models_settings.go`, with the contract in `api/v1/settings.schema.json`)
 answers and accepts five keys: `codex_default_model`, `codex_default_effort`,
 `claude_default_model`, `antigravity_default_model` and `antigravity_default_effort`.
 A write is `application/json`; any other key is refused with `bad_request`
@@ -36,8 +36,8 @@ and applied at launch, and can be written through this route or the Cloud word
 effort chips. An invalid new write is refused. Saving a choice does not authorize paid
 calls or paid fallback.
 
-Startup (`internal/transport/http/start.go`) and broker composition
-(`internal/transport/http/orchestrator_wiring.go`) consume the provider-specific
+Session startup (`internal/daemon/sessions/start_history.go`) and the broker's settings port
+(`internal/daemon/orchestratorhttp/orchestrator_ports.go`) consume the provider-specific
 effort through `nextconfig.DefaultEffort`, which sends Antigravity to
 `nextconfig.DefaultAntigravityEffort`. Configuration persistence alone does not
 establish native launch readiness or permission support. The guarded launch path

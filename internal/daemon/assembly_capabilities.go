@@ -12,13 +12,12 @@ import (
 
 // platformCapabilities is every platform capability, in ports.CapabilityNames
 // order.
-func (part *machineAssembly) platformCapabilities(ctx context.Context) ports.Capabilities {
-	s := part.server
+func platformCapabilities(s *Server, ctx context.Context) ports.Capabilities {
 	var all ports.Capabilities
 	if s.broker != nil {
 		all = append(all, s.broker.ChildCapabilities(ctx)...)
 	}
-	all = append(all, s.desktopCapabilitiesFor(ctx)...)
+	all = append(all, desktopCapabilitiesFor(s, ctx)...)
 	all = append(all, terminal.OwnedTerminalCapability(ctx))
 	out := make(ports.Capabilities, 0, len(ports.CapabilityNames))
 	for _, name := range ports.CapabilityNames {
@@ -29,8 +28,7 @@ func (part *machineAssembly) platformCapabilities(ctx context.Context) ports.Cap
 	return out
 }
 
-func (part *machineAssembly) desktopCapabilitiesFor(ctx context.Context) ports.Capabilities {
-	s := part.server
+func desktopCapabilitiesFor(s *Server, ctx context.Context) ports.Capabilities {
 	if s.desktopCapabilities == nil {
 		return nil
 	}
@@ -43,9 +41,8 @@ func (part *machineAssembly) desktopCapabilitiesFor(ctx context.Context) ports.C
 }
 
 // platformDiagnostics is /v1/diagnostics.platform.
-func (part *machineAssembly) platformDiagnostics(ctx context.Context) contract.PlatformDiagnostics {
-	s := part.server
-	caps := s.platformCapabilities(ctx)
+func platformDiagnostics(s *Server, ctx context.Context) contract.PlatformDiagnostics {
+	caps := platformCapabilities(s, ctx)
 	out := contract.PlatformDiagnostics{Os: runtime.GOOS, Arch: runtime.GOARCH,
 		Capabilities: make([]contract.PlatformCapability, 0, len(caps))}
 	for _, c := range caps {

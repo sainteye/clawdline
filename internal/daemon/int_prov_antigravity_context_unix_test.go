@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -52,7 +54,7 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 		t.Fatal(err)
 	}
 	t.Setenv(projects.FixtureEnv, fixture)
-	places := s.listProjectPlaces(nil, 40)
+	places := listProjectPlaces(s, nil, 40)
 	if len(places) != 1 {
 		t.Fatal("isolated Project missing")
 	}
@@ -70,7 +72,7 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 	if _, err := os.Stat(filepath.Join(profile, "last-prompt.json")); !os.IsNotExist(err) {
 		t.Fatal("opening sent a model input")
 	}
-	inv, err := s.ownedHost(session.AssistantAntigravity).Inventory(context.Background())
+	inv, err := ownedHost(s, session.AssistantAntigravity).Inventory(context.Background())
 	if err != nil || len(inv.Sessions) != 1 {
 		t.Fatal("missing owned conversation", err)
 	}
@@ -79,14 +81,14 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 	if err != nil || !found || binding.DefinitionID != "clawdline.persona.backend" {
 		t.Fatal("role actor not bound to owned and native identities", err)
 	}
-	if err := s.ownedHost(session.AssistantAntigravity).Send(context.Background(), row, "original user input"); err != nil {
+	if err := ownedHost(s, session.AssistantAntigravity).Send(context.Background(), row, "original user input"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	// The peer writes the prompt before the capability path. Its completed
 	// response, observed as idle, establishes that both files have been closed.
 	for {
-		inv, err := s.ownedHost(session.AssistantAntigravity).Inventory(context.Background())
+		inv, err := ownedHost(s, session.AssistantAntigravity).Inventory(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}

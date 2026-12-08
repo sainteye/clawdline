@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -47,7 +49,7 @@ func intProvAutomaticGeminiFixture(t *testing.T) (*Server, session.Session) {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	row, err := s.ownedHost(session.AssistantAntigravity).Open(t.Context(), ports.OpenRequest{Cwd: dir})
+	row, err := ownedHost(s, session.AssistantAntigravity).Open(t.Context(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +60,7 @@ func intProvSendAutomaticFixture(t *testing.T, s *Server, row session.Session, t
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
 	for {
-		h := s.ownedHost(row.Assistant)
+		h := ownedHost(s, row.Assistant)
 		err := h.Send(t.Context(), row, text)
 		if err == nil {
 			// A message sent during a turn is queued; wait until it is written.
@@ -78,7 +80,7 @@ func intProvSendAutomaticFixture(t *testing.T, s *Server, row session.Session, t
 }
 
 func intProvMountAntigravityFixture(s *Server) *antigravity.Service {
-	return s.antigravityService().(*antigravity.Service)
+	return antigravityService(s).(*antigravity.Service)
 }
 
 func intProvStartAntigravityFixture(s *Server, ctx context.Context) (func(), error) {
@@ -93,7 +95,7 @@ func intProvSetOwnedFixtureHost(s *Server, assistant session.Assistant, host *an
 }
 
 func intProvPromptSuggestionUsage(s *Server) (int, int) {
-	readings := s.sessionFeaturesHooks().CapacityMeasures()
+	readings := sessionFeaturesHooks(s).CapacityMeasures()
 	return int(readings["session.prompt_suggestion_turns"]().Used), int(readings["session.prompt_suggestion_runs"]().Used)
 }
 

@@ -44,7 +44,11 @@ func (s *Service) HandleRawPath(w http.ResponseWriter, r *http.Request) bool {
 	if !isDocumentsReading(r.URL.EscapedPath()) {
 		return false
 	}
-	if s.runtime.RefuseShell == nil || !s.runtime.RefuseShell(w, r) {
+	if s.runtime.RefuseShell == nil {
+		refuseExecutionCheckUnavailable(w)
+		return true
+	}
+	if !s.runtime.RefuseShell(w, r) {
 		s.artifactRoutes.documentsRoute(w, r)
 	}
 	return true

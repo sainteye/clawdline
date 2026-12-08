@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"bufio"
 	"context"
@@ -97,7 +99,7 @@ func TestIntSessEveryStreamReadsOneBuildPerTick(t *testing.T) {
 	time.Sleep(1250 * time.Millisecond) // five ticks
 	// The route and the publisher are answered from the same product.
 	rec := httptest.NewRecorder()
-	s.sessions(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions", nil))
+	serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, "/v1/sessions", nil))
 	if _, ok := s.CloudSessions(context.Background()); !ok {
 		t.Fatal("the publisher's read was refused")
 	}
@@ -236,15 +238,15 @@ func TestIntSessAnUnchangedExecutionScanIsNotWritten(t *testing.T) {
 		for i, item := range items {
 			lives[i] = daemonports.SessionLive(item)
 		}
-		return s.observeExecutions(ctx, inv, items, lives)
+		return observeExecutions(s, ctx, inv, items, lives)
 	}
 	first := observe()
 	if first["%19"] == "" {
 		t.Fatalf("no generation: %v", first)
 	}
-	_, skippedBefore := s.executionMemoReading()
+	_, skippedBefore := executionMemoReading(s)
 	second := observe()
-	held, skipped := s.executionMemoReading()
+	held, skipped := executionMemoReading(s)
 	if skipped != skippedBefore+1 {
 		t.Errorf("an unchanged scan went to the store (skipped %d → %d)", skippedBefore, skipped)
 	}
@@ -261,9 +263,9 @@ func TestIntSessAnUnchangedExecutionScanIsNotWritten(t *testing.T) {
 	p.mu.Lock()
 	p.s.ID = "%20"
 	p.mu.Unlock()
-	_, skippedBefore = s.executionMemoReading()
+	_, skippedBefore = executionMemoReading(s)
 	fourth := observe()
-	if _, skipped := s.executionMemoReading(); skipped != skippedBefore || fourth["%20"] == "" {
+	if _, skipped := executionMemoReading(s); skipped != skippedBefore || fourth["%20"] == "" {
 		t.Errorf("a changed scan was answered from the memo: %v", fourth)
 	}
 	if n, err := sessionstore.New(s.store.DB()).ExecutionCount(ctx, "mac_a"); err != nil || n != 1 {
@@ -315,7 +317,7 @@ func intSessWorkingClock(t *testing.T) func(string, string, time.Time) int64 {
 	t.Helper()
 	s := intSessNew(t)
 	return func(id, line string, at time.Time) int64 {
-		result := s.sessionsPayloadFrom(t.Context(), session.Inventory{Complete: true, ObservedAt: at, Sessions: []session.Session{
+		result := sessionsPayloadFrom(s, t.Context(), session.Inventory{Complete: true, ObservedAt: at, Sessions: []session.Session{
 			{ID: id, Assistant: session.AssistantClaude, State: session.StateWorking, Line: line},
 		}})
 		if len(result.Sessions) != 1 {

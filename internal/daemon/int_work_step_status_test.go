@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -29,7 +31,7 @@ func TestAgentStepCancellationHasDurableDistinctStateAndReplay(t *testing.T) {
 	if rec.Code != 201 {
 		t.Fatalf("add: %d %s", rec.Code, rec.Body)
 	}
-	full, err := s.workV2().Item(context.Background(), v.Item.ID)
+	full, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || len(full.Steps) != 1 {
 		t.Fatalf("read: %+v %v", full.Steps, err)
 	}
@@ -47,7 +49,7 @@ func TestAgentStepCancellationHasDurableDistinctStateAndReplay(t *testing.T) {
 		t.Fatalf("replay: %d %s", again.Code, again.Body)
 	}
 	// All read paths project cancellation, including the batched Session view.
-	full, err = s.workV2().Item(context.Background(), v.Item.ID)
+	full, err = workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +91,7 @@ func TestAgentStepCancellationHasDurableDistinctStateAndReplay(t *testing.T) {
 	if r := post(path+"/cancel", cancel, "cancel-step"); r.Body.String() != first.Body.String() {
 		t.Fatalf("old receipt changed: %s", r.Body)
 	}
-	full, err = s.workV2().Item(context.Background(), v.Item.ID)
+	full, err = workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || !full.Steps[0].Done || !full.Steps[0].CancelledAt.IsZero() {
 		t.Fatalf("replay changed live state: %+v %v", full.Steps, err)
 	}

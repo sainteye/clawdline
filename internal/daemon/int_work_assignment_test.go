@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -53,7 +55,7 @@ func TestCompletingAnAssignedItemRecordsAndSendsItsNotification(t *testing.T) {
 	owned.Item.Version = reported.Item.Version
 	advance := func(next work.Phase, verification string, landing *app.VerifiedLandingV2, deployment string) {
 		t.Helper()
-		owned, err = s.workV2().Advance(context.Background(), v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: owned.Item.Version,
+		owned, err = workV2(s.Server).Advance(context.Background(), v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: owned.Item.Version,
 			SessionID: p.s.ConversationID, Next: next, Verification: verification, Landing: landing,
 			Deployment: deployment, Actor: p.s.ConversationID}, nil)
 		if err != nil {
@@ -112,10 +114,10 @@ func intWorkAssignmentServer(t *testing.T, state session.State) (*intWorkFixture
 	}
 	// This helper predates the planning gate and exercises assignment mechanics.
 	// Gate-specific tests opt in with a WorkSystemV2 of their own.
-	s.workV2().GateSettings = func(context.Context) (app.WorkV2GateSettings, error) {
+	workV2(s.Server).GateSettings = func(context.Context) (app.WorkV2GateSettings, error) {
 		return app.WorkV2GateSettings{}, nil
 	}
-	v, err := s.workV2().Create(context.Background(), app.NewWorkV2{ProjectID: "project-1", ProjectPath: project,
+	v, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{ProjectID: "project-1", ProjectPath: project,
 		Kind: work.KindFeature, Title: "Queued assignment", Description: "Wait for the current turn to finish.",
 		AcceptanceCriteria: "The assignment reaches its intended Session.", Actor: "local"}, nil)
 	if err != nil {
@@ -152,7 +154,7 @@ func TestWorkV2ListCarriesStatusAndSearchToTheStore(t *testing.T) {
 func TestWorkV2ListReturnsABoundedCursorPage(t *testing.T) {
 	s, _, first := intWorkAssignmentServer(t, session.StateIdle)
 	for n := 0; n < app.WorkV2ListPageLimit; n++ {
-		if _, err := s.workV2().Create(context.Background(), app.NewWorkV2{
+		if _, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{
 			ProjectID: "project-1", ProjectPath: first.Item.ProjectPath, Kind: work.KindFeature,
 			Title: fmt.Sprintf("Paged item %02d", n), Description: "Visible after Load more.", Actor: "local",
 		}, nil); err != nil {
@@ -268,7 +270,7 @@ func TestPersonCanRemindTheCurrentOwnerWithoutReassigningTheItem(t *testing.T) {
 		t.Fatalf("idempotent replay typed a second reminder: %v", got)
 	}
 
-	current, err := s.workV2().Item(context.Background(), v.Item.ID)
+	current, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +323,7 @@ func TestAnAssignedItemIsInTheAgentsTodoRead(t *testing.T) {
 	action := "Confirm the release window."
 	// The person may still name a free-text action; an Agent waits on a
 	// decision (TestAnAgentWaitsOnTheDecisionThePersonAnswers).
-	if _, err := s.workV2().Edit(context.Background(), v.Item.ID, app.EditWorkV2{ExpectedVersion: assigned.Item.Version,
+	if _, err := workV2(s.Server).Edit(context.Background(), v.Item.ID, app.EditWorkV2{ExpectedVersion: assigned.Item.Version,
 		Condition: &waiting, UserAction: &action, Actor: "local", Person: true}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -347,13 +349,13 @@ func TestAnAssignedItemIsInTheAgentsTodoRead(t *testing.T) {
 
 func TestAnAgentSeesAndCanRetractItsRecentCompletion(t *testing.T) {
 	s, p, v := intWorkAssignmentServer(t, session.StateWorking)
-	owned, err := s.workV2().Assign(context.Background(), v.Item.ID, app.AssignWorkV2{ExpectedVersion: v.Item.Version,
+	owned, err := workV2(s.Server).Assign(context.Background(), v.Item.ID, app.AssignWorkV2{ExpectedVersion: v.Item.Version,
 		Mode: "existing_session", SessionID: p.s.ConversationID, TerminalID: p.s.ID, Assistant: "codex",
 		Model: "default", Actor: "local"}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owned, err = s.workV2().AddDocument(context.Background(), v.Item.ID, app.AddDocumentV2{
+	owned, err = workV2(s.Server).AddDocument(context.Background(), v.Item.ID, app.AddDocumentV2{
 		ExpectedVersion: owned.Item.Version, SessionID: p.s.ConversationID, Role: "completion_report",
 		Title: "Completion report", Body: "The unstable observation timestamp made an unchanged transcript look new.",
 	}, nil)
@@ -362,7 +364,7 @@ func TestAnAgentSeesAndCanRetractItsRecentCompletion(t *testing.T) {
 	}
 	advance := func(next work.Phase, verification string, landing *app.VerifiedLandingV2, deployment string) {
 		t.Helper()
-		owned, err = s.workV2().Advance(context.Background(), v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: owned.Item.Version,
+		owned, err = workV2(s.Server).Advance(context.Background(), v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: owned.Item.Version,
 			SessionID: p.s.ConversationID, Next: next, Verification: verification, Landing: landing,
 			Deployment: deployment, Actor: p.s.ConversationID}, nil)
 		if err != nil {
@@ -431,7 +433,7 @@ func TestANewSessionAssignmentRecordsTheChosenAssistant(t *testing.T) {
 			// assignment fails after the pending record names its assistant.
 			_, _ = s.intWorkAssign(context.Background(), v.Item.ID, "local", v.Item.Version,
 				"new_session", "", tc.sent, "", nil)
-			after, err := s.workV2().Item(context.Background(), v.Item.ID)
+			after, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -448,7 +450,7 @@ func TestANewSessionAssignmentRecordsTheChosenAssistant(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.Code != "invalid_assistant" {
 		t.Fatalf("unknown assistant: %v", err)
 	}
-	after, err := s.workV2().Item(context.Background(), v.Item.ID)
+	after, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +489,7 @@ func TestTheEditRouteNamesThePhaseRouteAndAnyFieldItRefuses(t *testing.T) {
 		!strings.Contains(rec.Body.String(), "clawdline item phase") {
 		t.Fatalf("phase edit: %d %s", rec.Code, rec.Body)
 	}
-	after, err := s.workV2().Item(context.Background(), v.Item.ID)
+	after, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || after.Item.Phase != work.PhaseAssigned || after.Item.Version != assigned.Item.Version {
 		t.Fatalf("item after a refused phase edit: %+v %v", after.Item, err)
 	}
@@ -511,7 +513,7 @@ func TestALandingInAnUnknownProjectIsRefusedByName(t *testing.T) {
 		next         work.Phase
 		verification string
 	}{{work.PhaseImplementing, ""}, {work.PhaseVerifying, ""}, {work.PhaseMerging, "verified"}} {
-		owned, err = s.workV2().Advance(context.Background(), v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: owned.Item.Version,
+		owned, err = workV2(s.Server).Advance(context.Background(), v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: owned.Item.Version,
 			SessionID: p.s.ConversationID, Next: step.next, Verification: step.verification, Actor: p.s.ConversationID}, nil)
 		if err != nil {
 			t.Fatalf("advance %s: %v", step.next, err)
@@ -529,7 +531,7 @@ func TestALandingInAnUnknownProjectIsRefusedByName(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "landing_project_not_found") {
 		t.Fatalf("unknown landing project: %d %s", rec.Code, rec.Body)
 	}
-	after, err := s.workV2().Item(context.Background(), v.Item.ID)
+	after, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || after.Item.Phase != work.PhaseMerging || after.Item.Version != owned.Item.Version {
 		t.Fatalf("item after refusal: %+v %v", after.Item, err)
 	}

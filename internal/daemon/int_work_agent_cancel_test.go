@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -37,7 +39,7 @@ func TestAgentCancellationRelaysThePersonsRunAndKeepsTheAudit(t *testing.T) {
 	if again := call("cancel-person-run", body); again.Code != first.Code || again.Body.String() != first.Body.String() {
 		t.Fatalf("replay: %d %s; first %d %s", again.Code, again.Body, first.Code, first.Body)
 	}
-	full, err := s.workV2().Item(context.Background(), created.ID)
+	full, err := workV2(s.Server).Item(context.Background(), created.ID)
 	if err != nil || full.Item.Phase != work.PhaseCancelled || full.Item.OwnerSession != "" {
 		t.Fatalf("cancelled item: %+v, %v", full.Item, err)
 	}
@@ -84,7 +86,7 @@ func TestAgentCancellationRequiresARunVersionAndReason(t *testing.T) {
 			}
 		})
 	}
-	item, err := s.workV2().Item(context.Background(), created.ID)
+	item, err := workV2(s.Server).Item(context.Background(), created.ID)
 	if err != nil || string(item.Item.Phase) != created.Phase {
 		t.Fatalf("refusals changed item: %+v, %v", item.Item, err)
 	}

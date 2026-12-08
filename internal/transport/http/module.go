@@ -40,7 +40,7 @@ type RouteModule interface {
 }
 
 // rawPathModule handles routes whose original path must reach the feature
-// before ServeMux cleans it. Its routes still use the normal gate policy.
+// before ServeMux cleans it. Its routes still use the normal gate and body limits.
 type rawPathModule interface {
 	HandleRawPath(http.ResponseWriter, *http.Request) bool
 }
@@ -239,7 +239,7 @@ func NewRouter(cfg config.Config, opts GateOptions, modules ...RouteModule) (htt
 	mux := newRouteMux(routes)
 	mux.HandleFunc("/", writeNoSuchRoute)
 	policies := buildRoutePolicyTable(routes)
-	h := g.wrapWithPolicies(policies, noteCaller(withRawModulePaths(boundBodies(mux), modules)))
+	h := g.wrapWithPolicies(policies, noteCaller(boundBodies(mux, withRawModulePaths(mux, modules))))
 	return h, &GateHandle{gate: g, dir: cfg.Dir}, nil
 }
 

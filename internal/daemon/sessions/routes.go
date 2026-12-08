@@ -72,9 +72,5 @@ func (s *Service) sessionRoute(w http.ResponseWriter, r *http.Request) {
 		s.nativeTerminalScreen(w, r, id)
 		return
 	}
-	if s.runtime.SessionFallback != nil {
-		s.runtime.SessionFallback(w, r)
-		return
-	}
 	s.sessionAction(w, r)
 }

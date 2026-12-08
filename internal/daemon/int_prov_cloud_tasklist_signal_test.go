@@ -31,24 +31,24 @@ func TestTheTaskListSignalReachesTheCloudLine(t *testing.T) {
 	s := intProvNew(t, config.Config{Dir: dir})
 
 	// No link registered: the broker's call is a no-op, not a panic.
-	s.noteTaskListChanged()
+	noteTaskListChanged(s)
 
 	// A line that does not carry a task list is simply not told.
 	httptransport.SetCloudLine(dir, intProvStatusOnlyLine{})
 	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
-	s.noteTaskListChanged()
+	noteTaskListChanged(s)
 
 	line := &intProvTaskListLine{}
 	httptransport.SetCloudLine(dir, line)
-	s.noteTaskListChanged()
-	s.noteTaskListChanged()
+	noteTaskListChanged(s)
+	noteTaskListChanged(s)
 	if line.told != 2 {
 		t.Errorf("the link was told %d times, want 2", line.told)
 	}
 
 	// Another machine's state directory is not this one's link.
 	other := intProvNew(t, config.Config{})
-	other.noteTaskListChanged()
+	noteTaskListChanged(other)
 	if line.told != 2 {
 		t.Errorf("a second state directory's write was told to this link: %d", line.told)
 	}

@@ -2,10 +2,12 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/logs"
@@ -74,10 +76,6 @@ func progressEvent(note store.BrokerNote) contract.BrokerProgressEvent {
 type Server struct {
 	*httptransport.Server
 	*daemonports.SessionProviders
-	sessionAssembly
-	coordinationAssembly
-	productAssembly
-	machineAssembly
 
 	cfg                 config.Config
 	store               *store.Store
@@ -87,12 +85,11 @@ type Server struct {
 	bootID              daemonports.BootIDFunc
 	desktopCapabilities daemonports.DesktopCapabilitiesFunc
 	ext                 *featureBindings
+	background          context.Context
+	cancelBackground    context.CancelFunc
+	closeOnce           sync.Once
+	closeErr            error
 }
-
-type sessionAssembly struct{ server *Server }
-type coordinationAssembly struct{ server *Server }
-type productAssembly struct{ server *Server }
-type machineAssembly struct{ server *Server }
 
 type featureBindings struct {
 	projectAssistants    daemonports.ProjectAssistantRuntime
@@ -110,6 +107,7 @@ type featureBindings struct {
 	orchestrator         daemonports.OrchestratorHooks
 	sessions             daemonports.SessionService
 	sessionFeatures      daemonports.SessionFeaturesHooks
+	runs                 *app.Runs
 }
 
 func newAssembly(cfg config.Config, bindings *featureBindings) (*Server, error) {
@@ -117,12 +115,37 @@ func newAssembly(cfg config.Config, bindings *featureBindings) (*Server, error) 
 	if err != nil {
 		return nil, fmt.Errorf("could not open the store at %s: %w", cfg.Dir, err)
 	}
-	srv := &Server{cfg: cfg, store: st, ext: bindings, SessionProviders: bindings.sessions.Providers()}
-	srv.sessionAssembly.server = srv
-	srv.coordinationAssembly.server = srv
-	srv.productAssembly.server = srv
-	srv.machineAssembly.server = srv
-	return srv, nil
+	background, cancel := context.WithCancel(context.Background())
+	bindings.runs = &app.Runs{Store: st}
+	return &Server{
+		cfg: cfg, store: st, ext: bindings, SessionProviders: bindings.sessions.Providers(),
+		background: background, cancelBackground: cancel,
+	}, nil
+}
+
+// BackgroundContext ends when the daemon starts closing.
+func (s *Server) BackgroundContext() context.Context { return s.background }
+
+// Close stops the daemon's workers and modules before closing their shared store.
+func (s *Server) Close() error {
+	s.closeOnce.Do(func() {
+		s.cancelBackground()
+		moduleErr := s.Server.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		graphErr := StopCodeGraph(s, ctx)
+		if graphErr != nil {
+			graphErr = fmt.Errorf("codegraph: shutdown cleanup did not finish: %w", graphErr)
+		}
+		StopGitHub(s)
+		resourceErr := CloseTaskResources(s)
+		var storeErr error
+		if s.store != nil {
+			storeErr = s.store.Close()
+		}
+		s.closeErr = errors.Join(moduleErr, graphErr, resourceErr, storeErr)
+	})
+	return s.closeErr
 }
 
 func (srv *Server) configureInventory() {
@@ -144,25 +167,29 @@ func (srv *Server) configureInventory() {
 		Agents:   srv.agents,
 	}
 
-	if ag := srv.antigravityService(); ag != nil {
+	if ag := antigravityService(srv); ag != nil {
 		ag.BindTerminals(processes, identity, hosts)
 		hosts = append(hosts, ag.Terminal())
 	}
 	inventory.Terminals = hosts
-	inventory.SquadRole = srv.sessionSquadRole
+	inventory.SquadRole = func(ctx context.Context, row session.Session) string {
+		return sessionSquadRole(srv, ctx, row)
+	}
 	isolated := config.Isolated()
 	inventory.DiscoverExternal = func() bool {
 		if isolated {
 			// A live process can name an open rollout outside the provider home.
 			return false
 		}
-		v, err := srv.settingsFile().Read()
+		v, err := settingsFile(srv).Read()
 		// An unreadable preference must not broaden discovery.
 		return err == nil && v.SessionAutoDiscovery()
 	}
 	srv.ConfigureInventory(inventory)
 	if srv.agents != nil {
-		srv.agents.SetRecord(srv.recordPath)
+		srv.agents.SetRecord(func(item session.Session) string {
+			return recordPath(srv, item)
+		})
 	}
 	inventoryBackoffMax := time.Duration(httptransport.CapacityLimit(capacity.CacheSessionInventory)) * time.Second
 	inventoryBackoffFirst := min(app.ScreenBackoffFirst, inventoryBackoffMax)
@@ -184,7 +211,7 @@ func (srv *Server) configureInventory() {
 	})
 	// The iTerm2 scan switch follows the settings file from the first
 	// reading on; a write that names it moves it again (settings.go).
-	if v, err := srv.settingsFile().Read(); err == nil {
+	if v, err := settingsFile(srv).Read(); err == nil {
 		daemonports.ApplyITermScan(v)
 	} else {
 		terminal.SetITermIntegration(false)
@@ -200,7 +227,7 @@ func (srv *Server) configureInventory() {
 	})
 	inventory.Held.SetLimits(httptransport.CapacityLimit(capacity.ScreensCaptureSlots),
 		httptransport.CapacityLimit(capacity.CacheTerminalScreens))
-	srv.setSubagentLimit(httptransport.CapacityLimit(capacity.CacheBackgroundAgents))
+	setSubagentLimit(srv, httptransport.CapacityLimit(capacity.CacheBackgroundAgents))
 	inventory.Activity.SetLimit(httptransport.CapacityLimit(capacity.SessionsActivityReads))
 	if h, ok := inventory.Identity.(*transcript.Host); ok {
 		h.Titles().SetLimit(httptransport.CapacityLimit(capacity.CacheTranscriptTitles))
@@ -216,7 +243,7 @@ func (s *Server) StartScheduler(ctx context.Context) {
 func (s *Server) Serve(ln net.Listener) error {
 	// The serving lifetime owns the bounded reclaim worker.
 	if screens := s.sessionScreens(); screens != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(s.background, 30*time.Second)
 		done := make(chan struct{})
 		go func() {
 			defer close(done)

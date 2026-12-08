@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"bufio"
 	"bytes"
@@ -246,7 +248,7 @@ func intProvOwnedPermissionHTTPTest(t *testing.T, assistant session.Assistant) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.actions().Send(context.Background(), row.ID, "synthetic permission input"); err != nil {
+	if _, err := actions(s).Send(context.Background(), row.ID, "synthetic permission input"); err != nil {
 		t.Fatal(err)
 	}
 	wait := func(previous string) session.Session {
@@ -347,7 +349,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	stop()
-	if s.ownedHost(session.AssistantAntigravity) != nil {
+	if ownedHost(s, session.AssistantAntigravity) != nil {
 		t.Fatal("absent configuration and missing CLI enabled runtime")
 	}
 	dir := t.TempDir()
@@ -379,7 +381,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(projects.FixtureEnv, fixture)
-	list := s.listProjectPlaces(nil, 40)
+	list := listProjectPlaces(s, nil, 40)
 	if len(list) != 1 {
 		t.Fatalf("synthetic project list=%+v", list)
 	}
@@ -397,7 +399,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	assertContextPercent := func(want int64) {
 		t.Helper()
 		ctx := t.Context()
-		payload, err := json.Marshal(s.sessionsPayloadFrom(ctx, s.freshReading(ctx)))
+		payload, err := json.Marshal(sessionsPayloadFrom(s, ctx, s.freshReading(ctx)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -436,18 +438,18 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		t.Fatalf("initial protocol evidence=%+v", initialInfo.Info.Protocol)
 	}
 	for _, command := range []string{"/effort low", "/model synthetic-pro"} {
-		if _, err := s.actions().Send(ctx, answer.ID, command); err != nil {
+		if _, err := actions(s).Send(ctx, answer.ID, command); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.actions().Send(ctx, answer.ID, "/effort low"); err == nil {
+	if _, err := actions(s).Send(ctx, answer.ID, "/effort low"); err == nil {
 		t.Fatal("model-specific effort list not enforced")
 	}
 	writes, _ := os.ReadFile(filepath.Join(dir, "config-writes"))
 	if string(writes) != "mode=yolo\nthinking_level=low\nmodel=synthetic-pro\n" {
 		t.Fatalf("metadata writes=%q", writes)
 	}
-	if _, err := s.actions().Send(ctx, answer.ID, "synthetic HTTP input"); err != nil {
+	if _, err := actions(s).Send(ctx, answer.ID, "synthetic HTTP input"); err != nil {
 		t.Fatal(err)
 	}
 	if checks < 2 {
@@ -526,12 +528,12 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		rows := s.Inventory().Read(context.Background()).Sessions
 		t.Fatalf("owned Session did not return to idle: %+v", rows)
 	}
-	if err := s.actions().SendBoundWork(ctx, idle, "synthetic bound input", func(context.Context, session.Session) error { return nil }); err != nil {
+	if err := actions(s).SendBoundWork(ctx, idle, "synthetic bound input", func(context.Context, session.Session) error { return nil }); err != nil {
 		t.Fatalf("bound work send to an owned Session: %v", err)
 	}
 	// Sample the recorder used by this real-pipe owner, then read the public panel.
 	deadline = time.Now().Add(3 * time.Second)
-	for s.ownedHost(session.AssistantAntigravity).WireTraceStats().QueueRecords != 0 && time.Now().Before(deadline) {
+	for ownedHost(s, session.AssistantAntigravity).WireTraceStats().QueueRecords != 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
 	readings := map[string]capacity.Reading{}
@@ -595,7 +597,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if len(page.Entries) != 4 || page.Entries[1].Text != "synthetic HTTP reply" || page.Entries[2].Text != "synthetic bound input" {
 		t.Fatal("quota entered transcript, or the bound send is missing", page)
 	}
-	for _, row := range s.availableAssistants() {
+	for _, row := range availableAssistants(s) {
 		if row.ID == "antigravity" && (row.AuthState != contract.StartAuthStateReady || !row.Capabilities.Send || !row.Capabilities.Transcript || !row.Capabilities.Resume || !row.Capabilities.Menus) {
 			t.Fatalf("incorrect preview capabilities: %+v", row)
 		}
@@ -910,10 +912,10 @@ func intProvTestOwnedPromptSuggestions(t *testing.T, assistant session.Assistant
 		}
 		return "A reply accompanied by a refusal must be withheld.", planner.ErrOutOfQuota
 	}})
-	if _, err := s.settingsFile().Set(map[string]any{daemonports.PromptSuggestionSetting: true}); err != nil {
+	if _, err := settingsFile(s).Set(map[string]any{daemonports.PromptSuggestionSetting: true}); err != nil {
 		t.Fatal(err)
 	}
-	s.sessionFeaturesHooks().ReloadPromptSuggestions()
+	sessionFeaturesHooks(s).ReloadPromptSuggestions()
 	handler := s.Handler()
 	local, _, err := s.CloudCredentials()
 	if err != nil {

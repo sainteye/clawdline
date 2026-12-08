@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -68,7 +70,7 @@ func TestTheOwningSessionCannotFlipTheReviewSwitch(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "review_required_person_only") {
 		t.Fatalf("the owner flipped the switch: %d %s", rec.Code, rec.Body)
 	}
-	after, err := s.workV2().Item(context.Background(), v.Item.ID)
+	after, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || after.Item.ReviewRequired || after.Item.Version != assigned.Item.Version {
 		t.Fatalf("a refused edit wrote: %+v %v", after.Item, err)
 	}

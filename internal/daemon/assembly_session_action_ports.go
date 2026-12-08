@@ -15,9 +15,8 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (part *sessionAssembly) recordRootClosure(ctx context.Context, assignment string, closed session.Session, method string, forced bool) error {
-	s := part.server
-	s.forgetClosedBrowser(closed.ConversationID)
+func recordRootClosure(s *Server, ctx context.Context, assignment string, closed session.Session, method string, forced bool) error {
+	forgetClosedBrowser(s, closed.ConversationID)
 	if assignment == "" || s.broker == nil {
 		return nil
 	}
@@ -26,10 +25,9 @@ func (part *sessionAssembly) recordRootClosure(ctx context.Context, assignment s
 
 // An agent's audit and close are separate reads. A reused terminal must not
 // turn the earlier Root projection into a receipt for a later Session.
-func (part *sessionAssembly) recordAuditedRootClosure(ctx context.Context, audit daemonports.WorkCloseAudit, closed session.Session, method string) error {
-	s := part.server
+func recordAuditedRootClosure(s *Server, ctx context.Context, audit daemonports.WorkCloseAudit, closed session.Session, method string) error {
 	if audit.RootAssignment == "" {
-		s.forgetClosedBrowser(closed.ConversationID)
+		forgetClosedBrowser(s, closed.ConversationID)
 		return nil
 	}
 	before := audit.Target
@@ -39,7 +37,7 @@ func (part *sessionAssembly) recordAuditedRootClosure(ctx context.Context, audit
 		(before.PID == 0 && before.ConversationID == "") {
 		return errors.New("closed Session changed since Root identity was audited")
 	}
-	return s.recordRootClosure(ctx, audit.RootAssignment, closed, method, false)
+	return recordRootClosure(s, ctx, audit.RootAssignment, closed, method, false)
 }
 
 // closeActions is actions for a person's close: a forced one first takes the
@@ -47,27 +45,25 @@ func (part *sessionAssembly) recordAuditedRootClosure(ctx context.Context, audit
 // same operation the Board's own unassign route runs, in the person's name;
 // every one takes it off the items waiting on the person to deploy, and
 // stops the heavy commands it handed to the daemon once it is gone.
-func (part *sessionAssembly) closeActions(r *http.Request) app.Actions {
-	s := part.server
-	return s.closeActionsAs(httptransport.PersonPrincipal(r))
+func closeActions(s *Server, r *http.Request) app.Actions {
+	return closeActionsAs(s, httptransport.PersonPrincipal(r))
 }
 
 // closeActionsAs is closeActions in a named principal's name: a close carried
 // out later, when the request that asked for it is gone.
-func (part *sessionAssembly) closeActionsAs(actor string) app.Actions {
-	s := part.server
-	a := s.actions()
+func closeActionsAs(s *Server, actor string) app.Actions {
+	a := actions(s)
 	if s.store == nil {
 		return a
 	}
 	a.ReleaseUnstarted = func(ctx context.Context, sess session.Session) error {
-		return s.releaseUnstarted(ctx, sess.ConversationID, actor)
+		return releaseUnstarted(s, ctx, sess.ConversationID, actor)
 	}
 	a.ReleaseAwaitingDeploy = func(ctx context.Context, sess session.Session) error {
-		return s.releaseAwaitingDeploy(ctx, sess.ConversationID, actor)
+		return releaseAwaitingDeploy(s, ctx, sess.ConversationID, actor)
 	}
 	a.StopHeavyCallbacks = func(ctx context.Context, sess session.Session) {
-		s.stopHeavyCallbacks(ctx, sess, actor)
+		stopHeavyCallbacks(s, ctx, sess, actor)
 	}
 	return a
 }
@@ -76,14 +72,13 @@ func (part *sessionAssembly) closeActionsAs(actor string) app.Actions {
 // that waits on the person to deploy it, keeping that decision open. An item
 // already released answers item_unassigned and is skipped, so a retried close
 // goes on from where the first stopped.
-func (part *sessionAssembly) releaseAwaitingDeploy(ctx context.Context, conversation, actor string) error {
-	s := part.server
+func releaseAwaitingDeploy(s *Server, ctx context.Context, conversation, actor string) error {
 	items, err := sessionstore.New(s.store.DB()).DeployingAwaitingPersonItems(ctx, conversation)
 	if err != nil {
 		return err
 	}
 	for _, item := range items {
-		_, err := s.workV2().ReleaseAtClose(ctx, item.ID, item.Version, actor)
+		_, err := workV2(s).ReleaseAtClose(ctx, item.ID, item.Version, actor)
 		var refused *app.WorkError
 		if errors.As(err, &refused) && refused.Code == "item_unassigned" {
 			continue
@@ -100,14 +95,13 @@ func (part *sessionAssembly) releaseAwaitingDeploy(ctx context.Context, conversa
 // longer this close's to release: the first answers item_unassigned, and the
 // second is not in the list, so a retried close after a partial release goes
 // on from where the first stopped.
-func (part *sessionAssembly) releaseUnstarted(ctx context.Context, conversation, actor string) error {
-	s := part.server
+func releaseUnstarted(s *Server, ctx context.Context, conversation, actor string) error {
 	items, err := sessionstore.New(s.store.DB()).UnstartedBoardItems(ctx, conversation)
 	if err != nil {
 		return err
 	}
 	for _, item := range items {
-		_, err := s.workV2().Unassign(ctx, item.ID, item.Version, actor, nil)
+		_, err := workV2(s).Unassign(ctx, item.ID, item.Version, actor, nil)
 		var refused *app.WorkError
 		if errors.As(err, &refused) && refused.Code == "item_unassigned" {
 			continue
@@ -126,10 +120,9 @@ func (part *sessionAssembly) releaseUnstarted(ctx context.Context, conversation,
 // conversation is theirs again. That last one is written to the store now
 // rather than left to the beat to infer from two readings
 // (orchestrator/linger.go).
-func (part *sessionAssembly) personWrote(ctx context.Context, r *http.Request, sent session.Session, text string) {
-	s := part.server
-	s.heardFrom(sent)
-	s.issueRun(ctx, r, sent, text)
+func personWrote(s *Server, ctx context.Context, r *http.Request, sent session.Session, text string) {
+	heardFrom(s, sent)
+	issueRun(s, ctx, r, sent, text)
 	if s.broker == nil {
 		return
 	}
@@ -144,8 +137,7 @@ type processPin struct {
 	rootAssignment string
 }
 
-func (part *sessionAssembly) closeEvidence(w http.ResponseWriter, ctx context.Context, id, expected string, force bool, pin *processPin) bool {
-	s := part.server
+func closeEvidence(s *Server, w http.ResponseWriter, ctx context.Context, id, expected string, force bool, pin *processPin) bool {
 	svc := s.sessionService()
 	if svc == nil {
 		httptransport.WriteRefusal(w, http.StatusConflict, "close_inventory_unavailable", "A fresh Session inventory did not complete. Try again after the next scan.")
@@ -158,8 +150,7 @@ func (part *sessionAssembly) closeEvidence(w http.ResponseWriter, ctx context.Co
 	return ok
 }
 
-func (part *sessionAssembly) actions() app.Actions {
-	s := part.server
+func actions(s *Server) app.Actions {
 	if svc := s.sessionService(); svc != nil {
 		return svc.Actions()
 	}

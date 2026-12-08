@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"os"
@@ -22,7 +24,7 @@ func TestATakeoverOfAnInFlightItemNeedsNothingFromTheOldOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	working, err := s.workV2().Advance(ctx, v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: first.Item.Version,
+	working, err := workV2(s.Server).Advance(ctx, v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: first.Item.Version,
 		SessionID: p.s.ConversationID, Next: work.PhaseImplementing, Actor: p.s.ConversationID}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +35,7 @@ func TestATakeoverOfAnInFlightItemNeedsNothingFromTheOldOwner(t *testing.T) {
 	// This broker has no terminal to open a Session in, so the assignment
 	// fails after its ASSIGNMENT.md is written.
 	_, assignErr := s.intWorkAssign(ctx, v.Item.ID, "local", working.Item.Version, "new_session", "", "claude", "", nil)
-	after, err := s.workV2().Item(ctx, v.Item.ID)
+	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +75,7 @@ func TestAFirstAssignmentHasNoHandoffPack(t *testing.T) {
 	s, _, v := intWorkReassignServer(t)
 	ctx := context.Background()
 	_, _ = s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "new_session", "", "claude", "", nil)
-	after, err := s.workV2().Item(ctx, v.Item.ID)
+	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

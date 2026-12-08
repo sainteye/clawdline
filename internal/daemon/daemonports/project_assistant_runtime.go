@@ -12,8 +12,6 @@ import (
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	bh "github.com/sainteye/clawdline/internal/domain/botroutinehooks"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
-	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
 // ProjectAssistantRuntime is the Bot authority shared by daemon modules.
@@ -35,8 +33,4 @@ type ProjectAssistantRuntime interface {
 	DiscoverModels(context.Context, string) (pa.ConfigurationCatalog, error)
 	BotWorkMetrics(http.ResponseWriter, *http.Request)
 	RegisterToolRefusalObserver(func(string, string, string, string)) func()
-}
-
-func paWriteHTTPFailure(w http.ResponseWriter, err error) {
-	pahttp.WriteFailure(w, err, httptransport.MarkRefusal)
 }

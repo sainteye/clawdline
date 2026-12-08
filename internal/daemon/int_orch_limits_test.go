@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -98,15 +100,15 @@ func TestTheAuditIsSplitByEvent(t *testing.T) {
 		return n
 	}
 	before := events()
-	s.Audit("orchestrator.schedule.run", map[string]string{"schedule": "s1", "how": "timer"})
+	Audit(s, "orchestrator.schedule.run", map[string]string{"schedule": "s1", "how": "timer"})
 	if events() != before+1 || strings.Contains(auditLines(), "orchestrator.schedule.run") {
 		t.Fatalf("a scheduler run: %d journal events, audit %q", events()-before, auditLines())
 	}
-	s.Audit("push.subscribe", map[string]string{"id": "p1", "device": "d1"})
+	Audit(s, "push.subscribe", map[string]string{"id": "p1", "device": "d1"})
 	if events() != before+1 || !strings.Contains(auditLines(), `"push.subscribe"`) {
 		t.Fatalf("a subscription: %d journal events, audit %q", events()-before, auditLines())
 	}
-	s.Audit("something.nobody.named", map[string]string{})
+	Audit(s, "something.nobody.named", map[string]string{})
 	if events() != before+1 || !strings.Contains(auditLines(), "something.nobody.named") {
 		t.Fatalf("an unclassified event: %d journal events, audit %q", events()-before, auditLines())
 	}

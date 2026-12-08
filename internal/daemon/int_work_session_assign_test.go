@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -46,7 +48,7 @@ func TestASessionAssignsAnOrdinaryItemToANewPersonaSessionOnThePersonsMessage(t 
 	if rec.Code != http.StatusBadGateway || intWorkCodeOf(t, rec) != "assignment_failed" {
 		t.Fatalf("assign: %d %s", rec.Code, rec.Body)
 	}
-	after, err := s.workV2().Item(context.Background(), item.ID)
+	after, err := workV2(s.Server).Item(context.Background(), item.ID)
 	if err != nil || len(after.Assignments) != 1 {
 		t.Fatalf("recorded: %+v %v", after.Assignments, err)
 	}
@@ -83,13 +85,13 @@ func TestASessionAssignsAnOrdinaryItemToANewPersonaSessionOnThePersonsMessage(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending, err := s.workV2().Assign(context.Background(), fresh.ID, app.AssignWorkV2{ExpectedVersion: fresh.Version,
+	pending, err := workV2(s.Server).Assign(context.Background(), fresh.ID, app.AssignWorkV2{ExpectedVersion: fresh.Version,
 		Mode: "new_session", Assistant: "claude", Actor: work.ActorViaSession + run, Claim: intWorkClaim, Persona: "security"}, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const opened = "30000000-0000-4000-8000-0000000000a1"
-	if _, err := s.workV2().FinishAssignment(context.Background(), fresh.ID, app.FinishAssignmentV2{
+	if _, err := workV2(s.Server).FinishAssignment(context.Background(), fresh.ID, app.FinishAssignmentV2{
 		AssignmentID: pending.Assignments[0].ID, SessionID: opened, TerminalID: "pane-new", Actor: work.ActorViaSession + run}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +109,7 @@ func TestASessionAssignsAnOrdinaryItemToANewPersonaSessionOnThePersonsMessage(t 
 
 func intWorkMustRun(t *testing.T, s *intWorkFixture, id string) work.Run {
 	t.Helper()
-	run, err := s.runs().Relay(context.Background(), id)
+	run, err := runs(s.Server).Relay(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +124,7 @@ func TestASessionsAssignmentWithoutAMessageOrBeyondItIsRefusedByName(t *testing.
 	epic := intWorkPersonItem(t, s, project, "epic", "person-epic")
 	plan := intWorkPersonItem(t, s, project, "plan", "person-plan")
 	mine := intWorkIssueTestRun(t, s, p, "open a new Session for it")
-	other, err := s.runs().Issue(context.Background(), session.Session{ID: "pane-9",
+	other, err := runs(s.Server).Issue(context.Background(), session.Session{ID: "pane-9",
 		ConversationID: "10000000-0000-4000-8000-000000000009"}, "local", "not to you")
 	if err != nil {
 		t.Fatal(err)

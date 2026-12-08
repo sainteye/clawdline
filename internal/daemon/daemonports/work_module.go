@@ -131,8 +131,6 @@ type WorkV2Hooks struct {
 	HeardFrom func(session.Session)
 
 	ProposalDiagnostics func(context.Context) *contract.ProposalDiagnostics
-	DecisionTrace       func(http.ResponseWriter, *http.Request) bool
-	LogDecisionAnswer   func(string, string, string, string, string, bool, int64, string, error)
 
 	WorkSystem func() *app.WorkSystemV2
 

@@ -11,6 +11,71 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
+type rawWriteTestModule struct{ testRouteModule }
+
+func (m rawWriteTestModule) HandleRawPath(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	w.WriteHeader(http.StatusAccepted)
+	return true
+}
+
+func TestRawWriteModuleCannotBypassBodyLimits(t *testing.T) {
+	const pattern = "/v1/synthetic-raw-write"
+	module := rawWriteTestModule{testRouteModule{{
+		Route:  Route{Method: http.MethodPost, Pattern: pattern},
+		Policy: PolicyDeviceDefault,
+		Handle: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
+	}}}
+	cfg := config.Config{Dir: t.TempDir(), Port: 7757}
+	server := newTransportTestServer(t, cfg, WithRouteModule(module))
+	router, gate, err := NewRouter(cfg, GateOptions{OpenDeviceFiles: openTestDeviceFiles}, module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gate.Close)
+	token, err := gate.LocalToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		handler http.Handler
+	}{
+		{"server", server.Handler()},
+		{"standalone", router},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rec := ask2(t, tc.handler, token, http.MethodPost, pattern); rec.Code != http.StatusAccepted {
+				t.Fatalf("small body did not reach the raw handler: %d %s", rec.Code, rec.Body)
+			}
+			for _, route := range []struct {
+				path   string
+				status int
+			}{
+				{pattern, http.StatusRequestEntityTooLarge},
+				{"/v1/unregistered-raw-write", http.StatusNotImplemented},
+			} {
+				for _, chunked := range []bool{false, true} {
+					req := httptest.NewRequest(http.MethodPost, route.path, strings.NewReader(strings.Repeat("x", commandBodyLimit+1)))
+					req.Host = "127.0.0.1:7757"
+					req.Header.Set("Authorization", "Bearer "+token)
+					req.Header.Set("Content-Type", "application/json")
+					if chunked {
+						req.ContentLength = -1
+					}
+					rec := httptest.NewRecorder()
+					tc.handler.ServeHTTP(rec, req)
+					if rec.Code != route.status || (route.status == http.StatusRequestEntityTooLarge && refusalCode(rec) != "body_too_large") {
+						t.Errorf("%s (chunked=%v): %d %s", route.path, chunked, rec.Code, rec.Body)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestUnknownAuthSubrouteUsesTheFallbackRefusal(t *testing.T) {
 	h, token := transportFixture(t)
 	for _, path := range []string{"/v1/unregistered", "/v1/auth/nosuch"} {

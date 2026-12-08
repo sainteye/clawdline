@@ -526,7 +526,7 @@ func setProjectAssistantField(b body, path string, value any) {
 }
 
 func TestProjectAssistantBotIDsAndNestedLookup(t *testing.T) {
-	for _, id := range []string{"status", ".", "..", "a/b", `a\b`, "a\x00b", "a\u0085b", ""} {
+	for _, id := range []string{"status", "roster-events", ".", "..", "a/b", `a\b`, "a\x00b", "a\u0085b", ""} {
 		if projectAssistantBotID(id) {
 			t.Errorf("accepted id %q", id)
 		}

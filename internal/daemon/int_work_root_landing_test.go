@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -98,13 +100,13 @@ func intWorkNewLandingBoard(t *testing.T) *intWorkLandingBoard {
 		CWD: project, ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle}}
 	s := intWorkPaneServer(t, p)
 	s.broker.Resources.Git = gitadapter.New()
-	s.workV2().GateSettings = func(context.Context) (app.WorkV2GateSettings, error) {
+	workV2(s.Server).GateSettings = func(context.Context) (app.WorkV2GateSettings, error) {
 		return app.WorkV2GateSettings{}, nil
 	}
 	intWorkSetFixtureProjectPlaces(t, project, nested)
 	b := &intWorkLandingBoard{s: s, p: p, project: project, nested: nested}
 	projectID := ""
-	for id, place := range s.workV2Projects(context.Background()) {
+	for id, place := range workV2Projects(s.Server, context.Background()) {
 		switch place.Path {
 		case project:
 			projectID = id
@@ -113,9 +115,9 @@ func intWorkNewLandingBoard(t *testing.T) *intWorkLandingBoard {
 		}
 	}
 	if projectID == "" || b.nestedID == "" {
-		t.Fatalf("catalog does not hold both repositories: %+v", s.workV2Projects(context.Background()))
+		t.Fatalf("catalog does not hold both repositories: %+v", workV2Projects(s.Server, context.Background()))
 	}
-	v, err := s.workV2().Create(context.Background(), app.NewWorkV2{ProjectID: projectID, ProjectPath: project,
+	v, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{ProjectID: projectID, ProjectPath: project,
 		Kind: work.KindIssue, Title: "Land it", Description: "A change to land.", Actor: "local"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +130,7 @@ func intWorkNewLandingBoard(t *testing.T) *intWorkLandingBoard {
 	for _, step := range []app.AdvanceWorkV2{{Next: work.PhaseImplementing}, {Next: work.PhaseVerifying},
 		{Next: work.PhaseMerging, Verification: "go test ./... passed"}} {
 		step.ExpectedVersion, step.SessionID, step.Actor = owned.Item.Version, p.s.ConversationID, p.s.ConversationID
-		if owned, err = s.workV2().Advance(context.Background(), v.Item.ID, step, nil); err != nil {
+		if owned, err = workV2(s.Server).Advance(context.Background(), v.Item.ID, step, nil); err != nil {
 			t.Fatalf("advance to %s: %v", step.Next, err)
 		}
 	}
@@ -138,7 +140,7 @@ func intWorkNewLandingBoard(t *testing.T) *intWorkLandingBoard {
 
 func (b *intWorkLandingBoard) intWorkVersion(t *testing.T) int64 {
 	t.Helper()
-	v, err := b.s.workV2().Item(context.Background(), b.item.Item.ID)
+	v, err := workV2(b.s.Server).Item(context.Background(), b.item.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

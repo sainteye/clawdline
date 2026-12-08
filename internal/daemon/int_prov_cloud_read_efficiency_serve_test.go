@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"crypto/ed25519"
@@ -58,7 +60,7 @@ func TestServeCloudReadEfficiency(t *testing.T) {
 	if len(items) != 1 {
 		t.Fatalf("synthetic inventory: %+v", inv)
 	}
-	gen := s.observeExecutions(context.Background(), inv, items, []ownrecords.Live{daemonports.SessionLive(items[0])})[item.ID]
+	gen := observeExecutions(s, context.Background(), inv, items, []ownrecords.Live{daemonports.SessionLive(items[0])})[item.ID]
 	if gen == "" {
 		t.Fatal("no synthetic execution generation")
 	}

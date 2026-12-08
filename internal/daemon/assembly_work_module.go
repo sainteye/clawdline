@@ -19,88 +19,140 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 // WorkRuntime exposes the live dependencies used by the work module.
-func (part *coordinationAssembly) WorkRuntime() daemonports.WorkRuntime {
-	s := part.server
+func WorkRuntime(s *Server) daemonports.WorkRuntime {
 	rt := daemonports.WorkRuntime{
-		Store:              s.store,
-		Reading:            s.Reading,
-		FindSession:        s.FindSession,
-		FindSessionForRead: s.FindSessionForRead,
-		RelayRun:           s.relayRun,
-		ProductLanguage:    s.productLanguage,
-		PushEnabled:        func() bool { return s.notificationEnabled("push_on_board_decision") },
+		Store:   s.store,
+		Reading: s.Reading,
+		FindSession: func(ctx context.Context, id string) (session.Session, error) {
+			return FindSession(s, ctx, id)
+		},
+		FindSessionForRead: func(ctx context.Context, id string) (session.Session, error) {
+			return FindSessionForRead(s, ctx, id)
+		},
+		RelayRun: func(ctx context.Context, id string) (*work.Run, error) {
+			return relayRun(s, ctx, id)
+		},
+		ProductLanguage: func() string {
+			return productLanguage(s)
+		},
+		PushEnabled: func() bool { return notificationEnabled(s, "push_on_board_decision") },
 		PushDecision: func(ctx context.Context, title, body, tag string) (int, int, error) {
-			d, err := s.PushSend(ctx, title, body, "", tag, "")
+			d, err := PushSend(s, ctx, title, body, "", tag, "")
 			return d.Sent, d.Failed, err
 		},
 		DecisionClosed: func(ctx context.Context, c app.DecisionClosure) {
-			s.tellFormerOwner(ctx, c.Owner, c.Notice())
+			tellFormerOwner(s, ctx, c.Owner, c.Notice())
 		},
-		WaitingWorkUnits: s.workUnitsWaiting,
-		CloudMachineID:   s.noteCloudMachineID,
+		WaitingWorkUnits: func() int {
+			return workUnitsWaiting(s)
+		},
+		CloudMachineID: func() string {
+			return noteCloudMachineID(s)
+		},
 		SecretPending: func(id, conversation string) bool {
-			if pending := s.configOpsHooks().SecretPending; pending != nil {
+			if pending := configOpsHooks(s).SecretPending; pending != nil {
 				return pending(id, conversation)
 			}
 			return false
 		},
 		SubmitSecret: func(w http.ResponseWriter, r *http.Request, conversation, id, actor string) {
-			if submit := s.configOpsHooks().SubmitSecretHandoff; submit != nil {
+			if submit := configOpsHooks(s).SubmitSecretHandoff; submit != nil {
 				submit(w, r, conversation, id, actor)
 				return
 			}
 			httptransport.WriteNoSuchRoute(w, r)
 		},
 		ClaimSecret: func(w http.ResponseWriter, r *http.Request, conversation string) {
-			if claim := s.configOpsHooks().ClaimSecretHandoff; claim != nil {
+			if claim := configOpsHooks(s).ClaimSecretHandoff; claim != nil {
 				claim(w, r, conversation)
 				return
 			}
 			httptransport.WriteNoSuchRoute(w, r)
 		},
-		FreshReading:        s.freshReading,
-		LiveProjectSessions: s.liveProjectSessions,
-		ProjectCatalog:      s.projectCatalogFrom,
-		FindProject:         s.workV2Project,
+		FreshReading: s.freshReading,
+		LiveProjectSessions: func(ctx context.Context) session.Inventory {
+			return liveProjectSessions(s, ctx)
+		},
+		ProjectCatalog: func(inv session.Inventory) map[string]workv2.ProjectWire {
+			return projectCatalogFrom(s, inv)
+		},
+		FindProject: func(ctx context.Context, id string) (workv2.ProjectWire, bool) {
+			return workV2Project(s, ctx, id)
+		},
 
-		AgentSessions:         s.agentSessions,
-		Actions:               s.actions,
-		Coordinator:           s.coordinator,
-		RequireSquadWorkActor: s.requireSquadWorkActor,
-		ResolveSquadLaunch:    s.ResolveSquadLaunch,
-		DecisionAuthority:     s.workDecisionAuthority,
+		AgentSessions: func(w http.ResponseWriter, r *http.Request, parts []string) {
+			agentSessions(s, w, r, parts)
+		},
+		Actions: func() app.Actions {
+			return actions(s)
+		},
+		Coordinator: func() *app.Coordinator {
+			return machineCoordinator(s)
+		},
+		RequireSquadWorkActor: func(w http.ResponseWriter, r *http.Request, conversationID string) bool {
+			return requireSquadWorkActor(s, w, r, conversationID)
+		},
+		ResolveSquadLaunch: func(ctx context.Context, personaID string, projectPath string) (squad.LaunchSnapshot, error) {
+			return ResolveSquadLaunch(s, ctx, personaID, projectPath)
+		},
+		DecisionAuthority: func(ctx context.Context, conversation string, offer string, age time.Duration) (pa.DecisionAuthority, error) {
+			return workDecisionAuthority(s, ctx, conversation, offer, age)
+		},
 
-		SessionDisplayLabel: s.sessionDisplayLabel,
+		SessionDisplayLabel: func(ctx context.Context, item session.Session) string {
+			return sessionDisplayLabel(s, ctx, item)
+		},
 		SessionTail: func(item session.Session) (transcript.Page, error) {
-			if tail := s.sessionFeaturesHooks().SessionTail; tail != nil {
+			if tail := sessionFeaturesHooks(s).SessionTail; tail != nil {
 				return tail(item)
 			}
 			return transcript.Page{}, transcript.ErrNoRecord
 		},
-		IssueRun:        s.issueRun,
-		IssueSyncTarget: s.issueSyncTarget,
-		WakeIssueSync:   s.wakeIssueSync,
-		Receipted:       daemonports.ReceiptedOver(s.store.Tasks.Receipts),
-		RunIntent:       s.sessionFeaturesHooks().RunIntent,
+		IssueRun: func(ctx context.Context, r *http.Request, sess session.Session, text string) {
+			issueRun(s, ctx, r, sess, text)
+		},
+		IssueSyncTarget: func(w http.ResponseWriter, r *http.Request, path string, req *workv2.IssueSyncRequest) (*work.IssueTarget, bool) {
+			return issueSyncTarget(s, w, r, path, req)
+		},
+		WakeIssueSync: func() {
+			wakeIssueSync(s)
+		},
+		Receipted: daemonports.ReceiptedOver(s.store.Tasks.Receipts),
+		RunIntent: sessionFeaturesHooks(s).RunIntent,
 
 		Close: daemonports.WorkCloseRuntime{
 			StateDir:         s.cfg.Dir,
 			ReminderLanguage: func() string { return daemonports.AgentLanguage(s.cfg.Dir) },
-			ReviewSettled:    s.workReviewSettled,
-			AuditClose:       s.auditWorkClose,
+			ReviewSettled: func(ctx context.Context, link pa.WorkLink, requested bool) bool {
+				return workReviewSettled(s, ctx, link, requested)
+			},
+			AuditClose: func(ctx context.Context, actor string, terminal string) (daemonports.WorkCloseAudit, string) {
+				return auditWorkClose(s, ctx, actor, terminal)
+			},
 
-			CloseAudited: s.closeAuditedWork,
+			CloseAudited: func(ctx context.Context, actor string, target session.Session) (session.Session, error) {
+				return closeAuditedWork(s, ctx, actor, target)
+			},
 
-			RecordAuditedRootClosure: s.recordAuditedRootClosure,
+			RecordAuditedRootClosure: func(ctx context.Context, audit daemonports.WorkCloseAudit, closed session.Session, method string) error {
+				return recordAuditedRootClosure(s, ctx, audit, closed, method)
+			},
 
-			RecordCloseEvent: s.recordCloseEvent,
+			RecordCloseEvent: func(ctx context.Context, kind string, terminal string, payload map[string]any) {
+				recordCloseEvent(s, ctx, kind, terminal, payload)
+			},
 
-			RefreshWorkAutoCloseViewer: s.refreshWorkAutoCloseViewer,
+			RefreshWorkAutoCloseViewer: func(ctx context.Context, row session.Session, lease time.Duration) {
+				refreshWorkAutoCloseViewer(s, ctx, row, lease)
+			},
 
-			ExternalViewerRefusal: s.externalWorkViewerRefusal,
+			ExternalViewerRefusal: func(ctx context.Context, row session.Session, lease time.Duration) string {
+				return externalWorkViewerRefusal(s, ctx, row, lease)
+			},
 
 			Git: func() daemonports.WorkCloseGit {
 				if s.broker == nil {
@@ -111,7 +163,9 @@ func (part *coordinationAssembly) WorkRuntime() daemonports.WorkRuntime {
 
 			Version: s.Version,
 
-			RunningCommit: s.runningWorkCommit,
+			RunningCommit: func() string {
+				return runningWorkCommit(s)
+			},
 		},
 	}
 	if s.broker != nil {
@@ -120,8 +174,7 @@ func (part *coordinationAssembly) WorkRuntime() daemonports.WorkRuntime {
 	return rt
 }
 
-func (part *coordinationAssembly) noteCloudMachineID() string {
-	s := part.server
+func noteCloudMachineID(s *Server) string {
 	line, _ := httptransport.RegisteredCloudLine(s.cfg.Dir)
 	if holder, ok := line.(httptransport.CloudPairingLine); ok {
 		if pairing := holder.Pairing(); pairing != nil {
@@ -131,174 +184,148 @@ func (part *coordinationAssembly) noteCloudMachineID() string {
 	return ""
 }
 
-func (part *coordinationAssembly) boardTitles(ctx context.Context, projectPath, assistant string, conversations []string,
+func boardTitles(s *Server, ctx context.Context, projectPath, assistant string, conversations []string,
 	known []orchestrator.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
-	s := part.server
-	if hook := s.workHooks().BoardTitles; hook != nil {
+	if hook := workHooks(s).BoardTitles; hook != nil {
 		return hook(ctx, projectPath, assistant, conversations, known)
 	}
 	return nil, nil
 }
 
-func (part *coordinationAssembly) ownBoardTitles(ctx context.Context, lives []ownrecords.Live, known []orchestrator.RootAssignment) []ownrecords.BoardTitle {
-	s := part.server
-	if hook := s.workHooks().OwnBoardTitles; hook != nil {
+func ownBoardTitles(s *Server, ctx context.Context, lives []ownrecords.Live, known []orchestrator.RootAssignment) []ownrecords.BoardTitle {
+	if hook := workHooks(s).OwnBoardTitles; hook != nil {
 		return hook(ctx, lives, known)
 	}
 	return nil
 }
 
-func (part *coordinationAssembly) sessionTodos(w http.ResponseWriter, r *http.Request, id string) {
-	s := part.server
-	if hook := s.workHooks().SessionTodos; hook != nil {
+func sessionTodos(s *Server, w http.ResponseWriter, r *http.Request, id string) {
+	if hook := workHooks(s).SessionTodos; hook != nil {
 		hook(w, r, id)
 		return
 	}
 	httptransport.WriteNoSuchRoute(w, r)
 }
 
-func (part *coordinationAssembly) sessionTodosRead(w http.ResponseWriter, r *http.Request, id string) {
-	s := part.server
-	if hook := s.workHooks().SessionTodosRead; hook != nil {
+func sessionTodosRead(s *Server, w http.ResponseWriter, r *http.Request, id string) {
+	if hook := workHooks(s).SessionTodosRead; hook != nil {
 		hook(w, r, id)
 		return
 	}
 	httptransport.WriteNoSuchRoute(w, r)
 }
 
-func (part *coordinationAssembly) humanInterventions() *app.HumanInterventions {
-	s := part.server
-	return app.NewHumanInterventions(&s.store.Work.Items, &s.store.Work.Workflow)
-}
-
-func (part *coordinationAssembly) heardFrom(sess session.Session) {
-	s := part.server
-	if hook := s.workHooks().HeardFrom; hook != nil {
+func heardFrom(s *Server, sess session.Session) {
+	if hook := workHooks(s).HeardFrom; hook != nil {
 		hook(sess)
 	}
 }
 
-func (part *coordinationAssembly) proposalDiagnostics(ctx context.Context) *contract.ProposalDiagnostics {
-	s := part.server
-	if hook := s.workHooks().ProposalDiagnostics; hook != nil {
+func proposalDiagnostics(s *Server, ctx context.Context) *contract.ProposalDiagnostics {
+	if hook := workHooks(s).ProposalDiagnostics; hook != nil {
 		return hook(ctx)
 	}
 	return nil
 }
 
-func (part *coordinationAssembly) workDecisionAuthority(ctx context.Context, conversation, offer string, age time.Duration) (pa.DecisionAuthority, error) {
-	s := part.server
-	if bots := s.projectAssistantRuntime(); bots != nil {
+func workDecisionAuthority(s *Server, ctx context.Context, conversation, offer string, age time.Duration) (pa.DecisionAuthority, error) {
+	if bots := projectAssistantRuntime(s); bots != nil {
 		return bots.DecisionAuthority(ctx, conversation, offer, age)
 	}
 	return pa.DecisionAuthority{}, errWorkBotUnavailable
 }
 
-func (part *coordinationAssembly) workReviewSettled(ctx context.Context, link pa.WorkLink, requested bool) bool {
-	s := part.server
-	bots := s.projectAssistantRuntime()
+func workReviewSettled(s *Server, ctx context.Context, link pa.WorkLink, requested bool) bool {
+	bots := projectAssistantRuntime(s)
 	return bots != nil && bots.WorkReviewSettled(ctx, link, requested)
 }
 
-func (part *coordinationAssembly) auditWorkClose(ctx context.Context, actor, terminal string) (daemonports.WorkCloseAudit, string) {
-	s := part.server
-	audit, refusal := s.agentAuditClose(ctx, actor, terminal)
+func auditWorkClose(s *Server, ctx context.Context, actor, terminal string) (daemonports.WorkCloseAudit, string) {
+	audit, refusal := agentAuditClose(s, ctx, actor, terminal)
 	if refusal != nil {
 		return audit, refusal.code
 	}
 	return audit, ""
 }
 
-func (part *coordinationAssembly) closeAuditedWork(ctx context.Context, actor string, target session.Session) (session.Session, error) {
-	s := part.server
-	return s.closeActionsAs(actor).CloseAudited(ctx, target)
+func closeAuditedWork(s *Server, ctx context.Context, actor string, target session.Session) (session.Session, error) {
+	return closeActionsAs(s, actor).CloseAudited(ctx, target)
 }
 
-func (part *coordinationAssembly) runningWorkCommit() string {
-	s := part.server
-	if rel := s.ReleaseUpdater(); rel != nil {
+func runningWorkCommit(s *Server) string {
+	if rel := ReleaseUpdater(s); rel != nil {
 		return rel.Status().Running.Stamp
 	}
 	return ""
 }
 
-func (part *coordinationAssembly) workV2() *app.WorkSystemV2 {
-	s := part.server
-	if hook := s.workHooks().WorkSystem; hook != nil {
+func workV2(s *Server) *app.WorkSystemV2 {
+	if hook := workHooks(s).WorkSystem; hook != nil {
 		return hook()
 	}
 	return app.NewWorkSystemV2WithRepository(daemonports.NewWorkV2Repository(s.store))
 }
 
-func (part *coordinationAssembly) workViewerChanged() {
-	s := part.server
-	if hook := s.workHooks().WorkViewerChanged; hook != nil {
+func workViewerChanged(s *Server) {
+	if hook := workHooks(s).WorkViewerChanged; hook != nil {
 		hook()
 	}
 }
 
-func (part *coordinationAssembly) viewWorkSession(id string, at time.Time) {
-	s := part.server
-	if hook := s.workHooks().ViewSession; hook != nil {
+func viewWorkSession(s *Server, id string, at time.Time) {
+	if hook := workHooks(s).ViewSession; hook != nil {
 		hook(id, at)
 	}
 }
 
-func (part *coordinationAssembly) workViewerReading() capacity.Reading {
-	s := part.server
-	if hook := s.workHooks().ViewerReading; hook != nil {
+func workViewerReading(s *Server) capacity.Reading {
+	if hook := workHooks(s).ViewerReading; hook != nil {
 		return hook()
 	}
 	return capacity.Reading{Known: true}
 }
 
-func (part *coordinationAssembly) workAutoCloseViewer(ctx context.Context, row session.Session) string {
-	s := part.server
-	if hook := s.workHooks().WorkAutoCloseViewer; hook != nil {
+func workAutoCloseViewer(s *Server, ctx context.Context, row session.Session) string {
+	if hook := workHooks(s).WorkAutoCloseViewer; hook != nil {
 		return hook(ctx, row)
 	}
 	return "terminal_viewer_unknown"
 }
 
-func (part *coordinationAssembly) rootCloseReport(ctx context.Context, a orchestrator.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
-	s := part.server
-	if hook := s.workHooks().RootCloseReport; hook != nil {
+func rootCloseReport(s *Server, ctx context.Context, a orchestrator.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
+	if hook := workHooks(s).RootCloseReport; hook != nil {
 		return hook(ctx, a, row, run, legacy)
 	}
 	return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_unreadable"
 }
 
-func (part *coordinationAssembly) childCloseProof(ctx context.Context, r orchestrator.Record, row session.Session, run store.Event) string {
-	s := part.server
-	if hook := s.workHooks().ChildCloseProof; hook != nil {
+func childCloseProof(s *Server, ctx context.Context, r orchestrator.Record, row session.Session, run store.Event) string {
+	if hook := workHooks(s).ChildCloseProof; hook != nil {
 		return hook(ctx, r, row, run)
 	}
 	return "work_report_execution_unknown"
 }
 
-func (part *coordinationAssembly) addUnacknowledgedCompletions(ctx context.Context, answer map[string]any, conversation string) {
-	s := part.server
-	if hook := s.workHooks().AddUnacknowledgedCompletions; hook != nil {
+func addUnacknowledgedCompletions(s *Server, ctx context.Context, answer map[string]any, conversation string) {
+	if hook := workHooks(s).AddUnacknowledgedCompletions; hook != nil {
 		hook(ctx, answer, conversation)
 	}
 }
 
-func (part *coordinationAssembly) tellFormerOwner(ctx context.Context, previous work.AssignmentV2, notice string) {
-	s := part.server
+func tellFormerOwner(s *Server, ctx context.Context, previous work.AssignmentV2, notice string) {
 	if previous.TerminalID == "" {
 		return
 	}
-	sess, err := s.actions().Find(ctx, previous.TerminalID)
+	sess, err := actions(s).Find(ctx, previous.TerminalID)
 	if err != nil || sess.ConversationID != previous.SessionID {
 		return
 	}
-	_, _ = s.actions().SendIfIdle(ctx, sess.ID, notice)
+	_, _ = actions(s).SendIfIdle(ctx, sess.ID, notice)
 }
 
 var errWorkBotUnavailable = errors.New("the Bot host is not running")
 
-func (part *coordinationAssembly) refreshWorkAutoCloseViewer(ctx context.Context, row session.Session, lease time.Duration) {
-	s := part.server
+func refreshWorkAutoCloseViewer(s *Server, ctx context.Context, row session.Session, lease time.Duration) {
 	if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
 		if probe, ok := line.(interface {
 			ProbeSessionViewer(context.Context, string, time.Duration)
@@ -308,8 +335,7 @@ func (part *coordinationAssembly) refreshWorkAutoCloseViewer(ctx context.Context
 	}
 }
 
-func (part *coordinationAssembly) externalWorkViewerRefusal(ctx context.Context, row session.Session, lease time.Duration) string {
-	s := part.server
+func externalWorkViewerRefusal(s *Server, ctx context.Context, row session.Session, lease time.Duration) string {
 	if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
 		if presence, known := line.(interface {
 			MayHaveSessionViewer(string, time.Duration) bool
@@ -334,49 +360,43 @@ func (part *coordinationAssembly) externalWorkViewerRefusal(ctx context.Context,
 	return "terminal_viewer_unknown"
 }
 
-func (part *coordinationAssembly) refreshWorkViewer(ctx context.Context, row session.Session) {
-	s := part.server
-	if hook := s.workHooks().RefreshWorkViewer; hook != nil {
+func refreshWorkViewer(s *Server, ctx context.Context, row session.Session) {
+	if hook := workHooks(s).RefreshWorkViewer; hook != nil {
 		hook(ctx, row)
 	}
 }
 
-func (part *coordinationAssembly) sessionTodoConversation(ctx context.Context, terminal string, forRead bool) (string, error) {
-	s := part.server
-	if hook := s.workHooks().TodoConversation; hook != nil {
+func sessionTodoConversation(s *Server, ctx context.Context, terminal string, forRead bool) (string, error) {
+	if hook := workHooks(s).TodoConversation; hook != nil {
 		return hook(ctx, terminal, forRead)
 	}
 	return "", &app.WorkError{Status: http.StatusConflict, Code: "session_unavailable",
 		Message: "The Session is unavailable or has no conversation id."}
 }
 
-func (part *coordinationAssembly) rootReminderTail(row session.Session) string {
-	s := part.server
-	if hook := s.workHooks().RootReminderTail; hook != nil {
+func rootReminderTail(s *Server, row session.Session) string {
+	if hook := workHooks(s).RootReminderTail; hook != nil {
 		return hook(row)
 	}
 	return ""
 }
 
-func (part *coordinationAssembly) settleAwaitedAssignments(ctx context.Context) {
-	s := part.server
-	if hook := s.workHooks().SettleAwaitedAssignments; hook != nil {
+func settleAwaitedAssignments(s *Server, ctx context.Context) {
+	if hook := workHooks(s).SettleAwaitedAssignments; hook != nil {
 		hook(ctx)
 	}
 }
 
 // ResolveSquadLaunch reads the versioned snapshot for one Session start.
-func (part *coordinationAssembly) ResolveSquadLaunch(ctx context.Context, personaID, projectPath string) (squad.LaunchSnapshot, error) {
-	s := part.server
-	if squad := s.squadRuntime(); squad != nil {
+func ResolveSquadLaunch(s *Server, ctx context.Context, personaID, projectPath string) (squad.LaunchSnapshot, error) {
+	if squad := squadRuntime(s); squad != nil {
 		return squad.ResolveLaunch(ctx, personaID, projectPath)
 	}
 	return squad.LaunchSnapshot{}, errSquadUnavailable
 }
 
-func (part *coordinationAssembly) requireSquadWorkActor(w http.ResponseWriter, r *http.Request, conversationID string) bool {
-	s := part.server
-	if squad := s.squadRuntime(); squad != nil {
+func requireSquadWorkActor(s *Server, w http.ResponseWriter, r *http.Request, conversationID string) bool {
+	if squad := squadRuntime(s); squad != nil {
 		return squad.RequireWorkActor(w, r, conversationID)
 	}
 	httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The Session actor could not be checked.")

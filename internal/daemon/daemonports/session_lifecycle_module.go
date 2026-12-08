@@ -118,5 +118,3 @@ func (p SessionLifecycleHeavyPlace) Reason() string { return p.reason }
 func (p SessionLifecycleHeavyPlace) Phase() string { return p.phase }
 
 type HeavySlotPlace = SessionLifecycleHeavyPlace
-
-type heavySlotPlace = SessionLifecycleHeavyPlace

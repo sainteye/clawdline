@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"context"
 	"fmt"
@@ -28,13 +30,13 @@ func TestIntSessOwnedStartWakesSessionListImmediately(t *testing.T) {
 	if err := os.MkdirAll(registered, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ProjectRegistry().Add([]string{registered}, time.Now()); err != nil {
+	if _, err := ProjectRegistry(s).Add([]string{registered}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	s.intSessConfigureInventory(app.Inventory{Terminals: []ports.TerminalHost{s.ext.antigravity.Terminal()}})
 
-	subID, wake := s.lists().subscribe()
-	defer s.lists().unsubscribe(subID)
+	subID, wake := lists(s).subscribe()
+	defer lists(s).unsubscribe(subID)
 	select {
 	case <-wake:
 	default:
@@ -67,7 +69,7 @@ func TestIntSessResumeRegisteredProjectDoesNotWaitForSessionDiscovery(t *testing
 	if err := os.MkdirAll(registered, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ProjectRegistry().Add([]string{registered}, time.Now()); err != nil {
+	if _, err := ProjectRegistry(s).Add([]string{registered}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	var scans atomic.Int32

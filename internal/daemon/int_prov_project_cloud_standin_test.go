@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"os"
 	"path/filepath"
@@ -25,7 +27,7 @@ func intProvProjectCloudStandIn(t *testing.T) *intProvStandIn {
 	}
 	intProvSetFixtureProjectPlaces(t, project)
 	server := intProvNew(t, config.Config{Dir: state})
-	places := server.listProjectPlaces(nil, 40)
+	places := listProjectPlaces(server, nil, 40)
 	if len(places) != 1 {
 		t.Fatalf("fixture places: %v", places)
 	}

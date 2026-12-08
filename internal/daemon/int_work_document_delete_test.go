@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"net/http"
@@ -30,7 +32,7 @@ func TestTheOwningSessionDeletesAnOlderPlanOverTheAgentRoute(t *testing.T) {
 			t.Fatalf("plan %s: %d %s", key, rec.Code, rec.Body)
 		}
 	}
-	full, err := s.workV2().Item(context.Background(), created.ID)
+	full, err := workV2(s.Server).Item(context.Background(), created.ID)
 	if err != nil || len(full.Documents) != 2 {
 		t.Fatalf("documents = %+v, %v", full.Documents, err)
 	}
@@ -51,7 +53,7 @@ func TestTheOwningSessionDeletesAnOlderPlanOverTheAgentRoute(t *testing.T) {
 		again.Body.String() != first.Body.String() {
 		t.Fatalf("replay: %d %s; first %d %s", again.Code, again.Body, first.Code, first.Body)
 	}
-	after, err := s.workV2().Item(context.Background(), created.ID)
+	after, err := workV2(s.Server).Item(context.Background(), created.ID)
 	if err != nil || len(after.Documents) != 1 || after.Documents[0].ID != latest {
 		t.Fatalf("documents after delete = %+v, %v", after.Documents, err)
 	}

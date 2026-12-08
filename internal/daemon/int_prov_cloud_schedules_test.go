@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -43,7 +45,7 @@ func intProvCloudStandIn(t *testing.T) *intProvStandIn {
 	state := filepath.Join(home, ".config", "clawdline-next")
 	s := intProvNew(t, config.Config{Dir: state})
 	place := ""
-	for _, p := range s.listProjectPlaces(nil, 40) {
+	for _, p := range listProjectPlaces(s, nil, 40) {
 		if p.Path == project {
 			place = p.ID
 		}

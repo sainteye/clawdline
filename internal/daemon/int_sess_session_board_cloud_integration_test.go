@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -170,7 +172,7 @@ func intSessCloudFixture(t *testing.T) *intSessCloudStandIn {
 	t.Helper()
 	s := intSessNew(t)
 	project := t.TempDir()
-	if _, err := s.ProjectRegistry().Add([]string{project}, time.Now()); err != nil {
+	if _, err := ProjectRegistry(s).Add([]string{project}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	local, machine := intSessCredentials(t, s)

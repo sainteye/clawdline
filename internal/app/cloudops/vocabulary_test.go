@@ -64,8 +64,8 @@ func checkVocabularyRow(t *testing.T, row cloudvocab.Operation, o op, implemente
 	if got := row.Kind == cloudvocab.Read; got != o.read {
 		t.Errorf("the table says kind %s and the op says read=%v", row.Kind, o.read)
 	}
-	if want := !o.read && !o.readLevel; row.WriteGate != want {
-		t.Errorf("the table says write_gate=%v and the op asks for the write switch: %v", row.WriteGate, want)
+	if row.WriteGate != o.writeGate {
+		t.Errorf("the table says write_gate=%v and the op asks for the write switch: %v", row.WriteGate, o.writeGate)
 	}
 	if asked := row.Console != cloudvocab.NoMachineRoute; asked != implemented {
 		t.Errorf("the table says console %s and this machine implements it: %v", row.Console, implemented)
@@ -279,7 +279,7 @@ func vocabularySpecials(o op) []string {
 	add(o.divergence != "", "divergence")
 	add(o.guard != nil, "guard")
 	add(o.partial != nil, "partial_answer")
-	add(o.readLevel, "read_level")
+	add(!o.read && !o.writeGate, "read_level")
 	add(o.name == "session-receipt", "receipt_lookup")
 	if o.refusal != nil {
 		out = append(out, "refused:"+o.refusal.Code)

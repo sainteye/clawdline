@@ -198,7 +198,7 @@ func StaticRoutes() []httptransport.Route {
 func (s *Service) TransportHooks() daemonports.OrchestratorHooks {
 	return daemonports.OrchestratorHooks{
 		OwnCrown: OwnCrown, StartCoordinator: s.StartCoordinator, PrepareWorkflow: s.PrepareWorkflowForAudience,
-		FillWorkflowInfo: s.FillWorkflowInfo, WorkflowRetired: s.WorkflowRetired, LowDiskSources: s.LowDiskSources,
+		FillWorkflowInfo: s.FillWorkflowInfo, LowDiskSources: s.LowDiskSources,
 		MatchRootWorkProcess: MatchRootWorkProcess, OwnChild: OwnChild,
 		OwnOverlay: s.OwnOverlay, OwnOverlayOf: s.OwnOverlayOf, TaskPage: s.TaskPage,
 		LifecycleEvidence: s.LifecycleEvidence, TaskProjectDirs: s.TaskProjectDirs,

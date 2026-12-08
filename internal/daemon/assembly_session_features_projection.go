@@ -11,78 +11,68 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func (part *sessionAssembly) withOwnSessionTitles(base ownrecords.Snapshot, now time.Time) ownrecords.Snapshot {
-	s := part.server
-	if project := s.sessionFeaturesHooks().WithOwnTitles; project != nil {
+func withOwnSessionTitles(s *Server, base ownrecords.Snapshot, now time.Time) ownrecords.Snapshot {
+	if project := sessionFeaturesHooks(s).WithOwnTitles; project != nil {
 		return project(base, now)
 	}
 	return base
 }
 
-func (part *sessionAssembly) sessionDisplayLabel(ctx context.Context, item session.Session) string {
-	s := part.server
-	if label := s.sessionFeaturesHooks().DisplayLabel; label != nil {
+func sessionDisplayLabel(s *Server, ctx context.Context, item session.Session) string {
+	if label := sessionFeaturesHooks(s).DisplayLabel; label != nil {
 		return label(ctx, item)
 	}
 	return daemonports.SessionRowLabel(item, ownrecords.Titles{}, "")
 }
 
-func (part *sessionAssembly) publishedSessionLabel(item session.Session) string {
-	s := part.server
-	if label := s.sessionFeaturesHooks().PublishedLabel; label != nil {
+func publishedSessionLabel(s *Server, item session.Session) string {
+	if label := sessionFeaturesHooks(s).PublishedLabel; label != nil {
 		return label(item)
 	}
 	return ""
 }
 
-func (part *sessionAssembly) promptSuggestion(item session.Session, requested string, now time.Time) *contract.PromptSuggestion {
-	s := part.server
-	if suggest := s.sessionFeaturesHooks().PromptSuggestion; suggest != nil {
+func promptSuggestion(s *Server, item session.Session, requested string, now time.Time) *contract.PromptSuggestion {
+	if suggest := sessionFeaturesHooks(s).PromptSuggestion; suggest != nil {
 		return suggest(item, requested, now)
 	}
 	return nil
 }
 
-func (part *sessionAssembly) reloadPromptSuggestions() {
-	s := part.server
-	if reload := s.sessionFeaturesHooks().ReloadPromptSuggestions; reload != nil {
+func reloadPromptSuggestions(s *Server) {
+	if reload := sessionFeaturesHooks(s).ReloadPromptSuggestions; reload != nil {
 		reload()
 	}
 }
 
-func (part *sessionAssembly) automaticOwnedTitle(ctx context.Context, item session.Session) {
-	s := part.server
-	if title := s.sessionFeaturesHooks().AutomaticTitle; title != nil {
+func automaticOwnedTitle(s *Server, ctx context.Context, item session.Session) {
+	if title := sessionFeaturesHooks(s).AutomaticTitle; title != nil {
 		title(ctx, item)
 	}
 }
 
-func (part *sessionAssembly) nameUntitledHandoff(h orchestrator.Handoff) {
-	s := part.server
-	if name := s.sessionFeaturesHooks().NameHandoff; name != nil {
+func nameUntitledHandoff(s *Server, h orchestrator.Handoff) {
+	if name := sessionFeaturesHooks(s).NameHandoff; name != nil {
 		name(h)
 	}
 }
 
 // SessionRecapsOn reports whether the current machine settings enable Session recaps.
-func (part *sessionAssembly) SessionRecapsOn() bool {
-	s := part.server
-	h := s.sessionFeaturesHooks()
+func SessionRecapsOn(s *Server) bool {
+	h := sessionFeaturesHooks(s)
 	return h.RecapFor != nil && h.RecapsOn != nil && h.RecapsOn()
 }
 
 // StartWaiting starts the Session waiting notification loop after the broker beat.
-func (part *sessionAssembly) StartWaiting(ctx context.Context) {
-	s := part.server
-	if start := s.sessionFeaturesHooks().StartWaiting; start != nil {
+func (s *Server) StartWaiting(ctx context.Context) {
+	if start := sessionFeaturesHooks(s).StartWaiting; start != nil {
 		go start(ctx)
 	}
 }
 
-func (part *sessionAssembly) waitTargets(ctx context.Context, tasks []*ownrecords.Task, labels map[string]string,
+func waitTargets(s *Server, ctx context.Context, tasks []*ownrecords.Task, labels map[string]string,
 	places map[string]daemonports.HeavySlotPlace) ([]contract.SessionWaitTarget, int64) {
-	s := part.server
-	if targets := s.sessionFeaturesHooks().WaitTargets; targets != nil {
+	if targets := sessionFeaturesHooks(s).WaitTargets; targets != nil {
 		return targets(ctx, tasks, labels, places)
 	}
 	return nil, 0

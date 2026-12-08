@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"fmt"
@@ -34,7 +36,7 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s, _, project := intWorkSessionItemServer(t)
 			for n := 0; n < app.WorkV2ListPageLimit; n++ {
-				if _, err := s.workV2().Create(context.Background(), app.NewWorkV2{
+				if _, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{
 					ProjectID: project, ProjectPath: "/project", Kind: work.KindIssue,
 					Title: fmt.Sprintf("Seed %02d", n), Description: "A benchmark row.", Actor: "benchmark",
 				}, nil); err != nil {
@@ -57,7 +59,7 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 				var group sync.WaitGroup
 				read := func() error {
 					if mode == "batched" {
-						page, err := s.workV2().ListPage(context.Background(), "", "open", "", "")
+						page, err := workV2(s.Server).ListPage(context.Background(), "", "open", "", "")
 						if err == nil {
 							itemOf := s.intWorkService.ItemProjector(context.Background())
 							for _, row := range page.Rows {
@@ -83,7 +85,7 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 						if _, err = s.store.Work.Assignments.WorkV2ActiveClaim(context.Background(), item.ID); err != nil {
 							return err
 						}
-						_ = s.intWorkService.ItemWire(s.workV2Projects(context.Background()), app.WorkV2View{Item: item})
+						_ = s.intWorkService.ItemWire(workV2Projects(s.Server, context.Background()), app.WorkV2View{Item: item})
 					}
 					return nil
 				}
@@ -99,13 +101,13 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 				go func(n int) {
 					defer group.Done()
 					<-start
-					catalog := s.workV2Projects(context.Background())
-					_, err := s.workV2().Create(context.Background(), app.NewWorkV2{
+					catalog := workV2Projects(s.Server, context.Background())
+					_, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{
 						ProjectID: project, ProjectPath: "/project", Kind: work.KindIssue,
 						Title: fmt.Sprintf("Write %s %02d", mode, n), Description: "A concurrent write.", Actor: "benchmark",
 					}, func(v app.WorkV2View) (key store.ReceiptKey, answer store.ReceiptAnswer, complete bool) {
 						if mode == "legacy" {
-							_ = s.intWorkService.ItemWire(s.workV2Projects(context.Background()), v)
+							_ = s.intWorkService.ItemWire(workV2Projects(s.Server, context.Background()), v)
 						} else {
 							_ = s.intWorkService.ItemWire(catalog, v)
 						}

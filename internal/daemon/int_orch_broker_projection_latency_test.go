@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -44,7 +46,7 @@ func intOrchBrokerProjectionFixture(t testing.TB, count int) (*Server, string) {
 	run("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "--allow-empty", "-m", "Initial fixture")
 	base := run("rev-parse", "HEAD")
 	s := intOrchServer(t)
-	st, broker := s.Store(), s.OrchestratorBroker()
+	st, broker := Store(s), OrchestratorBroker(s)
 	state := s.cfg.Dir
 	ctx := context.Background()
 	for i := 0; i < count; i++ {

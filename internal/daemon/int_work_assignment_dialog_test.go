@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"errors"
@@ -87,7 +89,7 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 		},
 	})
 	s.broker.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {
-		s.settleAwaitedAssignments(ctx)
+		settleAwaitedAssignments(s.Server, ctx)
 	}
 	return s, p, v, &mu, &shown
 }
@@ -95,7 +97,7 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 func TestALongEpicDescriptionCanOpenANewSession(t *testing.T) {
 	s, _, v, _, _ := intWorkDialogServer(t)
 	description := "Start here. " + strings.Repeat("角色規劃。", 2500)
-	epic, err := s.workV2().Create(context.Background(), app.NewWorkV2{
+	epic, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{
 		ProjectID: v.Item.ProjectID, ProjectPath: v.Item.ProjectPath, Kind: work.KindEpic,
 		Title: "Plan the squad", Description: description, Actor: "local",
 	}, nil)
@@ -118,7 +120,7 @@ func TestALongEpicDescriptionCanOpenANewSession(t *testing.T) {
 		!strings.Contains(root.Assignment.Scope, epic.Item.ID) || !strings.HasPrefix(root.Assignment.Scope, "Start here.") {
 		t.Fatalf("the Root scope does not safely point to the full Epic: %q", root.Assignment.Scope)
 	}
-	current, err := s.workV2().Item(context.Background(), epic.Item.ID)
+	current, err := workV2(s.Server).Item(context.Background(), epic.Item.ID)
 	if err != nil || current.Item.Description != description {
 		t.Fatalf("the Board description changed: %v", err)
 	}
@@ -155,7 +157,7 @@ func TestABoardItemWaitsForTheDialogItsNewSessionOpenedOn(t *testing.T) {
 	mu.Unlock()
 	s.broker.Pass(ctx)
 
-	after, err := s.workV2().Item(ctx, v.Item.ID)
+	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +185,7 @@ func TestABoardItemWhoseDialogTabIsClosedIsAFailedAssignment(t *testing.T) {
 	}
 	s.broker.Pass(ctx)
 
-	after, err := s.workV2().Item(ctx, v.Item.ID)
+	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"context"
 	"os"
@@ -37,7 +39,7 @@ func TestGrokFullPermissionSettingStartsNewSessionsWithoutAsking(t *testing.T) {
 	intProvSetOwnedFixtureHost(s, session.AssistantGrok, h)
 	open := func() session.Session {
 		t.Helper()
-		row, err := s.openOwnedAssistant(t.Context(), app.Starter{}, projects.Place{Path: dir}, "", "", nil, projects.AssistantGrok)
+		row, err := openOwnedAssistant(s, t.Context(), app.Starter{}, projects.Place{Path: dir}, "", "", nil, projects.AssistantGrok)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +49,7 @@ func TestGrokFullPermissionSettingStartsNewSessionsWithoutAsking(t *testing.T) {
 	if err := h.ConfigureDispatch(t.Context(), supervised, "", "", "full"); err == nil {
 		t.Fatal("a Session opened with the setting off runs with full permission")
 	}
-	if _, err := s.settingsFile().Set(map[string]any{"grok_full_permission": true}); err != nil {
+	if _, err := settingsFile(s).Set(map[string]any{"grok_full_permission": true}); err != nil {
 		t.Fatal(err)
 	}
 	full := open()
@@ -57,7 +59,7 @@ func TestGrokFullPermissionSettingStartsNewSessionsWithoutAsking(t *testing.T) {
 	if err := h.ConfigureDispatch(t.Context(), supervised, "", "", "full"); err == nil {
 		t.Fatal("turning the setting on widened a Session that was already running")
 	}
-	if _, err := s.settingsFile().Set(map[string]any{"grok_full_permission": false}); err != nil {
+	if _, err := settingsFile(s).Set(map[string]any{"grok_full_permission": false}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.ConfigureDispatch(t.Context(), open(), "", "", "full"); err == nil {

@@ -55,6 +55,8 @@ func (m intCoreSessionBodyFailure) HandleRawPath(w http.ResponseWriter, r *http.
 	if r.Method != http.MethodPost || httptransport.RoutePath(r) != "/v1/sessions/%251/send" {
 		return false
 	}
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(&intCoreSlowErrorReader{delay: 530 * time.Millisecond, err: io.ErrUnexpectedEOF})
 	m.handle(w, r)
 	return true
 }
@@ -83,8 +85,7 @@ func TestRouteSessionSendStageTimingCoversBodyReceiptAndFinish(t *testing.T) {
 		}
 		httptransport.WithRouteModule(intCoreSessionBodyFailure{handle})(s.Server)
 		handler := s.Handler()
-		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/v1/sessions/%251/send",
-			&intCoreSlowErrorReader{delay: 530 * time.Millisecond, err: io.ErrUnexpectedEOF})
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/v1/sessions/%251/send", strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()

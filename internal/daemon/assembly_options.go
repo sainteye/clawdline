@@ -1,7 +1,6 @@
 package daemon
 
-func (part *machineAssembly) setSubagentLimit(limit int64) {
-	s := part.server
+func setSubagentLimit(s *Server, limit int64) {
 	if s.agents != nil {
 		s.agents.SetLimit(limit)
 	}

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -104,7 +106,7 @@ func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 	if answered.Code != http.StatusOK {
 		t.Fatalf("answer: %d %s", answered.Code, answered.Body)
 	}
-	after, err := s.workV2().Item(ctx, v.Item.ID)
+	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +196,7 @@ func TestThePersonDismissesADecisionWithoutAnswering(t *testing.T) {
 	if dismissed.Code != http.StatusOK || !strings.Contains(dismissed.Body.String(), `"state":"withdrawn"`) {
 		t.Fatalf("dismiss: %d %s", dismissed.Code, dismissed.Body)
 	}
-	after, err := s.workV2().Item(ctx, v.Item.ID)
+	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

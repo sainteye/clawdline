@@ -147,10 +147,6 @@ func (l *LatestSessionProduct[T]) Peek() (T, bool) { return l.peek() }
 
 func (l *LatestSessionProduct[T]) Refresh() (T, error) { return l.refresh() }
 
-func (l *LatestSessionProduct[T]) RefreshFrom(ctx context.Context, own bool) (T, error) {
-	return l.refreshFrom(ctx, own)
-}
-
 func (l *LatestSessionProduct[T]) Invalidate() { l.invalidate() }
 
 type SessionProducts struct {

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -366,7 +368,7 @@ type intOrchCapacityView interface {
 }
 
 func intOrchCapacity(s *Server) intOrchCapacityView {
-	return s.observabilityService().Capacity().(intOrchCapacityView)
+	return observabilityService(s).Capacity().(intOrchCapacityView)
 }
 
 func intOrchCapacityServer(t *testing.T) *Server {

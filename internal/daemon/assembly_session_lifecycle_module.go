@@ -2,27 +2,50 @@ package daemon
 
 import (
 	"context"
+	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func (part *sessionAssembly) SessionLifecycleRuntime() daemonports.SessionLifecycleRuntime {
-	s := part.server
+func SessionLifecycleRuntime(s *Server) daemonports.SessionLifecycleRuntime {
 	rt := daemonports.SessionLifecycleRuntime{
 		Store: s.store, Reading: s.reading, FreshReading: s.freshReading,
-		CloseEvidence:            s.sessionCloseEvidence,
-		Actions:                  func() daemonports.SessionLifecycleActions { return s.actions() },
-		CloseActions:             func(actor string) daemonports.SessionLifecycleCloseActions { return s.closeActionsAs(actor) },
-		RecordAuditedRootClosure: s.recordAuditedRootClosure, RecordRootClosure: s.recordRootClosure,
-		AddUnacknowledgedCompletions: s.addUnacknowledgedCompletions,
-		RootCloseReport:              s.rootCloseReport, ChildCloseProof: s.childCloseProof,
-		RefreshWorkViewer: s.refreshWorkViewer, WorkAutoCloseViewer: s.workAutoCloseViewer,
-		WorkViewerChanged: s.workViewerChanged,
+		CloseEvidence: func(ctx context.Context, inv session.Inventory, terminal string) (daemonports.SessionCloseEvidence, bool) {
+			return sessionCloseEvidence(s, ctx, inv, terminal)
+		},
+		Actions:      func() daemonports.SessionLifecycleActions { return actions(s) },
+		CloseActions: func(actor string) daemonports.SessionLifecycleCloseActions { return closeActionsAs(s, actor) },
+		RecordAuditedRootClosure: func(ctx context.Context, audit daemonports.WorkCloseAudit, closed session.Session, method string) error {
+			return recordAuditedRootClosure(s, ctx, audit, closed, method)
+		},
+		RecordRootClosure: func(ctx context.Context, assignment string, closed session.Session, method string, forced bool) error {
+			return recordRootClosure(s, ctx, assignment, closed, method, forced)
+		},
+		AddUnacknowledgedCompletions: func(ctx context.Context, answer map[string]any, conversation string) {
+			addUnacknowledgedCompletions(s, ctx, answer, conversation)
+		},
+		RootCloseReport: func(ctx context.Context, a orchestrator.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
+			return rootCloseReport(s, ctx, a, row, run, legacy)
+		},
+		ChildCloseProof: func(ctx context.Context, r orchestrator.Record, row session.Session, run store.Event) string {
+			return childCloseProof(s, ctx, r, row, run)
+		},
+		RefreshWorkViewer: func(ctx context.Context, row session.Session) {
+			refreshWorkViewer(s, ctx, row)
+		},
+		WorkAutoCloseViewer: func(ctx context.Context, row session.Session) string {
+			return workAutoCloseViewer(s, ctx, row)
+		},
+		WorkViewerChanged: func() {
+			workViewerChanged(s)
+		},
 		OpenDeliveredTodos: func(ctx context.Context, conversation string) ([]work.DirectTodoV2, bool, error) {
-			return s.workV2().OpenDeliveredTodos(ctx, conversation)
+			return workV2(s).OpenDeliveredTodos(ctx, conversation)
 		},
 		AgentPath: func(item session.Session, agent string) (string, bool) {
 			if s.agents == nil {
@@ -36,7 +59,10 @@ func (part *sessionAssembly) SessionLifecycleRuntime() daemonports.SessionLifecy
 			}
 			return contract.TranscriptPage{ID: id, Evidence: contract.EvidenceNone, Entries: []contract.TranscriptEntry{}}
 		},
-		MachineID: s.cloudExecutionMachine, LiveOf: daemonports.SessionLive,
+		MachineID: func() string {
+			return cloudExecutionMachine(s)
+		},
+		LiveOf: daemonports.SessionLive,
 	}
 	if s.broker != nil {
 		rt.Broker = s.broker
@@ -47,9 +73,8 @@ func (part *sessionAssembly) SessionLifecycleRuntime() daemonports.SessionLifecy
 	return rt
 }
 
-func (part *sessionAssembly) sessionCloseEvidence(ctx context.Context, inv session.Inventory, terminal string) (daemonports.SessionCloseEvidence, bool) {
-	s := part.server
-	rows := s.sessionsPayloadFrom(ctx, inv).Sessions
+func sessionCloseEvidence(s *Server, ctx context.Context, inv session.Inventory, terminal string) (daemonports.SessionCloseEvidence, bool) {
+	rows := sessionsPayloadFrom(s, ctx, inv).Sessions
 	for i := range rows {
 		row := &rows[i]
 		if row.ID == terminal {

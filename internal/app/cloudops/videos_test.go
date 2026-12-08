@@ -74,3 +74,14 @@ func TestVideoShapingRejectsMismatchedOrUnboundedChunks(t *testing.T) {
 		}
 	}
 }
+
+func TestVideoPreflightRefusalSettlesSessionRead(t *testing.T) {
+	r := &router{}
+	b := open(r)
+	body := videoRequest()
+	body["offset"] = -1
+	answer := b.Handle(context.Background(), contentReadRequest(t, body))
+	if answer.Code != "malformed_read" || answer.Session != pane || answer.Name != "read:video-1" || len(r.seen) != 0 {
+		t.Fatalf("malformed video: %+v routes=%+v", answer, r.seen)
+	}
+}

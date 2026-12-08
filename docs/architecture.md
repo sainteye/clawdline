@@ -68,9 +68,10 @@ everything that accumulates has a written limit, unknown is never read as absent
 
 ## Contract first
 
-The API is `api/v1/*.schema.json`. `go run ./tools/contract-gen` generates the Go types
-(`internal/contract/zz_generated.go`) and the TypeScript types (`web/contract/src/generated.ts`)
-from it. `-check` fails if either output is out of date. Route bodies are generated types on both
+The API is `api/v1/*.schema.json`. `go run ./tools/contract-gen` generates the Go and TypeScript
+types by domain in `internal/contract/zz_generated_*.go` and `web/contract/src/generated/*.ts`.
+The TypeScript entry point `web/contract/src/generated.ts` re-exports the domain modules.
+`-check` fails if either output is out of date. Route bodies are generated types on both
 sides, so a field is changed in one place, the schema, and both the daemon and the console follow.
 
 A refusal has one shape everywhere: `{"error": {"code", "message", "request_id", …}}`. Anything
@@ -89,6 +90,7 @@ inventory body (a map), `/v1/strings` (its keys are the catalog), and `/v1/cloud
 | `internal/app/*` | Use cases: the broker (`app/orchestrator`), schedules, work, Cloud commands (`app/cloudops`), Bots (`app/projectassistant`), the Bot network (`app/botnetwork`), Bot dev servers (`app/botdevserver`), the browser bridge (`app/browserbridge`), Squad packages (`app/squadpackages`), and the ports they need (`app/ports`) |
 | `internal/adapters/*` | One implementation per port, split by platform in file names (`*_darwin.go`, `*_windows.go`) |
 | `internal/transport/http`, `internal/transport/cloud` | The ways in: routes, the gate, SSE; the Cloud line |
+| `internal/daemon` | Daemon assembly and HTTP feature modules |
 | `internal/contract` | The generated wire types |
 | `internal/config` | Where the daemon keeps its state and which ports it uses, plus the repository shape guards |
 | `internal/productcopy` | The daemon's fixed, person-facing notification copy |
@@ -100,11 +102,10 @@ SQLite drivers under `internal/domain/`. `domain/apiperformance` and `domain/ref
 only pure domain rules and storage ports, while their SQLite implementations live in
 `internal/adapters/apiperfstore` and `internal/adapters/refusalmetricsstore` and are wired from
 `internal/daemon`. Three domain packages still do file I/O themselves: `domain/icon`,
-`domain/projectsync` (its mirror file), and `domain/session` (its turn report files). The second rule there, that transport does not
-import adapters, is not true today: `internal/transport/http` is also where the daemon is wired
-together, and the broker in `internal/app/orchestrator` uses the store and terminal adapters
-directly (with terminal I/O, protocol-owned child lifecycle, and project launch preparation
-narrowed behind the `TerminalPort`, `OwnedChildPort`, and `LaunchPort` interfaces).
+`domain/projectsync` (its mirror file), and `domain/session` (its turn report files).
+`internal/daemon` wires the HTTP transport and feature modules together. The remaining transport
+imports of adapters come from `internal/transport/cloud`. Remaining app imports of adapters are
+listed in the layer baseline below.
 
 `TestLayersImportOnlyDownward` (`internal/config/codeshape_test.go`) enforces these rules on every
 production Go file, for every platform: `domain` imports no app, adapter or transport package;
@@ -119,7 +120,8 @@ table returned as one literal is not long. The functions already over either lim
 with their size in `internal/config/testdata/function-size-baseline.txt`. They may not grow,
 and a shrunken or removed one must be updated. After a refactor, run the guard with
 `CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1` to lower and remove entries. That mode never adds or
-raises one. Both guards run in the uncached repository-copy guards of every `tools/check.sh`.
+raises one. The layer and size guards still fail on new violations in tighten mode. They run
+in the uncached repository-copy guards of every `tools/check.sh`.
 
 `TestFilesDoNotGrowPastTheirSize` limits a production file to 1,000 lines. The 52 Go files over
 it on 2026-11-30 are listed with a ceiling in `internal/config/testdata/file-size-baseline.txt`:
@@ -131,11 +133,13 @@ also lowers each ceiling to the current length.
 
 `TestStructsDoNotGrowPastTheirSize` and `TestPackagesDoNotGrowPastTheirFileCount` add
 architecture-level ratchets in the same file: no production Go type may grow past 40 struct fields
-or 100 distinct receiver methods (`internal/config/testdata/struct-size-baseline.txt`, covering
-`http.Server`, `orchestrator.Broker`, `cloud.Link`, `store.Store` and other existing large types),
-and no Go package may grow past 80 non-test, non-generated Go files
-(`internal/config/testdata/package-file-count-baseline.txt`, covering `internal/transport/http`,
-`internal/app/orchestrator`, `cmd/clawdline` and `internal/app/projectassistant`). Both enforce
+or 100 distinct receiver methods, including methods exposed through embedded same-package structs.
+The field count includes fields inside inline anonymous structs. The baseline is
+`internal/config/testdata/struct-size-baseline.txt`, covering
+`orchestrator.Broker`, `cloud.Link`, `sessions.Service`, `workv2.Service` and other existing large types.
+No Go package may grow past 80 non-test, non-generated Go files
+(`internal/config/testdata/package-file-count-baseline.txt`, covering `cmd/clawdline` and
+`internal/app/projectassistant`). Both enforce
 strict ratchets that lower or remove entries via `CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1`.
 
 `tools/check-web-code-shape.mjs` applies the same two ratchets to the console's TypeScript and

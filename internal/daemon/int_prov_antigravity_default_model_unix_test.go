@@ -55,7 +55,7 @@ func TestOwnedAntigravitySessionUsesConfiguredDefaultModelAndEffort(t *testing.T
 		},
 	}
 
-	row, err := s.openOwnedAssistant(t.Context(), starter, projects.Place{Path: dir}, "", "", nil, projects.AssistantAntigravity)
+	row, err := openOwnedAssistant(s, t.Context(), starter, projects.Place{Path: dir}, "", "", nil, projects.AssistantAntigravity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestOwnedAntigravitySessionUsesConfiguredDefaultModelAndEffort(t *testing.T
 			return ""
 		},
 	}
-	row2, err := s.openOwnedAssistant(t.Context(), starterCompound, projects.Place{Path: dir}, "", "", nil, projects.AssistantAntigravity)
+	row2, err := openOwnedAssistant(s, t.Context(), starterCompound, projects.Place{Path: dir}, "", "", nil, projects.AssistantAntigravity)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -24,7 +26,7 @@ func TestTheFinishRouteClosesALandedItemWithOnlyTheNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owned, err = s.workV2().Advance(context.Background(), v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: owned.Item.Version,
+	owned, err = workV2(s.Server).Advance(context.Background(), v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: owned.Item.Version,
 		SessionID: p.s.ConversationID, Next: work.PhaseImplementing, Actor: p.s.ConversationID}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +59,7 @@ func TestTheFinishRouteClosesALandedItemWithOnlyTheNotes(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"phase":"done"`) {
 		t.Fatalf("finish: %d %s", rec.Code, rec.Body)
 	}
-	done, err := s.workV2().Item(context.Background(), v.Item.ID)
+	done, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || done.Item.Phase != work.PhaseDone {
 		t.Fatalf("stored: %+v %v", done.Item, err)
 	}
@@ -65,7 +67,7 @@ func TestTheFinishRouteClosesALandedItemWithOnlyTheNotes(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"phase":"done"`) {
 		t.Fatalf("finish again: %d %s", rec.Code, rec.Body)
 	}
-	again, err := s.workV2().Item(context.Background(), v.Item.ID)
+	again, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil || again.Item.Version != done.Item.Version {
 		t.Fatalf("the second finish wrote: %d -> %d %v", done.Item.Version, again.Item.Version, err)
 	}

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -47,7 +49,7 @@ func TestThePersonsNewSessionAssignmentCarriesAPersona(t *testing.T) {
 	// This broker has no terminal to open a Session in, so the assignment
 	// fails after its record, and the Root Assignment's, name the persona.
 	_ = assign(existing, "persona-new-assign", `"mode":"new_session","assistant":"claude","persona":"architect"`)
-	after, err := s.workV2().Item(context.Background(), existing.ID)
+	after, err := workV2(s.Server).Item(context.Background(), existing.ID)
 	if err != nil || len(after.Assignments) != 1 || after.Assignments[0].Persona != "architect" {
 		t.Fatalf("recorded assignment: %+v %v", after.Assignments, err)
 	}
@@ -109,13 +111,13 @@ func TestTheEpicOwnersAssignmentCarriesAPersona(t *testing.T) {
 	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
 		t.Fatalf("children, new Session: %d %s", rec.Code, rec.Body)
 	}
-	recorded, err := s.workV2().Item(context.Background(), got.Item.ID)
+	recorded, err := workV2(s.Server).Item(context.Background(), got.Item.ID)
 	if err != nil || len(recorded.Assignments) != 1 || recorded.Assignments[0].Persona != "backend" ||
 		len(got.Item.Assignments) != 1 || got.Item.Assignments[0].Persona != "backend" {
 		t.Fatalf("children, recorded: %+v / wire %+v %v", recorded.Assignments, got.Item.Assignments, err)
 	}
 
-	fresh, _ := s.workV2().Item(context.Background(), got.Item.ID)
+	fresh, _ := workV2(s.Server).Item(context.Background(), got.Item.ID)
 	assign := func(key string, body map[string]any) *httptest.ResponseRecorder {
 		body["expected_version"], body["session_id"] = fresh.Item.Version, intWorkEpicOwnerConversation
 		return intWorkAgentPost(t, s, "/v1/work/v2/agent/items/"+got.Item.ID+"/assign", key, body)
@@ -128,12 +130,12 @@ func TestTheEpicOwnersAssignmentCarriesAPersona(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || intWorkCodeOf(t, rec) != "unknown_persona" {
 		t.Fatalf("assign, unknown persona: %d %s", rec.Code, rec.Body)
 	}
-	if again, _ := s.workV2().Item(context.Background(), got.Item.ID); len(again.Assignments) != 1 ||
+	if again, _ := workV2(s.Server).Item(context.Background(), got.Item.ID); len(again.Assignments) != 1 ||
 		again.Item.Version != fresh.Item.Version {
 		t.Fatalf("a refused assign wrote: %+v", again)
 	}
 	_ = assign("a-new", map[string]any{"mode": "new_session", "assistant": "codex", "persona": "security"})
-	moved, err := s.workV2().Item(context.Background(), got.Item.ID)
+	moved, err := workV2(s.Server).Item(context.Background(), got.Item.ID)
 	personas := []string{}
 	for _, a := range moved.Assignments {
 		personas = append(personas, a.Persona)

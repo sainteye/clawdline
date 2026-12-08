@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"errors"
@@ -67,7 +69,7 @@ func TestThePersonMovesAnAssignedItemToAnotherSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	working, err := s.workV2().Advance(ctx, v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: first.Item.Version,
+	working, err := workV2(s.Server).Advance(ctx, v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: first.Item.Version,
 		SessionID: p.s.ConversationID, Next: work.PhaseImplementing, Actor: p.s.ConversationID}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +83,7 @@ func TestThePersonMovesAnAssignedItemToAnotherSession(t *testing.T) {
 	if moved.Item.OwnerSession != p.other.ConversationID || moved.Item.Phase != work.PhaseImplementing {
 		t.Fatalf("reassigned item = %+v", moved.Item)
 	}
-	after, err := s.workV2().Item(ctx, v.Item.ID)
+	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +117,7 @@ func TestThePersonMovesAnAssignedItemToAnotherSession(t *testing.T) {
 
 	// Any Session may still move an open item on; that does not take the
 	// item back from its new owner (2026-11-29).
-	advanced, err := s.workV2().Advance(ctx, v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: moved.Item.Version,
+	advanced, err := workV2(s.Server).Advance(ctx, v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: moved.Item.Version,
 		SessionID: p.s.ConversationID, Next: work.PhaseVerifying, Actor: p.s.ConversationID}, nil)
 	if err != nil || advanced.Item.Phase != work.PhaseVerifying || advanced.Item.OwnerSession != moved.Item.OwnerSession {
 		t.Fatalf("the previous owner's advance: %+v %v", advanced.Item, err)
@@ -137,7 +139,7 @@ func TestReassigningAnItemToItsOwnerIsRefused(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.Code != "assignment_unchanged" {
 		t.Fatalf("same-owner assignment: %v", err)
 	}
-	after, err := s.workV2().Item(ctx, v.Item.ID)
+	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil || after.Item.Version != first.Item.Version || len(after.Assignments) != 1 {
 		t.Fatalf("a refused reassignment wrote %+v %v", after, err)
 	}

@@ -184,7 +184,7 @@
         },
         {
           "path": "internal/daemon/assembly_projects_ops.go",
-          "symbol": "productAssembly.memoryLaunchText"
+          "symbol": "memoryLaunchText"
         }
       ],
       "original": [

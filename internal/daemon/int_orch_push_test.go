@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"image"
 	_ "image/png"
@@ -15,26 +17,26 @@ import (
 
 func TestDaemonProductLanguageIsIndependentOfAgentAndVoice(t *testing.T) {
 	s := intOrchServer(t)
-	if got := s.productLanguage(); got != "en" {
+	if got := productLanguage(s); got != "en" {
 		t.Fatalf("unset product language = %q", got)
 	}
-	if got := s.WorkRuntime().ProductLanguage(); got != "en" {
+	if got := WorkRuntime(s).ProductLanguage(); got != "en" {
 		t.Fatalf("unset decision push language = %q", got)
 	}
 	file := nextconfig.Open(s.cfg.Dir)
 	if _, err := file.Set(map[string]any{"language": "zh-Hant", "voice_language": "ja"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.productLanguage(); got != "en" {
+	if got := productLanguage(s); got != "en" {
 		t.Fatalf("agent and voice language affected product language: %q", got)
 	}
 	if _, err := file.Set(map[string]any{"product_language": "fr-CA"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.productLanguage(); got != "fr" {
+	if got := productLanguage(s); got != "fr" {
 		t.Fatalf("French product language = %q", got)
 	}
-	if got := s.WorkRuntime().ProductLanguage(); got != "fr" {
+	if got := WorkRuntime(s).ProductLanguage(); got != "fr" {
 		t.Fatalf("decision push did not read the current product language: %q", got)
 	}
 	values, err := file.Read()
@@ -50,13 +52,13 @@ func TestDaemonProductLanguageIsIndependentOfAgentAndVoice(t *testing.T) {
 	if _, err := file.Set(map[string]any{"product_language": "zh"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.productLanguage(); got != "en" {
+	if got := productLanguage(s); got != "en" {
 		t.Fatalf("ambiguous product language = %q", got)
 	}
 	if _, err := file.Set(map[string]any{"product_language": true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.productLanguage(); got != "en" {
+	if got := productLanguage(s); got != "en" {
 		t.Fatalf("wrong-shaped product language = %q", got)
 	}
 }

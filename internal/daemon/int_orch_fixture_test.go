@@ -23,11 +23,8 @@ func intOrchServerIn(t testing.TB, dir string) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := s.Store()
 	t.Cleanup(func() {
 		_ = s.Close()
-		_ = s.CloseTaskResources()
-		_ = st.Close()
 		daemonports.GateForConfig(cfg).Close()
 	})
 	return s

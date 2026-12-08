@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -54,7 +56,7 @@ func TestGeminiHistoryAndResumeUseExistingProjectRoutesAfterRestart(t *testing.T
 		t.Fatal(err)
 	}
 	t.Setenv(projects.FixtureEnv, fixture)
-	places := s.listProjectPlaces(nil, 40)
+	places := listProjectPlaces(s, nil, 40)
 	if len(places) != 1 {
 		t.Fatal("isolated project missing")
 	}
@@ -79,12 +81,12 @@ func TestGeminiHistoryAndResumeUseExistingProjectRoutesAfterRestart(t *testing.T
 	for i, item := range items {
 		lives[i] = daemonports.SessionLive(item)
 	}
-	generation := s.observeExecutions(context.Background(), initial, items, lives)[started.ID]
+	generation := observeExecutions(s, context.Background(), initial, items, lives)[started.ID]
 	if generation == "" {
 		t.Fatal("new owned conversation has no paired-device target")
 	}
 	ctx := app.WithOperationCheck(context.Background(), func() error { return s.AdmitExecutionTarget(context.Background(), "mac_a", started.ID, generation) })
-	if _, err := s.actions().Send(ctx, started.ID, "persist this synthetic turn"); err != nil {
+	if _, err := actions(s).Send(ctx, started.ID, "persist this synthetic turn"); err != nil {
 		t.Fatal(err)
 	}
 	var original session.Session
@@ -149,7 +151,7 @@ func TestGeminiHistoryAndResumeUseExistingProjectRoutesAfterRestart(t *testing.T
 	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &resumed) != nil || !resumed.OK || resumed.ID != started.ID || resumed.Session != original.ConversationID {
 		t.Fatalf("resume=%d %s", res.Code, res.Body.String())
 	}
-	if _, err := s.actions().Send(ctx, started.ID, "continue this same conversation"); err != nil {
+	if _, err := actions(s).Send(ctx, started.ID, "continue this same conversation"); err != nil {
 		t.Fatal(err)
 	}
 	stop()
@@ -186,7 +188,7 @@ func intProvWaitGeminiSettled(t *testing.T, s *Server, id string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		h := s.ownedHost(session.AssistantAntigravity)
+		h := ownedHost(s, session.AssistantAntigravity)
 		settled := h != nil && !h.Continuing()
 		for _, row := range s.Inventory().Read(context.Background()).Sessions {
 			if row.ID == id && row.State == session.StateWorking {

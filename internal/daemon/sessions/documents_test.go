@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +24,7 @@ func TestDocumentRouteReceivesRawPathAfterAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := newMediaTestService(t, session.Session{ID: "%19", CWD: cwd})
+	svc.runtime.RefuseShell = func(http.ResponseWriter, *http.Request) bool { return false }
 	handler, gate := newSessionRouter(t, config.Config{Dir: svc.dir}, svc, svc.runtime)
 	_, token, err := gate.Authority().AddDeviceWithPermission("reader", true)
 	if err != nil {
@@ -43,6 +45,25 @@ func TestDocumentRouteReceivesRawPathAfterAuthentication(t *testing.T) {
 		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.body) || rec.Header().Get("Location") != "" {
 			t.Errorf("%s: %d %s, want %d with %q", tc.path, rec.Code, rec.Body, tc.status, tc.body)
 		}
+	}
+}
+
+func TestDocumentRouteRefusesWhenShellCheckIsUnavailable(t *testing.T) {
+	svc := newMediaTestService(t)
+	svc.runtime.FindForRead = func(context.Context, string) (session.Session, error) {
+		t.Fatal("document route looked up a Session without a shell check")
+		return session.Session{}, nil
+	}
+	handler, gate := newSessionRouter(t, config.Config{Dir: svc.dir}, svc, svc.runtime)
+	_, token, err := gate.Authority().AddDeviceWithPermission("reader", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := withBearer(httptest.NewRequest(http.MethodGet, "/v1/sessions/%2519/documents", nil), token)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "execution_check_unavailable") {
+		t.Fatalf("missing shell check returned %d %s", rec.Code, rec.Body)
 	}
 }
 

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -20,7 +22,7 @@ func TestComputerNotePersistsForALiveSession(t *testing.T) {
 		ConversationID: conv, State: session.StateWorking, Label: "Computer test", PID: 7,
 		Observation: session.Observation{ObservedAt: time.Now(), Freshness: session.FreshnessCurrent}}
 	s := intProvPaneServer(t, &intProvPane{s: live})
-	if _, err := s.settingsFile().Set(map[string]any{"orchestrator_agent_notify": false}); err != nil {
+	if _, err := settingsFile(s).Set(map[string]any{"orchestrator_agent_notify": false}); err != nil {
 		t.Fatal(err)
 	}
 	s.broker.Live = func(context.Context) []session.Session { return []session.Session{live} }

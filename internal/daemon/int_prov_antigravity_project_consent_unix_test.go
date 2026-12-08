@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"encoding/json"
 	"net/http/httptest"
@@ -18,7 +20,7 @@ import (
 
 func TestAntigravityConsentHTTPRecoveryRevocationAndCloud(t *testing.T) {
 	f := intProvProjectCloudStandIn(t)
-	project, _ := f.server.workV2Project(t.Context(), f.place)
+	project, _ := workV2Project(f.server, t.Context(), f.place)
 	stop, err := intProvMountAntigravityFixture(f.server).StartAntigravityProjectConsent(t.Context())
 	if err != nil {
 		t.Fatal(err)

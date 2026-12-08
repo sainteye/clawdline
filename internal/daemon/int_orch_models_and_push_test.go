@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -97,7 +99,7 @@ func TestBotPushKeepsTheAgentSwitchAndLedger(t *testing.T) {
 	if err := send(); err != nil {
 		t.Fatal(err)
 	}
-	_, hour, err := s.Store().Tasks.Broker.NotificationCounts(t.Context(), "")
+	_, hour, err := Store(s).Tasks.Broker.NotificationCounts(t.Context(), "")
 	if err != nil || hour != 1 {
 		t.Fatalf("notification ledger = %d (%v)", hour, err)
 	}
@@ -123,10 +125,10 @@ func TestBotPushDestinationUsesBotSourceIdentity(t *testing.T) {
 	}
 	httptransport.SetCloudLine(s.cfg.Dir, intOrchCloudLine{machine: "cloud-machine-other"})
 	t.Cleanup(func() { httptransport.SetCloudLine(s.cfg.Dir, nil) })
-	if got := s.ExecutionMachine(); got != "cloud-machine-other" {
+	if got := ExecutionMachine(s); got != "cloud-machine-other" {
 		t.Fatalf("live execution machine = %q", got)
 	}
-	if got := s.BotPushMachine(); got != local {
+	if got := BotPushMachine(s); got != local {
 		t.Fatalf("Bot push machine = %q, want saved Bot source %q", got, local)
 	}
 }

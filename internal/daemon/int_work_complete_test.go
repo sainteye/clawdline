@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -14,7 +16,7 @@ import (
 
 func TestAPersonCompletesAnItemByHandOverTheRoute(t *testing.T) {
 	s, p, v := intWorkAssignmentServer(t, session.StateWorking)
-	owned, err := s.workV2().Assign(context.Background(), v.Item.ID, app.AssignWorkV2{ExpectedVersion: v.Item.Version,
+	owned, err := workV2(s.Server).Assign(context.Background(), v.Item.ID, app.AssignWorkV2{ExpectedVersion: v.Item.Version,
 		Mode: "existing_session", SessionID: p.s.ConversationID, TerminalID: p.s.ID, Actor: "local"}, false, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +60,7 @@ func TestAPersonCompletesAnItemByHandOverTheRoute(t *testing.T) {
 		t.Fatalf("second completion: %d %s", again.Code, again.Body)
 	}
 
-	current, err := s.workV2().Item(context.Background(), v.Item.ID)
+	current, err := workV2(s.Server).Item(context.Background(), v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -47,7 +49,7 @@ func TestDaemonCloudCapacityMatchesSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = server.Store().Close() })
+	t.Cleanup(func() { _ = Store(server).Close() })
 	t.Cleanup(func() { _ = server.Close() })
 	for name := range cloud.CapacityMeasures() {
 		if _, ok := want[name]; !ok {

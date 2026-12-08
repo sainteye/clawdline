@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -16,7 +18,7 @@ import (
 
 func TestAPersonConvertsAPlanOverTheDedicatedRoute(t *testing.T) {
 	s, _, seed := intWorkAssignmentServer(t, session.StateIdle)
-	plan, err := s.workV2().Create(context.Background(), app.NewWorkV2{
+	plan, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{
 		ProjectID: "project-1", ProjectPath: seed.Item.ProjectPath, Kind: work.KindPlan,
 		Title: "Future direction", Description: "Keep this out of current work until chosen.", Actor: "local",
 	}, nil)
@@ -50,7 +52,7 @@ func TestAPersonConvertsAPlanOverTheDedicatedRoute(t *testing.T) {
 
 func TestAPlanConversionNamesInvalidTargets(t *testing.T) {
 	s, _, seed := intWorkAssignmentServer(t, session.StateIdle)
-	plan, err := s.workV2().Create(context.Background(), app.NewWorkV2{
+	plan, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{
 		ProjectID: "project-1", ProjectPath: seed.Item.ProjectPath, Kind: work.KindPlan,
 		Title: "Future direction", Description: "Keep this out of current work until chosen.", Actor: "local",
 	}, nil)
@@ -75,14 +77,14 @@ func TestAPlanConversionNamesInvalidTargets(t *testing.T) {
 
 func TestAPersonConvertsAnAssignedFeatureIntoAnUnassignedPlan(t *testing.T) {
 	s, _, seed := intWorkAssignmentServer(t, session.StateIdle)
-	feature, err := s.workV2().Create(context.Background(), app.NewWorkV2{
+	feature, err := workV2(s.Server).Create(context.Background(), app.NewWorkV2{
 		ProjectID: "project-1", ProjectPath: seed.Item.ProjectPath, Kind: work.KindFeature,
 		Title: "Future direction", Description: "Plan this before starting.", Actor: "local",
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assigned, err := s.workV2().Assign(context.Background(), feature.Item.ID, app.AssignWorkV2{
+	assigned, err := workV2(s.Server).Assign(context.Background(), feature.Item.ID, app.AssignWorkV2{
 		ExpectedVersion: feature.Item.Version, Mode: "existing_session", SessionID: "session-a",
 		TerminalID: "terminal-a", Actor: "local",
 	}, false, nil)
@@ -105,7 +107,7 @@ func TestAPersonConvertsAnAssignedFeatureIntoAnUnassignedPlan(t *testing.T) {
 	if answer.Item.Kind != "plan" || answer.Item.Area != "planning" || answer.Item.OwnerSession != nil {
 		t.Fatalf("converted item = %+v", answer.Item)
 	}
-	full, err := s.workV2().Item(context.Background(), feature.Item.ID)
+	full, err := workV2(s.Server).Item(context.Background(), feature.Item.ID)
 	if err != nil || len(full.Assignments) != 1 || full.Assignments[0].State != "released" {
 		t.Fatalf("released assignment = %+v %v", full.Assignments, err)
 	}

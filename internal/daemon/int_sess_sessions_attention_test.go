@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -15,7 +17,7 @@ import (
 
 func intSessAttentionWire(t *testing.T, s *Server, items ...session.Session) []map[string]any {
 	t.Helper()
-	snapshot := s.sessionsPayloadFrom(t.Context(), session.Inventory{Complete: true, Provenance: "test", Sessions: items})
+	snapshot := sessionsPayloadFrom(s, t.Context(), session.Inventory{Complete: true, Provenance: "test", Sessions: items})
 	out := make([]map[string]any, len(snapshot.Sessions))
 	for i, row := range snapshot.Sessions {
 		data, err := json.Marshal(row)

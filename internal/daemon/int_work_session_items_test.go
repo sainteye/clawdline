@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -34,7 +36,7 @@ func intWorkSessionItemServer(t *testing.T) (*intWorkFixture, *intWorkPane, stri
 		CWD: canonical, ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle}}
 	s := intWorkPaneServer(t, p)
 	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
-	for _, place := range s.listProjectPlaces(s.liveDirectories(context.Background()), 40) {
+	for _, place := range listProjectPlaces(s.Server, liveDirectories(s.Server, context.Background()), 40) {
 		if got, _ := projects.CanonicalProjectKey(place.Path); got == canonical {
 			return s, p, place.ID
 		}
@@ -70,7 +72,7 @@ func intWorkSelfAssigned(t *testing.T, body string) string {
 
 func intWorkIssueTestRun(t *testing.T, s *intWorkFixture, p *intWorkPane, text string) string {
 	t.Helper()
-	run, err := s.runs().Issue(context.Background(), p.s, "local", text)
+	run, err := runs(s.Server).Issue(context.Background(), p.s, "local", text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +197,7 @@ func TestASessionCreatedItemIsUnassignedWithItsStepsByDefault(t *testing.T) {
 		if intWorkClaim.Code != http.StatusOK || !strings.Contains(intWorkClaim.Body.String(), `"phase":"assigned"`) {
 			t.Fatalf("%s claim: %d %s", kind, intWorkClaim.Code, intWorkClaim.Body)
 		}
-		full, err := s.workV2().Item(context.Background(), it.ID)
+		full, err := workV2(s.Server).Item(context.Background(), it.ID)
 		if err != nil || len(full.Steps) != 3 {
 			t.Fatalf("%s: claiming wrote steps twice: %d %v", kind, len(full.Steps), err)
 		}
@@ -235,7 +237,7 @@ func TestSelfAssignmentIsTheCallerOnly(t *testing.T) {
 			t.Fatalf("%s: %d %s", c.name, rec.Code, rec.Body)
 		}
 	}
-	items, _, err := s.workV2().List(context.Background(), "", "", "all", "")
+	items, _, err := workV2(s.Server).List(context.Background(), "", "", "all", "")
 	if err != nil || len(items) != 0 {
 		t.Fatalf("refusals wrote %d items (%v)", len(items), err)
 	}
@@ -265,7 +267,7 @@ func intWorkRegisteredMachineItemServer(t *testing.T) (*intWorkFixture, *intWork
 	hosts := []ports.TerminalHost{machine, projectPane}
 	s.ConfigureInventory(app.Inventory{Terminals: hosts, Screen: machine})
 	s.broker.Live = func(context.Context) []session.Session { return []session.Session{machine.s, projectPane.s} }
-	c := s.coordinator()
+	c := machineCoordinator(s.Server)
 	started := c.ProcessStart(machine.s.PID)
 	if started.IsZero() {
 		t.Skip("this platform did not expose the test process start")
@@ -501,7 +503,7 @@ func TestABoardPageReadsTheProjectCatalogOnce(t *testing.T) {
 func TestASessionCreatedItemIsRefusedByNameAndWritesNothing(t *testing.T) {
 	s, p, project := intWorkSessionItemServer(t)
 	mine := intWorkIssueTestRun(t, s, p, "make an item")
-	other, err := s.runs().Issue(context.Background(), session.Session{ID: "pane-9",
+	other, err := runs(s.Server).Issue(context.Background(), session.Session{ID: "pane-9",
 		ConversationID: "10000000-0000-4000-8000-000000000009"}, "local", "not to you")
 	if err != nil {
 		t.Fatal(err)
@@ -548,7 +550,7 @@ func TestASessionCreatedItemIsRefusedByNameAndWritesNothing(t *testing.T) {
 	if rec.Code == http.StatusCreated {
 		t.Fatalf("no key: %d %s", rec.Code, rec.Body)
 	}
-	items, _, err := s.workV2().List(context.Background(), "", "", "all", "")
+	items, _, err := workV2(s.Server).List(context.Background(), "", "", "all", "")
 	if err != nil || len(items) != 0 {
 		t.Fatalf("refusals wrote %d items (%v)", len(items), err)
 	}
@@ -573,7 +575,7 @@ func TestASessionCreatedItemIsRefusedByNameAndWritesNothing(t *testing.T) {
 func TestAnExpiredRunOrAChildCreatesNoItem(t *testing.T) {
 	s, p, project := intWorkSessionItemServer(t)
 	at := time.Now().Add(-work.RelayWindow - time.Minute)
-	old := s.runs()
+	old := runs(s.Server)
 	old.Now = func() time.Time { return at }
 	expired := intWorkIssueTestRun(t, s, p, "yesterday")
 	old.Now = nil
@@ -599,7 +601,7 @@ func TestAnExpiredRunOrAChildCreatesNoItem(t *testing.T) {
 	if rec.Code != http.StatusConflict || intWorkCodeOf(t, rec) != "child_session" {
 		t.Fatalf("child: %d %s", rec.Code, rec.Body)
 	}
-	items, _, _ := s.workV2().List(context.Background(), "", "", "all", "")
+	items, _, _ := workV2(s.Server).List(context.Background(), "", "", "all", "")
 	if len(items) != 0 {
 		t.Fatalf("refusals wrote %d items", len(items))
 	}

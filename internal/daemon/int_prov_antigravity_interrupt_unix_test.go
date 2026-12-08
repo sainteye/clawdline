@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -49,11 +51,11 @@ func TestOwnedBusyCloseUsesConfirmedHTTPRouteAndKeepsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.actions().Send(context.Background(), row.ID, "synthetic unfinished close request"); err != nil {
+	if _, err := actions(s).Send(context.Background(), row.ID, "synthetic unfinished close request"); err != nil {
 		t.Fatal(err)
 	}
 	close := func(force bool) *httptest.ResponseRecorder {
-		snapshot := s.sessionsPayloadFrom(context.Background(), s.Inventory().Read(context.Background()))
+		snapshot := sessionsPayloadFrom(s, context.Background(), s.Inventory().Read(context.Background()))
 		if len(snapshot.Sessions) != 1 {
 			t.Fatal(snapshot)
 		}
@@ -111,12 +113,12 @@ func TestOwnedInterruptUsesNativeChannelWithoutTerminalFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.actions().Send(context.Background(), row.ID, "synthetic active turn"); err != nil {
+	if _, err = actions(s).Send(context.Background(), row.ID, "synthetic active turn"); err != nil {
 		t.Fatal(err)
 	}
 	checks := 0
 	ctx := app.WithOperationCheck(context.Background(), func() error { checks++; return nil })
-	if _, err = s.actions().Interrupt(ctx, row.ID); err != nil {
+	if _, err = actions(s).Interrupt(ctx, row.ID); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)

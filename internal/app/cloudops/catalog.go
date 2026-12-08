@@ -49,7 +49,7 @@ func buildCatalog() (map[string]op, error) {
 	for _, row := range rows {
 		o := op{
 			name: row.Op, read: row.Kind == cloudvocab.Read,
-			readLevel: row.ReadLevel, writeGate: row.WriteGate, opHooks: hooks[row.Op],
+			writeGate: row.WriteGate, opHooks: hooks[row.Op],
 		}
 		delete(hooks, row.Op)
 		_, generated := generatedDecoders[row.Op]
@@ -97,7 +97,7 @@ func VerifyManifest(checkRoute func(manifest.CloudOperation, LocalRequest) error
 	for i, row := range rows {
 		o, known := ops[row.Op]
 		if !known || o.name != row.Op || o.read != (row.Kind == cloudvocab.Read) ||
-			o.writeGate != row.WriteGate || o.readLevel != row.ReadLevel || operationImplemented(o) != row.Implemented {
+			o.writeGate != row.WriteGate || operationImplemented(o) != row.Implemented {
 			return fmt.Errorf("cloudops: catalog entry for %s disagrees with the operation manifest", row.Op)
 		}
 		if o.route == nil {

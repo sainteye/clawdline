@@ -188,8 +188,12 @@ func (s *sessionCore) admitPinnedTarget(w http.ResponseWriter, r *http.Request, 
 		return s.runtime.Media.AdmitPinnedTarget(w, r, id)
 	}
 	if r.Header.Get("X-Clawdline-Target-Machine") != "" || r.Header.Get("X-Clawdline-Execution-Generation") != "" {
-		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "execution_check_unavailable", "The selected Session execution could not be confirmed on this machine.")
+		refuseExecutionCheckUnavailable(w)
 		return false
 	}
 	return true
+}
+
+func refuseExecutionCheckUnavailable(w http.ResponseWriter) {
+	httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "execution_check_unavailable", "The selected Session execution could not be confirmed on this machine.")
 }

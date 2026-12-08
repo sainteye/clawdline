@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -61,7 +63,7 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if _, err := nextconfig.Open(s.cfg.Dir).Set(map[string]any{"codegraph_enabled": true, "workflow_profile": "poteto"}); err != nil {
 		t.Fatal(err)
 	}
-	workflow, err := s.prepareWorkflow(ctx, profile, "", "")
+	workflow, err := prepareWorkflow(s, ctx, profile, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

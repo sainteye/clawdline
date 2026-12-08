@@ -14,7 +14,7 @@ import (
 // started failed, as stable codes; a task with no briefing carries neither.
 func TestTheTaskRowSummarizesTheBriefing(t *testing.T) {
 	srv := intOrchServer(t)
-	s := orchestratorhttp.New(orchestratorhttp.Runtime{Broker: srv.OrchestratorBroker()})
+	s := orchestratorhttp.New(orchestratorhttp.Runtime{Broker: OrchestratorBroker(srv)})
 	entered := time.Unix(1000, 0)
 	last := time.Unix(1300, 0)
 	row := s.TaskRow(context.Background(), orchestrator.Record{ID: "t", Assistant: "claude", State: orchestrator.StateSpawnFailed,

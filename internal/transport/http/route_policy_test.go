@@ -103,6 +103,8 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		{"/v1/project-assistant-charters/other", false, false, false},
 		{"/v1/squad/catalog", false, true, false},
 		{"/v1/squad/events", false, false, false},
+		{"/v1/squad-packages/preview", false, false, false},
+		{"/v1/squad-packages/adopt", false, false, false},
 		{"/v1/tool-library", false, true, false},
 		{"/v1/tool-library/prepare", false, true, false},
 		{"/v1/tool-library/other", false, false, false},
@@ -150,6 +152,8 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		{"read-only allowed on push subscribe", http.MethodPost, "/v1/push/subscribe", false, readOnly, 0, ""},
 		{"read-only blocked on unknown push subpath", http.MethodPost, "/v1/push/other", false, readOnly, http.StatusForbidden, "This device may read, and not send."},
 		{"read-only allowed on squad preview", http.MethodPost, "/v1/squad-packages/preview", false, readOnly, 0, ""},
+		{"read-only allowed on squad export", http.MethodPost, "/v1/squad-packages/export", false, readOnly, 0, ""},
+		{"read-only blocked on squad adopt", http.MethodPost, "/v1/squad-packages/adopt", false, readOnly, http.StatusForbidden, "This device may read the squad, and not change it."},
 		{"unauthenticated blocked on squad preview", http.MethodPost, "/v1/squad-packages/preview", false, denied, http.StatusForbidden, "This device may not read squad packages."},
 		{"send allowed on peer send", http.MethodPost, "/v1/cloud/peer/send", false, sender, 0, ""},
 		{"local without send blocked on peer send", http.MethodPost, "/v1/cloud/peer/send", false, localOnly, http.StatusForbidden, "This device may read, and not send peer work."},
@@ -175,6 +179,22 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		if status != tc.want || (tc.wantMsg != "" && msg != tc.wantMsg) {
 			t.Errorf("%s: got (%d, %q), want (%d, %q)", tc.name, status, msg, tc.want, tc.wantMsg)
 		}
+	}
+}
+
+func TestReadOnlyWriteReturnsRouteSpecificRefusal(t *testing.T) {
+	f, h := newGateFixture(t)
+	_, token, err := f.g.auth.AddDeviceWithPermission("settings reader", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := call{method: http.MethodPost, path: "/v1/settings", body: `{}`, headers: map[string]string{
+		"Authorization": "Bearer " + token,
+		"Content-Type":  "application/json",
+	}}.do(h)
+	if rec.Code != http.StatusForbidden || refusalCode(rec) != "forbidden" ||
+		!strings.Contains(rec.Body.String(), "Only this machine's own token may change its settings.") {
+		t.Fatalf("read-only settings write returned %d %s", rec.Code, rec.Body)
 	}
 }
 

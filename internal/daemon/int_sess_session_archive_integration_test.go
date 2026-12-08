@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -115,7 +117,7 @@ func TestIntSessArchiveUsesTheSameCurrentCloseEvidenceAsClose(t *testing.T) {
 	if stale.Code != http.StatusConflict || intSessCodeOf(t, stale) != "close_not_proven" || len(p.intSessDone()) != 0 {
 		t.Fatalf("stale archive: %d %s, terminal=%q", stale.Code, stale.Body, p.intSessDone())
 	}
-	if _, err := s.workV2().CreateSessionTodos(context.Background(), app.NewSessionTodosV2{
+	if _, err := workV2(s).CreateSessionTodos(context.Background(), app.NewSessionTodosV2{
 		SessionID: "conv-quiet", Texts: []string{"finish the work"},
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -124,8 +126,8 @@ func TestIntSessArchiveUsesTheSameCurrentCloseEvidenceAsClose(t *testing.T) {
 	if blocked.Code != http.StatusConflict || intSessCodeOf(t, blocked) != "close_blocked" || len(p.intSessDone()) != 0 {
 		t.Fatalf("blocked archive: %d %s, terminal=%q", blocked.Code, blocked.Body, p.intSessDone())
 	}
-	current := s.sessionsPayloadFrom(context.Background(), s.freshReading(context.Background())).Sessions[0].Closeability.Version
-	if _, err := s.workV2().CreateSessionTodos(context.Background(), app.NewSessionTodosV2{
+	current := sessionsPayloadFrom(s, context.Background(), s.freshReading(context.Background())).Sessions[0].Closeability.Version
+	if _, err := workV2(s).CreateSessionTodos(context.Background(), app.NewSessionTodosV2{
 		SessionID: "conv-quiet", Texts: []string{"newly assigned work"},
 	}, nil); err != nil {
 		t.Fatal(err)

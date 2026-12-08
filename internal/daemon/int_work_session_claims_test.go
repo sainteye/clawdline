@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -211,7 +213,7 @@ func TestASessionsClaimIsRefusedByNameAndWritesNothing(t *testing.T) {
 	item := intWorkPersonItem(t, s, project, "feature", "person-item")
 	plan := intWorkPersonItem(t, s, project, "plan", "person-plan")
 	cancelled := intWorkPersonItem(t, s, project, "issue", "person-cancelled")
-	if _, err := s.workV2().Cancel(context.Background(), cancelled.ID, cancelled.Version, "person", "not needed", nil); err != nil {
+	if _, err := workV2(s.Server).Cancel(context.Background(), cancelled.ID, cancelled.Version, "person", "not needed", nil); err != nil {
 		t.Fatal(err)
 	}
 	cancelled = intWorkReadItem(t, s, cancelled.ID)
@@ -226,7 +228,7 @@ func TestASessionsClaimIsRefusedByNameAndWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine := intWorkIssueTestRun(t, s, p, "take that item")
-	other, err := s.runs().Issue(context.Background(), session.Session{ID: "pane-9",
+	other, err := runs(s.Server).Issue(context.Background(), session.Session{ID: "pane-9",
 		ConversationID: "10000000-0000-4000-8000-000000000009"}, "local", "not to you")
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +282,7 @@ func TestAnExpiredRunOrAChildClaimsNothing(t *testing.T) {
 	s, p, project := intWorkSessionItemServer(t)
 	item := intWorkPersonItem(t, s, project, "feature", "person-item")
 	at := time.Now().Add(-work.RelayWindow - time.Minute)
-	old := s.runs()
+	old := runs(s.Server)
 	old.Now = func() time.Time { return at }
 	expired := intWorkIssueTestRun(t, s, p, "yesterday")
 	old.Now = nil

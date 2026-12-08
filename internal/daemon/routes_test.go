@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -78,7 +80,7 @@ func TestDaemonEventStreamPublishesSessionAndTaskSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = srv.Store().Close() })
+	t.Cleanup(func() { _ = Store(srv).Close() })
 	t.Cleanup(func() { _ = srv.Close() })
 	local, _, err := srv.CloudCredentials()
 	if err != nil {
@@ -134,14 +136,14 @@ func TestDaemonSecretHandoffLeavesOnlyAReceiptInTheNoteList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = srv.Store().Close() })
+	t.Cleanup(func() { _ = Store(srv).Close() })
 	t.Cleanup(func() { _ = srv.Close() })
 	local, machine, err := srv.CloudCredentials()
 	if err != nil {
 		t.Fatal(err)
 	}
 	const target = "10000000-0000-4000-8000-000000000002"
-	note, _, err := app.NewHumanInterventions(&srv.Store().Work.Items, &srv.Store().Work.Workflow).Create(t.Context(), app.CreateHumanIntervention{
+	note, _, err := app.NewHumanInterventions(&Store(srv).Work.Items, &Store(srv).Work.Workflow).Create(t.Context(), app.CreateHumanIntervention{
 		SourceConversation: "10000000-0000-4000-8000-000000000001",
 		TargetConversation: target, TargetSession: "%2", Kind: "secret",
 		Title: "Synthetic credential", Summary: "A fixture needs a value.",
@@ -194,7 +196,7 @@ func TestDaemonVoiceRoutesShareSettingsAndRecapMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = srv.Store().Close() })
+	t.Cleanup(func() { _ = Store(srv).Close() })
 	t.Cleanup(func() { _ = srv.Close() })
 	if routes := srv.Routes(); !reflect.DeepEqual(routes, Routes()) {
 		t.Fatalf("mounted and static routes differ: %v and %v", diffRoutes(routes, Routes()), diffRoutes(Routes(), routes))
@@ -230,7 +232,7 @@ func TestDaemonVoiceRoutesShareSettingsAndRecapMode(t *testing.T) {
 		{"off", false},
 	} {
 		call(http.MethodPost, "/v1/settings/copilot", `{"session_recaps":"`+tc.mode+`"}`)
-		if on := srv.SessionRecapsOn(); on != tc.on {
+		if on := SessionRecapsOn(srv); on != tc.on {
 			t.Fatalf("the recap book after setting %q: enabled = %v", tc.mode, on)
 		}
 	}

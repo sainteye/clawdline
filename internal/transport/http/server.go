@@ -59,7 +59,7 @@ func (s *Server) Handler() http.Handler {
 	policies := buildRoutePolicyTable(table)
 	mux := newRouteMux(table)
 	wrap := func() http.Handler {
-		return stats.countRoutes(mux, gate.wrapWithPolicies(policies, noteCaller(withRawModulePaths(boundBodies(mux), s.routeModules()))))
+		return stats.countRoutes(mux, gate.wrapWithPolicies(policies, noteCaller(boundBodies(mux, withRawModulePaths(mux, s.routeModules())))))
 	}
 	// A route this daemon does not own answers by name (notImplemented).
 	if root := WebRoot(); root != "" {

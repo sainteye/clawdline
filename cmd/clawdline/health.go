@@ -212,37 +212,35 @@ func (h *connectionHealthLife) Stop(ctx context.Context) error {
 	return nil
 }
 
-// stopConnectionHealthOnSignal stops the monitor when the daemon is told to
-// stop, then lets the signal do what it did before: the process ends the
-// way the service manager expects.
-func stopConnectionHealthOnSignal(h *connectionHealthLife, stopCloud context.CancelFunc) {
-	if h == nil && stopCloud == nil {
+func stopConnectionHealth(h *connectionHealthLife) {
+	if h == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), connectionHealthStopTimeout)
+	defer cancel()
+	if err := h.Stop(ctx); err != nil {
+		log.Printf("%v", err)
+	} else {
+		log.Printf("connection health: stopped; the durable store is flushed and closed")
+	}
+}
+
+// stopServingOnSignal runs teardown before restoring the signal's default
+// action, so the process ends the way the service manager expects.
+func stopServingOnSignal(teardown func()) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	sig := <-signals
-	// Close the deferred activation gate before flushing health. In particular,
-	// an update accepted during that flush must not open a new Cloud link.
-	if stopCloud != nil {
-		stopCloud()
-	}
-	if h != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), connectionHealthStopTimeout)
-		if err := h.Stop(ctx); err != nil {
-			log.Printf("%v", err)
-		} else {
-			log.Printf("connection health: stopped; the durable store is flushed and closed")
+	go func() {
+		sig := <-signals
+		teardown()
+		signal.Reset(os.Interrupt, syscall.SIGTERM)
+		if p, err := os.FindProcess(os.Getpid()); err == nil && p.Signal(sig) == nil {
+			// The default action ends the process; this wait is never reached
+			// unless the signal is ignored by the platform.
+			time.Sleep(time.Second)
 		}
-		cancel()
-	}
-	signal.Reset(os.Interrupt, syscall.SIGTERM)
-	if p, err := os.FindProcess(os.Getpid()); err == nil && p.Signal(sig) == nil {
-		// The default action ends the process; this wait is never reached
-		// unless the signal is ignored by the platform.
-		time.Sleep(time.Second)
-	}
-	os.Exit(1)
+		os.Exit(1)
+	}()
 }
 
 // healthUploadKey is the opt-in switch in the app's settings file. Anything

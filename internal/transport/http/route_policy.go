@@ -1,9 +1,10 @@
 package http
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/domain/auth"
@@ -33,7 +34,7 @@ const (
 	// writeSquad allows machine credentials on squadAgentPath or local/Send.
 	writeSquad
 	// writeSquadPackages allows read-only preview/export and requires local/Send
-	// (or squadAgentPath for machine) on mutating subpaths.
+	// on mutating subpaths.
 	writeSquadPackages
 	// writeToolLibrary applies writeMachineOrLocalOrSend only to /v1/tool-library
 	// and /v1/tool-library/prepare, falling back to writeDefault elsewhere.
@@ -80,7 +81,7 @@ var manifestPolicies = map[manifest.PolicyID]routePolicy{
 	manifest.MachineBoard:      {machine: true, write: writeMachineOrSend},
 	manifest.Orchestrator:      {machine: true, write: writeMachineOnly},
 	manifest.Squad:             {machineMatch: squadAgentPath, write: writeSquad},
-	manifest.SquadPackages:     {machineMatch: squadAgentPath, write: writeSquadPackages},
+	manifest.SquadPackages:     {write: writeSquadPackages},
 	manifest.ToolLibrary:       {machineMatch: toolLibraryMachinePath, write: writeToolLibrary},
 	manifest.Push:              {write: writePush},
 	manifest.DispatchPolicy: {
@@ -247,12 +248,14 @@ func buildRoutePolicyTable(routes []route) *routePolicyTable {
 		}
 		t.exact[pat] = rt.policy
 	}
-	sort.Slice(t.prefixes, func(i, j int) bool {
-		if len(t.prefixes[i].prefix) != len(t.prefixes[j].prefix) {
-			return len(t.prefixes[i].prefix) > len(t.prefixes[j].prefix)
+	comparePrefix := func(a, b prefixPolicy) int {
+		if order := cmp.Compare(len(b.prefix), len(a.prefix)); order != 0 {
+			return order
 		}
-		return t.prefixes[i].prefix < t.prefixes[j].prefix
-	})
+		return strings.Compare(a.prefix, b.prefix)
+	}
+	slices.SortFunc(t.prefixes, comparePrefix)
+	slices.SortFunc(t.fallbacks, comparePrefix)
 	return t
 }
 
@@ -327,7 +330,7 @@ func (p routePolicy) checkWrite(method, path string, machine bool, v auth.Verdic
 	}
 	send := v.Allowed && v.Caps.Has(auth.Send)
 	if v.Allowed && !v.Local && !send && !machine && !p.allowsReadOnlyWrite(method, path) {
-		return http.StatusForbidden, "forbidden", "This device may read, and not send."
+		return http.StatusForbidden, "forbidden", cmp.Or(p.writeMsg, "This device may read, and not send.")
 	}
 	cp := canonicalPolicyPath(path)
 	switch p.write {
@@ -369,9 +372,6 @@ func (p routePolicy) checkWrite(method, path string, machine bool, v auth.Verdic
 			if !v.Allowed {
 				return http.StatusForbidden, "forbidden", "This device may not read squad packages."
 			}
-			return 0, "", ""
-		}
-		if machine && squadAgentPath(cp) {
 			return 0, "", ""
 		}
 		if !(v.Allowed && (v.Local || send)) {

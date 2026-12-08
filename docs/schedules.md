@@ -308,7 +308,7 @@ schedule parser reads each value, as it reads a file. Any other key is refused b
 it is the form's own 「權限」 field, and travels as that form field, where who may set it is checked;
 `template` is never a second door around that check. A `PATCH` naming `template` is refused — a save keeps the
 stored fields itself. The Cloud `schedule-create` word, the relay writer and the copied client carry the
-body whole; `TestACloudMoveCarriesTheTemplateToTheStoredFile` (`internal/transport/http`) reads the stored
+body whole. `TestACloudMoveCarriesTheTemplateToTheStoredFile` (`internal/daemon/schedules/cloud_test.go`) reads the stored
 file back after a Cloud create. The console sends `template` only when the source has such fields, so a
 schedule without them still moves to an older target, and sends `permission_mode` only when the form has
 one chosen. A target from before either answers `unknown field: template` or
@@ -440,13 +440,13 @@ changed (`TestTheSchedulePermissionFieldRoundTrips`, `TestAnAgentMayNotSetOrChan
 
 2026-09-26 對照程式碼重看過這一節：
 
-- ~~`close_tab`~~：linger 已經照排程的 `close_tab` 關分頁（`internal/app/orchestrator/linger.go`）。
+- ~~`close_tab`~~：linger 已經照排程的 `close_tab` 關分頁（`internal/app/orchestrator/beatsvc/linger.go`）。
 - ~~Cloud 的 `schedule`／`schedule-create` 等指令回 `unknown_command`~~：`internal/app/cloudops/ops.go`
   已經有 `schedules`、`schedule-create`、`schedule-update` 等 op，Cloud 的排程面板就是走它們。
 - 推播：missed 與派工被拒（`refused`）時會推播（`internal/app/schedules/scheduler.go`）；run 以
   failure／timeout／spawn_failed **結束**時的推播這次沒有查證，照舊列為未確認。
 - 範本裡 broker 還不支援的欄位（`serialize`~~、`graph`~~）會在發射時被具名拒絕（`bad_task`）。`graph` 現在由 broker 收下
-  （`admitGraph`，`internal/app/orchestrator/graphs.go`），只剩 `serialize` 會被拒絕。
+  （`AdmitGraph`，`internal/app/orchestrator/outboxsvc/graphs.go`），只剩 `serialize` 會被拒絕。
 - ~~執行紀錄的 `terminal_id`／`session_id`、`finished_at`~~：2026-10-15 補上，見下方「執行紀錄可以接回去」。
 - 搬移只能從表單做，一次一個；表單沒有「只跑一次」的日期欄位，所以只跑一次的排程搬移時帶著原本的 `on`，
   但無法在搬移時改它。
@@ -459,9 +459,9 @@ changed (`TestTheSchedulePermissionFieldRoundTrips`, `TestAnAgentMayNotSetOrChan
 回報時距離 deadline 只剩 3 秒）。規則改成：
 
 - **排程 run 過了逾時，只要分頁還在、而且在工作（`working`）或在等人回答（`waiting`），就不結束**——
-  只有它自己回報交付或失敗才結束（`scheduledRunStillWorking`，`internal/app/orchestrator/scheduled_run.go`）。
+  只有它自己回報交付或失敗才結束（`ScheduledRunStillWorking`，`internal/app/orchestrator/brokerstate/scheduled_run.go`）。
   分頁不見了，或閒置在提示字元，才照舊記成 `timeout`，放行下一次。一般派工的 task 不受影響。
-- **逾時不關排程的分頁**：`close_tab: always` 指的是 child 自己回報的結束（成功或失敗），逾時一律留著（`tabPolicy`）。
+- **逾時不關排程的分頁**：`close_tab: always` 指的是 child 自己回報的結束（成功或失敗），逾時一律留著（`TabPolicy`）。
 - 排程 child 的 brief 不再說「你有 N 分鐘」，改成「預計 N 分鐘，不是 deadline，做完再回報」。
 
 `TestAScheduledRunAtWorkIsNotEndedByItsClock`、`TestAScheduledBriefingSaysTheClockIsNotADeadline`。
@@ -472,7 +472,8 @@ changed (`TestTheSchedulePermissionFieldRoundTrips`, `TestAnAgentMayNotSetOrChan
 以及結束後還能接回去時的 `session_id`。之前 Go daemon 沒記 child 的對話，所以歷史面板的每一列都按不下去。
 
 對話有兩個來源：broker 在 run 還在跑時，從讀數裡 child 分頁綁到的對話記下 `child_conversation_id`
-（`noteChildConversation`）；更早的 Claude run 則看 transcript 的第一則使用者訊息——那是 broker 打進分頁的
+（`NoteChildConversation`，`internal/app/orchestrator/dispatchsvc/scheduled_run.go`）；
+更早的 Claude run 則看 transcript 的第一則使用者訊息——那是 broker 打進分頁的
 `You are a Clawdline CHILD agent for task <id>`（`projects.ChildFirstLinePrefix`），只有這一行算數，其他 session
 只是「提到」這個 task 不算。只有已結束、在專案目錄本身跑（`isolation: none`）、transcript 還在磁碟上的 run 才給
 `session_id`。`POST /v1/places/:id/resume/…` 在專案歷史找不到這個對話時，再問 `ScheduleBook.ScheduledConversation`：
@@ -505,7 +506,7 @@ including one moved from a machine that never had the field, so a move does not 
 (`task.child.linger.due`), or seen that tab gone (`task.child.linger.gone`). A tab left open — `never`,
 a timeout, a failure under `on_success` — keeps its conversation in Codex's list, because an open tab
 is one a person may still be reading. The archive is an outbox effect
-(`child.conversation.archive`, `internal/app/orchestrator/conversation_archive.go`) written in the
+(`child.conversation.archive`, `internal/app/orchestrator/outboxsvc/conversation_archive.go`) written in the
 transaction that takes the linger, so a restart in between still archives. The pass that closes
 the tab does not run it: closing only asks Codex to exit, and Codex writes the end of its rollout as
 it goes. The beat's effect recovery runs it once it has stood unheld for thirty seconds. It then takes a

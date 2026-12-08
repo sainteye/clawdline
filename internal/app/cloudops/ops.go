@@ -240,12 +240,7 @@ type op struct {
 	name string
 	// read is whether this word is effect-free. Reads and commands are gated
 	// differently, and that difference is the reason they are separate lists.
-	read bool
-	// readLevel marks a command a paired device may send with remote writes
-	// switched off: registering for notifications, handing over a diagnostic
-	// report. Neither may inherit the separate switch for typing into a
-	// session.
-	readLevel bool
+	read      bool
 	writeGate bool
 	opHooks
 }
@@ -459,12 +454,12 @@ func refusalReply(b body, word string, class Class) (string, string, bool) {
 	// A read without a request — a transcript, an agent, a picture — is
 	// announced as a notice rather than published: a malformed body cannot be
 	// trusted to name the waiter it would settle. A read that names one is
-	// answered, and `document` is the one such read that names a session.
+	// answered. Document, video, and peer-inbox reads have their own reply sessions.
 	if known && o.read {
 		if !hasRequest {
 			return "", "", false
 		}
-		if word != "document" && word != "peer-inbox" && session != MachineReplySession {
+		if word != "document" && word != "video" && word != "peer-inbox" && session != MachineReplySession {
 			return "", "", false
 		}
 		return session, "read:" + request, true

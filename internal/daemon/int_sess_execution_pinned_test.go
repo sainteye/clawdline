@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -71,7 +73,7 @@ func intSessPinnedFixture(t *testing.T) (*Server, *intSessSlowPane, string) {
 	srv.intSessConfigureInventory(app.Inventory{Terminals: []ports.TerminalHost{pane}, Screen: pane})
 	intSessSetExecutionMachine(t, srv, "mac_a")
 	initial := srv.freshReading(t.Context())
-	gen := srv.CloudObserveExecutions(t.Context(), initial, initial.Assistants())[pane.s.ID]
+	gen := CloudObserveExecutions(srv, t.Context(), initial, initial.Assistants())[pane.s.ID]
 	if gen == "" || pane.asked.Load() != 1 {
 		t.Fatalf("pinned fixture did not see its first execution: generation=%q scans=%d", gen, pane.asked.Load())
 	}

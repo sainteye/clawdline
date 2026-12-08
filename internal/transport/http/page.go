@@ -7,7 +7,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/contract"
@@ -147,7 +146,6 @@ func (p *page) document(w http.ResponseWriter) {
 	// The daemon cannot see that per-origin preference, so it must not claim a
 	// different language before the client has selected a complete catalog.
 	html = htmlDocumentLanguage.ReplaceAllString(html, `${1}en${2}`)
-	html = strings.Replace(html, "<!-- clawdline:modules -->", p.modulePreloads(), 1)
 	// The words, written in rather than asked for. Fetching them was the last
 	// round trip in front of the first paint and the worst-placed one: the page
 	// is deliberately blank until they land, so the request was a beat of
@@ -190,25 +188,4 @@ func (p *page) strings() string {
 	}
 	return "<script>window.__strings=" +
 		strings.ReplaceAll(string(out), "</", `<\/`) + "</script>"
-}
-
-func (p *page) modulePreloads() string {
-	var out []string
-	root := filepath.Join(p.root, "app", "js")
-	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".js") {
-			return nil
-		}
-		rel, err := filepath.Rel(p.root, path)
-		if err != nil {
-			return nil
-		}
-		if strings.HasSuffix(rel, "app/js/main.js") {
-			return nil // the entry is loaded, not preloaded
-		}
-		out = append(out, `<link rel="modulepreload" href="/`+filepath.ToSlash(rel)+`">`)
-		return nil
-	})
-	sort.Strings(out)
-	return strings.Join(out, "\n")
 }

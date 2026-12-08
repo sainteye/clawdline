@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -93,7 +95,7 @@ func TestIntSessRemoteControlHTTPReadsQuotaWithoutALocalRecord(t *testing.T) {
 func TestIntSessRemoteControlBrokerMessagesDoNotClaimHumanOrigin(t *testing.T) {
 	c := &intSessRcController{}
 	s, id := intSessRcServer(t, c)
-	_, err := s.actions().Send(context.Background(), id, "automatic broker message")
+	_, err := actions(s).Send(context.Background(), id, "automatic broker message")
 	var refusal app.Refusal
 	if !errors.As(err, &refusal) || refusal.Code != "backend_unsupported" || c.sends != 0 {
 		t.Fatalf("err=%v sends=%d", err, c.sends)
@@ -188,15 +190,15 @@ func TestIntSessRemoteControlHTTPImagesAndPermissionUseDurableReceipts(t *testin
 func TestIntSessRemoteControlAutomationCannotApproveOrInterrupt(t *testing.T) {
 	c := &intSessRcController{}
 	s, id := intSessRcServer(t, c)
-	_, err := s.actions().Key(context.Background(), id, "1", strings.Repeat("a", 64))
+	_, err := actions(s).Key(context.Background(), id, "1", strings.Repeat("a", 64))
 	if err == nil || c.selections != 0 {
 		t.Fatal("automatic approval claimed human consent")
 	}
-	_, err = s.actions().Interrupt(context.Background(), id)
+	_, err = actions(s).Interrupt(context.Background(), id)
 	if err == nil || c.interrupts != 0 {
 		t.Fatal("automatic interrupt claimed human origin")
 	}
-	_, err = s.actions().SendWithPictures(context.Background(), id, "", []string{"fixture"})
+	_, err = actions(s).SendWithPictures(context.Background(), id, "", []string{"fixture"})
 	if err == nil || c.images != 0 {
 		t.Fatal("automatic image claimed human origin")
 	}
@@ -205,7 +207,7 @@ func TestIntSessRemoteControlAutomationCannotApproveOrInterrupt(t *testing.T) {
 func TestIntSessRemoteControlListPresentationRetainsBackend(t *testing.T) {
 	s, id := intSessRcServer(t, &intSessRcController{})
 	w := httptest.NewRecorder()
-	s.sessions(w, httptest.NewRequest("GET", "/v1/sessions?parts=list", nil))
+	serveSessionList(s, w, httptest.NewRequest("GET", "/v1/sessions?parts=list", nil))
 	var body struct {
 		Sessions []struct {
 			ID      string `json:"id"`

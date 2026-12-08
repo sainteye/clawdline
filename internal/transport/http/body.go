@@ -31,9 +31,8 @@ var shellIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
 // a body, and a chunked body without a length is refused exactly as one that
 // declared it.
 //
-// The one route not bounded here is the fallback: the proxy streams a request
-// to the Swift app, which has a bound of its own, and the standalone page reads
-// no body.
+// The fallback does not read the request body. It goes directly to the mux
+// so an unregistered path cannot pass an unbounded body to a raw handler.
 
 const (
 	// sendBodyLimit leaves room for the largest supported set of pictures.
@@ -94,12 +93,12 @@ func botPictureRoute(r *http.Request) bool {
 	return err == nil && r.Method == http.MethodPost && (route.Action == "send" || route.Action == "queue-edit")
 }
 
-// boundBodies reads each request's body to its route's bound before the mux
-// runs the route.
-func boundBodies(mux *http.ServeMux) http.Handler {
+// boundBodies reads each request's body to its route's bound before the raw
+// handlers or mux run the route.
+func boundBodies(mux *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body == nil || r.Body == http.NoBody {
-			mux.ServeHTTP(w, r)
+			next.ServeHTTP(w, r)
 			return
 		}
 		_, pattern := mux.Handler(r)
@@ -128,7 +127,7 @@ func boundBodies(mux *http.ServeMux) http.Handler {
 		_ = r.Body.Close()
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		r.ContentLength = int64(len(body))
-		mux.ServeHTTP(w, r)
+		next.ServeHTTP(w, r)
 	})
 }
 

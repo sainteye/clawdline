@@ -40,7 +40,6 @@ type SessionRuntime struct {
 	PromptSuggestion       func(session.Session, string, time.Time) *contract.PromptSuggestion
 	AdmitSession           func(http.ResponseWriter, *http.Request) bool
 	RefuseShell            func(http.ResponseWriter, *http.Request) bool
-	SessionFallback        http.HandlerFunc
 	HandleSessionExtension func(http.ResponseWriter, *http.Request) bool
 	Core                   SessionCoreRuntime
 	CallbackOutput         func(http.ResponseWriter, *http.Request, string, string)
@@ -121,5 +120,4 @@ type SessionService interface {
 	ArtifactThumbnail(string, []byte) (artifacts.Thumbnail, error)
 	ThumbnailReading() capacity.Reading
 	TranscriptBaselinesReading(bool) capacity.Reading
-	SnippetsReading(bool) capacity.Reading
 }

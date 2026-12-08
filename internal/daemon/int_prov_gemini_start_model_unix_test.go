@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"encoding/json"
 	"net/http"
@@ -26,13 +28,13 @@ func TestGeminiStartAppliesOfferedModelBeforePublishing(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv(projects.FixtureEnv, fixture)
-			places := s.listProjectPlaces(nil, 40)
+			places := listProjectPlaces(s, nil, 40)
 			if len(places) != 1 {
 				t.Fatal("isolated project missing")
 			}
 			rec := httptest.NewRecorder()
 			intProvPlaceRequest(t, s, rec, httptest.NewRequest(http.MethodPost, "/v1/places/fixture/start/antigravity/"+model, nil), places[0].ID, "start/antigravity", model, "")
-			h := s.ownedHost(session.AssistantAntigravity)
+			h := ownedHost(s, session.AssistantAntigravity)
 			inv, _ := h.Inventory(t.Context())
 			if model == "unoffered" {
 				if rec.Code != 409 || len(inv.Sessions) != 1 {

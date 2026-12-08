@@ -110,10 +110,6 @@ func WritePlaceRefusal(w http.ResponseWriter, status int, code, detail, app stri
 	writePlaceRefusal(w, status, code, detail, app)
 }
 
-func WritePlaceError(w http.ResponseWriter, status int, refusal contract.PlaceError) {
-	writePlaceError(w, status, refusal)
-}
-
 func RefuseOwnedFoundation(w http.ResponseWriter, assistant string) {
 	refuseOwnedFoundation(w, assistant)
 }

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"github.com/sainteye/clawdline/internal/config"
@@ -56,7 +58,7 @@ func TestCloudUpdateRealHTTPHealthAndManagement(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				_ = serverDeps.Close()
-				_ = serverDeps.Store().Close()
+				_ = Store(serverDeps).Close()
 			})
 			local, _, err := serverDeps.CloudCredentials()
 			if err != nil {

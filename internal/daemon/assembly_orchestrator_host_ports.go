@@ -33,11 +33,11 @@ func (serverSquadPort) SupportsResolveSnapshot() bool {
 }
 
 func (p serverSquadPort) AutoDispatchEnabled(ctx context.Context) (bool, error) {
-	return p.s.squadAutoDispatchEnabled(ctx)
+	return squadAutoDispatchEnabled(p.s, ctx)
 }
 
 func (p serverSquadPort) AutoAssignable(ctx context.Context, personaID, projectPath string) (bool, error) {
-	snapshot, err := p.s.ResolveSquadLaunch(ctx, personaID, projectPath)
+	snapshot, err := ResolveSquadLaunch(p.s, ctx, personaID, projectPath)
 	if err != nil {
 		return false, err
 	}
@@ -45,7 +45,7 @@ func (p serverSquadPort) AutoAssignable(ctx context.Context, personaID, projectP
 }
 
 func (p serverSquadPort) ResolveSnapshot(ctx context.Context, personaID, projectPath string) (json.RawMessage, error) {
-	return p.s.resolveSquadSnapshot(ctx, personaID, projectPath)
+	return resolveSquadSnapshot(p.s, ctx, personaID, projectPath)
 }
 
 type serverNotificationPort struct {
@@ -76,20 +76,20 @@ func applyPushDestination(ctx context.Context, dest orchestrator.PushDestination
 }
 
 func (p serverNotificationPort) Send(ctx context.Context, title, body, terminal, tag string, dest orchestrator.PushDestination) (int, int, error) {
-	d, err := p.s.PushSend(applyPushDestination(ctx, dest), title, body, terminal, tag, "")
+	d, err := PushSend(p.s, applyPushDestination(ctx, dest), title, body, terminal, tag, "")
 	return d.Sent, d.Failed, err
 }
 
 func (p serverNotificationPort) NotifyEnabled() bool {
-	return p.s.agentNotifyEnabled()
+	return agentNotifyEnabled(p.s)
 }
 
 func (p serverNotificationPort) PushEnabled(key string) bool {
-	return p.s.notificationEnabled(key)
+	return notificationEnabled(p.s, key)
 }
 
 func (p serverNotificationPort) BotReplyLanguage() (string, bool) {
-	return p.s.botReplyLanguage(), true
+	return botReplyLanguage(p.s), true
 }
 
 func (serverNotificationPort) BotPermission(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) {
@@ -101,24 +101,24 @@ type serverSessionObserverPort struct {
 }
 
 func (p serverSessionObserverPort) WorkSessionTail(row session.Session) string {
-	return p.s.rootReminderTail(row)
+	return rootReminderTail(p.s, row)
 }
 
 func (p serverSessionObserverPort) MessageSourceLabel(row session.Session) string {
-	return p.s.publishedSessionLabel(row)
+	return publishedSessionLabel(p.s, row)
 }
 
 func (serverSessionObserverPort) SupportsAbsentOwnedRoot() bool { return true }
 
 func (p serverSessionObserverPort) WithAbsentOwnedRoot(ctx context.Context, assistant session.Assistant, terminal string, record func() error) error {
-	if h := p.s.ownedHost(assistant); h != nil {
+	if h := ownedHost(p.s, assistant); h != nil {
 		return h.WithAbsentTerminal(ctx, terminal, record)
 	}
 	return nil
 }
 
 func (p serverSessionObserverPort) MatchRootWorkProcess(a orchestrator.RootAssignment, target session.Session) bool {
-	if match := p.s.orchestratorHooks().MatchRootWorkProcess; match != nil {
+	if match := orchestratorHooks(p.s).MatchRootWorkProcess; match != nil {
 		return match(a, daemonports.SessionLive(target))
 	}
 	return false
@@ -128,7 +128,7 @@ func (serverSessionObserverPort) SupportsNoticeRead() bool { return true }
 
 func (p serverSessionObserverPort) NoticeRead(ctx context.Context, root session.Session, noticeID string) (bool, error) {
 	if root.Backend == session.BackendOwned && root.Binding == session.BindingProtocol && (root.Assistant == session.AssistantAntigravity || root.Assistant == session.AssistantGrok) {
-		if h := p.s.ownedHost(root.Assistant); h != nil {
+		if h := ownedHost(p.s, root.Assistant); h != nil {
 			return h.NoticeRead(ctx, root, noticeID)
 		}
 		return false, ownedAntigravityUnavailable()
@@ -147,19 +147,19 @@ type botLifecycleHost struct {
 }
 
 func (h botLifecycleHost) BotAgent(ctx context.Context, conversationID string) (orchestrator.BotCaller, bool) {
-	return h.s.brokerBotAgent(ctx, conversationID)
+	return brokerBotAgent(h.s, ctx, conversationID)
 }
 
 func (h botLifecycleHost) CloseBotRoot(ctx context.Context, a orchestrator.RootAssignment) error {
-	return h.s.closeBotRoot(ctx, a)
+	return closeBotRoot(h.s, ctx, a)
 }
 
 func (h botLifecycleHost) CancelBotRoot(ctx context.Context, a orchestrator.RootAssignment, reason string) error {
-	return h.s.cancelBotRoot(ctx, a, reason)
+	return cancelBotRoot(h.s, ctx, a, reason)
 }
 
 func (h botLifecycleHost) CloseBotChild(ctx context.Context, r orchestrator.Record) error {
-	return h.s.closeBotChild(ctx, r)
+	return closeBotChild(h.s, ctx, r)
 }
 
 // serverTerminalPort adapts Server's terminal lanes, keybinding check, and
@@ -182,21 +182,21 @@ func (serverTerminalPort) Supports(op orchestrator.TerminalOp) bool {
 }
 
 func (p serverTerminalPort) Type(ctx context.Context, terminalID, text string) error {
-	_, err := p.s.actions().Send(ctx, terminalID, text)
+	_, err := actions(p.s).Send(ctx, terminalID, text)
 	return err
 }
 
 func (p serverTerminalPort) TypeBoundWork(ctx context.Context, target session.Session, text string, before func(context.Context, session.Session) error) error {
-	return p.s.actions().SendBoundWork(ctx, target, text, before)
+	return actions(p.s).SendBoundWork(ctx, target, text, before)
 }
 
 func (p serverTerminalPort) SubmitHeld(ctx context.Context, terminalID, typed string) error {
-	_, err := p.s.actions().SubmitTyped(ctx, terminalID, typed)
+	_, err := actions(p.s).SubmitTyped(ctx, terminalID, typed)
 	return err
 }
 
 func (p serverTerminalPort) TypePrepared(ctx context.Context, terminalID, text string, prepare orchestrator.Prepare) error {
-	_, err := p.s.actions().SendPrepared(ctx, terminalID, text, prepare)
+	_, err := actions(p.s).SendPrepared(ctx, terminalID, text, prepare)
 	return err
 }
 
@@ -246,29 +246,29 @@ func (serverOwnedChildPort) Supports(op orchestrator.OwnedChildOp) bool {
 }
 
 func (p serverOwnedChildPort) Available(context.Context) bool {
-	return p.s.ownedHost(session.AssistantAntigravity) != nil
+	return ownedHost(p.s, session.AssistantAntigravity) != nil
 }
 
 func (p serverOwnedChildPort) ProviderAvailable(_ context.Context, assistant string) bool {
-	return p.s.ownedHost(session.Assistant(assistant)) != nil
+	return ownedHost(p.s, session.Assistant(assistant)) != nil
 }
 
 func (p serverOwnedChildPort) OpenChild(ctx context.Context, r orchestrator.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (orchestrator.OwnedChild, error) {
-	return p.s.openOwnedAntigravityChild(ctx, r, cwd, launchID, files, workflow)
+	return openOwnedAntigravityChild(p.s, ctx, r, cwd, launchID, files, workflow)
 }
 
 func (p serverOwnedChildPort) OpenSession(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
 	place := projects.Place{Path: cwd, Label: name}
-	starter := p.s.starter(p.s.readForStart(ctx))
-	return p.s.openOwnedAssistant(ctx, starter, place, persona, model, addDirs, projects.AssistantAntigravity)
+	starter := starter(p.s, readForStart(p.s, ctx))
+	return openOwnedAssistant(p.s, ctx, starter, place, persona, model, addDirs, projects.AssistantAntigravity)
 }
 
 func (p serverOwnedChildPort) OpenSessionFor(ctx context.Context, cwd, name, model, persona string, addDirs []string, assistant string) (session.Session, error) {
-	return p.s.openOwnedAssistant(ctx, p.s.starter(p.s.readForStart(ctx)), projects.Place{Path: cwd, Label: name}, persona, model, addDirs, assistant)
+	return openOwnedAssistant(p.s, ctx, starter(p.s, readForStart(p.s, ctx)), projects.Place{Path: cwd, Label: name}, persona, model, addDirs, assistant)
 }
 
 func (p serverOwnedChildPort) CloseChild(ctx context.Context, pane, nativeID, cwd string) error {
-	return p.s.stopOwnedAntigravityChild(ctx, pane, nativeID, cwd)
+	return stopOwnedAntigravityChild(p.s, ctx, pane, nativeID, cwd)
 }
 
 // serverLaunchPort adapts Server's project launch preparation helpers to
@@ -287,7 +287,7 @@ func (serverLaunchPort) TrustClaudeProject(dir string) error {
 }
 
 func (p serverLaunchPort) Memory(dir string) string {
-	return p.s.memoryLaunchText(dir)
+	return memoryLaunchText(p.s, dir)
 }
 
 func (serverLaunchPort) IntegrationInstructions(context.Context, string) (string, error) {
@@ -299,14 +299,15 @@ func (serverLaunchPort) SupportsWorkflow() bool {
 }
 
 func (p serverLaunchPort) PrepareWorkflow(ctx context.Context, root, model, parent string, audience projects.LaunchAudience) (workflowlaunch.Prepared, error) {
-	return p.s.prepareWorkflowForAudience(ctx, root, model, parent, audience)
+	return prepareWorkflowForAudience(p.s, ctx, root, model, parent, audience)
 }
 
 // BindOrchestratorPorts supplies the broker's terminal, Session, Board and notification adapters.
-func (part *coordinationAssembly) BindOrchestratorPorts(b *orchestrator.Broker) {
-	s := part.server
-	b.Outbox.WorkUnitEdge = s.workUnitEdge()
-	b.Outbox.TaskListChanged = s.noteTaskListChanged
+func BindOrchestratorPorts(s *Server, b *orchestrator.Broker) {
+	b.Outbox.WorkUnitEdge = workUnitEdge(s)
+	b.Outbox.TaskListChanged = func() {
+		noteTaskListChanged(s)
+	}
 	b.Squad = serverSquadPort{s: s}
 	b.OwnedChildren = serverOwnedChildPort{s}
 	// The beat needs a fresh reading before it settles work or closes a Session.
@@ -319,14 +320,16 @@ func (part *coordinationAssembly) BindOrchestratorPorts(b *orchestrator.Broker) 
 	b.Launcher = daemonports.NewSessionLauncher()
 	b.Launch = serverLaunchPort{s}
 	b.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {
-		go s.settleAwaitedAssignments(context.WithoutCancel(ctx))
+		go settleAwaitedAssignments(s, context.WithoutCancel(ctx))
 	}
 	b.Outbox.RecordPlanReview = func(ctx context.Context, taskID string) error {
-		_, err := s.workV2().AddPlanReviewFromTask(ctx, taskID)
+		_, err := workV2(s).AddPlanReviewFromTask(ctx, taskID)
 		return err
 	}
 	b.Outbox.Notifications = serverNotificationPort{s}
-	b.ModelAdmission = orchestrator.ModelAdmission{ModelOffered: s.modelOffered}
+	b.ModelAdmission = orchestrator.ModelAdmission{ModelOffered: func(agent string, model string) (bool, []string) {
+		return modelOffered(s, agent, model)
+	}}
 }
 
 func (serverTerminalPort) HoldsTyped(screen, typed string) bool {

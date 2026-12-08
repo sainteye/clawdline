@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"encoding/json"
 	"net/http"
@@ -59,7 +61,7 @@ func intSessMovedClaudeSession(t *testing.T) (*transcript.Host, session.Session,
 func TestIntSessOneSessionHasOneRecord(t *testing.T) {
 	host, item, launchedRecord, movedRecord := intSessMovedClaudeSession(t)
 	s := intSessRecordServer(t, host, item)
-	if got := s.recordPath(item); got != launchedRecord {
+	if got := recordPath(s, item); got != launchedRecord {
 		t.Fatalf("reader path = %q, want the registry's %q", got, launchedRecord)
 	}
 	if got := host.RecordPath(item); got != launchedRecord {
@@ -106,13 +108,13 @@ func TestIntSessARecordFallsBackToTheScannedDirectory(t *testing.T) {
 		"host":    intSessRecordServer(t, host, item),
 		"no host": intSessNewWithHome(t, filepath.Join(t.TempDir(), "state"), host.Home),
 	} {
-		if got := s.recordPath(item); got != movedRecord {
+		if got := recordPath(s, item); got != movedRecord {
 			t.Fatalf("%s: path = %q, want the scan's %q", name, got, movedRecord)
 		}
 	}
 	none := item
 	none.ConversationID = ""
-	if got := intSessNew(t).recordPath(none); got != "" {
+	if got := recordPath(intSessNew(t), none); got != "" {
 		t.Fatalf("a session with no conversation id has a record: %q", got)
 	}
 }

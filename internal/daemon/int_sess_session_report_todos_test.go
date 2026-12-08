@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"database/sql"
@@ -53,7 +55,7 @@ func intSessReportTurn(t *testing.T, s *Server, terminal string) contract.Broker
 func TestIntSessTurnReceiptListsTheSentToDosStillOpen(t *testing.T) {
 	s, sess := intSessReportServer(t)
 	ctx := context.Background()
-	w := s.workV2()
+	w := workV2(s)
 	mk := func(text string) string {
 		td, err := w.CreateDirectTodo(ctx, app.NewDirectTodoV2{SessionID: sess.ConversationID, Text: text, Actor: "device:phone"}, nil)
 		if err != nil {
@@ -138,7 +140,7 @@ func TestIntSessReportedTurnSaysWhichBoardItemAwaitsAcceptance(t *testing.T) {
 	ctx := context.Background()
 	acceptance := func() *contract.SessionAcceptance {
 		t.Helper()
-		for _, row := range s.sessionsPayload(ctx).Sessions {
+		for _, row := range sessionsPayload(s, ctx).Sessions {
 			if row.ID == sess.ID {
 				if row.Disposition == nil || row.Disposition.Scope != "session" {
 					t.Fatalf("no Session receipt on the row: %s %+v", row.WorkState, row.Disposition)
@@ -213,7 +215,7 @@ func TestIntSessNewMessageSupersedesOnlyTheEarlierSessionReceipt(t *testing.T) {
 	ctx := context.Background()
 	state := func() (contract.WorkState, *contract.WorkDisposition) {
 		t.Helper()
-		for _, row := range s.sessionsPayload(ctx).Sessions {
+		for _, row := range sessionsPayload(s, ctx).Sessions {
 			if row.ID == p.s.ID {
 				return row.WorkState, row.Disposition
 			}
@@ -225,7 +227,7 @@ func TestIntSessNewMessageSupersedesOnlyTheEarlierSessionReceipt(t *testing.T) {
 	if got, receipt := state(); got != contract.WorkStateMilestoneComplete || receipt == nil {
 		t.Fatalf("first report: %s %+v", got, receipt)
 	}
-	if _, err := s.runs().Issue(ctx, p.s, "local", "Deploy this too"); err != nil {
+	if _, err := runs(s).Issue(ctx, p.s, "local", "Deploy this too"); err != nil {
 		t.Fatal(err)
 	}
 	if got, receipt := state(); got != contract.WorkStateReady || receipt != nil {
@@ -237,7 +239,7 @@ func TestIntSessNewMessageSupersedesOnlyTheEarlierSessionReceipt(t *testing.T) {
 	}
 	resumed := p.s
 	resumed.ID = "previous-pane"
-	if _, err := s.runs().Issue(ctx, resumed, "local", "One more task after resuming"); err != nil {
+	if _, err := runs(s).Issue(ctx, resumed, "local", "One more task after resuming"); err != nil {
 		t.Fatal(err)
 	}
 	if got, receipt := state(); got != contract.WorkStateReady || receipt != nil {

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"encoding/json"
 	"net/http/httptest"
@@ -205,7 +207,7 @@ func TestProjectSetupDoesNotCompleteStoredDefaultIcons(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := intProvNew(t, config.Config{Dir: state})
-	icons := s.ProjectIcons()
+	icons := ProjectIcons(s)
 
 	read := func(t *testing.T, want string, grid icon.Grid) {
 		t.Helper()

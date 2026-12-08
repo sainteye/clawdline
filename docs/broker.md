@@ -387,6 +387,10 @@ clawdline task land <task id> pending --note "Its merge was reverted on main by 
 
 ## Quota evidence at dispatch (2026-09-21)
 
+The admission gate in `internal/app/orchestrator/dispatchsvc/service.go` serializes the capacity
+and claims checks through the durable task write within a single daemon process. Checkout planning,
+quota reads and terminal launch run outside the gate.
+
 `POST /v1/orchestrator/tasks` reads the same five-second, file-only account readings as
 `GET /v1/orchestrator/assistants`. The accepted task keeps that moment under `assistant_quota`:
 the broker's `read_at`, both assistants' availability, provider observation time, age, freshness
@@ -577,8 +581,9 @@ A verification-on Board cycle freezes acceptance criteria and a same-Project can
 before the broker queues an internal `verification_gate` task. The broker admits a detached checkout
 at that exact commit and tree, with read-only source and task root; only daemon-owned scratch paths
 are writable. The checker returns optional bounded evidence over the task-secret-authenticated
-`gate-evidence` endpoint and one typed `gate-result`. The daemon persists exact result bytes before
-answering `202`; collection validates them again before settling the task. Ordinary `task finish`,
+`gate-evidence` endpoint and one typed `gate-result`. The evidence admission lock serializes the
+capacity check and artifact write within a single daemon process. The daemon persists exact result
+bytes before answering `202`, and collection validates them again before settling the task. Ordinary `task finish`,
 direct `result.json`, a moved HEAD, a changed tree or status, and a missing read-only capability
 cannot impersonate a PASS. An unavailable loopback has no writable-file fallback.
 
@@ -598,7 +603,7 @@ Board projection and export/purge recovery.
 
 A root that deployed used to keep its turn open while the deploy ran, or end it and poll from later
 turns; each poll reread its whole context. `POST /v1/orchestrator/callbacks`
-(`clawdline callback --title "…" -- <command…>`, `internal/app/orchestrator/callback.go`) hands the
+(`clawdline callback --title "…" -- <command…>`, `internal/app/orchestrator/dispatchsvc/callback.go`) hands the
 command to the daemon instead. The command's exit settles a task and opens the same notice a
 finished child does, so the root ends its turn and is woken.
 
@@ -685,7 +690,7 @@ is gone rather than reading a missing path as a fault.
 
 ## 還沒做（這一波刻意不做，或做不到）
 
-- `landing-queue`。（`detached-tasks`、`handoffs`、`root-assignments`、`tasks/<id>/respawn`、`graphs`、`waits`、`coordinator/*` 都已經接上路由，見 `internal/transport/http/server.go`。）
+- `landing-queue`。（`detached-tasks`、`handoffs`、`root-assignments`、`tasks/<id>/respawn`、`graphs`、`waits`、`coordinator/*` 都已經接上路由，見 `internal/daemon/orchestratorhttp/service.go`。）
 - `/notify` 走 daemon 的 Web Push（`orchestrator_wiring.go` 設定 `Push:`），受 `notify_limit` 與 `rate_limited` 限制；只有 `Push` 沒接上時才回 `409 not_subscribed`（`Broker.Notify`）。
 - messages 的 `Idempotency-Key` 是持久收據（`Broker.Relay` → `Store.ClaimReceipt`）：同 key 同 body 重播第一次的答案並帶 `Idempotent-Replayed: true`，同 key 不同 body 回 `idempotency_key_reused`；打字是 outbox effect，重啟後仍會補上。`images` 不支援：body 只有 `from_session`、`to_session`、`text`。
 - 打字前不清 composer 裡的草稿（舊版 `TerminalComposerClear`）。實測看到：relay 的訊息把 child composer 裡一段

@@ -292,7 +292,7 @@ key 交給 viewer，瀏覽器按 account ID ＋ machine ID 分開儲存、查找
 相容讀取路徑，但新配對走機器層路徑；`master_secret` 與 `ms-1` 是沿用的 wire 名稱，不能用來推定
 金鑰在整個帳號共用（`internal/domain/cloud/keys.go` 的 `LoadOrCreateMasterSecret`、`ContentKeyState`；
 `internal/transport/cloud/link.go` 的 `Link.wire`、`Link.pairingKeys`；`internal/transport/cloud/pairing.go` 的 `Pairing.deliver`；
-`web/console/src/legacy/js/net/cloud-boot.js`）。
+`web/console/src/cloud/cloud-viewer-session.ts`）。
 
 content key 有 epoch。`ContentKeyState` 把 epoch、key ID 與金鑰綁在一起：epoch 1 就是沿用的
 `ms-1`，之後每個 epoch 的 key ID 是 `mk-<epoch>-<金鑰 SHA-256 的 hex>`，瀏覽器照這個格式解析。
@@ -380,7 +380,7 @@ checksum = SHA-256("clawdline-recovery-v1" || secret)[:4]
 `internal/adapters/cloudkeys/files.go` 的常數，`revocation.go` 的 `revocationFile`），是既有儲存格式
 的名稱，**不是帳號共用範圍的宣告**。`LoadOrCreateMasterSecret` 只讀寫本機 store 的這一份；配對交出
 這台機器的 key，瀏覽器則按 machine ID 儲存（`internal/domain/cloud/keys.go` 的 `LoadOrCreateMasterSecret`；
-`internal/transport/cloud/pairing.go` 的 `Pairing.deliver`；`web/console/src/legacy/js/net/cloud-boot.js`）。
+`internal/transport/cloud/pairing.go` 的 `Pairing.deliver`；`web/console/src/cloud/cloud-viewer-session.ts`）。
 
 規矩照 `internal/adapters/devices`：目錄 0700、檔案 0600（每次寫都重設而不是相信建立時的值）、
 寫入走同目錄的暫存檔＋fsync＋rename、開檔一律 `O_NOFOLLOW` 並在前後檢查是不是同一個 inode、
@@ -582,7 +582,7 @@ roster 上且沒被撤銷、簽章金鑰與 roster（及本機 pin）一致、�
 通過之後，請求以這台 machine 自己的 local token 進本機路由。帶 `X-Clawdline-Actor: device` 的字只
 拿掉 `Local` 與 machine 那道門，capability 保持 read、send 與 Admin，所以 Cloud viewer 可以管理
 board（開關 board、給或撤回 AI 閱讀同意），在本機網路配對的裝置沒有 Admin 則不行——這是刻意的
-（`internal/transport/http/board.go` 的 `boardViewer`）。不帶這個 header 的字就是這台 machine；
+（`internal/daemon/workv2/board.go` 的 `boardViewer`）。不帶這個 header 的字就是這台 machine；
 The machine-only routes (`requireLocal`) are reached by `pair-agent-start`,
 `pair-agent-status`, the enable-only `direct-local-network-enable` operation,
 `direct-devices`, `direct-device-revoke`, and the six `browser-invite-*` words (§10.3).
@@ -606,7 +606,7 @@ Successful reads and refusals with a safe reply target use a `stream` envelope o
 Cloud caller 就是發布者本身，沒有別人。
 
 現在一輪會讀，只有四種情況：第一輪；這台機器提交過 task row（broker 的 `TaskListChanged` →
-`internal/transport/http` 的 `noteTaskListChanged` → link 的旗標 → publisher 的 `TaskListMoved`，
+`internal/daemon/assembly_cloud_link.go` 的 `noteTaskListChanged` → link 的旗標 → publisher 的 `TaskListMoved`，
 取走即清掉）；這一輪要把所有東西重新宣告一次（頁面剛打開、relay 清掉過、或線剛回來）；以及
 `cloud.task_list_reread_seconds`（240 秒，與描述的 heartbeat 同一輪）。中間的輪次把上一次讀到的列
 重新投影到「viewer 現在持有哪些 session 列」，因為完成的 task 只在它的 child 分頁還在清單裡時才帶
@@ -952,7 +952,7 @@ table's `wrappers` state what the bridge does around a decoder — the
 `execution_generation` it strips from a session-receipt word, the `machine_id`
 it strips from a content read — and `idempotency` the key every local request
 that is not a GET carries. `go run ./tools/contract-gen` generates a Go decoder
-for every row not marked `hand` (`internal/app/cloudops/zz_decode_generated.go`),
+for every row not marked `hand` (`internal/app/cloudops/zz_decode_*_generated.go`),
 and production serves those words with them; nine words keep a hand-written
 decoder (`dispatch`, `document`, `peer-inbox`, `peer-send`, `push-subscribe`, `resume`,
 `schedule-webhook-bind-v1`, `start` and `video`), each with its reason in the row. A value the answer side reads after
@@ -975,7 +975,7 @@ this machine (`requireLocal`): `pair-agent-start`, `pair-agent-status`,
 `browser-invite-*` words (`start`, `status`, `list`, `decide`, `cancel`, `revoke`).
 `direct-local-network-enable` is enable-only, requires operation permission,
 and preserves the relay for its setting receipt before the browser retries ICE. `TestEveryLocalWordThatNeedsThisMachineSaysSo`
-(`internal/transport/http`) asks every Local word's route as a device paired on
+(`internal/daemon/cloud_local_authority_test.go`) asks every Local word's route as a device paired on
 this machine's own network would, and fails for an unflagged word that is
 refused there and for a flagged one that is not.
 

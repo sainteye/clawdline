@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -69,11 +71,11 @@ func TestIntSessASlowScanDoesNotCostARowItsBrokerTitle(t *testing.T) {
 
 	// The control: on the context the scan has just emptied, this daemon's own
 	// records cannot be read at all. That is the failure being fixed.
-	if _, err := s.ownOverlay(ctx, []ownrecords.Live{daemonports.SessionLive(row)}); err == nil {
+	if _, err := ownOverlay(s, ctx, []ownrecords.Live{daemonports.SessionLive(row)}); err == nil {
 		t.Fatal("the control did not fail: the records were readable on a dead context")
 	}
 
-	snap := s.sessionsPayloadFrom(ctx, inv)
+	snap := sessionsPayloadFrom(s, ctx, inv)
 	if len(snap.Sessions) != 1 {
 		t.Fatalf("the payload carried %d rows", len(snap.Sessions))
 	}

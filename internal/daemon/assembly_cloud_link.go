@@ -5,8 +5,7 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (part *coordinationAssembly) cloudTerminalLine() httptransport.CloudTerminalLine {
-	s := part.server
+func cloudTerminalLine(s *Server) httptransport.CloudTerminalLine {
 	return daemonports.CloudTerminalLineFor(s.cfg.Dir)
 }
 
@@ -17,10 +16,9 @@ func (part *coordinationAssembly) cloudTerminalLine() httptransport.CloudTermina
 //
 // It must return at once — the broker calls it on the goroutine that has just
 // committed — so it looks one key up and hands over a flag.
-func (part *coordinationAssembly) noteTaskListChanged() {
-	s := part.server
-	s.lists().tasks.invalidate()
-	s.workViewerChanged()
+func noteTaskListChanged(s *Server) {
+	lists(s).tasks.invalidate()
+	workViewerChanged(s)
 	line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir)
 	if !ok {
 		return

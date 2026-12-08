@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"encoding/json"
 	"net/http"
@@ -54,7 +56,7 @@ func TestIntSessTheSessionListsProjectKeyIsTheClaimsAnswer(t *testing.T) {
 		cwd    string
 		inside bool
 	}{{repo, true}, {worktree, true}, {sub, true}, {other, false}} {
-		key, ok := s.cachedProjectKey(c.cwd)
+		key, ok := cachedProjectKey(s, c.cwd)
 		if !ok {
 			t.Fatalf("%s: no key", c.cwd)
 		}
@@ -63,7 +65,7 @@ func TestIntSessTheSessionListsProjectKeyIsTheClaimsAnswer(t *testing.T) {
 			t.Errorf("%s: list key %q (project %q), claim accepts %v, want %v", c.cwd, key, want, claim, c.inside)
 		}
 	}
-	if key, ok := s.cachedProjectKey(""); ok || key != "" {
+	if key, ok := cachedProjectKey(s, ""); ok || key != "" {
 		t.Errorf("an unread cwd has a key: %q", key)
 	}
 }
@@ -78,7 +80,7 @@ func TestIntSessBothSessionListsCarryTheProjectKey(t *testing.T) {
 	s := intSessPaneServer(t, &intSessPane{s: item})
 	for _, path := range []string{"/v1/sessions", "/v1/sessions?parts=list"} {
 		rec := httptest.NewRecorder()
-		s.sessions(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, path, nil))
 		var payload struct {
 			Sessions []map[string]any `json:"sessions"`
 		}

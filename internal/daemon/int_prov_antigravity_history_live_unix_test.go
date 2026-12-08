@@ -2,6 +2,8 @@
 
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -78,7 +80,7 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(projects.FixtureEnv, fixture)
-	places := s.listProjectPlaces(nil, 40)
+	places := listProjectPlaces(s, nil, 40)
 	if len(places) != 1 {
 		t.Fatal("isolated workspace unavailable")
 	}
@@ -109,7 +111,7 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 		prompts++
 		bounded, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
-		if _, err := s.actions().Send(bounded, started.ID, text); err != nil {
+		if _, err := actions(s).Send(bounded, started.ID, text); err != nil {
 			t.Fatalf("native send %d failed: %v", prompts, err)
 		}
 	}
@@ -203,7 +205,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(projects.FixtureEnv, fixture)
-	places := s.listProjectPlaces(nil, 40)
+	places := listProjectPlaces(s, nil, 40)
 	if len(places) != 1 {
 		t.Fatal("exact import workspace unavailable")
 	}

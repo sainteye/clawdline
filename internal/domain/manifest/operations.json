@@ -180,7 +180,7 @@
     {"method": "*", "pattern": "/v1/skill/install", "domain": "configops", "policy": "device_default", "scope": "device"},
     {"method": "*", "pattern": "/v1/snippets", "domain": "sessions", "policy": "machine", "scope": "machine"},
     {"method": "*", "pattern": "/v1/snippets/", "domain": "sessions", "policy": "machine", "scope": "machine"},
-    {"method": "*", "pattern": "/v1/squad-packages/", "domain": "squadhttp", "policy": "squad_packages", "scope": "mixed", "write_msg": "This device may read the squad, and not change it."},
+    {"method": "*", "pattern": "/v1/squad-packages/", "domain": "squadhttp", "policy": "squad_packages", "scope": "device", "write_msg": "This device may read the squad, and not change it."},
     {"method": "*", "pattern": "/v1/squad/", "domain": "squadhttp", "policy": "squad", "scope": "mixed", "write_msg": "This device may read the squad, and not change it."},
     {"method": "*", "pattern": "/v1/squad/events", "domain": "squadhttp", "policy": "squad", "scope": "mixed", "write_msg": "This device may read the squad, and not change it."},
     {"method": "*", "pattern": "/v1/squad/events/head", "domain": "squadhttp", "policy": "squad", "scope": "mixed", "write_msg": "This device may read the squad, and not change it."},

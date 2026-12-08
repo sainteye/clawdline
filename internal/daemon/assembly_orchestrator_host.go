@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/limits"
@@ -14,8 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func (part *coordinationAssembly) screen(ctx context.Context) []ownrecords.OnScreen {
-	s := part.server
+func screen(s *Server, ctx context.Context) []ownrecords.OnScreen {
 	if svc := s.sessionService(); svc != nil {
 		return svc.ScreenSessions(ctx)
 	}
@@ -23,38 +23,51 @@ func (part *coordinationAssembly) screen(ctx context.Context) []ownrecords.OnScr
 }
 
 // OrchestratorHostPorts returns callbacks shared with the remaining core handlers.
-func (part *coordinationAssembly) OrchestratorHostPorts() daemonports.OrchestratorHostPorts {
-	s := part.server
+func OrchestratorHostPorts(s *Server) daemonports.OrchestratorHostPorts {
 	return daemonports.OrchestratorHostPorts{
-		Screen: s.screen, FirstTaskPage: func() (contract.TaskList, error) { return s.sessionProducts().TaskList() },
-		PublishedSessions: s.orchestratorPublishedSessions, BoardTitles: s.ownBoardTitles,
-		ItemLandings: s.itemLandings, WorkCloseAmendment: s.brokerWorkCloseAmendment,
-		Quota: func(assistant string, at time.Time) limits.Quota { return s.quotaReader().Quota(assistant, at) },
+		Screen: func(ctx context.Context) []ownrecords.OnScreen {
+			return screen(s, ctx)
+		},
+		FirstTaskPage: func() (contract.TaskList, error) { return sessionProducts(s).TaskList() },
+		PublishedSessions: func(ctx context.Context, inv session.Inventory) daemonports.PublishedSessions {
+			return orchestratorPublishedSessions(s, ctx, inv)
+		},
+		BoardTitles: func(ctx context.Context, lives []ownrecords.Live, known []orchestrator.RootAssignment) []ownrecords.BoardTitle {
+			return ownBoardTitles(s, ctx, lives, known)
+		},
+		ItemLandings: func(w http.ResponseWriter, r *http.Request, id string) {
+			itemLandings(s, w, r, id)
+		},
+		WorkCloseAmendment: func(w http.ResponseWriter, r *http.Request, id string) {
+			brokerWorkCloseAmendment(s, w, r, id)
+		},
+		Quota: func(assistant string, at time.Time) limits.Quota { return quotaReader(s).Quota(assistant, at) },
 		SettleAssignments: func(ctx context.Context) {
-			if settle := s.workHooks().SettleAwaitedAssignments; settle != nil {
+			if settle := workHooks(s).SettleAwaitedAssignments; settle != nil {
 				settle(ctx)
 			}
 		},
-		RunScheduledCloses: s.runScheduledCloses,
+		RunScheduledCloses: func(ctx context.Context, tick time.Duration) {
+			runScheduledCloses(s, ctx, tick)
+		},
 		RunWorkAutoClose: func(ctx context.Context, tick time.Duration) {
-			if run := s.workHooks().RunAutoClose; run != nil {
+			if run := workHooks(s).RunAutoClose; run != nil {
 				run(ctx, tick)
 			}
 		},
 		SendGateFeedback: func(ctx context.Context, target, body string) error {
-			_, err := s.actions().SendIfIdle(ctx, target, body)
+			_, err := actions(s).SendIfIdle(ctx, target, body)
 			return err
 		},
 		GateOwnerLive: func(ctx context.Context, target string) bool {
-			_, err := s.actions().Find(ctx, target)
+			_, err := actions(s).Find(ctx, target)
 			return err == nil
 		},
 	}
 }
 
-func (part *coordinationAssembly) orchestratorPublishedSessions(ctx context.Context, inv session.Inventory) daemonports.PublishedSessions {
-	s := part.server
-	snap := s.sessionsPayloadFrom(ctx, inv)
+func orchestratorPublishedSessions(s *Server, ctx context.Context, inv session.Inventory) daemonports.PublishedSessions {
+	snap := sessionsPayloadFrom(s, ctx, inv)
 	out := daemonports.PublishedSessions{At: snap.At, Rows: make([]daemonports.PublishedSession, 0, len(snap.Sessions))}
 	for _, row := range snap.Sessions {
 		out.Rows = append(out.Rows, daemonports.PublishedSession{SessionRow: row.SessionRow, PersonNeeded: row.WorkPersonNeeded})
@@ -63,47 +76,41 @@ func (part *coordinationAssembly) orchestratorPublishedSessions(ctx context.Cont
 }
 
 // SetOrchestratorBroker connects the broker to core callers during daemon construction.
-func (part *coordinationAssembly) SetOrchestratorBroker(b *orchestrator.Broker) {
-	s := part.server
+func SetOrchestratorBroker(s *Server, b *orchestrator.Broker) {
 	s.broker = b
 }
 
-func (part *coordinationAssembly) tasksPayload(ctx context.Context, cursor, limit int) (contract.TaskList, error) {
-	s := part.server
-	if page := s.orchestratorHooks().TaskPage; page != nil {
+func tasksPayload(s *Server, ctx context.Context, cursor, limit int) (contract.TaskList, error) {
+	if page := orchestratorHooks(s).TaskPage; page != nil {
 		return page(ctx, cursor, limit)
 	}
 	return contract.TaskList{}, errOrchestratorRecordsUnavailable
 }
 
-func (part *coordinationAssembly) ownOverlay(ctx context.Context, lives []ownrecords.Live) (ownrecords.Own, error) {
-	s := part.server
-	if read := s.orchestratorHooks().OwnOverlay; read != nil {
+func ownOverlay(s *Server, ctx context.Context, lives []ownrecords.Live) (ownrecords.Own, error) {
+	if read := orchestratorHooks(s).OwnOverlay; read != nil {
 		return read(ctx, lives)
 	}
 	return ownrecords.Own{}, errOrchestratorRecordsUnavailable
 }
 
-func (part *coordinationAssembly) ownOverlayOf(ctx context.Context, lives []ownrecords.Live, tasks []orchestrator.Record,
+func ownOverlayOf(s *Server, ctx context.Context, lives []ownrecords.Live, tasks []orchestrator.Record,
 	unreadable []orchestrator.Unreadable, readErr error) (ownrecords.Own, error) {
-	s := part.server
-	if read := s.orchestratorHooks().OwnOverlayOf; read != nil {
+	if read := orchestratorHooks(s).OwnOverlayOf; read != nil {
 		return read(ctx, lives, tasks, unreadable, readErr)
 	}
 	return ownrecords.Own{}, errOrchestratorRecordsUnavailable
 }
 
-func (part *coordinationAssembly) lifecycleEvidence() projects.TaskEvidence {
-	s := part.server
-	if read := s.orchestratorHooks().LifecycleEvidence; read != nil {
+func lifecycleEvidence(s *Server) projects.TaskEvidence {
+	if read := orchestratorHooks(s).LifecycleEvidence; read != nil {
 		return read()
 	}
 	return projects.TaskEvidence{}
 }
 
-func (part *coordinationAssembly) taskProjectDirs() []string {
-	s := part.server
-	if read := s.orchestratorHooks().TaskProjectDirs; read != nil {
+func taskProjectDirs(s *Server) []string {
+	if read := orchestratorHooks(s).TaskProjectDirs; read != nil {
 		return read()
 	}
 	return nil

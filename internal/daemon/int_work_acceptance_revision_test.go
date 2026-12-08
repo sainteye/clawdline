@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -54,7 +56,7 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	}
 	baseline := func() {
 		t.Helper()
-		got, err := s.workV2().Item(context.Background(), item.ID)
+		got, err := workV2(s.Server).Item(context.Background(), item.ID)
 		if err != nil || got.Item.AcceptanceVersion != item.AcceptanceVersion || got.Item.AcceptanceCriteria != item.AcceptanceCriteria {
 			t.Fatalf("refusal mutated acceptance: %+v %v", got.Item, err)
 		}
@@ -62,16 +64,16 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	// Run clocks are injected solely in this isolated daemon. A phase or
 	// condition update after a valid message must not make it stale.
 	issueAt := time.Unix(item.UpdatedAt+3, 0)
-	s.runs().Now = func() time.Time { return issueAt }
+	runs(s.Server).Now = func() time.Time { return issueAt }
 	valid := intWorkIssueTestRun(t, s, p, "Please revise the acceptance of this Issue to require a published note")
 	invalid := intWorkIssueTestRun(t, s, p, "What is the weather today?")
 	foreign := intWorkIssueTestRun(t, s, p, "Revise acceptance for 00000000-0000-4000-8000-000000000099")
-	s.runs().Now = func() time.Time { return time.Now() }
+	runs(s.Server).Now = func() time.Time { return time.Now() }
 	// This status write happens after the instruction. It changes the item
 	// timestamp and version, but not the acceptance version's source time.
-	s.workV2().Now = func() time.Time { return issueAt.Add(time.Second) }
+	workV2(s.Server).Now = func() time.Time { return issueAt.Add(time.Second) }
 	blocked := work.ConditionBlocked
-	status, err := s.workV2().Edit(context.Background(), item.ID, app.EditWorkV2{ExpectedVersion: item.Version,
+	status, err := workV2(s.Server).Edit(context.Background(), item.ID, app.EditWorkV2{ExpectedVersion: item.Version,
 		OwnerSession: owner, Actor: owner, Condition: &blocked}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -81,20 +83,20 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	otherSession.ID = "pane-other"
 	otherSession.ConversationID = "10000000-0000-4000-8000-000000000098"
 	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s, otherSession} }
-	otherRun, err := s.runs().Issue(context.Background(), otherSession, "local", "Revise acceptance of this Issue")
+	otherRun, err := runs(s.Server).Issue(context.Background(), otherSession, "local", "Revise acceptance of this Issue")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A current message to the other Session that does not name the item.
-	s.runs().Now = func() time.Time { return issueAt }
-	otherImplicit, err := s.runs().Issue(context.Background(), otherSession, "local",
+	runs(s.Server).Now = func() time.Time { return issueAt }
+	otherImplicit, err := runs(s.Server).Issue(context.Background(), otherSession, "local",
 		"Please revise the acceptance of this Issue to require a published note")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.runs().Now = func() time.Time { return time.Now().Add(-25 * time.Hour) }
+	runs(s.Server).Now = func() time.Time { return time.Now().Add(-25 * time.Hour) }
 	expired := intWorkIssueTestRun(t, s, p, "Revise acceptance of this Issue")
-	s.runs().Now = func() time.Time { return time.Now() }
+	runs(s.Server).Now = func() time.Time { return time.Now() }
 	cases := []struct{ name, body, code string }{
 		{"no run", intWorkRevisionBody(item.Version, owner, "", "new"), "run_unknown"},
 		{"other session run", intWorkRevisionBody(item.Version, owner, otherRun.ID, "new"), "run_other_session"},
@@ -116,9 +118,9 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 		})
 	}
 	// A message from before the current contract cannot authorize it.
-	s.runs().Now = func() time.Time { return time.Unix(item.CreatedAt-2, 0) }
+	runs(s.Server).Now = func() time.Time { return time.Unix(item.CreatedAt-2, 0) }
 	old := intWorkIssueTestRun(t, s, p, "Revise the acceptance of this Issue")
-	s.runs().Now = func() time.Time { return time.Now() }
+	runs(s.Server).Now = func() time.Time { return time.Now() }
 	if rec := request(intWorkRevisionBody(item.Version, owner, old, "new"), "revision-old"); code(rec) != "run_before_acceptance" {
 		t.Fatalf("old run: %d %s", rec.Code, rec.Body)
 	}
@@ -154,7 +156,7 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	if code(reusedRun) != "run_before_acceptance" {
 		t.Fatalf("run predating revised contract: %d %s", reusedRun.Code, reusedRun.Body)
 	}
-	got, err := s.workV2().Item(context.Background(), item.ID)
+	got, err := workV2(s.Server).Item(context.Background(), item.ID)
 	if err != nil || got.Item.AcceptanceCriteria != revised.Item.AcceptanceCriteria {
 		t.Fatalf("final: %+v %v", got.Item, err)
 	}

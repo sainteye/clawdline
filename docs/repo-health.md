@@ -96,8 +96,8 @@ and it already does what G1 needs:
 
 - Note kinds, and 2–4 `{label, draft}` options only on `answer`: `internal/app/human_interventions.go:127-151`.
 - A tapped reply is sent as a conversation message through `POST /v1/sessions/{id}/send`
-  (`docs/human-interventions.md:11`). That route is the only one that **issues a run**, the proof
-  that the person said something (`internal/transport/http/runs.go:20-24`).
+  (`docs/human-interventions.md:11`). On a successful send, `personWrote` issues a run as proof
+  that the person said something (`internal/daemon/assembly_session_action_ports.go`).
 - With that run, the conductor may create the approved Board items, because the person's own message
   asked for them (`clawdline guide board`). A Note marked handled by hand sends nothing and
   authorizes nothing.
@@ -114,18 +114,18 @@ The person asked for a run to start from one action in Clawdline. Here is what t
 
 | Path | Evidence |
 |---|---|
-| `clawdline dispatch --persona <id>` (a child) | flag at `cmd/clawdline/dispatch.go:115`, checked at `:203-207`, written into `task.json` at `:479-480`; admitted by `internal/app/orchestrator/draft.go:88,99-113` |
-| A Root assignment with a persona | `RootAssignmentRequest.Persona` at `internal/app/orchestrator/handoffs.go:664`; `ASSIGNMENT.md` gets a persona section at `:775-788`; route body at `internal/transport/http/handoffs.go:95` |
-| A Board item assigned to a new Session with a persona | `POST /v1/work/v2/items/<id>/assign` takes `persona` (`internal/transport/http/work_v2.go:1942-1944`) and opens a Root assignment with it (`:2229-2231`); the console sends it from "assign to new Session" (`web/console/src/pages/work/api.ts:543-550`) |
-| An Epic owner assigning its children with personas | `workV2EpicAssignRequest.Persona` (`internal/transport/http/work_v2.go:3484-3491`); at most 32 children (`internal/domain/work/v2.go:770`), Feature or Issue only (`internal/app/epic_children.go:23`) |
+| `clawdline dispatch --persona <id>` (a child) | Flag and request in `cmd/clawdline/dispatch.go`, admitted by `internal/app/orchestrator/dispatchsvc/draft.go` |
+| A Root assignment with a persona | `RootAssignmentRequest.Persona` in `internal/app/orchestrator/brokerstate/handoffs.go`; the route decodes it in `internal/daemon/orchestratorhttp/handoffs.go`. `AssignmentBrief` includes it in `ASSIGNMENT.md` (`internal/app/orchestrator/dispatchsvc/assignments.go`), and `OpenSession` passes it to launch (`internal/app/orchestrator/dispatchsvc/handoffs.go`). |
+| A Board item assigned to a new Session with a persona | `POST /v1/work/v2/items/<id>/assign` takes `persona` in `internal/daemon/workv2/work_v2_person_writes.go`. `assignWorkV2NewSession` opens a Root assignment with it (`internal/daemon/workv2/work_v2_assign.go`), and the console sends it via `assignNewWorkV2` (`web/console/src/pages/work/api.ts`). |
+| An Epic owner assigning its children with personas | `workV2EpicAssignRequest.Persona` (`internal/daemon/workv2/work_v2_agent.go`), up to 32 Feature or Issue children (`internal/app/epic_children.go`) |
 
-The persona reaches the system prompt through a squad launch (`internal/app/orchestrator/squad_launch.go:65-84`
-→ `internal/adapters/squadfiles/launch.go:94-220`), passed to Claude as `--append-system-prompt-file`
-(`internal/adapters/projects/launch.go:276-290`).
+The persona reaches the system prompt through a squad launch (`internal/app/orchestrator/dispatchsvc/squad_launch.go`
+and `internal/adapters/squadfiles/launch.go`). Claude receives it through `--append-system-prompt-file`
+(`internal/adapters/projects/launch.go`).
 
 **What does not exist is a pipeline.** Each dispatch stands alone. A task graph only refuses a node
 whose dependencies are unfinished, and something still has to dispatch each node
-(`internal/app/orchestrator/graphs.go:14-46,335-384`). A child cannot dispatch
+(`internal/app/orchestrator/outboxsvc/graphs.go`). A child cannot dispatch
 (`clawdline guide child`). Long-running orchestration therefore belongs to a **Root**, and the Root
 that fits is an **Epic owner**. That is exactly what the `zero-review-lead` persona was written for:
 it "owns a review Epic, assembles role reviewers, and turns their evidence into a target design"
@@ -151,7 +151,7 @@ What B's single call does, in order:
 2. Creates an Epic in the Project, titled `Governance review <date>`. Its description is the fixed
    brief, plus the snapshot path and the previous run's id.
 3. Assigns it to a new Session with persona `zero-review-lead`, through the same code path as the
-   Board's "assign to new Session" (`internal/transport/http/work_v2.go:2229`).
+   Board's "assign to new Session" (`internal/daemon/workv2/work_v2_assign.go`, `assignWorkV2NewSession`).
 
 The person is the one who presses the button, so the Epic is theirs. No Session files a card on its
 own initiative.
@@ -169,8 +169,8 @@ commit therefore gives the same snapshot, and other sessions' uncommitted edits 
 **Exclusions, in order:**
 
 1. Files with the Go generated-code header `^// Code generated .* DO NOT EDIT\.$`. This is the Go
-   convention; both of our generated files carry it (`internal/contract/zz_generated.go:1`,
-   `web/contract/src/generated.ts:1`).
+   convention. The generated contract files carry it (`internal/contract/zz_generated_*.go`,
+   `web/contract/src/generated/*.ts`).
 2. `.gitattributes` `linguist-generated` / `linguist-vendored` attributes, if any. This repository
    has no `.gitattributes`.
 3. The per-project config (§8).

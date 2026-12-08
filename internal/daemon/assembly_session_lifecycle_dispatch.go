@@ -14,8 +14,7 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (part *sessionAssembly) agentSessions(w http.ResponseWriter, r *http.Request, parts []string) {
-	s := part.server
+func agentSessions(s *Server, w http.ResponseWriter, r *http.Request, parts []string) {
 	if s.lifecycle == nil {
 		httptransport.WriteNoSuchRoute(w, r)
 		return
@@ -23,8 +22,7 @@ func (part *sessionAssembly) agentSessions(w http.ResponseWriter, r *http.Reques
 	s.lifecycle.AgentSessions(w, r, parts)
 }
 
-func (part *sessionAssembly) refuseOrdinaryShell(w http.ResponseWriter, r *http.Request) bool {
-	s := part.server
+func refuseOrdinaryShell(s *Server, w http.ResponseWriter, r *http.Request) bool {
 	if s.lifecycle == nil {
 		httptransport.WriteNoSuchRoute(w, r)
 		return true
@@ -32,8 +30,7 @@ func (part *sessionAssembly) refuseOrdinaryShell(w http.ResponseWriter, r *http.
 	return s.lifecycle.RefuseOrdinaryShell(w, r)
 }
 
-func (part *sessionAssembly) sessionCallbackOutput(w http.ResponseWriter, r *http.Request, sessionID, shellID string) {
-	s := part.server
+func sessionCallbackOutput(s *Server, w http.ResponseWriter, r *http.Request, sessionID, shellID string) {
 	if s.lifecycle == nil {
 		httptransport.WriteNoSuchRoute(w, r)
 		return
@@ -41,8 +38,7 @@ func (part *sessionAssembly) sessionCallbackOutput(w http.ResponseWriter, r *htt
 	s.lifecycle.SessionCallbackOutput(w, r, sessionID, shellID)
 }
 
-func (part *sessionAssembly) brokerWorkCloseAmendment(w http.ResponseWriter, r *http.Request, id string) {
-	s := part.server
+func brokerWorkCloseAmendment(s *Server, w http.ResponseWriter, r *http.Request, id string) {
 	if s.lifecycle == nil {
 		httptransport.WriteNoSuchRoute(w, r)
 		return
@@ -52,8 +48,7 @@ func (part *sessionAssembly) brokerWorkCloseAmendment(w http.ResponseWriter, r *
 
 type agentCloseRefusal struct{ code string }
 
-func (part *sessionAssembly) agentAuditClose(ctx context.Context, caller, terminal string) (daemonports.WorkCloseAudit, *agentCloseRefusal) {
-	s := part.server
+func agentAuditClose(s *Server, ctx context.Context, caller, terminal string) (daemonports.WorkCloseAudit, *agentCloseRefusal) {
 	if s.lifecycle == nil {
 		return daemonports.WorkCloseAudit{}, &agentCloseRefusal{code: "closeability_unknown"}
 	}
@@ -64,140 +59,111 @@ func (part *sessionAssembly) agentAuditClose(ctx context.Context, caller, termin
 	return audit, nil
 }
 
-func (part *sessionAssembly) closeBotRoot(ctx context.Context, a orchestrator.RootAssignment) error {
-	s := part.server
+func closeBotRoot(s *Server, ctx context.Context, a orchestrator.RootAssignment) error {
 	if s.lifecycle == nil {
 		return &orchestrator.BotRootCloseRefusal{Code: "closeability_unknown"}
 	}
 	return s.lifecycle.CloseBotRoot(ctx, a)
 }
 
-func (part *sessionAssembly) cancelBotRoot(ctx context.Context, a orchestrator.RootAssignment, reason string) error {
-	s := part.server
+func cancelBotRoot(s *Server, ctx context.Context, a orchestrator.RootAssignment, reason string) error {
 	if s.lifecycle == nil {
 		return &orchestrator.BotRootCloseRefusal{Code: "closeability_unknown"}
 	}
 	return s.lifecycle.CancelBotRoot(ctx, a, reason)
 }
 
-func (part *sessionAssembly) closeBotChild(ctx context.Context, r orchestrator.Record) error {
-	s := part.server
+func closeBotChild(s *Server, ctx context.Context, r orchestrator.Record) error {
 	if s.lifecycle == nil {
 		return &orchestrator.BotRootCloseRefusal{Code: "closeability_unknown"}
 	}
 	return s.lifecycle.CloseBotChild(ctx, r)
 }
 
-func (part *sessionAssembly) runScheduledCloses(ctx context.Context, tick time.Duration) {
-	s := part.server
+func runScheduledCloses(s *Server, ctx context.Context, tick time.Duration) {
 	if s.lifecycle != nil {
 		s.lifecycle.RunScheduledCloses(ctx, tick)
 	}
 }
 
-func (part *sessionAssembly) recordCloseEvent(ctx context.Context, kind, terminal string, payload map[string]any) {
-	s := part.server
+func recordCloseEvent(s *Server, ctx context.Context, kind, terminal string, payload map[string]any) {
 	if s.lifecycle != nil {
 		s.lifecycle.RecordCloseEvent(ctx, kind, terminal, payload)
 	}
 }
 
-func (part *sessionAssembly) scheduledClosesReading() capacity.Reading {
-	s := part.server
+func scheduledClosesReading(s *Server) capacity.Reading {
 	if s.lifecycle == nil {
 		return capacity.Reading{Known: true, Note: "in memory; a restart drops them"}
 	}
 	return s.lifecycle.ScheduledClosesReading()
 }
 
-func (part *sessionAssembly) stopHeavyCallbacks(ctx context.Context, row session.Session, actor string) {
-	s := part.server
+func stopHeavyCallbacks(s *Server, ctx context.Context, row session.Session, actor string) {
 	if s.lifecycle != nil {
 		s.lifecycle.StopHeavyCallbacks(ctx, row, actor)
 	}
 }
 
-func (part *sessionAssembly) runningHeavyCallback(ctx context.Context) (string, *contract.SessionHeavyWork, map[string]daemonports.HeavySlotPlace) {
-	s := part.server
+func runningHeavyCallback(s *Server, ctx context.Context) (string, *contract.SessionHeavyWork, map[string]daemonports.HeavySlotPlace) {
 	if s.lifecycle == nil {
 		return "", nil, nil
 	}
 	return s.lifecycle.RunningHeavyCallback(ctx)
 }
 
-func (part *sessionAssembly) callbackShells(records []orchestrator.Record, bad []orchestrator.Unreadable, err error,
+func callbackShells(s *Server, records []orchestrator.Record, bad []orchestrator.Unreadable, err error,
 	places map[string]daemonports.HeavySlotPlace) (map[string][]contract.SessionShell, bool) {
-	s := part.server
 	if s.lifecycle == nil {
 		return nil, false
 	}
 	return s.lifecycle.CallbackShells(records, bad, err, places)
 }
 
-type launchHoldHooks struct {
-	opened func(string)
-	count  func() int
-}
-
-func (part *sessionAssembly) launchHolds() launchHoldHooks {
-	s := part.server
-	if s.lifecycle == nil {
-		return launchHoldHooks{opened: func(string) {}, count: func() int { return 0 }}
-	}
-	return launchHoldHooks{opened: s.lifecycle.NoteLaunch, count: s.lifecycle.LaunchHoldCount}
-}
-
-func (part *sessionAssembly) cloudExecutionMachine() string {
-	s := part.server
+func cloudExecutionMachine(s *Server) string {
 	if line, ok := httptransport.RegisteredCloudLine(s.cfg.Dir); ok {
 		return line.(httptransport.CloudLine).Status().MachineID
 	}
 	return ""
 }
 
-func (part *sessionAssembly) executionMachine() string {
-	s := part.server
+func executionMachine(s *Server) string {
 	if s.lifecycle == nil {
-		return s.cloudExecutionMachine()
+		return cloudExecutionMachine(s)
 	}
 	return s.lifecycle.ExecutionMachine()
 }
 
-func (part *sessionAssembly) executionMemoReading() (int, int64) {
-	s := part.server
+func executionMemoReading(s *Server) (int, int64) {
 	if s.lifecycle == nil {
 		return 0, 0
 	}
 	return s.lifecycle.ExecutionMemoReading()
 }
 
-func (part *sessionAssembly) observeExecutions(ctx context.Context, inv session.Inventory,
+func observeExecutions(s *Server, ctx context.Context, inv session.Inventory,
 	items []session.Session, lives []ownrecords.Live) map[string]string {
-	s := part.server
 	if s.lifecycle == nil {
 		return nil
 	}
 	return s.lifecycle.ObserveExecutions(ctx, inv, items, lives)
 }
 
-func (part *sessionAssembly) AdmitExecutionTarget(ctx context.Context, machine, id, expected string) error {
-	s := part.server
+func (s *Server) AdmitExecutionTarget(ctx context.Context, machine, id, expected string) error {
 	if s.lifecycle == nil {
 		return &daemonports.ExecutionRefusal{Code: "execution_check_unavailable"}
 	}
 	return s.lifecycle.AdmitExecutionTarget(ctx, machine, id, expected)
 }
 
-func (part *sessionAssembly) admitPinnedSessionRequest(w http.ResponseWriter, r *http.Request) bool {
-	s := part.server
+func admitPinnedSessionRequest(s *Server, w http.ResponseWriter, r *http.Request) bool {
 	if s.lifecycle == nil {
-		return s.admitPinnedTarget(w, r, "")
+		return admitPinnedTarget(s, w, r, "")
 	}
 	return s.lifecycle.AdmitPinnedSessionRequest(w, r)
 }
 
-func (part *sessionAssembly) admitPinnedTarget(w http.ResponseWriter, r *http.Request, id string) bool {
-	s := part.server
+func admitPinnedTarget(s *Server, w http.ResponseWriter, r *http.Request, id string) bool {
 	if s.lifecycle != nil {
 		return s.lifecycle.AdmitPinnedTarget(w, r, id)
 	}

@@ -47,7 +47,7 @@ func intSessGapServer(t *testing.T) *Server {
 // source that lists the row (D05 ③).
 func TestIntSessAWindowITermCannotReadDoesNotMakeEveryRowUnknown(t *testing.T) {
 	s := intSessGapServer(t)
-	snap := s.sessionsPayloadFrom(context.Background(), intSessOneBlindWindow())
+	snap := sessionsPayloadFrom(s, context.Background(), intSessOneBlindWindow())
 	if len(snap.Sessions) != 2 {
 		t.Fatalf("the payload carried %d rows", len(snap.Sessions))
 	}
@@ -77,7 +77,7 @@ func TestIntSessAProcessOnlyRowStaysCurrentWhenITermFails(t *testing.T) {
 	inv := intSessOneBlindWindow()
 	inv.Sessions = []session.Session{{ID: "ttys011", TTY: "ttys011", Backend: session.BackendITerm,
 		Assistant: session.AssistantClaude, PID: 4244, State: session.StateUnknown}}
-	snap := s.sessionsPayloadFrom(context.Background(), inv)
+	snap := sessionsPayloadFrom(s, context.Background(), inv)
 	if len(snap.Sessions) != 1 {
 		t.Fatalf("rows = %d", len(snap.Sessions))
 	}
@@ -95,14 +95,14 @@ func TestIntSessAProcessOnlyRowStaysCurrentWhenITermFails(t *testing.T) {
 func TestIntSessSessionDirectTodoAppearsAndClearsInCloseEvidence(t *testing.T) {
 	s := intSessGapServer(t)
 	ctx := context.Background()
-	rows, err := s.workV2().CreateSessionTodos(ctx, app.NewSessionTodosV2{
+	rows, err := workV2(s).CreateSessionTodos(ctx, app.NewSessionTodosV2{
 		SessionID: "conv-tmux", Texts: []string{"finish the work"},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	hasTodo := func() bool {
-		for _, row := range s.sessionsPayloadFrom(ctx, intSessOneBlindWindow()).Sessions {
+		for _, row := range sessionsPayloadFrom(s, ctx, intSessOneBlindWindow()).Sessions {
 			if row.ID != "%8" {
 				continue
 			}
@@ -117,7 +117,7 @@ func TestIntSessSessionDirectTodoAppearsAndClearsInCloseEvidence(t *testing.T) {
 	if !hasTodo() {
 		t.Fatal("an open Session to-do did not reach closeability")
 	}
-	if _, err := s.workV2().CompleteDirectTodo(ctx, rows[0].ID, "conv-tmux", "conv-tmux", false, nil); err != nil {
+	if _, err := workV2(s).CompleteDirectTodo(ctx, rows[0].ID, "conv-tmux", "conv-tmux", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if hasTodo() {
@@ -129,7 +129,7 @@ func TestIntSessSessionDirectTodoAppearsAndClearsInCloseEvidence(t *testing.T) {
 // instead of asking iTerm2 by hand.
 func TestIntSessTheSnapshotSaysWhichWindowWouldNotOpen(t *testing.T) {
 	s := intSessGapServer(t)
-	snap := s.sessionsPayloadFrom(context.Background(), intSessOneBlindWindow())
+	snap := sessionsPayloadFrom(s, context.Background(), intSessOneBlindWindow())
 	var seen bool
 	for _, src := range snap.Scan.Sources {
 		if src.Source != "iterm" {
@@ -153,7 +153,7 @@ func TestIntSessTheSnapshotSaysWhichWindowWouldNotOpen(t *testing.T) {
 
 func TestIntSessTheSnapshotCarriesAWholeSourceFailureReason(t *testing.T) {
 	s := intSessGapServer(t)
-	snap := s.sessionsPayloadFrom(context.Background(), intSessOneBlindWindow())
+	snap := sessionsPayloadFrom(s, context.Background(), intSessOneBlindWindow())
 	if len(snap.Scan.Notes) != 1 || !strings.Contains(snap.Scan.Notes[0], "apple event failed") {
 		t.Fatalf("scan notes = %v", snap.Scan.Notes)
 	}
@@ -173,7 +173,7 @@ func TestIntSessSnapshotCarriesBatchAndRowReadingAge(t *testing.T) {
 		ObservedAt: observed, Provenance: "iterm", Freshness: session.FreshnessUnverified,
 	}
 
-	snap := s.sessionsPayloadFrom(context.Background(), inv)
+	snap := sessionsPayloadFrom(s, context.Background(), inv)
 	if snap.Scan.Source == nil || snap.Scan.Source.Freshness != "unverified" || snap.Scan.Source.ObservedAt != observed.Unix() {
 		t.Fatalf("batch source = %+v", snap.Scan.Source)
 	}

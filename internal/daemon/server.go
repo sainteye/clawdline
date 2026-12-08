@@ -3,21 +3,27 @@ package daemon
 
 import (
 	"context"
+	"net/http"
 	"os"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/apiperfstore"
 	"github.com/sainteye/clawdline/internal/adapters/bootid"
 	"github.com/sainteye/clawdline/internal/adapters/clauderemote"
 	"github.com/sainteye/clawdline/internal/adapters/desktop"
 	"github.com/sainteye/clawdline/internal/adapters/gocache"
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/refusalmetricsstore"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
+	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/antigravity"
 	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
@@ -36,6 +42,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
 	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -63,7 +70,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 	browser := browserhttp.New(cfg)
 	ag := antigravity.New(cfg, daemonports.SettingsFile(cfg.Dir))
 	jira := NewJiraAdapter(cfg.Dir)
-	projects, err := projectsops.New(projectsops.Options{
+	projectOps, err := projectsops.New(projectsops.Options{
 		StateDir:    cfg.Dir,
 		Jira:        jira,
 		CodeGraph:   NewCodeGraphFactory(cfg.Dir),
@@ -88,12 +95,12 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 	bots := projectassistants.New(cfg)
 	work := workv2.New(cfg.Dir)
 	lifecycle := sessionlifecycle.New()
-	wireCapacityAreas(observe, bots, work, sess, sessFeat, voice, ag, comp, squads, browser, orch, cloud, projects, configs)
+	wireCapacityAreas(observe, bots, work, sess, sessFeat, voice, ag, comp, squads, browser, orch, cloud, projectOps, configs)
 	srv, err := newAssembly(cfg, &featureBindings{
 		projectAssistants: bots, work: work.TransportHooks(), sessions: sess,
 		schedules: sched, computer: comp, sessionFeatures: sessFeat.Hooks(),
 		startVoiceWork: voice.StartVoiceWork, antigravity: ag, browser: browser,
-		observability: observe, orchestrator: orch.TransportHooks(), projectsOps: projects, configOps: configs.Hooks(),
+		observability: observe, orchestrator: orch.TransportHooks(), projectsOps: projectOps, configOps: configs.Hooks(),
 		updateCheckerFactory: func(webRoot string) daemonports.UpdateCheckerPort { return updatecheck.New(webRoot) },
 	})
 	if err != nil {
@@ -129,18 +136,22 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		httptransport.WithRouteModule(observe),
 		httptransport.WithBackgroundHook(observe.RunUpdateCheck),
 		httptransport.WithRouteModule(orch),
-		httptransport.WithHealthHook(srv.CapacityHealth),
+		httptransport.WithHealthHook(func(h *contract.Health) {
+			CapacityHealth(srv, h)
+		}),
 		httptransport.WithHealthHook(orch.PopulateHealth),
 		httptransport.WithRouteModule(cloud),
 		httptransport.WithBackgroundHook(cloud.MaintainPeerStore),
 		httptransport.WithCloseHook("cloud", cloud.Close),
-		httptransport.WithRouteModule(projects),
-		httptransport.WithBackgroundHook(projects.MaintainProjectMemory),
+		httptransport.WithRouteModule(projectOps),
+		httptransport.WithBackgroundHook(projectOps.MaintainProjectMemory),
 		httptransport.WithRouteModule(configs),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
 		httptransport.WithEventSources(httptransport.EventSources{
-			Sessions: srv.sessionEventSource,
+			Sessions: func() httptransport.SessionEventSource {
+				return sessionEventSource(srv)
+			},
 			Progress: func() httptransport.ProgressSource {
 				if srv.broker == nil {
 					return nil
@@ -155,106 +166,144 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		}
 	}
 	srv.configureInventory()
-	observe.Capacity().BindRuntime(srv.observabilityCapacityRuntime())
-	squadCore := &squadhttp.Core{Store: srv.Store(), PlaceList: srv.ListedPlaces}
-	srv.BindSquadRuntime(squadCore)
-	broker := orch.NewBroker(srv.Store(), cfg.Dir, cfg.Port, srv.BindOrchestratorPorts)
-	srv.SetOrchestratorBroker(broker)
-	lifecycle.BindRuntime(srv.SessionLifecycleRuntime())
+	observe.Capacity().BindRuntime(observabilityCapacityRuntime(srv))
+	squadCore := &squadhttp.Core{Store: srv.store, PlaceList: func(ctx context.Context) []projects.Place {
+		return ListedPlaces(srv, ctx)
+	}}
+	BindSquadRuntime(srv, squadCore)
+	broker := orch.NewBroker(srv.store, cfg.Dir, cfg.Port, func(b *orchestrator.Broker) {
+		BindOrchestratorPorts(srv, b)
+	})
+	SetOrchestratorBroker(srv, broker)
+	lifecycle.BindRuntime(SessionLifecycleRuntime(srv))
 	orch.BindRuntime(orchestratorhttp.Runtime{
-		OrchestratorHostPorts: srv.OrchestratorHostPorts(),
-		Broker:                broker, Store: srv.Store(), StateDir: cfg.Dir,
-		StartedAt: daemonports.OrchestratorStartedAt(), Runs: srv.OrchestratorRuns(),
-		Reading: srv.Reading, FreshReading: srv.OrchestratorFreshReading,
-		SessionSubroute: srv.ServeOrchestratorSessionSubroute, NameHandoff: srv.NameOrchestratorHandoff,
-		OpenMachineSession: srv.OpenMachineSession, TreeBytes: gocache.TreeBytes,
+		OrchestratorHostPorts: OrchestratorHostPorts(srv),
+		Broker:                broker, Store: srv.store, StateDir: cfg.Dir,
+		StartedAt: daemonports.OrchestratorStartedAt(), Runs: OrchestratorRuns(srv),
+		Reading: srv.Reading, FreshReading: srv.freshReading,
+		SessionSubroute: func(w http.ResponseWriter, r *http.Request, id string, action string) {
+			ServeOrchestratorSessionSubroute(srv, w, r, id, action)
+		},
+		NameHandoff: func(h orchestrator.Handoff) {
+			NameOrchestratorHandoff(srv, h)
+		},
+		OpenMachineSession: func(ctx context.Context, inv session.Inventory, workspace string, assistant string) (app.Started, error) {
+			return OpenMachineSession(srv, ctx, inv, workspace, assistant)
+		},
+		TreeBytes: gocache.TreeBytes,
 	})
 	sessFeat.BindRuntime(SessionFeaturesRuntimeFor(srv))
-	srv.ObserveSessionRecaps(sessFeat.Recaps().Observe)
+	ObserveSessionRecaps(srv, sessFeat.Recaps().Observe)
 	bindAntigravityRuntime(ag, srv)
-	projects.BindRuntime(srv.ProjectsOpsRuntime())
+	projectOps.BindRuntime(ProjectsOpsRuntime(srv))
 	sess.BindRuntime(SessionRuntimeFor(srv))
 	bots.BindRuntime(projectassistants.Runtime{
-		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: projects.Icons(), Thumbs: sess.ArtifactThumbnails(),
-		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: reports,
-		FreshReading: srv.FreshReading, RecentPlaces: srv.RecentProjectPlaces, ProjectRegistry: srv.ProjectRegistry, SquadCatalog: squadCore.Catalog,
-		OwnedAgent: srv.OwnedAgent, ModelOffered: srv.ModelOffered, ReleaseStatus: srv.ReleaseStatus,
+		Store: srv.store, Broker: broker, Icons: projectOps.Icons(), Thumbs: sess.ArtifactThumbnails(),
+		Memory: ProjectMemory(srv), Quotas: QuotaReader(srv), Browser: BrowserRuntime(srv), Computer: ComputerRuntime(srv), TurnReports: reports,
+		FreshReading: srv.FreshReading, RecentPlaces: func(ctx context.Context) []projects.Place {
+			return RecentProjectPlaces(srv, ctx)
+		},
+		ProjectRegistry: func() *projects.PlaceRegistry {
+			return ProjectRegistry(srv)
+		},
+		SquadCatalog: squadCore.Catalog,
+		OwnedAgent: func(assistant session.Assistant) bool {
+			return OwnedAgent(srv, assistant)
+		},
+		ModelOffered: func(agent string, model string) (bool, []string) {
+			return ModelOffered(srv, agent, model)
+		},
+		ReleaseStatus: func() contract.UpdateStatus {
+			return ReleaseStatus(srv)
+		},
 		CountCloudHook: srv.CountCloudRoutineHook,
 	})
-	configs.BindRuntime(configops.Runtime{
-		Store:                   srv.Store(),
-		FindSession:             srv.FindSession,
-		FindSessionForRead:      srv.FindSessionForRead,
-		LiveRootSession:         srv.LiveRootSession,
-		AdmitPinnedTarget:       srv.AdmitPinnedTarget,
-		SessionGeneration:       srv.SessionGenerationForPush,
-		ExecutionMachine:        srv.ExecutionMachine,
-		BotPushMachine:          srv.BotPushMachine,
-		CloudPushClient:         srv.CloudPushClient,
-		Audit:                   srv.Audit,
-		DiscoverModels:          srv.DiscoverModels,
-		SquadCatalog:            squadCore.Catalog,
-		CheckPlatformSettings:   srv.CheckPlatformSettings,
-		SetMachineSettings:      srv.SetMachineSettings,
-		ReloadPromptSuggestions: srv.ReloadPromptSuggestions,
-		UpdateTailscale:         func(values nextconfig.Values) { daemonports.UpdateTailscale(srv.Server, values) },
-		ClearWarmShells:         srv.ClearWarmShells,
-	})
-	sched.BindRuntime(srv.ScheduleRuntime())
-	workRT := srv.WorkRuntime()
+	configs.BindRuntime(configOpsRuntime(srv, squadCore.Catalog))
+	sched.BindRuntime(ScheduleRuntime(srv))
+	workRT := WorkRuntime(srv)
 	workRT.Thumbnails = sess.ArtifactThumbnails()
 	workRT.WorkflowSettingsChanged = configs.ApplyWorkflowSettings
 	work.BindRuntime(workRT)
-	comp.BindRuntime(srv.LiveSession, bots.CloudAccountID, bots.ComputerBotPolicy)
+	comp.BindRuntime(func(ctx context.Context, conversation string) (session.Session, error) {
+		return LiveSession(srv, ctx, conversation)
+	}, bots.CloudAccountID, bots.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{
 		Core:      squadCore,
 		Reading:   srv.Reading,
-		Receipted: daemonports.ReceiptedOver(srv.Store().Tasks.Receipts),
+		Receipted: daemonports.ReceiptedOver(srv.store.Tasks.Receipts),
 		RunIntent: sessFeat.RunIntent,
 		DraftRole: sessFeat.RoleDrafter(),
 	})
 	voice.BindRuntime(voicecopilot.Runtime{
-		Store:              srv.Store(),
-		Sessions:           srv.ServeSessions,
-		Transcript:         sess.ServeTranscript,
-		FindSession:        srv.FindSession,
-		FindSessionForRead: srv.FindSessionForRead,
-		TaskRecord:         srv.ReadTaskRecord,
-		TodoConversation:   work.FindTodoConversation,
-		WorkSystem:         work.WorkSystem,
-		Recaps:             sessFeat.Recaps(),
-		ProjectPaths:       srv.ProjectPaths,
-		GitHubConnection:   projects.GitHubConnection,
+		Store: srv.store,
+		Sessions: func(w http.ResponseWriter, r *http.Request) {
+			ServeSessions(srv, w, r)
+		},
+		Transcript: sess.ServeTranscript,
+		FindSession: func(ctx context.Context, id string) (session.Session, error) {
+			return FindSession(srv, ctx, id)
+		},
+		FindSessionForRead: func(ctx context.Context, id string) (session.Session, error) {
+			return FindSessionForRead(srv, ctx, id)
+		},
+		TaskRecord: func(ctx context.Context, id string) (orchestrator.Record, error) {
+			return ReadTaskRecord(srv, ctx, id)
+		},
+		TodoConversation: work.FindTodoConversation,
+		WorkSystem:       work.WorkSystem,
+		Recaps:           sessFeat.Recaps(),
+		ProjectPaths: func(limit int) []string {
+			return ProjectPaths(srv, limit)
+		},
+		GitHubConnection: projectOps.GitHubConnection,
 	})
 	browser.BindRuntime(browserhttp.Runtime{
-		Store:     srv.Store(),
-		Broker:    srv.BrowserBroker(),
+		Store:     srv.store,
+		Broker:    broker,
 		BotTarget: bots.ResolveBrowserBotTarget,
 		OwnerBot:  bots.BrowserOwnerBot,
 	})
 	observe.BindRuntime(observability.Runtime{
-		Performance:   srv.APIPerformanceRuntime,
-		Refusals:      srv.RefusalMetricsRuntime,
-		Version:       srv.Version,
-		Reading:       srv.Reading,
-		ListedPlaces:  srv.ListedPlaces,
-		OpenRoot:      srv.OpenRootAssignment,
-		UpdateChecker: srv.UpdateCheckerFactory(),
-		Store:         srv.Store,
-		Broker:        srv.OrchestratorBroker,
-		BotShell:      srv.BotShellState,
-		GeminiQuota:   srv.AntigravityAccountQuota,
+		Performance: srv.APIPerformanceRuntime,
+		Refusals:    srv.RefusalMetricsRuntime,
+		Version:     srv.Version,
+		Reading:     srv.Reading,
+		ListedPlaces: func(ctx context.Context) []projects.Place {
+			return ListedPlaces(srv, ctx)
+		},
+		OpenRoot: func(ctx context.Context, key string, req orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error) {
+			return OpenRootAssignment(srv, ctx, key, req)
+		},
+		UpdateChecker: UpdateCheckerFactory(srv),
+		Store: func() *store.Store {
+			return srv.store
+		},
+		Broker: func() *orchestrator.Broker {
+			return OrchestratorBroker(srv)
+		},
+		BotShell: func() ports.BotShellState {
+			return BotShellState(srv)
+		},
+		GeminiQuota: func() func(context.Context) (*contract.SessionLimits, error) {
+			return AntigravityAccountQuota(srv)
+		},
 	})
 	cloud.BindRuntime(cloudhttp.Runtime{
-		Store:              srv.Store(),
-		Broker:             srv.CloudBroker(),
-		AssistantInstalled: srv.CloudAssistantInstalled,
-		Version:            srv.CloudVersion,
-		ProjectDir:         sess.ProjectDir,
-		AdmitExecution:     srv.AdmitExecutionTarget,
-		FreshReading:       srv.CloudFreshReading,
-		ObserveExecutions:  srv.CloudObserveExecutions,
-		Inventory:          srv.CloudInventory,
+		Store:  srv.store,
+		Broker: broker,
+		AssistantInstalled: func(assistant string, now time.Time) bool {
+			return CloudAssistantInstalled(srv, assistant, now)
+		},
+		Version:        srv.Version,
+		ProjectDir:     sess.ProjectDir,
+		AdmitExecution: srv.AdmitExecutionTarget,
+		FreshReading:   srv.freshReading,
+		ObserveExecutions: func(ctx context.Context, inventory session.Inventory, items []session.Session) map[string]string {
+			return CloudObserveExecutions(srv, ctx, inventory, items)
+		},
+		Inventory: func(ctx context.Context) (any, any, []contract.StartAssistant) {
+			return CloudInventory(srv, ctx)
+		},
 	})
 	return srv, cloud, nil
 }
@@ -313,10 +362,13 @@ func wireCapacityAreas(
 }
 
 func bindAntigravityRuntime(ag *antigravity.Service, srv *Server) {
-	title, quota, memory := srv.OwnedSessionCallbacks()
+	title, quota, memory := OwnedSessionCallbacks(srv)
 	ag.BindRuntime(antigravity.Runtime{
-		Store: srv.Store(), RegisteredProject: srv.RegisteredProjectPath, Language: srv.OrchestratorBroker().SessionLanguage,
-		Title: title, GeminiQuota: quota, Memory: memory,
+		Store: srv.store, RegisteredProject: func(ctx context.Context, root string) bool {
+			return RegisteredProjectPath(srv, ctx, root)
+		},
+		Language: OrchestratorBroker(srv).SessionLanguage,
+		Title:    title, GeminiQuota: quota, Memory: memory,
 	})
 }
 

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -160,13 +162,13 @@ func intSessSessionHistory(tb testing.TB, raws ...string) (*Server, session.Inve
 func BenchmarkIntSessSessionListWithHistory(bm *testing.B) {
 	s, inv := intSessSessionHistory(bm)
 	ctx := context.Background()
-	if snap := s.sessionsPayloadFrom(ctx, inv); len(snap.Sessions) != 3 {
+	if snap := sessionsPayloadFrom(s, ctx, inv); len(snap.Sessions) != 3 {
 		bm.Fatalf("%d rows", len(snap.Sessions))
 	}
 	bm.ReportAllocs()
 	bm.ResetTimer()
 	for i := 0; i < bm.N; i++ {
-		s.sessionsPayloadFrom(ctx, inv)
+		sessionsPayloadFrom(s, ctx, inv)
 	}
 }
 
@@ -233,9 +235,9 @@ func TestIntSessTheSessionListIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, inv := intSessSessionHistory(t, tc.raws...)
 			ctx := context.Background()
-			after := intSessSameMomentJSON(t, s.sessionsPayloadFrom(ctx, inv))
+			after := intSessSameMomentJSON(t, sessionsPayloadFrom(s, ctx, inv))
 			intSessBindSessions(s, func(rt *daemonports.SessionRuntime) { rt.Core.SessionTasks = intSessWholeLedger(s) })
-			before := intSessSameMomentJSON(t, s.sessionsPayloadFrom(ctx, inv))
+			before := intSessSameMomentJSON(t, sessionsPayloadFrom(s, ctx, inv))
 			if !bytes.Equal(before, after) {
 				t.Fatalf("the narrow read changed the list\nwhole:  %s\nnarrow: %s", before, after)
 			}

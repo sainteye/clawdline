@@ -52,10 +52,7 @@ func intProvNew(t *testing.T, cfg config.Config) *Server {
 	}
 	t.Cleanup(func() {
 		_ = s.StopProjectAssistants(context.Background())
-		_ = s.StopCodeGraph(context.Background())
-		_ = s.CloseTaskResources()
 		_ = s.Close()
-		_ = s.store.Close()
 	})
 	intProvConfigureInventory(s, app.Inventory{})
 	return s
@@ -149,7 +146,7 @@ func intProvMountSessionFeatures(t *testing.T, s *Server, opts sessionfeatures.O
 func intProvSnapshotRow(t *testing.T, s *Server, item session.Session) daemonports.SessionRowWire {
 	t.Helper()
 	inv := session.Inventory{Complete: true, Sessions: []session.Session{item}}
-	rows := s.sessionsPayloadFrom(t.Context(), inv).Sessions
+	rows := sessionsPayloadFrom(s, t.Context(), inv).Sessions
 	if len(rows) != 1 {
 		t.Fatalf("fixture Session did not reach the list: %+v", rows)
 	}

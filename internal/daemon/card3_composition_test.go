@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"encoding/json"
 	"net/http"
@@ -15,8 +17,8 @@ import (
 func TestSavedProviderEffortReachesBothLaunchCompositionsWithoutRestart(t *testing.T) {
 	srv := intSessNew(t)
 	readers := map[string]func(string) string{
-		"console": srv.starter(startReading{}).DefaultReasoningEffort,
-		"broker":  srv.OrchestratorBroker().Settings.DefaultReasoningEffort,
+		"console": starter(srv, startReading{}).DefaultReasoningEffort,
+		"broker":  OrchestratorBroker(srv).Settings.DefaultReasoningEffort,
 	}
 	for _, update := range []struct{ body, native string }{
 		{`{"codex_default_effort":"xhigh","antigravity_default_effort":"medium"}`, "medium"},
@@ -44,7 +46,7 @@ func TestQueuedOpsResolveRequestCanBeSentToTheAskedSession(t *testing.T) {
 	pane.s.CWD = root
 	pane.s.ConversationID = "10000000-0000-4000-8000-000000000004"
 	srv, handler, local, _ := intSessWholeServer(t, pane, pane)
-	places, err := srv.ProjectRegistry().Add([]string{root}, time.Now())
+	places, err := ProjectRegistry(srv).Add([]string{root}, time.Now())
 	if err != nil || len(places) != 1 {
 		t.Fatalf("register Project: %+v (%v)", places, err)
 	}

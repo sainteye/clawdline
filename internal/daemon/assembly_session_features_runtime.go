@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -17,49 +18,63 @@ func SessionFeaturesRuntimeFor(s *Server) daemonports.SessionFeaturesRuntime {
 	rt := daemonports.SessionFeaturesRuntime{
 		Store: s.store,
 		OwnedHost: func(assistant session.Assistant) daemonports.SessionNamingHost {
-			if host := s.ownedHost(assistant); host != nil {
+			if host := ownedHost(s, assistant); host != nil {
 				return host
 			}
 			return nil
 		},
-		RecordPath: s.recordPath,
-		OwnOverlay: s.ownOverlay,
+		RecordPath: func(item session.Session) string {
+			return recordPath(s, item)
+		},
+		OwnOverlay: func(ctx context.Context, lives []ownrecords.Live) (ownrecords.Own, error) {
+			return ownOverlay(s, ctx, lives)
+		},
 		Find: func(ctx context.Context, id string) (session.Session, error) {
-			return s.actions().Find(ctx, id)
+			return actions(s).Find(ctx, id)
 		},
 		RecheckPinnedTarget: func(w http.ResponseWriter, r *http.Request, id string) bool {
 			if s.lifecycle != nil {
 				return s.lifecycle.RecheckPinnedTarget(w, r, id)
 			}
-			return s.admitPinnedTarget(w, r, id)
+			return admitPinnedTarget(s, w, r, id)
 		},
-		NotificationEnabled: s.notificationEnabled,
-		PromptChanged:       s.sessionPromptChanged,
-		ReadingWithin:       s.readingWithin,
-		FreshReading:        s.freshReading,
-		SessionList:         func() daemonports.SessionFeatureList { return projectSessionFeatureList(s.lists().snapshot()) },
+		NotificationEnabled: func(key string) bool {
+			return notificationEnabled(s, key)
+		},
+		PromptChanged: func(id string) {
+			sessionPromptChanged(s, id)
+		},
+		ReadingWithin: func(ctx context.Context, age time.Duration) session.Inventory {
+			return readingWithin(s, ctx, age)
+		},
+		FreshReading: s.freshReading,
+		SessionList:  func() daemonports.SessionFeatureList { return projectSessionFeatureList(lists(s).snapshot()) },
 		PublishedList: func() daemonports.SessionFeatureList {
-			list, _ := s.lists().sessions.peek()
+			list, _ := lists(s).sessions.peek()
 			return projectSessionFeatureList(list)
 		},
 		FreshList: func(since time.Time) (daemonports.SessionFeatureList, error) {
-			list, err := s.lists().sessions.since(since)
+			list, err := lists(s).sessions.since(since)
 			return projectSessionFeatureList(list), err
 		},
 		HasProject: func(ctx context.Context, key string) bool {
-			has := s.workHooks().HasProject
+			has := workHooks(s).HasProject
 			return has != nil && has(ctx, key)
 		},
-		BoundCoordinator: s.isBoundCoordinator,
-		IntentPlaces: func(ctx context.Context) []projects.Place {
-			return s.listProjectPlaces(s.liveDirectories(ctx), 40)
+		BoundCoordinator: func(ctx context.Context, conversation string) bool {
+			return isBoundCoordinator(s, ctx, conversation)
 		},
-		AvailableAssistants: s.availableAssistants,
+		IntentPlaces: func(ctx context.Context) []projects.Place {
+			return listProjectPlaces(s, liveDirectories(s, ctx), 40)
+		},
+		AvailableAssistants: func() []contract.StartAssistant {
+			return availableAssistants(s)
+		},
 	}
 	if s.broker != nil {
 		rt.Broker = s.broker
 	}
-	if icons := s.ProjectIcons(); icons != nil {
+	if icons := ProjectIcons(s); icons != nil {
 		rt.ProjectLabel = icons.Label
 	}
 	return rt
@@ -80,19 +95,17 @@ func projectSessionFeatureList(snapshot daemonports.SessionsSnapshot) daemonport
 	}
 }
 
-func (part *sessionAssembly) isBoundCoordinator(ctx context.Context, conversation string) bool {
-	s := part.server
+func isBoundCoordinator(s *Server, ctx context.Context, conversation string) bool {
 	if conversation == "" {
 		return false
 	}
-	c := s.coordinator()
+	c := machineCoordinator(s)
 	c.Read = s.freshReading
 	st, err := c.State(ctx)
 	return err == nil && st.Record != nil && st.Liveness == coordinator.Online && st.Record.ConversationID == conversation
 }
 
-func (part *sessionAssembly) sessionPromptChanged(id string) {
-	s := part.server
+func sessionPromptChanged(s *Server, id string) {
 	s.PublishScreen(id, "prompt-suggestion")
 	if screens := s.sessionScreens(); screens != nil {
 		screens.PromptChanged()
@@ -100,15 +113,13 @@ func (part *sessionAssembly) sessionPromptChanged(id string) {
 }
 
 // ObserveSessionRecaps attaches the book to the shared inventory producer.
-func (part *sessionAssembly) ObserveSessionRecaps(observe func(context.Context, session.Inventory)) {
-	s := part.server
+func ObserveSessionRecaps(s *Server, observe func(context.Context, session.Inventory)) {
 	if s.ReadingSource() != nil {
 		s.ReadingSource().Observe(observe)
 	}
 }
 
-func (part *sessionAssembly) readingWithin(ctx context.Context, age time.Duration) session.Inventory {
-	s := part.server
+func readingWithin(s *Server, ctx context.Context, age time.Duration) session.Inventory {
 	if s.ReadingSource() == nil {
 		return s.Inventory().Read(ctx)
 	}

@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -71,7 +73,7 @@ func TestIntSessCloudListIsCompleteForEnabledSourcesWhileITermIsOff(t *testing.T
 	s, _ := intSessOwnTodoServer(t)
 	intSessWithITermOff(s)
 	rec := httptest.NewRecorder()
-	s.sessions(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions?parts=list", nil))
+	serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, "/v1/sessions?parts=list", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("machine list: %d %s", rec.Code, rec.Body)
 	}
@@ -88,7 +90,7 @@ func TestIntSessCloudListStaysPartialWhenAnEnabledSourceFails(t *testing.T) {
 	s.Inventory().Terminals = append(s.Inventory().Terminals,
 		intSessSourceHost{inv: session.Inventory{Provenance: "tmux", Complete: false}})
 	rec := httptest.NewRecorder()
-	s.sessions(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions?parts=list", nil))
+	serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, "/v1/sessions?parts=list", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("machine list: %d %s", rec.Code, rec.Body)
 	}

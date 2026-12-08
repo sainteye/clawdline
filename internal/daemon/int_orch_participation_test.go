@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -22,7 +24,7 @@ import (
 // whole chain from a proposal to the moves on the item it made.
 func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 	s := intOrchServer(t)
-	st := s.Store()
+	st := Store(s)
 	local, machineToken := intOrchTokens(t, s)
 	h := s.Handler()
 	type caller struct{ bearer, machine string }
@@ -126,7 +128,7 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 	}
 
 	// A person wrote to the root a moment ago: the first is asked.
-	s.heardFrom(session.Session{ConversationID: "root-conv"})
+	heardFrom(s, session.Session{ConversationID: "root-conv"})
 	rec := do(machine, http.MethodPost, "/v1/orchestrator/proposals", "p1", propose(lines[0]))
 	if rec.Code != 201 {
 		t.Fatalf("propose: %d %s", rec.Code, rec.Body)
@@ -190,7 +192,7 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 		code(rec) != "no_run" {
 		t.Fatalf("a session nobody wrote to: %d %s", rec.Code, rec.Body)
 	}
-	other, err := s.runs().Issue(context.Background(), session.Session{ID: "%8", ConversationID: "other-conv"}, "local", "")
+	other, err := runs(s).Issue(context.Background(), session.Session{ID: "%8", ConversationID: "other-conv"}, "local", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +200,7 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 		code(rec) != "run_other_session" {
 		t.Fatalf("another session's run: %d %s", rec.Code, rec.Body)
 	}
-	mine, err := s.runs().Issue(context.Background(), session.Session{ID: "%4", ConversationID: "root-conv"}, "device:phone", "")
+	mine, err := runs(s).Issue(context.Background(), session.Session{ID: "%4", ConversationID: "root-conv"}, "device:phone", "")
 	if err != nil {
 		t.Fatal(err)
 	}

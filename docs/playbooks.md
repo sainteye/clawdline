@@ -237,8 +237,8 @@ Validation refusals use `{ "error": "<code>", "detail": "...", "counts": {...} }
   deciding whether to retry. Route-level 429 and 5xx answers are not retained
   as completed snippet-write receipts.
 
-Implementation references: `internal/transport/http/snippets.go`,
-`internal/domain/snippet/snippet.go`, and `internal/transport/http/receipts.go`.
+The snippet routes live in `internal/daemon/sessions/snippets.go`, the domain rules in
+`internal/domain/snippet/snippet.go` and the receipt handling in `internal/daemon/daemonports/receipts.go`.
 
 ## Upgrading saved definitions
 

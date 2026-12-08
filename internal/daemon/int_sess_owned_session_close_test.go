@@ -86,11 +86,11 @@ func TestIntSessADormantOwnedConversationIsAClosableIdentity(t *testing.T) {
 	if attached, known := host.SessionAttached(context.Background(), dormant); attached || !known {
 		t.Fatalf("SessionAttached = %v %v, want a known absence of terminal clients", attached, known)
 	}
-	if code := s.workAutoCloseViewer(context.Background(), dormant); code != "" {
+	if code := workAutoCloseViewer(s, context.Background(), dormant); code != "" {
 		t.Fatalf("viewer = %q, want no viewer", code)
 	}
-	s.viewWorkSession(dormant.ID, time.Now())
-	if code := s.workAutoCloseViewer(context.Background(), dormant); code != "console_viewer_present_or_unknown" {
+	viewWorkSession(s, dormant.ID, time.Now())
+	if code := workAutoCloseViewer(s, context.Background(), dormant); code != "console_viewer_present_or_unknown" {
 		t.Fatalf("viewer with an open transcript = %q", code)
 	}
 

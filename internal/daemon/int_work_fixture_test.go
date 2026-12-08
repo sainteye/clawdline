@@ -71,22 +71,23 @@ func intWorkNewFixture(t *testing.T, dir string, pane *intWorkPane) *intWorkFixt
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = srv.Store().Close() })
-	t.Cleanup(func() { _ = sess.Close() })
-	t.Cleanup(func() { runsByServer.Delete(srv) })
+	t.Cleanup(func() { _ = srv.Close() })
 	srv.Server = daemonports.NewHTTPServer(cfg,
 		httptransport.WithRouteModule(work),
 		httptransport.WithRouteModule(orch),
 		httptransport.WithRouteModule(sess),
+		httptransport.WithCloseHook("sessions", sess.Close),
 		httptransport.WithRouteModule(features),
 	)
 	if pane != nil {
 		srv.ConfigureInventory(app.Inventory{Terminals: []ports.TerminalHost{pane}, Screen: pane})
 	}
-	srv.BindSquadRuntime(&squadhttp.Core{Store: srv.Store(), PlaceList: srv.ListedPlaces})
+	BindSquadRuntime(srv, &squadhttp.Core{Store: Store(srv), PlaceList: func(ctx context.Context) []projects.Place {
+		return ListedPlaces(srv, ctx)
+	}})
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &orchestrator.TaskLedger{
-			Store:     store.NewBrokerStore(srv.Store()),
+			Store:     store.NewBrokerStore(Store(srv)),
 			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
@@ -95,13 +96,15 @@ func intWorkNewFixture(t *testing.T, dir string, pane *intWorkPane) *intWorkFixt
 			Processes: orchestratorhttp.ProcessPort{},
 		},
 	})
-	srv.SetOrchestratorBroker(broker)
+	SetOrchestratorBroker(srv, broker)
 	orch.BindRuntime(orchestratorhttp.Runtime{
-		OrchestratorHostPorts: srv.OrchestratorHostPorts(),
-		Broker:                broker, Store: srv.Store(), StateDir: dir, Runs: srv.OrchestratorRuns(),
-		Reading: srv.Reading, FreshReading: srv.FreshReading, SessionSubroute: srv.ServeOrchestratorSessionSubroute,
+		OrchestratorHostPorts: OrchestratorHostPorts(srv),
+		Broker:                broker, Store: Store(srv), StateDir: dir, Runs: OrchestratorRuns(srv),
+		Reading: srv.Reading, FreshReading: srv.FreshReading, SessionSubroute: func(w http.ResponseWriter, r *http.Request, id string, action string) {
+			ServeOrchestratorSessionSubroute(srv, w, r, id, action)
+		},
 	})
-	prj.BindRuntime(srv.ProjectsOpsRuntime())
+	prj.BindRuntime(ProjectsOpsRuntime(srv))
 	sess.BindRuntime(SessionRuntimeFor(srv))
 	features.BindRuntime(SessionFeaturesRuntimeFor(srv))
 
@@ -119,9 +122,9 @@ func intWorkNewFixture(t *testing.T, dir string, pane *intWorkPane) *intWorkFixt
 		Server: srv, intWorkService: work, intWorkSessions: sess, intWorkProjects: prj,
 		intWorkLocalToken: local, intWorkMachineToken: machine,
 		intWorkPersonID: personID, intWorkPersonToken: personToken,
-		intWorkReplaceMachineItemReceipt: srv.Store().Tasks.Receipts.ReplaceReceipt,
+		intWorkReplaceMachineItemReceipt: Store(srv).Tasks.Receipts.ReplaceReceipt,
 	}
-	rt := srv.WorkRuntime()
+	rt := WorkRuntime(srv)
 	rt.Thumbnails = sess.ArtifactThumbnails()
 	rt.ReplaceMachineItemReceipt = func(ctx context.Context, key store.ReceiptKey, answer store.ReceiptAnswer) error {
 		return fixture.intWorkReplaceMachineItemReceipt(ctx, key, answer)
@@ -163,7 +166,7 @@ func (s *intWorkFixture) intWorkAssign(ctx context.Context, id, actor string, ve
 }
 
 func (s *intWorkFixture) intWorkUseInventory(read func(context.Context) session.Inventory) {
-	rt := s.ProjectsOpsRuntime()
+	rt := ProjectsOpsRuntime(s.Server)
 	rt.ReadInventory = read
 	s.intWorkProjects.BindRuntime(rt)
 }

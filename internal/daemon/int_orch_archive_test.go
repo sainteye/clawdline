@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -106,7 +108,7 @@ func TestArchiveUsesTheSameCurrentCloseEvidenceAsClose(t *testing.T) {
 	if stale.Code != http.StatusConflict || intOrchRefusal(stale) != "close_not_proven" || len(p.intOrchRecorded()) != 0 {
 		t.Fatalf("stale archive: %d %s, terminal=%q", stale.Code, stale.Body, p.intOrchRecorded())
 	}
-	if _, err := s.workV2().CreateSessionTodos(context.Background(), app.NewSessionTodosV2{
+	if _, err := workV2(s).CreateSessionTodos(context.Background(), app.NewSessionTodosV2{
 		SessionID: "conv-quiet", Texts: []string{"finish the work"},
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -116,7 +118,7 @@ func TestArchiveUsesTheSameCurrentCloseEvidenceAsClose(t *testing.T) {
 		t.Fatalf("blocked archive: %d %s, terminal=%q", blocked.Code, blocked.Body, p.intOrchRecorded())
 	}
 	current := intOrchSessionRow(t, s, p.item.ID).Closeability.Version
-	if _, err := s.workV2().CreateSessionTodos(context.Background(), app.NewSessionTodosV2{
+	if _, err := workV2(s).CreateSessionTodos(context.Background(), app.NewSessionTodosV2{
 		SessionID: "conv-quiet", Texts: []string{"newly assigned work"},
 	}, nil); err != nil {
 		t.Fatal(err)

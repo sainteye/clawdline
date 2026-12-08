@@ -7,7 +7,6 @@ import (
 
 // settingsFile is this daemon's own config.json. The retired Swift app's
 // directory is refused, spelled as the fixed path that app always used.
-func (part *machineAssembly) settingsFile() *nextconfig.File {
-	s := part.server
+func settingsFile(s *Server) *nextconfig.File {
 	return daemonports.SettingsFile(s.cfg.Dir)
 }

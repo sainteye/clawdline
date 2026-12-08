@@ -78,11 +78,11 @@ func TestBoardCatalogResolvesTheSelectedPersonalProject(t *testing.T) {
 
 	// The Project catalog also keeps a saved selection visible without walking
 	// every saved cwd. Resolving that exact choice is a separate explicit read.
-	catalog := s.workV2Projects(context.Background())
+	catalog := workV2Projects(s, context.Background())
 	if row, ok := catalog[projects.PlaceID(path)]; !ok || row.Path != path {
 		t.Fatalf("catalog lost saved choice: %v", catalog)
 	}
-	selected, ok := s.workV2Project(context.Background(), projects.PlaceID(path))
+	selected, ok := workV2Project(s, context.Background(), projects.PlaceID(path))
 	if !ok || selected.Path != path {
 		t.Fatalf("selected Project could not be resolved: %+v", selected)
 	}

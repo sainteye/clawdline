@@ -171,8 +171,6 @@ func CapBytes(text string, limit int) string {
 	return strings.TrimSpace(text)
 }
 
-func SortedStrings(values []string) []string { return sortedStrings(values) }
-
 func RecordedLandingsWire(in []app.ItemLandingV2) []contract.RecordedLanding {
 	if in == nil {
 		return nil

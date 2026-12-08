@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"context"
 	"encoding/json"
@@ -32,7 +34,7 @@ func TestIntSessMachineListUsesTheSingleMachineSnapshotAndItsRowStatus(t *testin
 	s := intSessPaneServer(t, &intSessPane{s: item})
 
 	rec := httptest.NewRecorder()
-	s.sessions(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions?parts=list", nil))
+	serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, "/v1/sessions?parts=list", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("machine list: %d %s", rec.Code, rec.Body)
 	}
@@ -79,7 +81,7 @@ func TestIntSessBothSessionListsShowTheBotDispatcher(t *testing.T) {
 
 			const projectName, accent = "Draft Editor", "#225588"
 			cell := accent
-			s.ProjectIcons().SetMirror(func(dir string) (icon.Grid, string, bool) {
+			ProjectIcons(s).SetMirror(func(dir string) (icon.Grid, string, bool) {
 				return icon.Grid{Accent: accent, Cells: [][]*string{{&cell}}}, projectName, dir == target
 			})
 			key := pa.BotKey{MachineID: "fixture-machine", BotID: "fixture-bot"}
@@ -101,7 +103,7 @@ func TestIntSessBothSessionListsShowTheBotDispatcher(t *testing.T) {
 			}
 			for _, tcRead := range []struct{ path, labelKey string }{{"/v1/sessions", "label"}, {"/v1/sessions?parts=list", "title"}} {
 				rec := httptest.NewRecorder()
-				s.sessions(rec, httptest.NewRequest(http.MethodGet, tcRead.path, nil))
+				serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, tcRead.path, nil))
 				var payload struct {
 					Sessions []map[string]any `json:"sessions"`
 				}
@@ -163,7 +165,7 @@ func TestIntSessBothSessionListsShowTheBotDispatcherForOpenedRoots(t *testing.T)
 
 			const projectName, accent = "Draft Editor", "#225588"
 			cell := accent
-			s.ProjectIcons().SetMirror(func(dir string) (icon.Grid, string, bool) {
+			ProjectIcons(s).SetMirror(func(dir string) (icon.Grid, string, bool) {
 				return icon.Grid{Accent: accent, Cells: [][]*string{{&cell}}}, projectName, dir == target
 			})
 			key := pa.BotKey{MachineID: "fixture-machine", BotID: "fixture-bot"}
@@ -189,7 +191,7 @@ func TestIntSessBothSessionListsShowTheBotDispatcherForOpenedRoots(t *testing.T)
 			}
 			for _, tcRead := range []struct{ path, labelKey string }{{"/v1/sessions", "label"}, {"/v1/sessions?parts=list", "title"}} {
 				rec := httptest.NewRecorder()
-				s.sessions(rec, httptest.NewRequest(http.MethodGet, tcRead.path, nil))
+				serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, tcRead.path, nil))
 				var payload struct {
 					Sessions []map[string]any `json:"sessions"`
 				}
@@ -291,7 +293,7 @@ func TestIntSessOwnedACPRootKeepsBotDispatcherAfterRestartOrHistoryLoad(t *testi
 				t.Fatal(err)
 			}
 			rec := httptest.NewRecorder()
-			s.sessions(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions", nil))
+			serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, "/v1/sessions", nil))
 			var payload struct {
 				Sessions []map[string]any `json:"sessions"`
 			}
@@ -319,7 +321,7 @@ func TestIntSessMachineListNamesTheMachineWorkspaceSession(t *testing.T) {
 	s := intSessNewAt(t, dir)
 	s.intSessConfigureInventory(app.Inventory{Terminals: []ports.TerminalHost{&intSessPane{s: item}}})
 	rec := httptest.NewRecorder()
-	s.sessions(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions?parts=list", nil))
+	serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, "/v1/sessions?parts=list", nil))
 	var payload struct {
 		Sessions []struct {
 			Assistant string         `json:"assistant"`
@@ -349,7 +351,7 @@ func TestIntSessFreshMachineListReadsAfterTheRequestInsteadOfTheHeldSnapshot(t *
 	read := func(path string) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		s.sessions(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		serveSessionList(s, rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("machine list: %d %s", rec.Code, rec.Body)
 		}

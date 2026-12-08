@@ -64,13 +64,8 @@ func intSessNewWithHome(t testing.TB, dir, home string) *Server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_ = s.StopCodeGraph(context.Background())
-		_ = s.CloseTaskResources()
-		s.StopGitHub()
 		_ = s.Close()
-		runsByServer.Delete(s)
 		intSessSweepsByServer.Delete(s)
-		_ = s.store.Close()
 	})
 	s.intSessConfigureInventory(app.Inventory{})
 	intSessBindSessions(s, func(*daemonports.SessionRuntime) {})
@@ -180,7 +175,7 @@ func intSessWire(t *testing.T, value any) map[string]any {
 
 func intSessWorkModule(s *Server, settled func(context.Context, projectassistant.WorkLink, bool) bool) *workv2.Service {
 	module := workv2.New(s.cfg.Dir)
-	rt := s.WorkRuntime()
+	rt := WorkRuntime(s)
 	if settled != nil {
 		rt.Close.ReviewSettled = settled
 	}
@@ -214,7 +209,7 @@ func intSessBindSessions(s *Server, change func(*daemonports.SessionRuntime)) {
 
 func intSessRow(t *testing.T, s *Server, item session.Session) daemonports.SessionRowWire {
 	t.Helper()
-	rows := s.sessionsPayloadFrom(t.Context(), session.Inventory{Sessions: []session.Session{item}, Complete: true}).Sessions
+	rows := sessionsPayloadFrom(s, t.Context(), session.Inventory{Sessions: []session.Session{item}, Complete: true}).Sessions
 	if len(rows) != 1 {
 		t.Fatalf("Session list has %d rows for %s", len(rows), item.ID)
 	}
@@ -345,7 +340,7 @@ func TestIntSessOwnedPeer(t *testing.T) {
 
 func (s *Server) intSessConfigureInventory(inv app.Inventory) {
 	s.ConfigureInventory(inv)
-	s.lifecycle.(*sessionlifecycle.Service).BindRuntime(s.SessionLifecycleRuntime())
+	s.lifecycle.(*sessionlifecycle.Service).BindRuntime(SessionLifecycleRuntime(s))
 }
 
 func intSessProjectHome(t *testing.T) string {

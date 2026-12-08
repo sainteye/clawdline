@@ -11,7 +11,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/grok"
-	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -106,18 +105,6 @@ func ownedLabel(assistant string) string {
 		return "Grok"
 	}
 	return "Gemini"
-}
-
-// RenewGrokSignIn runs the verified CLI's silent refresh.
-func (s *Service) RenewGrokSignIn(ctx context.Context) error {
-	installation := grokResolver().Snapshot(ctx)
-	if installation.Reason == "provider_cli_busy" || installation.Reason == "provider_cli_unreadable" {
-		return providerquota.ErrRenewalUnavailable
-	}
-	if !installation.Compatible || installation.Path == "" {
-		return errors.New("grok CLI is not installed")
-	}
-	return grok.Renew(ctx, installation.Path)
 }
 
 // OwnedStartRefusal maps provider failures onto the Session start response.

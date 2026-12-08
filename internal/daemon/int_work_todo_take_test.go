@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"encoding/json"
 	"net/http"
@@ -56,7 +58,7 @@ func TestASessionTakesAPersonsTodoOnlyWhenThePersonTurnedItOn(t *testing.T) {
 		t.Fatalf("an untaken row carries taken_at: %s", rec.Body)
 	}
 
-	if _, err := s.settingsFile().Set(map[string]any{"session_todo_auto_take": true}); err != nil {
+	if _, err := settingsFile(s.Server).Set(map[string]any{"session_todo_auto_take": true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := read()["auto_take"]; got != true {

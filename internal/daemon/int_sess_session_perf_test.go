@@ -1,5 +1,7 @@
 package daemon
 
+import ()
+
 import (
 	"bytes"
 	"context"
@@ -53,7 +55,7 @@ func TestIntSessSessionWritesAndReadsAvoidDuplicateScans(t *testing.T) {
 	if len(items) != 1 {
 		t.Fatalf("assistant reading: %+v", inv)
 	}
-	gen := s.observeExecutions(ctx, inv, items, []ownrecords.Live{daemonports.SessionLive(items[0])})["%19"]
+	gen := observeExecutions(s, ctx, inv, items, []ownrecords.Live{daemonports.SessionLive(items[0])})["%19"]
 	if gen == "" {
 		t.Fatal("no generation for the pane")
 	}

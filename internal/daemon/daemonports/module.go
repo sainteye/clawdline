@@ -84,7 +84,6 @@ type AntigravityService interface {
 	OpenOwnedChild(context.Context, orchestrator.Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (orchestrator.OwnedChild, error)
 	StopOwnedChild(context.Context, string, string, string) error
 	ProjectConsent(http.ResponseWriter, *http.Request, string, func([]byte) (string, string, string), func(http.ResponseWriter, int, string, string)) (contract.AntigravityConsentStatus, bool)
-	RenewGrokSignIn(context.Context) error
 }
 
 // SessionFeaturesHooks connects the feature module to shared Session actions,

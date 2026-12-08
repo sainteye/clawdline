@@ -40,7 +40,7 @@ func projectAssistantHooks() map[string]opHooks {
 }
 
 func projectAssistantBotID(id string) bool {
-	return id != "" && id != "status" && id != "." && id != ".." && utf8.ValidString(id) &&
+	return id != "" && id != "status" && id != "roster-events" && id != "." && id != ".." && utf8.ValidString(id) &&
 		!strings.ContainsAny(id, `/\`) && !strings.ContainsFunc(id, unicode.IsControl)
 }
 

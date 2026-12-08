@@ -150,7 +150,6 @@ type SessionCoreRuntime struct {
 // SessionCore connects cross-feature operations to the Sessions module.
 type SessionCore interface {
 	Providers() *SessionProviders
-	UseProviders(*SessionProviders)
 	ScreenSessions(context.Context) []ownrecords.OnScreen
 	ServeSessions(http.ResponseWriter, *http.Request)
 	ServePlace(http.ResponseWriter, *http.Request)

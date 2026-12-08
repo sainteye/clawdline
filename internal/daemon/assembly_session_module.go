@@ -7,15 +7,19 @@ import (
 	"os"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/app/terminals"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	http2 "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func (s *Server) sessionService() daemonports.SessionService {
@@ -32,18 +36,9 @@ func (s *Server) sessionScreens() *app.Screens {
 	return nil
 }
 
-func (part *sessionAssembly) transcriptBaselinesReading(rows bool) capacity.Reading {
-	s := part.server
+func transcriptBaselinesReading(s *Server, rows bool) capacity.Reading {
 	if svc := s.sessionService(); svc != nil {
 		return svc.TranscriptBaselinesReading(rows)
-	}
-	return capacity.Unmeasured("no Session media service is attached")
-}
-
-func (part *sessionAssembly) snippetsReading(fullest bool) capacity.Reading {
-	s := part.server
-	if svc := s.sessionService(); svc != nil {
-		return svc.SnippetsReading(fullest)
 	}
 	return capacity.Unmeasured("no Session media service is attached")
 }
@@ -51,94 +46,137 @@ func (part *sessionAssembly) snippetsReading(fullest bool) capacity.Reading {
 // SessionRuntimeFor returns the capabilities to bind after transport construction.
 func SessionRuntimeFor(s *Server) daemonports.SessionRuntime {
 	rt := daemonports.SessionRuntime{
-		Store:                  s.store,
-		Authority:              func() *auth.Authority { return daemonports.GateForConfig(s.cfg).Authority() },
-		CloudTerminalLine:      s.cloudTerminalLine,
-		ProjectDir:             s.CloudTerminalProject,
-		WarmShellCount:         func() int { return s.warmShells().Count() },
-		TerminalHosts:          s.TerminalHosts(),
-		Core:                   sessionCoreRuntimeFor(s),
-		NoteView:               s.viewWorkSession,
-		AdmitSession:           s.admitPinnedSessionRequest,
-		RefuseShell:            s.refuseOrdinaryShell,
-		HandleSessionExtension: s.handleSessionExtension,
-		CallbackOutput:         s.sessionCallbackOutput,
+		Store:     s.store,
+		Authority: func() *auth.Authority { return daemonports.GateForConfig(s.cfg).Authority() },
+		CloudTerminalLine: func() http2.CloudTerminalLine {
+			return cloudTerminalLine(s)
+		},
+		ProjectDir:     s.CloudTerminalProject,
+		WarmShellCount: func() int { return warmShells(s).Count() },
+		TerminalHosts:  s.TerminalHosts(),
+		Core:           sessionCoreRuntimeFor(s),
+		NoteView: func(id string, at time.Time) {
+			viewWorkSession(s, id, at)
+		},
+		AdmitSession: func(w http.ResponseWriter, r *http.Request) bool {
+			return admitPinnedSessionRequest(s, w, r)
+		},
+		RefuseShell: func(w http.ResponseWriter, r *http.Request) bool {
+			return refuseOrdinaryShell(s, w, r)
+		},
+		HandleSessionExtension: func(w http.ResponseWriter, r *http.Request) bool {
+			return handleSessionExtension(s, w, r)
+		},
+		CallbackOutput: func(w http.ResponseWriter, r *http.Request, sessionID string, shellID string) {
+			sessionCallbackOutput(s, w, r, sessionID, shellID)
+		},
 		ShellOutputs: func() daemonports.SessionShellOutputs {
 			reader, _ := s.Inventory().Identity.(daemonports.SessionShellOutputs)
 			return reader
 		},
-		FindForRead: s.FindSessionForRead,
-		Focus:       func(ctx context.Context, id string) (session.Session, error) { return s.actions().Focus(ctx, id) },
+		FindForRead: func(ctx context.Context, id string) (session.Session, error) {
+			return FindSessionForRead(s, ctx, id)
+		},
+		Focus: func(ctx context.Context, id string) (session.Session, error) { return actions(s).Focus(ctx, id) },
 		SubmitTyped: func(ctx context.Context, id, typed string) (session.Session, error) {
-			return s.actions().SubmitTyped(ctx, id, typed)
+			return actions(s).SubmitTyped(ctx, id, typed)
 		},
 		Key: func(ctx context.Context, id, key, expect string) (session.Session, error) {
-			return s.actions().Key(ctx, id, key, expect)
+			return actions(s).Key(ctx, id, key, expect)
 		},
-		Boot:            s.bootID,
-		Reading:         s.reading,
-		FreshReading:    s.freshReading,
-		RestoreChildren: s.restoreChildren,
-		RestoreTitle:    s.restoreTitle,
-		ArchiveTitle:    s.sessionDisplayLabel,
-		InstalledRoles:  s.installedRoles,
-		TryOpening:      daemonports.TryOpening,
-		Import:          s.importSession,
-		CloseAndArchive: s.closeAndArchive,
-		Media:           s.sessionMediaRuntime(),
+		Boot:         s.bootID,
+		Reading:      s.reading,
+		FreshReading: s.freshReading,
+		RestoreChildren: func(ctx context.Context, rows []session.Session) map[string]bool {
+			return restoreChildren(s, ctx, rows)
+		},
+		RestoreTitle: func(ctx context.Context, row session.Session) string {
+			return restoreTitle(s, ctx, row)
+		},
+		ArchiveTitle: func(ctx context.Context, item session.Session) string {
+			return sessionDisplayLabel(s, ctx, item)
+		},
+		InstalledRoles: func(ctx context.Context) func(string) bool {
+			return installedRoles(s, ctx)
+		},
+		TryOpening: daemonports.TryOpening,
+		Import: func(ctx context.Context, assistant string, cwd string, conversation string) (session.Session, error) {
+			return importSession(s, ctx, assistant, cwd, conversation)
+		},
+		CloseAndArchive: func(w http.ResponseWriter, r *http.Request, id string, body contract.ArchiveRequest) (store.ArchiveRow, bool) {
+			return closeAndArchive(s, w, r, id, body)
+		},
+		Media: sessionMediaRuntime(s),
 	}
 	rt.PublishScreen = s.PublishScreen
-	rt.PromptSuggestion = s.promptSuggestion
-	if icons := s.ProjectIcons(); icons != nil {
+	rt.PromptSuggestion = func(item session.Session, requested string, now time.Time) *contract.PromptSuggestion {
+		return promptSuggestion(s, item, requested, now)
+	}
+	if icons := ProjectIcons(s); icons != nil {
 		rt.PlaceLabel = icons.Label
 		rt.PlaceIcon = func(cwd string) *contract.Icon { return daemonports.WireIcon(icons.For(cwd)) }
 	}
 	return rt
 }
 
-func (part *sessionAssembly) sessionMediaRuntime() daemonports.SessionMediaRuntime {
-	s := part.server
+func sessionMediaRuntime(s *Server) daemonports.SessionMediaRuntime {
 	rt := daemonports.SessionMediaRuntime{
-		Find:              s.FindSession,
-		RecordPath:        s.recordPath,
-		AdmitPinnedTarget: s.admitPinnedTarget,
-		ExecutionMachine:  s.executionMachine,
+		Find: func(ctx context.Context, id string) (session.Session, error) {
+			return FindSession(s, ctx, id)
+		},
+		RecordPath: func(item session.Session) string {
+			return recordPath(s, item)
+		},
+		AdmitPinnedTarget: func(w http.ResponseWriter, r *http.Request, id string) bool {
+			return admitPinnedTarget(s, w, r, id)
+		},
+		ExecutionMachine: func() string {
+			return executionMachine(s)
+		},
 		OwnedHistory: func(assistant session.Assistant) daemonports.SessionOwnedHistory {
-			if h := s.ownedHost(assistant); h != nil {
+			if h := ownedHost(s, assistant); h != nil {
 				return h
 			}
 			return nil
 		},
 
 		DescribeSession: func(ctx context.Context, item session.Session, info *contract.SessionInfo) {
-			if rotation := s.sessionFeaturesHooks().Rotation; rotation != nil {
+			if rotation := sessionFeaturesHooks(s).Rotation; rotation != nil {
 				info.Rotation = rotation(ctx, item)
 			}
-			s.fillWorkflowInfo(ctx, item, info)
-			s.fillCodegraphGuidance(ctx, item, info)
+			fillWorkflowInfo(s, ctx, item, info)
+			fillCodegraphGuidance(s, ctx, item, info)
 		},
 		DescribeProject: func(ctx context.Context, cwd string, info *contract.SessionInfo) {
-			s.fillSessionLinks(ctx, cwd, info)
-			info.DevStack = s.sessionDevStackSetup(cwd)
+			fillSessionLinks(s, ctx, cwd, info)
+			info.DevStack = sessionDevStackSetup(s, cwd)
 		},
 		NamingAssistant: func(item session.Session) (string, error) {
-			if assistant := s.sessionFeaturesHooks().NamingAssistant; assistant != nil {
+			if assistant := sessionFeaturesHooks(s).NamingAssistant; assistant != nil {
 				return assistant(item)
 			}
 			return "", nil
 		},
-		Screen:        s.Inventory().Screen,
-		SessionLimits: s.sessionLimits,
+		Screen: s.Inventory().Screen,
+		SessionLimits: func(assistant session.Assistant, now time.Time) *contract.SessionLimits {
+			return sessionLimits(s, assistant, now)
+		},
 		SpecialLimits: func(assistant session.Assistant, at time.Time) *contract.SessionLimits {
 			if assistant == session.AssistantGrok {
-				return s.grokSessionLimits(at)
+				return grokSessionLimits(s, at)
 			}
-			return s.geminiSessionLimits(at)
+			return geminiSessionLimits(s, at)
 		},
-		ReadModelCatalog: s.readModelCatalog,
-		BotImageOutputs:  s.botImageOutputs,
-		Receipted:        daemonports.ReceiptedOver(s.store.Tasks.Receipts),
-		Audit:            s.audit,
+		ReadModelCatalog: func(agent string) (modelcatalog.Catalog, error) {
+			return readModelCatalog(s, agent)
+		},
+		BotImageOutputs: func(conversation string) (projectassistant.OutputTools, bool) {
+			return botImageOutputs(s, conversation)
+		},
+		Receipted: daemonports.ReceiptedOver(s.store.Tasks.Receipts),
+		Audit: func(event string, fields map[string]string) {
+			audit(s, event, fields)
+		},
 	}
 	if remote := s.RemoteControl(); remote != nil {
 		rt.RemotePage = remote.Page
@@ -150,7 +188,7 @@ func (part *sessionAssembly) sessionMediaRuntime() daemonports.SessionMediaRunti
 		rt.LiveTasks = s.broker.LiveRecords
 		rt.TaskPath = s.broker.Resources.Tasks.Path
 	}
-	if icons := s.ProjectIcons(); icons != nil {
+	if icons := ProjectIcons(s); icons != nil {
 		rt.ProjectScope = icons.MatchSpelled
 		rt.SavedIcons = icons.SavedCount
 	}
@@ -163,9 +201,8 @@ func (part *sessionAssembly) sessionMediaRuntime() daemonports.SessionMediaRunti
 	return rt
 }
 
-func (part *sessionAssembly) importSession(ctx context.Context, assistant, cwd, conversation string) (session.Session, error) {
-	s := part.server
-	h := s.ownedHost(session.Assistant(assistant))
+func importSession(s *Server, ctx context.Context, assistant, cwd, conversation string) (session.Session, error) {
+	h := ownedHost(s, session.Assistant(assistant))
 	if h == nil {
 		return session.Session{}, app.StartRefusal{Status: http.StatusServiceUnavailable, Code: "provider_foundation_unavailable", Message: "Antigravity ACP session host is not available"}
 	}
@@ -174,8 +211,7 @@ func (part *sessionAssembly) importSession(ctx context.Context, assistant, cwd, 
 
 // CloudTerminalService shares the same terminal service and leases with the signed
 // Cloud ingress without exposing a local HTTP route for it.
-func (part *sessionAssembly) CloudTerminalService() (*terminals.Service, error) {
-	s := part.server
+func (s *Server) CloudTerminalService() (*terminals.Service, error) {
 	if svc := s.sessionService(); svc != nil {
 		return svc.TerminalService()
 	}
@@ -183,9 +219,8 @@ func (part *sessionAssembly) CloudTerminalService() (*terminals.Service, error) 
 }
 
 // CloudTerminalProject resolves an authorized open against the shared project catalog.
-func (part *sessionAssembly) CloudTerminalProject(ctx context.Context, id string) (string, bool) {
-	s := part.server
-	p, ok := s.workV2Project(ctx, id)
+func (s *Server) CloudTerminalProject(ctx context.Context, id string) (string, bool) {
+	p, ok := workV2Project(s, ctx, id)
 	return p.Path, ok
 }
 
@@ -210,8 +245,7 @@ func terminalDiagnostics(s *Server) *contract.TerminalDiagnostics {
 // Session's record shares: a Claude record is under the directory the
 // registry says the session was launched in, and only without that under the
 // directory the scan found the process in.
-func (part *sessionAssembly) recordPath(item session.Session) string {
-	s := part.server
+func recordPath(s *Server, item session.Session) string {
 	if h, ok := s.Inventory().Identity.(*transcript.Host); ok {
 		return h.RecordPath(item)
 	}

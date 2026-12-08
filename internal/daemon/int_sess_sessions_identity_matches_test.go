@@ -37,7 +37,7 @@ func TestIntSessTwoRowsNamingOneConversationRemainAmbiguous(t *testing.T) {
 func intSessAmbiguities(t *testing.T, items ...session.Session) map[string]bool {
 	t.Helper()
 	s := intSessNew(t)
-	snapshot := s.sessionsPayloadFrom(t.Context(), session.Inventory{Sessions: items, Complete: true, ObservedAt: time.Now()})
+	snapshot := sessionsPayloadFrom(s, t.Context(), session.Inventory{Sessions: items, Complete: true, ObservedAt: time.Now()})
 	if len(snapshot.Sessions) != len(items) {
 		t.Fatalf("incomplete fixture: %+v", snapshot)
 	}

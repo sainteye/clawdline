@@ -17,13 +17,12 @@ import (
 // that age is judged against, and — when there are none — which of the four
 // kinds of nothing that was. A status line that draws a percentage without
 // them draws a number from three hours ago as a number from now.
-func (part *sessionAssembly) sessionLimits(assistant session.Assistant, now time.Time) *contract.SessionLimits {
-	s := part.server
+func sessionLimits(s *Server, assistant session.Assistant, now time.Time) *contract.SessionLimits {
 	out := &contract.SessionLimits{Windows: []contract.SessionLimitWindow{}}
 	if assistant != session.AssistantClaude && assistant != session.AssistantCodex {
 		return out
 	}
-	read := s.quotaReader().Machine(string(assistant), now)
+	read := quotaReader(s).Machine(string(assistant), now)
 	out.Windows = append(out.Windows, daemonports.WireWindows(read.Windows)...)
 	if read.At != nil {
 		out.At = *read.At
