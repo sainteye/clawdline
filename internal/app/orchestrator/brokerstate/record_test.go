@@ -1,13 +1,17 @@
 package brokerstate
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
@@ -140,10 +144,12 @@ func TestRecordJSONRoundTripFlatSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
-	if got.Model != orig.Model || got.ScheduleID != orig.ScheduleID || got.BatchID != orig.BatchID ||
-		got.SpawnError != orig.SpawnError || !got.CloseAmendedAt.Equal(orig.CloseAmendedAt) ||
-		!got.CloseRequestedFor.Equal(orig.CloseRequestedFor) || got.Notice != nil {
-		t.Fatalf("decoded record mismatch: %+v", got)
+	want := orig
+	want.Notice = nil
+	normalizeRecordTimesUTC(&got)
+	normalizeRecordTimesUTC(&want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("decoded record mismatch:\ngot:  %+v\nwant: %+v", got, want)
 	}
 
 	// Verify omitzero omits zero timestamps on promoted fields.
@@ -156,5 +162,43 @@ func TestRecordJSONRoundTripFlatSchema(t *testing.T) {
 		if _, exists := minTop[omitted]; exists {
 			t.Errorf("expected minimal JSON to omit %q, got %s", omitted, string(minimal))
 		}
+	}
+}
+
+func normalizeRecordTimesUTC(r *Record) {
+	normalizeTime := func(t *time.Time) {
+		if !t.IsZero() {
+			*t = t.UTC()
+		}
+	}
+	normalizeTime(&r.CreatedAt)
+	normalizeTime(&r.SpawnedAt)
+	normalizeTime(&r.AcceptedAt)
+	normalizeTime(&r.FinishedAt)
+	normalizeTime(&r.CloseAmendedAt)
+	normalizeTime(&r.CloseRequestedFor)
+	normalizeTime(&r.AwaitingDialogSince)
+	normalizeTime(&r.ChildConversationArchivedAt)
+	if r.AssistantQuota != nil {
+		normalizeTime(&r.AssistantQuota.ReadAt)
+	}
+	if r.Stall != nil {
+		normalizeTime(&r.Stall.NudgedAt)
+	}
+}
+
+func TestErrNotificationPortUnavailableUnified(t *testing.T) {
+	if !errors.Is(ErrNotificationPortUnavailable, outboxsvc.ErrNotificationPortUnavailable) {
+		t.Fatal("brokerstate.ErrNotificationPortUnavailable must match outboxsvc.ErrNotificationPortUnavailable")
+	}
+	if _, _, err := (NotificationPortFuncs{}).Send(context.Background(), "", "", "", "", outboxsvc.PushDestination{}); !errors.Is(err, outboxsvc.ErrNotificationPortUnavailable) {
+		t.Fatalf("NotificationPortFuncs.Send err = %v, want outboxsvc.ErrNotificationPortUnavailable", err)
+	}
+	if _, err := (NotificationPortFuncs{}).BotPermission(context.Background(), pa.BotKey{}, "perm-1"); !errors.Is(err, outboxsvc.ErrNotificationPortUnavailable) {
+		t.Fatalf("NotificationPortFuncs.BotPermission err = %v, want outboxsvc.ErrNotificationPortUnavailable", err)
+	}
+	var svc outboxsvc.Service[Record]
+	if _, _, err := svc.SendPush(context.Background(), "", "", "", "", outboxsvc.PushDestination{}); !errors.Is(err, ErrNotificationPortUnavailable) {
+		t.Fatalf("outboxsvc.Service.SendPush err = %v, want brokerstate.ErrNotificationPortUnavailable", err)
 	}
 }

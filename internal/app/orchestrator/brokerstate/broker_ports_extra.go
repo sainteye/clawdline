@@ -16,7 +16,7 @@ import (
 
 var (
 	ErrSquadPortUnavailable        = errors.New("broker squad port does not support requested operation")
-	ErrNotificationPortUnavailable = errors.New("broker notification port does not support requested operation")
+	ErrNotificationPortUnavailable = outboxsvc.ErrNotificationPortUnavailable
 	ErrSessionObserverUnavailable  = errors.New("broker session observer port does not support requested operation")
 	ErrProcessPortUnavailable      = errors.New("broker process port does not support requested operation")
 )

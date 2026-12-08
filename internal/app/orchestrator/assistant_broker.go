@@ -129,8 +129,6 @@ func ownsAssistantCancel(owner *model.AssistantOwner, actor pa.AssistantExecutio
 	return botsvc.OwnsCancel(owner, actor)
 }
 
-const effectRootReminder = botsvc.EffectRootReminder
-
 var errRootOpenerUnknown = botsvc.ErrRootOpenerUnknown
 
 // ResolveRootOpener repairs pre-existing peer Roots using the dispatch
@@ -157,8 +155,6 @@ func (b *Broker) ResolveRootOpener(ctx context.Context, a model.RootAssignment) 
 		}
 	})
 }
-
-const effectWorkCloseBlocked = botsvc.EffectWorkCloseBlocked
 
 const eventWorkCloseRefused = botsvc.EventWorkCloseRefused
 

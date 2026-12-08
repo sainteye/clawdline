@@ -8,13 +8,24 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
-func (b *TaskLedger) BrokerStore() BrokerStorePort {
+func (b *TaskLedger) RootCloseJournal() botsvc.RootCloseJournal {
+	if b == nil {
+		return nil
+	}
+	return b.Store
+}
+
+func (b *TaskLedger) RootSweepJournal() botsvc.RootSweepJournal {
+	if b == nil {
+		return nil
+	}
 	return b.Store
 }
 

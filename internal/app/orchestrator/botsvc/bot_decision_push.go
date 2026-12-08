@@ -147,7 +147,7 @@ func (b *Service[R]) RunBotDecisionPush(ctx context.Context, delivery PushDelive
 // (a tab left open on a desk) delays the push by at most
 // the configured hold duration; it never drops it.
 func (b *Service[R]) HoldBotDecisionPush(e ledger.Effect, clock func() time.Time, maxHold time.Duration) bool {
-	if e.Kind != EffectBotDecisionPush || e.State != ledger.EffectPending || b.BotPresence == nil {
+	if b == nil || e.Kind != EffectBotDecisionPush || e.State != ledger.EffectPending || b.BotPresence == nil {
 		return false
 	}
 	var p BotDecisionPush

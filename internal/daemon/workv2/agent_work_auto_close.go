@@ -491,7 +491,7 @@ func (s *automaticClose) workAutoCloseRefused(ctx context.Context, c workAutoClo
 		case "work_report_superseded", "work_report_missing_or_superseded", "work_session_replaced":
 			var err error
 			if c.root {
-				err = botsvc.ChangeRootCloseRequest(outcome, s.ports.Broker.BrokerStore(), s.ports.Broker.Now, c.id, c.reportID, nil)
+				err = botsvc.ChangeRootCloseRequest(outcome, s.ports.Broker.RootSweepJournal(), s.ports.Broker.Now, c.id, c.reportID, nil)
 			} else {
 				err = s.ports.Broker.ClearBotChildClose(outcome, c.id, c.ready)
 			}
@@ -500,7 +500,7 @@ func (s *automaticClose) workAutoCloseRefused(ctx context.Context, c workAutoClo
 			}
 		}
 	}
-	if err := botsvc.RecordWorkCloseBlocked(outcome, s.ports.Broker.BrokerStore(), s.ports.Broker.Now, c.terminal, c.conversation, c.reportID, code, c.link); err != nil {
+	if err := botsvc.RecordWorkCloseBlocked(outcome, s.ports.Broker.RootSweepJournal(), s.ports.Broker.Now, c.terminal, c.conversation, c.reportID, code, c.link); err != nil {
 		log.Printf("session auto-close: refusal receipt unavailable: %v", err)
 	}
 }

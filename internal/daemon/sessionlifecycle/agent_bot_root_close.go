@@ -42,7 +42,7 @@ func (s *Service) CloseBotRoot(ctx context.Context, a model.RootAssignment) erro
 		return &botsvc.BotRootCloseRefusal{Code: "close_blocked", Field: field}
 	}
 	if onlyTerminalWorking(audit) {
-		if err := botsvc.ChangeRootCloseRequest(ctx, s.runtime.Broker.BrokerStore(), s.runtime.Broker.Now, a.ID, reportID, &a.BotOwner.WorkInputRevision); err != nil {
+		if err := botsvc.ChangeRootCloseRequest(ctx, s.runtime.Broker.RootCloseJournal(), s.runtime.Broker.Now, a.ID, reportID, &a.BotOwner.WorkInputRevision); err != nil {
 			return err
 		}
 		s.runtime.WorkViewerChanged()

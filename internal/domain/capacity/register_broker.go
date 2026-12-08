@@ -27,7 +27,7 @@ func brokerBounds() []Entry {
 			// stops asking is passed over at once and forgotten after half an
 			// hour. Used is the longest line.
 			Name: LeasesQueue, Class: Buffer, Unit: Rows,
-			Limit: 64, AtLimit: Refuse,
+			Limit: 32, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
 			Sources:   []string{"internal/app/orchestrator/brokerstate.LeaseQueueLimit"},

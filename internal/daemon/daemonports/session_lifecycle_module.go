@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
@@ -55,7 +56,7 @@ type SessionLifecycleBroker interface {
 	Record(context.Context, string) (brokerstate.Record, string, error)
 	ReadInventory(context.Context, string, []string) (outboxsvc.Inventory, error)
 	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
-	BrokerStore() brokerstate.BrokerStorePort
+	RootCloseJournal() botsvc.RootCloseJournal
 	Now() time.Time
 	RequestBotChildClose(context.Context, brokerstate.Record) error
 	ProveWorkAutoCloseRoot(context.Context, model.RootAssignment, session.Session, string, string, string) string

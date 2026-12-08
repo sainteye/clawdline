@@ -2,21 +2,24 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // BrokerStore composes the repositories backed by one SQLite handle.
 type BrokerStore struct {
-	*Store
+	Store *Store
 	*taskstore.TaskStore
 	*taskstore.NoticeStore
 	*taskstore.CoordStore
@@ -50,6 +53,34 @@ func NewBrokerStore(st *Store) *BrokerStore {
 		sessionBoards: sessionstore.NewBoard(db),
 		sessions:      sessionstore.New(db),
 	}
+}
+
+func (s *BrokerStore) Append(ctx context.Context, e ledger.Event) error {
+	return s.Store.Append(ctx, e)
+}
+
+func (s *BrokerStore) AppendWithEffects(ctx context.Context, e ledger.Event, effects ...ledger.Effect) ([]int64, error) {
+	return s.Store.AppendWithEffects(ctx, e, effects...)
+}
+
+func (s *BrokerStore) LatestEvents(ctx context.Context, kind string, subjects []string) (map[string]ledger.Event, error) {
+	return s.Store.LatestEvents(ctx, kind, subjects)
+}
+
+func (s *BrokerStore) PruneDoneEffects(ctx context.Context, now time.Time, keepLatest []string) (int64, error) {
+	return s.Store.PruneDoneEffects(ctx, now, keepLatest)
+}
+
+func (s *BrokerStore) PruneReceiptTombstones(ctx context.Context, now time.Time) (int64, error) {
+	return s.Store.PruneReceiptTombstones(ctx, now)
+}
+
+func (s *BrokerStore) Reading(dir string) capacity.Reading {
+	return s.Store.Reading(dir)
+}
+
+func (s *BrokerStore) Stats() sqlitedb.WriteStats {
+	return s.Store.Stats()
 }
 
 func (s *BrokerStore) ActiveSessionBoardIDs(ctx context.Context, project, actor string) ([]string, error) {
@@ -88,7 +119,7 @@ func (s *BrokerStore) UpdateBrokerTask(ctx context.Context, id string, change fu
 }
 
 func (s *BrokerStore) WriteWork(ctx context.Context, fn func(ports.BrokerWorkTx) error) error {
-	return s.Store.Work.Board.WriteWork(ctx, func(tx *workstore.WorkTx) error { return fn(tx) })
+	return s.BoardStore.WriteWork(ctx, func(tx *workstore.WorkTx) error { return fn(tx) })
 }
 
 type brokerWorkV2Tx struct{ *workstore.WorkV2Tx }
@@ -117,5 +148,5 @@ func (t brokerWorkV2Tx) PlanDocuments(id string) ([]work.DocumentV2, error) {
 }
 
 func (s *BrokerStore) WriteWorkV2(ctx context.Context, fn func(ports.BrokerWorkV2Tx) error) error {
-	return s.Store.Work.Items.WriteWorkV2(ctx, func(tx *workstore.WorkV2Tx) error { return fn(brokerWorkV2Tx{tx}) })
+	return s.ItemStore.WriteWorkV2(ctx, func(tx *workstore.WorkV2Tx) error { return fn(brokerWorkV2Tx{tx}) })
 }
