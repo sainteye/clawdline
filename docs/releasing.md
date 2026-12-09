@@ -7,13 +7,12 @@ published, and how the signing key is kept. What a machine does with a release i
 
 ## What a release is
 
-The first release built from the PolyForm Noncommercial licensing change must
-announce it in its release notes. Link the [Clawdline license](../LICENSE) and
-[commercial licensing instructions](licenses/README.md), and say that earlier
-MIT releases retain their license. The daemon archive carries Clawdline's
-`LICENSE` at its root. The macOS app carries it in `Contents/Resources/LICENSE`
-and names the license in About. Keep bundled third-party licenses in their own
-locations.
+The first release under Apache-2.0 must announce the change in its release
+notes. Link the [Clawdline license](../LICENSE) and [licensing history](licenses/README.md),
+and say that releases through v3.7.0 retain their MIT license. The daemon archive
+carries Clawdline's `LICENSE` and `NOTICE` at its root. The macOS app carries
+both in `Contents/Resources/` and names the license in About. Keep bundled
+third-party licenses in their own locations.
 
 | Asset | Holds |
 | --- | --- |

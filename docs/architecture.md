@@ -53,7 +53,7 @@ The product has ten rules that any change must keep ([plan.md](plan.md) §1):
 2. **Coordination stays on your machine.** Cloud carries ciphertext and holds no task state.
 3. **The content key stays on your hardware.** AES-GCM and Ed25519, because they are the
    intersection that needs no extra dependency in Go and in a browser.
-4. **Several machines is a Cloud feature.** The local product runs on one machine.
+4. **Several machines is a Cloud feature.** The open-source app runs on one machine.
 5. **Only online and offline are modelled.** Sleep is not.
 6. **Delivered is not reviewed, and reviewed is not landed.**
 7. **Receipts are durable and typed**: accepted, executed, delivered, observed, acknowledged.

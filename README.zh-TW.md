@@ -6,13 +6,13 @@
 
 ### 輕鬆駕馭所有你的 AI Agent
 
-Claude Code、Codex Session 和長期陪你工作的 Bot，集中在同一個主控台。<br />誰在工作、誰在等你，一眼就知道。非商業用途免費，原始碼公開，跑在你自己的機器上。
+Claude Code、Codex Session 和長期陪你工作的 Bot，集中在同一個主控台。<br />誰在工作、誰在等你，一眼就知道。採 Apache-2.0 開源，商業用途也免費，跑在你自己的機器上。
 
 [官網](https://clawdline.com/) · [下載](https://clawdline.com/docs/install/#mac-dmg) · [文件](https://clawdline.com/docs/) · [安全性](https://clawdline.com/security/) · [語音助理](https://clawdline.com/voice-copilot/) · [Bots](https://clawdline.com/bots/)
 
 [English](README.md)
 
-[![License](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-blue.svg)](LICENSE) [![Go](https://img.shields.io/badge/Go-1.25-00ADD8.svg)](go.mod)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) [![Go](https://img.shields.io/badge/Go-1.25-00ADD8.svg)](go.mod)
 
 </div>
 
@@ -186,8 +186,6 @@ Clawdline 的 **Bots 架構參考自 [Codync](https://github.com/leepokai/Codync
 
 ## 授權
 
-Clawdline 自引入新授權的提交及第一個採用該提交的發行版起，適用 [PolyForm Noncommercial 1.0.0 授權](LICENSE)。先前以 MIT 發布的版本仍適用 MIT。第三方元件各自適用原授權與聲明。詳見[授權紀錄](docs/licenses/README.md)。
+Clawdline 採 [Apache License 2.0](LICENSE) 開源，包含商業用途在內皆可免費使用。v3.7.0 與更早的發行版仍適用 MIT。第三方元件沿用各自的授權及聲明。詳見[授權歷程](docs/licenses/README.md)。
 
-**商業使用。** 超出公開授權允許範圍的商業用途，請向著作權人另行取得商業授權。可先[提出商業授權洽詢](https://github.com/sainteye/clawdline/issues/new)，需要時請對方提供私下聯絡管道。
-
-**商標。** 軟體授權不包含將 Clawdline 名稱或標誌用於其他產品或服務品牌的權利。
+**商標。** Apache License 2.0 第 6 條不授予商標權。未經許可，不得以 Clawdline 名稱或標誌作為其他產品或服務的品牌。

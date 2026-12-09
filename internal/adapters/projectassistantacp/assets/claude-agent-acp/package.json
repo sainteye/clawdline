@@ -2,7 +2,7 @@
   "name": "clawdline-claude-adapter",
   "private": true,
   "version": "0.0.0",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "Apache-2.0",
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.106.0"
   }

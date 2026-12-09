@@ -67,8 +67,8 @@ the body, and a retry searches for it before creating.
   scope `repo`, expiring user tokens). It works from the phone: the person sees a code and opens
   `github.com/login/device`. Neither authorizing nor refreshing needs a client secret, and none
   ships. Jira Cloud uses an API token (step 5): Jira offers no device flow, and its OAuth 2.0 (3LO)
-token exchange needs a client secret that the distributed daemon cannot keep private, so a one-click Jira
-connection would have to route every token through Clawdline Cloud. The owner chose the API token
+token exchange needs a client secret that the open-source daemon cannot keep private, so a one-click
+Jira connection would have to route every token through Clawdline Cloud. The owner chose the API token
 on 2026-11-01; the form links to Atlassian's token page, and the token is checked against
 `/rest/api/3/myself` before it is saved under `<state dir>/integrations/jira/`. Both secrets are kept the way `cloudkeys` keeps this
   daemon's own secrets — an owner-only file under `<state dir>/integrations/github/` (0700/0600,

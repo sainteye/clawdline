@@ -17,7 +17,7 @@
 # so their hash is not the one it records. They must still be the pinned tmux.
 #
 # <out-dir> must not exist. It ends up holding:
-#   clawdline_<v>_<os>_<arch>.tar.gz   `clawdline`, `LICENSE`, `dist/`, and the tmux the
+#   clawdline_<v>_<os>_<arch>.tar.gz   `clawdline`, `LICENSE`, `NOTICE`, `dist/`, and the tmux the
 #                                      release carries (`libexec/tmux`,
 #                                      `licenses/`, `libexec/tmux.json`), the
 #                                      layout `current` points at
@@ -189,7 +189,7 @@ for target in $targets; do
   if [ "$goos" = darwin ] && [ "$official_mac" = 1 ]; then
     codesign_notarize "clawdline_${version}_${goos}_${goarch}" "$stage/clawdline" "$stage/clawdline-daemon" "$stage/libexec/tmux"
   fi
-  cp LICENSE "$stage/LICENSE"
+  cp LICENSE NOTICE "$stage/"
   cp -R "$dist" "$stage/dist"
   printf '{"stamp":"%s","committed_at":"%s","version":"%s"}\n' "$commit" "$committed_at" "$version" >"$stage/dist/BUILD.json"
   tar_into "$out/clawdline_${version}_${goos}_${goarch}.tar.gz" "$stage"
