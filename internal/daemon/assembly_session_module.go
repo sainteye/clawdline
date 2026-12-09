@@ -90,8 +90,8 @@ func (a *sessionAssembly) runtime() daemonports.SessionRuntime {
 			return a.actions().Key(ctx, id, key, expect)
 		},
 		Boot:            a.host.bootIDFunc(),
-		Reading:         providers.Reading,
-		FreshReading:    providers.FreshReading,
+		Reading:         a.host.reading,
+		FreshReading:    a.host.freshReading,
 		RestoreChildren: a.restoreChildren,
 		RestoreTitle:    a.restoreTitle,
 		ArchiveTitle:    a.lifecycle.displayLabel,

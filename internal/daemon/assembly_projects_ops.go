@@ -23,9 +23,6 @@ type projectsAssembly struct {
 	ext          *featureBindings
 	sessions     *sessionAssembly
 	lifecycle    *sessionLifecycleAssembly
-	work         *workAssembly
-	orchestrator *orchestratorAssembly
-	configCloud  *configCloudAssembly
 	integrations *integrationsAssembly
 }
 
@@ -51,7 +48,7 @@ func (a *projectsAssembly) runtime() daemonports.ProjectsOpsRuntime {
 		},
 		Project:       a.workV2Project,
 		Projects:      a.workV2Projects,
-		ReadInventory: a.host.sessionProviders().Reading,
+		ReadInventory: a.host.reading,
 		VisitProjectActivity: func(paths []string, visit func(string, time.Time)) {
 			for _, host := range a.integrations.ownedHosts() {
 				for path, at := range host.ProjectActivity(paths) {

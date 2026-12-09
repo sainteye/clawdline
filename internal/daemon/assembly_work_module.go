@@ -30,11 +30,10 @@ type workAssembly struct {
 var errWorkBotUnavailable = errors.New("the Bot host is not running")
 
 func (a *workAssembly) runtime() daemonports.WorkRuntime {
-	providers := a.host.sessionProviders()
 	cfg := a.host.config()
 	rt := daemonports.WorkRuntime{
 		Store:              a.host.storeHandle(),
-		Reading:            providers.Reading,
+		Reading:            a.host.reading,
 		FindSession:        a.sessions.find,
 		FindSessionForRead: a.sessions.findForRead,
 		RelayRun:           a.orchestrator.relayRun,
@@ -76,7 +75,7 @@ func (a *workAssembly) runtime() daemonports.WorkRuntime {
 			}
 			httptransport.WriteNoSuchRoute(w, r)
 		},
-		FreshReading:        providers.FreshReading,
+		FreshReading:        a.host.freshReading,
 		LiveProjectSessions: a.projects.liveProjectSessions,
 		ProjectCatalog:      a.projects.projectCatalogFrom,
 		FindProject:         a.projects.workV2Project,

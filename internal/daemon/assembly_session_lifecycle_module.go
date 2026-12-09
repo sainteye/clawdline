@@ -14,11 +14,10 @@ import (
 )
 
 func (a *sessionLifecycleAssembly) runtime() daemonports.SessionLifecycleRuntime {
-	providers := a.host.sessionProviders()
 	rt := daemonports.SessionLifecycleRuntime{
 		Store:        a.host.storeHandle(),
-		Reading:      providers.Reading,
-		FreshReading: providers.FreshReading,
+		Reading:      a.host.reading,
+		FreshReading: a.host.freshReading,
 		CloseEvidence: func(ctx context.Context, inv session.Inventory, terminal string) (daemonports.SessionCloseEvidence, bool) {
 			return a.closeEvidence(ctx, inv, terminal)
 		},
@@ -71,7 +70,7 @@ func (a *sessionLifecycleAssembly) runtime() daemonports.SessionLifecycleRuntime
 	if broker := a.host.brokerHandle(); broker != nil {
 		rt.Broker = broker
 	}
-	if src := providers.ReadingSource(); src != nil {
+	if src := a.host.sessionProviders().ReadingSource(); src != nil {
 		rt.RecentReading = src.ScannedWithin
 	}
 	return rt

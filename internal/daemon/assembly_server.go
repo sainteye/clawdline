@@ -81,6 +81,8 @@ type daemonHost interface {
 	brokerHandle() *orchestrator.Broker
 	httpServer() *httptransport.Server
 	sessionProviders() *daemonports.SessionProviders
+	reading(context.Context) session.Inventory
+	freshReading(context.Context) session.Inventory
 	lifecycleSvc() daemonports.SessionLifecycleService
 	subagents() daemonports.SubagentsPort
 	bootIDFunc() daemonports.BootIDFunc
@@ -170,25 +172,30 @@ func newAssembly(cfg config.Config, bindings *featureBindings) (*Server, error) 
 	orch.sessions, orch.lifecycle, orch.work = sessions, lifecycle, work
 	orch.projects, orch.configCloud, orch.integrations = proj, cfgCloud, integ
 
-	proj.sessions, proj.lifecycle, proj.work = sessions, lifecycle, work
-	proj.orchestrator, proj.configCloud, proj.integrations = orch, cfgCloud, integ
+	proj.sessions, proj.lifecycle, proj.integrations = sessions, lifecycle, integ
 
 	cfgCloud.sessions, cfgCloud.lifecycle, cfgCloud.work = sessions, lifecycle, work
 	cfgCloud.orchestrator, cfgCloud.projects, cfgCloud.integrations = orch, proj, integ
 
-	integ.sessions, integ.lifecycle, integ.work = sessions, lifecycle, work
-	integ.orchestrator, integ.projects, integ.configCloud = orch, proj, cfgCloud
+	integ.sessions, integ.lifecycle = sessions, lifecycle
+	integ.projects, integ.configCloud = proj, cfgCloud
 
 	srv.sessions, srv.sessionLifecycle, srv.work = sessions, lifecycle, work
 	srv.orchestrator, srv.projects, srv.configCloud, srv.integrations = orch, proj, cfgCloud, integ
 	return srv, nil
 }
 
-func (s *Server) config() config.Config                             { return s.cfg }
-func (s *Server) storeHandle() *store.Store                         { return s.store }
-func (s *Server) brokerHandle() *orchestrator.Broker                { return s.broker }
-func (s *Server) httpServer() *httptransport.Server                 { return s.Server }
-func (s *Server) sessionProviders() *daemonports.SessionProviders   { return s.SessionProviders }
+func (s *Server) config() config.Config                           { return s.cfg }
+func (s *Server) storeHandle() *store.Store                       { return s.store }
+func (s *Server) brokerHandle() *orchestrator.Broker              { return s.broker }
+func (s *Server) httpServer() *httptransport.Server               { return s.Server }
+func (s *Server) sessionProviders() *daemonports.SessionProviders { return s.SessionProviders }
+func (s *Server) reading(ctx context.Context) session.Inventory {
+	return s.SessionProviders.Reading(ctx)
+}
+func (s *Server) freshReading(ctx context.Context) session.Inventory {
+	return s.SessionProviders.FreshReading(ctx)
+}
 func (s *Server) lifecycleSvc() daemonports.SessionLifecycleService { return s.lifecycle }
 func (s *Server) subagents() daemonports.SubagentsPort              { return s.agents }
 func (s *Server) bootIDFunc() daemonports.BootIDFunc                { return s.bootID }
