@@ -24,7 +24,7 @@ func artifactTask(t *testing.T, change func(*brokerstate.Record)) (*Broker, brok
 	if change != nil {
 		change(&r)
 	}
-	if _, err := b.Mutate(ctx, r.ID, "test.fixture", func(x *brokerstate.Record) error { *x = r; return nil }); err != nil {
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.fixture", func(x *brokerstate.Record) error { *x = r; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(r.Dir, "artifacts", "evidence.txt")
@@ -36,8 +36,8 @@ func artifactTask(t *testing.T, change func(*brokerstate.Record)) (*Broker, brok
 
 func sweepArtifactsAt(t *testing.T, b *Broker, at time.Time) resourcesvc.ReclaimDecision {
 	t.Helper()
-	b.Clock = func() time.Time { return at }
-	rep, err := b.Reclaim(t.Context(), false)
+	b.Ledger.Clock = func() time.Time { return at }
+	rep, err := b.Maintenance.Reclaim(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestSettledTaskArtifactsGoAfterThirtyDaysAndTheRecordSaysSo(t *testing.T) {
 			if !ok || row.Outcome != resourcesvc.ReclaimRemoved || row.Reason != resourcesvc.WhyArtifactRetention {
 				t.Fatalf("the removal is not recorded as an expiry: %+v %v", row, ok)
 			}
-			current, _, err := b.Record(t.Context(), r.ID)
+			current, _, err := b.Ledger.Record(t.Context(), r.ID)
 			if err != nil || current.Result == nil || current.Result.Summary != "Saved fixture completion" {
 				t.Fatalf("summary lost: %+v %v", current.Result, err)
 			}
@@ -110,7 +110,7 @@ func TestTaskArtifactsStayWhenAnyAnswerIsMissing(t *testing.T) {
 		"timeout":          {change: func(r *brokerstate.Record) { r.State = model.StateTimeout }, why: resourcesvc.WhyLive},
 		"pinned": {setup: func(t *testing.T, b *Broker, r brokerstate.Record) {
 			id := uuid.NewString()
-			if err := usagestore.NewResource(testSQLite(b.Store).DB()).RegisterTaskResource(t.Context(), taskresource.Resource{ID: id, Generation: uuid.NewString(),
+			if err := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).RegisterTaskResource(t.Context(), taskresource.Resource{ID: id, Generation: uuid.NewString(),
 				Owner: taskresource.Owner{Kind: "task", ID: r.ID, Project: t.TempDir()}, Class: taskresource.Artifact,
 				RelativePath: id, Identity: "synthetic:pinned", CreatedAt: time.Now().Unix(), Pinned: true}); err != nil {
 				t.Fatal(err)

@@ -55,7 +55,7 @@ func botBrief(t *testing.T, b *Broker, id, project, conversation string) dispatc
 		"assistant": "codex", "title": "Change a.go", "instructions": "Change only a.go.", "claims": []string{"a.go"},
 		"root": map[string]any{"session_id": conversation, "assistant": "codex"},
 	})
-	inv, err := b.ReadInventory(context.Background(), project, nil)
+	inv, err := b.Maintenance.ReadInventory(context.Background(), project, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func botBrief(t *testing.T, b *Broker, id, project, conversation string) dispatc
 func TestABotAgentDispatchesFromTheCLIAsItsOwnDispatchWork(t *testing.T) {
 	b, ctx, current, asked, completed := botAgentFixture(t)
 	id := dispatchsvc.NewUUID()
-	out, err := b.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, botConversation))
+	out, err := b.Dispatch.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, botConversation))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,17 +80,17 @@ func TestABotAgentDispatchesFromTheCLIAsItsOwnDispatchWork(t *testing.T) {
 		r.Root != nil || r.RootTerminalID != "" || r.Title != "Change a.go" || len(r.Claims) != 1 || r.Claims[0] != "a.go" {
 		t.Fatalf("not the Bot's task: %+v owner %+v", r, r.AssistantOwner)
 	}
-	if _, err := os.Stat(b.Resources.Tasks.Path(id)); !os.IsNotExist(err) {
+	if _, err := os.Stat(b.Ledger.Resources.Tasks.Path(id)); !os.IsNotExist(err) {
 		t.Fatalf("the CLI's unused draft stayed: %v", err)
 	}
-	if _, err = b.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "done"}); err != nil {
+	if _, err = b.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "done"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(*completed) != 1 || (*completed)[0].Link.TaskID != r.ID {
 		t.Fatalf("the Bot was not woken: %+v", *completed)
 	}
 	// A retry of the same CLI task id is the same Bot command: one task.
-	again, err := b.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, botConversation))
+	again, err := b.Dispatch.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, botConversation))
 	if err != nil || again.Record.ID != r.ID {
 		t.Fatalf("retry made %+v %v", again.Record.ID, err)
 	}
@@ -99,15 +99,15 @@ func TestABotAgentDispatchesFromTheCLIAsItsOwnDispatchWork(t *testing.T) {
 func TestABotAgentWhoseTurnEndedOrAnUnknownConversationCannotDispatch(t *testing.T) {
 	b, ctx, current, _, _ := botAgentFixture(t)
 	id := dispatchsvc.NewUUID()
-	if _, err := b.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, "20000000-0000-4000-8000-000000000099")); refusalCode(err) != "root_unresolved" {
+	if _, err := b.Dispatch.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, "20000000-0000-4000-8000-000000000099")); refusalCode(err) != "root_unresolved" {
 		t.Fatalf("unknown conversation answered %v", err)
 	}
 	current.ActiveTurnID = "a later turn"
 	id = dispatchsvc.NewUUID()
-	if _, err := b.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, botConversation)); refusalCode(err) != "bot_turn_ended" {
+	if _, err := b.Dispatch.Dispatch(ctx, botBrief(t, b, id, current.Project.Directory, botConversation)); refusalCode(err) != "bot_turn_ended" {
 		t.Fatalf("ended turn answered %v", err)
 	}
-	rows, _, _ := b.Records(ctx)
+	rows, _, _ := b.Ledger.Records(ctx)
 	if len(rows) != 0 {
 		t.Fatalf("a refusal made %d task(s)", len(rows))
 	}

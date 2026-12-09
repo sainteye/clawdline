@@ -18,7 +18,7 @@ func TestSavedProviderEffortReachesBothLaunchCompositionsWithoutRestart(t *testi
 	srv := intSessNew(t)
 	readers := map[string]func(string) string{
 		"console": starter(srv, startReading{}).DefaultReasoningEffort,
-		"broker":  OrchestratorBroker(srv).Settings.DefaultReasoningEffort,
+		"broker":  OrchestratorBroker(srv).Host.Settings.DefaultReasoningEffort,
 	}
 	for _, update := range []struct{ body, native string }{
 		{`{"codex_default_effort":"xhigh","antigravity_default_effort":"medium"}`, "medium"},

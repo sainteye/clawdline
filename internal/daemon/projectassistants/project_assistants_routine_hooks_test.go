@@ -93,7 +93,7 @@ func TestRoutineHookTCPForgetProjectAndSourceRefusals(t *testing.T) {
 				paServerOK(t, f.request(t, "POST", "/v1/project-assistants/"+f.key.BotID+"/memory/forget", f.local, contract.ProjectAssistantForgetRequest{Command: f.command(pa.ForgetOperation, "forget-event"), Project: bot.Bot.Project, ExpectedRevision: bot.Conversation.MemoryRevision, SourceIds: []string{"synthetic-event-source"}}))
 				until := time.Now().Add(4 * time.Second)
 				for {
-					_, runs, err := store.New(f.s.store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
+					_, runs, err := store.New(f.s.Store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -118,7 +118,7 @@ func TestRoutineHookTCPForgetProjectAndSourceRefusals(t *testing.T) {
 			if status == 200 {
 				t.Fatalf("%s accepted delivery %s", change, raw)
 			}
-			_, runs, err := store.New(f.s.store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
+			_, runs, err := store.New(f.s.Store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
 			if err != nil || len(runs) != 0 {
 				t.Fatal("refusal leaked a run", runs, err)
 			}
@@ -319,7 +319,7 @@ func TestRoutineHookTCPAdmissionAndAtomicDelivery(t *testing.T) {
 			t.Fatalf("ignored %d %s", status, raw)
 		}
 	}
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	if _, err := db.Exec(`CREATE TRIGGER reject_hook_receipt BEFORE INSERT ON project_assistant_receipts WHEN NEW.command_key LIKE 'routine-delivery-%' BEGIN SELECT RAISE(ABORT,'injected delivery commit failure'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +408,7 @@ func TestRoutineHookTCPConcurrentRedeliveryReturnsOneRun(t *testing.T) {
 			t.Errorf("concurrent delivery changed run identity: %s / %s", first, answer.body)
 		}
 	}
-	_, runs, err := store.New(f.s.store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
+	_, runs, err := store.New(f.s.Store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
 	if err != nil || len(runs) != 1 {
 		t.Fatal("concurrent delivery duplicated queue", runs, err)
 	}
@@ -455,7 +455,7 @@ func TestRoutineHookTCPBurstOfDistinctEventsBecomesOneRun(t *testing.T) {
 			t.Errorf("burst split into runs: %s / %s", first, answer.body)
 		}
 	}
-	_, runs, err := store.New(f.s.store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
+	_, runs, err := store.New(f.s.Store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
 	if err != nil || len(runs) != 1 || runs[0].Coalesced == nil || runs[0].Coalesced.Count != burst-1 || len(runs[0].Coalesced.Events) != pa.MaxRoutineCoalescedEvents {
 		t.Fatal("burst was not one run", runs, err)
 	}
@@ -575,7 +575,7 @@ func TestRoutineHookTCPPauseRotateDeleteAndBounds(t *testing.T) {
 		t.Fatal("deleted key survived", status)
 	}
 	var count int
-	if err := f.s.store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM project_assistant_routine_hooks`).Scan(&count); err != nil || count != 0 {
+	if err := f.s.Store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM project_assistant_routine_hooks`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("secret survived delete", count, err)
 	}
 }
@@ -601,7 +601,7 @@ func TestRoutineHookTCPLifecycleKeepsMainRunMain(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	// Reclaiming published run bookkeeping must not forget delivery identity.
-	if _, err := f.s.store.ProjectAssistantDatabase().Exec(`DELETE FROM project_assistant_routine_runs WHERE published=1`); err != nil {
+	if _, err := f.s.Store.ProjectAssistantDatabase().Exec(`DELETE FROM project_assistant_routine_runs WHERE published=1`); err != nil {
 		t.Fatal(err)
 	}
 	status, replay := hookTCP(t, server, d.ID, key, "main-run-main", `{"text":"synthetic event","id":9007199254740993}`, false, "")

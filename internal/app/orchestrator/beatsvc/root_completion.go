@@ -36,7 +36,7 @@ func (b *Service) recordRootClosure(ctx context.Context, id string, closed sessi
 	}
 	var effectIDs []int64
 	persist := func() error {
-		_, ids, err := b.tasks.Store.UpdateRootWithEffectState(ctx, id, botsvc.EffectAssistantRootDelivered, func(o ledger.Opened, deliveryState string) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
+		_, ids, err := b.tasks.Store.Handovers.UpdateRootWithEffectState(ctx, id, botsvc.EffectAssistantRootDelivered, func(o ledger.Opened, deliveryState string) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
 			var a model.RootAssignment
 			if err := json.Unmarshal(o.Record, &a); err != nil {
 				return nil, nil, nil, err
@@ -106,7 +106,7 @@ func (b *Service) reconcileVanishedBotRoots(ctx context.Context, rd brokerstate.
 	}
 	after := ""
 	for {
-		records, next, err := b.tasks.Store.PendingBotRootClosures(ctx, after, brokerstate.AssignmentListLimit)
+		records, next, err := b.tasks.Store.Handovers.PendingBotRootClosures(ctx, after, brokerstate.AssignmentListLimit)
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("orchestrator: cannot read Bot Roots for absence reconciliation: %v", err)
@@ -222,7 +222,7 @@ func (b *Service) projectRegisteredRootResources(ctx context.Context, id string,
 	if b.tasks.Resources.Managed == nil {
 		return
 	}
-	rows, _, err := b.tasks.Store.TaskResourcesByOwnerPage(ctx, "root", id, "")
+	rows, _, err := b.tasks.Store.Resources.TaskResourcesByOwnerPage(ctx, "root", id, "")
 	if err != nil {
 		p.Scratch = "unknown"
 		p.Reason = "resource_register_unknown"

@@ -30,7 +30,7 @@ func paViewServerEvents(t *testing.T, f *paServerFixture, key pa.BotKey, fence p
 	t.Helper()
 	started := time.Now()
 	defer func() { t.Logf("fixture durable events count=%d elapsed=%s", count, time.Since(started)) }()
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	tx, err := db.BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -102,10 +102,10 @@ func TestProjectAssistantViewServerRealReaderFrontierAndLifecycle(t *testing.T) 
 	raw, _ := json.Marshal(messages)
 	t.Logf("fixture message build/marshal rows=%d bytes=%d elapsed=%s", len(messages), len(raw), time.Since(started))
 	started = time.Now()
-	if _, err := f.s.store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',?) WHERE machine=? AND bot=?`, string(raw), len(messages), f.key.MachineID, f.key.BotID); err != nil {
+	if _, err := f.s.Store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',?) WHERE machine=? AND bot=?`, string(raw), len(messages), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
-	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
+	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.Store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("fixture message write elapsed=%s", time.Since(started))
@@ -195,12 +195,12 @@ func paViewServerHistory(t *testing.T, messageCount, eventCount int, messageText
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = f.s.store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots
+		if _, err = f.s.Store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots
  SET data=json_set(data,'$.Bindings',json_object(?,json(?)),'$.Conversation.binding_id',?,'$.Conversation.generation',?) WHERE machine=? AND bot=?`,
 			eventFence.BindingID, string(binding), eventFence.BindingID, eventFence.Generation, f.key.MachineID, f.key.BotID); err != nil {
 			t.Fatal(err)
 		}
-		if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
+		if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.Store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -220,10 +220,10 @@ func paViewServerHistory(t *testing.T, messageCount, eventCount int, messageText
 	}
 	t.Logf("fixture message build/marshal rows=%d bytes=%d elapsed=%s", len(messages), len(raw), time.Since(started))
 	started = time.Now()
-	if _, err = f.s.store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',?) WHERE machine=? AND bot=?`, string(raw), len(messages), f.key.MachineID, f.key.BotID); err != nil {
+	if _, err = f.s.Store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',?) WHERE machine=? AND bot=?`, string(raw), len(messages), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
-	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
+	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.Store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("fixture message write elapsed=%s", time.Since(started))
@@ -431,7 +431,7 @@ func TestActiveProjectAssistantViewAnswersWhileTheWriterIsHeld(t *testing.T) {
 	if snapshot.Head.Conversation.ActiveTurnID == "" || len(snapshot.Items) == 0 {
 		t.Fatal("fixture must contain a visible message and a running turn")
 	}
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -482,7 +482,7 @@ func TestProjectAssistantViewServerRecoversFromInterruptedReads(t *testing.T) {
 			paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 			g := f.get(t, f.local)
 			path := paViewURL(f.key, g.Conversation.ID, pa.ReadViewSnapshot, "", "", 0, 100)
-			pool := f.s.store.ProjectAssistantReader()
+			pool := f.s.Store.ProjectAssistantReader()
 			var ctx context.Context
 			var cancel context.CancelFunc
 			var loans []*sql.Conn
@@ -547,7 +547,7 @@ func TestProjectAssistantViewServerDiscardsPackedBytesAfterAuthorityChanges(t *t
 			called := 0
 			f.s.projectAssistants.beforeViewPublish = func() {
 				called++
-				if f.s.store.ProjectAssistantReader().Stats().InUse != 0 {
+				if f.s.Store.ProjectAssistantReader().Stats().InUse != 0 {
 					t.Fatal("SQL read transaction survived into response publication")
 				}
 				pinned := adaptercloud.NewPinnedStore(filepath.Join(f.s.cfg.Dir, cloudkeys.DirName))
@@ -620,11 +620,11 @@ func TestProjectAssistantViewServerCloudOversizedStoredItemKeepsHonestPrefix(t *
 	rawMessages, _ := json.Marshal(messages)
 	rawTurns, _ := json.Marshal(turns)
 	rawWork, _ := json.Marshal(work)
-	_, err := f.s.store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',2,'$.Turns',json(?),'$.WorkLinks',json(?)) WHERE machine=? AND bot=?`, string(rawMessages), string(rawTurns), string(rawWork), f.key.MachineID, f.key.BotID)
+	_, err := f.s.Store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',2,'$.Turns',json(?),'$.WorkLinks',json(?)) WHERE machine=? AND bot=?`, string(rawMessages), string(rawTurns), string(rawWork), f.key.MachineID, f.key.BotID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
+	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.Store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
 	f.pin(t, "reader", domaincloud.ScopeReadOnly, false)
@@ -680,7 +680,7 @@ func TestProjectAssistantViewServerRetainsOldGenerationFactsAndUnknownBarrier(t 
 	rawTurns, _ := json.Marshal(turns)
 	rawBindings, _ := json.Marshal(bindings)
 	rawWork, _ := json.Marshal(map[string]pa.WorkLink{work.ID: work})
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	_, err := db.Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',2,'$.Conversation.binding_id',?,'$.Conversation.generation',2,'$.Turns',json(?),'$.Bindings',json(?),'$.WorkLinks',json(?)) WHERE machine=? AND bot=?`, string(rawMessages), current.BindingID, string(rawTurns), string(rawBindings), string(rawWork), f.key.MachineID, f.key.BotID)
 	if err != nil {
 		t.Fatal(err)

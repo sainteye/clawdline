@@ -23,7 +23,7 @@ func TestComputerNotePersistsForALiveSession(t *testing.T) {
 	if _, err := settingsFile(s).Set(map[string]any{"orchestrator_agent_notify": false}); err != nil {
 		t.Fatal(err)
 	}
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{live} }
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{live} }
 	local, machine, err := s.CloudCredentials()
 	if err != nil {
 		t.Fatal(err)

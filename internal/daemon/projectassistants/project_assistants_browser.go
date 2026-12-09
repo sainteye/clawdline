@@ -13,7 +13,7 @@ import (
 // BrowserBroker provides the Session registry and notice/receipt services.
 
 // BrowserOwnerBot looks up a current tab owner for new-site notices.
-func (s *hostRuntime) BrowserOwnerBot(ctx context.Context, owner string) (projectassistanthost.BrowserOwnerBot, bool, error) {
+func (s *runtimeState) BrowserOwnerBot(ctx context.Context, owner string) (projectassistanthost.BrowserOwnerBot, bool, error) {
 	p := &s.projectAssistants
 	p.mu.RLock()
 	h := p.host
@@ -90,7 +90,7 @@ func browserFailure(err error) error {
 }
 
 // ResolveBrowserBotTarget resolves a person's Bot against the active Host.
-func (s *hostRuntime) ResolveBrowserBotTarget(ctx context.Context, botID, conversation string, write bool) (projectassistanthost.BrowserTarget, error) {
+func (s *runtimeState) ResolveBrowserBotTarget(ctx context.Context, botID, conversation string, write bool) (projectassistanthost.BrowserTarget, error) {
 	p := &s.projectAssistants
 	p.mu.RLock()
 	h, stopped := p.host, p.stopped

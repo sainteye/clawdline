@@ -80,9 +80,9 @@ func (b *Service) pass(ctx context.Context, number int64) brokerstate.Pulse {
 	// are let go in bounded batches (store/retention.go); the two kinds read
 	// by subject keep their newest row.
 	if number%60 == 1 {
-		_, _ = b.tasks.Store.ExpireReceipts(ctx, "", receipt.Policy{}, b.tasks.Now())
-		_, _ = b.tasks.Store.PruneDoneEffects(ctx, b.tasks.Now(), []string{outboxsvc.EffectCapacityPush, brokerstate.EffectPauseDelivery})
-		_, _ = b.tasks.Store.PruneReceiptTombstones(ctx, b.tasks.Now())
+		_, _ = b.tasks.Store.Receipts.ExpireReceipts(ctx, "", receipt.Policy{}, b.tasks.Now())
+		_, _ = b.tasks.Store.Events.PruneDoneEffects(ctx, b.tasks.Now(), []string{outboxsvc.EffectCapacityPush, brokerstate.EffectPauseDelivery})
+		_, _ = b.tasks.Store.Events.PruneReceiptTombstones(ctx, b.tasks.Now())
 	}
 	// Effects a broker that has since died left unfinished are settled with
 	// finished work-result deliveries prioritized first (effects.go). Other
@@ -90,7 +90,7 @@ func (b *Service) pass(ctx context.Context, number int64) brokerstate.Pulse {
 	// collected from live tasks below so they never delay new deliveries.
 	rd := b.Read(ctx)
 	b.maintenance.KeepReading(rd)
-	adoptedEffects, unattendedEffects := b.tasks.Outbox.CollectRecoverable(ctx, b.tasks.Store, b.tasks.Now)
+	adoptedEffects, unattendedEffects := b.tasks.Outbox.CollectRecoverable(ctx, b.tasks.Store.EffectStore(), b.tasks.Now)
 	p.Recovered = b.runtime.DrainRecoveredEffects(ctx, &rd, adoptedEffects, unattendedEffects, true)
 	// Only the live rows. The beat's cost is the number of tasks still
 	// running, not the length of the history (G33).
@@ -243,7 +243,7 @@ func (b *Service) collectNote(ctx context.Context, r *brokerstate.Record) noteOu
 		payload, _ := json.Marshal(map[string]any{
 			"task": r.ID, "reason": reason, "runes": utf8.RuneCountInString(trimmed), "limit": brokerstate.ProgressLimit,
 		})
-		if err := b.tasks.Store.Append(ctx, ledger.Event{Kind: "task.progress.refused", Subject: r.ID, Payload: payload}); err != nil {
+		if err := b.tasks.Store.Events.Append(ctx, ledger.Event{Kind: "task.progress.refused", Subject: r.ID, Payload: payload}); err != nil {
 			// Not settled: the refusal is said on a later pass, when the
 			// store can take it, rather than lost to this one.
 			return noteNone
@@ -251,7 +251,7 @@ func (b *Service) collectNote(ctx context.Context, r *brokerstate.Record) noteOu
 		b.observed.settleProgress(r.ID, key)
 		return noteRefused
 	}
-	had, err := b.tasks.Store.HasBrokerNote(ctx, r.ID, trimmed)
+	had, err := b.tasks.Store.Tasks.HasBrokerNote(ctx, r.ID, trimmed)
 	if err != nil {
 		return noteNone
 	}
@@ -259,7 +259,7 @@ func (b *Service) collectNote(ctx context.Context, r *brokerstate.Record) noteOu
 		b.observed.settleProgress(r.ID, key)
 		return noteNone
 	}
-	stored, added, err := b.tasks.Store.AppendBrokerNote(ctx, r.ID, trimmed)
+	stored, added, err := b.tasks.Store.Tasks.AppendBrokerNote(ctx, r.ID, trimmed)
 	if err != nil {
 		return noteNone
 	}
@@ -559,7 +559,7 @@ func (b *Service) CloseChild(r brokerstate.Record, present bool) []ledger.Effect
 // the process is not running — an owner this Mac cannot account for is left
 // alone (DG-7).
 func (b *Service) settleOrphan(ctx context.Context, r brokerstate.Record) bool {
-	if r.State != model.StateQueued || r.Dispatcher == "" || !b.tasks.Store.OwnerGone(r.Dispatcher) {
+	if r.State != model.StateQueued || r.Dispatcher == "" || !b.tasks.Store.Outbox.OwnerGone(r.Dispatcher) {
 		return false
 	}
 	_, err := b.dispatch.Settle(ctx, r.ID, model.StateSpawnFailed,

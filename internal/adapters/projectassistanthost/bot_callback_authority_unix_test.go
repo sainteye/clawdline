@@ -53,7 +53,7 @@ func brokerRefusalCode(err error) string {
 }
 
 func startBotCallback(ctx context.Context, b *orchestrator.Broker, sessionID, dir string, argv ...string) (dispatchsvc.Dispatched, error) {
-	return b.StartCallback(ctx, dispatchsvc.CallbackRequest{
+	return b.Dispatch.StartCallback(ctx, dispatchsvc.CallbackRequest{
 		TaskID:         dispatchsvc.NewUUID(),
 		Title:          "Run Bot callback task",
 		Argv:           argv,
@@ -68,7 +68,7 @@ func waitCallbackSettled(t *testing.T, b *orchestrator.Broker, id string) broker
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		r, _, err := b.Record(context.Background(), id)
+		r, _, err := b.Ledger.Record(context.Background(), id)
 		if err == nil && r.State.Terminal() {
 			return r
 		}
@@ -413,7 +413,7 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	script := `if [ -n "${` + config.BotNativeProcessEnv + `:-}" ]; then exit 99; fi; ` +
 		`printf '%s|%s|%s|%s\n' "${CLAWDLINE_NEXT_DIR:-}" "${CLAWDLINE_NEXT_INSTALL_ROOT:-}" "${CLAWDLINE_NEXT_PORT:-}" "${XDG_DATA_HOME:-}" > '` + startedFile + `'; ` +
 		`while [ ! -f '` + release + `' ]; do sleep 0.05; done; echo ok > '` + marker + `'`
-	started, err := b1.StartCallback(t.Context(), dispatchsvc.CallbackRequest{
+	started, err := b1.Dispatch.StartCallback(t.Context(), dispatchsvc.CallbackRequest{
 		TaskID:         dispatchsvc.NewUUID(),
 		Intent:         dispatchsvc.CallbackIntentHeavy,
 		Title:          "Install dev build abcdef1",
@@ -431,7 +431,7 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	startDeadline := time.Now().Add(10 * time.Second)
 	for {
 		raw, readErr := os.ReadFile(startedFile)
-		rec, _, recErr := b1.Record(context.Background(), started.Record.ID)
+		rec, _, recErr := b1.Ledger.Record(context.Background(), started.Record.ID)
 		if readErr == nil && strings.TrimSpace(string(raw)) != "" && recErr == nil && rec.Callback != nil && rec.Callback.PID > 0 {
 			wantEnv := stateDir + "|/custom/install-root|17727|/custom/xdg-data"
 			if strings.TrimSpace(string(raw)) != wantEnv {
@@ -497,8 +497,8 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		_ = restartedBroker.Pass(context.Background())
-		rec, _, recErr := restartedBroker.Record(context.Background(), started.Record.ID)
+		_ = restartedBroker.Beat.Pass(context.Background())
+		rec, _, recErr := restartedBroker.Ledger.Record(context.Background(), started.Record.ID)
 		if recErr == nil && rec.State.Terminal() {
 			if rec.State != model.StateSuccess {
 				t.Fatalf("callback settled after restart as %s: %s", rec.State, rec.Verdict)

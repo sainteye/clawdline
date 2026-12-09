@@ -51,7 +51,7 @@ func newPAJointFixture(t *testing.T) *paJointFixture {
 func (j *paJointFixture) seedHistory(t *testing.T) {
 	t.Helper()
 	f := j.f
-	store := featurestore.New(f.s.store.ProjectAssistantDatabase())
+	store := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 	x, err := store.Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
@@ -122,10 +122,10 @@ func (j *paJointFixture) seedCapacity(t *testing.T) {
 	a, _ := json.Marshal(messages)
 	b, _ := json.Marshal(turns)
 	c, _ := json.Marshal(works)
-	if _, err := f.s.store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',2,'$.Turns',json(?),'$.WorkLinks',json(?)) WHERE machine=? AND bot=?`, string(a), string(b), string(c), f.key.MachineID, f.key.BotID); err != nil {
+	if _, err := f.s.Store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',2,'$.Turns',json(?),'$.WorkLinks',json(?)) WHERE machine=? AND bot=?`, string(a), string(b), string(c), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
-	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
+	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.Store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -135,7 +135,7 @@ func (j *paJointFixture) lateWork(t *testing.T) {
 	f := j.f
 	j.work.State = pa.WorkCompleted
 	rawWork, _ := json.Marshal(map[string]pa.WorkLink{j.work.ID: j.work})
-	tx, err := f.s.store.ProjectAssistantDatabase().BeginTx(context.Background(), nil)
+	tx, err := f.s.Store.ProjectAssistantDatabase().BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +343,7 @@ func TestProjectAssistantJointCapturedSourceAndRealReadViews(t *testing.T) {
 			case "break_scope":
 				// A stored memory identity that disagrees with its owning Bot must
 				// fail at the actual reader, never become a shaped success page.
-				if _, err = j.f.s.store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Memory.key.bot_id','foreign') WHERE machine=? AND bot=?`, j.f.key.MachineID, j.f.key.BotID); err != nil {
+				if _, err = j.f.s.Store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Memory.key.bot_id','foreign') WHERE machine=? AND bot=?`, j.f.key.MachineID, j.f.key.BotID); err != nil {
 					t.Fatal(err)
 				}
 			case "late_work":
@@ -354,7 +354,7 @@ func TestProjectAssistantJointCapturedSourceAndRealReadViews(t *testing.T) {
 				}
 			case "revoke_after_pack":
 				j.f.s.projectAssistants.beforeViewPublish = func() {
-					if j.f.s.store.ProjectAssistantReader().Stats().InUse != 0 {
+					if j.f.s.Store.ProjectAssistantReader().Stats().InUse != 0 {
 						t.Fatal("SQL reader held at publication")
 					}
 					if _, revokeErr := adaptercloud.NewPinnedStore(filepath.Join(j.f.s.cfg.Dir, cloudkeys.DirName)).Revoke("owner", time.Now()); revokeErr != nil {

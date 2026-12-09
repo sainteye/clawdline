@@ -69,7 +69,7 @@ func (s *Service) NameUntitledHandoff(h brokerstate.Handoff) {
 	if values, err = s.settingsFile().Read(); err != nil || !automaticNamingEnabled(values) {
 		return
 	}
-	if _, set, err := s.runtime.Broker.NameHandoff(ctx, h.ID, NormalizedSessionTitle(title)); err != nil || !set {
+	if _, set, err := s.runtime.Broker.Coordination.NameHandoff(ctx, h.ID, NormalizedSessionTitle(title)); err != nil || !set {
 		log.Printf("audit handoff.auto_title assistant=%s tried=%s ok=0 why=not_saved", assistant, tried)
 		return
 	}

@@ -332,7 +332,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 		return collaborationProvider{Provider: p, t: t}, e
 	}
 	makeHost := func(s *testService) (*host.Host, error) {
-		return host.New(context.Background(), host.Options{Database: s.store.ProjectAssistantDatabase(), Reader: s.store.ProjectAssistantReader(), MachineID: f.key.MachineID, Projects: resolver, Broker: s.broker, Clock: time.Now, ID: projectAssistantID, Limits: app.RuntimeLimits{MaxBots: maxActors, PromptTimeout: 20 * time.Second, CleanupTimeout: 2 * time.Second}, Authority: s.projectAssistantAuthority, Source: s.projectAssistantSource, Provider: provider, ReadViewByteLimit: 1 << 20})
+		return host.New(context.Background(), host.Options{Database: s.Store.ProjectAssistantDatabase(), Reader: s.Store.ProjectAssistantReader(), MachineID: f.key.MachineID, Projects: resolver, Broker: s.Broker, Clock: time.Now, ID: projectAssistantID, Limits: app.RuntimeLimits{MaxBots: maxActors, PromptTimeout: 20 * time.Second, CleanupTimeout: 2 * time.Second}, Authority: s.projectAssistantAuthority, Source: s.projectAssistantSource, Provider: provider, ReadViewByteLimit: 1 << 20})
 	}
 	hosted, err := makeHost(f.s)
 	if err != nil {
@@ -365,13 +365,13 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 	}
 	f.key.BotID = "review-b"
 	groupsManagerToggle(t, f, true)
-	if _, err = f.s.store.ProjectAssistantDatabase().ExecContext(t.Context(),
+	if _, err = f.s.Store.ProjectAssistantDatabase().ExecContext(t.Context(),
 		`UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE machine=? AND bot=?`, f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
 	// The foreign source is actual stored data, but cannot be selected by an
 	// owned tool whose sender machine is host bound.
-	st := store.New(f.s.store.ProjectAssistantDatabase())
+	st := store.New(f.s.Store.ProjectAssistantDatabase())
 	dKey := pa.BotKey{MachineID: "other-source", BotID: "review-d"}
 	foreign := project
 	foreign.MachineID = dKey.MachineID
@@ -478,7 +478,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 	if h.request(t, "GET", paViewURL(f.key, ax.Conversation.ID, pa.ReadViewSnapshot, "", "", 0, 100), nil, &view) != 200 {
 		t.Fatal("HTTP view")
 	}
-	records, bad, err := f.s.broker.Records(context.Background())
+	records, bad, err := f.s.Broker.Ledger.Records(context.Background())
 	if err != nil || len(records) != 0 || len(bad) != 0 {
 		t.Fatal("unexpected broker launch", records, bad, err)
 	}
@@ -498,7 +498,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 	}
 	h.server.Close()
 	h.client.CloseIdleConnections()
-	if err = f.s.store.Close(); err != nil {
+	if err = f.s.Store.Close(); err != nil {
 		t.Fatal("close SQLite", err)
 	}
 	reopened, err := newTestService(t, f.s.cfg)
@@ -509,7 +509,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 		if err := reopened.StopProjectAssistants(context.Background()); err != nil {
 			t.Error(err)
 		}
-		if err := reopened.store.Close(); err != nil {
+		if err := reopened.Store.Close(); err != nil {
 			t.Error(err)
 		}
 	})

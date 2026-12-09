@@ -104,7 +104,7 @@ func (b *Service) Respawn(ctx context.Context, id, supplied string) (Respawned, 
 	payload, _ := json.Marshal(map[string]any{
 		"task": fresh, "from": id, "original": original, "generation": origin.RespawnGeneration + 1,
 	})
-	_ = b.tasks.Store.Append(ctx, ledger.Event{Kind: "task.respawn", Subject: fresh, Payload: payload})
+	_ = b.tasks.Store.Events.Append(ctx, ledger.Event{Kind: "task.respawn", Subject: fresh, Payload: payload})
 	return Respawned{Dispatched: out, Secret: secret, From: id, Original: original}, nil
 }
 

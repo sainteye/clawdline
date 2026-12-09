@@ -170,7 +170,7 @@ func (b *TaskLedger) BindLine(ctx context.Context, r *Record) error {
 }
 
 func (b *TaskLedger) LineFor(ctx context.Context, r Record) (string, string, error) {
-	return outboxsvc.LineFor(ctx, b.Store, lineFacts(r))
+	return outboxsvc.LineFor(ctx, b.Store.LineStore(), lineFacts(r))
 }
 
 // LineOf is the line a stored task is on, or would be bound to by the rules
@@ -231,7 +231,7 @@ func lineTask(r Record) outboxsvc.LineTask {
 }
 
 func (b *TaskLedger) CheckNamedWork(ctx context.Context, r Record) error {
-	return outboxsvc.CheckNamedWork(ctx, b.Store, lineTask(r), func(raw json.RawMessage) (work.PlanReviewSummary, bool) {
+	return outboxsvc.CheckNamedWork(ctx, b.Store.LineStore(), lineTask(r), func(raw json.RawMessage) (work.PlanReviewSummary, bool) {
 		rec, err := Decode(raw)
 		if err != nil || rec.Result == nil {
 			return work.PlanReviewSummary{}, false
@@ -241,5 +241,5 @@ func (b *TaskLedger) CheckNamedWork(ctx context.Context, r Record) error {
 }
 
 func (b *TaskLedger) CommitNamedWork(ctx context.Context, r Record) error {
-	return outboxsvc.CommitNamedWork(ctx, b.Store, lineTask(r), TaskFactsOf(r), b.Now)
+	return outboxsvc.CommitNamedWork(ctx, b.Store.LineStore(), lineTask(r), TaskFactsOf(r), b.Now)
 }

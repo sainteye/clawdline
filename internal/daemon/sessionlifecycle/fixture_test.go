@@ -73,7 +73,7 @@ func fixtureStore(t *testing.T) (*store.Store, *orchestrator.Broker) {
 	t.Cleanup(func() { _ = st.Close() })
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
@@ -146,11 +146,11 @@ func newCloseFixture(t *testing.T) *closeFixture {
 	read := func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sessions: []session.Session{f.row}}
 	}
-	broker.Live = func(ctx context.Context) []session.Session { return read(ctx).Sessions }
-	work := workv2.New(broker.Dir)
-	work.BindRuntime(daemonports.WorkRuntime{Store: st, Broker: broker})
+	broker.Host.Live = func(ctx context.Context) []session.Session { return read(ctx).Sessions }
+	work := workv2.New(broker.Ledger.Dir)
+	work.BindRuntime(daemonports.WorkRuntime{Store: st, Broker: daemonports.NewWorkBroker(broker)})
 	f.BindRuntime(daemonports.SessionLifecycleRuntime{
-		Store: st, Broker: broker, FreshReading: read, Reading: read,
+		Store: st, Broker: daemonports.NewSessionLifecycleBroker(broker), FreshReading: read, Reading: read,
 		CloseEvidence: func(_ context.Context, _ session.Inventory, id string) (daemonports.SessionCloseEvidence, bool) {
 			return f.evidence, id == f.row.ID
 		},

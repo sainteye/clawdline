@@ -81,7 +81,7 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 			ReasoningEffort: "high",
 		},
 	}
-	child, err := s.broker.OwnedChildren.OpenChild(ctx, r, profile, published.LaunchID, published.Files, workflow)
+	child, err := s.broker.Host.OwnedChildren.OpenChild(ctx, r, profile, published.LaunchID, published.Files, workflow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,10 +131,10 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if err != nil || string(capPath) != published.Files.CapabilityPath {
 		t.Fatal("worker received another launch capability")
 	}
-	if err := s.broker.OwnedChildren.CloseChild(ctx, child.Row.ID, "another-native", profile); err == nil {
+	if err := s.broker.Host.OwnedChildren.CloseChild(ctx, child.Row.ID, "another-native", profile); err == nil {
 		t.Fatal("wrong native binding stopped worker")
 	}
-	if err := s.broker.OwnedChildren.CloseChild(ctx, child.Row.ID, child.Row.ConversationID, profile); err != nil {
+	if err := s.broker.Host.OwnedChildren.CloseChild(ctx, child.Row.ID, child.Row.ConversationID, profile); err != nil {
 		t.Fatal(err)
 	}
 	if count, _ := h.Stats(); count != 0 {

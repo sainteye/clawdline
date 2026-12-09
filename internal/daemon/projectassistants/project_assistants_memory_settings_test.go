@@ -322,7 +322,7 @@ func TestMemorySettingsBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = os.WriteFile(filepath.Join(dir, "protocol.jsonl"), data, 0600)
-	_, err = store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	_, err = store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestMemoryWritesBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("browser: %v\n%s", err, log)
 	}
-	x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestRefusedNativeConfigurationNeverSendsPrompt(t *testing.T) {
 	if now := f.get(t, f.local); now.Bot.Version != g.Bot.Version {
 		t.Fatal("refused native option changed saved settings")
 	}
-	x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil || len(x.Turns) != 0 {
 		t.Fatal("refused native setting created a turn", err)
 	}

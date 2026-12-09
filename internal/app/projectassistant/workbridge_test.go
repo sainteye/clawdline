@@ -187,7 +187,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	}
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestBrokerRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
 			Dir:       dir,
 		},
@@ -226,7 +226,7 @@ func waitBridgeSpawn(t *testing.T, broker *orchestrator.Broker, id string) broke
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for {
-		r, _, err := broker.Record(ctx, id)
+		r, _, err := broker.Ledger.Record(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -272,7 +272,7 @@ func TestWorkBridgeKeepsRuntimeReceiptAndPersistsOneResultThroughLanding(t *test
 	bridgeGit(t, r.Worktree.Path, "commit", "-q", "-m", "Scoped fixture delivery")
 	commit := bridgeGit(t, r.Worktree.Path, "rev-parse", "HEAD")
 	const summary = "Outcome: Updated the scoped file.\n\nVerification:\n- Focused check passed.\n\nRemaining: Browser review."
-	if _, err = broker.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: summary}); err != nil {
+	if _, err = broker.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: summary}); err != nil {
 		t.Fatal(err)
 	}
 	link, err = bridge.Status(ctx, q.Actor, r.ID)
@@ -359,7 +359,7 @@ func TestWorkBridgeDoesNotReplayPreparedUnknownWithoutBrokerTask(t *testing.T) {
 	if _, err := bridge.Status(ctx, q.Actor, id); !bridgeTaskMissing(err) {
 		t.Fatalf("status created a task: %v", err)
 	}
-	rows, _, err := broker.Records(ctx)
+	rows, _, err := broker.Ledger.Records(ctx)
 	if err != nil || len(rows) != 0 || launcher.calls.Load() != 0 {
 		t.Fatalf("unknown performed effects %+v %v %d", rows, err, launcher.calls.Load())
 	}
@@ -388,7 +388,7 @@ func TestWorkBridgeRejectsUnauthenticatedInputBeforeAnyReceipt(t *testing.T) {
 
 func TestWorkBridgeCarriesBrokerCapacityWithoutRawCopyOrReplay(t *testing.T) {
 	bridge, broker, repo, _, request, launcher := newBridgeFixture(t)
-	broker.MaxChildren = 1
+	broker.Dispatch.MaxChildren = 1
 	ctx := context.Background()
 	first, err := bridge.Dispatch(ctx, request)
 	if err != nil {
@@ -411,7 +411,7 @@ func TestWorkBridgeCarriesBrokerCapacityWithoutRawCopyOrReplay(t *testing.T) {
 	if _, err = bridge.Dispatch(ctx, request); !errors.As(err, &failure) || failure.Field != "work_admission_failed" {
 		t.Fatalf("prepared dispatch retried automatically: %v", err)
 	}
-	rows, _, err := broker.Records(ctx)
+	rows, _, err := broker.Ledger.Records(ctx)
 	if err != nil || len(rows) != 1 || launcher.calls.Load() != 1 {
 		t.Fatalf("capacity rejection launched another task: records=%d calls=%d err=%v", len(rows), launcher.calls.Load(), err)
 	}
@@ -447,7 +447,7 @@ func TestWorkBridgeBoardLinkCanArriveAfterAcceptance(t *testing.T) {
 				bridgeGit(t, r.Worktree.Path, "add", "a.go")
 				bridgeGit(t, r.Worktree.Path, "commit", "-q", "-m", "Scoped linked delivery")
 				commit = bridgeGit(t, r.Worktree.Path, "rev-parse", "HEAD")
-				if _, err = broker.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One visible result."}); err != nil {
+				if _, err = broker.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One visible result."}); err != nil {
 					t.Fatal(err)
 				}
 				link, err = bridge.Status(ctx, q.Actor, r.ID)
@@ -458,7 +458,7 @@ func TestWorkBridgeBoardLinkCanArriveAfterAcceptance(t *testing.T) {
 			before, _ := repo.Export(ctx, q.Command.Key)
 			state := link.State
 			boardID := "a1111111-1111-4111-8111-111111111111"
-			if err = broker.BindWork(ctx, link.TaskID, boardID, "fixture"); err != nil {
+			if err = broker.Beat.BindWork(ctx, link.TaskID, boardID, "fixture"); err != nil {
 				t.Fatal(err)
 			}
 			link, err = bridge.Status(ctx, q.Actor, link.TaskID)
@@ -507,5 +507,18 @@ func TestWorkBridgeBoardLinkCanArriveAfterAcceptance(t *testing.T) {
 				t.Fatal("projection change relaunched worker")
 			}
 		})
+	}
+}
+
+func newTestBrokerRepos(st *store.Store) *brokerstate.StoreRepos {
+	if st == nil {
+		return nil
+	}
+	bs := store.NewBrokerStore(st)
+	return &brokerstate.StoreRepos{
+		Events: bs.Store, Tasks: bs.Tasks, Notices: bs.Notices, Coord: bs.Coord,
+		Outbox: bs.Outbox, Receipts: bs.Receipts, Handovers: bs.Handovers, Resources: bs.Resources,
+		SessionBoards: bs.SessionBoards, SessionPauses: bs.Sessions, Launches: bs.Launches,
+		WorkBoard: bs.WorkBoard, WorkItems: bs.WorkItems, Todos: bs.Workflow, Workflow: bs.Workflow,
 	}
 }

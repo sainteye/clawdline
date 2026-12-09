@@ -43,14 +43,14 @@ func TestABrokerOpenedSessionUsesTheMachinesDefaultModel(t *testing.T) {
 		return "gpt-6-sol"
 	}
 	launcher := &recordingLauncher{pane: "%93"}
-	b.Launcher = launcher
-	if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-root-default-model", "claude", "", "", nil); err != nil {
+	b.Host.Launcher = launcher
+	if _, err := b.Coordination.OpenSession(ctx, t.TempDir(), "clawdline-root-default-model", "claude", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(launcher.line(), " claude --model claude-opus-5-5") {
 		t.Fatalf("machine default: %s", launcher.line())
 	}
-	if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-root-explicit-model", "claude", "sonnet", "", nil); err != nil {
+	if _, err := b.Coordination.OpenSession(ctx, t.TempDir(), "clawdline-root-explicit-model", "claude", "sonnet", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(launcher.line(), " claude --model sonnet") || strings.Contains(launcher.line(), "claude-opus-5-5") {
@@ -70,7 +70,7 @@ func TestANativeChildSelectsItsOwnDefaultBeforeFailingClosedWithoutContext(t *te
 			return "medium"
 		}
 		completed := false
-		got := b.Spawn(ctx, brokerstate.Record{Assistant: projects.AssistantAntigravity, RecordLaunchOptions: brokerstate.RecordLaunchOptions{ReasoningEffort: explicit}}, t.TempDir(), "synthetic", func() { completed = true })
+		got := b.Dispatch.Spawn(ctx, brokerstate.Record{Assistant: projects.AssistantAntigravity, RecordLaunchOptions: brokerstate.RecordLaunchOptions{ReasoningEffort: explicit}}, t.TempDir(), "synthetic", func() { completed = true })
 		want := explicit
 		wantReads := 0
 		if explicit == "" {

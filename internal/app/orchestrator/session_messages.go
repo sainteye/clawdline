@@ -63,19 +63,19 @@ func (b *Broker) relay(ctx context.Context, m outboxsvc.Message, key string, all
 
 func (b *Broker) messageRuntime() outboxsvc.MessageRuntime {
 	return outboxsvc.MessageRuntime{
-		Store: b.Store, Now: b.Now, Live: b.Live,
+		Store: b.Ledger.Store.MessageStore(), Now: b.Ledger.Now, Live: b.Host.Live,
 		BotSource: func(ctx context.Context, id string) (session.Session, bool, bool) {
 			bot, ok := b.Bots.RunningBot(ctx, id)
 			return bot.CallerSession(id), bot.PeerRequest, ok
 		},
-		SessionByTerminal: b.SessionByTerminal, Choosing: b.IsChoosing,
+		SessionByTerminal: b.Host.SessionByTerminal, Choosing: b.Host.IsChoosing,
 		SourceLabel: func(source session.Session) string {
-			if b.Sessions == nil {
+			if b.Host.Sessions == nil {
 				return ""
 			}
-			return b.Sessions.MessageSourceLabel(source)
+			return b.Host.Sessions.MessageSourceLabel(source)
 		},
-		CanType: b.CanType, RunRecorded: b.RunRecorded,
+		CanType: b.Host.CanType, RunRecorded: b.RunRecorded,
 	}
 }
 
@@ -92,20 +92,20 @@ func (b *Broker) typeMessage(ctx context.Context, key requestreceipt.Key, source
 type messageDelivery struct{ b *Broker }
 
 func (d messageDelivery) SessionByTerminal(ctx context.Context, id string) (session.Session, bool) {
-	return d.b.SessionByTerminal(ctx, id)
+	return d.b.Host.SessionByTerminal(ctx, id)
 }
 
 func (d messageDelivery) Choosing(ctx context.Context, id string) bool {
-	return d.b.IsChoosing(ctx, id)
+	return d.b.Host.IsChoosing(ctx, id)
 }
 
-func (d messageDelivery) Now() time.Time { return d.b.Now() }
+func (d messageDelivery) Now() time.Time { return d.b.Ledger.Now() }
 
 func (d messageDelivery) CheckRootWork(ctx context.Context, effect outboxsvc.MessageEffect, row session.Session) *model.Refusal {
-	root, err := d.b.RootAssignmentByID(ctx, effect.WorkRoot)
+	root, err := d.b.Coordination.RootAssignmentByID(ctx, effect.WorkRoot)
 	var matchRoot func(model.RootAssignment, session.Session) bool
-	if d.b.Sessions != nil {
-		matchRoot = d.b.Sessions.MatchRootWorkProcess
+	if d.b.Host.Sessions != nil {
+		matchRoot = d.b.Host.Sessions.MatchRootWorkProcess
 	}
 	return botsvc.CheckRootWorkMessage(root, err, effect.WorkConversation, row, matchRoot)
 }
@@ -118,14 +118,14 @@ func (d messageDelivery) NoteWorkInput(ctx context.Context, effect outboxsvc.Mes
 	return d.b.noteWorkInput(ctx, effect)
 }
 
-func (d messageDelivery) CanTypeBoundWork() bool { return d.b.CanTypeBoundWork() }
+func (d messageDelivery) CanTypeBoundWork() bool { return d.b.Host.CanTypeBoundWork() }
 
 func (d messageDelivery) TypeBoundWork(ctx context.Context, row session.Session, wire string, before func(context.Context, session.Session) error) error {
-	return d.b.TerminalIO.TypeBoundWork(ctx, row, wire, before)
+	return d.b.Host.TerminalIO.TypeBoundWork(ctx, row, wire, before)
 }
 
 func (d messageDelivery) TypeLine(ctx context.Context, terminal, wire string) error {
-	return d.b.TypeLine(ctx, terminal, wire)
+	return d.b.Host.TypeLine(ctx, terminal, wire)
 }
 
 // Identity is the answer to whoami.
@@ -155,7 +155,7 @@ func (b *Broker) WhoAmI(ctx context.Context, conversationID string) (Identity, e
 		return Identity{}, model.Refuse(http.StatusBadRequest, "conversation_id_malformed",
 			"conversation_id must be one lowercase UUID.")
 	}
-	s, err := b.TerminalFor(ctx, conversationID, "")
+	s, err := b.Host.TerminalFor(ctx, conversationID, "")
 	if err != nil {
 		var ref model.Refusal
 		if errors.As(err, &ref) && ref.Code == "conversation_not_found" {
@@ -171,7 +171,7 @@ func (b *Broker) WhoAmI(ctx context.Context, conversationID string) (Identity, e
 		TerminalID:     s.ID,
 		Assistant:      string(s.Assistant),
 		Complete:       true,
-		ObservedAt:     b.Now(),
+		ObservedAt:     b.Ledger.Now(),
 	}, nil
 }
 
@@ -182,7 +182,7 @@ func (b *Broker) LiveSession(ctx context.Context, conversationID string) (sessio
 		return session.Session{}, model.Refuse(http.StatusBadRequest, "conversation_id_malformed",
 			"The conversation id must be one lowercase UUID.")
 	}
-	s, err := b.TerminalFor(ctx, conversationID, "")
+	s, err := b.Host.TerminalFor(ctx, conversationID, "")
 	if err != nil {
 		var r model.Refusal
 		if errors.As(err, &r) && r.Code == "conversation_not_found" {
@@ -226,7 +226,7 @@ func (b *Broker) LiveRootSession(ctx context.Context, conversationID string) (se
 		return session.Session{}, err
 	}
 	// Only a task still running can make this terminal a child's.
-	records, err := b.LiveTasks(ctx)
+	records, err := b.Ledger.LiveTasks(ctx)
 	if err != nil {
 		return session.Session{}, err
 	}
@@ -303,7 +303,7 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 		return SessionDelivery{}, model.Refuse(http.StatusBadRequest, "bad_request",
 			"The route must name one session id.")
 	}
-	s, ok := b.SessionByTerminal(ctx, terminalID)
+	s, ok := b.Host.SessionByTerminal(ctx, terminalID)
 	if !ok || !s.IsAssistant() {
 		return SessionDelivery{}, model.RefuseRaw(http.StatusNotFound, "session_not_found",
 			"No current assistant session named "+terminalID+".")
@@ -318,7 +318,7 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 			"The current assistant process and conversation could not be bound.")
 	}
 	// A terminal that is a live Clawdline child reports through its result.
-	records, err := b.LiveTasks(ctx)
+	records, err := b.Ledger.LiveTasks(ctx)
 	if err != nil {
 		return SessionDelivery{}, err
 	}
@@ -333,12 +333,12 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 			return SessionDelivery{}, err
 		}
 	}
-	at := b.Now()
+	at := b.Ledger.Now()
 	reportID := ""
 	if !close.Unstated {
 		reportID = uuid.NewString()
 	}
-	processStart := b.ProcessStartTime(s.PID)
+	processStart := b.Host.ProcessStartTime(s.PID)
 	if s.ExpectedStart.IsZero() {
 		s.ExpectedStart = processStart
 	}
@@ -356,12 +356,12 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 	})
 	push, _ := json.Marshal(outboxsvc.CompletionPush{
 		Terminal: terminalID, Conversation: s.ConversationID, After: at, Summary: trimmed,
-		Language: b.NotificationLanguage(), Tag: "session-delivery-" + terminalID,
+		Language: b.Host.NotificationLanguage(), Tag: "session-delivery-" + terminalID,
 	})
 	rootDelivery := botsvc.RootDeliveryPayload{
 		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close, ReportFiles: reportMeta,
 	}
-	err = botsvc.RecordSessionDelivery(ctx, b.Store, b.ReportFilesRoot(), func(ctx context.Context, ids []int64) { b.RunRecorded(ctx, ids) }, s, rootDelivery,
+	err = botsvc.RecordSessionDelivery(ctx, b.Ledger.Store.RootDeliveryJournal(), b.Ledger.ReportFilesRoot(), func(ctx context.Context, ids []int64) { b.RunRecorded(ctx, ids) }, s, rootDelivery,
 		checkedReports,
 		ledger.Event{Kind: "session.delivered", Subject: terminalID, Payload: payload},
 		ledger.Effect{Kind: outboxsvc.EffectSessionDeliveryPush, Subject: terminalID, Payload: push})

@@ -54,16 +54,16 @@ func assistantBrokerFixtureWithAuthority(t *testing.T, now func() time.Time, res
 	}
 	b.Bots.AssistantAuthority = authority
 	testBridge(b).OnWorkChanged = func(context.Context, botsvc.AssistantWorkSnapshot) error { return nil }
-	b.SquadActorRequired = true
-	b.Launcher = &recordingLauncher{pane: "%80"}
-	b.Live = func(context.Context) []session.Session {
+	b.Dispatch.SquadActorRequired = true
+	b.Host.Launcher = &recordingLauncher{pane: "%80"}
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 	}
 	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return screen(t, "codex-composer"), id == "%80" }
 	var calls atomic.Int64
 	termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 		calls.Add(1)
-		rows, _, err := b.Records(ctx)
+		rows, _, err := b.Ledger.Records(ctx)
 		if err != nil || len(rows) != 1 || rows[0].State != model.StateQueued {
 			t.Errorf("launch preceded durable admission: %v %+v", err, rows)
 		}
@@ -82,10 +82,10 @@ func assistantBrokerFixtureWithAuthority(t *testing.T, now func() time.Time, res
 func TestBotDispatchUsesTheSessionChildPermission(t *testing.T) {
 	b, ctx, current, request, _ := assistantBrokerFixture(t)
 	current.Assistant = "claude"
-	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"orchestrator_permission": "edits"}); err != nil {
+	if _, err := nextconfig.Open(b.Ledger.Dir).Set(map[string]any{"orchestrator_permission": "edits"}); err != nil {
 		t.Fatal(err)
 	}
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantClaude}}
 	}
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return screen(t, "claude-composer"), true }
@@ -93,7 +93,7 @@ func TestBotDispatchUsesTheSessionChildPermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := b.Launcher.(*recordingLauncher).line()
+	line := b.Host.Launcher.(*recordingLauncher).line()
 	if out.Record.PermissionMode != "edits" || !strings.Contains(line, "--permission-mode acceptEdits") {
 		t.Fatalf("dispatch did not use the dispatch setting: state=%s mode=%s command=%s", out.Record.State, out.Record.PermissionMode, line)
 	}
@@ -117,7 +117,7 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 	foreign := item
 	foreign.ID = dispatchsvc.NewUUID()
 	foreign.ProjectID = "another-project"
-	if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	if err := testSQLite(b.Ledger.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 			return err
 		}
@@ -138,7 +138,7 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 	if link.BoardItemID != item.ID || link.Title != dispatched.Record.Title {
 		t.Fatalf("missing Board link: %+v", link)
 	}
-	got, err := testSQLite(b.Store).Work.Items.WorkV2Item(ctx, item.ID)
+	got, err := testSQLite(b.Ledger.Store).Work.Items.WorkV2Item(ctx, item.ID)
 	if err != nil || got.OwnerSession != item.OwnerSession || got.Phase != item.Phase || got.Version != item.Version {
 		t.Fatalf("dispatch changed the Board item: %+v %v", got, err)
 	}
@@ -166,7 +166,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 		t.Fatal(err)
 	}
 	public, _ := json.Marshal(r)
-	brief, err := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(r.ID), "CHILD.md"))
+	brief, err := os.ReadFile(filepath.Join(b.Ledger.Resources.Tasks.Path(r.ID), "CHILD.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 	if err != nil || s.Link.State != pa.WorkAccepted {
 		t.Fatalf("accepted projection %+v %v", s, err)
 	}
-	if _, err = b.Mutate(ctx, r.ID, "task.accepted", func(r *brokerstate.Record) error { r.State = model.StateBriefed; return nil }); err != nil {
+	if _, err = b.Ledger.Mutate(ctx, r.ID, "task.accepted", func(r *brokerstate.Record) error { r.State = model.StateBriefed; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	s, err = b.AssistantStatus(ctx, q.Actor, r.ID)
@@ -188,7 +188,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 		t.Fatalf("executing %+v %v", s, err)
 	}
 	commit := commitFile(t, r.Worktree.Path, "a.go", "package a\n// changed\n")
-	if _, err = b.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "The scoped change is ready."}); err != nil {
+	if _, err = b.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "The scoped change is ready."}); err != nil {
 		t.Fatal(err)
 	}
 	s, err = b.AssistantStatus(ctx, q.Actor, r.ID)
@@ -209,7 +209,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 	if len(states) < 3 || states[len(states)-1] != pa.WorkLanded {
 		t.Fatalf("source callback states %v", states)
 	}
-	if _, err = b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: r.ID, Secret: w1Secret}); pa.Code(err) != pa.ScopeDenied {
+	if _, err = b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: r.ID, Secret: w1Secret}); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("ordinary door replayed Bot task: %v", err)
 	}
 }
@@ -276,7 +276,7 @@ func TestAssistantBrokerRejectsForgedExpiredRevokedAndCrossScopeActors(t *testin
 			if _, err := b.DispatchAssistant(ctx, q); err == nil {
 				t.Fatal("invalid actor/request accepted")
 			}
-			rows, _, err := b.Records(ctx)
+			rows, _, err := b.Ledger.Records(ctx)
 			if err != nil || len(rows) != 0 || calls.Load() != 0 {
 				t.Fatalf("refusal wrote/spawned %+v %d %v", rows, calls.Load(), err)
 			}
@@ -286,7 +286,7 @@ func TestAssistantBrokerRejectsForgedExpiredRevokedAndCrossScopeActors(t *testin
 
 func TestAssistantBrokerIdempotencyCapacityAndHistoricalRead(t *testing.T) {
 	b, ctx, c, q, calls := assistantBrokerFixture(t)
-	b.MaxChildren = 1
+	b.Dispatch.MaxChildren = 1
 	c.BotName = "Original dispatcher"
 	appearance := pa.Appearance{Shape: pa.Hex, Color: "#75c6a5"}
 	c.BotAppearance = appearance
@@ -340,7 +340,7 @@ func TestAssistantBrokerIdempotencyCapacityAndHistoricalRead(t *testing.T) {
 
 func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *testing.T) {
 	b, ctx, c, q, calls := assistantBrokerFixture(t)
-	b.Outbox.EffectFault = func(point string, _ ledger.Effect) {
+	b.Ledger.Outbox.EffectFault = func(point string, _ ledger.Effect) {
 		if point == "started" {
 			panic("crash after durable acceptance")
 		}
@@ -353,20 +353,20 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 		}()
 		_, _ = b.DispatchAssistant(ctx, q)
 	}()
-	held, _, err := b.Record(ctx, botsvc.AssistantTaskID(q.Command))
+	held, _, err := b.Ledger.Record(ctx, botsvc.AssistantTaskID(q.Command))
 	if err != nil || held.State != model.StateQueued || held.AssistantOwner == nil {
 		t.Fatalf("durable task lost: %+v %v", held, err)
 	}
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     b.Store,
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
-			Dir:       b.Dir,
+			Store:     b.Ledger.Store,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Ledger.Resources.Tasks, Git: b.Ledger.Resources.Git},
+			Dir:       b.Ledger.Dir,
 		},
 		Host: brokerstate.SessionHost{
-			Live:       b.Live,
-			Launcher:   b.Launcher,
-			TerminalIO: b.TerminalIO,
+			Live:       b.Host.Live,
+			Launcher:   b.Host.Launcher,
+			TerminalIO: b.Host.TerminalIO,
 		},
 		Bots: &botsvc.Service[brokerstate.Record]{AssistantBridge: b.Bots.AssistantBridge},
 	})
@@ -390,8 +390,8 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 func TestAssistantBrokerDoesNotRelaxNormalSessionOrSquadAdmission(t *testing.T) {
 	b, ctx, _, _, _ := assistantBrokerFixture(t)
 	id := "a1000000-0000-4000-8000-000000000001"
-	writeBrief(t, b, id, b.Dir, nil)
-	if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}); refusalCode(err) != "root_unresolved" {
+	writeBrief(t, b, id, b.Ledger.Dir, nil)
+	if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}); refusalCode(err) != "root_unresolved" {
 		t.Fatalf("normal root check changed: %v", err)
 	}
 	if _, err := botsvc.NewAssistantAuthority(botsvc.AssistantAuthorityOptions{Clock: time.Now}); err == nil {
@@ -399,10 +399,10 @@ func TestAssistantBrokerDoesNotRelaxNormalSessionOrSquadAdmission(t *testing.T) 
 	}
 	// Existing Squad-bound roots must still prove the same launch capability.
 	capability := boundCapability(t, b, ctx, rootConversation, "%1")
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
 	}
-	if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}); refusalCode(err) != "session_actor_required" {
+	if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}); refusalCode(err) != "session_actor_required" {
 		t.Fatalf("normal Squad check changed: %v cap-present=%v", err, capability != "")
 	}
 }
@@ -410,11 +410,11 @@ func TestAssistantBrokerDoesNotRelaxNormalSessionOrSquadAdmission(t *testing.T) 
 func TestAssistantBrokerHonorsMachineAndTerminalBackpressure(t *testing.T) {
 	t.Run("machine child capacity", func(t *testing.T) {
 		b, ctx, c, q, calls := assistantBrokerFixture(t)
-		b.MaxChildren = 1
-		for i := 0; i < b.MachineChildren(); i++ {
+		b.Dispatch.MaxChildren = 1
+		for i := 0; i < b.Dispatch.MachineChildren(); i++ {
 			id := fmt.Sprintf("a0000000-0000-4000-8000-%012d", i)
 			r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "codex", State: model.StateBriefed, ProjectDir: c.Project.Directory, Claims: []string{}, CreatedAt: time.Now()}
-			if err := b.Save(ctx, r, brokerstate.HashSecret("fixture"), "task.briefed"); err != nil {
+			if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("fixture"), "task.briefed"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -427,8 +427,8 @@ func TestAssistantBrokerHonorsMachineAndTerminalBackpressure(t *testing.T) {
 	})
 	t.Run("terminal lane capacity", func(t *testing.T) {
 		b, ctx, _, q, calls := assistantBrokerFixture(t)
-		b.Lanes = lane.New(1)
-		release, err := b.Lanes.Acquire(ctx, "occupied")
+		b.Dispatch.Lanes = lane.New(1)
+		release, err := b.Dispatch.Lanes.Acquire(ctx, "occupied")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -436,7 +436,7 @@ func TestAssistantBrokerHonorsMachineAndTerminalBackpressure(t *testing.T) {
 		if _, err = b.DispatchAssistant(ctx, q); refusalCode(err) != "terminal_busy" {
 			t.Fatalf("terminal backpressure bypassed: %v", err)
 		}
-		if _, _, err = b.Record(ctx, botsvc.AssistantTaskID(q.Command)); !isNotFound(err) || calls.Load() != 0 {
+		if _, _, err = b.Ledger.Record(ctx, botsvc.AssistantTaskID(q.Command)); !isNotFound(err) || calls.Load() != 0 {
 			t.Fatalf("busy lane recorded or launched: %v", err)
 		}
 	})
@@ -444,14 +444,14 @@ func TestAssistantBrokerHonorsMachineAndTerminalBackpressure(t *testing.T) {
 
 func TestAssistantBrokerRechecksRevocationBeforeDurableAcceptance(t *testing.T) {
 	b, ctx, c, q, calls := assistantBrokerFixture(t)
-	b.AssistantQuotas = func(time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
+	b.Dispatch.AssistantQuotas = func(time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
 		c.BindingRevoked = true
 		return nil, nil
 	}
 	if _, err := b.DispatchAssistant(ctx, q); pa.Code(err) != pa.Revoked {
 		t.Fatalf("revoked during admission accepted: %v", err)
 	}
-	if _, _, err := b.Record(ctx, botsvc.AssistantTaskID(q.Command)); !isNotFound(err) || calls.Load() != 0 {
+	if _, _, err := b.Ledger.Record(ctx, botsvc.AssistantTaskID(q.Command)); !isNotFound(err) || calls.Load() != 0 {
 		t.Fatalf("revocation left effects: %v", err)
 	}
 }
@@ -584,8 +584,8 @@ func TestAssistantDispatchDropsAdmissionWhenTheTurnEndsDuringValidation(t *testi
 			if err == nil || lifetime.Err() == nil {
 				t.Fatalf("dispatch did not refuse the revoked admission: %v (target reads=%d)", err, reads)
 			}
-			tasks, _, taskErr := b.Records(ctx)
-			roots, rootErr := b.RootAssignments(ctx)
+			tasks, _, taskErr := b.Ledger.Records(ctx)
+			roots, rootErr := b.Coordination.RootAssignments(ctx)
 			if taskErr != nil || rootErr != nil || len(tasks) != 0 || len(roots) != 0 || calls.Load() != 0 {
 				t.Fatalf("revoked admission left tasks=%d/%v roots=%d/%v launches=%d", len(tasks), taskErr, len(roots), rootErr, calls.Load())
 			}
@@ -775,7 +775,7 @@ func TestAssistantProjectDispatchRejectsLostOrChangedAuthority(t *testing.T) {
 	if _, err := b.DispatchAssistant(ctx, q); pa.Code(err) != pa.StaleVersion {
 		t.Fatalf("changed destination: %v", err)
 	}
-	rows, _, err := b.Records(ctx)
+	rows, _, err := b.Ledger.Records(ctx)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("a rejected dispatch wrote a task: %+v %v", rows, err)
 	}
@@ -860,13 +860,13 @@ func TestBotChildSettlementSurvivesCancellationAfterAdmission(t *testing.T) {
 	}
 	q.Actor = issue(execution)
 	id := botsvc.AssistantTaskID(q.Command)
-	b.Outbox.WorkUnitEdge = func(task, edge, state string, _ time.Time) {
+	b.Ledger.Outbox.WorkUnitEdge = func(task, edge, state string, _ time.Time) {
 		if task == id && edge == "start" && state == string(model.StateQueued) {
 			end()
 		}
 	}
 	_, firstErr := b.DispatchAssistant(ctx, q)
-	record, _, err := b.Record(ctx, id)
+	record, _, err := b.Ledger.Record(ctx, id)
 	if err != nil || record.State == model.StateQueued || execution.Err() == nil {
 		t.Fatalf("accepted child was not settled after cancellation: state=%q record error=%v dispatch error=%v", record.State, err, firstErr)
 	}
@@ -877,7 +877,7 @@ func TestBotChildSettlementSurvivesCancellationAfterAdmission(t *testing.T) {
 	if err != nil || !again.Replayed || again.Record.ID != id || again.Record.State != record.State {
 		t.Fatalf("same key did not return the settled child: %+v %v", again, err)
 	}
-	all, _, err := b.Records(ctx)
+	all, _, err := b.Ledger.Records(ctx)
 	if err != nil || len(all) != 1 || calls.Load() > 1 {
 		t.Fatalf("accepted children=%d, launches=%d, err=%v", len(all), calls.Load(), err)
 	}

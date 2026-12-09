@@ -57,10 +57,6 @@ type Runtime struct {
 type runtimeState struct {
 	Runtime
 	cfg                                  config.Config
-	store                                *store.Store
-	broker                               *orchestrator.Broker
-	icons                                *icon.Registry
-	thumbs                               *artifacts.ThumbnailCache
 	projectAssistants                    projectAssistantServer
 	botAgents                            func(string) (projectassistanthost.AgentCaller, bool)
 	artifactMediaCache                   *projectassistantstore.ArtifactMediaCache
@@ -87,8 +83,6 @@ func (s *runtimeState) capacityHTTP() *capacityHTTP { return &capacityHTTP{s} }
 // Service owns the Bot host, route handlers, and lifecycle.
 type Service struct {
 	*runtimeState
-	hostRuntime
-	networkHTTP
 }
 
 var _ httptransport.RouteModule = (*Service)(nil)
@@ -109,13 +103,12 @@ func New(cfg config.Config) *Service {
 }
 
 func serviceOver(state *runtimeState) *Service {
-	return &Service{runtimeState: state, hostRuntime: hostRuntime{state}, networkHTTP: networkHTTP{state}}
+	return &Service{runtimeState: state}
 }
 
 // BindRuntime attaches shared daemon authorities before boot or HTTP service.
 func (s *Service) BindRuntime(rt Runtime) {
 	s.Runtime = rt
-	s.store, s.broker, s.icons, s.thumbs = rt.Store, rt.Broker, rt.Icons, rt.Thumbs
 	if rt.Store != nil {
 		s.botWorkReader = workmetrics.NewReader(rt.Store.ProjectAssistantReader())
 	}

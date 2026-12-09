@@ -93,7 +93,7 @@ func (s *Service) TaskPage(ctx context.Context, cursor, limit int) (contract.Tas
 	// the end of this page. Thousands of tasks that finished before them are
 	// counted, not built into rows that the page would only throw away.
 	start := max(cursor, 0)
-	window, err := s.broker().TaskWindow(ctx, start+pageWindow(limit))
+	window, err := s.broker().Ledger.TaskWindow(ctx, start+pageWindow(limit))
 	if err != nil {
 		return contract.TaskList{}, err
 	}
@@ -103,7 +103,7 @@ func (s *Service) TaskPage(ctx context.Context, cursor, limit int) (contract.Tas
 	}
 	own := s.ownTaskRows(window.Unreadable, append(window.Live, window.Finished...), screen)
 	rows, page := ownrecords.TaskPage(own, cursor, limit)
-	lingers, err := s.broker().Store.Lingers(ctx)
+	lingers, err := s.broker().Ledger.Store.Handovers.Lingers(ctx)
 	if err != nil {
 		return contract.TaskList{}, err
 	}
@@ -143,7 +143,7 @@ func (s *Service) ownTaskRows(unreadable []outboxsvc.Unreadable, records []broke
 	own := []contract.TaskRow{}
 	for _, u := range unreadable {
 		dir := u.ID
-		if tasks := s.broker().Resources.Tasks; tasks != nil {
+		if tasks := s.broker().Ledger.Resources.Tasks; tasks != nil {
 			dir = tasks.Path(u.ID)
 		}
 		created := u.CreatedAt.Unix()

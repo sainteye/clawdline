@@ -17,10 +17,18 @@ type NoticeHold struct {
 	Message string
 }
 
-type NoticeLedger interface {
+type NoticeCoordinator interface {
 	UpdateBrokerNoticeWith(context.Context, ledger.NoticeExpect, ledger.BrokerNotice, []ledger.Event, []ledger.Effect) (bool, []int64, error)
-	DueBrokerNotices(context.Context, time.Time, int) ([]ledger.BrokerNotice, error)
 	CompletionNotices(context.Context, time.Time, bool, int) ([]ledger.BrokerNotice, error)
+}
+
+type DueNoticeReader interface {
+	DueBrokerNotices(context.Context, time.Time, int) ([]ledger.BrokerNotice, error)
+}
+
+type NoticeLedger struct {
+	Coord   NoticeCoordinator
+	Notices DueNoticeReader
 }
 
 // NoticeSubject is the data a delivery needs from a task, alongside the
@@ -78,7 +86,7 @@ var zeroTime time.Time
 // for an hour does not type sixty lines into one composer the moment it wakes.
 func (p NoticePump[R]) Pump(ctx context.Context) int {
 	now := p.Now()
-	due, err := p.Store.DueBrokerNotices(ctx, now, 32)
+	due, err := p.Store.Notices.DueBrokerNotices(ctx, now, 32)
 	if err != nil {
 		return 0
 	}
@@ -366,7 +374,7 @@ func (p NoticePump[R]) holdNotice(ctx context.Context, taskID string, seen model
 // short of idle — not live, working, a menu, a draft, a lane somebody else
 // holds — waits for a later look without spending it.
 func (p NoticePump[R]) retypeDeadLetters(ctx context.Context, now time.Time) {
-	rows, err := p.Store.CompletionNotices(ctx, zeroTime, false, p.Policy.PageSize)
+	rows, err := p.Store.Coord.CompletionNotices(ctx, zeroTime, false, p.Policy.PageSize)
 	if err != nil {
 		return
 	}

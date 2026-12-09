@@ -38,7 +38,7 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 	var got outboxsvc.WorkItemCompletedPush
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(later),
+			Store:     newTestStoreRepos(later),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 				got = outboxsvc.WorkItemCompletedPush{WorkID: "item-a", Terminal: terminal, Title: title, Body: body, Tag: tag}
@@ -81,16 +81,16 @@ func TestACompletedWorkItemPushRecordsThePushServiceAnswer(t *testing.T) {
 				}}},
 			},
 		})
-		got := b.Outbox.RunWorkItemCompletedPush(ctx, e)
+		got := b.Ledger.Outbox.RunWorkItemCompletedPush(ctx, e)
 		if got.State != c.state || got.Outcome != c.outcome || len(got.Events) != 1 ||
 			got.Events[0].Kind != "work.item.completed.pushed" {
 			t.Fatalf("sent %d failed %d: %+v", c.sent, c.failed, got)
 		}
 	}
-	if got := New(Config{}).Outbox.RunWorkItemCompletedPush(ctx, e); got.State != ledger.EffectFailed {
+	if got := New(Config{}).Ledger.Outbox.RunWorkItemCompletedPush(ctx, e); got.State != ledger.EffectFailed {
 		t.Fatalf("no push seam: %+v", got)
 	}
-	if got := New(Config{}).Outbox.RunWorkItemCompletedPush(ctx, ledger.Effect{Payload: []byte(`{}`)}); got.State != ledger.EffectFailed {
+	if got := New(Config{}).Ledger.Outbox.RunWorkItemCompletedPush(ctx, ledger.Effect{Payload: []byte(`{}`)}); got.State != ledger.EffectFailed {
 		t.Fatalf("empty effect: %+v", got)
 	}
 }

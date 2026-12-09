@@ -34,7 +34,7 @@ func TestTopicMemoryEditorBrowser(t *testing.T) {
 	// Seed two entries from one transcript source, with an unrelated human fact
 	// from memorySettingsFixture. The public write endpoint assigns its own
 	// provenance, so use the authorized Bot store path for these fixture rows.
-	db := store.New(f.s.store.ProjectAssistantDatabase())
+	db := store.New(f.s.Store.ProjectAssistantDatabase())
 	bot, err := db.Bot(t.Context(), f.key)
 	if err != nil {
 		t.Fatal(err)

@@ -20,11 +20,11 @@ import (
 // POST /v1/orchestrator/callbacks (brokerCallback, orchestrator.StartCallback).
 func TestTheCallbackRouteStartsACommandForTheOrchestratorTokenOnly(t *testing.T) {
 	broker := moduleBroker(t)
-	broker.Resources.Git = git.New()
+	broker.Ledger.Resources.Git = git.New()
 	caller := session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateWorking}
-	broker.Live = func(context.Context) []session.Session { return []session.Session{caller} }
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
+	broker.Host.Live = func(context.Context) []session.Session { return []session.Session{caller} }
+	handler, local, machine := moduleRouter(t, broker.Ledger.Dir, New(Runtime{Broker: broker, Store: broker.Ledger.Store.Events.(*store.Store)}))
 	dir := t.TempDir()
 	body := func(extra string) string {
 		return `{"task_id":"c5000000-0000-4000-8000-000000000001","title":"The deploy is live","argv":["true"],` +
@@ -62,7 +62,7 @@ func TestTheCallbackRouteStartsACommandForTheOrchestratorTokenOnly(t *testing.T)
 	// Wait for that work to settle before TempDir removes the test server's state.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		record, _, err := broker.Record(context.Background(), got.Task.ID)
+		record, _, err := broker.Ledger.Record(context.Background(), got.Task.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

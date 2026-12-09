@@ -161,7 +161,7 @@ func paSoakAwait(t *testing.T, f *paServerFixture, id string, state pa.TurnState
 	poll := time.NewTicker(20 * time.Millisecond)
 	defer poll.Stop()
 	for {
-		x, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+		x, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -316,14 +316,14 @@ func paRunHTTPDurableSoak(t *testing.T, count int, duration time.Duration) {
 	// The shared fixture's deferred Stop otherwise inspects the old, closed
 	// pool again. Release only the already successfully closed fixture owner.
 	f.s.projectAssistants.host = nil
-	before, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	before, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.client.CloseIdleConnections()
 	h.server.Close()
 	// Orderly shutdown keeps the unsent queue and its unknown predecessor.
-	if err := f.s.store.Close(); err != nil {
+	if err := f.s.Store.Close(); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := newTestService(t, config.Config{Dir: f.s.cfg.Dir, Host: "127.0.0.1", Port: 0})
@@ -332,7 +332,7 @@ func paRunHTTPDurableSoak(t *testing.T, count int, duration time.Duration) {
 	}
 	f.s = reopened
 	reopened.projectAssistants.provider = func() (app.Provider, error) { return p, nil }
-	t.Cleanup(func() { _ = reopened.StopProjectAssistants(context.Background()); _ = reopened.store.Close() })
+	t.Cleanup(func() { _ = reopened.StopProjectAssistants(context.Background()); _ = reopened.Store.Close() })
 	if err := reopened.StartProjectAssistants(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func paRunHTTPDurableSoak(t *testing.T, count int, duration time.Duration) {
 	if h.request(t, "POST", "/v1/project-assistants/"+f.key.BotID+"/messages", unknownQ, &replay) != 200 || replay.Receipt != unknownReceipt {
 		t.Fatal("unknown acceptance receipt changed across reopen")
 	}
-	after, err := featurestore.New(reopened.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	after, err := featurestore.New(reopened.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,7 @@ func paRunHTTPDurableSoak(t *testing.T, count int, duration time.Duration) {
 	if status := h.request(t, "POST", "/v1/settings/project-assistants", map[string]bool{"enabled": false}, nil); status != 200 {
 		t.Fatalf("explicit disable: HTTP %d", status)
 	}
-	cleaned, err := featurestore.New(reopened.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	cleaned, err := featurestore.New(reopened.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}

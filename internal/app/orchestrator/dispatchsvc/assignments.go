@@ -175,7 +175,7 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 			"The Idempotency-Key header must equal request_id.")
 	}
 	receipt := requestreceipt.Key{Scope: ScopeRootAssignments, Actor: "machine", Key: req.RequestID}
-	claim, err := b.tasks.Store.ClaimReceipt(ctx, receipt, AssignmentDigest(req), requestreceipt.Policy{}, b.tasks.Now())
+	claim, err := b.tasks.Store.Receipts.ClaimReceipt(ctx, receipt, AssignmentDigest(req), requestreceipt.Policy{}, b.tasks.Now())
 	if err != nil {
 		return model.RootAssignment{}, false, model.StoreError(err)
 	}
@@ -196,13 +196,13 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 			"This request_id was already used for a different assignment; nothing was opened.")
 	case requestreceipt.New:
 	default:
-		_, err, _ := outboxsvc.Claimed(ctx, b.tasks.Store, receipt, claim)
+		_, err, _ := outboxsvc.Claimed(ctx, b.tasks.Store.Receipts, receipt, claim)
 		return model.RootAssignment{}, false, err
 	}
 	answered := false
 	defer func() {
 		if !answered {
-			_ = b.tasks.Store.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = b.tasks.Store.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 	if err := b.dispatch.admitDispatch(); err != nil {
@@ -280,7 +280,7 @@ func (b *Coordination) AcceptRootAssignment(ctx context.Context, a model.RootAss
 	}
 	answer, _ := json.Marshal(map[string]string{"id": a.ID})
 	payload, _ := json.Marshal(map[string]any{"id": a.ID, "state": a.State})
-	return b.tasks.Store.CreateOpenedWithReceipt(ctx, ledger.TableRootAssignments,
+	return b.tasks.Store.Handovers.CreateOpenedWithReceipt(ctx, ledger.TableRootAssignments,
 		ledger.Opened{ID: a.ID, State: a.State, Record: body, CreatedAt: now, UpdatedAt: now},
 		[]ledger.Event{{Kind: "root_assignment.accepted", Subject: a.ID, Payload: payload}},
 		receipt, requestreceipt.Answer{Status: http.StatusOK, Body: answer})
@@ -312,7 +312,7 @@ func (b *Coordination) failAssignment(ctx context.Context, id, failure string) m
 	record, cancel := outboxsvc.RecordContext(ctx)
 	defer cancel()
 	var out model.RootAssignment
-	_, effectIDs, err := b.tasks.Store.UpdateOpenedWithEffects(record, ledger.TableRootAssignments, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
+	_, effectIDs, err := b.tasks.Store.Handovers.UpdateOpenedWithEffects(record, ledger.TableRootAssignments, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
 		var a model.RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, nil, err
@@ -337,7 +337,7 @@ func (b *Coordination) failAssignment(ctx context.Context, id, failure string) m
 
 // RootAssignments is the newest first.
 func (b *Coordination) RootAssignments(ctx context.Context) ([]model.RootAssignment, error) {
-	rows, err := b.tasks.Store.ListOpened(ctx, ledger.TableRootAssignments, brokerstate.AssignmentListLimit)
+	rows, err := b.tasks.Store.Handovers.ListOpened(ctx, ledger.TableRootAssignments, brokerstate.AssignmentListLimit)
 	if err != nil {
 		return nil, model.StoreError(err)
 	}
@@ -354,7 +354,7 @@ func (b *Coordination) RootAssignments(ctx context.Context) ([]model.RootAssignm
 
 // RootAssignmentByID reads one.
 func (b *Coordination) RootAssignmentByID(ctx context.Context, id string) (model.RootAssignment, error) {
-	o, err := b.tasks.Store.ReadOpened(ctx, ledger.TableRootAssignments, id)
+	o, err := b.tasks.Store.Handovers.ReadOpened(ctx, ledger.TableRootAssignments, id)
 	if errors.Is(err, ledger.ErrNoOpened) {
 		return model.RootAssignment{}, model.Refuse(http.StatusNotFound, "not_found", "No Root Assignment named that.")
 	}
@@ -377,7 +377,7 @@ func (b *Coordination) recordAssignmentOutcome(ctx context.Context, id, kind str
 
 func (b *Coordination) UpdateAssignment(ctx context.Context, id, kind string, change func(*model.RootAssignment)) (model.RootAssignment, error) {
 	var out model.RootAssignment
-	_, err := b.tasks.Store.UpdateOpened(ctx, ledger.TableRootAssignments, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+	_, err := b.tasks.Store.Handovers.UpdateOpened(ctx, ledger.TableRootAssignments, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		var a model.RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, err

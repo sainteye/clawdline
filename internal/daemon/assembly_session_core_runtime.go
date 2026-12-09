@@ -113,9 +113,9 @@ func (a *sessionAssembly) coreRuntime() daemonports.SessionCoreRuntime {
 		runtime.TitleRoute = a.ext.sessionFeatures.TitleRoute
 	}
 	if broker := a.host.brokerHandle(); broker != nil {
-		runtime.SessionTasks = broker.SessionTasks
-		runtime.OwedOf = broker.OwedOf
-		runtime.SessionLanguage = broker.SessionLanguage
+		runtime.SessionTasks = broker.Ledger.SessionTasks
+		runtime.OwedOf = broker.Maintenance.OwedOf
+		runtime.SessionLanguage = broker.Host.SessionLanguage
 	}
 	return runtime
 }

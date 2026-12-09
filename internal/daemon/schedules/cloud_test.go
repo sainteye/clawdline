@@ -65,7 +65,7 @@ func cloudStandIn(t *testing.T) *standIn {
 	t.Cleanup(func() { st.Close() })
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(state), Git: git.New()},
 			Dir:       state,
 		},
@@ -83,8 +83,9 @@ func cloudStandIn(t *testing.T) *standIn {
 	svc := New(Options{StateDir: state})
 	runs := &app.Runs{Store: st}
 	svc.BindRuntime(daemonports.ScheduleRuntime{
-		Store:  st,
-		Broker: broker,
+		Store:           st,
+		Broker:          broker.Dispatch,
+		ProductLanguage: broker.Host.ProductLanguage,
 		Places: func(context.Context) []appschedules.SchedulePlace {
 			return []appschedules.SchedulePlace{{ID: place, Label: "clawdline-go", Path: project}}
 		},

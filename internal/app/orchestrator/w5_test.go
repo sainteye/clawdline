@@ -32,7 +32,7 @@ func ask(t *testing.T, b *Broker, ctx context.Context, req brokerstate.LeaseRequ
 	if req.Holder == "" {
 		req.Holder = "test " + req.RequestID[:1]
 	}
-	a, err := b.Acquire(ctx, req)
+	a, err := b.Coordination.Acquire(ctx, req)
 	if err != nil {
 		t.Fatalf("acquire %s: %v", req.RequestID[:1], err)
 	}
@@ -45,7 +45,7 @@ func ask(t *testing.T, b *Broker, ctx context.Context, req brokerstate.LeaseRequ
 func TestTheCompileSlotQueuesTheSecondAsker(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 
 	first := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
 	if first.State != "granted" {
@@ -58,7 +58,7 @@ func TestTheCompileSlotQueuesTheSecondAsker(t *testing.T) {
 	// Still queued while the holder renews, however long the build takes.
 	for i := 0; i < 10; i++ {
 		now = now.Add(20 * time.Second)
-		if _, err := b.Renew(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
+		if _, err := b.Coordination.Renew(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 			t.Fatalf("renew: %v", err)
 		}
 		if again := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}); again.State != "queued" {
@@ -66,17 +66,17 @@ func TestTheCompileSlotQueuesTheSecondAsker(t *testing.T) {
 		}
 	}
 	// Somebody who is not the holder cannot release it.
-	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askC}); refusalCode(err) != "not_holder" {
+	if _, err := b.Coordination.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askC}); refusalCode(err) != "not_holder" {
 		t.Fatalf("a stranger's release: %v", err)
 	}
-	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
+	if _, err := b.Coordination.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 		t.Fatal(err)
 	}
 	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}); got.State != "granted" {
 		t.Fatalf("the waiter after the release: %+v", got)
 	}
 	// The old holder's renewal is refused by name: it does not hold it.
-	if _, err := b.Renew(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); refusalCode(err) != "lease_lost" {
+	if _, err := b.Coordination.Renew(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); refusalCode(err) != "lease_lost" {
 		t.Fatalf("a renewal after release: %v", err)
 	}
 }
@@ -93,7 +93,7 @@ func TestCallbackIdentityFollowsTheCompileSlotFromQueueToHolder(t *testing.T) {
 	if queued.State != "queued" || len(queued.View.Queue) != 1 || queued.View.Queue[0].CallbackTaskID != callbackID {
 		t.Fatalf("queued identity: %+v", queued)
 	}
-	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
+	if _, err := b.Coordination.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 		t.Fatal(err)
 	}
 	granted := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB,
@@ -110,7 +110,7 @@ func TestCallbackIdentityFollowsTheCompileSlotFromQueueToHolder(t *testing.T) {
 func TestAHolderIsReplacedOnlyOnPositiveEvidence(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	started := time.Unix(1_800_000_000, 0)
 	kernel := started // what the kernel says the pid's start is
 	b.testProcesses().OnStart = func(int) time.Time { return kernel }
@@ -132,7 +132,7 @@ func TestAHolderIsReplacedOnlyOnPositiveEvidence(t *testing.T) {
 	// Control: the same lapse with no proof named at all is the renewal's own
 	// word — the heartbeat-only holder is replaced.
 	b2, ctx2 := newTestBroker(t)
-	b2.Clock = b.Clock
+	b2.Ledger.Clock = b.Ledger.Clock
 	ask(t, b2, ctx2, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
 	now = now.Add(2 * time.Minute)
 	if got := ask(t, b2, ctx2, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}); got.State != "granted" {
@@ -145,14 +145,14 @@ func TestAHolderIsReplacedOnlyOnPositiveEvidence(t *testing.T) {
 func TestASilentWaiterAtTheHeadIsPassedOver(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
 	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB}) // then never asks again
 	now = now.Add(10 * time.Second)
 	if got := ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askC}); got.Position != 2 {
 		t.Fatalf("behind a waiter that is still asking, C is %+v", got)
 	}
-	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
+	if _, err := b.Coordination.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 		t.Fatal(err)
 	}
 	// Control: while B is still inside its window, C is not granted over it.
@@ -174,7 +174,7 @@ func TestGoneWaiterDisappearsFromLeasesAndTheNextAskRemovesIt(t *testing.T) {
 	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB,
 		PID: os.Getpid(), ProcessStart: started})
 	kernel = started.Add(time.Hour) // PID was reused: the original waiter is gone.
-	views, err := b.Leases(ctx)
+	views, err := b.Coordination.Leases(ctx)
 	if err != nil || len(views) != 1 || len(views[0].Queue) != 0 {
 		t.Fatalf("gone waiter was shown in leases: %+v, %v", views, err)
 	}
@@ -201,12 +201,12 @@ func TestTheLandingLeaseIsOneCheckoutsAndHoldsASecondRootBack(t *testing.T) {
 		t.Fatalf("another checkout: %+v", other)
 	}
 	// A session named by its terminal is refused by name (#36).
-	_, err := b.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: repoX, RequestID: askC, Holder: "x", Session: "%1"})
+	_, err := b.Coordination.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: repoX, RequestID: askC, Holder: "x", Session: "%1"})
 	if refusalCode(err) != "session_id_is_terminal" {
 		t.Fatalf("a terminal id as a session: %v", err)
 	}
 	// A relative checkout is not a checkout.
-	if _, err := b.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: "repo", RequestID: askC, Holder: "x"}); refusalCode(err) != "bad_lease" {
+	if _, err := b.Coordination.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceLanding, Checkout: "repo", RequestID: askC, Holder: "x"}); refusalCode(err) != "bad_lease" {
 		t.Fatalf("a relative checkout: %v", err)
 	}
 }
@@ -221,7 +221,7 @@ func TestAFullLineRefusesTheNextAsker(t *testing.T) {
 			t.Fatalf("waiter %d: %+v", i, got)
 		}
 	}
-	_, err := b.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askC, Holder: "one too many"})
+	_, err := b.Coordination.Acquire(ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askC, Holder: "one too many"})
 	if refusalCode(err) != "queue_full" {
 		t.Fatalf("past the limit: %v", err)
 	}
@@ -232,8 +232,8 @@ func TestAFullLineRefusesTheNextAsker(t *testing.T) {
 func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
-	b.Live = func(context.Context) []session.Session { return nil }
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Host.Live = func(context.Context) []session.Session { return nil }
 	type push struct{ title, body, terminal, tag string }
 	var pushes []push
 	var mu sync.Mutex
@@ -246,17 +246,17 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 	}
 	r := finished(t, b, ctx, "e1111111-1111-4111-8111-111111111111")
 	for i := 0; i < brokerstate.AttemptLimit-1; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
 	if len(pushes) != 0 {
 		t.Fatalf("pushed before the dead letter: %+v", pushes)
 	}
 	for i := 0; i < 3; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDeadLetter {
 		t.Fatalf("notice is %+v", after.Notice)
 	}
@@ -268,7 +268,7 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 		!strings.Contains(pushes[0].body, r.Title) {
 		t.Fatalf("dead-letter pushes: %+v", pushes)
 	}
-	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectDeadLetterPush, r.ID)
+	effects, err := testSQLite(b.Ledger.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectDeadLetterPush, r.ID)
 	if err != nil || len(effects) != 1 || effects[0].State != "done" {
 		t.Fatalf("the push is not one finished effect: %v %+v", err, effects)
 	}
@@ -285,9 +285,9 @@ func TestADeadLetterCanBeRearmedByHand(t *testing.T) {
 	pushes := watchDeadLetterPushes(b)
 	t.Cleanup(func() { pushes.wait(t, 1) })
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	here := false
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		if !here {
 			return nil
 		}
@@ -297,27 +297,27 @@ func TestADeadLetterCanBeRearmedByHand(t *testing.T) {
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	r := finished(t, b, ctx, "f1111111-1111-4111-8111-111111111111")
 	for i := 0; i < brokerstate.AttemptLimit+1; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
-	list, err := b.Completions(ctx, false)
+	list, err := b.Ledger.Completions(ctx, false)
 	if err != nil || len(list) != 1 || list[0].Notice.State != model.NoticeDeadLetter {
 		t.Fatalf("pending list: %v %+v", err, list)
 	}
-	if got, _, err := b.Rearm(ctx, "", false); err != nil || len(got) != 0 {
+	if got, _, err := b.Beat.Rearm(ctx, "", false); err != nil || len(got) != 0 {
 		t.Fatalf("a dead letter re-armed without being asked for: %v %v", got, err)
 	}
-	got, _, err := b.Rearm(ctx, r.ID, true)
+	got, _, err := b.Beat.Rearm(ctx, r.ID, true)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("rearm: %v %v", got, err)
 	}
-	mid, _, _ := b.Record(ctx, r.ID)
+	mid, _, _ := b.Ledger.Record(ctx, r.ID)
 	if mid.Notice.State != model.NoticePending || mid.Notice.Attempts != 0 || mid.Notice.ID != list[0].Notice.ID {
 		t.Fatalf("re-armed notice: %+v", mid.Notice)
 	}
 	here = true
-	b.PumpNotices(ctx)
-	if after, _, _ := b.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered || typed != 1 {
+	b.Beat.PumpNotices(ctx)
+	if after, _, _ := b.Ledger.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered || typed != 1 {
 		t.Fatalf("after re-arming with the root back: %+v typed %d", after.Notice, typed)
 	}
 }
@@ -339,7 +339,7 @@ func TestAChildsNotifyPushesToItsRoot(t *testing.T) {
 		Root:            &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 		RecordOwnership: brokerstate.RecordOwnership{RootTerminalID: "%1"},
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.AgentNotify(ctx, id, "s", "done", "it is done"); err != nil {
@@ -361,7 +361,7 @@ func TestAFileWaitIsToldAndReleased(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	owner, waiter, other := rootConversation, "4b9b0000-0000-4000-8000-000000000001", "5c9b0000-0000-4000-8000-000000000002"
 	menu := false
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: owner},
 			{ID: "%2", Assistant: session.AssistantClaude, ConversationID: waiter},
@@ -375,39 +375,39 @@ func TestAFileWaitIsToldAndReleased(t *testing.T) {
 	req := dispatchsvc.WaitRequest{Repository: repo, Paths: []string{"b.go", repo + "/a.go", "a.go"}, Owner: owner, Waiter: waiter,
 		Reason: "I edit a.go next", ReleaseCondition: "your commit lands"}
 
-	if _, err := b.RegisterWait(ctx, dispatchsvc.WaitRequest{Repository: repo, Paths: []string{"a.go"}, Owner: "%1", Waiter: waiter,
+	if _, err := b.Coordination.RegisterWait(ctx, dispatchsvc.WaitRequest{Repository: repo, Paths: []string{"a.go"}, Owner: "%1", Waiter: waiter,
 		Reason: "r", ReleaseCondition: "c"}); refusalCode(err) != "session_id_is_terminal" {
 		t.Fatalf("an owner named by terminal: %v", err)
 	}
-	out, err := b.RegisterWait(ctx, req)
+	out, err := b.Coordination.RegisterWait(ctx, req)
 	if err != nil || out.Deduplicated || len(typed["%1"]) != 1 || !strings.Contains(typed["%1"][0], `"file_wait_request"`) {
 		t.Fatalf("register: %v %+v typed %v", err, out, typed)
 	}
 	if got := strings.Join(out.Wait.Paths, ","); got != "a.go,b.go" {
 		t.Fatalf("paths are keyed as %q", got)
 	}
-	again, err := b.RegisterWait(ctx, req)
+	again, err := b.Coordination.RegisterWait(ctx, req)
 	if err != nil || !again.Deduplicated || len(typed["%1"]) != 1 {
 		t.Fatalf("the same waiter again typed a second request: %v %+v %v", err, again, typed)
 	}
 	menu = true
 	req.Waiter = other
-	if _, err := b.RegisterWait(ctx, req); refusalCode(err) != "owner_busy" {
+	if _, err := b.Coordination.RegisterWait(ctx, req); refusalCode(err) != "owner_busy" {
 		t.Fatalf("an owner showing a menu: %v", err)
 	}
 	menu = false
-	if _, err := b.RegisterWait(ctx, req); err != nil {
+	if _, err := b.Coordination.RegisterWait(ctx, req); err != nil {
 		t.Fatalf("the second waiter once the menu is gone: %v", err)
 	}
-	if _, err := b.ReleaseWait(ctx, out.Wait.ID, waiter, "", ""); refusalCode(err) != "wrong_owner" {
+	if _, err := b.Coordination.ReleaseWait(ctx, out.Wait.ID, waiter, "", ""); refusalCode(err) != "wrong_owner" {
 		t.Fatalf("a waiter releasing: %v", err)
 	}
-	n, err := b.ReleaseWait(ctx, out.Wait.ID, owner, "abc1234", "")
+	n, err := b.Coordination.ReleaseWait(ctx, out.Wait.ID, owner, "abc1234", "")
 	if err != nil || n != 2 || len(typed["%2"]) != 1 || len(typed["%3"]) != 1 ||
 		!strings.Contains(typed["%2"][0], "abc1234") {
 		t.Fatalf("release: %v %d typed %v", err, n, typed)
 	}
-	if open, _ := b.Waits(ctx); len(open) != 0 {
+	if open, _ := b.Coordination.Waits(ctx); len(open) != 0 {
 		t.Fatalf("a fully released wait is still open: %+v", open)
 	}
 }
@@ -419,14 +419,14 @@ func TestTheDetachedDoorTakesOnlyUnattendedBriefs(t *testing.T) {
 	project := t.TempDir()
 	id := "a3111111-1111-4111-8111-111111111111"
 	writeBrief(t, b, id, project, map[string]any{"root": map[string]any{"session_id": nil, "poll_only": true}})
-	if r, err := b.ReadDraftAs(id, false, true); err != nil || r.Root != nil {
+	if r, err := b.Dispatch.ReadDraftAs(id, false, true); err != nil || r.Root != nil {
 		t.Fatalf("a detached brief at the detached door: %v %+v", err, r.Root)
 	}
-	if _, err := b.ReadDraftAs(id, false, false); refusalCode(err) != "detached_route_required" {
+	if _, err := b.Dispatch.ReadDraftAs(id, false, false); refusalCode(err) != "detached_route_required" {
 		t.Fatalf("a detached brief at the owned door: %v", err)
 	}
 	writeBrief(t, b, id, project, nil)
-	if _, err := b.ReadDraftAs(id, false, true); refusalCode(err) != "detached_task_required" {
+	if _, err := b.Dispatch.ReadDraftAs(id, false, true); refusalCode(err) != "detached_task_required" {
 		t.Fatalf("an owned brief at the detached door: %v", err)
 	}
 }
@@ -465,7 +465,7 @@ func TestTheHouseRulesAreProjectedAndTheLocalOneIsNeverWritten(t *testing.T) {
 func TestCallbackSlotChangesSignalButRetriesAndRenewalsDoNot(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	signals := 0
-	b.Outbox.TaskListChanged = func() { signals++ }
+	b.Ledger.Outbox.TaskListChanged = func() { signals++ }
 	ask(t, b, ctx, brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askA})
 	req := brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: askB, CallbackTaskID: "c6000001-0000-4000-8000-000000000001"}
 	if a := ask(t, b, ctx, req); a.State != "queued" || signals != 1 {
@@ -475,7 +475,7 @@ func TestCallbackSlotChangesSignalButRetriesAndRenewalsDoNot(t *testing.T) {
 	if signals != 1 {
 		t.Fatalf("retry emitted %d signals", signals)
 	}
-	if _, err := b.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
+	if _, err := b.Coordination.Release(ctx, dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askA}); err != nil {
 		t.Fatal(err)
 	}
 	held := ask(t, b, ctx, req)
@@ -483,26 +483,26 @@ func TestCallbackSlotChangesSignalButRetriesAndRenewalsDoNot(t *testing.T) {
 		t.Fatalf("grant: %+v signals %d", held, signals)
 	}
 	owner := dispatchsvc.LeaseOwner{Resource: brokerstate.ResourceCompile, RequestID: askB, Phase: "running"}
-	if _, err := b.Renew(ctx, owner); err != nil {
+	if _, err := b.Coordination.Renew(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
 	if signals != 3 {
 		t.Fatalf("running emitted %d signals", signals)
 	}
-	if _, err := b.Renew(ctx, owner); err != nil {
+	if _, err := b.Coordination.Renew(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
 	if signals != 3 {
 		t.Fatalf("unchanged renewal emitted %d signals", signals)
 	}
-	if _, err := b.Release(ctx, owner); err != nil {
+	if _, err := b.Coordination.Release(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
 	if signals != 4 {
 		t.Fatalf("release emitted %d signals", signals)
 	}
 	// Refused writes must not announce a transition.
-	if _, err := b.Renew(ctx, owner); err == nil {
+	if _, err := b.Coordination.Renew(ctx, owner); err == nil {
 		t.Fatal("renew after release succeeded")
 	}
 	if signals != 4 {

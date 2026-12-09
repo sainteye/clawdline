@@ -21,6 +21,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -48,13 +49,13 @@ func TestNamingReadsTheAssignmentNotItsLaunchLine(t *testing.T) {
 		Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}
-	s := &Service{dir: dir, runtime: Runtime{Store: st, Broker: orchestrator.New(orchestrator.Config{
+	s := &Service{dir: dir, runtime: Runtime{Store: st, Broker: daemonports.NewSessionFeatureBroker(orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 		},
-	})}}
+	}))}}
 
 	for _, language := range []string{"en", "zh-Hant", "ja"} {
 		line := dispatchsvc.AssignmentLine(id, filepath.Join(dir, "root-assignments", id, "ASSIGNMENT.md"), language)

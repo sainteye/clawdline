@@ -104,7 +104,7 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 		s.networkHTTP().refreshBotNetworkOwner(ctx)
 		return h, nil
 	}
-	if s.store == nil || s.broker == nil {
+	if s.Store == nil || s.Broker == nil {
 		return nil, paHTTPFailure(pa.Disabled, "server_store")
 	}
 	limits := app.RuntimeLimits{
@@ -127,7 +127,7 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 	} else if p.nativeLoginProfiles {
 		profileFactory = func(ctx context.Context) (app.LoginProfiles, error) {
 			native := projectassistantacp.InstalledLoginNative{ShellEnv: s.botShellEnv}
-			r, e := botloginprofiles.New(ctx, s.store.ProjectAssistantDatabase(), s.cfg.Dir, account, i.MachineID, native)
+			r, e := botloginprofiles.New(ctx, s.Store.ProjectAssistantDatabase(), s.cfg.Dir, account, i.MachineID, native)
 			if e == nil {
 				profiles = r
 			}
@@ -156,7 +156,7 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 		}}
 	}
 	if inventory, ok := extensions.(botcapabilities.Inventory); ok {
-		extensions = botconnectorvault.AttachInventory(inventory, s.store.ProjectAssistantDatabase(), account, i.MachineID)
+		extensions = botconnectorvault.AttachInventory(inventory, s.Store.ProjectAssistantDatabase(), account, i.MachineID)
 	}
 	netSource := s.networkHTTP().prepareBotNetwork(i)
 	netSource.prepareAssistant(ctx)
@@ -170,7 +170,7 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 	}
 	computerAccess := s.projectAssistantComputer()
 	h, err = projectassistanthost.New(ctx, projectassistanthost.Options{
-		Discovery:            board.NewDiscoveryService(&s.store.Work.Items, &s.store.Work.Assignments),
+		Discovery:            board.NewDiscoveryService(&s.Store.Work.Items, &s.Store.Work.Assignments),
 		NativeHistory:        projectassistantstore.NewNativeMaintenanceHistoryReader(s.cfg.Dir),
 		DeferBackgroundStart: true,
 		Network: projectassistanthost.NetOptions{
@@ -190,9 +190,9 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 			ManageSharedMemory: s.manageSharedMemory,
 			ManageBots:         s.manageBots,
 		},
-		Extensions: extensions, LoginProfiles: profileFactory, Database: s.store.ProjectAssistantDatabase(), Reader: s.store.ProjectAssistantReader(), MachineID: i.MachineID,
+		Extensions: extensions, LoginProfiles: profileFactory, Database: s.Store.ProjectAssistantDatabase(), Reader: s.Store.ProjectAssistantReader(), MachineID: i.MachineID,
 		ReadViewByteLimit: cloudops.ReadPlaintextBytesLimit, ProjectMemory: projectassistanthost.ProjectMemoryOptions{ProjectMemory: s.projectAssistantProjectMemory, SharedProjectMemory: s.memoryStore()},
-		Projects: projectAssistantProjects{s.runtimeState}, Broker: s.broker, Clock: clock,
+		Projects: projectAssistantProjects{s.runtimeState}, Broker: s.Broker, Clock: clock,
 		ID: projectAssistantID, Limits: limits, Authority: s.projectAssistantAuthority,
 		Source: s.projectAssistantSource, Provider: provider, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: s.projectAssistantOutputs(), Rules: rules,
 		// The provider receives only execution-bound NativeTools from Host.
@@ -237,7 +237,7 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 
 // BootProjectAssistants installs the machine's shell reader before the Bot
 // host and HTTP requests can use it. Warming the resolver never blocks boot.
-func (s *hostRuntime) BootProjectAssistants(ctx context.Context, env ports.BotShellEnvironment) error {
+func (s *runtimeState) BootProjectAssistants(ctx context.Context, env ports.BotShellEnvironment) error {
 	s.botShellEnv = env
 	if env != nil {
 		go env.Path(ctx)
@@ -245,7 +245,7 @@ func (s *hostRuntime) BootProjectAssistants(ctx context.Context, env ports.BotSh
 	return s.StartProjectAssistants(ctx)
 }
 
-func (s *hostRuntime) BotShellObservation() ports.BotShellObservation {
+func (s *runtimeState) BotShellObservation() ports.BotShellObservation {
 	if s.botShellEnv == nil {
 		return ports.BotShellObservation{}
 	}
@@ -255,7 +255,7 @@ func (s *hostRuntime) BotShellObservation() ports.BotShellObservation {
 // StartProjectAssistants applies the persisted opt-in/opt-out setting.
 // It constructs neither a provider nor an Engine, and an unpaired default-off
 // installation has no Host or feature schema at all.
-func (s *hostRuntime) StartProjectAssistants(ctx context.Context) error {
+func (s *runtimeState) StartProjectAssistants(ctx context.Context) error {
 	p := &s.projectAssistants
 	p.transition.Lock()
 	defer p.transition.Unlock()
@@ -263,7 +263,7 @@ func (s *hostRuntime) StartProjectAssistants(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	h, err := s.ensureProjectAssistantHost(ctx, v.ProjectAssistantsEnabled())
+	h, err := s.hostRuntime().ensureProjectAssistantHost(ctx, v.ProjectAssistantsEnabled())
 	if err != nil {
 		if pa.Code(err) == pa.Unpaired && !v.ProjectAssistantsEnabled() && h == nil {
 			return nil
@@ -288,7 +288,7 @@ func (s *hostRuntime) StartProjectAssistants(ctx context.Context) error {
 
 // StopProjectAssistants retains unresolved cleanup ownership and never closes
 // the shared database or the ordinary work Broker.
-func (s *hostRuntime) StopProjectAssistants(ctx context.Context) error {
+func (s *runtimeState) StopProjectAssistants(ctx context.Context) error {
 	p := &s.projectAssistants
 	p.transition.Lock()
 	defer p.transition.Unlock()
@@ -446,7 +446,7 @@ func projectAssistantOwnerReader(i adaptercloud.Identity, localDeviceID string) 
 
 func (s *hostRuntime) migrateProjectAssistantOwnerReader(ctx context.Context, i adaptercloud.Identity) error {
 	g := s.gate()
-	if g == nil || g.Authority() == nil || s.store == nil {
+	if g == nil || g.Authority() == nil || s.Store == nil {
 		return nil
 	}
 	ownerReader := projectAssistantOwnerReader(i, g.Authority().LocalDeviceID())
@@ -459,7 +459,7 @@ func (s *hostRuntime) migrateProjectAssistantOwnerReader(ctx context.Context, i 
 			legacy = append(legacy, "reader:"+auth.Hash("project-assistant-device:"+i.AccountID+":"+i.MachineID+":"+d.ID))
 		}
 	}
-	return projectassistantstore.MigrateOwnerReader(ctx, s.store.ProjectAssistantDatabase(), i.MachineID, ownerReader, legacy)
+	return projectassistantstore.MigrateOwnerReader(ctx, s.Store.ProjectAssistantDatabase(), i.MachineID, ownerReader, legacy)
 }
 
 func (s *hostRuntime) projectAssistantAuthority(ctx context.Context, key pa.BotKey, write bool) (app.Authority, error) {
@@ -654,7 +654,7 @@ func (s *botHTTP) projectAssistantsRoute(w http.ResponseWriter, r *http.Request)
 		paWriteHTTPFailure(w, err)
 		return
 	}
-	newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{HookPublicURL: s.networkHTTP().botRoutineHookPublicURL, HookUnavailable: p.routineWebhook == nil, Viewing: s.hostRuntime().reportBotViewing, Computer: projectAssistantComputerOptions{Person: s.hostRuntime().computerPersonOperates, Revoked: s.hostRuntime().releaseBotComputer}, Service: service, SecretHandoff: h.SecretHandoff, NativeContext: h.NativeContext, MachineID: i.MachineID, ProjectLabels: s.registeredProjectLabels, Attachments: s.hostRuntime().projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.hostRuntime().projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.hostRuntime().projectAssistantAttachments().Dir}, Thumbs: s.thumbs, ArtifactCache: s.artifactMediaCache, BeforeViewPublish: p.beforeViewPublish,
+	newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{HookPublicURL: s.networkHTTP().botRoutineHookPublicURL, HookUnavailable: p.routineWebhook == nil, Viewing: s.hostRuntime().reportBotViewing, Computer: projectAssistantComputerOptions{Person: s.hostRuntime().computerPersonOperates, Revoked: s.hostRuntime().releaseBotComputer}, Service: service, SecretHandoff: h.SecretHandoff, NativeContext: h.NativeContext, MachineID: i.MachineID, ProjectLabels: s.registeredProjectLabels, Attachments: s.hostRuntime().projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.hostRuntime().projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.hostRuntime().projectAssistantAttachments().Dir}, Thumbs: s.Thumbs, ArtifactCache: s.artifactMediaCache, BeforeViewPublish: p.beforeViewPublish,
 		Status: func(ctx context.Context) (pa.SourceStatus, error) {
 			a, err := s.hostRuntime().projectAssistantAuthority(ctx, pa.BotKey{MachineID: i.MachineID}, false)
 			return a.Source, err
@@ -723,7 +723,7 @@ func (s *botHTTP) projectAssistantSettingsRoute(w http.ResponseWriter, r *http.R
 	}
 }
 
-func (s *hostRuntime) SetProjectAssistantSettings(ctx context.Context, f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
+func (s *runtimeState) SetProjectAssistantSettings(ctx context.Context, f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
 	enabled, changed := changes["project_assistants_enabled"].(bool)
 	if !changed {
 		return s.setBrowserAwareSettings(f, changes)
@@ -748,7 +748,7 @@ func (s *hostRuntime) SetProjectAssistantSettings(ctx context.Context, f *nextco
 		v, saveErr := s.setBrowserAwareSettings(f, changes)
 		var stopErr error
 		if h == nil && saveErr == nil {
-			h, stopErr = s.ensureProjectAssistantHost(ctx, false)
+			h, stopErr = s.hostRuntime().ensureProjectAssistantHost(ctx, false)
 			if errors.Is(stopErr, errBotSourceNotRegistered) {
 				stopErr = nil
 			}
@@ -761,7 +761,7 @@ func (s *hostRuntime) SetProjectAssistantSettings(ctx context.Context, f *nextco
 		}
 		return v, stopErr
 	}
-	h, err := s.ensureProjectAssistantHost(ctx, true)
+	h, err := s.hostRuntime().ensureProjectAssistantHost(ctx, true)
 	if err == nil {
 		err = h.Enable(ctx)
 	}

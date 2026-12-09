@@ -22,7 +22,7 @@ func TestProjectAssistantSecretHandoffHTTP(t *testing.T) {
 	secrets := core.NewSecretHandoffs()
 	f.s.BindSecretHandoffs(secrets)
 
-	store := projectassistantstore.New(f.s.store.ProjectAssistantDatabase())
+	store := projectassistantstore.New(f.s.Store.ProjectAssistantDatabase())
 	offered := make(chan pa.PermissionOffer, 1)
 	var once sync.Once
 	provider := &observationProvider{

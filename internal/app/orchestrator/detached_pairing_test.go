@@ -30,7 +30,7 @@ func TestAPairingHandOffIsAdmittedAsADetachedTask(t *testing.T) {
 		TaskID: id, Assistant: "claude", ProjectDir: home,
 		MachineID: "mac_build-host-01", MachineName: "build-host-01", Offer: testPairingOffer,
 	})
-	r, _, rerr := b.Record(ctx, id)
+	r, _, rerr := b.Ledger.Record(ctx, id)
 	if rerr != nil {
 		t.Fatalf("no record: %v (dispatch said %v)", rerr, err)
 	}

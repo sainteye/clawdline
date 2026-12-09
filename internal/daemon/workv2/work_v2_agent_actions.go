@@ -42,7 +42,7 @@ func (s *workCore) agentProposeItem(w http.ResponseWriter, r *http.Request) {
 		// as the refusal below promises (review of 66b86a989).
 		cwd := ""
 		if strings.TrimSpace(body.ProjectID) == "" && s.runtime.Broker != nil {
-			if sess, err := s.runtime.Broker.LiveRootSession(r.Context(), body.SessionID); err == nil {
+			if sess, err := s.runtime.Broker.Actions.LiveRootSession(r.Context(), body.SessionID); err == nil {
 				cwd = sess.CWD
 			}
 		}
@@ -212,7 +212,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 		daemonports.WriteWorkV2Error(w, withDetections(err, detections))
 		return
 	}
-	s.runtime.Broker.RunRecorded(r.Context(), changed.EffectIDs)
+	s.runtime.Broker.Actions.RunRecorded(r.Context(), changed.EffectIDs)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(answer)
 }

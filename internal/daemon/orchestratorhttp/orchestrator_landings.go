@@ -137,7 +137,7 @@ func (s *Service) brokerLandings(w http.ResponseWriter, r *http.Request) {
 			rd.Anonymous = true
 		}
 	}
-	rows, err := s.broker().PendingLandings(ctx, rd)
+	rows, err := s.broker().Maintenance.PendingLandings(ctx, rd)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -258,7 +258,7 @@ func (s *Service) brokerAddressBook(w http.ResponseWriter, r *http.Request) {
 	// numbers panes again after its server restarts), and a stale match would
 	// name the wrong task rather than none. Records come newest first.
 	opened := map[string]string{}
-	if records, _, err := s.broker().Records(ctx); err == nil {
+	if records, _, err := s.broker().Ledger.Records(ctx); err == nil {
 		for _, rec := range records {
 			if rec.ChildTerminalID == "" || rec.State.Terminal() {
 				continue

@@ -23,7 +23,7 @@ func (a *sessionAssembly) recordRootClosure(ctx context.Context, assignment stri
 	if assignment == "" || broker == nil {
 		return nil
 	}
-	return broker.RecordRootClosure(context.WithoutCancel(ctx), assignment, closed, method, forced)
+	return broker.Beat.RecordRootClosure(context.WithoutCancel(ctx), assignment, closed, method, forced)
 }
 
 // An agent's audit and close are separate reads. A reused terminal must not
@@ -134,7 +134,7 @@ func (a *sessionAssembly) personWrote(ctx context.Context, r *http.Request, sent
 	if broker == nil {
 		return
 	}
-	if _, err := broker.KeepAfterPersonMessage(ctx, sent.ID); err != nil {
+	if _, err := broker.Beat.KeepAfterPersonMessage(ctx, sent.ID); err != nil {
 		log.Printf("send: the pending close of %s could not be given up: %v", sent.ID, err)
 	}
 }

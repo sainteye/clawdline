@@ -55,7 +55,7 @@ func outboxFault() func(point string, e ledger.Effect) {
 func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*orchestrator.Broker)) *orchestrator.Broker {
 	b := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store: store.NewBrokerStore(st),
+			Store: daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{
 				Projects:       projects.BrokerProjects{},
 				FS:             brokerfs.Resources{},
@@ -104,7 +104,7 @@ func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*or
 	if bind != nil {
 		bind(b)
 	}
-	if err := b.ResourceService().Enable(b.Dir); err != nil {
+	if err := b.ResourceService().Enable(b.Ledger.Dir); err != nil {
 		log.Print("task resources: ownership root unavailable; new heavy work remains fenced")
 	}
 	return b
@@ -237,7 +237,7 @@ func (s *Service) StartBroker(ctx context.Context) {
 	if settle := rt.SettleAssignments; settle != nil {
 		go settle(ctx)
 	}
-	go rt.Broker.Run(ctx, tick, nil)
+	go rt.Broker.Beat.Run(ctx, tick, nil)
 	// A Session's own close waiting for its turn to end, on the same beat;
 	// a pass with nothing waiting reads nothing.
 	if closeScheduled := rt.RunScheduledCloses; closeScheduled != nil {

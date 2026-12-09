@@ -232,7 +232,7 @@ func TestASessionTodoWriteIsRefusedForAnythingButALiveOwnSession(t *testing.T) {
 	}
 
 	// With no registry reading at all, nothing is written.
-	s.broker.Live = nil
+	s.broker.Host.Live = nil
 	rec = httptest.NewRecorder()
 	s.handler.ServeHTTP(rec, s.agent(http.MethodPost, "/v1/work/v2/agent/session-todos/"+p.s.ConversationID,
 		todoBatch("unknown registry"), "unknown-registry"))

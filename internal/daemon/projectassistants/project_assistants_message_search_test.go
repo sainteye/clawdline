@@ -37,7 +37,7 @@ func TestProjectAssistantMessageSearchDefaultOff(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	paAssertHTTPFailure(t, f.request(t, "GET", paSearchPath(f.key.MachineID, "synthetic", ""), f.local, nil), 403, pa.Disabled)
 	var tables int
-	if err := f.s.store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&tables); err != nil || tables != 0 {
+	if err := f.s.Store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&tables); err != nil || tables != 0 {
 		t.Fatalf("a default-off search installed feature tables: %d %v", tables, err)
 	}
 }

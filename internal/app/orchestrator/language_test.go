@@ -33,12 +33,12 @@ func TestDisplayLanguageFollowsSettingMachineThenCatalog(t *testing.T) {
 
 func TestCodexSessionCarriesTheBoardLanguage(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"language": "zh-Hant"}); err != nil {
+	if _, err := nextconfig.Open(b.Ledger.Dir).Set(map[string]any{"language": "zh-Hant"}); err != nil {
 		t.Fatal(err)
 	}
 	launcher := &recordingLauncher{pane: "%92"}
-	b.Launcher = launcher
-	if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-language-test", "codex", "", "", nil); err != nil {
+	b.Host.Launcher = launcher
+	if _, err := b.Coordination.OpenSession(ctx, t.TempDir(), "clawdline-language-test", "codex", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(launcher.line(),
@@ -63,21 +63,21 @@ func TestSessionLanguageFollowsClawdlineAndDefersToThePersonsClaudeSettings(t *t
 			Settings: settings,
 		},
 	})
-	if got := b.SessionLanguage("claude"); got != "Traditional Chinese (繁體中文)" {
+	if got := b.Host.SessionLanguage("claude"); got != "Traditional Chinese (繁體中文)" {
 		t.Fatalf("SessionLanguage(claude) = %q", got)
 	}
-	if got := b.SessionLanguage("codex"); got != "zh-TW" {
+	if got := b.Host.SessionLanguage("codex"); got != "zh-TW" {
 		t.Fatalf("SessionLanguage(codex) = %q, want zh-TW", got)
 	}
 	sets = true
-	if got := b.SessionLanguage("claude"); got != "" {
+	if got := b.Host.SessionLanguage("claude"); got != "" {
 		t.Fatalf("with the person's own setting, SessionLanguage = %q, want none", got)
 	}
 	if got := (New(Config{
 		Ledger: &brokerstate.TaskLedger{
 			Dir: dir,
 		},
-	})).SessionLanguage("claude"); got != "" {
+	})).Host.SessionLanguage("claude"); got != "" {
 		t.Fatalf("with no reader, SessionLanguage = %q, want none", got)
 	}
 }
@@ -92,16 +92,16 @@ func TestProductLanguageDoesNotChangeAgentLanguage(t *testing.T) {
 			Settings: testSettingsFromDir(dir),
 		},
 	})
-	if got := b.ProductLanguage(); got != "en" {
+	if got := b.Host.ProductLanguage(); got != "en" {
 		t.Fatalf("new installation product language = %q", got)
 	}
 	if _, err := nextconfig.Open(dir).Set(map[string]any{"language": "zh-Hant", "voice_language": "ja", "product_language": "de"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.ProductLanguage(); got != "de" {
+	if got := b.Host.ProductLanguage(); got != "de" {
 		t.Fatalf("product language = %q", got)
 	}
-	if got := b.SessionLanguage("codex"); got != "zh-Hant" {
+	if got := b.Host.SessionLanguage("codex"); got != "zh-Hant" {
 		t.Fatalf("agent language changed to %q", got)
 	}
 	values, err := nextconfig.Open(dir).Read()

@@ -25,7 +25,7 @@ func (a *sessionAssembly) restoreChildren(ctx context.Context, rows []session.Se
 	if broker == nil {
 		return out
 	}
-	records, _, err := broker.Records(ctx)
+	records, _, err := broker.Ledger.Records(ctx)
 	if err != nil {
 		// Unknown is not "none": with no way to tell, every row a task could
 		// have opened is left out rather than risk offering a child back.

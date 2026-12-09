@@ -20,7 +20,7 @@ func (s *Service) newWaitingWatcher() *app.Waiting {
 		// The push goes out the way the capacity push does: recorded with its
 		// decision in one transaction, then run by the broker's outbox, whose
 		// recovery never sends a begun push twice.
-		w.Run = func(ctx context.Context, ids []int64) { s.runtime.Broker.RunRecorded(ctx, ids) }
+		w.Run = func(ctx context.Context, ids []int64) { s.runtime.Broker.Sessions.RunRecorded(ctx, ids) }
 		w.Role = s.waitingRole
 	}
 	return w
@@ -29,7 +29,7 @@ func (s *Service) newWaitingWatcher() *app.Waiting {
 // waitingRole is the task whose tab a terminal is, the newest when a terminal
 // was more than one child's. Asked only when a stop is due.
 func (s *Service) waitingRole(ctx context.Context, terminal string) (app.WaitingRole, bool) {
-	records, _, err := s.runtime.Broker.Records(ctx)
+	records, _, err := s.runtime.Broker.Ledger.Records(ctx)
 	if err != nil || terminal == "" {
 		return app.WaitingRole{}, false
 	}

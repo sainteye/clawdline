@@ -149,7 +149,7 @@ func waitInputTurn(t *testing.T, f *paServerFixture) app.Export {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+		x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -321,7 +321,7 @@ func TestProjectAssistantInputHTTPAdmissionReadbackAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.store.Close() })
+	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.Store.Close() })
 	f.s = restarted
 	f.h = restarted.Handler()
 	paServerOK(t, f.request(t, "GET", path, f.local, nil))
@@ -529,7 +529,7 @@ func TestProjectAssistantInputQueueTakebackAndStopEvidence(t *testing.T) {
 	queued := uploadSend("22222222-2222-4222-8222-222222222222", f.local)
 	find := func(id string) pa.Message {
 		t.Helper()
-		x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+		x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 		if err != nil {
 			t.Fatal(err)
 		}

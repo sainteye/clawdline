@@ -92,7 +92,7 @@ type orchestratorOpened struct {
 // sweep's POST is a dry run unless the body says otherwise.
 func TestTheHandOverRoutesAreTheMachines(t *testing.T) {
 	broker := moduleBroker(t)
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
+	handler, local, machine := moduleRouter(t, broker.Ledger.Dir, New(Runtime{Broker: broker, Store: broker.Ledger.Store.Events.(*store.Store)}))
 	for _, target := range []string{"/v1/orchestrator/handoffs", "/v1/orchestrator/root-assignments",
 		"/v1/orchestrator/graphs", "/v1/orchestrator/reclaim"} {
 		if rec := serve(t, handler, http.MethodGet, target, local, "", false); rec.Code != http.StatusForbidden {
@@ -112,7 +112,7 @@ func TestTheHandOverRoutesAreTheMachines(t *testing.T) {
 // Upload is a machine-authenticated field of the closed handoff request.
 func TestHandoffRouteAcceptsUploadedSummaryAndRequiresMachineAuth(t *testing.T) {
 	broker := moduleBroker(t)
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
+	handler, local, machine := moduleRouter(t, broker.Ledger.Dir, New(Runtime{Broker: broker, Store: broker.Ledger.Store.Events.(*store.Store)}))
 	const path = "/v1/orchestrator/handoffs"
 	const body = `{"handoff_id":"invalid","summary":"summary","milestone":true}`
 	if rec := serve(t, handler, http.MethodPost, path, local, body, false); rec.Code != http.StatusForbidden {
@@ -126,10 +126,10 @@ func TestHandoffRouteAcceptsUploadedSummaryAndRequiresMachineAuth(t *testing.T) 
 
 func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 	broker := moduleBroker(t)
-	handler, _, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
+	handler, _, machine := moduleRouter(t, broker.Ledger.Dir, New(Runtime{Broker: broker, Store: broker.Ledger.Store.Events.(*store.Store)}))
 	ctx := context.Background()
 	a := model.RootAssignment{ID: "10000000-0000-4000-8000-000000000001", State: model.AssignmentBriefed,
-		Assistant: "codex", ProjectDir: t.TempDir(), BriefPath: broker.AssignmentRoot() + "/brief/ASSIGNMENT.md",
+		Assistant: "codex", ProjectDir: t.TempDir(), BriefPath: broker.Coordination.AssignmentRoot() + "/brief/ASSIGNMENT.md",
 		Closure: &model.RootAssignmentClosure{TerminalID: "%4", Method: "close", Safe: true, ClosedAt: 4}}
 	withExecutor := asJSON(t, a)
 	withExecutor["executor"] = orchestratorOpened{TerminalID: "%4", Backend: "tmux", OpenedAt: 1}
@@ -138,14 +138,14 @@ func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(a)
-	if err := proposalstore.NewHandover(broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{ID: a.ID, State: a.State,
+	if err := proposalstore.NewHandover(broker.Ledger.Store.Events.(*store.Store).DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{ID: a.ID, State: a.State,
 		Record: body, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil); err != nil {
 		t.Fatal(err)
 	}
-	broker.Reading = func(context.Context) session.Inventory {
+	broker.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sessions: []session.Session{{ID: "%8"}}, Sources: map[string]bool{"tmux": true}}
 	}
-	broker.Processes = brokerstate.ProcessPortFuncs{OnCWDs: func(context.Context) ([]string, error) { return nil, nil }}
+	broker.Host.Processes = brokerstate.ProcessPortFuncs{OnCWDs: func(context.Context) ([]string, error) { return nil, nil }}
 	rec := serve(t, handler, http.MethodGet, "/v1/orchestrator/root-assignments/"+a.ID, machine, "", true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("read: %d %s", rec.Code, rec.Body.String())
@@ -159,7 +159,7 @@ func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 		got.RootAssignment.Cleanup.Eligible || got.RootAssignment.Cleanup.Reason != "scratch_not_registered" {
 		t.Fatalf("projection: %+v", got.RootAssignment)
 	}
-	stored, err := broker.RootAssignmentByID(ctx, a.ID)
+	stored, err := broker.Coordination.RootAssignmentByID(ctx, a.ID)
 	if err != nil || stored.Cleanup != nil {
 		t.Fatalf("transient cleanup was stored: %+v %v", stored, err)
 	}

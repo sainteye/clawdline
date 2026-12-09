@@ -67,7 +67,7 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 		}
 		return nil
 	}
-	if _, err := b.Mutate(ctx, r.ID, "test.owned", func(rec *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.owned", func(rec *brokerstate.Record) error {
 		rec.ChildBackend = "owned"
 		rec.ChildTerminalID = "owned:acp:child-cancel"
 		return nil
@@ -124,7 +124,7 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 		t.Fatal("self-cancel did not notify AssistantWorkChanged")
 	}
 
-	stored, _, err := b.Record(ctx, r.ID)
+	stored, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 	if stored.Landing == nil || stored.Landing.State != model.LandingPending || !strings.Contains(stored.Landing.Note, "1 commit(s) to look at") {
 		t.Fatalf("cancelled branch commits were not preserved in pending landing: %+v", stored.Landing)
 	}
-	if exists, known := b.Resources.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
+	if exists, known := b.Ledger.Resources.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
 		t.Fatal("cancelled child branch was removed instead of preserved")
 	}
 
@@ -175,7 +175,7 @@ func TestBotCancelGateTaskRefusedAndCLIBotCancelAllowed(t *testing.T) {
 	r, _, _ := startAssistantReview(t, b, ctx, q)
 
 	// Mark task as a verification gate task; Bot cancel must refuse it.
-	if _, err := b.Mutate(ctx, r.ID, "test.gate", func(rec *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.gate", func(rec *brokerstate.Record) error {
 		rec.Gate = &brokerstate.GateOrigin{}
 		return nil
 	}); err != nil {
@@ -205,11 +205,11 @@ func TestBotCancelGateTaskRefusedAndCLIBotCancelAllowed(t *testing.T) {
 	}
 
 	// Another Bot is refused.
-	if _, err := b2.CancelTask(ctx2, r2.ID, "Wrong Bot", "k-other", dispatchsvc.CancelCaller{SessionID: otherSession}); err == nil {
+	if _, err := b2.Dispatch.CancelTask(ctx2, r2.ID, "Wrong Bot", "k-other", dispatchsvc.CancelCaller{SessionID: otherSession}); err == nil {
 		t.Fatal("other Bot agent was allowed to cancel task")
 	}
 	// Owning Bot succeeds via CLI path.
-	cancelled, err := b2.CancelTask(ctx2, r2.ID, "Cancelled by Bot CLI", "k-owner", dispatchsvc.CancelCaller{SessionID: ownerSession})
+	cancelled, err := b2.Dispatch.CancelTask(ctx2, r2.ID, "Cancelled by Bot CLI", "k-owner", dispatchsvc.CancelCaller{SessionID: ownerSession})
 	if err != nil {
 		t.Fatalf("owning Bot CLI cancel failed: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 
 	// Verify resolved model AND effort were actually passed to the launched command,
 	// not only projected onto WorkLink.
-	if rec, ok := b.Launcher.(*recordingLauncher); ok {
+	if rec, ok := b.Host.Launcher.(*recordingLauncher); ok {
 		cmdLine := rec.line()
 		if !strings.Contains(cmdLine, "--model gpt-5.4") || !strings.Contains(cmdLine, "model_reasoning_effort=high") {
 			t.Fatalf("launched Root command missing resolved model/effort: %s", cmdLine)
@@ -322,7 +322,7 @@ func TestBrokerReportFilesForChildAndRootAndResolvedChildAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	taskDir := filepath.Join(b.Dir, "tasks", r.ID)
+	taskDir := filepath.Join(b.Ledger.Dir, "tasks", r.ID)
 	if err := os.WriteFile(filepath.Join(taskDir, "report-1.json.tmp"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestBrokerReportFilesForChildAndRootAndResolvedChildAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	snap, err = b.AssistantStatus(ctx, q.Actor, r.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -365,14 +365,14 @@ func TestBrokerReportFilesForChildAndRootAndResolvedChildAgent(t *testing.T) {
 		t.Fatalf("DispatchAssistantRoot: %+v %v", a, err)
 	}
 	now := time.Unix(a.BriefedAt+5, 0)
-	bRoot.Clock = func() time.Time { return now }
+	bRoot.Ledger.Clock = func() time.Time { return now }
 	row := session.Session{
 		ID: a.Executor.TerminalID, Backend: session.Backend(a.Executor.Backend),
 		Assistant: session.Assistant(a.Assistant), ConversationID: "conv-root-report",
 		State: session.StateIdle, Evidence: session.EvidenceRegistry,
 		Observation: session.Observation{ObservedAt: now, Freshness: session.FreshnessCurrent},
 	}
-	bRoot.Live = func(context.Context) []session.Session { return []session.Session{row} }
+	bRoot.Host.Live = func(context.Context) []session.Session { return []session.Session{row} }
 	var delivered botsvc.AssistantRootDelivery
 	testBridge(bRoot).OnRootDelivered = func(_ context.Context, d botsvc.AssistantRootDelivery) error {
 		delivered = d
@@ -412,7 +412,7 @@ func TestBrokerReportFilesForChildAndRootAndResolvedChildAgent(t *testing.T) {
 func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminders(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 
 	r1, _, _ := startAssistantReview(t, b, ctx, q)
 	// Use a plain typer so both live tasks coexist cleanly in the same broker.
@@ -423,7 +423,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	q2.Title = "Finished second task"
 	r2, _, _ := startAssistantReview(t, b, ctx, q2)
 	// Mark r2 terminal so EffectAssistantWorkCompleted with empty payload delivers it.
-	if _, err := b.Mutate(ctx, r2.ID, "test.done", func(rec *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, r2.ID, "test.done", func(rec *brokerstate.Record) error {
 		rec.State = model.StateSuccess
 		rec.FinishedAt = now
 		rec.AssistantReview = nil
@@ -452,13 +452,13 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Store.AppendWithEffects(ctx,
+	if _, err := b.Ledger.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.seed", Subject: r1.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
 	); err != nil {
 		t.Fatal(err)
 	}
-	compID, err := b.Store.AppendWithEffects(ctx,
+	compID, err := b.Ledger.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.seed", Subject: r2.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r2.ID},
 	)
@@ -480,7 +480,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	// reminder from above) and verify RecoverEffects drains the completion
 	// BEFORE the earlier reminder once both are eligible.
 	order = nil
-	if _, err := b.Store.AppendWithEffects(ctx,
+	if _, err := b.Ledger.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.seed2", Subject: r2.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r2.ID},
 	); err != nil {
@@ -496,7 +496,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 func TestBotCancelUnconfirmedStopKeepsClaimsHeld(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	r, _, _ := startAssistantReview(t, b, ctx, q)
-	if _, err := b.Mutate(ctx, r.ID, "test.owned", func(rec *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.owned", func(rec *brokerstate.Record) error {
 		rec.ChildBackend = "owned"
 		rec.ChildTerminalID = "owned:acp:stop-fail"
 		return nil
@@ -515,12 +515,12 @@ func TestBotCancelUnconfirmedStopKeepsClaimsHeld(t *testing.T) {
 	if _, err := b.AssistantCancelWork(ctx, q.Actor, r.ID, "Abort", "k-stop-fail"); pa.Code(err) != pa.OutcomeUnknown {
 		t.Fatalf("unconfirmed stop cancel err = %v, want pa_outcome_unknown", err)
 	}
-	stored, _, err := b.Record(ctx, r.ID)
+	stored, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil || stored.State.Terminal() {
 		t.Fatalf("task became terminal despite failed stop: %+v %v", stored.State, err)
 	}
 	// Claims remain held in the live ledger while stop is unconfirmed.
-	live, _, err := b.LiveLedger(ctx)
+	live, _, err := b.Ledger.LiveLedger(ctx)
 	if err != nil || len(live) != 1 || live[0].ID != r.ID || len(live[0].Claims) != 1 || live[0].Claims[0] != "a.go" {
 		t.Fatalf("live ledger did not retain claims while stop was unconfirmed: %+v %v", live, err)
 	}
@@ -530,7 +530,7 @@ func TestBotCancelUnconfirmedStopKeepsClaimsHeld(t *testing.T) {
 	if _, err := b.AssistantCancelWork(ctx, q.Actor, r.ID, "Abort", "k-stop-fail"); err != nil {
 		t.Fatalf("retry cancel after stop recovered: %v", err)
 	}
-	liveAfter, _, err := b.LiveLedger(ctx)
+	liveAfter, _, err := b.Ledger.LiveLedger(ctx)
 	if err != nil || len(liveAfter) != 0 {
 		t.Fatalf("live ledger still held task after confirmed stop: %+v %v", liveAfter, err)
 	}
@@ -564,7 +564,7 @@ func TestBotCancelRootWhileLauncherStalledClosesNewlyOpenedSession(t *testing.T)
 		started:           make(chan struct{}),
 		release:           make(chan struct{}),
 	}
-	b.Launcher = blocker
+	b.Host.Launcher = blocker
 	closedOnRace := make(chan string, 1)
 	testBotHost(b).OnCancelBotRoot = func(_ context.Context, a model.RootAssignment, _ string) error {
 		if a.Executor != nil {
@@ -579,7 +579,7 @@ func TestBotCancelRootWhileLauncherStalledClosesNewlyOpenedSession(t *testing.T)
 		done <- err
 	}()
 	<-blocker.started
-	roots, err := b.RootAssignments(ctx)
+	roots, err := b.Coordination.RootAssignments(ctx)
 	if err != nil || len(roots) != 1 {
 		t.Fatalf("accepted Root assignments while launcher stalled = %+v %v", roots, err)
 	}
@@ -606,7 +606,7 @@ func TestBotCancelRootWhileLauncherStalledClosesNewlyOpenedSession(t *testing.T)
 	case <-time.After(5 * time.Second):
 		t.Fatal("launcher did not close newly opened session after mid-launch cancel")
 	}
-	final, err := b.RootAssignmentByID(ctx, a.ID)
+	final, err := b.Coordination.RootAssignmentByID(ctx, a.ID)
 	if err != nil || final.State != model.AssignmentFailed || final.Closure == nil || final.Closure.Method != "cancelled" {
 		t.Fatalf("final Root state after launch race = %+v %v", final, err)
 	}
@@ -635,14 +635,14 @@ func TestCLICancelBotOpenedRoot(t *testing.T) {
 			return botsvc.BotCaller{}, false
 		}
 	}
-	if _, err := b.CancelTask(ctx, a.ID, "Wrong Bot", "k-root-other", dispatchsvc.CancelCaller{SessionID: otherSession}); err == nil {
+	if _, err := b.Dispatch.CancelTask(ctx, a.ID, "Wrong Bot", "k-root-other", dispatchsvc.CancelCaller{SessionID: otherSession}); err == nil {
 		t.Fatal("other Bot was allowed to CLI-cancel Root")
 	}
-	res, err := b.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", dispatchsvc.CancelCaller{SessionID: ownerSession})
+	res, err := b.Dispatch.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", dispatchsvc.CancelCaller{SessionID: ownerSession})
 	if err != nil || res.Record.State != model.StateCancelled || cancelled != 1 {
 		t.Fatalf("CLI Root cancel = %+v %v (cancelled=%d)", res, err, cancelled)
 	}
-	replay, err := b.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", dispatchsvc.CancelCaller{SessionID: ownerSession})
+	replay, err := b.Dispatch.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", dispatchsvc.CancelCaller{SessionID: ownerSession})
 	if err != nil || !replay.Replayed || cancelled != 1 {
 		t.Fatalf("CLI Root cancel replay = %+v %v (cancelled=%d)", replay, err, cancelled)
 	}
@@ -651,7 +651,7 @@ func TestCLICancelBotOpenedRoot(t *testing.T) {
 func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 
 	r1, _, _ := startAssistantReview(t, b, ctx, q)
 	termIO(b).OnType = func(context.Context, string, string) error { return nil }
@@ -659,7 +659,7 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	q2.Claims = []string{}
 	q2.Command.IdempotencyKey = "adopted-second-task"
 	r2, _, _ := startAssistantReview(t, b, ctx, q2)
-	if _, err := b.Mutate(ctx, r2.ID, "test.done", func(rec *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, r2.ID, "test.done", func(rec *brokerstate.Record) error {
 		rec.State = model.StateSuccess
 		rec.FinishedAt = now
 		rec.AssistantReview = nil
@@ -679,13 +679,13 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	}
 
 	remPayload, _ := json.Marshal(botsvc.WorkerReminder{TaskID: r1.ID, Round: 1, Conditions: model.WorkerUnreportedEarlyIdle, At: now})
-	if _, err := b.Store.AppendWithEffects(ctx,
+	if _, err := b.Ledger.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.restart", Subject: r1.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Store.AppendWithEffects(ctx,
+	if _, err := b.Ledger.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.restart", Subject: r2.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r2.ID},
 	); err != nil {
@@ -693,15 +693,15 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	}
 	// Simulate a daemon restart by closing the old Store handle and opening a
 	// fresh handle on b.Dir so AdoptEffects takes over both outbox rows.
-	if err := testSQLite(b.Store).Close(); err != nil {
+	if err := testSQLite(b.Ledger.Store).Close(); err != nil {
 		t.Fatal(err)
 	}
-	restartedStore, err := store.Open(b.Dir)
+	restartedStore, err := store.Open(b.Ledger.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = restartedStore.Close() })
-	b.Store = store.NewBrokerStore(restartedStore)
+	b.Ledger.Store = newTestStoreRepos(restartedStore)
 	b.RecoverEffects(ctx)
 	if len(order) != 2 || order[0] != "completed:"+r2.ID || order[1] != "reminder:"+r1.ID {
 		t.Fatalf("post-restart adopted order = %v, want [completed:%s reminder:%s]", order, r2.ID, r1.ID)

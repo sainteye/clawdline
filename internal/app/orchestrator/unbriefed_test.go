@@ -63,13 +63,13 @@ func steppingClock(start time.Time, step time.Duration) func() time.Time {
 // `spawning` until the task's own timeout.
 func TestASpawnWhoseIDTheReadingDoesNotListIsSettledAsNeverBriefed(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
 	const guid = "4F1C0000-0000-4000-8000-00000000A001"
-	b.Launcher = &itermLauncher{id: guid}
+	b.Host.Launcher = &itermLauncher{id: guid}
 	b.testSettings().OnTerminal = func() projects.TerminalChoice { return projects.TerminalITerm }
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			// The child, as a reading whose iTerm2 half failed lists it: by tty.
@@ -97,7 +97,7 @@ func TestASpawnWhoseIDTheReadingDoesNotListIsSettledAsNeverBriefed(t *testing.T)
 	if r.ChildTerminalID != guid || r.ChildBackend != "iterm" || r.SpawnedAt.IsZero() {
 		t.Fatalf("the tab it opened is not recorded: %+v", r)
 	}
-	if stored, _, _ := b.Record(ctx, id); stored.State != model.StateSpawnFailed {
+	if stored, _, _ := b.Ledger.Record(ctx, id); stored.State != model.StateSpawnFailed {
 		t.Fatalf("stored state %q", stored.State)
 	}
 }
@@ -106,9 +106,9 @@ func TestASpawnWhoseIDTheReadingDoesNotListIsSettledAsNeverBriefed(t *testing.T)
 // settlement, by the pane id tmux gave back.
 func TestAnUnbriefedTmuxChildIsClosed(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
 	launcher := &openingLauncher{pane: "%73"}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	termIO(b).OnType = (&typedKeys{}).Type
 	id := "c8000002-0000-4000-8000-000000000002"
 	out, err := dispatchOne(t, b, ctx, id)
@@ -133,12 +133,12 @@ func TestAnUnbriefedTmuxChildIsClosed(t *testing.T) {
 // one failure that proves nothing was typed (the review of e54e338, F2).
 func TestATypedBriefingThatErredIsNotSettled(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
-	b.Launcher = &openingLauncher{pane: "%74"}
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
+	b.Host.Launcher = &openingLauncher{pane: "%74"}
 	termIO(b).OnType = func(context.Context, string, string) error {
 		return errors.New("send_failed: iTerm2 did not answer in time")
 	}
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%74", Backend: session.BackendTmux, Assistant: session.AssistantClaude},
@@ -160,8 +160,8 @@ func TestATypedBriefingThatErredIsNotSettled(t *testing.T) {
 func TestABriefingWhoseOutcomeIsUnknownIsNotTypedAgain(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	// Thirty seconds a reading: the ninety-second wait has room for two tries.
-	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 30*time.Second)
-	b.Launcher = &openingLauncher{pane: "%75"}
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 30*time.Second)
+	b.Host.Launcher = &openingLauncher{pane: "%75"}
 	var mu sync.Mutex
 	tries := 0
 	termIO(b).OnType = func(context.Context, string, string) error {
@@ -170,7 +170,7 @@ func TestABriefingWhoseOutcomeIsUnknownIsNotTypedAgain(t *testing.T) {
 		tries++
 		return terminal.Failure{Message: "iTerm2 did not answer in time."}
 	}
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%75", Backend: session.BackendTmux, Assistant: session.AssistantClaude},
@@ -202,11 +202,11 @@ func TestABriefingRefusedBeforeAnyByteIsSettledAsNeverBriefed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, ctx := newTestBroker(t)
-			b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
+			b.Ledger.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
 			launcher := &openingLauncher{pane: "%76"}
-			b.Launcher = launcher
+			b.Host.Launcher = launcher
 			termIO(b).OnType = func(context.Context, string, string) error { return refusal }
-			b.Live = func(context.Context) []session.Session {
+			b.Host.Live = func(context.Context) []session.Session {
 				return []session.Session{
 					{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 					{ID: "%76", Backend: session.BackendTmux, Assistant: session.AssistantClaude},
@@ -237,12 +237,12 @@ func TestABriefingRefusedBeforeAnyByteIsSettledAsNeverBriefed(t *testing.T) {
 // is the accident composer.go records. Not ready, and asked again.
 func TestAChildWhoseScreenCouldNotBeReadIsNotTypedAt(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
-	b.Launcher = &openingLauncher{pane: "%77"}
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
+	b.Host.Launcher = &openingLauncher{pane: "%77"}
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return "", false }
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%77", Backend: session.BackendTmux, Assistant: session.AssistantClaude},
@@ -267,10 +267,10 @@ func TestAChildWhoseScreenCouldNotBeReadIsNotTypedAt(t *testing.T) {
 // idle assistant per retry, on the machine that was already too slow.
 func TestAnUnbriefedITermChildIsClosed(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
 	const guid = "4F1C0000-0000-4000-8000-00000000A009"
 	launcher := &itermLauncher{id: guid}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	b.testSettings().OnTerminal = func() projects.TerminalChoice { return projects.TerminalITerm }
 	termIO(b).OnType = (&typedKeys{}).Type
 	out, err := dispatchOne(t, b, ctx, "c8000009-0000-4000-8000-000000000009")
@@ -294,9 +294,9 @@ func TestAnUnbriefedITermChildIsClosed(t *testing.T) {
 func TestTheSpawnClockSettlesAnUnbriefedChildWithoutAReading(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
-	b.Launcher = &fakeLauncher{}
-	b.Reading = func(context.Context) session.Inventory {
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Host.Launcher = &fakeLauncher{}
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Sources: map[string]bool{"iterm": false, "ps": true, "tmux": true},
 			Sessions: []session.Session{{ID: "ttys031", Backend: session.BackendITerm, TTY: "ttys031",
 				Assistant: session.AssistantClaude}}}
@@ -318,18 +318,18 @@ func TestTheSpawnClockSettlesAnUnbriefedChildWithoutAReading(t *testing.T) {
 				SpawnError: "the child session did not reach a prompt",
 			},
 		}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	never, typed := "c8000004-0000-4000-8000-000000000004", "c8000005-0000-4000-8000-000000000005"
 	store(never, true)
 	store(typed, false)
-	p := b.Pass(ctx)
-	if r, _, _ := b.Record(ctx, never); r.State != model.StateSpawnFailed || !strings.Contains(r.Verdict, "never typed") {
+	p := b.Beat.Pass(ctx)
+	if r, _, _ := b.Ledger.Record(ctx, never); r.State != model.StateSpawnFailed || !strings.Contains(r.Verdict, "never typed") {
 		t.Fatalf("the unbriefed child is %q (%q), pulse %+v", r.State, r.Verdict, p)
 	}
-	if r, _, _ := b.Record(ctx, typed); r.State != model.StateSpawning {
+	if r, _, _ := b.Ledger.Record(ctx, typed); r.State != model.StateSpawning {
 		t.Fatalf("a child whose briefing was typed was decided %q on an incomplete reading", r.State)
 	}
 }

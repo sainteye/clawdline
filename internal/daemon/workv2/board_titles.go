@@ -39,7 +39,7 @@ func (s *Service) BoardTitles(ctx context.Context, projectPath, assistant string
 	for conversation, id := range ids {
 		root, ok := labels[id]
 		if !ok {
-			a, err := s.runtime.Broker.RootAssignmentByID(ctx, id)
+			a, err := s.runtime.Broker.Coordination.RootAssignmentByID(ctx, id)
 			if err != nil {
 				if first == nil {
 					first = err

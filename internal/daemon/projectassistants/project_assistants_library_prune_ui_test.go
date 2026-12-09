@@ -32,7 +32,7 @@ func TestProjectAssistantLibraryPruneBrowser(t *testing.T) {
 	f := libraryUIFixture(t)
 	root := filepath.Join(f.s.cfg.Dir, "project-assistants", "attachments")
 	ctx := context.Background()
-	db := store.New(f.s.store.ProjectAssistantDatabase())
+	db := store.New(f.s.Store.ProjectAssistantDatabase())
 	x, err := db.Export(ctx, f.key)
 	if err != nil {
 		t.Fatal(err)

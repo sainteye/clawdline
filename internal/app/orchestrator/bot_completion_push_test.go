@@ -43,7 +43,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	pushes := 0
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(later),
+			Store:     newTestStoreRepos(later),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest outboxsvc.PushDestination) (int, int, error) {
@@ -111,7 +111,7 @@ func TestOnlyAMessageForThePersonEnqueuesAPush(t *testing.T) {
 	defer s.Close()
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(s),
+			Store:     newTestStoreRepos(s),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 		},
@@ -132,7 +132,7 @@ func TestOnlyAMessageForThePersonEnqueuesAPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		if err = botsvc.BotPersonMessageIntent(ctx, b.Store, tx, bot, c.msg, false, MaxBotDecisionPushRunes); err != nil {
+		if err = botsvc.BotPersonMessageIntent(ctx, b.Ledger.Store.Outbox, tx, bot, c.msg, false, MaxBotDecisionPushRunes); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -162,7 +162,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 	defer s.Close()
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(s),
+			Store:     newTestStoreRepos(s),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 		},
@@ -173,7 +173,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = botsvc.BotPersonMessageIntent(ctx, b.Store, tx, bot, reply, true, MaxBotDecisionPushRunes); err != nil {
+	if err = botsvc.BotPersonMessageIntent(ctx, b.Ledger.Store.Outbox, tx, bot, reply, true, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Rollback(); err != nil {
@@ -188,7 +188,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = botsvc.BotPersonMessageIntent(ctx, b.Store, tx, bot, reply, true, MaxBotDecisionPushRunes); err != nil {
+	if err = botsvc.BotPersonMessageIntent(ctx, b.Ledger.Store.Outbox, tx, bot, reply, true, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -219,7 +219,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 		}
 		return 1, 0, nil
 	}
-	if result, err := b.Outbox.Run(ctx, b.Store, b.effectHooks(), effects[0].ID); err != nil || result.Outcome != "pushed" {
+	if result, err := b.Ledger.Outbox.Run(ctx, b.Ledger.Store.EffectStore(), b.effectHooks(), effects[0].ID); err != nil || result.Outcome != "pushed" {
 		t.Fatalf("push outcome = %q, error = %v", result.Outcome, err)
 	}
 }

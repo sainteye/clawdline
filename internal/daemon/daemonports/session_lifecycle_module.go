@@ -50,25 +50,6 @@ type SessionLifecycleService interface {
 	RecheckPinnedTarget(http.ResponseWriter, *http.Request, string) bool
 }
 
-// SessionLifecycleBroker is the task evidence and receipts used by the module.
-type SessionLifecycleBroker interface {
-	Records(context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
-	Record(context.Context, string) (brokerstate.Record, string, error)
-	ReadInventory(context.Context, string, []string) (outboxsvc.Inventory, error)
-	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
-	RootCloseJournal() botsvc.RootCloseJournal
-	Now() time.Time
-	RequestBotChildClose(context.Context, brokerstate.Record) error
-	ProveWorkAutoCloseRoot(context.Context, model.RootAssignment, session.Session, string, string, string) string
-	ReportSessionDeliveryWithReport(context.Context, string, string, string, contract.BrokerSessionDeliveryLanding, session.ReportClose, []session.ReportFile) (orchestrator.SessionDelivery, error)
-	Authenticate(context.Context, string, string) (brokerstate.Record, string, error)
-	AmendWorkerClose(context.Context, string, string, session.ReportClose, int64) error
-	ReadCallbackOutput(context.Context, string, string) (brokerstate.Record, dispatchsvc.CallbackOutput, error)
-	LiveTasks(context.Context) ([]brokerstate.Record, error)
-	CancelTask(context.Context, string, string, string, dispatchsvc.CancelCaller) (dispatchsvc.Cancelled, error)
-	Leases(context.Context) ([]brokerstate.LeaseView, error)
-}
-
 type SessionLifecycleActions interface {
 	Find(context.Context, string) (session.Session, error)
 	FindForRead(context.Context, string) (session.Session, error)
@@ -87,11 +68,69 @@ type SessionCloseEvidence struct {
 	RootAssignment string
 }
 
+// SessionLifecycleLedger is the narrow ledger surface used by session lifecycle routes.
+type SessionLifecycleLedger interface {
+	Record(context.Context, string) (brokerstate.Record, string, error)
+	Records(context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
+	Authenticate(context.Context, string, string) (brokerstate.Record, string, error)
+	LiveTasks(context.Context) ([]brokerstate.Record, error)
+	RootCloseJournal() botsvc.RootCloseJournal
+	Now() time.Time
+}
+
+// SessionLifecycleCoordination is the narrow lease and root-assignment surface used by session lifecycle.
+type SessionLifecycleCoordination interface {
+	Leases(context.Context) ([]brokerstate.LeaseView, error)
+	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
+}
+
+// SessionLifecycleDispatch is the narrow task cancellation and callback output surface used by session lifecycle.
+type SessionLifecycleDispatch interface {
+	CancelTask(context.Context, string, string, string, dispatchsvc.CancelCaller) (dispatchsvc.Cancelled, error)
+	ReadCallbackOutput(context.Context, string, string) (brokerstate.Record, dispatchsvc.CallbackOutput, error)
+}
+
+// SessionLifecycleMaintenance is the narrow inventory surface used by session lifecycle.
+type SessionLifecycleMaintenance interface {
+	ReadInventory(context.Context, string, []string) (outboxsvc.Inventory, error)
+}
+
+// SessionLifecycleClose is the narrow close and delivery surface used by session lifecycle.
+type SessionLifecycleClose interface {
+	AmendWorkerClose(context.Context, string, string, session.ReportClose, int64) error
+	ProveWorkAutoCloseRoot(context.Context, model.RootAssignment, session.Session, string, string, string) string
+	ReportSessionDeliveryWithReport(context.Context, string, string, string, contract.BrokerSessionDeliveryLanding, session.ReportClose, []session.ReportFile) (orchestrator.SessionDelivery, error)
+	RequestBotChildClose(context.Context, brokerstate.Record) error
+}
+
+// SessionLifecycleBroker scopes session lifecycle to the exact broker sub-services it uses.
+type SessionLifecycleBroker struct {
+	Ledger       SessionLifecycleLedger
+	Coordination SessionLifecycleCoordination
+	Dispatch     SessionLifecycleDispatch
+	Maintenance  SessionLifecycleMaintenance
+	Close        SessionLifecycleClose
+}
+
+// NewSessionLifecycleBroker binds the narrow session-lifecycle ports from a live Broker.
+func NewSessionLifecycleBroker(b *orchestrator.Broker) *SessionLifecycleBroker {
+	if b == nil {
+		return nil
+	}
+	return &SessionLifecycleBroker{
+		Ledger:       b.Ledger,
+		Coordination: b.Coordination,
+		Dispatch:     b.Dispatch,
+		Maintenance:  b.Maintenance,
+		Close:        b,
+	}
+}
+
 // SessionLifecycleRuntime binds the module to existing inventories, terminal
 // actions and the work ledger after the server and broker are constructed.
 type SessionLifecycleRuntime struct {
 	Store                        *store.Store
-	Broker                       SessionLifecycleBroker
+	Broker                       *SessionLifecycleBroker
 	Reading                      func(context.Context) session.Inventory
 	FreshReading                 func(context.Context) session.Inventory
 	RecentReading                func(context.Context, time.Duration) session.Inventory

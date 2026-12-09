@@ -14,13 +14,21 @@ import (
 
 var ErrLedgerStoreUnavailable = errors.New("orchestrator ledger store unavailable")
 
-type LedgerStore interface {
+type LedgerTaskReader interface {
 	BrokerTaskTally(context.Context) (ledger.BrokerTally, error)
 	BrokerTaskHeads(context.Context) ([]ledger.BrokerHead, error)
 	BrokerTaskHeadsSince(context.Context, time.Time) ([]ledger.BrokerHead, error)
 	BrokerTaskRecords(context.Context, []string) (map[string]ledger.BrokerRow, error)
-	BrokerNotices(context.Context) (map[string]ledger.BrokerNotice, error)
 	BrokerNoticesFor(context.Context, []string) (map[string]ledger.BrokerNotice, error)
+}
+
+type LedgerNoticeReader interface {
+	BrokerNotices(context.Context) (map[string]ledger.BrokerNotice, error)
+}
+
+type LedgerStore struct {
+	Tasks   LedgerTaskReader
+	Notices LedgerNoticeReader
 }
 
 // LedgerCodec describes the record's stored representation and the fields
@@ -98,11 +106,11 @@ type decodedRecord[R any] struct {
 
 // sync brings the snapshot up to the table. The caller holds l.mu.
 func (l *snapshot[R]) sync(ctx context.Context, st LedgerStore, decode func(json.RawMessage) (R, error)) error {
-	if st == nil {
+	if st.Tasks == nil {
 		return ErrLedgerStoreUnavailable
 	}
 	now := time.Now()
-	tally, err := st.BrokerTaskTally(ctx)
+	tally, err := st.Tasks.BrokerTaskTally(ctx)
 	if err != nil {
 		return err
 	}
@@ -114,7 +122,7 @@ func (l *snapshot[R]) sync(ctx context.Context, st LedgerStore, decode func(json
 		// The earlier of the two, so a future updated_at costs re-reading
 		// its own row, not every head until the clock reaches it.
 		since := min(l.tally.Through, l.at.Unix())
-		heads, err := st.BrokerTaskHeadsSince(ctx, time.Unix(since, 0))
+		heads, err := st.Tasks.BrokerTaskHeadsSince(ctx, time.Unix(since, 0))
 		if err != nil {
 			return err
 		}
@@ -126,7 +134,7 @@ func (l *snapshot[R]) sync(ctx context.Context, st LedgerStore, decode func(json
 			return nil
 		}
 	}
-	heads, err := st.BrokerTaskHeads(ctx)
+	heads, err := st.Tasks.BrokerTaskHeads(ctx)
 	if err != nil {
 		return err
 	}
@@ -152,7 +160,7 @@ func (l *snapshot[R]) merge(ctx context.Context, st LedgerStore, heads []ledger.
 	fetched := map[string]ledger.BrokerRow{}
 	if len(stale) > 0 {
 		var err error
-		if fetched, err = st.BrokerTaskRecords(ctx, stale); err != nil {
+		if fetched, err = st.Tasks.BrokerTaskRecords(ctx, stale); err != nil {
 			return err
 		}
 	}
@@ -231,7 +239,7 @@ func (l *snapshot[R]) tallied() ledger.BrokerTally {
 // row; the task list's first page reads TaskWindow instead. The long prose is
 // never read here: a list shows titles, not instructions.
 func (s *Service[R]) Ledger(ctx context.Context, st LedgerStore, codec LedgerCodec[R]) ([]R, []Unreadable, error) {
-	if st == nil {
+	if st.Tasks == nil || st.Notices == nil {
 		return nil, nil, model.StoreError(ErrLedgerStoreUnavailable)
 	}
 	l := &s.snapshot
@@ -240,7 +248,7 @@ func (s *Service[R]) Ledger(ctx context.Context, st LedgerStore, codec LedgerCod
 	if err := l.sync(ctx, st, codec.Decode); err != nil {
 		return nil, nil, model.StoreError(err)
 	}
-	notices, err := st.BrokerNotices(ctx)
+	notices, err := st.Notices.BrokerNotices(ctx)
 	if err != nil {
 		return nil, nil, model.StoreError(err)
 	}
@@ -281,7 +289,7 @@ type TaskWindow[R any] struct {
 // not do is build one for each of the thousands of tasks that finished
 // before them, or read their envelopes.
 func (s *Service[R]) TaskWindow(ctx context.Context, st LedgerStore, codec LedgerCodec[R], finished int) (TaskWindow[R], error) {
-	if st == nil {
+	if st.Tasks == nil {
 		return TaskWindow[R]{}, model.StoreError(ErrLedgerStoreUnavailable)
 	}
 	l := &s.snapshot
@@ -308,7 +316,7 @@ func (s *Service[R]) TaskWindow(ctx context.Context, st LedgerStore, codec Ledge
 			}
 		}
 	}
-	notices, err := st.BrokerNoticesFor(ctx, ids)
+	notices, err := st.Tasks.BrokerNoticesFor(ctx, ids)
 	if err != nil {
 		return TaskWindow[R]{}, model.StoreError(err)
 	}
@@ -338,7 +346,7 @@ func (s *Service[R]) SessionTasks(ctx context.Context, st LedgerStore, codec Led
 	for _, id := range terminals {
 		onScreen[id] = true
 	}
-	if st == nil {
+	if st.Tasks == nil {
 		return nil, nil, model.StoreError(ErrLedgerStoreUnavailable)
 	}
 	l := &s.snapshot
@@ -363,7 +371,7 @@ func (s *Service[R]) SessionTasks(ctx context.Context, st LedgerStore, codec Led
 		out = append(out, r)
 		ids = append(ids, id)
 	}
-	notices, err := st.BrokerNoticesFor(ctx, ids)
+	notices, err := st.Tasks.BrokerNoticesFor(ctx, ids)
 	if err != nil {
 		return nil, nil, model.StoreError(err)
 	}

@@ -30,7 +30,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
 	f.o.Limits.MaxBots = 4
-	f.o.Broker.Live = func(context.Context) []session.Session {
+	f.o.Broker.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}}
 	}
 	var mu sync.Mutex
@@ -73,7 +73,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitHostChildOpening(t, f.o.Broker, link.TaskID)
-	_, secret, err := taskdir.LoadCredential(f.o.Broker.Resources.Tasks.Path(link.TaskID))
+	_, secret, err := taskdir.LoadCredential(f.o.Broker.Ledger.Resources.Tasks.Path(link.TaskID))
 	if err != nil || secret == "" {
 		t.Fatal("the worker cannot load its credential", err)
 	}
@@ -91,7 +91,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 		}
 		return false
 	})
-	if _, err = f.o.Broker.Accept(ctx, link.TaskID, secret); err != nil {
+	if _, err = f.o.Broker.Ledger.Accept(ctx, link.TaskID, secret); err != nil {
 		t.Fatal(err)
 	}
 	main.reply <- app.PromptResult{FinalText: "Dispatched."}
@@ -391,7 +391,7 @@ func TestPeerDispatchedWorkLandsInTheMainChat(t *testing.T) {
 		return err == nil && x.Conversation.ActiveTurnID == ""
 	})
 
-	if _, err := f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Header fixed."}); err != nil {
+	if _, err := f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Header fixed."}); err != nil {
 		t.Fatal(err)
 	}
 	wake := fixtureReceive(t, f.p.sent)

@@ -77,7 +77,7 @@ func TestProjectAssistantPicturesCloudUploadReadReplayAndRevocation(t *testing.T
 	if a := ask("owner", "send-pictures", send); !a.OK() {
 		t.Fatalf("replay: %d %s", a.Status, a.Payload)
 	}
-	x, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}

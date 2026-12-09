@@ -37,7 +37,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	s, p, repo, _, _ := intSessAutoCloseFixture(t)
 	ctx := t.Context()
 	start := time.Date(2026, 12, 2, 10, 30, 0, 0, time.UTC)
-	s.broker.Clock = func() time.Time { return start }
+	s.broker.Ledger.Clock = func() time.Time { return start }
 
 	var notices []botsvc.WorkerReminder
 	s.broker.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
@@ -116,7 +116,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	// Clear in-memory state again to verify restart durability.
 	intSessResetSweeps(s)
 	afterUnknown := start.Add(10*time.Minute + intSessWorkAutoCloseIdleLimit)
-	s.broker.Clock = func() time.Time { return afterUnknown }
+	s.broker.Ledger.Clock = func() time.Time { return afterUnknown }
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{p.s}, afterUnknown)
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{p.s}, afterUnknown.Add(time.Minute))
 	s.broker.RecoverEffects(ctx)
@@ -129,7 +129,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	// when delivery_unknown is true and the worker actually started running).
 	p.s.State = session.StateWorking
 	stuckAt := start.Add(10*time.Minute + intSessRootUnreportedStuckLimit)
-	s.broker.Clock = func() time.Time { return stuckAt }
+	s.broker.Ledger.Clock = func() time.Time { return stuckAt }
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{p.s}, stuckAt)
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{p.s}, stuckAt.Add(time.Minute))
 	s.broker.RecoverEffects(ctx)
@@ -160,7 +160,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	row3.State = session.StateIdle
 	row3.Activity = session.Activity{}
 	t0 := start.Add(30 * time.Minute)
-	s.broker.Clock = func() time.Time { return t0 }
+	s.broker.Ledger.Clock = func() time.Time { return t0 }
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{row3}, t0)
 	s.intSessSweeps().SweepChildReminders(ctx, []session.Session{row3}, t0.Add(intSessWorkAutoCloseIdleLimit-time.Second))
 	s.broker.RecoverEffects(ctx)
@@ -178,7 +178,7 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 	s, p, repo, _, _ := intSessAutoCloseFixture(t)
 	ctx := t.Context()
 	start := time.Date(2026, 12, 4, 11, 0, 0, 0, time.UTC)
-	s.broker.Clock = func() time.Time { return start }
+	s.broker.Ledger.Clock = func() time.Time { return start }
 
 	var notices []botsvc.WorkerReminder
 	s.broker.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
@@ -250,7 +250,7 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 	rows := []session.Session{stuckRow, notedRow, activeRow}
 	// Before the 5-minute early-idle threshold, nothing fires.
 	before := start.Add(intSessWorkerEarlyIdleLimit - time.Second)
-	s.broker.Clock = func() time.Time { return before }
+	s.broker.Ledger.Clock = func() time.Time { return before }
 	s.intSessSweeps().SweepChildReminders(ctx, rows, before)
 	if len(notices) != 0 {
 		t.Fatalf("unexpected early_idle reminder before 5m: %+v", notices)
@@ -258,7 +258,7 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 
 	// At 5m30s (5m after startup burst, well under 15m), only stuckTask fires once.
 	at := start.Add(30*time.Second + intSessWorkerEarlyIdleLimit)
-	s.broker.Clock = func() time.Time { return at }
+	s.broker.Ledger.Clock = func() time.Time { return at }
 	s.intSessSweeps().SweepChildReminders(ctx, rows, at)
 	s.intSessSweeps().SweepChildReminders(ctx, rows, at.Add(time.Minute))
 	if len(notices) != 1 || notices[0].TaskID != stuckTask.ID || notices[0].Conditions != model.WorkerUnreportedEarlyIdle {

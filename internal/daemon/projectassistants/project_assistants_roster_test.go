@@ -49,7 +49,7 @@ func testProjectAssistantRosterStatusHTTP(t *testing.T, cloud bool) {
 	f.s.projectAssistants.mu.Lock()
 	f.s.projectAssistants.allowed = true
 	f.s.projectAssistants.mu.Unlock()
-	st := store.New(f.s.store.ProjectAssistantDatabase())
+	st := store.New(f.s.Store.ProjectAssistantDatabase())
 	var sequence atomic.Int64
 	change := func(key pa.BotKey, phase string) error {
 		x, err := st.Export(context.Background(), key)

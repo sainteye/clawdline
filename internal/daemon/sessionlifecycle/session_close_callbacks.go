@@ -23,13 +23,13 @@ func (s *Service) StopHeavyCallbacks(ctx context.Context, closed session.Session
 	if s.runtime.Broker == nil {
 		return
 	}
-	records, err := s.runtime.Broker.LiveTasks(ctx)
+	records, err := s.runtime.Broker.Ledger.LiveTasks(ctx)
 	if err != nil {
 		log.Printf("session close: heavy callbacks of %s were not read: %v", closed.ID, err)
 		return
 	}
 	for _, id := range heavyCallbacksOf(records, closed, s.runtime.Reading(ctx).Sessions) {
-		_, err := s.runtime.Broker.CancelTask(ctx, id, stopHeavyCallbacksReason, "",
+		_, err := s.runtime.Broker.Dispatch.CancelTask(ctx, id, stopHeavyCallbacksReason, "",
 			dispatchsvc.CancelCaller{Person: true, Principal: actor})
 		if err != nil {
 			log.Printf("session close: heavy callback %s of %s was not stopped: %v", id, closed.ID, err)

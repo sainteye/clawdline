@@ -59,11 +59,11 @@ func sameMachineAuthority(before, now app.Authority) error {
 }
 
 func (s *botHTTP) projectAssistantFloorsStore() *projectassistantstore.Store {
-	return projectassistantstore.New(s.store.ProjectAssistantDatabase())
+	return projectassistantstore.New(s.Store.ProjectAssistantDatabase())
 }
 
 func (s *botHTTP) projectAssistantCharterStore() *projectassistantstore.CharterStore {
-	return projectassistantstore.NewCharterStore(s.store.ProjectAssistantDatabase()).WithReader(s.store.ProjectAssistantReader())
+	return projectassistantstore.NewCharterStore(s.Store.ProjectAssistantDatabase()).WithReader(s.Store.ProjectAssistantReader())
 }
 
 func (s *botHTTP) projectAssistantFloorsRead(r *http.Request) (contract.ProjectAssistantTowerFloorsResponse, error) {

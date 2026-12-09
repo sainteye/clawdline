@@ -97,7 +97,7 @@ func (s *Service) writeTodos(w http.ResponseWriter, r *http.Request, session str
 			return
 		}
 	}
-	page, err := s.runtime.Broker.SessionTodos(r.Context(), session, brokerstate.TodoFilter(q.Get("state")), q.Get("cursor"))
+	page, err := s.runtime.Broker.Beat.SessionTodos(r.Context(), session, brokerstate.TodoFilter(q.Get("state")), q.Get("cursor"))
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return

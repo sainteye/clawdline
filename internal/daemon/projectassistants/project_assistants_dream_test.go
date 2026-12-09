@@ -16,7 +16,7 @@ import (
 func TestDreamHistoryAndUndoOverHTTP(t *testing.T) {
 	f, _ := memorySettingsFixture(t)
 	g := f.get(t, f.local)
-	db := store.New(f.s.store.ProjectAssistantDatabase())
+	db := store.New(f.s.Store.ProjectAssistantDatabase())
 	current, err := db.Current(t.Context(), f.key)
 	if err != nil {
 		t.Fatal(err)

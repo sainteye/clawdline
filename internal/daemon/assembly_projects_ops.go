@@ -58,7 +58,7 @@ func (a *projectsAssembly) runtime() daemonports.ProjectsOpsRuntime {
 		},
 		ManagedWorktreeRoot: func() string {
 			if broker := a.host.brokerHandle(); broker != nil {
-				return broker.WorktreeRoot()
+				return broker.Ledger.WorktreeRoot()
 			}
 			return ""
 		},

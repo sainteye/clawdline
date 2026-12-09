@@ -32,8 +32,8 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		a := roots[0]
 		row := fixtureRootSession(a, time.Now().UTC().Add(time.Second))
 		now := row.Observation.ObservedAt
-		f.o.Broker.Clock = func() time.Time { return now }
-		f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{row} }
+		f.o.Broker.Ledger.Clock = func() time.Time { return now }
+		f.o.Broker.Host.Live = func(context.Context) []session.Session { return []session.Session{row} }
 
 		// Sanity check: before settlement, the team Bot's strip shows 1 running work.
 		before := botSummary(t, f, opener.Key)
@@ -59,7 +59,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 			return err == nil && turn.State == pa.TurnSucceeded
 		})
 		now = now.Add(5 * time.Second)
-		if err := f.o.Broker.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
+		if err := f.o.Broker.Beat.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
 			t.Fatal(err)
 		}
 
@@ -81,10 +81,10 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		f, opener, worker, roots := openPeerRootsWithMirroredLinks(t, "mirrored-closed")
 		a := roots[0]
 		row := fixtureRootSession(a, time.Now().UTC().Add(time.Second))
-		f.o.Broker.Clock = func() time.Time { return row.Observation.ObservedAt }
-		f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{row} }
+		f.o.Broker.Ledger.Clock = func() time.Time { return row.Observation.ObservedAt }
+		f.o.Broker.Host.Live = func(context.Context) []session.Session { return []session.Session{row} }
 
-		if err := f.o.Broker.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
+		if err := f.o.Broker.Beat.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
 			t.Fatal(err)
 		}
 
@@ -97,7 +97,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		aDelivered, aClosed := roots[0], roots[1]
 
 		now := time.Now().UTC().Add(time.Minute)
-		f.o.Broker.Clock = func() time.Time { return now }
+		f.o.Broker.Ledger.Clock = func() time.Time { return now }
 
 		// Simulate the exact on-Mac DB state before our fix:
 		// 1) aDelivered: owner (thread) is already completed, team Bot is still executing,
@@ -136,7 +136,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		// main-chat owner so ResolveRootOpener runs live during delivery.
 		a.BotOwner.Fence.Key, a.BotOwner.Fence.ConversationID = opener.Key, opener.ConversationID
 		a.BotOwner.TurnID = app.PeerDispatchNoticePrefix + a.RequestID
-		if _, err := f.o.Broker.Store.UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+		if _, err := f.o.Broker.Ledger.Store.Handovers.UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			var err error
 			o.Record, err = json.Marshal(a)
 			return &o, nil, err
@@ -146,8 +146,8 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 
 		row := fixtureRootSession(a, time.Now().UTC().Add(time.Second))
 		now := row.Observation.ObservedAt
-		f.o.Broker.Clock = func() time.Time { return now }
-		f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{row} }
+		f.o.Broker.Ledger.Clock = func() time.Time { return now }
+		f.o.Broker.Host.Live = func(context.Context) []session.Session { return []session.Session{row} }
 
 		// Inject a failure before invoking the host delivery sink on attempt 1 to
 		// verify outbox retry converges both Bots (mid-settlement partial-write retry
@@ -186,7 +186,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 			return err == nil && turn.State == pa.TurnSucceeded
 		})
 		now = now.Add(5 * time.Second)
-		if err := f.o.Broker.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
+		if err := f.o.Broker.Beat.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
 			t.Fatal(err)
 		}
 		if attempts != 2 {
@@ -200,7 +200,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		f, opener, worker, roots := openPeerRootsWithMirroredLinks(t, "close-old-del")
 		a := roots[0]
 		now := time.Now().UTC().Add(time.Minute)
-		f.o.Broker.Clock = func() time.Time { return now }
+		f.o.Broker.Ledger.Clock = func() time.Time { return now }
 
 		// Simulate an older binary having already delivered to owner (DeliveredAt > 0,
 		// owner link completed) while leaving the team Bot's mirrored link executing.
@@ -208,7 +208,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		markRootRowTerminal(t, f, a, now.Unix(), false, false)
 
 		row := fixtureRootSession(a, now)
-		if err := f.o.Broker.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
+		if err := f.o.Broker.Beat.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
 			t.Fatal(err)
 		}
 		// Must settle immediately via EffectAssistantRootReconciled without needing restart,
@@ -235,7 +235,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		f, opener, worker, roots := openPeerRootsWithMirroredLinks(t, "replay-del")
 		a := roots[0]
 		now := time.Now().UTC().Add(time.Minute)
-		f.o.Broker.Clock = func() time.Time { return now }
+		f.o.Broker.Ledger.Clock = func() time.Time { return now }
 
 		// Also verify a stale WorkUnknown on owner upgrades to WorkCompleted on replay.
 		markOwnerLinkState(t, f, worker.Key, a.ID, pa.WorkUnknown, now.Add(-time.Second))
@@ -246,7 +246,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		a.BotOwner.TurnID = app.PeerDispatchNoticePrefix + a.RequestID
 		a.BotOwner.DeliveredAt = now.Unix()
 		a.BotOwner.DeliveryID = "legacy-report-1"
-		if _, err := f.o.Broker.Store.UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+		if _, err := f.o.Broker.Ledger.Store.Handovers.UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			var err error
 			o.Record, err = json.Marshal(a)
 			return &o, nil, err
@@ -305,7 +305,7 @@ func openPeerRootsWithMirroredLinks(t *testing.T, keys ...string) (*hostFixture,
 			t.Fatal(err)
 		}
 		waitHostRootBrief(t, f.o.Broker, link.ID)
-		a, err := f.o.Broker.RootAssignmentByID(ctx, link.ID)
+		a, err := f.o.Broker.Coordination.RootAssignmentByID(ctx, link.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -561,8 +561,8 @@ func TestBrokerReconcilesVanishedRootWorkLinks(t *testing.T) {
 			f, opener, worker, roots := openPeerRootsWithMirroredLinks(t, "vanished-root")
 			a := roots[0]
 			now := time.Unix(a.BriefedAt+2, 0)
-			f.o.Broker.Clock = func() time.Time { return now }
-			f.o.Broker.Reading = func(context.Context) session.Inventory {
+			f.o.Broker.Ledger.Clock = func() time.Time { return now }
+			f.o.Broker.Beat.Reading = func(context.Context) session.Inventory {
 				inv := session.Inventory{ObservedAt: now, Sources: map[string]bool{"tmux": tc.complete}}
 				if tc.stale {
 					inv.Observation.Freshness = session.FreshnessUnverified
@@ -581,8 +581,8 @@ func TestBrokerReconcilesVanishedRootWorkLinks(t *testing.T) {
 				t.Fatalf("before reconciliation, DispatchedWork = %+v, want Running=1", got.DispatchedWork)
 			}
 
-			f.o.Broker.Pass(ctx)
-			got, err := f.o.Broker.RootAssignmentByID(ctx, a.ID)
+			f.o.Broker.Beat.Pass(ctx)
+			got, err := f.o.Broker.Coordination.RootAssignmentByID(ctx, a.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -610,7 +610,7 @@ func TestBrokerReconcilesVanishedRootWorkLinks(t *testing.T) {
 				t.Fatalf("after disappearance, closure = %+v, delivery at = %d, state = %s", got.Closure, got.BotOwner.DeliveredAt, got.State)
 			}
 			assertMirroredRootSettled(t, f, opener.Key, worker.Key, a.ID, pa.WorkUnknown, pa.WorkUnknown)
-			f.o.Broker.Pass(ctx)
+			f.o.Broker.Beat.Pass(ctx)
 			if n, err := f.st.EventCount(ctx, "root_assignment.closed"); err != nil || n != 1 {
 				t.Fatalf("after repeated reconciliation, root closure events = %d, %v, want one", n, err)
 			}

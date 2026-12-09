@@ -13,7 +13,7 @@ import (
 // TaskLedger owns task records, their transaction boundaries and the resources
 // named by those records.
 type TaskLedger struct {
-	Store     BrokerStorePort
+	Store     *StoreRepos
 	Resources resourcesvc.Service
 	Outbox    outboxsvc.Service[Record]
 	Dir       string

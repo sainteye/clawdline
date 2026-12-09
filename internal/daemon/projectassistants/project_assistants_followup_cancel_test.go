@@ -23,7 +23,7 @@ func TestProjectAssistantFutureFollowUpBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, p, server := newRoutineHumanFixture(t)
-	repo := store.New(f.s.store.ProjectAssistantDatabase())
+	repo := store.New(f.s.Store.ProjectAssistantDatabase())
 	ctx := context.Background()
 	for _, id := range []string{"future-en", "future-zh"} {
 		x, err := repo.Export(ctx, f.key)

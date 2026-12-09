@@ -13,7 +13,7 @@ import (
 
 func TestBotScratchCapacityKeepsSuccessfulMeasurementsWhenOneCleanupFails(t *testing.T) {
 	s := New(config.Config{Dir: t.TempDir()})
-	outputs := s.projectAssistantOutputs()
+	outputs := s.hostRuntime().projectAssistantOutputs()
 	a := pa.BotKey{MachineID: "source", BotID: "good"}
 	b := pa.BotKey{MachineID: "source", BotID: "bad"}
 	good, err := outputs.Scratch(a)
@@ -34,7 +34,7 @@ func TestBotScratchCapacityKeepsSuccessfulMeasurementsWhenOneCleanupFails(t *tes
 	if err := os.WriteFile(filepath.Join(claim, "file"), []byte("unsettled"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s.maintainBotScratch(t.Context())
+	s.hostRuntime().maintainBotScratch(t.Context())
 	r := s.runtimeState.capacityHTTP().scratchBytesMeasure()
 	if r.Known || r.Err == "" || r.Used != 8 || !strings.Contains(r.Note, botstore.ScratchIdentity(a)+" (8 B)") ||
 		strings.Contains(r.Note, botstore.ScratchIdentity(b)) {

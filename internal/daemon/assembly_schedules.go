@@ -9,9 +9,20 @@ import (
 )
 
 func (a *configCloudAssembly) scheduleRuntime() daemonports.ScheduleRuntime {
+	var scheduleBroker schedules.ScheduleBroker
+	var productLanguage func() string
+	if broker := a.host.brokerHandle(); broker != nil {
+		if broker.Dispatch != nil {
+			scheduleBroker = broker.Dispatch
+		}
+		if broker.Host != nil {
+			productLanguage = broker.Host.ProductLanguage
+		}
+	}
 	return daemonports.ScheduleRuntime{
-		Store:  a.host.storeHandle(),
-		Broker: a.host.brokerHandle(),
+		Store:           a.host.storeHandle(),
+		Broker:          scheduleBroker,
+		ProductLanguage: productLanguage,
 		Places: func(ctx context.Context) []schedules.SchedulePlace {
 			list := a.projects.listProjectPlaces(a.projects.liveDirectories(ctx), 40)
 			out := make([]schedules.SchedulePlace, 0, len(list))

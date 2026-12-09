@@ -326,34 +326,34 @@ func (p serverLaunchPort) PrepareWorkflow(ctx context.Context, root, model, pare
 
 // bindPorts supplies the broker's terminal, Session, Board and notification adapters.
 func (a *orchestratorAssembly) bindPorts(b *orchestrator.Broker) {
-	b.Outbox.WorkUnitEdge = func(taskID, edge, outcome string, at time.Time) {
+	b.Ledger.Outbox.WorkUnitEdge = func(taskID, edge, outcome string, at time.Time) {
 		if a.ext != nil && a.ext.observability != nil {
 			a.ext.observability.WorkUnitEdge(taskID, edge, outcome, at)
 		}
 	}
-	b.Outbox.TaskListChanged = a.configCloud.noteTaskListChanged
-	b.Squad = serverSquadPort{a: a}
-	b.OwnedChildren = serverOwnedChildPort{a: a}
+	b.Ledger.Outbox.TaskListChanged = a.configCloud.noteTaskListChanged
+	b.Dispatch.Squad = serverSquadPort{a: a}
+	b.Host.OwnedChildren = serverOwnedChildPort{a: a}
 	// The beat needs a fresh reading before it settles work or closes a Session.
-	b.Live = func(ctx context.Context) []session.Session {
+	b.Host.Live = func(ctx context.Context) []session.Session {
 		return a.host.sessionProviders().FreshReading(ctx).Sessions
 	}
-	b.Reading = func(ctx context.Context) session.Inventory { return a.host.sessionProviders().FreshReading(ctx) }
-	b.Sessions = serverSessionObserverPort{a: a}
+	b.Beat.Reading = func(ctx context.Context) session.Inventory { return a.host.sessionProviders().FreshReading(ctx) }
+	b.Host.Sessions = serverSessionObserverPort{a: a}
 	b.Bots.BotHost = botLifecycleHost{a: a}
 	b.Bots.CallbackDaemonEnv = func() map[string]string { return daemonports.CallbackDaemonEnv(a.host.config()) }
-	b.TerminalIO = serverTerminalPort{a: a}
-	b.Launcher = daemonports.NewSessionLauncher()
-	b.Launch = serverLaunchPort{a: a}
-	b.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchmodel.RootAssignment) {
+	b.Host.TerminalIO = serverTerminalPort{a: a}
+	b.Host.Launcher = daemonports.NewSessionLauncher()
+	b.Host.Launch = serverLaunchPort{a: a}
+	b.Ledger.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchmodel.RootAssignment) {
 		go a.work.settleAwaitedAssignments(context.WithoutCancel(ctx))
 	}
-	b.Outbox.RecordPlanReview = func(ctx context.Context, taskID string) error {
+	b.Ledger.Outbox.RecordPlanReview = func(ctx context.Context, taskID string) error {
 		_, err := a.work.workV2().AddPlanReviewFromTask(ctx, taskID)
 		return err
 	}
-	b.Outbox.Notifications = serverNotificationPort{a: a}
-	b.ModelAdmission = dispatchsvc.ModelAdmission{ModelOffered: a.configCloud.modelOffered}
+	b.Ledger.Outbox.Notifications = serverNotificationPort{a: a}
+	b.Dispatch.ModelAdmission = dispatchsvc.ModelAdmission{ModelOffered: a.configCloud.modelOffered}
 }
 
 func (serverTerminalPort) HoldsTyped(screen, typed string) bool {

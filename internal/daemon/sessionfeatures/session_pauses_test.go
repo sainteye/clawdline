@@ -17,14 +17,14 @@ func TestPeerSessionCanCoordinateWithoutClawdfather(t *testing.T) {
 	const request = "33333333-3333-4333-8333-333333333333"
 	item := session.Session{ID: "%2", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: target}
 	s, broker := testService(t)
-	broker.Live = func(context.Context) []session.Session {
+	broker.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			item, {ID: "%1", Assistant: session.AssistantCodex, ConversationID: requester},
 			{ID: "%3", Assistant: session.AssistantClaude, ConversationID: unrelated},
 		}
 	}
 	lines := 0
-	broker.TerminalIO = &brokerstate.TerminalPortFuncs{
+	broker.Host.TerminalIO = &brokerstate.TerminalPortFuncs{
 		OnType: func(context.Context, string, string) error { lines++; return nil },
 	}
 	router := mountFeatureRouter(t, s)

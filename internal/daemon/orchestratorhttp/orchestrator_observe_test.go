@@ -35,7 +35,7 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	b := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
@@ -72,7 +72,7 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		b.Run(ctx, 20*time.Millisecond, nil)
+		b.Beat.Run(ctx, 20*time.Millisecond, nil)
 	}()
 	defer func() {
 		cancel()

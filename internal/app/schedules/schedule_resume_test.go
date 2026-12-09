@@ -55,7 +55,7 @@ func TestAFinishedRunIsResumedByItsChildsConversation(t *testing.T) {
 		t.Error("the resume route admitted the conversation of a run still working")
 	}
 
-	if _, err := f.b.Settle(ctx, task, model.StateFailure, "the child said it failed", nil); err != nil {
+	if _, err := f.b.Dispatch.Settle(ctx, task, model.StateFailure, "the child said it failed", nil); err != nil {
 		t.Fatal(err)
 	}
 	done := rowOf()

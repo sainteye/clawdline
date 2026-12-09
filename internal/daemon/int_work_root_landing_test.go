@@ -100,7 +100,7 @@ func intWorkNewLandingBoard(t *testing.T) *intWorkLandingBoard {
 	p := &intWorkPane{s: session.Session{ID: "%4", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
 		CWD: project, ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle}}
 	s := intWorkPaneServer(t, p)
-	s.broker.Resources.Git = gitadapter.New()
+	s.broker.Ledger.Resources.Git = gitadapter.New()
 	workV2(s.Server).GateSettings = func(context.Context) (app.WorkV2GateSettings, error) {
 		return app.WorkV2GateSettings{}, nil
 	}

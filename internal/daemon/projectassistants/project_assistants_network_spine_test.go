@@ -313,7 +313,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 			t.Fatal(e)
 		}
 		var tables int
-		_ = f.s.store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_network_%'`).Scan(&tables)
+		_ = f.s.Store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_network_%'`).Scan(&tables)
 		if tables != 0 || f.providerCalls.Load() != 0 {
 			t.Fatal("explicitly disabled startup opened Bot network state or provider", tables)
 		}
@@ -378,7 +378,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 		})
 		got := f.get(t, f.local)
 		on := true
-		_, e := featurestore.New(f.s.store.ProjectAssistantDatabase()).SaveNetworkSettings(ctx, pa.NetworkSettingsWrite{Scope: pa.NetworkScope{AccountID: n.identity.AccountID, Key: f.key, Project: paDomainProjectScope(got.Bot.Project)}, Fence: paDomainFence(contract.ProjectAssistantFence{Key: got.Bot.Key, Project: got.Bot.Project, ConversationID: got.Conversation.ID, BindingID: got.Conversation.BindingID, Generation: got.Conversation.Generation}), ExpectedBotVersion: got.Bot.Version, Patch: pa.NetworkSettingsPatch{OfferedToNetwork: &on}}, pa.NetworkCapabilities{Peer: pa.NetworkCapability{State: pa.NetworkReady}})
+		_, e := featurestore.New(f.s.Store.ProjectAssistantDatabase()).SaveNetworkSettings(ctx, pa.NetworkSettingsWrite{Scope: pa.NetworkScope{AccountID: n.identity.AccountID, Key: f.key, Project: paDomainProjectScope(got.Bot.Project)}, Fence: paDomainFence(contract.ProjectAssistantFence{Key: got.Bot.Key, Project: got.Bot.Project, ConversationID: got.Conversation.ID, BindingID: got.Conversation.BindingID, Generation: got.Conversation.Generation}), ExpectedBotVersion: got.Bot.Version, Patch: pa.NetworkSettingsPatch{OfferedToNetwork: &on}}, pa.NetworkCapabilities{Peer: pa.NetworkCapability{State: pa.NetworkReady}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -424,7 +424,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 	var stored app.Export
 	wait(func() bool {
 		var err error
-		stored, err = featurestore.New(target.s.store.ProjectAssistantDatabase()).Export(ctx, target.key)
+		stored, err = featurestore.New(target.s.Store.ProjectAssistantDatabase()).Export(ctx, target.key)
 		if err == nil && len(stored.Turns) == 1 && (stored.Turns[0].State == pa.TurnFailed || stored.Turns[0].State == pa.TurnUnknown) {
 			t.Fatalf("native source retained terminal failure (no replay): %+v", stored.Turns[0])
 		}
@@ -475,7 +475,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 		t.Fatalf("new work reused a prior target generation: %+v %v", refused.Receipt, err)
 	}
 	// Local preference revocation is independent of the API's current allow.
-	targetStore := featurestore.New(target.s.store.ProjectAssistantDatabase())
+	targetStore := featurestore.New(target.s.Store.ProjectAssistantDatabase())
 	scope := pa.NetworkScope{AccountID: target.identity.AccountID, Key: target.key, Project: stored.Bot.Project}
 	preferences, e := targetStore.NetworkSettings(ctx, scope)
 	if e != nil {
@@ -515,7 +515,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 		t.Fatal("revoked consent resurrected")
 	}
 	var effects int
-	final, e := featurestore.New(target.s.store.ProjectAssistantDatabase()).Export(ctx, target.key)
+	final, e := featurestore.New(target.s.Store.ProjectAssistantDatabase()).Export(ctx, target.key)
 	if e != nil {
 		t.Fatal(e)
 	}

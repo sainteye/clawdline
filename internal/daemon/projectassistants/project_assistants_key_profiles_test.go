@@ -159,7 +159,7 @@ func TestAPIKeyProfileCrossesSecretHTTPVaultRestartAndActualACP(t *testing.T) {
 	if e := registry.Close(context.Background()); e != nil {
 		t.Fatal(e)
 	}
-	restarted, e := botloginprofiles.New(context.Background(), f.s.store.ProjectAssistantDatabase(), state, "synthetic-source-account", f.key.MachineID, acp.InstalledLoginNative{})
+	restarted, e := botloginprofiles.New(context.Background(), f.s.Store.ProjectAssistantDatabase(), state, "synthetic-source-account", f.key.MachineID, acp.InstalledLoginNative{})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -182,7 +182,7 @@ func TestAPIKeyProfileCrossesSecretHTTPVaultRestartAndActualACP(t *testing.T) {
 	f.s.projectAssistants.host = nil
 	// A daemon restart creates a fresh broker. Clear the stopped fixture
 	// broker's in-memory Bot-owner registrations before rebuilding its Host.
-	f.s.broker.Bots.ResetAssistantHost()
+	f.s.Broker.Bots.ResetAssistantHost()
 	f.s.projectAssistants.mu.Unlock()
 	g = f.get(t, f.local)
 	edit := contract.ProjectAssistantEditRequest{Command: f.command(pa.EditOperation, "select-key-after-source-restart"), Settings: contract.ProjectAssistantEditSettings{ExpectedVersion: g.Bot.Version, Name: g.Bot.Name, Appearance: g.Bot.Appearance, Instructions: g.Bot.Instructions.Text, LoginProfile: &contract.ProjectAssistantLoginSelection{ID: p.ID}}}

@@ -184,14 +184,14 @@ func (s *automaticClose) SweepAutoClose(ctx context.Context, now time.Time, fall
 }
 
 func (s *automaticClose) workAutoCloseCandidates(ctx context.Context, live map[string]session.Session) ([]workAutoCloseCandidate, error) {
-	tasks, bad, err := s.ports.Broker.Records(ctx)
+	tasks, bad, err := s.ports.Broker.Ledger.Records(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if len(bad) != 0 {
 		return nil, errors.New("unreadable task records")
 	}
-	roots, err := s.ports.Broker.RootAssignments(ctx)
+	roots, err := s.ports.Broker.Coordination.RootAssignments(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -265,14 +265,14 @@ func (w *workAutoClose) reviewed(ctx context.Context, link pa.WorkLink, requeste
 }
 
 func (s *automaticClose) settleWorkAutoCloseReview(ctx context.Context, c workAutoCloseCandidate, now time.Time) {
-	r, _, err := s.ports.Broker.Record(ctx, c.id)
+	r, _, err := s.ports.Broker.Ledger.Record(ctx, c.id)
 	code := "work_review_changed"
 	if err == nil && r.ChildTerminalID == c.terminal && r.ChildConversationID == c.conversation &&
 		orchestrator.WorkAutoCloseReviewReady(r) {
 		link := orchestrator.AssistantWorkSnapshotOf(r).Link
 		code = "work_review_pending"
 		if s.workClose.reviewed(ctx, link, r.AssistantOwner.ContinueOnCompletion) {
-			code = s.ports.Broker.SettleIntegratedWorkReview(ctx, r)
+			code = s.ports.Broker.Actions.SettleIntegratedWorkReview(ctx, r)
 		}
 	}
 	if code != "" {
@@ -287,7 +287,7 @@ func (s *automaticClose) settleWorkAutoCloseReview(ctx context.Context, c workAu
 	s.ports.Close.RecordCloseEvent(context.WithoutCancel(ctx), "session.auto_close_review_settled", c.terminal, map[string]any{
 		"work_id": c.id, "conversation": c.conversation, "reason": "review_and_integration_finished",
 	})
-	if settled, _, rerr := s.ports.Broker.Record(ctx, c.id); rerr == nil && orchestrator.WorkAutoCloseChildReady(settled) {
+	if settled, _, rerr := s.ports.Broker.Ledger.Record(ctx, c.id); rerr == nil && orchestrator.WorkAutoCloseChildReady(settled) {
 		if settled.Landing.State == model.LandingNothingToLand || now.Sub(settled.Landing.At) >= workAutoCloseIdleLimit {
 			next := c
 			next.review = false
@@ -358,7 +358,7 @@ func (s *automaticClose) tryWorkAutoClose(ctx context.Context, c workAutoCloseCa
 	if c.explicit {
 		method = "scheduled"
 		if !c.root {
-			if err := s.ports.Broker.ClearBotChildClose(context.WithoutCancel(ctx), c.id, c.ready); err != nil {
+			if err := s.ports.Broker.Actions.ClearBotChildClose(context.WithoutCancel(ctx), c.id, c.ready); err != nil {
 				log.Printf("session auto-close: queued child receipt unavailable: %v", err)
 			}
 		}
@@ -398,7 +398,7 @@ func (s *automaticClose) workAutoCloseProof(ctx context.Context, c workAutoClose
 	}
 	run := runs[c.conversation]
 	if !c.root {
-		r, _, err := s.ports.Broker.Record(ctx, c.id)
+		r, _, err := s.ports.Broker.Ledger.Record(ctx, c.id)
 		if err != nil || r.ChildTerminalID != row.ID || r.ChildConversationID != c.conversation ||
 			!orchestrator.WorkAutoCloseChildReady(r) || (c.explicit && !r.ChildCloseScheduled()) {
 			return "work_task_changed"
@@ -414,7 +414,7 @@ func (s *automaticClose) workAutoCloseProof(ctx context.Context, c workAutoClose
 		}
 		return s.ChildCloseProof(ctx, r, row, run)
 	}
-	a, err := s.ports.Broker.RootAssignmentByID(ctx, c.id)
+	a, err := s.ports.Broker.Coordination.RootAssignmentByID(ctx, c.id)
 	if err != nil || a.BotOwner == nil || a.Executor == nil || a.Executor.TerminalID != row.ID ||
 		a.Closure != nil || !rootCloseEnabled(a) ||
 		(c.explicit && a.BotOwner.CloseRequestedFor != c.reportID) {
@@ -430,7 +430,7 @@ func (s *automaticClose) workAutoCloseProof(ctx context.Context, c workAutoClose
 	if !c.explicit && !s.workClose.reviewed(ctx, botsvc.AssistantRootLink(a), false) {
 		return "work_report_dispatcher_pending"
 	}
-	return s.ports.Broker.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
+	return s.ports.Broker.Actions.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
 }
 
 // ChildCloseProof checks a child delivery against its current execution and latest run.
@@ -443,7 +443,7 @@ func (s *automaticClose) ChildCloseProof(ctx context.Context, r brokerstate.Reco
 	if r.ReportedInputRevision != r.WorkInputRevision || run.Seq != 0 && !run.At.Before(reported.Truncate(time.Second)) {
 		return "work_report_superseded"
 	}
-	return s.ports.Broker.ProveWorkAutoCloseChild(ctx, r)
+	return s.ports.Broker.Actions.ProveWorkAutoCloseChild(ctx, r)
 }
 
 // RootCloseReport resolves the report that still belongs to a Root assignment.
@@ -491,16 +491,16 @@ func (s *automaticClose) workAutoCloseRefused(ctx context.Context, c workAutoClo
 		case "work_report_superseded", "work_report_missing_or_superseded", "work_session_replaced":
 			var err error
 			if c.root {
-				err = botsvc.ChangeRootCloseRequest(outcome, s.ports.Broker.RootSweepJournal(), s.ports.Broker.Now, c.id, c.reportID, nil)
+				err = botsvc.ChangeRootCloseRequest(outcome, s.ports.Broker.Ledger.RootSweepJournal(), s.ports.Broker.Ledger.Now, c.id, c.reportID, nil)
 			} else {
-				err = s.ports.Broker.ClearBotChildClose(outcome, c.id, c.ready)
+				err = s.ports.Broker.Actions.ClearBotChildClose(outcome, c.id, c.ready)
 			}
 			if err != nil {
 				log.Printf("session auto-close: superseded request could not be cleared: %v", err)
 			}
 		}
 	}
-	if err := botsvc.RecordWorkCloseBlocked(outcome, s.ports.Broker.RootSweepJournal(), s.ports.Broker.Now, c.terminal, c.conversation, c.reportID, code, c.link); err != nil {
+	if err := botsvc.RecordWorkCloseBlocked(outcome, s.ports.Broker.Ledger.RootSweepJournal(), s.ports.Broker.Ledger.Now, c.terminal, c.conversation, c.reportID, code, c.link); err != nil {
 		log.Printf("session auto-close: refusal receipt unavailable: %v", err)
 	}
 }

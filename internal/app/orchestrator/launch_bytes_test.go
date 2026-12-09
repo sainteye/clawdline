@@ -88,7 +88,7 @@ func squadPromptBytes(t *testing.T, short string, claims []string) int {
 func TestTheFixedLaunchAdditionsAreMeasured(t *testing.T) {
 	b := launchBytesBroker(t, "en")
 	r := launchBytesRecord()
-	child := len(b.ChildBrief(r, "/Users/someone/.config/clawdline-next/worktrees/clawdline-0000000a/"+r.ID))
+	child := len(b.Dispatch.ChildBrief(r, "/Users/someone/.config/clawdline-next/worktrees/clawdline-0000000a/"+r.ID))
 	backendGo := squadPromptBytes(t, "backend", []string{"internal/a.go"})
 	backendDocs := squadPromptBytes(t, "backend", []string{"docs/a.md"})
 	noSkill := squadPromptBytes(t, "pricing", nil)
@@ -108,7 +108,7 @@ func TestTheFixedLaunchAdditionsAreMeasured(t *testing.T) {
 	for _, lang := range []string{"en", "zh-Hant", "zh-TW"} {
 		t.Run(lang, func(t *testing.T) {
 			b := launchBytesBroker(t, lang)
-			n := len(b.ChildBrief(r, "/Users/someone/.config/clawdline-next/worktrees/clawdline-0000000a/"+r.ID))
+			n := len(b.Dispatch.ChildBrief(r, "/Users/someone/.config/clawdline-next/worktrees/clawdline-0000000a/"+r.ID))
 			t.Logf("%s CHILD.md %d bytes", lang, n)
 			if n > 5500 {
 				t.Fatalf("localized CHILD.md is %d bytes, past 5500", n)
@@ -133,7 +133,7 @@ func launchBytesBroker(t *testing.T, language string) *Broker {
 			Port:       7727,
 		},
 	})
-	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"language": language}); err != nil {
+	if _, err := nextconfig.Open(b.Ledger.Dir).Set(map[string]any{"language": language}); err != nil {
 		t.Fatal(err)
 	}
 	return b
@@ -144,7 +144,7 @@ func launchBytesBroker(t *testing.T, language string) *Broker {
 func TestImageReviewDoesNotChangeTheExistingChildBrief(t *testing.T) {
 	b := launchBytesBroker(t, "en")
 	r := launchBytesRecord()
-	sum := sha256.Sum256([]byte(b.ChildBrief(r, "/Users/someone/.config/clawdline-next/worktrees/clawdline-0000000a/"+r.ID)))
+	sum := sha256.Sum256([]byte(b.Dispatch.ChildBrief(r, "/Users/someone/.config/clawdline-next/worktrees/clawdline-0000000a/"+r.ID)))
 	if got := hex.EncodeToString(sum[:]); got != "7ca0f13346cfc5f0700016fbf44a5e62d4b2e7aca9be5cd2fe740f3201e46117" {
 		t.Fatalf("reviewed ordinary CHILD.md changed: %s", got)
 	}

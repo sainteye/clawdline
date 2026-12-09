@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -25,7 +26,7 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 	bm.Cleanup(func() { _ = st.Close() })
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store: store.NewBrokerStore(st),
+			Store: daemonports.NewBrokerStoreRepos(st),
 		},
 	})
 	s := New(Runtime{Broker: broker})
@@ -47,7 +48,7 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 		}
 		row := ledger.BrokerRow{ID: r.ID, Project: r.ProjectDir, Repository: r.Repository, Assistant: r.Assistant,
 			State: string(r.State), CreatedAt: at, UpdatedAt: at, SecretHash: "h", Record: r.Encode()}
-		if err := broker.Store.(*store.BrokerStore).Store.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, n, nil); err != nil {
+		if err := broker.Ledger.Store.Events.(*store.Store).Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, n, nil); err != nil {
 			bm.Fatal(err)
 		}
 	}

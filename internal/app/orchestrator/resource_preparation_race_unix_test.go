@@ -23,21 +23,21 @@ import (
 func TestAPollThatReadAnOldReceiptDoesNotMeasureAgain(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.Resources.AsyncAdmission = true
+	b.Ledger.Resources.AsyncAdmission = true
 	var calls atomic.Int32
 	release := make(chan struct{})
-	b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+	b.Ledger.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		if calls.Add(1) == 1 {
 			<-release
 		}
 		return taskresource.Usage{Known: true}, nil
 	}
 	req := brokerstate.LeaseRequest{Resource: brokerstate.ResourceCompile, RequestID: uuid.NewString(), Holder: "synthetic interleaving"}
-	if a, err := b.Acquire(ctx, req); err != nil || a.State != "queued" {
+	if a, err := b.Coordination.Acquire(ctx, req); err != nil || a.State != "queued" {
 		t.Fatal(a, err)
 	}
 	var once sync.Once
-	resourcesvc.SetPreparationRestartHook(&b.Resources, func() {
+	resourcesvc.SetPreparationRestartHook(&b.Ledger.Resources, func() {
 		once.Do(func() {
 			// This poll has read no fresh receipt. Let the running
 			// preparation finish and write one before the poll goes on.
@@ -45,10 +45,10 @@ func TestAPollThatReadAnOldReceiptDoesNotMeasureAgain(t *testing.T) {
 			waitPreparationIdle(t, b)
 		})
 	})
-	if _, err := b.Acquire(ctx, req); err != nil {
+	if _, err := b.Coordination.Acquire(ctx, req); err != nil {
 		t.Fatal(err)
 	}
-	resourcesvc.SetPreparationRestartHook(&b.Resources, nil)
+	resourcesvc.SetPreparationRestartHook(&b.Ledger.Resources, nil)
 	preparedLease(t, b, ctx, req)
 	waitPreparationIdle(t, b)
 	if got := calls.Load(); got != 1 {

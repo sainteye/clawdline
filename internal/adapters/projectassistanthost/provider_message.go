@@ -83,7 +83,7 @@ func (h *Host) dispatchPeerWork(ctx context.Context, r *app.Engine, owner pa.Fen
 	// durable task even when the native tool's waiting context expired.
 	ctx = context.WithoutCancel(ctx)
 	var refusal model.Refusal
-	if _, _, probe := h.o.Broker.Record(ctx, taskID); !errors.As(probe, &refusal) || refusal.Status != http.StatusNotFound || refusal.Code != "not_found" {
+	if _, _, probe := h.o.Broker.Ledger.Record(ctx, taskID); !errors.As(probe, &refusal) || refusal.Status != http.StatusNotFound || refusal.Code != "not_found" {
 		return link, dispatchErr
 	}
 	var typed *pa.Failure

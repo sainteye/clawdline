@@ -62,14 +62,14 @@ func settledChild(t *testing.T, b *Broker, ctx context.Context, id, backend, pan
 	change func(*brokerstate.Record)) brokerstate.Record {
 	t.Helper()
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
-		CreatedAt: b.Now(), Claims: []string{}, ChildTerminalID: pane, ChildBackend: backend}
+		CreatedAt: b.Ledger.Now(), Claims: []string{}, ChildTerminalID: pane, ChildBackend: backend}
 	if change != nil {
 		change(&r)
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	settled, err := b.Settle(ctx, id, end, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, end, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func idleClaude(id string) session.Session {
 
 func lingerOwed(t *testing.T, b *Broker, ctx context.Context, id string) (ledger.Linger, bool) {
 	t.Helper()
-	rows, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx)
+	rows, err := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).Lingers(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func lingerOwed(t *testing.T, b *Broker, ctx context.Context, id string) (ledger
 
 func latestEvent(t *testing.T, b *Broker, ctx context.Context, kind, id string) (map[string]any, bool) {
 	t.Helper()
-	events, err := b.Store.LatestEvents(ctx, kind, []string{id})
+	events, err := b.Ledger.Store.Events.LatestEvents(ctx, kind, []string{id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,9 +240,9 @@ func TestOneTasksTabPolicyNamesTheRuleThatApplied(t *testing.T) {
 func TestAFinishedITermChildIsClosedEvenWhenITermCannotListEveryWindow(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	launcher := &itermChildCloser{}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	id := "7ab00001-0000-4000-8000-000000000001"
 	r := settledChild(t, b, ctx, id, "iterm", "GUID-1", model.StateSuccess, nil)
@@ -252,11 +252,11 @@ func TestAFinishedITermChildIsClosedEvenWhenITermCannotListEveryWindow(t *testin
 		t.Fatalf("a finished iTerm2 child owes no close: %+v %v", l, owed)
 	}
 	partial := aReading(false, idleClaude("GUID-1"))
-	if n := b.CloseLingers(ctx, partial); n != 0 || len(launcher.closes()) != 0 {
+	if n := b.Beat.CloseLingers(ctx, partial); n != 0 || len(launcher.closes()) != 0 {
 		t.Fatal("closed before its linger was over")
 	}
 	now = now.Add(3*time.Minute + time.Second)
-	if n := b.CloseLingers(ctx, partial); n != 1 {
+	if n := b.Beat.CloseLingers(ctx, partial); n != 1 {
 		t.Fatalf("closed %d", n)
 	}
 	asked := launcher.closes()
@@ -274,20 +274,20 @@ func TestAFinishedITermChildIsClosedEvenWhenITermCannotListEveryWindow(t *testin
 func TestAnITermTabThatWasNotSeenIsNotCalledGone(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	launcher := &itermChildCloser{}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
-	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
+	b.Beat.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	id := "7ab00002-0000-4000-8000-000000000002"
 	settledChild(t, b, ctx, id, "iterm", "GUID-2", model.StateFailure, nil)
 	now = now.Add(time.Second)
 
-	b.CloseLingers(ctx, aReading(false))
+	b.Beat.CloseLingers(ctx, aReading(false))
 	if _, owed := lingerOwed(t, b, ctx, id); !owed {
 		t.Fatal("a tab an incomplete iTerm2 reading did not see was dropped as gone")
 	}
-	b.CloseLingers(ctx, aReading(true))
+	b.Beat.CloseLingers(ctx, aReading(true))
 	if _, owed := lingerOwed(t, b, ctx, id); owed {
 		t.Fatal("a complete iTerm2 reading without the tab did not drop it")
 	}
@@ -307,9 +307,9 @@ func TestATabUsedAfterItsTaskEndedIsLeftOpen(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	start := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
 	now := start
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	launcher := &fakeLauncher{}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	resumed := "7ab00003-0000-4000-8000-000000000003"
 	other := "7ab00004-0000-4000-8000-000000000004"
@@ -322,12 +322,12 @@ func TestATabUsedAfterItsTaskEndedIsLeftOpen(t *testing.T) {
 	working := idleClaude("%41")
 	working.State = session.StateWorking
 	now = start.Add(10 * time.Second)
-	b.CloseLingers(ctx, aReading(true, idleClaude("%41"), idleClaude("%42"), conv(idleClaude("%43"), "conv-a")))
+	b.Beat.CloseLingers(ctx, aReading(true, idleClaude("%41"), idleClaude("%42"), conv(idleClaude("%43"), "conv-a")))
 	now = start.Add(time.Minute)
-	b.CloseLingers(ctx, aReading(true, working, idleClaude("%42"), conv(idleClaude("%43"), "conv-a")))
+	b.Beat.CloseLingers(ctx, aReading(true, working, idleClaude("%42"), conv(idleClaude("%43"), "conv-a")))
 	now = start.Add(3*time.Minute + time.Second)
 	codex := session.Session{ID: "%42", Assistant: session.AssistantCodex, State: session.StateIdle}
-	b.CloseLingers(ctx, aReading(true, idleClaude("%41"), codex, conv(idleClaude("%43"), "conv-b")))
+	b.Beat.CloseLingers(ctx, aReading(true, idleClaude("%41"), codex, conv(idleClaude("%43"), "conv-b")))
 
 	if len(launcher.closed) != 0 {
 		t.Fatalf("closed %v, a tab somebody else is using", launcher.closed)
@@ -349,8 +349,8 @@ func TestATabUsedAfterItsTaskEndedIsLeftOpen(t *testing.T) {
 func TestAScheduledRunFollowsItsCloseTab(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
-	b.Launcher = &fakeLauncher{}
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Host.Launcher = &fakeLauncher{}
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	cases := []struct {
 		id, closeTab string
@@ -385,7 +385,7 @@ func TestAScheduledRunFollowsItsCloseTab(t *testing.T) {
 func TestAScheduledDispatchCarriesItsCloseTab(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	project := t.TempDir()
-	out, err := b.DispatchScheduled(ctx, dispatchsvc.ScheduledRun{
+	out, err := b.Dispatch.DispatchScheduled(ctx, dispatchsvc.ScheduledRun{
 		TaskID: "7ab00020-0000-4000-8000-000000000020", ScheduleID: "5c000000-0000-4000-8000-000000000002",
 		Title: "nightly", CloseTab: "never",
 		Template: map[string]any{"assistant": "claude", "title": "nightly", "instructions": "x",
@@ -394,7 +394,7 @@ func TestAScheduledDispatchCarriesItsCloseTab(t *testing.T) {
 	if out.Absent {
 		t.Fatalf("the run was refused before it was recorded: %v", err)
 	}
-	r, _, rerr := b.Record(ctx, "7ab00020-0000-4000-8000-000000000020")
+	r, _, rerr := b.Ledger.Record(ctx, "7ab00020-0000-4000-8000-000000000020")
 	if rerr != nil {
 		t.Fatalf("no record: %v (dispatch said %v)", rerr, err)
 	}
@@ -410,7 +410,7 @@ func TestAScheduledDispatchCarriesItsCloseTab(t *testing.T) {
 // this tab still open" is answered in the store.
 func TestTheSettlementSaysWhatItDidToTheTab(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Launcher = &fakeLauncher{}
+	b.Host.Launcher = &fakeLauncher{}
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	id := "7ab00030-0000-4000-8000-000000000030"
 	settledChild(t, b, ctx, id, "tmux", "%61", model.StateTimeout, nil)
@@ -431,7 +431,7 @@ func TestTheBriefingSaysNothingAboutTheTab(t *testing.T) {
 	scheduled := r
 	scheduled.ScheduleID, scheduled.ScheduleTitle, scheduled.ScheduleCloseTab = "5c000000-0000-4000-8000-000000000003", "daily", "never"
 	for name, rec := range map[string]brokerstate.Record{"ordinary": r, "scheduled": scheduled} {
-		brief := b.ChildBrief(rec, "/tmp")
+		brief := b.Dispatch.ChildBrief(rec, "/tmp")
 		for _, absent := range []string{"What happens to this tab", "orchestrator_child_linger", "`child_linger`", "`close_tab: never`"} {
 			if strings.Contains(brief, absent) {
 				t.Errorf("%s CHILD.md still says %q", name, absent)
@@ -488,7 +488,7 @@ func TestTheBriefingsResultSampleFinishesFirstTime(t *testing.T) {
 	b, _ := newTestBroker(t)
 	for _, c := range []struct{ name, kind string }{{"review", "plan_review"}, {"ordinary", "custom"}} {
 		r := brokerstate.Record{ID: "7ab00041-0000-4000-8000-000000000041", Title: "t", Kind: c.kind, TimeoutMinutes: 30}
-		sample := briefResultSample(t, b.ChildBrief(r, "/tmp"))
+		sample := briefResultSample(t, b.Dispatch.ChildBrief(r, "/tmp"))
 		var result taskdir.Result
 		if err := json.Unmarshal([]byte(sample), &result); err != nil {
 			t.Fatalf("%s: invalid result sample: %v", c.name, err)
@@ -522,8 +522,8 @@ func TestOnlyAReviewBriefingNamesTheReviewReceipt(t *testing.T) {
 	b, _ := newTestBroker(t)
 	words := []string{`"review":`, "safe_to_land", "proceed_with_findings", "changes_required", "specification",
 		"repository_invariants", "runtime_failure_behavior", "`blocking`", "`non_blocking`"}
-	review := b.ChildBrief(brokerstate.Record{ID: "7ab00042-0000-4000-8000-000000000042", Title: "t", Kind: "plan_review", TimeoutMinutes: 30}, "/tmp")
-	plain := b.ChildBrief(brokerstate.Record{ID: "7ab00043-0000-4000-8000-000000000043", Title: "t", Kind: "custom", TimeoutMinutes: 30}, "/tmp")
+	review := b.Dispatch.ChildBrief(brokerstate.Record{ID: "7ab00042-0000-4000-8000-000000000042", Title: "t", Kind: "plan_review", TimeoutMinutes: 30}, "/tmp")
+	plain := b.Dispatch.ChildBrief(brokerstate.Record{ID: "7ab00043-0000-4000-8000-000000000043", Title: "t", Kind: "custom", TimeoutMinutes: 30}, "/tmp")
 	for _, w := range words {
 		if !strings.Contains(review, w) {
 			t.Errorf("a review CHILD.md does not name %q", w)
@@ -546,11 +546,11 @@ func TestOnlyAReviewBriefingNamesTheReviewReceipt(t *testing.T) {
 func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	launcher := &itermChildCloser{answer: terminal.Unconfirmed{Why: "iTerm2 did not answer in time."}}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
-	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
+	b.Beat.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	first := "7ab00050-0000-4000-8000-000000000050"
 	second := "7ab00051-0000-4000-8000-000000000051"
 	settledChild(t, b, ctx, first, "iterm", "GUID-A", model.StateSuccess, nil)
@@ -558,22 +558,22 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	now = now.Add(time.Second)
 	both := aReading(false, idleClaude("GUID-A"), idleClaude("GUID-B"))
 
-	if n := b.CloseLingers(ctx, both); n != 0 || len(launcher.closes()) != 1 {
+	if n := b.Beat.CloseLingers(ctx, both); n != 0 || len(launcher.closes()) != 1 {
 		t.Fatalf("closed %d, asked %+v: want one unanswered close", n, launcher.closes())
 	}
 	asked := launcher.closes()[0].id
 	subject := map[string]string{"GUID-A": first, "GUID-B": second}[asked]
-	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, brokerstate.EffectCloseChild, subject)
+	effects, _ := testSQLite(b.Ledger.Store).Tasks.Outbox.Effects(ctx, brokerstate.EffectCloseChild, subject)
 	if len(effects) != 1 || effects[0].State != ledger.EffectUnknown {
 		t.Fatalf("the unanswered close was recorded as %+v", effects)
 	}
-	b.CloseLingers(ctx, both)
+	b.Beat.CloseLingers(ctx, both)
 	if len(launcher.closes()) != 1 {
 		t.Fatal("another iTerm2 close was made while iTerm2 was not answering")
 	}
 	now = now.Add(itermCloseQuiet + time.Second)
 	launcher.answer = nil
-	if n := b.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 2 || launcher.closes()[1].id == asked {
+	if n := b.Beat.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 2 || launcher.closes()[1].id == asked {
 		t.Fatalf("after the quiet: closed %d, asked %+v", n, launcher.closes())
 	}
 }
@@ -584,19 +584,19 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 func TestOneITermCloseIsMadePerPass(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	launcher := &itermChildCloser{}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
-	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
+	b.Beat.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	settledChild(t, b, ctx, "7ab00070-0000-4000-8000-000000000070", "iterm", "GUID-C", model.StateSuccess, nil)
 	settledChild(t, b, ctx, "7ab00071-0000-4000-8000-000000000071", "iterm", "GUID-D", model.StateSuccess, nil)
 	now = now.Add(time.Second)
 	both := aReading(false, idleClaude("GUID-C"), idleClaude("GUID-D"))
-	if n := b.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 1 {
+	if n := b.Beat.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 1 {
 		t.Fatalf("first pass closed %d, asked %+v", n, launcher.closes())
 	}
-	if n := b.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 2 {
+	if n := b.Beat.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 2 {
 		t.Fatalf("second pass closed %d, asked %+v", n, launcher.closes())
 	}
 }
@@ -606,21 +606,21 @@ func TestOneITermCloseIsMadePerPass(t *testing.T) {
 func TestALingerNothingCanDecideIsLetGoAfterADay(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	launcher := &fakeLauncher{}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
-	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
+	b.Beat.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	id := "7ab00060-0000-4000-8000-000000000060"
 	settledChild(t, b, ctx, id, "tmux", "%71", model.StateSuccess, nil)
 	unanswered := reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": false}}
 	now = now.Add(time.Hour)
-	b.CloseLingers(ctx, unanswered)
+	b.Beat.CloseLingers(ctx, unanswered)
 	if _, owed := lingerOwed(t, b, ctx, id); !owed {
 		t.Fatal("let go within the day")
 	}
 	now = now.Add(lingerGiveUp)
-	b.CloseLingers(ctx, unanswered)
+	b.Beat.CloseLingers(ctx, unanswered)
 	if _, owed := lingerOwed(t, b, ctx, id); owed {
 		t.Fatal("still owed a day after its deadline")
 	}
@@ -637,9 +637,9 @@ func TestATabAPersonSentAMessageToIsLeftOpen(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	start := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
 	now := start
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	launcher := &fakeLauncher{}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	talked := "7ab00006-0000-4000-8000-000000000006"
 	quiet := "7ab00007-0000-4000-8000-000000000007"
@@ -647,17 +647,17 @@ func TestATabAPersonSentAMessageToIsLeftOpen(t *testing.T) {
 	settledChild(t, b, ctx, quiet, "tmux", "%45", model.StateSuccess, nil)
 
 	now = start.Add(10 * time.Second)
-	b.CloseLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
+	b.Beat.CloseLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
 	now = start.Add(time.Minute)
-	if kept, err := b.KeepAfterPersonMessage(ctx, "%44"); err != nil || kept != 1 {
+	if kept, err := b.Beat.KeepAfterPersonMessage(ctx, "%44"); err != nil || kept != 1 {
 		t.Fatalf("kept %d, %v; want the one close owed to %%44 given up", kept, err)
 	}
-	if kept, err := b.KeepAfterPersonMessage(ctx, "%44"); err != nil || kept != 0 {
+	if kept, err := b.Beat.KeepAfterPersonMessage(ctx, "%44"); err != nil || kept != 0 {
 		t.Fatalf("a second message kept %d, %v; nothing is left to give up", kept, err)
 	}
 	now = start.Add(3*time.Minute + time.Second)
-	b.Lingers = lingerMemory{}
-	b.CloseLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
+	b.Beat.Lingers = lingerMemory{}
+	b.Beat.CloseLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
 
 	for _, c := range launcher.closed {
 		if c[0] == "%44" {

@@ -82,11 +82,11 @@ func isolatedTask(t *testing.T, b *Broker, ctx context.Context, repo, id string)
 		Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "w3", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"}, ProjectDir: repo, Repository: repo,
 		Isolation: brokerstate.IsolationWorktree, LeaseScope: brokerstate.LeaseWorktree,
-		Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Dir, "wt", id), Branch: resourcesvc.BranchName(id),
+		Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Ledger.Dir, "wt", id), Branch: resourcesvc.BranchName(id),
 			Base: base, Head: base},
 		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -116,7 +116,7 @@ func TestAnIsolatedLandingProvesItsOwnDelivery(t *testing.T) {
 
 	// G17: settling records what the branch holds. Before W3 the head was
 	// written once, as the base, and never again.
-	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestAnIsolatedLandingProvesItsOwnDelivery(t *testing.T) {
 		refusalReason(err) != beatsvc.UnverifiedPredates {
 		t.Fatalf("landing the task's own base answered %v, want unverified_landing/predates_dispatch", err)
 	}
-	before := rawRecord(t, b.Dir, id)
+	before := rawRecord(t, b.Ledger.Dir, id)
 
 	// The control: the real delivery, same target, same moment, is accepted.
 	landed, err := land(b, ctx, id, "landed", "main", merge)
@@ -155,21 +155,21 @@ func TestAnIsolatedLandingProvesItsOwnDelivery(t *testing.T) {
 		l.TargetCommit != merge || l.Target != "main" || l.CorrectedFrom != nil {
 		t.Fatalf("landing = %+v", l)
 	}
-	if got := rawRecord(t, b.Dir, id); got == before {
+	if got := rawRecord(t, b.Ledger.Dir, id); got == before {
 		t.Fatal("the landing was not written")
 	}
 
 	// D18: the same commit again — spelled short — is a replay: no write, no
 	// event, and not an error.
-	written := rawRecord(t, b.Dir, id)
-	events := eventCount(t, b.Dir, id, "landing.landed")
+	written := rawRecord(t, b.Ledger.Dir, id)
+	events := eventCount(t, b.Ledger.Dir, id, "landing.landed")
 	if _, err := land(b, ctx, id, "landed", "main", merge[:10]); err != nil {
 		t.Fatalf("a replay of the recorded landing answered %v", err)
 	}
-	if got := rawRecord(t, b.Dir, id); got != written {
+	if got := rawRecord(t, b.Ledger.Dir, id); got != written {
 		t.Fatalf("a replay wrote the record:\nbefore %s\nafter  %s", written, got)
 	}
-	if n := eventCount(t, b.Dir, id, "landing.landed"); n != events {
+	if n := eventCount(t, b.Ledger.Dir, id, "landing.landed"); n != events {
 		t.Fatalf("a replay added an event: %d → %d", events, n)
 	}
 
@@ -184,17 +184,17 @@ func TestAnIsolatedLandingProvesItsOwnDelivery(t *testing.T) {
 		corrected.Landing.CorrectedFrom.Commit != merge || corrected.Landing.CorrectedFrom.CorrectedFrom != nil {
 		t.Fatalf("corrected landing = %+v from %+v", corrected.Landing, corrected.Landing.CorrectedFrom)
 	}
-	if n := eventCount(t, b.Dir, id, "landing.corrected"); n != 1 {
+	if n := eventCount(t, b.Ledger.Dir, id, "landing.corrected"); n != 1 {
 		t.Fatalf("landing.corrected events = %d, want 1", n)
 	}
 
 	// D18: a different commit that fails the gate is refused, and the record
 	// is exactly as it was.
-	standing := rawRecord(t, b.Dir, id)
+	standing := rawRecord(t, b.Ledger.Dir, id)
 	if _, err := land(b, ctx, id, "landed", "main", base); refusalReason(err) != beatsvc.UnverifiedPredates {
 		t.Fatalf("correcting to the base answered %v", err)
 	}
-	if got := rawRecord(t, b.Dir, id); got != standing {
+	if got := rawRecord(t, b.Ledger.Dir, id); got != standing {
 		t.Fatal("a refused correction changed the record")
 	}
 	// A different target is another claim, not a correction.
@@ -202,7 +202,7 @@ func TestAnIsolatedLandingProvesItsOwnDelivery(t *testing.T) {
 	if _, err := land(b, ctx, id, "landed", "release", later); refusalCode(err) != "landing_conflict" {
 		t.Fatalf("landing on another target answered %v, want landing_conflict", err)
 	}
-	if n := eventCount(t, b.Dir, id, "landing.corrected"); n != 1 {
+	if n := eventCount(t, b.Ledger.Dir, id, "landing.corrected"); n != 1 {
 		t.Fatalf("refusals added corrections: %d", n)
 	}
 }
@@ -214,7 +214,7 @@ func TestAnEmptyDeliveryCannotBeLanded(t *testing.T) {
 	repo := gitRepo(t)
 	id := "d3000002-0000-4000-8000-000000000002"
 	r := isolatedTask(t, b, ctx, repo, id)
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	other := commitFile(t, repo, "someone-else.go", "x\n")
@@ -254,13 +254,13 @@ func TestAnIncorporatedLandingIsBackedByAnotherTasksLanding(t *testing.T) {
 
 	original := isolatedTask(t, b, ctx, repo, originalID)
 	delivery := onBranch(t, repo, resourcesvc.BranchName(originalID), "original.go")
-	if _, err := b.Settle(ctx, originalID, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, originalID, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 
 	carrier := isolatedTask(t, b, ctx, repo, carrierID)
 	carrierDelivery := onBranch(t, repo, resourcesvc.BranchName(carrierID), "integrated.go")
-	if _, err := b.Settle(ctx, carrierID, model.StateSuccess, "integrated", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, carrierID, model.StateSuccess, "integrated", nil); err != nil {
 		t.Fatal(err)
 	}
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "integrate", resourcesvc.BranchName(carrierID))
@@ -289,7 +289,7 @@ func TestAnIncorporatedLandingIsBackedByAnotherTasksLanding(t *testing.T) {
 	if l.DeliveryHead == carrierDelivery {
 		t.Fatal("the carrier's delivery replaced the original delivery evidence")
 	}
-	if n := eventCount(t, b.Dir, originalID, "landing.incorporated"); n != 1 {
+	if n := eventCount(t, b.Ledger.Dir, originalID, "landing.incorporated"); n != 1 {
 		t.Fatalf("landing.incorporated events = %d, want 1", n)
 	}
 
@@ -297,7 +297,7 @@ func TestAnIncorporatedLandingIsBackedByAnotherTasksLanding(t *testing.T) {
 	if _, err := b.Land(ctx, originalID, request); err != nil {
 		t.Fatalf("replay: %v", err)
 	}
-	if n := eventCount(t, b.Dir, originalID, "landing.incorporated"); n != 1 {
+	if n := eventCount(t, b.Ledger.Dir, originalID, "landing.incorporated"); n != 1 {
 		t.Fatalf("replay added an event: %d", n)
 	}
 
@@ -306,13 +306,13 @@ func TestAnIncorporatedLandingIsBackedByAnotherTasksLanding(t *testing.T) {
 	badID := "d3000011-0000-4000-8000-000000000011"
 	bad := isolatedTask(t, b, ctx, repo, badID)
 	_ = onBranch(t, repo, resourcesvc.BranchName(badID), "pending.go")
-	if _, err := b.Settle(ctx, badID, model.StateSuccess, "pending", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, badID, model.StateSuccess, "pending", nil); err != nil {
 		t.Fatal(err)
 	}
 	otherID := "d3000012-0000-4000-8000-000000000012"
 	other := isolatedTask(t, b, ctx, repo, otherID)
 	_ = onBranch(t, repo, resourcesvc.BranchName(otherID), "other.go")
-	if _, err := b.Settle(ctx, otherID, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, otherID, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -348,11 +348,11 @@ func TestASharedCheckoutLandingMustPostdateItsDispatch(t *testing.T) {
 
 	id := "d3000003-0000-4000-8000-000000000003"
 	writeBrief(t, b, id, repo, map[string]any{"claims": []string{"a.go"}})
-	inv, err := b.ReadInventory(ctx, repo, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestASharedCheckoutLandingMustPostdateItsDispatch(t *testing.T) {
 	}
 	if !out.Record.State.Terminal() {
 		// No terminal in a test: the tab does not open and the task settles.
-		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -397,10 +397,10 @@ func TestALandingWithNoRecordedBaseIsRefused(t *testing.T) {
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "pre-W3", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"}, ProjectDir: repo, Repository: repo,
 		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	work := commitFile(t, repo, "a.go", "package a // changed\n")
@@ -422,11 +422,11 @@ func TestASettledDeclarationIsCorrectedNotOverwritten(t *testing.T) {
 	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "abandoned", Note: "superseded", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
-	written := rawRecord(t, b.Dir, id)
+	written := rawRecord(t, b.Ledger.Dir, id)
 	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "abandoned", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := rawRecord(t, b.Dir, id); got != written {
+	if got := rawRecord(t, b.Ledger.Dir, id); got != written {
 		t.Fatal("an identical resend of a settled declaration wrote the record")
 	}
 	r, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "abandoned", Note: "replaced by d3000006", Machine: true})
@@ -437,7 +437,7 @@ func TestASettledDeclarationIsCorrectedNotOverwritten(t *testing.T) {
 		r.Landing.CorrectedFrom.Note != "superseded" {
 		t.Fatalf("landing = %+v", r.Landing)
 	}
-	if n := eventCount(t, b.Dir, id, "landing.corrected"); n != 1 {
+	if n := eventCount(t, b.Ledger.Dir, id, "landing.corrected"); n != 1 {
 		t.Fatalf("landing.corrected = %d", n)
 	}
 	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "nothing_to_land", Machine: true}); refusalCode(err) != "invalid_transition" {
@@ -456,7 +456,7 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 	// version filed a merged branch as droppable.
 	gitIn(t, repo, "worktree", "add", "-q", r.Worktree.Path, resourcesvc.BranchName(id))
 	delivery := commitFile(t, r.Worktree.Path, "work.go", "work\n")
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	// Merged into the main checkout's HEAD, which is what the first version
@@ -466,7 +466,7 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 
 	row := func() (beatsvc.InventoryRow, map[string]any) {
 		t.Helper()
-		inv, err := b.ReadInventory(ctx, repo, nil)
+		inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -512,7 +512,7 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 	if _, err := land(b, ctx, id, "landed", "", merge); err != nil {
 		t.Fatalf("landing on the recorded target: %v", err)
 	}
-	inv, err := b.ReadInventory(ctx, repo, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,16 +533,16 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 			t.Fatalf("droppable with no reading of the machine: %+v", d)
 		}
 	}
-	if _, err := b.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
 		r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1", Assistant: session.AssistantClaude}},
+	b.Maintenance.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1", Assistant: session.AssistantClaude}},
 		Sources: map[string]bool{"tmux": true}, Complete: true})
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
-	if inv, err = b.ReadInventory(ctx, repo, nil); err != nil {
+	if inv, err = b.Maintenance.ReadInventory(ctx, repo, nil); err != nil {
 		t.Fatal(err)
 	}
 	dropped := false
@@ -562,14 +562,14 @@ func TestAPendingLandingSaysWhetherItsOwnerIsHere(t *testing.T) {
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"},
 		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := b.Obligation(settled); got != model.ObligationUnknown {
+	if got := b.Maintenance.Obligation(settled); got != model.ObligationUnknown {
 		t.Fatalf("before any reading: %q, want pending_unknown", got)
 	}
 
@@ -587,39 +587,39 @@ func TestAPendingLandingSaysWhetherItsOwnerIsHere(t *testing.T) {
 		{"root absent, one assistant nobody can name", []session.Session{other, anonymous}, true, model.ObligationUnknown},
 		{"root absent, process table incomplete", []session.Session{other}, false, model.ObligationUnknown},
 	}
-	stored := rawRecord(t, b.Dir, id)
+	stored := rawRecord(t, b.Ledger.Dir, id)
 	for _, c := range cases {
 		sessions, ps := c.sessions, c.ps
-		b.Reading = func(context.Context) session.Inventory {
+		b.Beat.Reading = func(context.Context) session.Inventory {
 			return session.Inventory{Sessions: sessions, Complete: false,
 				Sources: map[string]bool{"ps": ps, "tmux": true, "iterm": false}}
 		}
-		b.Pass(ctx)
-		if got := b.Obligation(settled); got != c.want {
+		b.Beat.Pass(ctx)
+		if got := b.Maintenance.Obligation(settled); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	if got := rawRecord(t, b.Dir, id); got != stored {
+	if got := rawRecord(t, b.Ledger.Dir, id); got != stored {
 		t.Fatal("deriving the obligation wrote the record (D04)")
 	}
 
 	// A reading that has gone stale answers nothing.
-	b.Clock = func() time.Time { return time.Now().Add(presenceFresh + time.Second) }
-	if got := b.Obligation(settled); got != model.ObligationUnknown {
+	b.Ledger.Clock = func() time.Time { return time.Now().Add(presenceFresh + time.Second) }
+	if got := b.Maintenance.Obligation(settled); got != model.ObligationUnknown {
 		t.Fatalf("stale reading: %q, want pending_unknown", got)
 	}
-	b.Clock = nil
+	b.Ledger.Clock = nil
 
 	// No root at all: nothing on this machine owes it.
 	detached := settled
 	detached.Root = nil
-	if got := b.Obligation(detached); got != model.ObligationOrphaned {
+	if got := b.Maintenance.Obligation(detached); got != model.ObligationOrphaned {
 		t.Fatalf("no root: %q", got)
 	}
 	// Any other landing state is not pending, and has no obligation.
 	done := settled
 	done.Landing = &brokerstate.Landing{State: model.LandingAbandoned}
-	if got := b.Obligation(done); got != "" {
+	if got := b.Maintenance.Obligation(done); got != "" {
 		t.Fatalf("abandoned: %q", got)
 	}
 }

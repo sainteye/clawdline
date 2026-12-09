@@ -37,7 +37,7 @@ func (s *Service) PopulateHealth(h *contract.Health) {
 	if s.broker() == nil {
 		return
 	}
-	if stalled, _ := s.broker().Stalled(); stalled {
+	if stalled, _ := s.broker().Beat.Stalled(); stalled {
 		h.OK = false
 		h.Reason = reasonBeatStalled
 	}
@@ -55,7 +55,7 @@ func (s *Service) Diagnostics(ctx context.Context) *contract.BrokerDiagnostics {
 		return t.Unix()
 	}
 	now := time.Now()
-	beat := s.broker().Beat()
+	beat := s.broker().Beat.Beat()
 	out := &contract.BrokerDiagnostics{
 		Beat: contract.BrokerBeat{
 			Running:        beat.Running,
@@ -88,13 +88,13 @@ func (s *Service) Diagnostics(ctx context.Context) *contract.BrokerDiagnostics {
 		},
 	}
 	out.WorkflowRetired = s.WorkflowRetired()
-	if s.broker().Lanes != nil {
-		st := s.broker().Lanes.Stats()
+	if s.broker().Dispatch.Lanes != nil {
+		st := s.broker().Dispatch.Lanes.Stats()
 		out.Lanes = &contract.BrokerLanes{
 			Admitted: int64(st.Admitted), Limit: int64(st.Limit), Terminals: int64(st.Keys), Refused: st.Refused,
 		}
 	}
-	if p, ok := s.broker().PolicyRead(); ok {
+	if p, ok := s.broker().Dispatch.PolicyRead(); ok {
 		out.Policy = &contract.BrokerPolicy{
 			Chars: int64(p.Chars), Limit: int64(p.Limit), BaseChars: int64(p.BaseChars),
 			LocalChars: int64(p.LocalChars), Cut: p.Cut, NearLimit: p.NearLimit, At: stamp(p.At),
@@ -135,7 +135,7 @@ func (s *Service) Diagnostics(ctx context.Context) *contract.BrokerDiagnostics {
 		out.Notices = daemonports.BrokerNoticeCountsWire(counts, now)
 	}
 
-	seen := s.broker().Observed()
+	seen := s.broker().Beat.Observed()
 	out.Observations = contract.BrokerObservations{
 		Generation:      seen.Generation,
 		At:              stamp(seen.At),

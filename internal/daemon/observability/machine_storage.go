@@ -82,7 +82,7 @@ func (s *Service) machineReclaimSummary(ctx context.Context) contract.MachineRec
 	}
 	out := s.reclaimSummary
 	if b := s.broker(); b != nil {
-		if last := b.LastReclaim(); last != nil {
+		if last := b.Maintenance.LastReclaim(); last != nil {
 			out.LastSweepAt = last.At.Unix()
 			out.Deferred = int64(last.Deferred)
 		}

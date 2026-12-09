@@ -22,6 +22,11 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
+type managedResourceStore struct {
+	ReceiptStore
+	taskresources.ResourceRepository
+}
+
 // Enable refuses to adopt an existing unmarked directory. Failure
 // leaves the service unavailable and new heavy work fenced, not silently unmanaged.
 func (s *Service) Enable(stateDir string) error {
@@ -31,12 +36,20 @@ func (s *Service) Enable(stateDir string) error {
 	if err != nil {
 		return err
 	}
-	service.Store, service.Clock, service.Owner, service.OtherUsage = s.store(), s.timing.Now, s.Owner, s.LegacyUsage
+	if s.store == nil {
+		return errors.New("resource store unavailable")
+	}
+	st := s.store()
+	if st.Receipts == nil || st.Resources == nil {
+		return errors.New("resource store unavailable")
+	}
+	service.Store = managedResourceStore{ReceiptStore: st.Receipts, ResourceRepository: st.Resources}
+	service.Clock, service.Owner, service.OtherUsage = s.timing.Now, s.Owner, s.LegacyUsage
 	service.Uses = func(ctx context.Context, r taskresource.Resource) string {
 		return s.UsePresence(ctx, filepath.Join(service.FS.Path(), r.ID))
 	}
 	service.FreeSpace = func() (int64, error) {
-		r := s.store().Reading(stateDir)
+		r := s.store().Events.Reading(stateDir)
 		if !r.HasDiskFree {
 			return 0, errors.New("resource_disk_space_unknown")
 		}
@@ -170,7 +183,7 @@ func (s *Service) Owner(ctx context.Context, kind, id string) (taskresources.Own
 		// A safe close is completion, not proof that outcomes were saved. Require
 		// a durable delivery from that exact conversation during this assignment.
 		if out.Complete && a.Closure.ConversationID != "" {
-			events, e := s.store().LatestEvents(ctx, "session.delivered", []string{a.Closure.TerminalID})
+			events, e := s.store().Events.LatestEvents(ctx, "session.delivered", []string{a.Closure.TerminalID})
 			if e == nil {
 				if event, ok := events[a.Closure.TerminalID]; ok {
 					var receipt struct {
@@ -220,7 +233,7 @@ func childResourcePresence(r Task, tabs TabEvidence, occupied func(...string) (s
 // Seal only from source-owned publication facts. Retries after a restart never
 // replace an existing manifest; changed output requires explicit owner review.
 func (s *Service) sealResourcePage(ctx context.Context, after string) error {
-	rows, _, err := s.store().TaskResourcePage(ctx, after, taskresource.PageRowsLimit, true)
+	rows, _, err := s.store().Resources.TaskResourcePage(ctx, after, taskresource.PageRowsLimit, true)
 	if err != nil {
 		return err
 	}
@@ -260,7 +273,7 @@ func (s *Service) PrepareCallback(ctx context.Context, r Task, mutate MutateTask
 	if err := os.MkdirAll(filepath.Join(r.Dir, "artifacts"), 0o700); err != nil {
 		return r, err
 	}
-	rows, _, err := s.store().TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
+	rows, _, err := s.store().Resources.TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
 	if err != nil {
 		return r, err
 	}
@@ -351,7 +364,7 @@ func (s *Service) AdmitHeavy(ctx context.Context) error {
 	if subject == "" {
 		subject = diagnostic.Caller
 	}
-	recordErr := s.store().Append(rec, ledger.Event{Kind: "resource.admission_refused", Subject: subject, Payload: raw})
+	recordErr := s.store().Events.Append(rec, ledger.Event{Kind: "resource.admission_refused", Subject: subject, Payload: raw})
 	extra["resource_diagnostic_recorded"] = recordErr == nil
 	if recordErr != nil {
 		log.Printf("resource.admission_refused diagnostic not recorded: code=%s phase=%s", diagnostic.Code, diagnostic.Phase)
@@ -394,7 +407,7 @@ func CallbackResourceFailure(ctx context.Context, taskID string, err error) stri
 // Keep these facts when callback resources still depend on process-group and
 // lock evidence. Raw output alone can expire independently.
 func (s *Service) CallbackMetadataNeeded(ctx context.Context, id string) bool {
-	rows, _, err := s.store().TaskResourcesByOwnerPage(ctx, "task", id, "")
+	rows, _, err := s.store().Resources.TaskResourcesByOwnerPage(ctx, "task", id, "")
 	if err != nil || len(rows) > 0 {
 		return true
 	}
@@ -407,7 +420,7 @@ func (s *Service) CallbackMetadataNeeded(ctx context.Context, id string) bool {
 			return true // Legacy scratch still needs the callback's lock proof.
 		}
 		if r.Callback.GoCacheID != "" {
-			cache, err := s.store().TaskResource(ctx, r.Callback.GoCacheID)
+			cache, err := s.store().Resources.TaskResource(ctx, r.Callback.GoCacheID)
 			return err != nil || cache.LastOutcome != "removed"
 		}
 	}
@@ -497,7 +510,7 @@ func LandingSettled(r Task) bool {
 // taskPinned answers whether any registered resource of the task is pinned.
 // A page that cannot be read, or more than one page, is not a "no".
 func (s *Service) taskPinned(ctx context.Context, id string) (pinned bool, known bool) {
-	rows, next, err := s.store().TaskResourcesByOwnerPage(ctx, "task", id, "")
+	rows, next, err := s.store().Resources.TaskResourcesByOwnerPage(ctx, "task", id, "")
 	if err != nil || next != "" {
 		return false, false
 	}
@@ -582,7 +595,7 @@ func (s *Service) ReclaimArtifacts(ctx context.Context, tabs TabEvidence, r Task
 	}
 	intent := d
 	intent.Outcome = ReclaimRemoving
-	if err := MarkReclaim(ctx, s.store(), intent, s.timing.Now()); err != nil {
+	if err := MarkReclaim(ctx, s.store().Handovers, intent, s.timing.Now()); err != nil {
 		evidence["intent"] = err.Error()
 		return kept(r, ReclaimTaskArtifacts, dir, WhyUnrecorded, evidence)
 	}
@@ -646,7 +659,7 @@ func (s *Service) taskOwnerGone(ctx context.Context, tabs TabEvidence, r Task, c
 // removed because its retention elapsed, and whether there is one. A read
 // that fails is "no record", never a claim that the files expired.
 func (s *Service) ArtifactsExpired(ctx context.Context, id string) (ledger.Reclaim, bool) {
-	row, err := s.store().ReclaimOf(ctx, id, ReclaimTaskArtifacts)
+	row, err := s.store().Handovers.ReclaimOf(ctx, id, ReclaimTaskArtifacts)
 	if err != nil || row.Outcome != ReclaimRemoved || row.Reason != WhyArtifactRetention {
 		return ledger.Reclaim{}, false
 	}

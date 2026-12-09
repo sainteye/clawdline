@@ -6,10 +6,10 @@ func (s *Service) Routes() []httptransport.RouteSpec {
 	bots, charters := s.runtimeState.botHTTP(), s.runtimeState.charterHTTP()
 	return []httptransport.RouteSpec{
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/settings/project-assistants"}, Handle: bots.projectAssistantSettingsRoute},
-		{Route: httptransport.Route{Method: "POST", Pattern: "/v1/bot-network/consents/"}, Handle: s.botNetworkConsentRoute},
+		{Route: httptransport.Route{Method: "POST", Pattern: "/v1/bot-network/consents/"}, Handle: s.networkHTTP().botNetworkConsentRoute},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-assistants"}, Handle: bots.projectAssistantsRoute},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-assistants/"}, Handle: bots.projectAssistantsRoute},
-		{Route: httptransport.Route{Method: "POST", Pattern: "/hooks/routines/"}, Handle: s.routineHooksRoute},
+		{Route: httptransport.Route{Method: "POST", Pattern: "/hooks/routines/"}, Handle: s.networkHTTP().routineHooksRoute},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-assistants/status"}, Handle: bots.projectAssistantsRoute},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-assistants/shared-settings"}, Handle: bots.projectAssistantSharedSettingsRoute},
 		{Route: httptransport.Route{Method: "GET", Pattern: "/v1/project-assistants/roster-events"}, Handle: bots.projectAssistantsRoute},

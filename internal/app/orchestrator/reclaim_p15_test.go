@@ -134,13 +134,13 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: g},
 			Clock:     func() time.Time { return now },
 		},
 	})
 	rep := resourcesvc.ReclaimReport{At: now}
-	b.ReclaimMergedBranches(ctx, records, &rep, false)
+	b.Maintenance.ReclaimMergedBranches(ctx, records, &rep, false)
 
 	if _, err := g.RefCommit(ctx, repo, "refs/heads/clawdline/task/"+idEligible); err == nil {
 		t.Fatalf("eligible merged task branch should have been deleted")
@@ -223,13 +223,13 @@ func TestReclaimMergedTaskBranchesPreservesBranchWhenTargetRewindsBeforeDelete(t
 	}
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: hookedGit},
 			Clock:     func() time.Time { return now },
 		},
 	})
 	rep := resourcesvc.ReclaimReport{At: now}
-	b.ReclaimMergedBranches(ctx, records, &rep, false)
+	b.Maintenance.ReclaimMergedBranches(ctx, records, &rep, false)
 
 	gotSHA, err := g.RefCommit(ctx, repo, "refs/heads/"+branch)
 	if err != nil || gotSHA != taskSHA {

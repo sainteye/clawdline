@@ -67,7 +67,7 @@ func WorkAutoCloseChildReady(r brokerstate.Record) bool {
 }
 
 func (b *Broker) RequestBotChildClose(ctx context.Context, expected brokerstate.Record) error {
-	_, err := b.Mutate(ctx, expected.ID, "task.close_requested", func(r *brokerstate.Record) error {
+	_, err := b.Ledger.Mutate(ctx, expected.ID, "task.close_requested", func(r *brokerstate.Record) error {
 		if !r.BotWorker() || !r.ChildCloseSettled() || r.ChildTerminalID != expected.ChildTerminalID ||
 			r.ChildConversationID != expected.ChildConversationID || !r.WorkCloseReportAt().Equal(expected.WorkCloseReportAt()) ||
 			r.ReportedInputRevision != r.WorkInputRevision {
@@ -83,7 +83,7 @@ func (b *Broker) RequestBotChildClose(ctx context.Context, expected brokerstate.
 }
 
 func (b *Broker) ClearBotChildClose(ctx context.Context, id string, reportAt time.Time) error {
-	_, err := b.Mutate(ctx, id, "task.close_request_settled", func(r *brokerstate.Record) error {
+	_, err := b.Ledger.Mutate(ctx, id, "task.close_request_settled", func(r *brokerstate.Record) error {
 		if !r.CloseRequestedFor.Equal(reportAt) {
 			return brokerstate.ErrUnchanged
 		}
@@ -100,7 +100,7 @@ func (b *Broker) ClearBotChildClose(ctx context.Context, id string, reportAt tim
 // nothing unlanded remains.
 func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r brokerstate.Record) string {
 	w, landing := r.Worktree, r.Landing
-	if b.Resources.Git == nil || w == nil || landing == nil || w.Repository == "" || w.Path == "" {
+	if b.Ledger.Resources.Git == nil || w == nil || landing == nil || w.Repository == "" || w.Path == "" {
 		return "work_landing_unknown"
 	}
 	if landing.State == model.LandingNothingToLand {
@@ -142,7 +142,7 @@ func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r brokerstate.Reco
 }
 
 func (b *Broker) proveChildBranch(ctx context.Context, w *brokerstate.Worktree, expectedHead string) (deleted bool, code string) {
-	head := b.DeliveryHead(ctx, w)
+	head := b.Maintenance.DeliveryHead(ctx, w)
 	if !head.Known {
 		return false, "work_branch_unreadable"
 	}
@@ -157,7 +157,7 @@ func (b *Broker) proveChildBranch(ctx context.Context, w *brokerstate.Worktree, 
 
 func (b *Broker) proveChildCheckoutOrRemoved(ctx context.Context, repo, path, target, expectedHead string, commits ...string) string {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return proveCommitsOnTarget(ctx, b.Resources.Git, repo, target, append(commits, expectedHead)...)
+		return proveCommitsOnTarget(ctx, b.Ledger.Resources.Git, repo, target, append(commits, expectedHead)...)
 	} else if err != nil {
 		return "work_checkout_unknown"
 	}
@@ -168,7 +168,7 @@ func (b *Broker) proveChildCheckoutOrRemoved(ctx context.Context, repo, path, ta
 // proof that belongs to that repository. If the Session is in another
 // repository, the assignment still identifies the Project checkout to audit.
 func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignment, row session.Session, commit, checkout, evidence string) string {
-	g := b.Resources.Git
+	g := b.Ledger.Resources.Git
 	if g == nil || a.ProjectDir == "" || row.CWD == "" {
 		return "work_checkout_unknown"
 	}
@@ -216,7 +216,7 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignm
 		}
 	}
 	if a.BotOwner.BoardItemID != "" {
-		landings, err := b.Store.RootLandings(ctx, a.BotOwner.BoardItemID, ledger.WorkV2RootLandingLimit)
+		landings, err := b.Ledger.Store.Tasks.RootLandings(ctx, a.BotOwner.BoardItemID, ledger.WorkV2RootLandingLimit)
 		if err != nil {
 			return "work_landing_unreadable"
 		}
@@ -233,7 +233,7 @@ func (b *Broker) proveRootReportCheckout(ctx context.Context, repo, projectGitDi
 	if !WorkReportCommit(commit) || !filepath.IsAbs(path) {
 		return false, "work_landing_unknown"
 	}
-	g := b.Resources.Git
+	g := b.Ledger.Resources.Git
 	reportGitDir, err := g.CommonDir(ctx, path)
 	if err != nil {
 		return false, "work_checkout_unknown"
@@ -253,7 +253,7 @@ func WorkReportCommit(commit string) bool {
 }
 
 func (b *Broker) workAutoCloseTarget(ctx context.Context, repo string) (string, string) {
-	target, err := b.PrimaryLine(ctx, repo)
+	target, err := b.Maintenance.PrimaryLine(ctx, repo)
 	if err != nil || target == "" {
 		return "", "work_landing_unreadable"
 	}
@@ -261,11 +261,11 @@ func (b *Broker) workAutoCloseTarget(ctx context.Context, repo string) (string, 
 }
 
 func (b *Broker) proveCleanTargetCheckout(ctx context.Context, repo, path, target, expectedHead string, commits ...string) string {
-	gotRepo, err := b.Resources.Git.Toplevel(ctx, path)
+	gotRepo, err := b.Ledger.Resources.Git.Toplevel(ctx, path)
 	if err != nil || gotRepo != repo {
 		return "work_checkout_unknown"
 	}
-	return proveTargetCheckout(ctx, b.Resources.Git, repo, path, target, expectedHead, commits...)
+	return proveTargetCheckout(ctx, b.Ledger.Resources.Git, repo, path, target, expectedHead, commits...)
 }
 
 func proveTargetCheckout(ctx context.Context, g resourcesvc.GitPort, repo, path, target, expectedHead string, commits ...string) string {
@@ -325,7 +325,7 @@ func WorkAutoCloseReviewReady(r brokerstate.Record) bool {
 // The ordinary terminal settlement and landing detector still own the
 // durable task result and landing receipt.
 func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r brokerstate.Record) string {
-	if b.Resources.Git == nil || !WorkAutoCloseReviewReady(r) {
+	if b.Ledger.Resources.Git == nil || !WorkAutoCloseReviewReady(r) {
 		return "work_review_pending"
 	}
 	w := r.Worktree
@@ -352,7 +352,7 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r brokerstate.R
 	if code != "" {
 		return code
 	}
-	out, ids, err := b.SettleGuarded(ctx, r.ID, model.StateSuccess, "", nil, func(current *brokerstate.Record) error {
+	out, ids, err := b.Dispatch.SettleGuarded(ctx, r.ID, model.StateSuccess, "", nil, func(current *brokerstate.Record) error {
 		if !WorkAutoCloseReviewReady(*current) || r.AssistantReview.Round != current.AssistantReview.Round ||
 			r.Worktree.Head != current.Worktree.Head || r.ChildConversationID != current.ChildConversationID ||
 			r.ChildTerminalID != current.ChildTerminalID {
@@ -371,8 +371,8 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r brokerstate.R
 	// (2) a landed child whose delivery branch was already cleaned up after
 	// its reported commit was merged onto the target.
 	if out.Landing != nil && out.Landing.State == model.LandingPending {
-		if !carriesCommits && b.NothingToLandRefusal(ctx, out) == "" {
-			if _, lerr := b.ApplyLanding(ctx, out.ID, brokerstate.LandingRequest{
+		if !carriesCommits && b.Maintenance.NothingToLandRefusal(ctx, out) == "" {
+			if _, lerr := b.Maintenance.ApplyLanding(ctx, out.ID, brokerstate.LandingRequest{
 				State:   string(model.LandingNothingToLand),
 				Note:    "automatic review settlement without repository changes",
 				Machine: true,
@@ -381,7 +381,7 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r brokerstate.R
 			}
 		}
 		if carriesCommits && branchDeleted {
-			if _, lerr := b.ApplyLanding(ctx, out.ID, brokerstate.LandingRequest{
+			if _, lerr := b.Maintenance.ApplyLanding(ctx, out.ID, brokerstate.LandingRequest{
 				State:   string(model.LandingLanded),
 				Target:  target,
 				Commit:  expectedHead,
@@ -391,7 +391,7 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r brokerstate.R
 				return ""
 			}
 		}
-		b.DetectLandingsFor(ctx, []string{out.ID})
+		b.Maintenance.DetectLandingsFor(ctx, []string{out.ID})
 	}
 	return ""
 }

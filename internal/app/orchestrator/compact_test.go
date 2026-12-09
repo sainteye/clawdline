@@ -52,9 +52,9 @@ func TestRoleChildCommandKeepsItsOwnCapability(t *testing.T) {
 // line its tab was opened with.
 func dispatchWith(t *testing.T, b *Broker, id, assistant string, extra map[string]any, workflowLaunch ...string) (brokerstate.Record, string) {
 	t.Helper()
-	b.Clock = steppingClock(time.Date(2026, 9, 25, 6, 0, 0, 0, time.UTC), 10*time.Second)
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 25, 6, 0, 0, 0, time.UTC), 10*time.Second)
 	launcher := &recordingLauncher{pane: "%90"}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	termIO(b).OnType = (&typedKeys{}).Type
 	live := session.AssistantClaude
 	if assistant == "codex" {
@@ -64,7 +64,7 @@ func dispatchWith(t *testing.T, b *Broker, id, assistant string, extra map[strin
 	if len(workflowLaunch) != 0 {
 		launchID = workflowLaunch[0]
 	}
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation, WorkflowLaunchID: launchID},
 			{ID: "%90", Backend: session.BackendTmux, Assistant: live},
@@ -77,8 +77,8 @@ func dispatchWith(t *testing.T, b *Broker, id, assistant string, extra map[strin
 	for k, v := range extra {
 		brief[k] = v
 	}
-	writeBrief(t, b, id, b.Dir, brief)
-	out, err := b.Dispatch(context.Background(), dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	writeBrief(t, b, id, b.Ledger.Dir, brief)
+	out, err := b.Dispatch.Dispatch(context.Background(), dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestATaskOverridesTheWindowForItself(t *testing.T) {
 	}
 	// The file a respawn copies still says null: the retried half of a
 	// comparison runs with the same window.
-	body, err := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(id), "task.json"))
+	body, err := os.ReadFile(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "task.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,13 +176,13 @@ func TestCodexIsNeverGivenTheWindow(t *testing.T) {
 
 	b, _ = newTestBroker(t)
 	id := "c2800006-0000-4000-8000-000000000006"
-	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex", "auto_compact_window": 90_000})
-	_, err = b.ReadDraft(id)
+	writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": "codex", "auto_compact_window": 90_000})
+	_, err = b.Dispatch.ReadDraft(id)
 	if refusalCode(err) != "bad_task" || refusalMessage(err) != "auto_compact_window is only valid when assistant is claude" {
 		t.Fatalf("a Codex task naming a window: %q / %q", refusalCode(err), refusalMessage(err))
 	}
-	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex", "auto_compact_window": nil})
-	if _, err := b.ReadDraft(id); err != nil {
+	writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": "codex", "auto_compact_window": nil})
+	if _, err := b.Dispatch.ReadDraft(id); err != nil {
 		t.Fatalf("null on a Codex task is already true of it and is refused: %v", err)
 	}
 }
@@ -203,8 +203,8 @@ func TestTheWindowIsBounded(t *testing.T) {
 		{lo, true}, {hi, true}, {lo - 1, false}, {hi + 1, false}, {0, false},
 		{-5, false}, {60_000.5, false}, {"60000", false}, {true, false},
 	} {
-		writeBrief(t, b, id, b.Dir, map[string]any{"auto_compact_window": c.value})
-		r, err := b.ReadDraft(id)
+		writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"auto_compact_window": c.value})
+		r, err := b.Dispatch.ReadDraft(id)
 		switch {
 		case c.ok && err != nil:
 			t.Errorf("%v refused: %v", c.value, err)
@@ -217,7 +217,7 @@ func TestTheWindowIsBounded(t *testing.T) {
 	// A hand-edited settings file with a value out of range is read as none,
 	// not clamped into a window nobody chose.
 	b.testSettings().OnAutoCompactWindow = windowOf(10)
-	if w := b.AutoCompactFor("claude", nil); !windowIs(w, 0) {
+	if w := b.Dispatch.AutoCompactFor("claude", nil); !windowIs(w, 0) {
 		t.Fatalf("an out-of-range setting launches with %v", w)
 	}
 }
@@ -238,9 +238,9 @@ func TestASessionTheBrokerOpensCarriesTheWindow(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.testSettings().OnAutoCompactWindow = windowOf(200_000)
 	launcher := &recordingLauncher{pane: "%91"}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	project := t.TempDir()
-	opened, err := b.OpenSession(ctx, project, "clawdline-root-test", "claude", "", "", []string{b.Dir})
+	opened, err := b.Coordination.OpenSession(ctx, project, "clawdline-root-test", "claude", "", "", []string{b.Ledger.Dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestASessionTheBrokerOpensCarriesTheWindow(t *testing.T) {
 		t.Fatalf("the opened session records %v", opened.AutoCompactWindow)
 	}
 
-	opened, err = b.OpenSession(ctx, project, "clawdline-root-test2", "codex", "", "", []string{b.Dir})
+	opened, err = b.Coordination.OpenSession(ctx, project, "clawdline-root-test2", "codex", "", "", []string{b.Ledger.Dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestASessionTheBrokerOpensCarriesTheWindow(t *testing.T) {
 	}
 
 	b.testSettings().OnAutoCompactWindow = nil
-	opened, err = b.OpenSession(ctx, project, "clawdline-root-test3", "claude", "", "", []string{b.Dir})
+	opened, err = b.Coordination.OpenSession(ctx, project, "clawdline-root-test3", "claude", "", "", []string{b.Ledger.Dir})
 	if err != nil {
 		t.Fatal(err)
 	}

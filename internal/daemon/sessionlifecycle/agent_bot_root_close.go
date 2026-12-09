@@ -42,7 +42,7 @@ func (s *Service) CloseBotRoot(ctx context.Context, a model.RootAssignment) erro
 		return &botsvc.BotRootCloseRefusal{Code: "close_blocked", Field: field}
 	}
 	if onlyTerminalWorking(audit) {
-		if err := botsvc.ChangeRootCloseRequest(ctx, s.runtime.Broker.RootCloseJournal(), s.runtime.Broker.Now, a.ID, reportID, &a.BotOwner.WorkInputRevision); err != nil {
+		if err := botsvc.ChangeRootCloseRequest(ctx, s.runtime.Broker.Ledger.RootCloseJournal(), s.runtime.Broker.Ledger.Now, a.ID, reportID, &a.BotOwner.WorkInputRevision); err != nil {
 			return err
 		}
 		s.runtime.WorkViewerChanged()
@@ -59,7 +59,7 @@ func (s *Service) CloseBotRoot(ctx context.Context, a model.RootAssignment) erro
 			next.State != string(contract.CloseabilityStateSafe) {
 			return app.Refusal{Code: "close_not_proven", Detail: "The Session changed since it was read. Read its closeability again before closing."}
 		}
-		current, err := s.runtime.Broker.RootAssignmentByID(ctx, a.ID)
+		current, err := s.runtime.Broker.Coordination.RootAssignmentByID(ctx, a.ID)
 		if err != nil || current.BotOwner == nil || current.Closure != nil {
 			return app.Refusal{Code: "close_not_proven"}
 		}
@@ -108,7 +108,7 @@ func (s *Service) explicitBotRootCloseProof(ctx context.Context, a model.RootAss
 	if id == "" {
 		id = "legacy:" + strconv.FormatInt(delivery.Seq, 10)
 	}
-	return id, s.runtime.Broker.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
+	return id, s.runtime.Broker.Close.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
 }
 
 func botCloseAuditRefusal(audit agentCloseAudit) *botsvc.BotRootCloseRefusal {
@@ -188,7 +188,7 @@ func (s *Service) CloseBotChild(ctx context.Context, r brokerstate.Record) error
 		if code := s.explicitChildCloseProof(ctx, r, audit.Target); code != "" {
 			return &botsvc.BotRootCloseRefusal{Code: "close_blocked", Field: code}
 		}
-		if err := s.runtime.Broker.RequestBotChildClose(ctx, r); err != nil {
+		if err := s.runtime.Broker.Close.RequestBotChildClose(ctx, r); err != nil {
 			return err
 		}
 		s.runtime.WorkViewerChanged()
@@ -212,7 +212,7 @@ func (s *Service) CloseBotChild(ctx context.Context, r brokerstate.Record) error
 		if code := s.runtime.WorkAutoCloseViewer(ctx, next.Target); code != "" {
 			return app.Refusal{Code: code}
 		}
-		latest, _, err := s.runtime.Broker.Record(ctx, r.ID)
+		latest, _, err := s.runtime.Broker.Ledger.Record(ctx, r.ID)
 		if err != nil {
 			return app.Refusal{Code: "work_task_changed"}
 		}

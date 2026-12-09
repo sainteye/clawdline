@@ -189,7 +189,7 @@ func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
 		return
 	}
-	source, err := s.runtime.Broker.LiveCaller(r.Context(), body.SourceConversation)
+	source, err := s.runtime.Broker.Actions.LiveCaller(r.Context(), body.SourceConversation)
 	if err != nil {
 		release()
 		WriteHumanInterventionIdentityError(w, err)
@@ -201,7 +201,7 @@ func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request
 		httptransport.WriteRefusal(w, http.StatusConflict, "target_session_unavailable", "The target Session has no unique live conversation.")
 		return
 	}
-	identity, err := s.runtime.Broker.WhoAmI(r.Context(), target.ConversationID)
+	identity, err := s.runtime.Broker.Actions.WhoAmI(r.Context(), target.ConversationID)
 	if err != nil || identity.TerminalID != target.ID {
 		release()
 		httptransport.WriteRefusal(w, http.StatusConflict, "target_session_ambiguous", "The target conversation does not resolve to that Session.")
@@ -236,7 +236,7 @@ func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if effectID != 0 {
-		go s.runtime.Broker.RunRecorded(context.WithoutCancel(r.Context()), []int64{effectID})
+		go s.runtime.Broker.Actions.RunRecorded(context.WithoutCancel(r.Context()), []int64{effectID})
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusCreated)
@@ -278,7 +278,7 @@ func (s *Service) manageHumanInterventions(w http.ResponseWriter, r *http.Reques
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
 		return
 	}
-	if _, err := s.runtime.Broker.LiveCaller(r.Context(), body.SourceConversation); err != nil {
+	if _, err := s.runtime.Broker.Actions.LiveCaller(r.Context(), body.SourceConversation); err != nil {
 		WriteHumanInterventionIdentityError(w, err)
 		return
 	}

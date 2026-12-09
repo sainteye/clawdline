@@ -253,7 +253,7 @@ func TestWorkChangedOnlyBridgeFallbackForNonContinuingTask(t *testing.T) {
 			ContinueOnCompletion: false,
 		}},
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.finished"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.finished"); err != nil {
 		t.Fatal(err)
 	}
 	var changedCalls atomic.Int32
@@ -288,7 +288,7 @@ func TestCancelRootLaunchFallsBackToTmuxLauncherWithoutCancelBotRoot(t *testing.
 		},
 		Bots: &botsvc.Service[brokerstate.Record]{BotHost: &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{}},
 	})
-	b.CloseCancelledRootSession(context.Background(), model.RootAssignment{ID: "r1"}, openedSession{Backend: "tmux", TerminalID: "%42"})
+	b.Coordination.CloseCancelledRootSession(context.Background(), model.RootAssignment{ID: "r1"}, openedSession{Backend: "tmux", TerminalID: "%42"})
 	if len(launcher.closed) != 1 || launcher.closed[0] != "%42" {
 		t.Fatalf("tmux fallback closed = %v, want [%%42]", launcher.closed)
 	}

@@ -30,41 +30,86 @@ import (
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
-// WorkBroker is the live Session and task behavior used by the work HTTP module.
-type WorkBroker interface {
-	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
-	SessionTodos(context.Context, string, brokerstate.TodoFilter, string) (brokerstate.TodoPage, error)
-	Record(context.Context, string) (brokerstate.Record, string, error)
+// WorkLedger is the narrow task-ledger surface used by the workv2 module.
+type WorkLedger interface {
 	Authenticate(context.Context, string, string) (brokerstate.Record, string, error)
-	NoticeSeen(context.Context, string, string)
-	BindWork(context.Context, string, string, string) error
-	LiveCaller(context.Context, string) (session.Session, error)
-	WhoAmI(context.Context, string) (orchestrator.Identity, error)
-	RunRecorded(context.Context, []int64) []outboxsvc.Result
-	RootSweepJournal() botsvc.RootSweepJournal
 	Now() time.Time
-	ProcessStartTime(int) time.Time
-	ClearBotChildClose(ctx context.Context, id string, reportAt time.Time) error
-	DetectLandingsFor(ctx context.Context, ids []string) []beatsvc.LandingDetection
+	Record(context.Context, string) (brokerstate.Record, string, error)
+	Records(context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
+	RootSweepJournal() botsvc.RootSweepJournal
+}
+
+// WorkHost is the narrow session-host surface used by the workv2 module.
+type WorkHost interface {
 	DisplayLanguage() string
-	LiveBotChildren(ctx context.Context) ([]brokerstate.Record, error)
-	LiveRootCaller(ctx context.Context, conversationID string) (session.Session, error)
-	LiveRootSession(ctx context.Context, conversationID string) (session.Session, error)
-	OpenRootAssignment(ctx context.Context, key string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error)
-	ProveWorkAutoCloseChild(ctx context.Context, r brokerstate.Record) string
-	ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignment, row session.Session, commit, checkout, evidence string) string
-	RecordWorkerReminder(ctx context.Context, d botsvc.WorkerReminder) error
-	Records(ctx context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
-	ResultPath(taskID string) string
-	RootAssignments(ctx context.Context) ([]model.RootAssignment, error)
-	RootCompletions(ctx context.Context, conversation string) ([]outboxsvc.Completion[brokerstate.Record], error)
-	SettleIntegratedWorkReview(ctx context.Context, r brokerstate.Record) string
+	ProcessStartTime(int) time.Time
+}
+
+// WorkCoordination is the narrow root-assignment surface used by the workv2 module.
+type WorkCoordination interface {
+	OpenRootAssignment(context.Context, string, brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error)
+	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
+	RootAssignments(context.Context) ([]model.RootAssignment, error)
+}
+
+// WorkBeat is the narrow beat/todo/notice surface used by the workv2 module.
+type WorkBeat interface {
+	BindWork(context.Context, string, string, string) error
+	NoticeSeen(context.Context, string, string)
+	ResultPath(string) string
+	RootCompletions(context.Context, string) ([]outboxsvc.Completion[brokerstate.Record], error)
+	SessionTodos(context.Context, string, brokerstate.TodoFilter, string) (brokerstate.TodoPage, error)
+}
+
+// WorkMaintenance is the narrow landing-detection surface used by the workv2 module.
+type WorkMaintenance interface {
+	DetectLandingsFor(context.Context, []string) []beatsvc.LandingDetection
+}
+
+// WorkActions is the narrow broker action surface used by the workv2 module.
+type WorkActions interface {
+	ClearBotChildClose(context.Context, string, time.Time) error
+	LiveBotChildren(context.Context) ([]brokerstate.Record, error)
+	LiveCaller(context.Context, string) (session.Session, error)
+	LiveRootCaller(context.Context, string) (session.Session, error)
+	LiveRootSession(context.Context, string) (session.Session, error)
+	ProveWorkAutoCloseChild(context.Context, brokerstate.Record) string
+	ProveWorkAutoCloseRoot(context.Context, model.RootAssignment, session.Session, string, string, string) string
+	RecordWorkerReminder(context.Context, botsvc.WorkerReminder) error
+	RunRecorded(context.Context, []int64) []outboxsvc.Result
+	SettleIntegratedWorkReview(context.Context, brokerstate.Record) string
+	WhoAmI(context.Context, string) (orchestrator.Identity, error)
+}
+
+// WorkBroker scopes workv2 to the exact broker sub-services it uses.
+type WorkBroker struct {
+	Ledger       WorkLedger
+	Host         WorkHost
+	Coordination WorkCoordination
+	Beat         WorkBeat
+	Maintenance  WorkMaintenance
+	Actions      WorkActions
+}
+
+// NewWorkBroker binds the narrow workv2 ports from a live Broker.
+func NewWorkBroker(b *orchestrator.Broker) *WorkBroker {
+	if b == nil {
+		return nil
+	}
+	return &WorkBroker{
+		Ledger:       b.Ledger,
+		Host:         b.Host,
+		Coordination: b.Coordination,
+		Beat:         b.Beat,
+		Maintenance:  b.Maintenance,
+		Actions:      b,
+	}
 }
 
 // WorkRuntime supplies the shared state and callbacks the extracted work routes use.
 type WorkRuntime struct {
 	Store               *store.Store
-	Broker              WorkBroker
+	Broker              *WorkBroker
 	Reading             func(context.Context) session.Inventory
 	FindSession         func(context.Context, string) (session.Session, error)
 	FindSessionForRead  func(context.Context, string) (session.Session, error)

@@ -18,7 +18,7 @@ const workerReminderMessagePrefix = "work-child-reminder-"
 func (b *BrokerWorkBridge) SyncWorkerReminder(ctx context.Context, d botsvc.WorkerReminder, owner model.AssistantOwner) (pa.WorkLink, string, error) {
 	unlock := b.lockProjection(owner.Fence.Key)
 	defer unlock()
-	r, _, err := b.o.Broker.Record(ctx, d.TaskID)
+	r, _, err := b.o.Broker.Ledger.Record(ctx, d.TaskID)
 	if err != nil {
 		return pa.WorkLink{}, "", err
 	}

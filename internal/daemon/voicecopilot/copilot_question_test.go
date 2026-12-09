@@ -20,6 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -142,7 +143,7 @@ func TestQuestionUsesTheOwningReviewReceiptAndFallsBackToItsExactSource(t *testi
 	dir := t.TempDir()
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
@@ -156,7 +157,7 @@ func TestQuestionUsesTheOwningReviewReceiptAndFallsBackToItsExactSource(t *testi
 			State: string(r.State), CreatedAt: r.CreatedAt, Record: mustJSON(t, r)}, nil); err != nil {
 			t.Fatal(err)
 		}
-		settled, err := broker.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: summary})
+		settled, err := broker.Dispatch.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: summary})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +185,7 @@ func TestQuestionUsesTheOwningReviewReceiptAndFallsBackToItsExactSource(t *testi
 		FindSessionForRead: func(context.Context, string) (session.Session, error) { return row, nil },
 		Transcript:         remote.transcript,
 		TaskRecord: func(ctx context.Context, id string) (brokerstate.Record, error) {
-			record, _, err := broker.Record(ctx, id)
+			record, _, err := broker.Ledger.Record(ctx, id)
 			return record, err
 		},
 	})

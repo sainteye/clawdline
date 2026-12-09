@@ -20,6 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -112,12 +113,12 @@ func TestNoteOperationsRequireOneLiveAssistantSource(t *testing.T) {
 			case "missing":
 				source = "10000000-0000-4000-8000-000000000099"
 			case "ambiguous":
-				live := s.broker.Live(context.Background())
+				live := s.broker.Host.Live(context.Background())
 				live = append(live, live[0])
-				s.broker.Live = func(context.Context) []session.Session { return live }
+				s.broker.Host.Live = func(context.Context) []session.Session { return live }
 				status, code = http.StatusConflict, "conversation_ambiguous"
 			case "unavailable":
-				s.broker.Live = nil
+				s.broker.Host.Live = nil
 				status, code = http.StatusConflict, "registry_stale"
 			}
 			base := "/v1/work/v2/agent/human-interventions"
@@ -161,7 +162,7 @@ func humanInterventionTestServer(t *testing.T) (*noteFixture, string, string) {
 		ConversationID: "10000000-0000-4000-8000-000000000002", State: session.StateWorking, Label: "Delivery"}
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
@@ -173,7 +174,7 @@ func humanInterventionTestServer(t *testing.T) (*noteFixture, string, string) {
 		Sessions: []session.Session{target}, Complete: true, Provenance: "ps", Sources: map[string]bool{"ps": true},
 	}}}}
 	service := New(dir)
-	service.BindRuntime(Runtime{Store: st, Broker: broker, FindSession: actions.Find, ProductLanguage: func() string { return "en" }})
+	service.BindRuntime(Runtime{Store: st, Broker: daemonports.NewWorkBroker(broker), FindSession: actions.Find, ProductLanguage: func() string { return "en" }})
 	handler := workwire.New(workwire.Routes{
 		RoutePath:          httptransport.RoutePath,
 		WriteRefusal:       httptransport.WriteRefusal,
@@ -303,7 +304,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	type sentPush struct{ title, body, terminal, tag string }
 	pushes := make(chan sentPush, 2)
-	s.broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
+	s.broker.Ledger.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 			pushes <- sentPush{title, body, terminal, tag}
 			return 1, 0, nil
@@ -370,7 +371,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 func TestAgentNoteRemainsReadableWhenPushFails(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	attempted := make(chan struct{}, 1)
-	s.broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
+	s.broker.Ledger.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPush: func(context.Context, string, string, string, string) (int, int, error) {
 			attempted <- struct{}{}
 			return 0, 1, errors.New("push service unavailable")

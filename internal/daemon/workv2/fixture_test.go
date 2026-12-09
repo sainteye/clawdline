@@ -150,7 +150,7 @@ func newRouteFixture(t *testing.T, state session.State) (*routeFixture, *workPan
 	hosts := []ports.TerminalHost{p}
 	b := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
@@ -160,7 +160,7 @@ func newRouteFixture(t *testing.T, state session.State) (*routeFixture, *workPan
 		},
 	})
 	s := New(dir)
-	s.BindRuntime(Runtime{Store: st, Broker: b, Reading: reading, FreshReading: reading, LiveProjectSessions: reading,
+	s.BindRuntime(Runtime{Store: st, Broker: daemonports.NewWorkBroker(b), Reading: reading, FreshReading: reading, LiveProjectSessions: reading,
 		Receipted: daemonports.ReceiptedOver(st.Tasks.Receipts), RunIntent: func(run func()) bool { run(); return true },
 		ProjectCatalog: func(session.Inventory) map[string]workwire.ProjectWire {
 			return map[string]workwire.ProjectWire{project: {ID: project, Label: filepath.Base(projectDir), Path: projectDir, Available: true}}

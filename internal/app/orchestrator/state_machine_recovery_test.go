@@ -19,7 +19,7 @@ import (
 var errMachineInterrupted = errors.New("injected interruption at the outbox boundary")
 
 type machineEffectStore struct {
-	brokerstate.BrokerStorePort
+	brokerstate.BrokerOutboxRepository
 }
 
 // Only an explicit relay call carries a fault through to its effect.
@@ -29,7 +29,7 @@ func (s *machineEffectStore) StartEffect(ctx context.Context, id int64) (ledger.
 	if ctx.Value(machineRelayFault{}) == opBeforeStart {
 		return ledger.Effect{}, errMachineInterrupted
 	}
-	e, err := s.BrokerStorePort.StartEffect(ctx, id)
+	e, err := s.BrokerOutboxRepository.StartEffect(ctx, id)
 	if err == nil && e.Kind == outboxsvc.EffectMessage && ctx.Value(machineRelayFault{}) == opDuringStart {
 		return ledger.Effect{}, errMachineInterrupted
 	}
@@ -40,7 +40,7 @@ func (s *machineEffectStore) FinishEffect(ctx context.Context, id int64, state, 
 	if ctx.Value(machineRelayFault{}) == opBeforeCommit {
 		return errMachineInterrupted
 	}
-	return s.BrokerStorePort.FinishEffect(ctx, id, state, outcome, events, answer)
+	return s.BrokerOutboxRepository.FinishEffect(ctx, id, state, outcome, events, answer)
 }
 
 type machineMessage struct {
@@ -93,7 +93,7 @@ func (m *brokerMachine) relay(op machineOp, slot int) {
 		m.code(err, "request_in_progress")
 		// The store stamps outbox rows with UTC wall time, while the test
 		// advances the broker clock for each operation.
-		effects, err := m.broker.Store.Effects(m.ctx, outboxsvc.EffectMessage, w2Target)
+		effects, err := m.broker.Ledger.Store.Outbox.Effects(m.ctx, outboxsvc.EffectMessage, w2Target)
 		m.must(err)
 		for _, e := range effects {
 			if e.Receipt == nil || e.Receipt.Key != key {
@@ -300,7 +300,7 @@ func (m *brokerMachine) pump() {
 		}
 		s.due = m.now.Add(brokerstate.AckWaitDelay(s.deliveries))
 	}
-	got := m.broker.PumpNotices(m.ctx)
+	got := m.broker.Beat.PumpNotices(m.ctx)
 	m.pushes.wait(m.t, deadLetters)
 	m.deadLetters += deadLetters
 	if got != want {
@@ -318,7 +318,7 @@ func (m *brokerMachine) ack(slot int, wrong bool) {
 	if wrong {
 		noticeID = machineID('f', slot)
 	}
-	changed, err := m.broker.Acknowledge(m.ctx, machineID('c', slot), noticeID)
+	changed, err := m.broker.Beat.Acknowledge(m.ctx, machineID('c', slot), noticeID)
 	if wrong {
 		m.code(err, "completion_notice_mismatch")
 		return

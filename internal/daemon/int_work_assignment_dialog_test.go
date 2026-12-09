@@ -5,6 +5,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 import (
@@ -19,7 +20,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -65,10 +65,10 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 	s, p, v := intWorkAssignmentServer(t, session.StateIdle)
 	var mu sync.Mutex
 	shown := intWorkOrchestratorScreen(t, "codex-update")
-	dir := s.broker.Dir
+	dir := s.broker.Ledger.Dir
 	*s.broker = *orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(s.store),
+			Store:     daemonports.NewBrokerStoreRepos(s.store),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
@@ -93,7 +93,7 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 			ScreenReadEvery: 10 * time.Millisecond,
 		},
 	})
-	s.broker.Outbox.RootAssignmentSettled = func(ctx context.Context, _ model.RootAssignment) {
+	s.broker.Ledger.Outbox.RootAssignmentSettled = func(ctx context.Context, _ model.RootAssignment) {
 		settleAwaitedAssignments(s.Server, ctx)
 	}
 	return s, p, v, &mu, &shown
@@ -117,7 +117,7 @@ func TestALongEpicDescriptionCanOpenANewSession(t *testing.T) {
 	if len(assigned.Assignments) != 1 || assigned.Assignments[0].RootAssignment == "" {
 		t.Fatalf("no Root Assignment was opened: %+v", assigned.Assignments)
 	}
-	root, err := s.broker.RootAssignmentByID(context.Background(), assigned.Assignments[0].RootAssignment)
+	root, err := s.broker.Coordination.RootAssignmentByID(context.Background(), assigned.Assignments[0].RootAssignment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestABoardItemWaitsForTheDialogItsNewSessionOpenedOn(t *testing.T) {
 	mu.Lock()
 	*shown = intWorkOrchestratorScreen(t, "codex-composer")
 	mu.Unlock()
-	s.broker.Pass(ctx)
+	s.broker.Beat.Pass(ctx)
 
 	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil {
@@ -184,11 +184,11 @@ func TestABoardItemWhoseDialogTabIsClosedIsAFailedAssignment(t *testing.T) {
 	if _, err := s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "new_session", "", "codex", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	s.broker.Reading = func(context.Context) session.Inventory {
+	s.broker.Beat.Reading = func(context.Context) session.Inventory {
 		other := session.Session{ID: "%9", Backend: session.BackendTmux, Assistant: session.AssistantClaude}
 		return session.Inventory{Sessions: []session.Session{other}, Complete: true, Sources: map[string]bool{"tmux": true}}
 	}
-	s.broker.Pass(ctx)
+	s.broker.Beat.Pass(ctx)
 
 	after, err := workV2(s.Server).Item(ctx, v.Item.ID)
 	if err != nil {

@@ -60,7 +60,7 @@ func stringPtr(v string) *string {
 // screen. err is set when any source failed; what the others said is still
 // returned, so the caller can list it under "unknown" (DG-7).
 func (s *Service) OwnOverlay(ctx context.Context, lives []ownrecords.Live) (ownrecords.Own, error) {
-	records, unreadable, err := s.broker().Records(ctx)
+	records, unreadable, err := s.broker().Ledger.Records(ctx)
 	return s.OwnOverlayOf(ctx, lives, records, unreadable, err)
 }
 
@@ -86,7 +86,7 @@ func (s *Service) OwnOverlayOf(ctx context.Context, lives []ownrecords.Live, rec
 		own.Tasks = ownTasks(records, byTerminal)
 	}
 	if broker != nil {
-		if waits, err := broker.Waits(ctx); err != nil {
+		if waits, err := broker.Coordination.Waits(ctx); err != nil {
 			failed = true
 		} else {
 			own.Waits = ownWaits(waits, terminalOf)
@@ -97,12 +97,12 @@ func (s *Service) OwnOverlayOf(ctx context.Context, lives []ownrecords.Live, rec
 	} else {
 		own.Deliveries = deliveries
 	}
-	if handoffs, err := broker.Handoffs(ctx); err != nil {
+	if handoffs, err := broker.Coordination.Handoffs(ctx); err != nil {
 		failed = true
 	} else {
 		own.Handoffs, own.HandoffLabels = ownHandoffs(handoffs, byTerminal)
 	}
-	assignments, err := broker.RootAssignments(ctx)
+	assignments, err := broker.Coordination.RootAssignments(ctx)
 	if err != nil {
 		failed = true
 	} else {
@@ -510,7 +510,7 @@ func ownTaskLinks(row *contract.TaskRow, t brokerstate.Record, screen []ownrecor
 // removal; a person's explicit Delete still removes the checkout.
 func (s *Service) LifecycleEvidence() projects.TaskEvidence {
 	out := projects.TaskEvidence{Authoritative: true}
-	records, unreadable, err := s.broker().Records(context.Background())
+	records, unreadable, err := s.broker().Ledger.Records(context.Background())
 	if err != nil || len(unreadable) > 0 {
 		out.Authoritative = false
 	}
@@ -543,7 +543,7 @@ func (s *Service) LifecycleEvidence() projects.TaskEvidence {
 func (s *Service) TaskProjectDirs() []string {
 	dirs := []string{}
 	if s.broker() != nil {
-		if records, _, err := s.broker().Records(context.Background()); err == nil {
+		if records, _, err := s.broker().Ledger.Records(context.Background()); err == nil {
 			for _, r := range records {
 				dirs = append(dirs, r.ProjectDir)
 			}

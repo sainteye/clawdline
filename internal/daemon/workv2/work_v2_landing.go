@@ -226,7 +226,7 @@ func (s *workCore) detectItemLandings(ctx context.Context, id string) (app.Finis
 	if err != nil || len(facts.Pending) == 0 {
 		return facts, nil, err
 	}
-	found := s.runtime.Broker.DetectLandingsFor(ctx, facts.Pending)
+	found := s.runtime.Broker.Maintenance.DetectLandingsFor(ctx, facts.Pending)
 	for _, d := range found {
 		if d.Landed {
 			facts, err = s.workV2().FinishFacts(ctx, id)
@@ -340,7 +340,7 @@ func (s *workCore) agentFinishItem(w http.ResponseWriter, r *http.Request, id st
 		refuse(withDetections(err, detections))
 		return
 	}
-	s.runtime.Broker.RunRecorded(r.Context(), changed.EffectIDs)
+	s.runtime.Broker.Actions.RunRecorded(r.Context(), changed.EffectIDs)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(answer)
 }

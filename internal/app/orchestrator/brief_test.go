@@ -21,7 +21,7 @@ import (
 func TestBotBriefDescribesInactivityEvenWithLegacyTimeout(t *testing.T) {
 	b, _ := newTestBroker(t)
 	r := brokerstate.Record{Title: "Work through delivery", TimeoutMinutes: 60, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{}}}
-	brief := b.ChildBrief(r, b.Dir)
+	brief := b.Dispatch.ChildBrief(r, b.Ledger.Dir)
 	if !strings.Contains(brief, "without observed progress") || !strings.Contains(brief, "沒有可觀察到的進展") ||
 		strings.Contains(brief, "You have 60 minutes") || strings.Contains(brief, "Timeout: 60") {
 		t.Fatalf("worker briefing describes the wrong deadline:\n%s", brief)
@@ -48,8 +48,8 @@ func TestTerminalDispatchKeepsCredentialOutOfFirstInput(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			id := "b7000000-0000-4000-8000-000000000040"
 			launcher := &credentialLaunchRecorder{openingLauncher: openingLauncher{pane: "%40"}}
-			b.Launcher = launcher
-			b.Live = func(context.Context) []session.Session {
+			b.Host.Launcher = launcher
+			b.Host.Live = func(context.Context) []session.Session {
 				return []session.Session{
 					{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 					{ID: launcher.pane, Assistant: assistant},
@@ -60,8 +60,8 @@ func TestTerminalDispatchKeepsCredentialOutOfFirstInput(t *testing.T) {
 				messages = append(messages, line)
 				return nil
 			}
-			writeBrief(t, b, id, b.Dir, map[string]any{"assistant": string(assistant)})
-			out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+			writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": string(assistant)})
+			out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 			if err != nil || out.Record.State != model.StateSpawning {
 				t.Fatalf("dispatch did not spawn: state %v, error %v", out.Record.State, err)
 			}
@@ -118,7 +118,7 @@ func TestTheBriefingCarriesTheTaskItself(t *testing.T) {
 		},
 	})
 	r := briefTestRecord()
-	brief := b.ChildBrief(r, "/p")
+	brief := b.Dispatch.ChildBrief(r, "/p")
 
 	for _, want := range append([]string{r.Instructions, r.Title, "custom", "240 minutes"},
 		append(r.Claims, r.Deliverables...)...) {
@@ -160,8 +160,8 @@ func TestTheBriefingSignsWithOneCommand(t *testing.T) {
 		},
 	})
 	r := briefTestRecord()
-	brief := b.ChildBrief(r, "/p")
-	want := "'/opt/clawdline' task accept --port 7791 '" + b.Resources.Tasks.Path(r.ID) + "'"
+	brief := b.Dispatch.ChildBrief(r, "/p")
+	want := "'/opt/clawdline' task accept --port 7791 '" + b.Ledger.Resources.Tasks.Path(r.ID) + "'"
 	if !strings.Contains(brief, want) {
 		t.Errorf("CHILD.md does not sign with %q", want)
 	}
@@ -193,7 +193,7 @@ func TestWorktreeBriefFollowsCommitCapability(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := record
 			r.Assistant, r.PermissionMode = tc.assistant, tc.mode
-			brief := b.ChildBrief(r, r.Worktree.Path)
+			brief := b.Dispatch.ChildBrief(r, r.Worktree.Path)
 			if got := strings.Contains(brief, "**Commit early and often, on this branch only.**"); got != tc.canCommit {
 				t.Errorf("commit instruction = %v, want %v", got, tc.canCommit)
 			}
@@ -230,7 +230,7 @@ func TestTheCompletionNoticeIsShort(t *testing.T) {
 		Result: &taskdir.Result{Status: "success", Leftovers: []work.Leftover{
 			{Title: "one"}, {Title: "two"}, {Title: "three"}}}}
 
-	wire, err := b.NoticeWire(context.Background(), r)
+	wire, err := b.Beat.NoticeWire(context.Background(), r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestTheBriefingPointsAtTheSharedProtocolInsteadOfCarryingIt(t *testing.T) {
 	})
 	r := briefTestRecord()
 	r.Persona = "backend"
-	brief := b.ChildBrief(r, "/p")
+	brief := b.Dispatch.ChildBrief(r, "/p")
 	for _, want := range []string{"`'/opt/clawdline' guide child`", "result.json.tmp", `"clawdline_protocol": 1`,
 		"'/opt/clawdline' task finish --port 7791", "task progress", "task notify"} {
 		if !strings.Contains(brief, want) {
@@ -330,7 +330,7 @@ func TestEnvironmentBlockedBuildKeepsAResumableFailureContract(t *testing.T) {
 			Port:       7791,
 		},
 	})
-	brief := b.ChildBrief(briefTestRecord(), "/p")
+	brief := b.Dispatch.ChildBrief(briefTestRecord(), "/p")
 	for _, want := range []string{"shared dependency directory is not writable", "status: failure",
 		"verification.last: fail", "command to rerun", "changed source paths",
 		"commit state", "keep changes here"} {

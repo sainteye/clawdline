@@ -15,7 +15,7 @@ func TestBotNetworkCapacityReadsRetainedMachineNamespace(t *testing.T) {
 	if r := f.s.botNetworkReceiptMeasure(); !r.Known || r.Used != 0 || r.Err != "" {
 		t.Fatalf("uninstalled: %+v", r)
 	}
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	if _, err := networkstore.NewStore(context.Background(), db, "fixture-machine"); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestBotAssistantCapacityReadsAccountMachineNamespaces(t *testing.T) {
 			t.Fatalf("uninstalled %s: %+v", table, r)
 		}
 	}
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	if _, err := networkstore.NewAssistantStore(context.Background(), db, "fixture-account", "fixture-machine"); err != nil {
 		t.Fatal(err)
 	}

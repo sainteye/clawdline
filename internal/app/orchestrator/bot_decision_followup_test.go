@@ -32,7 +32,7 @@ func followupBroker(t *testing.T) (*Broker, *[]quietPush, *time.Time) {
 	var sent []quietPush
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(s),
+			Store:     newTestStoreRepos(s),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 			Clock:     func() time.Time { return now },
@@ -59,12 +59,12 @@ func beat(b *Broker, now *time.Time) {
 func commitDecision(t *testing.T, b *Broker, offer pa.PermissionOffer) {
 	t.Helper()
 	ctx := context.Background()
-	tx, err := testSQLite(b.Store).ProjectAssistantDatabase().BeginTx(ctx, nil)
+	tx, err := testSQLite(b.Ledger.Store).ProjectAssistantDatabase().BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "m", BotID: "xavia"}, Name: "Xavia"}
-	if err = botsvc.BotDecisionIntent(ctx, b.Store, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
+	if err = botsvc.BotDecisionIntent(ctx, b.Ledger.Store.Outbox, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -112,7 +112,7 @@ func TestADecisionThatWasNeverPushedIsNotRetracted(t *testing.T) {
 	if len(*sent) != 0 {
 		t.Fatalf("a never-shown notification was replaced: %+v", *sent)
 	}
-	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, botsvc.EffectBotDecisionRetract, botsvc.BotDecisionTag("m", "xavia", "decision-1"))
+	effects, _ := testSQLite(b.Ledger.Store).Tasks.Outbox.Effects(ctx, botsvc.EffectBotDecisionRetract, botsvc.BotDecisionTag("m", "xavia", "decision-1"))
 	if len(effects) != 1 || effects[0].Outcome != "never_pushed" {
 		t.Fatalf("retraction effect %+v", effects)
 	}

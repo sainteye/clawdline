@@ -73,7 +73,7 @@ func TestSessionBotMessagesUseTheBotsChatAndReceipt(t *testing.T) {
 	}
 	fixture := core.Inventory{Process: fixedInventory{session.Inventory{Sessions: []session.Session{sender}, Complete: true, Provenance: "ps"}}}
 	f.s.FreshReading = fixture.Read
-	f.s.broker.Sessions = brokerstate.SessionObserverPortFuncs{
+	f.s.Broker.Host.Sessions = brokerstate.SessionObserverPortFuncs{
 		OnMessageSourceLabel: func(row session.Session) string {
 			if row.ConversationID == sender.ConversationID {
 				return sender.Label
@@ -136,7 +136,7 @@ func TestSessionBotMessagesUseTheBotsChatAndReceipt(t *testing.T) {
 	body["text"] = "changed"
 	paAssertHTTPFailure(t, request(http.MethodPost, sessionBotMessagesRoute, f.machine, "test-key", body), http.StatusConflict, pa.IdempotencyConflict)
 
-	repo := projectassistantstore.New(f.s.store.ProjectAssistantDatabase())
+	repo := projectassistantstore.New(f.s.Store.ProjectAssistantDatabase())
 	paResilienceAwait(t, func() bool {
 		x, err := repo.Export(context.Background(), f.key)
 		return err == nil && len(x.Turns) == 1 && x.Turns[0].State == pa.TurnSucceeded

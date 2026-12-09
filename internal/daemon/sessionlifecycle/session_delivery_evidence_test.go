@@ -34,10 +34,10 @@ func newDeliveryFixture(t *testing.T) (*deliveryFixture, session.Session) {
 	st, broker := fixtureStore(t)
 	row := session.Session{ID: "pane-9", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000009", State: session.StateIdle}
-	broker.Live = func(context.Context) []session.Session { return []session.Session{row} }
+	broker.Host.Live = func(context.Context) []session.Session { return []session.Session{row} }
 	f := &deliveryFixture{Service: New(), store: st, broker: broker}
 	f.BindRuntime(daemonports.SessionLifecycleRuntime{
-		Store: st, Broker: broker, WorkViewerChanged: func() {},
+		Store: st, Broker: daemonports.NewSessionLifecycleBroker(broker), WorkViewerChanged: func() {},
 		OpenDeliveredTodos: app.NewWorkSystemV2WithRepository(daemonports.NewWorkV2Repository(st)).OpenDeliveredTodos,
 	})
 	handler, gate := mountRoute(t, "/v1/orchestrator/sessions/", httptransport.MustPolicyForRoute("/v1/orchestrator/sessions/"),
@@ -185,7 +185,7 @@ func TestSessionDeliveryCrashAfterEventIsUnknownAndNeverDuplicated(t *testing.T)
 	if _, err := s.broker.ReportSessionDeliveryWithEvidence(context.Background(), sess.ID, "Verified.", raw); err != nil {
 		t.Fatal(err)
 	}
-	dir := s.broker.Dir
+	dir := s.broker.Ledger.Dir
 	if err := s.store.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestSessionDeliveryCrashAfterEventIsUnknownAndNeverDuplicated(t *testing.T)
 	t.Cleanup(func() { reopened.Close() })
 	s.store = reopened
 	s.runtime.Store = reopened
-	s.broker.Store = store.NewBrokerStore(reopened)
+	s.broker.Ledger.Store = daemonports.NewBrokerStoreRepos(reopened)
 	for i := 0; i < 2; i++ {
 		rec := evidenceReport(t, s, sess.ID, "Verified.", raw, "crashed")
 		if rec.Code != 409 || !strings.Contains(rec.Body.String(), "request_outcome_unknown") {

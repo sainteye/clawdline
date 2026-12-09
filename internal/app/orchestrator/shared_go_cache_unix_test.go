@@ -35,12 +35,12 @@ import (
 func TestEditingChildrenShareGoCachesWithoutWritingTaskWork(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	gitIn(t, b.Dir, "init", "-q")
-	commitFile(t, b.Dir, "go.mod", "module fixture.invalid/project\n\ngo 1.25\n")
+	gitIn(t, b.Ledger.Dir, "init", "-q")
+	commitFile(t, b.Ledger.Dir, "go.mod", "module fixture.invalid/project\n\ngo 1.25\n")
 	launcher := &recordingLauncher{pane: "%90"}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	termIO(b).OnType = (&typedKeys{}).Type
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%90", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
@@ -66,15 +66,15 @@ fi
 	}
 	var first []string
 	for i := 0; i < 2; i++ {
-		inv, err := b.ReadInventory(ctx, b.Dir, nil)
+		inv, err := b.Maintenance.ReadInventory(ctx, b.Ledger.Dir, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		id := uuid.NewString()
-		writeBrief(t, b, id, b.Dir, map[string]any{
+		writeBrief(t, b, id, b.Ledger.Dir, map[string]any{
 			"isolation": brokerstate.IsolationWorktree, "kind": "implementation", "assistant": "codex", "permission_mode": "full",
 		})
-		out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true, Generation: inv.Generation})
+		out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true, Generation: inv.Generation})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +126,7 @@ func TestSharedGoTrimUsesChildLifetimeWithoutAResult(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			enableTestResources(t, b)
 			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
-			b.Reading = func(context.Context) session.Inventory {
+			b.Beat.Reading = func(context.Context) session.Inventory {
 				rows := []session.Session{{ID: "%other", Backend: session.BackendTmux}}
 				if tc.live {
 					rows = append(rows, session.Session{ID: "%child", Backend: session.BackendTmux})
@@ -135,15 +135,15 @@ func TestSharedGoTrimUsesChildLifetimeWithoutAResult(t *testing.T) {
 			}
 			policy := taskresource.DefaultPolicy()
 			policy.CacheBytes = 1
-			b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
+			b.Ledger.Resources.Managed.Policy = func() taskresource.Policy { return policy }
 
 			r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
-				ProjectDir: t.TempDir(), State: model.StateQueued, CreatedAt: b.Now()}
-			r.Dir = b.Resources.Tasks.Path(r.ID)
+				ProjectDir: t.TempDir(), State: model.StateQueued, CreatedAt: b.Ledger.Now()}
+			r.Dir = b.Ledger.Resources.Tasks.Path(r.ID)
 			if err := os.MkdirAll(filepath.Join(r.Dir, "artifacts"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := b.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.queued"); err != nil {
+			if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.queued"); err != nil {
 				t.Fatal(err)
 			}
 			r, err := attachTestSharedGoCache(b, ctx, r, true)
@@ -158,16 +158,16 @@ func TestSharedGoTrimUsesChildLifetimeWithoutAResult(t *testing.T) {
 			if err := os.WriteFile(entry, []byte("cached"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, err = b.Mutate(ctx, r.ID, "task.fixture", func(r *brokerstate.Record) error {
+			_, err = b.Ledger.Mutate(ctx, r.ID, "task.fixture", func(r *brokerstate.Record) error {
 				r.State = tc.state
 				if tc.tab {
-					r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = "%child", "tmux", b.Now()
+					r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = "%child", "tmux", b.Ledger.Now()
 				}
 				if tc.state == model.StateSpawning {
-					r.AwaitingDialogSince = b.Now()
+					r.AwaitingDialogSince = b.Ledger.Now()
 				}
 				if tc.state.Terminal() {
-					r.FinishedAt = b.Now()
+					r.FinishedAt = b.Ledger.Now()
 				}
 				return nil
 			})
@@ -207,12 +207,12 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			scope := resourcesvc.ResourceOwnerScope()
 			policy := taskresource.DefaultPolicy()
 			policy.CacheBytes = 1
-			b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
-			b.Reading = func(context.Context) session.Inventory {
+			b.Ledger.Resources.Managed.Policy = func() taskresource.Policy { return policy }
+			b.Beat.Reading = func(context.Context) session.Inventory {
 				return session.Inventory{Sessions: []session.Session{{ID: "%other", Backend: session.BackendTmux}}, Sources: map[string]bool{"tmux": true}}
 			}
 			atFinalCheck := false
-			b.Resources.Managed.Fault = func(point, _ string) error {
+			b.Ledger.Resources.Managed.Fault = func(point, _ string) error {
 				if point == "after_intent" {
 					atFinalCheck = true
 				}
@@ -229,12 +229,12 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			}
 
 			r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
-				ProjectDir: t.TempDir(), State: model.StateQueued, CreatedAt: b.Now()}
-			r.Dir = b.Resources.Tasks.Path(r.ID)
+				ProjectDir: t.TempDir(), State: model.StateQueued, CreatedAt: b.Ledger.Now()}
+			r.Dir = b.Ledger.Resources.Tasks.Path(r.ID)
 			if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := b.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.queued"); err != nil {
+			if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.queued"); err != nil {
 				t.Fatal(err)
 			}
 			r, err := attachTestSharedGoCache(b, ctx, r, true)
@@ -249,15 +249,15 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			if err := os.WriteFile(entry, []byte("cached"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, err = b.Mutate(ctx, r.ID, "task.fixture", func(r *brokerstate.Record) error {
-				r.State, r.FinishedAt = model.StateCancelled, b.Now()
-				r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = "%child", "tmux", b.Now()
+			_, err = b.Ledger.Mutate(ctx, r.ID, "task.fixture", func(r *brokerstate.Record) error {
+				r.State, r.FinishedAt = model.StateCancelled, b.Ledger.Now()
+				r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = "%child", "tmux", b.Ledger.Now()
 				return nil
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := b.Resources.Managed.Plan(ctx, scope, []string{cache.ID})
+			plan, err := b.Ledger.Resources.Managed.Plan(ctx, scope, []string{cache.ID})
 			if err != nil || len(plan.Items) != 1 || plan.Items[0].Decision.Outcome != "eligible" {
 				t.Fatalf("expected an eligible cache: %+v, %v", plan, err)
 			}
@@ -274,7 +274,7 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			}
 			applied := make(chan outcome, 1)
 			workers.Go(func() {
-				result, err := b.Resources.Managed.Apply(applyCtx, scope, plan, uuid.NewString())
+				result, err := b.Ledger.Resources.Managed.Apply(applyCtx, scope, plan, uuid.NewString())
 				applied <- outcome{result, err}
 			})
 			used := make(chan error, 1)
@@ -289,7 +289,7 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 					t.Fatal("Apply did not reach the final process-table check")
 				}
 				workers.Go(func() {
-					used <- b.Resources.Managed.UseSharedGo(ctx, scope, cache.Project, func(resource taskresource.Resource, _ string) error {
+					used <- b.Ledger.Resources.Managed.UseSharedGo(ctx, scope, cache.Project, func(resource taskresource.Resource, _ string) error {
 						if resource.ID != cache.ID {
 							return fmt.Errorf("attached cache %s, want %s", resource.ID, cache.ID)
 						}
@@ -312,7 +312,7 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 				t.Fatalf("unexpected cleanup result: %+v, %v", got.result, got.err)
 			}
 			if tc.stalled {
-				row, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResource(ctx, cache.ID)
+				row, err := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).TaskResource(ctx, cache.ID)
 				if err != nil || row.LastReason != taskresource.ProcessTableTimeout || row.LastOutcome != "kept" {
 					t.Fatalf("standing cleanup decision lost the timeout: %+v, %v", row, err)
 				}
@@ -340,16 +340,16 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	enableTestResources(t, b)
 	policy := taskresource.DefaultPolicy()
 	policy.CacheBytes, policy.CacheTotal = 1, 1
-	b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
+	b.Ledger.Resources.Managed.Policy = func() taskresource.Policy { return policy }
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
 
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
-		ProjectDir: t.TempDir(), State: model.StateQueued, CreatedAt: b.Now()}
-	r.Dir = b.Resources.Tasks.Path(r.ID)
+		ProjectDir: t.TempDir(), State: model.StateQueued, CreatedAt: b.Ledger.Now()}
+	r.Dir = b.Ledger.Resources.Tasks.Path(r.ID)
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	r, err := attachTestSharedGoCache(b, ctx, r, true)
@@ -363,14 +363,14 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	if err := os.WriteFile(entry, []byte("cached"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Mutate(ctx, r.ID, "task.fixture", func(r *brokerstate.Record) error {
-		r.State, r.FinishedAt = model.StateSpawnFailed, b.Now()
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "task.fixture", func(r *brokerstate.Record) error {
+		r.State, r.FinishedAt = model.StateSpawnFailed, b.Ledger.Now()
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	scope := resourcesvc.ResourceOwnerScope()
-	plan, err := b.Resources.Managed.Plan(ctx, scope, []string{r.SharedGoCache.ID})
+	plan, err := b.Ledger.Resources.Managed.Plan(ctx, scope, []string{r.SharedGoCache.ID})
 	if err != nil || len(plan.Items) != 1 || plan.Items[0].Decision.Outcome != "eligible" {
 		t.Fatalf("expected an eligible cache before saturation: %+v, %v", plan, err)
 	}
@@ -412,7 +412,7 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 		go func() {
 			readCtx, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
-			_, err := reader.ReadProcessCWDs(readCtx)
+			_, err := reader.Maintenance.ReadProcessCWDs(readCtx)
 			returned <- err
 		}()
 	}
@@ -434,14 +434,14 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	}
 
 	start := time.Now()
-	page, err := b.Resources.Managed.Inventory(ctx, scope, "", taskresource.PageRowsLimit)
+	page, err := b.Ledger.Resources.Managed.Inventory(ctx, scope, "", taskresource.PageRowsLimit)
 	elapsed := time.Since(start)
 	if elapsed > time.Second || err != nil || len(page.Items) != 1 || page.Items[0].Decision.Reason != taskresource.ProcessTableStalled {
 		t.Fatalf("inventory took %s, expected a prompt process_table_stalled decision: %+v, %v", elapsed, page, err)
 	}
 	t.Logf("inventory refused to infer idle in %s", elapsed)
 	start = time.Now()
-	_, err = b.Resources.Managed.Apply(ctx, scope, plan, uuid.NewString())
+	_, err = b.Ledger.Resources.Managed.Apply(ctx, scope, plan, uuid.NewString())
 	var failure taskresources.Failure
 	if elapsed := time.Since(start); elapsed > time.Second || !errors.As(err, &failure) || failure.Code != taskresource.ProcessTableStalled {
 		t.Fatalf("apply took %s, expected process_table_stalled: %v", elapsed, err)
@@ -449,7 +449,7 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	if err := b.ResourceService().AdmitHeavy(ctx); err != nil {
 		t.Fatal("an affordable build waited for optional cleanup", err)
 	}
-	b.Resources.Managed.FreeSpace = func() (int64, error) { return policy.DiskReserve - 1, nil }
+	b.Ledger.Resources.Managed.FreeSpace = func() (int64, error) { return policy.DiskReserve - 1, nil }
 	start = time.Now()
 	err = b.ResourceService().AdmitHeavy(ctx)
 	refusal, ok := err.(model.Refusal)
@@ -457,7 +457,7 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 		t.Fatalf("admission took %s, expected process_table_stalled: %v", elapsed, err)
 	}
 	t.Logf("admission refused in %s", time.Since(start))
-	events, err := b.Store.LatestEvents(ctx, "resource.admission_refused", []string{"resources.admit"})
+	events, err := b.Ledger.Store.Events.LatestEvents(ctx, "resource.admission_refused", []string{"resources.admit"})
 	diagnostic, ok := refusal.Extra["resource_diagnostic"].(taskresources.Diagnostic)
 	var recorded taskresources.Diagnostic
 	if err != nil || !ok || diagnostic.Code != taskresource.ProcessTableStalled || diagnostic.ResourceID != r.SharedGoCache.ID ||
@@ -494,28 +494,28 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 	enableTestResources(t, b)
 	policy := taskresource.DefaultPolicy()
 	policy.CacheBytes = 1
-	b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
+	b.Ledger.Resources.Managed.Policy = func() taskresource.Policy { return policy }
 
 	const consumers = 4
 	project := t.TempDir()
 	var last brokerstate.Record
 	for i := 1; i <= consumers; i++ {
 		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: fmt.Sprintf("d0000000-0000-4000-8000-%012d", i), Title: "Fixture",
-			Assistant: "codex", ProjectDir: project, State: model.StateQueued, CreatedAt: b.Now()}
-		r.Dir = b.Resources.Tasks.Path(r.ID)
+			Assistant: "codex", ProjectDir: project, State: model.StateQueued, CreatedAt: b.Ledger.Now()}
+		r.Dir = b.Ledger.Resources.Tasks.Path(r.ID)
 		if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := b.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.queued"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.queued"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := attachTestSharedGoCache(b, ctx, r, true); err != nil {
 			t.Fatal(err)
 		}
 		var err error
-		last, err = b.Mutate(ctx, r.ID, "task.fixture", func(r *brokerstate.Record) error {
-			r.State, r.FinishedAt = model.StateCancelled, b.Now()
-			r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = fmt.Sprintf("%%%d", i), "tmux", b.Now()
+		last, err = b.Ledger.Mutate(ctx, r.ID, "task.fixture", func(r *brokerstate.Record) error {
+			r.State, r.FinishedAt = model.StateCancelled, b.Ledger.Now()
+			r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = fmt.Sprintf("%%%d", i), "tmux", b.Ledger.Now()
 			return nil
 		})
 		if err != nil {
@@ -526,7 +526,7 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 		t.Fatal("no shared cache was attached")
 	}
 	cache := last.SharedGoCache
-	resource, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResource(ctx, cache.ID)
+	resource, err := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).TaskResource(ctx, cache.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +539,7 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 	}
 	var inventoryReads, processReads int
 	var cwds []string
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		inventoryReads++
 		return session.Inventory{Sessions: []session.Session{{ID: "%other", Backend: session.BackendTmux}}, Sources: map[string]bool{"tmux": true}}
 	}
@@ -572,7 +572,7 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 		}
 	})
 	t.Run("running consumer is not absent", func(t *testing.T) {
-		if _, err := b.Mutate(ctx, last.ID, "task.fixture", func(r *brokerstate.Record) error {
+		if _, err := b.Ledger.Mutate(ctx, last.ID, "task.fixture", func(r *brokerstate.Record) error {
 			r.State, r.FinishedAt = model.StateBriefed, time.Time{}
 			return nil
 		}); err != nil {
@@ -597,7 +597,7 @@ func TestReusedCallbackGroupDoesNotKeepACacheInUseOnDarwin(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	pid := cmd.Process.Pid
-	started := b.LeaderStart(pid)
+	started := b.Dispatch.LeaderStart(pid)
 	if started == 0 || callbackGroupPresence(pid) != "present" {
 		t.Fatal("fixture process group was not observable")
 	}
@@ -631,7 +631,7 @@ func TestHeavyCallbackCanContinueWithAnActiveOverTargetCache(t *testing.T) {
 	entry := filepath.Join("ab", fmt.Sprintf("%064x-d", 1))
 	req := callbackRequest(t, uuid.NewString(), "sh", "-c", `mkdir -p "$GOCACHE/ab"; printf compiled > "$GOCACHE/`+filepath.ToSlash(entry)+`"; printf retained > "$CLAWDLINE_ARTIFACT_DIR/result.txt"; while ! test -e release; do sleep 0.05; done`)
 	req.Dir, req.Intent = project, dispatchsvc.CallbackIntentHeavy
-	if _, err := b.StartCallback(ctx, req); err != nil {
+	if _, err := b.Dispatch.StartCallback(ctx, req); err != nil {
 		t.Fatal(err)
 	}
 	release := func() { _ = os.WriteFile(filepath.Join(project, "release"), nil, 0o600) }
@@ -640,7 +640,7 @@ func TestHeavyCallbackCanContinueWithAnActiveOverTargetCache(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var err error
-		r, _, err = b.Record(ctx, req.TaskID)
+		r, _, err = b.Ledger.Record(ctx, req.TaskID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -654,7 +654,7 @@ func TestHeavyCallbackCanContinueWithAnActiveOverTargetCache(t *testing.T) {
 	}
 	p := taskresource.DefaultPolicy()
 	p.CacheBytes, p.CacheTotal = 1, 1
-	b.Resources.Managed.Policy = func() taskresource.Policy { return p }
+	b.Ledger.Resources.Managed.Policy = func() taskresource.Policy { return p }
 	if err := b.ResourceService().AdmitHeavy(ctx); err != nil {
 		t.Fatal("active callback could not acquire its next compile", err)
 	}
@@ -696,7 +696,7 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 	start := func(dir, script string) brokerstate.Record {
 		req := callbackRequest(t, uuid.NewString(), "sh", "-c", script)
 		req.Dir, req.Intent = dir, dispatchsvc.CallbackIntentHeavy
-		if _, err := b.StartCallback(ctx, req); err != nil {
+		if _, err := b.Dispatch.StartCallback(ctx, req); err != nil {
 			t.Fatal(err)
 		}
 		r := settledWithin(t, b, ctx, req.TaskID, 10*time.Second)
@@ -710,7 +710,7 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 	if first.Callback.GoCacheID == "" || first.Callback.GoCacheID != second.Callback.GoCacheID || first.Callback.CachePath == second.Callback.CachePath || first.Callback.ScratchPath == second.Callback.ScratchPath {
 		t.Fatal("cache sharing crossed scratch boundaries", first.Callback, second.Callback)
 	}
-	resource, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResource(ctx, first.Callback.GoCacheID)
+	resource, err := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).TaskResource(ctx, first.Callback.GoCacheID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -721,16 +721,16 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 	if !b.ResourceService().CallbackMetadataNeeded(ctx, first.ID) {
 		t.Fatal("shared consumer exit proof can expire")
 	}
-	if _, err := b.Resources.Managed.Seal(ctx, resourcesvc.ResourceOwnerScope(), resource.ID); err != nil {
+	if _, err := b.Ledger.Resources.Managed.Seal(ctx, resourcesvc.ResourceOwnerScope(), resource.ID); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := b.Resources.Managed.Plan(ctx, resourcesvc.ResourceOwnerScope(), []string{resource.ID})
+	plan, err := b.Ledger.Resources.Managed.Plan(ctx, resourcesvc.ResourceOwnerScope(), []string{resource.ID})
 	if err != nil || plan.Items[0].Decision.Outcome != "eligible" {
 		t.Fatal(plan, err)
 	}
 	// An unregistered filename is retained. Below-budget shared entries remain
 	// reusable, while all ordinary task caches keep independent ownership.
-	result, err := b.Resources.Managed.Apply(ctx, resourcesvc.ResourceOwnerScope(), plan, uuid.NewString())
+	result, err := b.Ledger.Resources.Managed.Apply(ctx, resourcesvc.ResourceOwnerScope(), plan, uuid.NewString())
 	if err != nil || result.Items[0].Reason != "shared_cache_within_budget" {
 		t.Fatal(result, err)
 	}
@@ -746,14 +746,14 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 	// cannot be made idle by an inspector or by keeping the Root alive.
 	req := callbackRequest(t, uuid.NewString(), "sh", "-c", "sleep 2")
 	req.Dir, req.Intent = project, dispatchsvc.CallbackIntentHeavy
-	if _, err := b.StartCallback(ctx, req); err != nil {
+	if _, err := b.Dispatch.StartCallback(ctx, req); err != nil {
 		t.Fatal(err)
 	}
 	// Acceptance precedes preparation. Protection starts with the durable
 	// cache-consumer link, before the process can use the shared cache.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		current, _, err := b.Record(ctx, req.TaskID)
+		current, _, err := b.Ledger.Record(ctx, req.TaskID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -765,28 +765,28 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	active, err := b.Resources.Managed.Plan(ctx, resourcesvc.ResourceOwnerScope(), []string{resource.ID})
+	active, err := b.Ledger.Resources.Managed.Plan(ctx, resourcesvc.ResourceOwnerScope(), []string{resource.ID})
 	if err != nil || active.Items[0].Decision.Outcome == "eligible" {
 		t.Fatal(active, err)
 	}
-	if _, err := b.Resources.Managed.Apply(ctx, resourcesvc.ResourceOwnerScope(), plan, uuid.NewString()); err == nil {
+	if _, err := b.Ledger.Resources.Managed.Apply(ctx, resourcesvc.ResourceOwnerScope(), plan, uuid.NewString()); err == nil {
 		t.Fatal("stale consumer plan accepted")
 	}
 	denied := taskresources.Scope{Actor: "future-bot", Project: t.TempDir(), Inspect: true, Reclaim: true}
-	if _, err := b.Resources.Managed.Plan(ctx, denied, []string{resource.ID}); err == nil {
+	if _, err := b.Ledger.Resources.Managed.Plan(ctx, denied, []string{resource.ID}); err == nil {
 		t.Fatal("cross-project cache inspection allowed")
 	}
 	settledWithin(t, b, ctx, req.TaskID, 10*time.Second)
 	// The original scratch floor remains independent of cache eviction.
-	rows, _, _ := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResourcesByOwnerPage(ctx, "task", first.ID, "")
+	rows, _, _ := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).TaskResourcesByOwnerPage(ctx, "task", first.ID, "")
 	for _, row := range rows {
 		if row.Class != taskresource.Cache {
 			continue
 		}
-		if _, err := b.Resources.Managed.Seal(ctx, resourcesvc.ResourceOwnerScope(), row.ID); err != nil {
+		if _, err := b.Ledger.Resources.Managed.Seal(ctx, resourcesvc.ResourceOwnerScope(), row.ID); err != nil {
 			t.Fatal(err)
 		}
-		p, err := b.Resources.Managed.Plan(ctx, resourcesvc.ResourceOwnerScope(), []string{row.ID})
+		p, err := b.Ledger.Resources.Managed.Plan(ctx, resourcesvc.ResourceOwnerScope(), []string{row.ID})
 		if err != nil || p.Items[0].Decision.Outcome != "eligible" {
 			t.Fatal(p, err)
 		}
@@ -795,7 +795,7 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 
 func attachTestSharedGoCache(b *Broker, ctx context.Context, r brokerstate.Record, beforeStart bool) (brokerstate.Record, error) {
 	updated := r
-	next, err := b.ResourceService().AttachSharedGoCache(ctx, resourceTask(r), beforeStart, resourceMutator(b.TaskLedger, &updated))
+	next, err := b.ResourceService().AttachSharedGoCache(ctx, resourceTask(r), beforeStart, resourceMutator(b.Ledger, &updated))
 	if next.ID == "" {
 		return brokerstate.Record{}, err
 	}

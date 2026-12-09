@@ -28,7 +28,7 @@ func TestABotAgentCallbackWakesTheBot(t *testing.T) {
 	req := callbackRequest(t, id, "sh", "-c", "while [ ! -f release ]; do sleep 0.05; done")
 	req.Dir = current.Project.Directory
 	req.Root = model.RootRef{SessionID: botConversation, Assistant: "codex"}
-	out, err := b.StartCallback(ctx, req)
+	out, err := b.Dispatch.StartCallback(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,15 +57,15 @@ func TestABotAgentWhoseTurnEndedOrAnUnknownConversationCannotStartACallback(t *t
 	req := callbackRequest(t, "c0000000-0000-4000-8000-0000000000b2", "true")
 	req.Dir = current.Project.Directory
 	req.Root = model.RootRef{SessionID: "20000000-0000-4000-8000-000000000099", Assistant: "codex"}
-	if _, err := b.StartCallback(ctx, req); refusalCode(err) != "root_unresolved" {
+	if _, err := b.Dispatch.StartCallback(ctx, req); refusalCode(err) != "root_unresolved" {
 		t.Fatalf("unknown conversation answered %v", err)
 	}
 	current.ActiveTurnID = ""
 	req.Root.SessionID = botConversation
-	if _, err := b.StartCallback(ctx, req); refusalCode(err) != "bot_turn_ended" {
+	if _, err := b.Dispatch.StartCallback(ctx, req); refusalCode(err) != "bot_turn_ended" {
 		t.Fatalf("ended turn answered %v", err)
 	}
-	rows, _, _ := b.Records(ctx)
+	rows, _, _ := b.Ledger.Records(ctx)
 	if len(rows) != 0 {
 		t.Fatalf("a refusal made %d task(s)", len(rows))
 	}
@@ -155,12 +155,12 @@ func TestBotCallbackAuthorizationMatrix(t *testing.T) {
 			req := callbackRequest(t, dispatchsvc.NewUUID(), "true")
 			req.Dir = tc.dir
 			req.Root = model.RootRef{SessionID: botConversation, Assistant: "codex"}
-			if _, err := b.StartCallback(ctx, req); refusalCode(err) != tc.wantCode {
+			if _, err := b.Dispatch.StartCallback(ctx, req); refusalCode(err) != tc.wantCode {
 				t.Fatalf("got %v, want %s", err, tc.wantCode)
 			}
 		})
 	}
-	if rows, _, _ := b.Records(ctx); len(rows) != 0 {
+	if rows, _, _ := b.Ledger.Records(ctx); len(rows) != 0 {
 		t.Fatalf("refusals created %d callback task(s)", len(rows))
 	}
 
@@ -176,7 +176,7 @@ func TestBotCallbackAuthorizationMatrix(t *testing.T) {
 		req := callbackRequest(t, id, "true")
 		req.Dir = tc.raw
 		req.Root = model.RootRef{SessionID: botConversation, Assistant: "codex"}
-		started, err := b.StartCallback(ctx, req)
+		started, err := b.Dispatch.StartCallback(ctx, req)
 		if err != nil {
 			t.Fatalf("allowed dir %q refused: %v", tc.raw, err)
 		}
@@ -185,14 +185,14 @@ func TestBotCallbackAuthorizationMatrix(t *testing.T) {
 				started.Record.ProjectDir, started.Record.Callback.Dir, tc.canonical)
 		}
 		// Exact retry with the same id replays cleanly.
-		replay, err := b.StartCallback(ctx, req)
+		replay, err := b.Dispatch.StartCallback(ctx, req)
 		if err != nil || !replay.Replayed {
 			t.Fatalf("same-id replay failed: %+v %v", replay, err)
 		}
 		// Different command with the same id is rejected instead of silently replaying.
 		conflict := req
 		conflict.Argv = []string{"false"}
-		if _, err := b.StartCallback(ctx, conflict); refusalCode(err) != "callback_conflict" {
+		if _, err := b.Dispatch.StartCallback(ctx, conflict); refusalCode(err) != "callback_conflict" {
 			t.Fatalf("conflicting replay got %v, want callback_conflict", err)
 		}
 		if r := settledWithin(t, b, ctx, id, 10*time.Second); r.State != model.StateSuccess {
@@ -233,7 +233,7 @@ func TestBotCallbackRequiresMatchingActiveTurnFenceAndLifetime(t *testing.T) {
 			req := callbackRequest(t, dispatchsvc.NewUUID(), "true")
 			req.Dir = current.Project.Directory
 			req.Root = model.RootRef{SessionID: botConversation, Assistant: "codex"}
-			if _, err := b.StartCallback(ctx, req); refusalCode(err) != "bot_turn_ended" {
+			if _, err := b.Dispatch.StartCallback(ctx, req); refusalCode(err) != "bot_turn_ended" {
 				t.Fatalf("got %v, want bot_turn_ended", err)
 			}
 		})

@@ -75,11 +75,11 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 		if !daemonports.DecodeClosed(w, r, &body, "request_id", "requester_session_id", "target_session_id", "reason", "wake_condition") {
 			return
 		}
-		if _, err := s.runtime.Broker.LiveRootSession(ctx, body.Requester); err != nil {
+		if _, err := s.runtime.Broker.Sessions.LiveRootSession(ctx, body.Requester); err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		row, err := s.runtime.Broker.RequestPause(ctx, beatsvc.PauseRequest{ID: body.RequestID, Requester: body.Requester,
+		row, err := s.runtime.Broker.Beat.RequestPause(ctx, beatsvc.PauseRequest{ID: body.RequestID, Requester: body.Requester,
 			Target: body.Target, Reason: body.Reason, WakeCondition: body.WakeCondition})
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
@@ -105,13 +105,13 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 	var row ledger.PauseRow
 	switch action {
 	case "observed", "safe", "resumed":
-		if _, err = s.runtime.Broker.LiveRootSession(ctx, body.Session); err != nil {
+		if _, err = s.runtime.Broker.Sessions.LiveRootSession(ctx, body.Session); err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		row, err = s.runtime.Broker.PauseReceipt(ctx, id, body.Session, action)
+		row, err = s.runtime.Broker.Beat.PauseReceipt(ctx, id, body.Session, action)
 	case "wake", "retry":
-		if _, err := s.runtime.Broker.LiveRootSession(ctx, body.Session); err != nil {
+		if _, err := s.runtime.Broker.Sessions.LiveRootSession(ctx, body.Session); err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
@@ -129,9 +129,9 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "wake" {
-			row, err = s.runtime.Broker.WakePause(ctx, id, body.Session)
+			row, err = s.runtime.Broker.Beat.WakePause(ctx, id, body.Session)
 		} else {
-			row, err = s.runtime.Broker.RetryPauseDelivery(ctx, id)
+			row, err = s.runtime.Broker.Beat.RetryPauseDelivery(ctx, id)
 		}
 	default:
 		httptransport.WriteNoSuchRoute(w, r)

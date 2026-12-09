@@ -20,7 +20,7 @@ import (
 func TestProjectAssistantArtifactRename(t *testing.T) {
 	f := libraryUIFixture(t)
 	ctx := context.Background()
-	repo := store.New(f.s.store.ProjectAssistantDatabase())
+	repo := store.New(f.s.Store.ProjectAssistantDatabase())
 	before, err := repo.Export(ctx, f.key)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestProjectAssistantArtifactRenameCloud(t *testing.T) {
 	if !answer.OK() {
 		t.Fatalf("Cloud rename %d %s", answer.Status, answer.Payload)
 	}
-	x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}

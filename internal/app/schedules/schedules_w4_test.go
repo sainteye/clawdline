@@ -135,7 +135,7 @@ func newW4(t *testing.T) *w4Fixture {
 		now: time.Date(2026, 9, 18, 9, 0, 30, 0, time.UTC)}
 	f.b = orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestBrokerRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 			Dir:       dir,
 			Clock:     f.at,
@@ -147,7 +147,7 @@ func newW4(t *testing.T) *w4Fixture {
 		},
 	})
 	f.book = &ScheduleBook{
-		Store: schedulestore.New(st.DB()), Broker: f.b, Now: f.at, Location: time.UTC,
+		Store: schedulestore.New(st.DB()), Broker: f.b.Dispatch, Now: f.at, Location: time.UTC,
 		IsDirectory: func(p string) bool {
 			info, err := os.Stat(p)
 			return err == nil && info.IsDir()
@@ -186,14 +186,14 @@ func (f *w4Fixture) dispatch(t *testing.T, id string, claims []string) (dispatch
 		"title": "owned", "instructions": "do the owned thing", "claims": claims,
 		"root": map[string]any{"session_id": w4Root, "assistant": "claude", "label": "the root"},
 	})
-	dir := f.b.Resources.Tasks.Path(id)
+	dir := f.b.Ledger.Resources.Tasks.Path(id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "task.json"), brief, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return f.b.Dispatch(context.Background(), dispatchsvc.DispatchRequest{
+	return f.b.Dispatch.Dispatch(context.Background(), dispatchsvc.DispatchRequest{
 		TaskID: id, Secret: strings.Repeat("ab", 32)})
 }
 
@@ -252,7 +252,7 @@ func TestAScheduledRunAndADispatchedTaskRefuseEachOther(t *testing.T) {
 	}
 
 	// The other way round: a live run holds its claims against a dispatch.
-	if _, err := f.b.Settle(ctx, owned, model.StateSuccess, "", nil); err != nil {
+	if _, err := f.b.Dispatch.Settle(ctx, owned, model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if reply := f.book.Run(ctx, blocked); !reply.OK() {
@@ -284,7 +284,7 @@ func TestAScheduledRunHasItsOwnSecretBriefingAndClock(t *testing.T) {
 		t.Fatalf("run: %d %s %s", reply.Status, reply.Code, reply.Message)
 	}
 	taskID, _ := reply.Body["task_id"].(string)
-	record, _, err := f.b.Record(ctx, taskID)
+	record, _, err := f.b.Ledger.Record(ctx, taskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,18 +294,18 @@ func TestAScheduledRunHasItsOwnSecretBriefingAndClock(t *testing.T) {
 	}
 
 	line := f.term.lineFor(record.ChildTerminalID)
-	_, secret, err := taskdir.LoadCredential(f.b.Resources.Tasks.Path(taskID))
+	_, secret, err := taskdir.LoadCredential(f.b.Ledger.Resources.Tasks.Path(taskID))
 	if err != nil || secret == "" || !strings.Contains(line, taskID) || strings.Contains(line, secret) {
 		t.Fatal("the dispatch did not keep the credential separate from the first input")
 	}
-	if _, _, err := f.b.Authenticate(ctx, taskID, secret); err != nil {
+	if _, _, err := f.b.Ledger.Authenticate(ctx, taskID, secret); err != nil {
 		t.Fatalf("the local credential does not authenticate its own task: %v", err)
 	}
-	if _, _, err := f.b.Authenticate(ctx, taskID, strings.Repeat("0", 64)); err == nil {
+	if _, _, err := f.b.Ledger.Authenticate(ctx, taskID, strings.Repeat("0", 64)); err == nil {
 		t.Fatal("any secret authenticates the run") // the control: the check can say no
 	}
 
-	brief, err := os.ReadFile(filepath.Join(f.b.Resources.Tasks.Path(taskID), "CHILD.md"))
+	brief, err := os.ReadFile(filepath.Join(f.b.Ledger.Resources.Tasks.Path(taskID), "CHILD.md"))
 	if err != nil {
 		t.Fatalf("no CHILD.md: %v", err)
 	}
@@ -368,11 +368,11 @@ func TestARunThatNeverReportsTimesOutAndFreesItsSchedule(t *testing.T) {
 
 	// Day 3: the broker's beat runs the run's own clock first.
 	f.set(f.at().Add(24 * time.Hour))
-	pass := f.b.Pass(ctx)
+	pass := f.b.Beat.Pass(ctx)
 	if pass.TimedOut != 1 {
 		t.Fatalf("the broker's pass timed out %d task(s), want the run", pass.TimedOut)
 	}
-	ended, _, err := f.b.Record(ctx, first)
+	ended, _, err := f.b.Ledger.Record(ctx, first)
 	if err != nil || ended.State != model.StateTimeout || ended.Result != nil {
 		t.Fatalf("the run ended as %q (result %v, err %v)", ended.State, ended.Result, err)
 	}
@@ -427,7 +427,7 @@ func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 	f := newW4(t)
 	_ = f.st.Close()
 	f.dir, f.st = dir, st
-	f.b.Store, f.b.Resources.Tasks, f.b.Dir = store.NewBrokerStore(st), taskdir.New(dir), dir
+	f.b.Ledger.Store, f.b.Ledger.Resources.Tasks, f.b.Ledger.Dir = newTestBrokerRepos(st), taskdir.New(dir), dir
 	f.book.Store = schedulestore.New(st.DB())
 	t.Cleanup(func() { _ = st.Close() })
 	id := f.schedule(t, "5c000005-0000-4000-8000-000000000005", "old store", map[string]any{"timeout_minutes": 1})
@@ -435,7 +435,7 @@ func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 		t.Fatalf("run: %d %s %s", reply.Status, reply.Code, reply.Message)
 	}
 	f.set(f.at().Add(2 * time.Minute))
-	if p := f.b.Pass(context.Background()); p.TimedOut != 1 {
+	if p := f.b.Beat.Pass(context.Background()); p.TimedOut != 1 {
 		t.Fatalf("pass: %+v", p)
 	}
 	check, err := sql.Open("sqlite", filepath.Join(dir, sqlitedb.DBFile))
@@ -461,7 +461,7 @@ func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 func TestAFullMachineHandsTheOccurrenceBack(t *testing.T) {
 	f := newW4(t)
 	ctx := context.Background()
-	f.b.MaxChildren = 1 // four children on the machine
+	f.b.Dispatch.MaxChildren = 1 // four children on the machine
 	fill := []string{}
 	for i := 0; i < 4; i++ {
 		id := f.schedule(t, fmt.Sprintf("5c00001%d-0000-4000-8000-000000000000", i), fmt.Sprintf("filler %d", i), nil)
@@ -477,10 +477,23 @@ func TestAFullMachineHandsTheOccurrenceBack(t *testing.T) {
 	if runs := f.runs(t, id); len(runs) != 0 {
 		t.Fatalf("a refused run stayed linked: %+v", runs)
 	}
-	if _, err := f.b.Settle(ctx, fill[0], model.StateSuccess, "", nil); err != nil {
+	if _, err := f.b.Dispatch.Settle(ctx, fill[0], model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if p := f.book.Beat(ctx); p.Due != 1 || p.Fired != 1 {
 		t.Fatalf("with room again, the same occurrence: %+v", p)
+	}
+}
+
+func newTestBrokerRepos(st *store.Store) *brokerstate.StoreRepos {
+	if st == nil {
+		return nil
+	}
+	bs := store.NewBrokerStore(st)
+	return &brokerstate.StoreRepos{
+		Events: bs.Store, Tasks: bs.Tasks, Notices: bs.Notices, Coord: bs.Coord,
+		Outbox: bs.Outbox, Receipts: bs.Receipts, Handovers: bs.Handovers, Resources: bs.Resources,
+		SessionBoards: bs.SessionBoards, SessionPauses: bs.Sessions, Launches: bs.Launches,
+		WorkBoard: bs.WorkBoard, WorkItems: bs.WorkItems, Todos: bs.Workflow, Workflow: bs.Workflow,
 	}
 }

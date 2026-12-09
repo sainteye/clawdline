@@ -55,13 +55,13 @@ func TestAChildWithITermAndTmuxIsATmuxPaneShownInATab(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			waitForViewerLane(t)
 			b, ctx := newTestBroker(t)
-			b.Clock = steppingClock(time.Date(2026, 10, 2, 6, 0, 0, 0, time.UTC), 10*time.Second)
+			b.Ledger.Clock = steppingClock(time.Date(2026, 10, 2, 6, 0, 0, 0, time.UTC), 10*time.Second)
 			launcher := &viewedLauncher{recordingLauncher: recordingLauncher{pane: "%82"}, tabErr: tabErr,
 				done: make(chan struct{})}
-			b.Launcher = launcher
+			b.Host.Launcher = launcher
 			keys := &typedKeys{}
 			termIO(b).OnType = keys.Type
-			b.Live = func(context.Context) []session.Session {
+			b.Host.Live = func(context.Context) []session.Session {
 				return []session.Session{
 					{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 					{ID: "%82", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
@@ -73,8 +73,8 @@ func TestAChildWithITermAndTmuxIsATmuxPaneShownInATab(t *testing.T) {
 				return screen(t, "codex-composer"), id == "%82"
 			}
 			id := "c9000003-0000-4000-8000-000000000003"
-			writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex", "permission_mode": "full"})
-			out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+			writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": "codex", "permission_mode": "full"})
+			out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 			if err != nil {
 				t.Fatal(err)
 			}

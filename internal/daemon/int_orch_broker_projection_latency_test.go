@@ -69,7 +69,7 @@ func intOrchBrokerProjectionFixture(t testing.TB, count int) (*Server, string) {
 	if err := st.Tasks.Broker.SaveBrokerTask(ctx, ledger.BrokerRow{ID: live.ID, Project: repo, Repository: repo, Assistant: live.Assistant, State: string(live.State), CreatedAt: live.CreatedAt, Record: raw}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if records, bad, err := broker.Records(ctx); err != nil || len(records) != count+1 || len(bad) != 0 {
+	if records, bad, err := broker.Ledger.Records(ctx); err != nil || len(records) != count+1 || len(bad) != 0 {
 		t.Fatalf("fixture records=%d unreadable=%d err=%v", len(records), len(bad), err)
 	}
 	return s, repo

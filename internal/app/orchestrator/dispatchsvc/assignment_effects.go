@@ -39,7 +39,7 @@ func (b *Coordination) RunAssistantRootDelivered(ctx context.Context, e ledger.E
 		return botsvc.RootOpenerEffectError(err, b.tasks.Now().Sub(e.CreatedAt))
 	}
 	if p.ID != "" {
-		events, err := b.tasks.Store.LatestEvents(ctx, "session.delivered", []string{p.Terminal})
+		events, err := b.tasks.Store.Events.LatestEvents(ctx, "session.delivered", []string{p.Terminal})
 		if err != nil {
 			return outboxsvc.Result{DeferErr: err}
 		}

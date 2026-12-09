@@ -66,7 +66,7 @@ func browserTestBroker(t *testing.T, dir string, live ...session.Session) *orche
 	t.Cleanup(func() { _ = st.Close() })
 	return orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 		},

@@ -183,7 +183,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 	ag.BindRuntime(antigravity.Runtime{
 		Store:             srv.store,
 		RegisteredProject: srv.integrations.registeredProjectPath,
-		Language:          broker.SessionLanguage,
+		Language:          broker.Host.SessionLanguage,
 		Title:             title, GeminiQuota: quota, Memory: memory,
 	})
 	projectOps.BindRuntime(srv.projects.runtime())

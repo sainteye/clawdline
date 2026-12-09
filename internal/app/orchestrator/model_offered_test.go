@@ -17,18 +17,18 @@ func TestADispatchWhoseModelIsNotOfferedIsRefusedBeforeAnythingOpens(t *testing.
 	b, ctx := newTestBroker(t)
 	id := "b7000000-0000-4000-8000-000000000042"
 	launcher := &hangUpLauncher{openingLauncher: openingLauncher{pane: "%42"}, hangUp: func() {}}
-	b.Launcher = launcher
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Launcher = launcher
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
 	}
 	b.testSettings().OnDefaultModel = func(string) string { return "synthetic-gone-high" }
 	asked := ""
-	b.ModelOffered = func(assistant, model string) (bool, []string) {
+	b.Dispatch.ModelOffered = func(assistant, model string) (bool, []string) {
 		asked = assistant + " " + model
 		return false, []string{"synthetic-neon", "synthetic-argon"}
 	}
-	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": string(session.AssistantClaude)})
-	_, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": string(session.AssistantClaude)})
+	_, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	var r orchmodel.Refusal
 	if !errors.As(err, &r) || r.Code != "model_not_offered" || r.Extra["model"] != "synthetic-gone-high" ||
 		!slices.Equal(r.Extra["available"].([]string), []string{"synthetic-neon", "synthetic-argon"}) {
@@ -37,20 +37,20 @@ func TestADispatchWhoseModelIsNotOfferedIsRefusedBeforeAnythingOpens(t *testing.
 	if asked != "claude synthetic-gone-high" {
 		t.Fatalf("asked %q", asked)
 	}
-	if _, _, err := b.Record(ctx, id); !isNotFound(err) || launcher.opened != 0 {
+	if _, _, err := b.Ledger.Record(ctx, id); !isNotFound(err) || launcher.opened != 0 {
 		t.Fatalf("a refused dispatch left a record (%v) or opened %d tabs", err, launcher.opened)
 	}
 
 	// An offered model, or no list to check against, admits the dispatch.
-	b.ModelOffered = func(string, string) (bool, []string) { return true, nil }
+	b.Dispatch.ModelOffered = func(string, string) (bool, []string) { return true, nil }
 	termIO(b).OnType = func(context.Context, string, string) error { return nil }
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: launcher.pane, Assistant: session.AssistantClaude},
 		}
 	}
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil || out.Record.State != orchmodel.StateSpawning || launcher.opened != 1 {
 		t.Fatalf("offered model: state=%v error=%v opened=%d", out.Record.State, err, launcher.opened)
 	}

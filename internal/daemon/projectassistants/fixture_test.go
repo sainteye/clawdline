@@ -44,6 +44,8 @@ const (
 
 type testService struct {
 	*runtimeState
+	hostRuntime
+	networkHTTP
 	botHTTP
 	charterHTTP
 	capacityHTTP
@@ -70,7 +72,7 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 	s := New(cfg)
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projectadapter.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(cfg.Dir), Git: git.New()},
 		},
 	})
@@ -79,7 +81,7 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 		Thumbs: artifacts.NewThumbnailCache(int(httptransport.CapacityLimit(capacity.CacheImageThumbs))),
 	})
 	state := s.runtimeState
-	return &testService{Service: s, runtimeState: state, botHTTP: botHTTP{state}, charterHTTP: charterHTTP{state}, capacityHTTP: capacityHTTP{state}, t: t}, nil
+	return &testService{Service: s, runtimeState: state, hostRuntime: hostRuntime{state}, networkHTTP: networkHTTP{state}, botHTTP: botHTTP{state}, charterHTTP: charterHTTP{state}, capacityHTTP: capacityHTTP{state}, t: t}, nil
 }
 
 func (s *testService) router(modules ...httptransport.RouteModule) http.Handler {
@@ -109,7 +111,7 @@ func (s *testService) Handler() http.Handler {
 // provisioning on their own router. All Bot routes go through NewRouter.
 func (s *testService) coreHandler() http.Handler {
 	s.coreOnce.Do(func() {
-		projects, err := projectsops.New(projectsops.Options{StateDir: s.cfg.Dir, Icons: s.icons})
+		projects, err := projectsops.New(projectsops.Options{StateDir: s.cfg.Dir, Icons: s.Icons})
 		if err != nil {
 			s.t.Fatal(err)
 		}
@@ -124,15 +126,15 @@ func (s *testService) coreHandler() http.Handler {
 			httptransport.WithRouteModule(observe),
 		)
 
-		s.coreBroker = coordination.NewBroker(s.store, s.cfg.Dir, s.cfg.Port, func(b *orchestrator.Broker) {
+		s.coreBroker = coordination.NewBroker(s.Store, s.cfg.Dir, s.cfg.Port, func(b *orchestrator.Broker) {
 			b.Bots.BotHost = botsvc.BotLifecycleHostFuncs[brokerstate.Record]{OnBotAgent: s.BrokerBotAgent}
 			b.Bots.CallbackDaemonEnv = func() map[string]string { return daemonports.CallbackDaemonEnv(s.cfg) }
 		})
 		s.t.Cleanup(func() { _ = s.coreBroker.ResourceService().Close() })
-		coordination.BindRuntime(orchestratorhttp.Runtime{Broker: s.coreBroker, Store: s.store, StateDir: s.cfg.Dir})
-		settings.BindRuntime(configops.Runtime{Store: s.store, SetMachineSettings: s.SetProjectAssistantSettings})
-		projects.BindRuntime(daemonports.ProjectsOpsRuntime{Store: s.store})
-		observe.BindRuntime(observability.Runtime{Store: func() *store.Store { return s.store }})
+		coordination.BindRuntime(orchestratorhttp.Runtime{Broker: s.coreBroker, Store: s.Store, StateDir: s.cfg.Dir})
+		settings.BindRuntime(configops.Runtime{Store: s.Store, SetMachineSettings: s.SetProjectAssistantSettings})
+		projects.BindRuntime(daemonports.ProjectsOpsRuntime{Store: s.Store})
+		observe.BindRuntime(observability.Runtime{Store: func() *store.Store { return s.Store }})
 		observe.Capacity().BindRuntime(daemonports.ObservabilityCapacityRuntime{Diagnostics: core.PopulateDiagnostics})
 		s.RecentPlaces = func(context.Context) []projectadapter.Place { return projects.ListProjectPlaces(nil, 40) }
 		s.startCapacity = observe.Capacity().StartCapacity
@@ -153,7 +155,7 @@ func (s *testService) CloudCredentials() (local, machine string, err error) {
 
 func (s *testService) mountBrowser() {
 	b := browser.New(s.cfg)
-	b.BindRuntime(browser.Runtime{Broker: s.broker, Store: s.store, BotTarget: s.ResolveBrowserBotTarget, OwnerBot: s.BrowserOwnerBot})
+	b.BindRuntime(browser.Runtime{Broker: s.Broker, Store: s.Store, BotTarget: s.ResolveBrowserBotTarget, OwnerBot: s.BrowserOwnerBot})
 	s.Browser = b
 	s.modules = append(s.modules, b)
 }
@@ -193,8 +195,8 @@ func paneService(t *testing.T, p *pane) *testService {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.store.Close() })
-	s.broker.Live = func(context.Context) []session.Session {
+	t.Cleanup(func() { _ = s.Store.Close() })
+	s.Broker.Host.Live = func(context.Context) []session.Session {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return []session.Session{p.s}
@@ -214,7 +216,7 @@ func entry(t *testing.T, d contract.CapacityDiagnostics, name string) contract.C
 }
 
 func (s *testService) workV2() *core.WorkSystemV2 {
-	return core.NewWorkSystemV2WithRepository(daemonports.NewWorkV2Repository(s.store))
+	return core.NewWorkSystemV2WithRepository(daemonports.NewWorkV2Repository(s.Store))
 }
 
 func codeOf(t *testing.T, rec *httptest.ResponseRecorder) string {

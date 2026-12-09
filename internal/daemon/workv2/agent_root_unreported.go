@@ -42,7 +42,7 @@ func (s *automaticClose) SweepRootReminders(ctx context.Context, rows []session.
 			terminals = append(terminals, row.ID)
 		}
 	}
-	roots, err := botsvc.RootAssignmentsForTerminals(ctx, s.ports.Broker.RootSweepJournal(), terminals)
+	roots, err := botsvc.RootAssignmentsForTerminals(ctx, s.ports.Broker.Ledger.RootSweepJournal(), terminals)
 	if err != nil {
 		log.Printf("Bot Root reminders: assignment inventory unavailable: %v", err)
 		return
@@ -57,7 +57,7 @@ func (s *automaticClose) SweepRootReminders(ctx context.Context, rows []session.
 		}
 		row := live[a.Executor.TerminalID]
 		start := time.Unix(a.BriefedAt, 0)
-		if !botsvc.RootExecutorMatchesWithProcessStart(a, row, s.ports.Broker.ProcessStartTime) {
+		if !botsvc.RootExecutorMatchesWithProcessStart(a, row, s.ports.Broker.Host.ProcessStartTime) {
 			continue
 		}
 		var idleSince time.Time
@@ -132,7 +132,7 @@ func (s *automaticClose) SweepRootReminders(ctx context.Context, rows []session.
 				d.DevVersion = evidence.version
 			}
 		}
-		if err := botsvc.RecordRootReminder(ctx, s.ports.Broker.RootSweepJournal(), s.ports.Broker.Now, d); err != nil {
+		if err := botsvc.RecordRootReminder(ctx, s.ports.Broker.Ledger.RootSweepJournal(), s.ports.Broker.Ledger.Now, d); err != nil {
 			log.Printf("Bot Root %s reminder receipt: %v", c.assignment.ID, err)
 		}
 	}

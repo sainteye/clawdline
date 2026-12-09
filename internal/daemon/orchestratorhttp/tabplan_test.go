@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -67,7 +68,7 @@ func TestTheTabPlanNamesThisTasksRule(t *testing.T) {
 	}
 	answers := map[contract.BrokerTabRule]bool{}
 	for _, c := range cases {
-		tab := brokerTab(brokerWith(c.linger).TabPolicy(context.Background(), c.r))
+		tab := brokerTab(brokerWith(c.linger).Beat.TabPolicy(context.Background(), c.r))
 		if tab.Applied == nil {
 			t.Errorf("%s: a task that ended carries no rule", c.name)
 			continue
@@ -97,7 +98,7 @@ func TestTheTabPlanNamesThisTasksRule(t *testing.T) {
 // guess. A key that is absent is checked on the bytes, because that is what a
 // reader gets.
 func TestARunningTasksTabPlanNamesNoRuleYet(t *testing.T) {
-	tab := brokerTab(brokerWith(3*time.Minute).TabPolicy(context.Background(),
+	tab := brokerTab(brokerWith(3*time.Minute).Beat.TabPolicy(context.Background(),
 		brokerstate.Record{State: model.StateBriefed, ChildTerminalID: "%1"}))
 	raw, err := json.Marshal(tab)
 	if err != nil {
@@ -150,7 +151,7 @@ func TestTheTabRulesAndTheContractNameTheSameRules(t *testing.T) {
 			for _, end := range ends {
 				r := shape
 				r.State = end
-				tab := brokerTab(b.TabPolicy(context.Background(), r))
+				tab := brokerTab(b.Beat.TabPolicy(context.Background(), r))
 				for _, e := range append(tab.Ends, *tab.Applied) {
 					reached[e.Rule] = true
 				}
@@ -199,7 +200,7 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 
 	s := New(Runtime{Broker: orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 		},
 		Host: brokerstate.SessionHost{

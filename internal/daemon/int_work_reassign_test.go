@@ -3,6 +3,7 @@ package daemon
 import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 import (
@@ -13,7 +14,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -45,11 +45,11 @@ func intWorkReassignServer(t *testing.T) (*intWorkFixture, *intWorkTwoPanes, app
 	two := &intWorkTwoPanes{intWorkPane: p, other: session.Session{ID: "%5", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		CWD: p.s.CWD, ConversationID: "10000000-0000-4000-8000-000000000005", State: session.StateIdle}}
 	hosts := []ports.TerminalHost{two}
-	dir := s.broker.Dir
+	dir := s.broker.Ledger.Dir
 	s.ConfigureInventory(app.Inventory{Terminals: hosts, Screen: two})
 	*s.broker = *orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(s.store),
+			Store:     daemonports.NewBrokerStoreRepos(s.store),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},

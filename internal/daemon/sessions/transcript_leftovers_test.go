@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -35,13 +36,13 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 	dir := t.TempDir()
 	b := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
 	})
 	s := newMediaTestService(t)
-	s.runtime.Media.TaskRecord = b.Record
+	s.runtime.Media.TaskRecord = b.Ledger.Record
 	ctx := context.Background()
 
 	settle := func(id string, leftovers []work.Leftover) brokerstate.Record {
@@ -55,7 +56,7 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 			Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}
-		out, err := b.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{
+		out, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{
 			Status: "success", Summary: "done", Leftovers: leftovers})
 		if err != nil {
 			t.Fatal(err)
@@ -69,7 +70,7 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 	withLeft := settle("t-left", left)
 	other := settle("t-other", []work.Leftover{{Title: "Another task's leftover is recorded"}})
 
-	wire, err := b.NoticeWire(ctx, withLeft)
+	wire, err := b.Beat.NoticeWire(ctx, withLeft)
 	if err != nil {
 		t.Fatal(err)
 	}

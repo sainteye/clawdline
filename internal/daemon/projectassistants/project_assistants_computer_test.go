@@ -97,10 +97,10 @@ func (c *stubComputerService) IsLive(actor computer.Actor) bool {
 		c.mu.Unlock()
 		return check != nil && check(actor)
 	}
-	if actor.Kind == computer.ActorSession && c.s.broker != nil {
+	if actor.Kind == computer.ActorSession && c.s.Broker != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		sess, err := c.s.broker.LiveSession(ctx, actor.ID)
+		sess, err := c.s.Broker.LiveSession(ctx, actor.ID)
 		if err != nil {
 			return false
 		}
@@ -165,7 +165,7 @@ func newComputerFixture(t *testing.T) *computerFixture {
 	}
 	p := &pane{s: live}
 	s := paneService(t, p)
-	s.broker.Live = func(context.Context) []session.Session {
+	s.Broker.Host.Live = func(context.Context) []session.Session {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return []session.Session{p.s}

@@ -57,13 +57,13 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 	t.Cleanup(func() { st.Close() })
 	b := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
 	})
 	s := New(dir)
-	s.BindRuntime(Runtime{Store: st, Broker: b})
+	s.BindRuntime(Runtime{Store: st, Broker: daemonports.NewWorkBroker(b)})
 	fixture := newWorkFixture(t, dir, s)
 	ctx := t.Context()
 	const conversation = "10000000-0000-4000-8000-000000000004"
@@ -77,7 +77,7 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 		Record: body}, nil); err != nil {
 		t.Fatal(err)
 	}
-	done, err := b.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: "done"})
+	done, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: "done"})
 	if err != nil || done.Notice == nil {
 		t.Fatalf("settle: %v %+v", err, done.Notice)
 	}
@@ -106,11 +106,11 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 	c := got.Completions[0]
 	if c.TaskID != id || c.Title != "the relay reconnects" || c.State != string(model.StateSuccess) ||
 		c.NoticeID != done.Notice.ID || c.NoticeState != string(model.NoticePending) ||
-		c.ResultPath != b.ResultPath(id) || c.AckPath != "/v1/orchestrator/tasks/"+id+"/completion/ack" {
+		c.ResultPath != b.Beat.ResultPath(id) || c.AckPath != "/v1/orchestrator/tasks/"+id+"/completion/ack" {
 		t.Fatalf("the listed completion: %+v", c)
 	}
 
-	if _, err := b.Acknowledge(ctx, id, done.Notice.ID); err != nil {
+	if _, err := b.Beat.Acknowledge(ctx, id, done.Notice.ID); err != nil {
 		t.Fatal(err)
 	}
 	if after := read(); after.Unknown || len(after.Completions) != 0 {

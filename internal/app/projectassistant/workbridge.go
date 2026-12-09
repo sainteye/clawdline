@@ -256,7 +256,7 @@ func (b *BrokerWorkBridge) SyncRootOpening(ctx context.Context, id string) error
 }
 
 func (b *BrokerWorkBridge) syncRootOpening(ctx context.Context, id string) (pa.WorkLink, error) {
-	a, err := b.o.Broker.RootAssignmentByID(ctx, id)
+	a, err := b.o.Broker.Coordination.RootAssignmentByID(ctx, id)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -268,7 +268,7 @@ func (b *BrokerWorkBridge) syncRootOpening(ctx context.Context, id string) (pa.W
 		return pa.WorkLink{}, err
 	}
 	unlock := b.lockProjection(a.BotOwner.Fence.Key)
-	a, err = b.o.Broker.RootAssignmentByID(ctx, id)
+	a, err = b.o.Broker.Coordination.RootAssignmentByID(ctx, id)
 	if err != nil {
 		unlock()
 		return pa.WorkLink{}, err
@@ -305,7 +305,7 @@ func (b *BrokerWorkBridge) syncRootOpening(ctx context.Context, id string) (pa.W
 // the Root's report as its result message, so the ordinary completion turn
 // can quote it. It is the host's AssistantRootDelivered step, never a route.
 func (b *BrokerWorkBridge) SyncRootDelivery(ctx context.Context, d botsvc.AssistantRootDelivery) (pa.WorkLink, error) {
-	a, err := b.o.Broker.RootAssignmentByID(ctx, d.AssignmentID)
+	a, err := b.o.Broker.Coordination.RootAssignmentByID(ctx, d.AssignmentID)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -382,7 +382,7 @@ func isTerminalWorkState(state pa.WorkState) bool {
 // without a delivery report (or failed to open), without posting a delivery
 // result message or waking a review turn. Already delivered links are kept.
 func (b *BrokerWorkBridge) SyncRootClosure(ctx context.Context, c botsvc.AssistantRootClosure) error {
-	a, err := b.o.Broker.RootAssignmentByID(ctx, c.AssignmentID)
+	a, err := b.o.Broker.Coordination.RootAssignmentByID(ctx, c.AssignmentID)
 	if err != nil {
 		return err
 	}
@@ -402,7 +402,7 @@ func (b *BrokerWorkBridge) SyncRootClosure(ctx context.Context, c botsvc.Assista
 // after the Root closed, failed, or already recorded delivery. It never wakes
 // a review turn and preserves existing delivered/landed projections.
 func (b *BrokerWorkBridge) ReconcileRoot(ctx context.Context, assignmentID string) error {
-	a, err := b.o.Broker.RootAssignmentByID(ctx, assignmentID)
+	a, err := b.o.Broker.Coordination.RootAssignmentByID(ctx, assignmentID)
 	if err != nil {
 		return err
 	}
@@ -595,10 +595,10 @@ func (b *BrokerWorkBridge) settleNonOwnerRootLink(ctx context.Context, holder pa
 }
 
 func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a model.RootAssignment) (string, time.Time) {
-	if b.o.Broker == nil || b.o.Broker.Store == nil || a.Executor == nil || a.Executor.TerminalID == "" {
+	if b.o.Broker == nil || b.o.Broker.Ledger.Store == nil || b.o.Broker.Ledger.Store.Events == nil || a.Executor == nil || a.Executor.TerminalID == "" {
 		return "", time.Time{}
 	}
-	events, err := b.o.Broker.Store.LatestEvents(ctx, "session.delivered", []string{a.Executor.TerminalID})
+	events, err := b.o.Broker.Ledger.Store.Events.LatestEvents(ctx, "session.delivered", []string{a.Executor.TerminalID})
 	if err != nil {
 		return "", time.Time{}
 	}
@@ -757,7 +757,7 @@ func (b *BrokerWorkBridge) Sync(ctx context.Context, snapshot botsvc.AssistantWo
 func (b *BrokerWorkBridge) syncSnapshot(ctx context.Context, snapshot botsvc.AssistantWorkSnapshot) (botsvc.AssistantWorkSnapshot, error) {
 	unlock := b.lockProjection(snapshot.Owner.Fence.Key)
 	defer unlock()
-	r, _, err := b.o.Broker.Record(ctx, snapshot.Link.TaskID)
+	r, _, err := b.o.Broker.Ledger.Record(ctx, snapshot.Link.TaskID)
 	if err != nil {
 		return botsvc.AssistantWorkSnapshot{}, err
 	}

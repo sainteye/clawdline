@@ -45,7 +45,7 @@ func TestARevertedMergeIsNotProvedLanded(t *testing.T) {
 	id := "d3000031-0000-4000-8000-000000000031"
 	isolatedTask(t, b, ctx, repo, id)
 	onBranch(t, repo, resourcesvc.BranchName(id), "reverted.go")
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	merge, revert := revertedMerge(t, repo, resourcesvc.BranchName(id))
@@ -78,7 +78,7 @@ func TestALaterEditDoesNotReadAsARevert(t *testing.T) {
 	id := "d3000032-0000-4000-8000-000000000032"
 	isolatedTask(t, b, ctx, repo, id)
 	onBranch(t, repo, resourcesvc.BranchName(id), "kept.go")
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", resourcesvc.BranchName(id))
@@ -99,7 +99,7 @@ func TestARevertedCarrierDoesNotIncorporate(t *testing.T) {
 	carrierID := "d3000034-0000-4000-8000-000000000034"
 	isolatedTask(t, b, ctx, repo, pickedID)
 	picked := onBranch(t, repo, resourcesvc.BranchName(pickedID), "carried.go")
-	if _, err := b.Settle(ctx, pickedID, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, pickedID, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	isolatedTask(t, b, ctx, repo, carrierID)
@@ -107,7 +107,7 @@ func TestARevertedCarrierDoesNotIncorporate(t *testing.T) {
 	commitFile(t, repo, "carrier.go", "carrier\n")
 	gitIn(t, repo, "cherry-pick", picked)
 	gitIn(t, repo, "checkout", "-q", "main")
-	if _, err := b.Settle(ctx, carrierID, model.StateSuccess, "integrated", &taskdir.Result{
+	if _, err := b.Dispatch.Settle(ctx, carrierID, model.StateSuccess, "integrated", &taskdir.Result{
 		Protocol: 1, TaskID: carrierID, Status: "success", Summary: "integrated", Carries: []string{pickedID},
 	}); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestAWrongLandingIsCorrectedBackToPending(t *testing.T) {
 	id := "d3000035-0000-4000-8000-000000000035"
 	isolatedTask(t, b, ctx, repo, id)
 	onBranch(t, repo, resourcesvc.BranchName(id), "wrong.go")
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", resourcesvc.BranchName(id))
@@ -155,14 +155,14 @@ func TestAWrongLandingIsCorrectedBackToPending(t *testing.T) {
 		l.CorrectedFrom == nil || l.CorrectedFrom.State != model.LandingLanded || l.CorrectedFrom.Commit != merge {
 		t.Fatalf("corrected landing = %+v", l)
 	}
-	if n := eventCount(t, b.Dir, id, "landing.corrected"); n != 1 {
+	if n := eventCount(t, b.Ledger.Dir, id, "landing.corrected"); n != 1 {
 		t.Fatalf("landing.corrected events = %d, want 1", n)
 	}
 	// A resend is a replay, not a second correction.
 	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: "pending", Machine: true, Note: "reverted on main"}); err != nil {
 		t.Fatal(err)
 	}
-	if n := eventCount(t, b.Dir, id, "landing.corrected"); n != 1 {
+	if n := eventCount(t, b.Ledger.Dir, id, "landing.corrected"); n != 1 {
 		t.Fatalf("landing.corrected events after replay = %d, want 1", n)
 	}
 }
@@ -181,7 +181,7 @@ func TestIncorporatedIsRefusedOnceTheCarrierWasReverted(t *testing.T) {
 	commitFile(t, repo, "carrier.go", "carrier\n")
 	gitIn(t, repo, "cherry-pick", picked)
 	gitIn(t, repo, "checkout", "-q", "main")
-	if _, err := b.Settle(ctx, carrierID, model.StateSuccess, "integrated", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, carrierID, model.StateSuccess, "integrated", nil); err != nil {
 		t.Fatal(err)
 	}
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "integrate", resourcesvc.BranchName(carrierID))
@@ -190,7 +190,7 @@ func TestIncorporatedIsRefusedOnceTheCarrierWasReverted(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitIn(t, repo, "revert", "--no-edit", "-m", "1", merge)
-	if _, err := b.Settle(ctx, pickedID, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, pickedID, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err := b.Land(ctx, pickedID, brokerstate.LandingRequest{State: "incorporated", Target: "main", Commit: merge,

@@ -47,7 +47,7 @@ func w2Broker(t *testing.T, dir string) (*Broker, *store.Store) {
 	}
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 			Dir:       dir,
 		},
@@ -114,7 +114,7 @@ func TestW2HelperProcess(t *testing.T) {
 		return
 	}
 	b, _ := w2Broker(t, dir)
-	b.Outbox.EffectFault = func(p string, _ ledger.Effect) {
+	b.Ledger.Outbox.EffectFault = func(p string, _ ledger.Effect) {
 		if p == point {
 			self, _ := os.FindProcess(os.Getpid())
 			_ = self.Kill()
@@ -219,7 +219,7 @@ func TestAResentMessageGetsTheSameReceipt(t *testing.T) {
 	b, _ := w2Broker(t, dir)
 	ctx := context.Background()
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	msg := outboxsvc.Message{From: w2Source, To: w2Target, Text: "once"}
 	first, err := b.Relay(ctx, msg, "k")
 	if err != nil || first.Replayed {
@@ -255,19 +255,19 @@ func TestTheBeatDoesNotReadTheHistory(t *testing.T) {
 		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "old", State: model.StateSuccess,
 			CreatedAt: time.Now(), Claims: []string{}, Instructions: long,
 			Result: &taskdir.Result{Status: "success", Summary: long}}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.success"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.success"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	live := brokerstate.Record{Protocol: brokerstate.Protocol, ID: "d1111111-1111-4111-8111-111111111111", Assistant: "claude",
 		Title: "live", State: model.StateBriefed, CreatedAt: time.Now(), Claims: []string{}, Instructions: long}
-	if err := b.Save(ctx, live, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, live, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 
-	records, texts := testSQLite(b.Store).Tasks.Broker.ReadCounts()
-	b.Pass(ctx)
-	r2, t2 := testSQLite(b.Store).Tasks.Broker.ReadCounts()
+	records, texts := testSQLite(b.Ledger.Store).Tasks.Broker.ReadCounts()
+	b.Beat.Pass(ctx)
+	r2, t2 := testSQLite(b.Ledger.Store).Tasks.Broker.ReadCounts()
 	if got := r2 - records; got > 3 {
 		t.Errorf("one beat read %d task records for 1 live task among 201", got)
 	}
@@ -275,23 +275,23 @@ func TestTheBeatDoesNotReadTheHistory(t *testing.T) {
 		t.Errorf("one beat read %d long-prose bodies", t2-texts)
 	}
 
-	if _, _, err := b.Records(ctx); err != nil {
+	if _, _, err := b.Ledger.Records(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r3, t3 := testSQLite(b.Store).Tasks.Broker.ReadCounts()
-	if _, _, err := b.Records(ctx); err != nil {
+	r3, t3 := testSQLite(b.Ledger.Store).Tasks.Broker.ReadCounts()
+	if _, _, err := b.Ledger.Records(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r4, t4 := testSQLite(b.Store).Tasks.Broker.ReadCounts()
+	r4, t4 := testSQLite(b.Ledger.Store).Tasks.Broker.ReadCounts()
 	if r4 != r3 || t4 != t3 || t3 != t2 {
 		t.Errorf("a second list of an unchanged table read %d records and %d bodies", r4-r3, t4-t2)
 	}
 
-	raw := rawRecord(t, b.Dir, "d0000000-0000-4000-8000-"+padded(0))
+	raw := rawRecord(t, b.Ledger.Dir, "d0000000-0000-4000-8000-"+padded(0))
 	if strings.Contains(raw, long[:100]) {
 		t.Error("the long prose is still inside the record the hot path decodes")
 	}
-	full, _, err := b.Record(ctx, "d0000000-0000-4000-8000-"+padded(0))
+	full, _, err := b.Ledger.Record(ctx, "d0000000-0000-4000-8000-"+padded(0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,12 +310,12 @@ func TestAnEffectInsideTheWriteRightIsRefused(t *testing.T) {
 	ctx := context.Background()
 	id := "e1111111-1111-4111-8111-111111111111"
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateBriefed, CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	var inside error
-	if _, err := b.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
-		inside = b.TypeLine(ctx, w2Target, "typed under the lock")
+	if _, err := b.Ledger.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
+		inside = b.Host.TypeLine(ctx, w2Target, "typed under the lock")
 		return errUnchanged
 	}); err != nil {
 		t.Fatal(err)
@@ -326,7 +326,7 @@ func TestAnEffectInsideTheWriteRightIsRefused(t *testing.T) {
 	if n := typedLines(t, dir); n != 0 {
 		t.Fatal("the line was typed")
 	}
-	if err := b.TypeLine(ctx, w2Target, "typed outside"); err != nil || typedLines(t, dir) != 1 {
+	if err := b.Host.TypeLine(ctx, w2Target, "typed outside"); err != nil || typedLines(t, dir) != 1 {
 		t.Fatalf("typing outside the write failed: %v", err)
 	}
 }
@@ -346,7 +346,7 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 	id := "f1111111-1111-4111-8111-111111111111"
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", ProjectDir: repo, Isolation: brokerstate.IsolationWorktree,
 		State: model.StateQueued, CreatedAt: time.Now(), Claims: []string{"a.go"}}
-	w, _, err := b.PlanWorktree(ctx, r)
+	w, _, err := b.Dispatch.PlanWorktree(ctx, r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 		t.Fatal("planning made the checkout")
 	}
 	r.Worktree = w
-	ids, err := b.Create(ctx, r, brokerstate.HashSecret("s"), ledger.Effect{Kind: brokerstate.EffectWorktree, Subject: id,
+	ids, err := b.Ledger.Create(ctx, r, brokerstate.HashSecret("s"), ledger.Effect{Kind: brokerstate.EffectWorktree, Subject: id,
 		Payload: []byte(`{"repository":"` + w.Repository + `","path":"` + w.Path + `","branch":"` + w.Branch + `","base":"` + w.Base + `"}`)})
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +368,7 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 	}
 	// A second attempt — a recovery after a crash between the checkout and
 	// its record — finds it made and does not fail or make another.
-	againState, againOutcome, _ := b.Resources.RunWorktreeEffect(ctx, ledger.Effect{Subject: id, Payload: []byte(`{"repository":"` + w.Repository +
+	againState, againOutcome, _ := b.Ledger.Resources.RunWorktreeEffect(ctx, ledger.Effect{Subject: id, Payload: []byte(`{"repository":"` + w.Repository +
 		`","path":"` + w.Path + `","branch":"` + w.Branch + `","base":"` + w.Base + `"}`)})
 	if againState != ledger.EffectDone || againOutcome != "already there" {
 		t.Fatalf("a second attempt answered %s / %s", againState, againOutcome)
@@ -392,21 +392,21 @@ func TestAQueuedTaskWhoseDispatcherDiedIsSettled(t *testing.T) {
 		Claims:              []string{"x"},
 		RecordLaunchOptions: brokerstate.RecordLaunchOptions{Dispatcher: "999999:dead"},
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	mine := "f3333333-3333-4333-8333-333333333333"
 	r2 := r
-	r2.ID, r2.Dispatcher = mine, testSQLite(b.Store).Tasks.Outbox.Owner()
-	if err := b.Save(ctx, r2, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	r2.ID, r2.Dispatcher = mine, testSQLite(b.Ledger.Store).Tasks.Outbox.Owner()
+	if err := b.Ledger.Save(ctx, r2, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	b.Pass(ctx)
-	gone, _, _ := b.Record(ctx, id)
+	b.Beat.Pass(ctx)
+	gone, _, _ := b.Ledger.Record(ctx, id)
 	if gone.State != model.StateSpawnFailed {
 		t.Errorf("a queued task whose dispatcher is gone is %q", gone.State)
 	}
-	still, _, _ := b.Record(ctx, mine)
+	still, _, _ := b.Ledger.Record(ctx, mine)
 	if still.State != model.StateQueued {
 		t.Errorf("this process's own queued task was settled: %q", still.State)
 	}

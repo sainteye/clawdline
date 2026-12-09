@@ -21,12 +21,12 @@ import (
 
 func TestInflightDoesNotInspectSettledCleanup(t *testing.T) {
 	b, ctx, repo := archivedInventory(t, 8)
-	records, _, err := b.Records(ctx)
+	records, _, err := b.Ledger.Records(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range records {
-		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -52,7 +52,7 @@ func TestInflightDoesNotInspectSettledCleanup(t *testing.T) {
 
 func TestInflightMatchesFullProjection(t *testing.T) {
 	b, ctx, repo := archivedInventory(t, 1)
-	records, _, err := b.Records(ctx)
+	records, _, err := b.Ledger.Records(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,19 +88,19 @@ func TestInflightMatchesFullProjection(t *testing.T) {
 		} else {
 			r.Worktree = nil
 		}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Keep unreadable work visible too; the projection cannot infer its state.
 	broken := template
 	broken.ID = "a9200000-0000-4000-8000-000000000001"
-	if err := b.Save(ctx, broken, brokerstate.HashSecret("s"), "task.test"); err != nil {
+	if err := b.Ledger.Save(ctx, broken, brokerstate.HashSecret("s"), "task.test"); err != nil {
 		t.Fatal(err)
 	}
-	corrupt(t, b.Dir, broken.ID)
+	corrupt(t, b.Ledger.Dir, broken.ID)
 	for _, exclude := range []string{"", "a9100000-0000-4000-8000-000000000005", broken.ID} {
-		all, err := b.Rows(ctx, repo)
+		all, err := b.Maintenance.Rows(ctx, repo)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,7 +135,7 @@ func TestInflightMatchesFullProjection(t *testing.T) {
 	r := template
 	r.ID = "a9300000-0000-4000-8000-000000000001"
 	r.State = model.StateBriefed
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := b.Inflight(context.Background(), repo, "")

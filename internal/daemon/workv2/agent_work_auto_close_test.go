@@ -52,8 +52,8 @@ func newCloseSweepFixture(t *testing.T) (*routeFixture, *closeSweepTerminal, str
 		t.Skip("no observable process start on this platform")
 	}
 	p.row.Assistant = session.AssistantClaude
-	f.broker.Resources.Git = git.New()
-	f.broker.Live = func(context.Context) []session.Session { return []session.Session{p.row} }
+	f.broker.Ledger.Resources.Git = git.New()
+	f.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{p.row} }
 	f.runtime.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sessions: []session.Session{p.row}}
 	}
@@ -78,7 +78,7 @@ func newCloseSweepFixture(t *testing.T) (*routeFixture, *closeSweepTerminal, str
 	sweepGit(t, repo, "init", "-b", "main")
 	sweepGit(t, repo, "commit", "--allow-empty", "-m", "Base")
 	base := sweepGit(t, repo, "rev-parse", "HEAD")
-	w := filepath.Join(f.broker.WorktreeRoot(), resourcesvc.RepoSlug(repo), sweepTaskID)
+	w := filepath.Join(f.broker.Ledger.WorktreeRoot(), resourcesvc.RepoSlug(repo), sweepTaskID)
 	if err := os.MkdirAll(filepath.Dir(w), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestWorkAutoCloseSettlesOnlyAnIntegratedReviewedRound(t *testing.T) {
 	s.SweepAutoClose(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 	check := func() {
 		t.Helper()
-		r, _, err := s.broker.Record(t.Context(), sweepTaskID)
+		r, _, err := s.broker.Ledger.Record(t.Context(), sweepTaskID)
 		if err != nil || r.State != model.StateBriefed || p.closed != 0 {
 			t.Fatalf("open review was settled: state %v, closes %d, error %v", r.State, p.closed, err)
 		}
@@ -156,7 +156,7 @@ func TestWorkAutoCloseSettlesOnlyAnIntegratedReviewedRound(t *testing.T) {
 	check()
 	s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return true }
 	s.SweepAutoClose(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
-	r, _, err := s.broker.Record(t.Context(), sweepTaskID)
+	r, _, err := s.broker.Ledger.Record(t.Context(), sweepTaskID)
 	if err != nil || r.Landing == nil || r.Landing.State != model.LandingLanded || p.closed != 0 {
 		t.Fatalf("landed review: state %v, landing %+v, closes %d, error %v", r.State, r.Landing, p.closed, err)
 	}

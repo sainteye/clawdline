@@ -56,7 +56,7 @@ func TestProjectAssistantSettingsBrowser(t *testing.T) {
 	if !strings.Contains(string(data), `"value":true`) {
 		t.Fatal("selected runtime did not reach native configuration")
 	}
-	if _, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key); err != nil {
+	if _, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key); err != nil {
 		t.Fatal(err)
 	}
 	t.Log("Production Chat settings -> authenticated HTTP/Host/SQLite -> scripted ACP; desktop/mobile; external model requests=0")

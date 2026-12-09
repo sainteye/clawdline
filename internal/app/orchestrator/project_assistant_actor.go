@@ -24,10 +24,14 @@ import (
 )
 
 func (b *Broker) CheckAssistantRequest(ctx context.Context, q pa.WorkRequest) (botsvc.AssistantCurrent, error) {
+	var board botsvc.AdmissionBoard
+	if b.Ledger.Store != nil {
+		board = b.Ledger.Store.WorkItems
+	}
 	return b.Bots.CheckRequest(ctx, q, botsvc.AdmissionChecks{
 		Persona:         func(q pa.WorkRequest) error { _, err := dispatchsvc.AdmitPersona(assistantPersona(q)); return err },
-		ModelNotOffered: b.ModelNotOffered,
-		Board:           b.Store,
+		ModelNotOffered: b.Dispatch.ModelNotOffered,
+		Board:           board,
 		Claims:          dispatchsvc.AdmitClaims,
 	})
 }
@@ -90,14 +94,14 @@ func (b *Broker) DispatchAssistantWork(ctx context.Context, q pa.WorkRequest, re
 	if c.Resolved.Effort != "" {
 		d.ReasoningEffort, _ = json.Marshal(c.Resolved.Effort)
 	}
-	r, err := b.AdmitAssistant(id, d)
+	r, err := b.Dispatch.AdmitAssistant(id, d)
 	if err != nil {
 		return dispatchsvc.Dispatched{}, err
 	}
 	r.WorkID = q.BoardItemID
 	ownerFence, ownerTurn := q.Owner()
 	r.AssistantOwner = &model.AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: botsvc.AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
-	continuationEnabled := b.Settings == nil || b.Settings.BotWorkContinuationEnabled()
+	continuationEnabled := b.Host.Settings == nil || b.Host.Settings.BotWorkContinuationEnabled()
 	if b.Bots.WorkCompletedSink() != nil && continuationEnabled {
 		r.AssistantReview = &model.AssistantReview{Round: 1}
 	}
@@ -108,11 +112,11 @@ func (b *Broker) DispatchAssistantWork(ctx context.Context, q pa.WorkRequest, re
 	if _, err = rand.Read(secret); err != nil {
 		return dispatchsvc.Dispatched{}, err
 	}
-	inv, err := b.ReadInventory(ctx, c.Project.Directory, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, c.Project.Directory, nil)
 	if err != nil {
 		return dispatchsvc.Dispatched{}, err
 	}
-	return b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: hex.EncodeToString(secret), Generation: inv.Generation, Offered: true, Assistant: &brokerstate.AssistantAdmission{Record: r, Actor: q.Actor, Request: q, ReturnOnAcceptance: returnOnAcceptance}})
+	return b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: hex.EncodeToString(secret), Generation: inv.Generation, Offered: true, Assistant: &brokerstate.AssistantAdmission{Record: r, Actor: q.Actor, Request: q, ReturnOnAcceptance: returnOnAcceptance}})
 }
 
 // DispatchAssistantRoot is dispatch_work's mode "root": the same source
@@ -155,7 +159,7 @@ func (b *Broker) DispatchOwnedRoot(ctx context.Context, q pa.WorkRequest, return
 	}
 	req := brokerstate.RootAssignmentRequest{RequestID: botsvc.AssistantTaskID(q.Command), Assistant: c.Assistant, Model: c.Resolved.Model, ReasoningEffort: c.Resolved.Effort,
 		ProjectDir: c.Project.Directory, Label: title, Persona: q.Persona, Assignment: assistantRootAssignment(q, title, c.BotName), BotOwner: owner, AssistantActor: &q.Actor, ReturnOnAcceptance: returnOnAcceptance}
-	a, replayed, err := b.OpenRootAssignment(ctx, req.RequestID, req)
+	a, replayed, err := b.Coordination.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil {
 		var r model.Refusal
 		if errors.As(err, &r) && r.Code == "request_conflict" {
@@ -181,7 +185,7 @@ func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.Assistan
 }
 
 func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantExecutionActor, id string) (model.RootAssignment, error) {
-	claim, err := b.Store.LookupReceipt(ctx, receipt.Key{Scope: dispatchsvc.ScopeRootAssignments, Actor: "machine", Key: id})
+	claim, err := b.Ledger.Store.Receipts.LookupReceipt(ctx, receipt.Key{Scope: dispatchsvc.ScopeRootAssignments, Actor: "machine", Key: id})
 	if err != nil {
 		return model.RootAssignment{}, model.StoreError(err)
 	}
@@ -208,7 +212,7 @@ func (b *Broker) AssistantRootStatus(ctx context.Context, actor pa.AssistantExec
 }
 
 func (b *Broker) ReadAssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (model.RootAssignment, error) {
-	a, err := b.RootAssignmentByID(ctx, id)
+	a, err := b.Coordination.RootAssignmentByID(ctx, id)
 	if err != nil {
 		return model.RootAssignment{}, err
 	}
@@ -375,7 +379,7 @@ func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExec
 	if !model.IsTaskID(taskID) {
 		return botsvc.AssistantWorkSnapshot{}, brokerstate.AssistantFailure(pa.Invalid, "task_id")
 	}
-	r, _, err := b.Record(ctx, taskID)
+	r, _, err := b.Ledger.Record(ctx, taskID)
 	if err != nil {
 		return botsvc.AssistantWorkSnapshot{}, err
 	}
@@ -400,7 +404,7 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 	}
 	var relDir string
 	var attached []session.ReportFile
-	r, _, err := b.Record(ctx, taskID)
+	r, _, err := b.Ledger.Record(ctx, taskID)
 	if err == nil {
 		if !b.Bots.OwnsWork(ctx, r.AssistantOwner, actor) {
 			return pa.WorkReportFileContent{}, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
@@ -421,7 +425,7 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 	} else {
 		return pa.WorkReportFileContent{}, err
 	}
-	read, err := session.ReadPersistedReportFileIn(b.ReportFilesRoot(), relDir, attached, name)
+	read, err := session.ReadPersistedReportFileIn(b.Ledger.ReportFilesRoot(), relDir, attached, name)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return pa.WorkReportFileContent{}, brokerstate.AssistantFailure(pa.NotFound, "report_file")

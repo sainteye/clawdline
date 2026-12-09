@@ -15,11 +15,11 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func (s *hostRuntime) MaintainRuntime(ctx context.Context) {
+func (s *runtimeState) MaintainRuntime(ctx context.Context) {
 	if s.cfg.Dir == "" {
 		return
 	}
-	s.maintainBotScratch(ctx)
+	s.hostRuntime().maintainBotScratch(ctx)
 	wait := time.NewTimer(2 * time.Minute)
 	defer wait.Stop()
 	select {
@@ -42,7 +42,7 @@ func (s *hostRuntime) MaintainRuntime(ctx context.Context) {
 		}
 	}
 	run()
-	s.maintainBotScratch(ctx)
+	s.hostRuntime().maintainBotScratch(ctx)
 	scratchTicker := time.NewTicker(time.Duration(capacity.BotScratchSweepSecondsLimit) * time.Second)
 	defer scratchTicker.Stop()
 	ticker := time.NewTicker(store.ReferenceImageSweepIntervalLimit)
@@ -54,7 +54,7 @@ func (s *hostRuntime) MaintainRuntime(ctx context.Context) {
 		case <-ticker.C:
 			run()
 		case <-scratchTicker.C:
-			s.maintainBotScratch(ctx)
+			s.hostRuntime().maintainBotScratch(ctx)
 		}
 	}
 }
@@ -111,10 +111,10 @@ func (s *hostRuntime) maintainBotScratch(ctx context.Context) {
 }
 
 func (s *hostRuntime) scratchBotNames(ctx context.Context) map[string]string {
-	if s.store == nil {
+	if s.Store == nil {
 		return nil
 	}
-	rows, err := s.store.ProjectAssistantReader().QueryContext(ctx,
+	rows, err := s.Store.ProjectAssistantReader().QueryContext(ctx,
 		`SELECT machine, bot, json_extract(CAST(data AS TEXT), '$.Bot.name') FROM project_assistant_bots`)
 	if err != nil {
 		return nil

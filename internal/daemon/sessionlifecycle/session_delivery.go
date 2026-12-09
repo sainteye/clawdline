@@ -27,7 +27,7 @@ func (s *Service) RecordSessionDelivery(w http.ResponseWriter, r *http.Request, 
 	if landing != nil {
 		proof = *landing
 	}
-	out, err := s.runtime.Broker.ReportSessionDeliveryWithReport(r.Context(), terminal, summary, evidence, proof, close, reportFiles)
+	out, err := s.runtime.Broker.Close.ReportSessionDeliveryWithReport(r.Context(), terminal, summary, evidence, proof, close, reportFiles)
 	if err != nil {
 		daemonports.WriteWorkCommunicationRefusal(w, err, "session_report")
 		return
@@ -70,7 +70,7 @@ func (s *Service) RecordSessionDelivery(w http.ResponseWriter, r *http.Request, 
 
 func (s *Service) WorkCloseAmendment(w http.ResponseWriter, r *http.Request, id string) {
 	secret := daemonports.TaskSecret(r)
-	record, _, err := s.runtime.Broker.Authenticate(r.Context(), id, secret)
+	record, _, err := s.runtime.Broker.Ledger.Authenticate(r.Context(), id, secret)
 	if err != nil {
 		daemonports.WriteWorkCommunicationRefusal(w, err, "credential")
 		return
@@ -107,7 +107,7 @@ func (s *Service) WorkCloseAmendment(w http.ResponseWriter, r *http.Request, id 
 	raw, _ := json.Marshal(body)
 	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, receipt.Key{Scope: "task-close-amendment", Actor: id, Key: key}, httptransport.RequestDigest(raw),
 		func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
-			if err := s.runtime.Broker.AmendWorkerClose(r.Context(), id, secret, close, *body.InputRevision); err != nil {
+			if err := s.runtime.Broker.Close.AmendWorkerClose(r.Context(), id, secret, close, *body.InputRevision); err != nil {
 				daemonports.WriteWorkCommunicationRefusal(w, err, "close")
 				return
 			}

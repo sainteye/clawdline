@@ -15,7 +15,7 @@ func TestBoardDeliveryUsesAgentLanguageForExistingSessions(t *testing.T) {
 		t.Run(tag, func(t *testing.T) {
 			s, p, item := intWorkAssignmentServer(t, session.StateIdle)
 			// Product and browser copy must not choose this task's language.
-			if _, err := nextconfig.Open(s.broker.Dir).Set(map[string]any{"language": tag, "product_language": "de"}); err != nil {
+			if _, err := nextconfig.Open(s.broker.Ledger.Dir).Set(map[string]any{"language": tag, "product_language": "de"}); err != nil {
 				t.Fatal(err)
 			}
 			ctx := context.Background()
@@ -39,7 +39,7 @@ func TestBoardDeliveryUsesAgentLanguageForExistingSessions(t *testing.T) {
 				t.Fatalf("assignment ignored %s: %s", tag, text)
 			}
 			// A reminder to an already running Session rereads the Agent preference.
-			if _, err := nextconfig.Open(s.broker.Dir).Set(map[string]any{"language": "zh-Hant"}); err != nil {
+			if _, err := nextconfig.Open(s.broker.Ledger.Dir).Set(map[string]any{"language": "zh-Hant"}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.intWorkService.Remind(ctx, item.Item.ID, assigned.Item.Version); err != nil {
@@ -64,7 +64,7 @@ func TestBoardDeliveryUsesAgentLanguageForExistingSessions(t *testing.T) {
 
 func TestBoardNewSessionKeepsLanguageAcrossStartupDialog(t *testing.T) {
 	s, p, item, mu, shown := intWorkDialogServer(t)
-	if _, err := nextconfig.Open(s.broker.Dir).Set(map[string]any{"language": "zh-Hant"}); err != nil {
+	if _, err := nextconfig.Open(s.broker.Ledger.Dir).Set(map[string]any{"language": "zh-Hant"}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -72,7 +72,7 @@ func TestBoardNewSessionKeepsLanguageAcrossStartupDialog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := s.broker.RootAssignmentByID(ctx, assigned.Assignments[0].RootAssignment)
+	root, err := s.broker.Coordination.RootAssignmentByID(ctx, assigned.Assignments[0].RootAssignment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,13 +85,13 @@ func TestBoardNewSessionKeepsLanguageAcrossStartupDialog(t *testing.T) {
 	}
 	// The first visible message belongs to the launch already accepted, even if
 	// the preference changes while the person answers the startup dialog.
-	if _, err := nextconfig.Open(s.broker.Dir).Set(map[string]any{"language": "en"}); err != nil {
+	if _, err := nextconfig.Open(s.broker.Ledger.Dir).Set(map[string]any{"language": "en"}); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
 	*shown = intWorkOrchestratorScreen(t, "codex-composer")
 	mu.Unlock()
-	s.broker.Pass(ctx)
+	s.broker.Beat.Pass(ctx)
 	deliveries := p.intWorkDone()
 	if len(deliveries) != 1 || !strings.Contains(deliveries[0], "請先讀取") || !strings.Contains(deliveries[0], root.BriefPath) {
 		t.Fatalf("Root startup message changed language: %v", deliveries)

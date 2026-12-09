@@ -68,7 +68,7 @@ func (g *sendLifetimeGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	case "/fixture/state":
-		x, err := store.New(g.f.s.store.ProjectAssistantDatabase()).Export(r.Context(), g.f.key)
+		x, err := store.New(g.f.s.Store.ProjectAssistantDatabase()).Export(r.Context(), g.f.key)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
@@ -189,7 +189,7 @@ func TestProjectAssistantSendLifetimeSourceKeepsAdmittedTurnWhenClientLeaves(t *
 	}
 	sendLifetimeAwait(t, "client departure", func() bool { return g.gone.Load() == 1 })
 	sendLifetimeAwait(t, "assistant reply", func() bool { return g.state(t)["assistant"] == float64(1) })
-	x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}

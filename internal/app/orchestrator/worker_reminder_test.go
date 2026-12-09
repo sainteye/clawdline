@@ -15,7 +15,7 @@ import (
 func TestObserveAssistantWorkSessionReportsLiveStateIdleAndTail(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Date(2026, 12, 2, 11, 5, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
 
@@ -27,7 +27,7 @@ func TestObserveAssistantWorkSessionReportsLiveStateIdleAndTail(t *testing.T) {
 	}
 
 	activityAt := now.Add(-3 * time.Minute)
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{
 			Complete:   true,
 			Provenance: "tmux",
@@ -57,7 +57,7 @@ func TestObserveAssistantWorkSessionReportsLiveStateIdleAndTail(t *testing.T) {
 	}
 
 	// Incomplete inventory reports unknown rather than falsely claiming offline.
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: false, Provenance: "tmux"}
 	}
 	obs, err = b.ObserveAssistantWorkSession(ctx, q.Actor, r.ID)
@@ -66,7 +66,7 @@ func TestObserveAssistantWorkSessionReportsLiveStateIdleAndTail(t *testing.T) {
 	}
 
 	// Complete inventory without the session reports offline.
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Provenance: "tmux", Sources: map[string]bool{r.ChildBackend: true}}
 	}
 	obs, err = b.ObserveAssistantWorkSession(ctx, q.Actor, r.ID)
@@ -85,7 +85,7 @@ func TestObserveAssistantWorkSessionReportsLiveStateIdleAndTail(t *testing.T) {
 func TestRecordWorkerReminderDeduplicatesPerRoundAndResetsOnNextRound(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	var delivered []botsvc.WorkerReminder
 	testBridge(b).OnWorkReminded = func(_ context.Context, d botsvc.WorkerReminder, _ model.AssistantOwner) error {
 		delivered = append(delivered, d)
@@ -145,7 +145,7 @@ func TestRecordWorkerReminderDeduplicatesPerRoundAndResetsOnNextRound(t *testing
 func TestWorkerReminderSkippedWhenReportArrivesBeforeOutboxDelivery(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	attempts := 0
 	testBridge(b).OnWorkReminded = func(context.Context, botsvc.WorkerReminder, model.AssistantOwner) error {
 		attempts++

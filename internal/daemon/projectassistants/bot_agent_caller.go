@@ -28,8 +28,8 @@ func (s *hostRuntime) botAgentCaller(conversationID string) (projectassistanthos
 	return host.AgentCaller(conversationID)
 }
 
-func (s *hostRuntime) BrokerBotAgent(_ context.Context, conversationID string) (botsvc.BotCaller, bool) {
-	bot, ok := s.botAgentCaller(conversationID)
+func (s *runtimeState) BrokerBotAgent(_ context.Context, conversationID string) (botsvc.BotCaller, bool) {
+	bot, ok := s.hostRuntime().botAgentCaller(conversationID)
 	if !ok {
 		return botsvc.BotCaller{}, false
 	}
@@ -38,18 +38,18 @@ func (s *hostRuntime) BrokerBotAgent(_ context.Context, conversationID string) (
 }
 
 // BotImageOutputs returns only the publisher bound to this Bot's current turn.
-func (s *hostRuntime) BotImageOutputs(conversation string) (app.OutputTools, bool) {
-	bot, ok := s.botAgentCaller(conversation)
+func (s *runtimeState) BotImageOutputs(conversation string) (app.OutputTools, bool) {
+	bot, ok := s.hostRuntime().botAgentCaller(conversation)
 	return bot.Outputs, ok
 }
 
 // LookupDispatchBot reads names and appearances for older Session dispatch rows.
-func (s *hostRuntime) LookupDispatchBot(ctx context.Context, key pa.BotKey) (pa.Bot, error) {
-	return projectassistantstore.New(s.store.ProjectAssistantReader()).MemoryBot(ctx, key)
+func (s *runtimeState) LookupDispatchBot(ctx context.Context, key pa.BotKey) (pa.Bot, error) {
+	return projectassistantstore.New(s.Store.ProjectAssistantReader()).MemoryBot(ctx, key)
 }
 
 // WorkReviewSettled checks whether the Bot has finished reviewing linked work.
-func (s *hostRuntime) WorkReviewSettled(ctx context.Context, link pa.WorkLink, requested bool) bool {
+func (s *runtimeState) WorkReviewSettled(ctx context.Context, link pa.WorkLink, requested bool) bool {
 	p := &s.projectAssistants
 	p.mu.RLock()
 	h := p.host
@@ -58,7 +58,7 @@ func (s *hostRuntime) WorkReviewSettled(ctx context.Context, link pa.WorkLink, r
 }
 
 // DecisionAuthority resolves the Bot's own decision card for work attribution.
-func (s *hostRuntime) DecisionAuthority(ctx context.Context, conversation, offerID string, maxAge time.Duration) (pa.DecisionAuthority, error) {
+func (s *runtimeState) DecisionAuthority(ctx context.Context, conversation, offerID string, maxAge time.Duration) (pa.DecisionAuthority, error) {
 	p := &s.projectAssistants
 	p.mu.RLock()
 	h := p.host
@@ -70,7 +70,7 @@ func (s *hostRuntime) DecisionAuthority(ctx context.Context, conversation, offer
 }
 
 // DiscoverModels runs the ACP probe in the machine's dedicated catalog workspace.
-func (s *hostRuntime) DiscoverModels(ctx context.Context, agent string) (pa.ConfigurationCatalog, error) {
+func (s *runtimeState) DiscoverModels(ctx context.Context, agent string) (pa.ConfigurationCatalog, error) {
 	p := &s.projectAssistants
 	p.mu.RLock()
 	h, allowed, machine := p.host, p.allowed, p.machine
@@ -79,7 +79,7 @@ func (s *hostRuntime) DiscoverModels(ctx context.Context, agent string) (pa.Conf
 		return pa.ConfigurationCatalog{}, paHTTPFailure(pa.Disabled, "model_catalog_bots")
 	}
 	bot := pa.ModelCatalogBot(machine, pa.Agent(agent))
-	workspace, err := (projectAssistantProjects{s.runtimeState}).personalWorkspace(pa.ProjectSelection{MachineID: machine, ProjectID: bot.Project.ProjectID}, true)
+	workspace, err := (projectAssistantProjects{s}).personalWorkspace(pa.ProjectSelection{MachineID: machine, ProjectID: bot.Project.ProjectID}, true)
 	if err != nil {
 		return pa.ConfigurationCatalog{}, err
 	}

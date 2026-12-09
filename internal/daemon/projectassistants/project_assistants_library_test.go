@@ -23,7 +23,7 @@ func TestProjectAssistantLibraryPruneHTTP(t *testing.T) {
 	f := libraryUIFixture(t)
 	ctx := context.Background()
 	root := filepath.Join(f.s.cfg.Dir, "project-assistants", "attachments")
-	db := store.New(f.s.store.ProjectAssistantDatabase())
+	db := store.New(f.s.Store.ProjectAssistantDatabase())
 	x, err := db.Export(ctx, f.key)
 	if err != nil {
 		t.Fatal(err)

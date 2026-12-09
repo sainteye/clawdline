@@ -158,7 +158,7 @@ func TestSelectedFallbackProfilesCrossHTTPStoredStateAndActualACP(t *testing.T) 
 		return x
 	}
 	run("same-agent-second-login", accounts[1].ID)
-	rests := store.New(f.s.store.ProjectAssistantDatabase())
+	rests := store.New(f.s.Store.ProjectAssistantDatabase())
 	first, err := rests.ProfileRest(context.Background(), f.key.MachineID, pa.Codex, accounts[0].ID)
 	if err != nil || first == nil {
 		t.Fatalf("missing refused login rest: %+v %v", first, err)
@@ -284,7 +284,7 @@ func TestSelectedFallbackCaptureBlocksRekeyAfterSettingsDeselect(t *testing.T) {
 		return err == nil
 	})
 	paResilienceAwait(t, func() bool {
-		turn, err := store.New(f.s.store.ProjectAssistantDatabase()).Turn(context.Background(), f.key, turnID)
+		turn, err := store.New(f.s.Store.ProjectAssistantDatabase()).Turn(context.Background(), f.key, turnID)
 		return err == nil && len(turn.Attempts) > 0 && turn.Attempts[len(turn.Attempts)-1].Stage == pa.AttemptSent
 	})
 	// Only the captured native turn refers to the second profile after this save.

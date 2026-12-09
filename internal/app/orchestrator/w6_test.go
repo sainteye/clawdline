@@ -50,29 +50,29 @@ func w6Git(t *testing.T, dir string, args ...string) string {
 func w6Checkout(t *testing.T, b *Broker, ctx context.Context, repo, id, pane string, shape func(path string)) brokerstate.Record {
 	t.Helper()
 	base := w6Git(t, repo, "rev-parse", "HEAD")
-	path := b.WorktreePath(repo, id)
+	path := b.Ledger.WorktreePath(repo, id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Resources.Git.AddWorktree(ctx, repo, path, resourcesvc.BranchName(id), base); err != nil {
+	if err := b.Ledger.Resources.Git.AddWorktree(ctx, repo, path, resourcesvc.BranchName(id), base); err != nil {
 		t.Fatal(err)
 	}
 	if shape != nil {
 		shape(path)
 	}
 	head := w6Git(t, path, "rev-parse", "HEAD")
-	if err := os.MkdirAll(b.Resources.Tasks.Path(id), 0o700); err != nil {
+	if err := os.MkdirAll(b.Ledger.Resources.Tasks.Path(id), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), []byte(`{"status":"success"}`), 0o600)
-	_ = os.MkdirAll(filepath.Join(b.Resources.Tasks.Path(id), "work", "tmp"), 0o700)
-	_ = os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "work", "tmp", "scratch"), []byte("scratch"), 0o600)
-	_ = os.MkdirAll(filepath.Join(b.Resources.Tasks.Path(id), "artifacts"), 0o700)
-	_ = os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "artifacts", "report.md"), []byte("# report"), 0o600)
+	_ = os.WriteFile(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "result.json"), []byte(`{"status":"success"}`), 0o600)
+	_ = os.MkdirAll(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "work", "tmp"), 0o700)
+	_ = os.WriteFile(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "work", "tmp", "scratch"), []byte("scratch"), 0o600)
+	_ = os.MkdirAll(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "artifacts"), 0o700)
+	_ = os.WriteFile(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "artifacts", "report.md"), []byte("# report"), 0o600)
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: id[:8], State: model.StateSuccess,
 		CreatedAt: time.Now().Add(-time.Hour), FinishedAt: time.Now().Add(-time.Hour), Claims: []string{"a.go"},
 		LeaseScope: brokerstate.LeaseWorktree, Isolation: brokerstate.IsolationWorktree, ProjectDir: repo, Repository: repo,
-		Dir: b.Resources.Tasks.Path(id), ChildTerminalID: pane, ChildBackend: "tmux",
+		Dir: b.Ledger.Resources.Tasks.Path(id), ChildTerminalID: pane, ChildBackend: "tmux",
 		Worktree: &brokerstate.Worktree{Repository: repo, Path: path, Branch: resourcesvc.BranchName(id), Base: base, Head: head},
 		Landing:  &brokerstate.Landing{State: model.LandingPending}}
 	r.Result = &taskdir.Result{Protocol: brokerstate.Protocol, TaskID: id, Status: "success", Summary: "Saved fixture report", Artifacts: []string{"artifacts/report.md"}}
@@ -80,7 +80,7 @@ func w6Checkout(t *testing.T, b *Broker, ctx context.Context, repo, id, pane str
 	if err := os.WriteFile(filepath.Join(r.Dir, "result.json"), resultBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.success"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -104,7 +104,7 @@ func reclaimEvents(t *testing.T, b *Broker, prefix string) int {
 			if !strings.HasPrefix(kind, prefix) {
 				continue
 			}
-			c, err := testSQLite(b.Store).EventCount(context.Background(), kind)
+			c, err := testSQLite(b.Ledger.Store).EventCount(context.Background(), kind)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,7 +120,7 @@ func reclaimEvents(t *testing.T, b *Broker, prefix string) int {
 func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	repo := gitRepo(t)
-	b.Resources.ReclaimGrace = -1
+	b.Ledger.Resources.ReclaimGrace = -1
 	reading := session.Inventory{
 		Sessions: []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -128,7 +128,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		},
 		Sources: map[string]bool{"tmux": true, "iterm": false},
 	}
-	b.Reading = func(context.Context) session.Inventory { return reading }
+	b.Beat.Reading = func(context.Context) session.Inventory { return reading }
 	cwds := []string{"/"}
 	var cwdErr error
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return cwds, cwdErr }
@@ -146,7 +146,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		w6Git(t, path, "commit", "-q", "-m", "landed work")
 	})
 	w6Git(t, repo, "merge", "-q", "--ff-only", resourcesvc.BranchName(landed))
-	if _, err := b.Mutate(ctx, landed, "task.landed", func(r *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, landed, "task.landed", func(r *brokerstate.Record) error {
 		r.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", Commit: lr.Worktree.Head, At: time.Now().Add(-time.Hour),
 			DeliveryHead: lr.Worktree.Head}
 		return nil
@@ -161,7 +161,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(path, "untracked.txt"), []byte("only here\n"), 0o644)
 	})
 	w6Checkout(t, b, ctx, repo, empty, "%23", nil)
-	module := filepath.Join(b.Resources.Tasks.Path(empty), "work", "go-mod", "example.invalid", "module@v1")
+	module := filepath.Join(b.Ledger.Resources.Tasks.Path(empty), "work", "go-mod", "example.invalid", "module@v1")
 	if err := os.MkdirAll(module, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -208,19 +208,19 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	// Spelled as a person's shell might have it: another case, and a
 	// directory under it that does not exist yet.
 	cwds = append(cwds, strings.Replace(oc.Worktree.Path, "worktrees", "WorkTrees", 1)+"/sub")
-	foreign := filepath.Join(b.WorktreeRoot(), resourcesvc.RepoSlug(repo), "f0000000-0000-4000-8000-00000000000f")
+	foreign := filepath.Join(b.Ledger.WorktreeRoot(), resourcesvc.RepoSlug(repo), "f0000000-0000-4000-8000-00000000000f")
 	if err := os.MkdirAll(foreign, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	_ = os.WriteFile(filepath.Join(foreign, "keep.txt"), []byte("not ours"), 0o600)
 
 	// A dry run decides everything and touches nothing.
-	dry, err := b.Reclaim(ctx, true)
+	dry, err := b.Maintenance.Reclaim(ctx, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{landed, dirty, empty, present, unknown} {
-		if !dirExists(b.WorktreePath(repo, id)) {
+		if !dirExists(b.Ledger.WorktreePath(repo, id)) {
 			t.Fatalf("a dry run removed %s", id[:8])
 		}
 	}
@@ -232,7 +232,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	}
 
 	readOpen = true
-	rep, err := b.Reclaim(ctx, false)
+	rep, err := b.Maintenance.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,14 +253,14 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		if d.Outcome != w[0] || d.Reason != w[1] {
 			t.Errorf("%s: %s/%s, want %s/%s (%v)", id[:8], d.Outcome, d.Reason, w[0], w[1], d.Evidence)
 		}
-		gone := !dirExists(b.WorktreePath(repo, id))
+		gone := !dirExists(b.Ledger.WorktreePath(repo, id))
 		if gone != (w[0] != resourcesvc.ReclaimKept) {
 			t.Errorf("%s: on disk=%v after %s", id[:8], !gone, d.Outcome)
 		}
 	}
 	// The branches stay, every one of them.
 	for id := range want {
-		if exists, known := b.Resources.Git.BranchExists(ctx, repo, resourcesvc.BranchName(id)); !known || !exists {
+		if exists, known := b.Ledger.Resources.Git.BranchExists(ctx, repo, resourcesvc.BranchName(id)); !known || !exists {
 			t.Errorf("the delivery branch of %s is gone", id[:8])
 		}
 	}
@@ -277,7 +277,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := b.Resources.Git.ApplyToTree(ctx, repo, d.Evidence["head"].(string), patch)
+	tree, err := b.Ledger.Resources.Git.ApplyToTree(ctx, repo, d.Evidence["head"].(string), patch)
 	if err != nil || tree != d.Evidence["tree"] {
 		t.Fatalf("the saved patch does not give the snapshot's tree: %v %s", err, tree)
 	}
@@ -293,28 +293,28 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	// Task directories: only work/ goes, and only where the owner is gone;
 	// the brief, the result and the artifacts stay everywhere.
 	for id := range want {
-		work := dirExists(filepath.Join(b.Resources.Tasks.Path(id), "work"))
+		work := dirExists(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "work"))
 		ownerHere := id == present || id == unknown || id == occupied
 		if work != ownerHere {
 			t.Errorf("%s: work/ on disk=%v", id[:8], work)
 		}
 		for _, keep := range []string{"result.json", "artifacts/report.md"} {
-			if _, err := os.Stat(filepath.Join(b.Resources.Tasks.Path(id), keep)); err != nil {
+			if _, err := os.Stat(filepath.Join(b.Ledger.Resources.Tasks.Path(id), keep)); err != nil {
 				t.Errorf("%s: %s was removed", id[:8], keep)
 			}
 		}
 	}
 	// A checkout the sweep took is not unknown to the landing route.
-	if r, _, _ := b.Record(ctx, empty); b.NothingToLandRefusal(ctx, r) != "" {
-		t.Errorf("nothing_to_land after the empty checkout was taken: %q", b.NothingToLandRefusal(ctx, r))
+	if r, _, _ := b.Ledger.Record(ctx, empty); b.Maintenance.NothingToLandRefusal(ctx, r) != "" {
+		t.Errorf("nothing_to_land after the empty checkout was taken: %q", b.Maintenance.NothingToLandRefusal(ctx, r))
 	}
-	if r, _, _ := b.Record(ctx, dirty); !strings.Contains(b.NothingToLandRefusal(ctx, r), "commit") {
-		t.Errorf("nothing_to_land for the dirty one: %q", b.NothingToLandRefusal(ctx, r))
+	if r, _, _ := b.Ledger.Record(ctx, dirty); !strings.Contains(b.Maintenance.NothingToLandRefusal(ctx, r), "commit") {
+		t.Errorf("nothing_to_land for the dirty one: %q", b.Maintenance.NothingToLandRefusal(ctx, r))
 	}
 
 	// Said once (#46): a second sweep changes nothing and writes no event.
 	before := reclaimEvents(t, b, "reclaim.")
-	if _, err := b.Reclaim(ctx, false); err != nil {
+	if _, err := b.Maintenance.Reclaim(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	if after := reclaimEvents(t, b, "reclaim."); after != before {
@@ -324,7 +324,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	// The control (DG-8): the present owner's tab leaves, and the same sweep
 	// that kept it removes it — the rule was keeping it because of the tab.
 	reading.Sessions = reading.Sessions[:1]
-	rep, err = b.Reclaim(ctx, false)
+	rep, err = b.Maintenance.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	// A process table that cannot be read decides nothing either.
 	cwdErr = errors.New("lsof: not permitted")
 	cwds = nil
-	rep, _ = b.Reclaim(ctx, false)
+	rep, _ = b.Maintenance.Reclaim(ctx, false)
 	if d := w6Decision(rep, occupied, resourcesvc.ReclaimWorktree); d.Outcome != resourcesvc.ReclaimKept || d.Reason != resourcesvc.WhyOwnerUnknown {
 		t.Fatalf("with no process table: %+v", d)
 	}
@@ -342,7 +342,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	// And a tmux source that did not answer decides nothing.
 	reading.Sources = map[string]bool{"tmux": false}
 	other := w6Checkout(t, b, ctx, repo, "c6000006-0000-4000-8000-000000000006", "%26", nil)
-	rep, _ = b.Reclaim(ctx, false)
+	rep, _ = b.Maintenance.Reclaim(ctx, false)
 	if d := w6Decision(rep, other.ID, resourcesvc.ReclaimWorktree); d.Outcome != resourcesvc.ReclaimKept || d.Reason != resourcesvc.WhyOwnerUnknown {
 		t.Fatalf("with tmux unanswered: %+v", d)
 	}
@@ -354,13 +354,13 @@ func TestACheckoutWrittenDuringTheSweepIsKept(t *testing.T) {
 	repo := gitRepo(t)
 	id := "c6100001-0000-4000-8000-000000000001"
 	r := w6Checkout(t, b, ctx, repo, id, "%31", nil)
-	snap, err := b.Resources.Git.SnapshotCheckout(ctx, r.Worktree.Path)
+	snap, err := b.Ledger.Resources.Git.SnapshotCheckout(ctx, r.Worktree.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = os.WriteFile(filepath.Join(r.Worktree.Path, "late.txt"), []byte("written after the snapshot"), 0o644)
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
-	d := b.RemoveCheckout(ctx, r, snap, resourcesvc.ReclaimDecision{Task: id, Subject: resourcesvc.ReclaimWorktree, Path: r.Worktree.Path,
+	d := b.Maintenance.RemoveCheckout(ctx, r, snap, resourcesvc.ReclaimDecision{Task: id, Subject: resourcesvc.ReclaimWorktree, Path: r.Worktree.Path,
 		Evidence: map[string]any{}})
 	if d.Outcome != resourcesvc.ReclaimKept || d.Reason != resourcesvc.WhyChanged || !dirExists(r.Worktree.Path) {
 		t.Fatalf("%+v", d)
@@ -453,19 +453,19 @@ func (o *openingLauncher) NewTmuxSession(context.Context, string, string, string
 func TestALingerSurvivesARestart(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 19, 3, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
-	b.Launcher = &fakeLauncher{}
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Host.Launcher = &fakeLauncher{}
 	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	id := "c6300001-0000-4000-8000-000000000001"
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed, CreatedAt: now,
 		Claims: []string{}, ChildTerminalID: "%41", ChildBackend: "tmux"}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
-	if rows, _ := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx); len(rows) != 1 || !rows[0].Deadline.Equal(now.Add(3*time.Minute)) {
+	if rows, _ := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).Lingers(ctx); len(rows) != 1 || !rows[0].Deadline.Equal(now.Add(3*time.Minute)) {
 		t.Fatalf("lingers after the settlement: %+v", rows)
 	}
 
@@ -474,9 +474,9 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	launcher := &fakeLauncher{}
 	b2 := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     b.Store,
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
-			Dir:       b.Dir,
+			Store:     b.Ledger.Store,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Ledger.Resources.Tasks, Git: b.Ledger.Resources.Git},
+			Dir:       b.Ledger.Dir,
 			Clock:     func() time.Time { return later },
 		},
 		Host: brokerstate.SessionHost{
@@ -485,31 +485,31 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	})
 	full := reading{Sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantClaude, State: session.StateIdle}},
 		Sources: map[string]bool{"tmux": true}, Complete: true}
-	if n := b2.CloseLingers(ctx, full); n != 0 || len(launcher.closed) != 0 {
+	if n := b2.Beat.CloseLingers(ctx, full); n != 0 || len(launcher.closed) != 0 {
 		t.Fatal("closed at once on the first look after a restart")
 	}
 	later = later.Add(21 * time.Second)
-	if n := b2.CloseLingers(ctx, reading{Sessions: map[string]session.Session{}, Sources: map[string]bool{"tmux": true}}); n != 0 {
+	if n := b2.Beat.CloseLingers(ctx, reading{Sessions: map[string]session.Session{}, Sources: map[string]bool{"tmux": true}}); n != 0 {
 		t.Fatal("a reading with no terminals in it decided")
 	}
 	waiting := reading{Sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantClaude, State: session.StateWaiting}},
 		Sources: map[string]bool{"tmux": true}, Complete: true}
-	if n := b2.CloseLingers(ctx, waiting); n != 0 || len(launcher.closed) != 0 {
+	if n := b2.Beat.CloseLingers(ctx, waiting); n != 0 || len(launcher.closed) != 0 {
 		t.Fatal("a tab with a question on it was closed")
 	}
-	if n := b2.CloseLingers(ctx, full); n != 1 || len(launcher.closed) != 1 || launcher.closed[0][0] != "%41" {
+	if n := b2.Beat.CloseLingers(ctx, full); n != 1 || len(launcher.closed) != 1 || launcher.closed[0][0] != "%41" {
 		t.Fatalf("closed %d, launcher %v", n, launcher.closed)
 	}
-	if rows, _ := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx); len(rows) != 0 {
+	if rows, _ := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).Lingers(ctx); len(rows) != 0 {
 		t.Fatalf("the linger is still owed: %+v", rows)
 	}
 	// A -1 setting owes no close at all.
 	b.testSettings().OnChildLinger = func() time.Duration { return -1 }
 	id2 := "c6300002-0000-4000-8000-000000000002"
 	r.ID, r.State = id2, model.StateBriefed
-	_ = b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued")
-	_, _ = b.Settle(ctx, id2, model.StateSuccess, "done", nil)
-	if rows, _ := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx); len(rows) != 0 {
+	_ = b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued")
+	_, _ = b.Dispatch.Settle(ctx, id2, model.StateSuccess, "done", nil)
+	if rows, _ := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).Lingers(ctx); len(rows) != 0 {
 		t.Fatalf("a kept-open child owes a close: %+v", rows)
 	}
 }
@@ -546,7 +546,7 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 	item := work.ItemV2{ID: workID, ProjectID: "p", ProjectPath: project, Kind: work.KindFeature,
 		Title: "Continue", Phase: work.PhaseImplementing, DeploymentPolicy: work.DeployAgentDecides,
 		OwnerSession: rootConversation, CreatedBy: "person", CreatedAt: when, UpdatedAt: when, Cycle: 1, Version: 1}
-	if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	if err := testSQLite(b.Ledger.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 			return err
 		}
@@ -558,8 +558,8 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 	}
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
-	b.Launcher = &openingLauncher{pane: "%51"}
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Launcher = &openingLauncher{pane: "%51"}
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%51", Assistant: session.AssistantClaude},
@@ -568,17 +568,17 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 	yes := true
 	id := "c6400001-0000-4000-8000-000000000001"
 	req := dispatchsvc.HandoffRequest{ID: id, ProjectDir: project, FromSession: rootConversation, Plain: &yes, Title: "continue W6"}
-	_, _, err := b.OpenHandoff(ctx, req)
+	_, _, err := b.Coordination.OpenHandoff(ctx, req)
 	if refusalCode(err) != "bad_task" {
 		t.Fatalf("without a package: %v", err)
 	}
 	if rem, ok := err.(model.Refusal).Extra["remediation"].(beatsvc.Remedy); !ok || rem.Route != "/v1/orchestrator/handoffs" {
 		t.Fatalf("the package refusal names no way out: %+v", err.(model.Refusal).Extra)
 	}
-	pkg := filepath.Join(b.HandoffRoot(), id, "handoff.md")
+	pkg := filepath.Join(b.Coordination.HandoffRoot(), id, "handoff.md")
 	_ = os.MkdirAll(filepath.Dir(pkg), 0o700)
 	_ = os.WriteFile(pkg, []byte("REFERENCES\nVERIFICATION\nOPEN THREADS\n"), 0o600)
-	h, replayed, err := b.OpenHandoff(ctx, req)
+	h, replayed, err := b.Coordination.OpenHandoff(ctx, req)
 	if err != nil || replayed || h.State != brokerstate.HandoffDelivered {
 		t.Fatalf("%+v replayed=%v err=%v", h, replayed, err)
 	}
@@ -591,7 +591,7 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 	if keys.count("%1") != 1 || !strings.Contains(keys.lines["%1"][0], `"handoff_receipt"`) {
 		t.Fatalf("sender told %v", keys.lines["%1"])
 	}
-	if h, replayed, err := b.OpenHandoff(ctx, req); err != nil || !replayed || h.ID != id {
+	if h, replayed, err := b.Coordination.OpenHandoff(ctx, req); err != nil || !replayed || h.ID != id {
 		t.Fatalf("resend: %+v %v %v", h, replayed, err)
 	}
 	if keys.count("%51") != 1 || keys.count("%1") != 1 {
@@ -599,7 +599,7 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 	}
 	// Nobody on this machine by that conversation.
 	req.ID, req.FromSession = "c6400002-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000000"
-	if _, _, err := b.OpenHandoff(ctx, req); refusalCode(err) != "sender_not_found" {
+	if _, _, err := b.Coordination.OpenHandoff(ctx, req); refusalCode(err) != "sender_not_found" {
 		t.Fatalf("an absent sender: %v", err)
 	}
 }
@@ -610,17 +610,17 @@ func TestARootAssignmentIsNobodysChild(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
-	b.Launcher = &openingLauncher{pane: "%61"}
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Launcher = &openingLauncher{pane: "%61"}
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%61", Assistant: session.AssistantClaude}}
 	}
 	req := brokerstate.RootAssignmentRequest{RequestID: "c6500001-0000-4000-8000-000000000001", Assistant: "claude",
 		ProjectDir: t.TempDir(), Label: "Feature X", Assignment: model.Assignment{Objective: "o", Scope: "s",
 			Constraints: "c", RelevantReferences: "r", Acceptance: "a"}}
-	if _, _, err := b.OpenRootAssignment(ctx, "other", req); refusalCode(err) != "idempotency_mismatch" {
+	if _, _, err := b.Coordination.OpenRootAssignment(ctx, "other", req); refusalCode(err) != "idempotency_mismatch" {
 		t.Fatalf("a key that is not the request id: %v", err)
 	}
-	a, replayed, err := b.OpenRootAssignment(ctx, req.RequestID, req)
+	a, replayed, err := b.Coordination.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil || replayed || a.State != model.AssignmentBriefed || a.Ownership != "independent_root" {
 		t.Fatalf("%+v %v %v", a, replayed, err)
 	}
@@ -639,14 +639,14 @@ func TestARootAssignmentIsNobodysChild(t *testing.T) {
 			t.Fatalf("a Root Assignment carries %q: %s", lineage, body)
 		}
 	}
-	if again, replayed, err := b.OpenRootAssignment(ctx, req.RequestID, req); err != nil || !replayed || again.ID != a.ID {
+	if again, replayed, err := b.Coordination.OpenRootAssignment(ctx, req.RequestID, req); err != nil || !replayed || again.ID != a.ID {
 		t.Fatalf("resend: %+v %v %v", again, replayed, err)
 	}
 	if keys.count("%61") != 1 {
 		t.Fatal("a resend typedKeys the brief again")
 	}
 	req.Label = "Feature Y"
-	if _, _, err := b.OpenRootAssignment(ctx, req.RequestID, req); refusalCode(err) != "request_conflict" {
+	if _, _, err := b.Coordination.OpenRootAssignment(ctx, req.RequestID, req); refusalCode(err) != "request_conflict" {
 		t.Fatalf("another assignment under the same request id: %v", err)
 	}
 }
@@ -685,30 +685,30 @@ func TestAGraphNodeWaitsForItsDependencies(t *testing.T) {
 			Claims:          []string{},
 			RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph(node)},
 		}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.x"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.x"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	join := brokerstate.Record{RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph("join")}}
-	if err := b.CheckGraph(ctx, join); refusalCode(err) != "graph_frontier_blocked" {
+	if err := b.Ledger.CheckGraph(ctx, join); refusalCode(err) != "graph_frontier_blocked" {
 		t.Fatalf("join before anything ran: %v", err)
 	}
 	save("c6600001-0000-4000-8000-000000000001", "a", model.StateBriefed)
-	if err := b.CheckGraph(ctx, brokerstate.Record{RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph("a")}}); refusalCode(err) != "graph_node_active" {
+	if err := b.Ledger.CheckGraph(ctx, brokerstate.Record{RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph("a")}}); refusalCode(err) != "graph_node_active" {
 		t.Fatalf("a second a: %v", err)
 	}
 	save("c6600002-0000-4000-8000-000000000002", "b", model.StateFailure)
-	err := b.CheckGraph(ctx, join)
+	err := b.Ledger.CheckGraph(ctx, join)
 	if refusalCode(err) != "graph_dependency_failed" {
 		t.Fatalf("join after b failed: %v", err)
 	}
-	views, _ := b.Graphs(ctx)
+	views, _ := b.Ledger.Graphs(ctx)
 	if len(views) != 1 || strings.Join(views[0].Frontier, ",") != "b" {
 		t.Fatalf("frontier %+v", views)
 	}
 	other := w6Graph("b")
 	other.Destination = "something else"
-	if err := b.CheckGraph(ctx, brokerstate.Record{RecordOwnership: brokerstate.RecordOwnership{Graph: other}}); refusalCode(err) != "graph_definition_conflict" {
+	if err := b.Ledger.CheckGraph(ctx, brokerstate.Record{RecordOwnership: brokerstate.RecordOwnership{Graph: other}}); refusalCode(err) != "graph_definition_conflict" {
 		t.Fatalf("a second definition: %v", err)
 	}
 }
@@ -741,12 +741,12 @@ func TestANewClaudeRootIsOpenedInATrustedFolder(t *testing.T) {
 		b, ctx := newTestBroker(t)
 		keys := &typedKeys{}
 		termIO(b).OnType = keys.Type
-		b.Launcher = &openingLauncher{pane: "%62"}
+		b.Host.Launcher = &openingLauncher{pane: "%62"}
 		which := session.AssistantClaude
 		if assistant == "codex" {
 			which = session.AssistantCodex
 		}
-		b.Live = func(context.Context) []session.Session {
+		b.Host.Live = func(context.Context) []session.Session {
 			return []session.Session{{ID: "%62", Assistant: which}}
 		}
 		var trusted []string
@@ -755,12 +755,12 @@ func TestANewClaudeRootIsOpenedInATrustedFolder(t *testing.T) {
 		req := brokerstate.RootAssignmentRequest{RequestID: "c6500002-0000-4000-8000-00000000000" + map[string]string{"claude": "1", "codex": "2"}[assistant],
 			Assistant: assistant, ProjectDir: project, Label: "Feature Z", Assignment: model.Assignment{Objective: "o", Scope: "s",
 				Constraints: "c", RelevantReferences: "r", Acceptance: "a"}}
-		if _, _, err := b.OpenRootAssignment(ctx, req.RequestID, req); err != nil {
+		if _, _, err := b.Coordination.OpenRootAssignment(ctx, req.RequestID, req); err != nil {
 			t.Fatal(err)
 		}
 		want := []string{}
 		if assistant == "claude" {
-			want = []string{project, b.AssignmentRoot()}
+			want = []string{project, b.Coordination.AssignmentRoot()}
 		}
 		if fmt.Sprint(trusted) != fmt.Sprint(want) {
 			t.Fatalf("%s: trusted %v, want %v", assistant, trusted, want)

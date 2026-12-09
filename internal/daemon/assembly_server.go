@@ -30,7 +30,7 @@ import (
 type brokerProgress struct{ broker *orchestrator.Broker }
 
 func (p brokerProgress) SubscribeProgress() (<-chan contract.BrokerProgressEvent, func()) {
-	notes, unsubscribe := p.broker.SubscribeProgress()
+	notes, unsubscribe := p.broker.Beat.SubscribeProgress()
 	events := make(chan contract.BrokerProgressEvent)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
@@ -58,7 +58,7 @@ func (p brokerProgress) SubscribeProgress() (<-chan contract.BrokerProgressEvent
 }
 
 func (p brokerProgress) RecentProgress(ctx context.Context) ([]contract.BrokerProgressEvent, error) {
-	notes, err := p.broker.RecentProgress(ctx)
+	notes, err := p.broker.Beat.RecentProgress(ctx)
 	if err != nil {
 		return nil, err
 	}

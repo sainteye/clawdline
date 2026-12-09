@@ -70,7 +70,7 @@ func (a *orchestratorAssembly) relayRun(ctx context.Context, id string) (*work.R
 // and this route all ask it, so a row that reads blocked is the close that
 // refuses, for the same reason.
 func (a *orchestratorAssembly) owed(ctx context.Context, sessions []session.Session) ([]task.Obligation, error) {
-	return a.host.brokerHandle().Owed(ctx, sessions)
+	return a.host.brokerHandle().Maintenance.Owed(ctx, sessions)
 }
 
 func (a *orchestratorAssembly) liveSession(ctx context.Context, conversation string) (session.Session, error) {
@@ -82,12 +82,12 @@ func (a *orchestratorAssembly) liveSession(ctx context.Context, conversation str
 }
 
 func (a *orchestratorAssembly) readTaskRecord(ctx context.Context, id string) (brokerstate.Record, error) {
-	record, _, err := a.host.brokerHandle().Record(ctx, id)
+	record, _, err := a.host.brokerHandle().Ledger.Record(ctx, id)
 	return record, err
 }
 
 func (a *orchestratorAssembly) openRootAssignment(ctx context.Context, key string, req brokerstate.RootAssignmentRequest) (orchmodel.RootAssignment, bool, error) {
-	return a.host.brokerHandle().OpenRootAssignment(ctx, key, req)
+	return a.host.brokerHandle().Coordination.OpenRootAssignment(ctx, key, req)
 }
 
 func (a *orchestratorAssembly) machineCoordinator() *app.Coordinator {
@@ -102,7 +102,7 @@ func (a *orchestratorAssembly) machineCoordinator() *app.Coordinator {
 
 func (a *orchestratorAssembly) closeTaskResources() error {
 	broker := a.host.brokerHandle()
-	if broker == nil || broker.TaskLedger == nil || broker.Resources.Managed == nil {
+	if broker == nil || broker.Ledger == nil || broker.Ledger.Resources.Managed == nil {
 		return nil
 	}
 	return broker.ResourceService().Close()

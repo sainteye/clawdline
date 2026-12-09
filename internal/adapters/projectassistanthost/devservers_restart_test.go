@@ -27,7 +27,7 @@ func TestHostServerCleanRestartStartsANewAttemptUnderTheStandingRule(t *testing.
 	if !process.closed.Load() {
 		t.Fatal("restart did not stop the old tree")
 	}
-	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 	f.start(t)
 	f.enable(t)
 	fixtureEventually(t, func() bool { return count.Load() == 2 })
@@ -123,7 +123,7 @@ func TestHostServerRestartDoesNotCarryAuthorityOrRestartStoppedWork(t *testing.T
 			case "project-changed":
 				f.scope.CanonicalID = "replacement-project"
 			}
-			f.o.Broker = f.broker(t, f.o.Broker.Dir)
+			f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 			f.start(t)
 			f.enable(t)
 			u := f.h.serverRegistry.Usage()

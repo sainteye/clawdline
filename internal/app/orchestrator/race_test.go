@@ -34,7 +34,7 @@ func newTestBroker(t *testing.T) (*Broker, context.Context) {
 	t.Cleanup(func() { _ = st.Close() })
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 			Dir:       dir,
 		},
@@ -62,10 +62,10 @@ func finished(t *testing.T, b *Broker, ctx context.Context, id string) brokersta
 		CreatedAt: time.Now(), Claims: []string{},
 		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,13 +80,13 @@ func TestAnAckThatLandsMidTypingIsNotUndone(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	r := finished(t, b, ctx, "11111111-1111-4111-8111-111111111111")
 	termIO(b).OnType = func(ctx context.Context, terminal, text string) error {
-		if _, err := b.Acknowledge(ctx, r.ID, r.Notice.ID); err != nil {
+		if _, err := b.Beat.Acknowledge(ctx, r.ID, r.Notice.ID); err != nil {
 			t.Fatalf("the ack itself failed: %v", err)
 		}
 		return nil
 	}
-	b.PumpNotices(ctx)
-	after, _, err := b.Record(ctx, r.ID)
+	b.Beat.PumpNotices(ctx)
+	after, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,11 +104,11 @@ func TestAnAckThatLandsMidTypingIsNotUndone(t *testing.T) {
 func TestATaskIsSettledOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	first := finished(t, b, ctx, "22222222-2222-4222-8222-222222222222")
-	_, err := b.Settle(ctx, first.ID, model.StateFailure, "late", nil)
+	_, err := b.Dispatch.Settle(ctx, first.ID, model.StateFailure, "late", nil)
 	if !errors.Is(err, errAlreadyTerminal) {
 		t.Fatalf("a second settle was accepted (err=%v)", err)
 	}
-	after, _, _ := b.Record(ctx, first.ID)
+	after, _, _ := b.Ledger.Record(ctx, first.ID)
 	if after.State != model.StateSuccess {
 		t.Errorf("state moved from success to %q", after.State)
 	}
@@ -125,14 +125,14 @@ func TestAProvenBriefingSurvivesTheDispatchThatWasStillTyping(t *testing.T) {
 	id := "33333333-3333-4333-8333-333333333333"
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateQueued,
 		CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Progress(ctx, id, "s", "read the brief, starting"); err != nil {
+	if _, err := b.Ledger.Progress(ctx, id, "s", "read the brief, starting"); err != nil {
 		t.Fatal(err)
 	}
 	// What Dispatch now does with what the spawn learned.
-	after, err := b.Mutate(ctx, id, "task.spawned", func(now *brokerstate.Record) error {
+	after, err := b.Ledger.Mutate(ctx, id, "task.spawned", func(now *brokerstate.Record) error {
 		now.ChildTerminalID = "%9"
 		if now.State == model.StateQueued {
 			now.State = model.StateSpawning

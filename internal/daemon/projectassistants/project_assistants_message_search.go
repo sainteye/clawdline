@@ -49,7 +49,7 @@ func (s *botHTTP) projectAssistantMessageSearch(r *http.Request) (contract.Proje
 	if err != nil {
 		return none, err
 	}
-	store := projectassistantstore.New(s.store.ProjectAssistantDatabase()).WithReader(s.store.ProjectAssistantReader())
+	store := projectassistantstore.New(s.Store.ProjectAssistantDatabase()).WithReader(s.Store.ProjectAssistantReader())
 	result, err := store.SearchMessages(r.Context(), pa.MessageSearchQuery{MachineID: machine, BotID: bot, Query: query.Get("query")})
 	if err != nil {
 		return none, err

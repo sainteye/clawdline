@@ -91,7 +91,7 @@ func SweepManagedBatches(ctx context.Context, s *Service, after string, budget t
 	store, managed := s.store(), s.Managed
 	for ctx.Err() == nil {
 		page, stop := context.WithTimeout(ctx, budget)
-		rows, next, err := store.TaskResourcePage(page, after, capacity.ResourceCleanupBatchRowsLimit, true)
+		rows, next, err := store.Resources.TaskResourcePage(page, after, capacity.ResourceCleanupBatchRowsLimit, true)
 		stop()
 		if err != nil {
 			return after, err

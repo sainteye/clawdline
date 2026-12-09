@@ -24,7 +24,7 @@ func TestARootOwesItsChildsPendingLanding(t *testing.T) {
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"},
 		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	root := session.Session{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}
@@ -32,13 +32,13 @@ func TestARootOwesItsChildsPendingLanding(t *testing.T) {
 	machine := []session.Session{root, other}
 
 	// Running, it owes nothing yet: delivered is not the question until it is.
-	if owed, err := b.Owed(ctx, machine); err != nil || len(owed) != 0 {
+	if owed, err := b.Maintenance.Owed(ctx, machine); err != nil || len(owed) != 0 {
 		t.Fatalf("a running child: %+v (%v)", owed, err)
 	}
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
-	owed, err := b.Owed(ctx, machine)
+	owed, err := b.Maintenance.Owed(ctx, machine)
 	if err != nil || len(owed) != 1 || owed[0].Kind != task.KindLanding || owed[0].Subject != id ||
 		owed[0].Mover != (task.Mover{Kind: task.MoverThisSession, ID: "%1"}) {
 		t.Fatalf("a delivered child: %+v (%v)", owed, err)
@@ -54,7 +54,7 @@ func TestARootOwesItsChildsPendingLanding(t *testing.T) {
 	if _, err := b.Land(ctx, id, brokerstate.LandingRequest{State: string(model.LandingAbandoned), Note: "superseded", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
-	owed, err = b.Owed(ctx, machine)
+	owed, err = b.Maintenance.Owed(ctx, machine)
 	if err != nil || len(owed) != 0 {
 		t.Fatalf("after the landing was recorded: %+v (%v)", owed, err)
 	}
@@ -85,14 +85,14 @@ func TestAPendingLandingNamesWhoMustMove(t *testing.T) {
 			RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000001-0000-4000-8000-000000000001"},
 		},
 	} {
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.Settle(ctx, r.ID, model.StateSuccess, "done", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	owed, err := b.Owed(ctx, nil)
+	owed, err := b.Maintenance.Owed(ctx, nil)
 	if err != nil || len(owed) != 2 {
 		t.Fatalf("owed: %+v (%v)", owed, err)
 	}
@@ -119,11 +119,11 @@ func TestAnUnreadableRowMakesWhatIsOwedUnknown(t *testing.T) {
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"},
 		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	corrupt(t, b.Dir, id)
-	owed, err := b.Owed(ctx, nil)
+	corrupt(t, b.Ledger.Dir, id)
+	owed, err := b.Maintenance.Owed(ctx, nil)
 	var incomplete outboxsvc.ErrOwedIncomplete
 	if !errors.As(err, &incomplete) || incomplete.Unreadable != 1 || owed != nil {
 		t.Fatalf("owed %+v, err %v; want the incomplete answer", owed, err)

@@ -23,7 +23,7 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 		"instructions": "do the thing", "claims": []string{}, "isolation": "none", "timeout_minutes": 30,
 		"root": map[string]any{"session_id": rootConversation, "assistant": "claude", "label": "root"},
 	}
-	dir := b.Resources.Tasks.Path(original)
+	dir := b.Ledger.Resources.Tasks.Path(original)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -31,12 +31,12 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "task.json"), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Save(ctx, brokerstate.Record{Protocol: brokerstate.Protocol, ID: original, Assistant: "claude", Title: "retry me",
+	if err := b.Ledger.Save(ctx, brokerstate.Record{Protocol: brokerstate.Protocol, ID: original, Assistant: "claude", Title: "retry me",
 		State: model.StateSpawnFailed, CreatedAt: time.Now(), Claims: []string{}, Dir: dir}, brokerstate.HashSecret("s"), "task.spawn_failed"); err != nil {
 		t.Fatal(err)
 	}
 
-	first, err := b.Respawn(ctx, original, "")
+	first, err := b.Dispatch.Respawn(ctx, original, "")
 	if err != nil {
 		t.Fatalf("first respawn: %v", err)
 	}
@@ -54,11 +54,11 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 		// lets the family be exercised without opening anything.
 		t.Fatalf("respawned task is %q", first.Record.State)
 	}
-	if _, err := b.Respawn(ctx, original, ""); err != nil {
+	if _, err := b.Dispatch.Respawn(ctx, original, ""); err != nil {
 		t.Fatalf("second respawn: %v", err)
 	}
 	for _, id := range []string{original, first.Record.ID} {
-		_, err := b.Respawn(ctx, id, "")
+		_, err := b.Dispatch.Respawn(ctx, id, "")
 		ref, ok := err.(model.Refusal)
 		if !ok || ref.Code != "respawn_exhausted" || ref.Extra["original_task"] != original || ref.Extra["respawns"] != 2 {
 			t.Fatalf("third respawn from %s: %v", id[:8], err)
@@ -66,11 +66,11 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 	}
 
 	done := "92222222-2222-4222-8222-222222222222"
-	if err := b.Save(ctx, brokerstate.Record{Protocol: brokerstate.Protocol, ID: done, Assistant: "claude", State: model.StateSuccess,
+	if err := b.Ledger.Save(ctx, brokerstate.Record{Protocol: brokerstate.Protocol, ID: done, Assistant: "claude", State: model.StateSuccess,
 		CreatedAt: time.Now(), Claims: []string{}}, brokerstate.HashSecret("s"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Respawn(ctx, done, ""); err == nil || err.(model.Refusal).Code != "not_respawnable" {
+	if _, err := b.Dispatch.Respawn(ctx, done, ""); err == nil || err.(model.Refusal).Code != "not_respawnable" {
 		t.Fatalf("a finished task was respawned: %v", err)
 	}
 }

@@ -108,13 +108,10 @@ func (s *Service) Book() *schedules.ScheduleBook {
 	if rt.Store != nil {
 		scheduleStore = schedulestore.New(rt.Store.DB())
 	}
-	var scheduleBroker schedules.ScheduleBroker
-	if rt.Broker != nil {
-		scheduleBroker = rt.Broker
-	}
 	book := &schedules.ScheduleBook{
-		Store:  scheduleStore,
-		Broker: scheduleBroker,
+		Store:           scheduleStore,
+		Broker:          rt.Broker,
+		ProductLanguage: rt.ProductLanguage,
 		Places: func(ctx context.Context) []schedules.SchedulePlace {
 			if rt.Places == nil {
 				return nil

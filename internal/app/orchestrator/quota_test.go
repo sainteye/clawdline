@@ -13,12 +13,12 @@ import (
 func TestAConstrainedAssistantWarnsAndDispatchesWithItsEvidence(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 21, 4, 30, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	claudeAt, codexAt := now.Add(-20*time.Minute).Unix(), now.Add(-30*time.Second).Unix()
 	claudeAge, codexAge := int64(1200), int64(30)
 	claudeFresh, codexFresh := int64(900), int64(21600)
 	reads := 0
-	b.AssistantQuotas = func(at time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
+	b.Dispatch.AssistantQuotas = func(at time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
 		reads++
 		if !at.Equal(now) {
 			t.Fatalf("quota read at %v, want %v", at, now)
@@ -34,8 +34,8 @@ func TestAConstrainedAssistantWarnsAndDispatchesWithItsEvidence(t *testing.T) {
 	}
 
 	id := "a1100000-0000-4000-8000-000000000001"
-	writeBrief(t, b, id, b.Dir, nil)
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
+	writeBrief(t, b, id, b.Ledger.Dir, nil)
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("quota refused the dispatch: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestAConstrainedAssistantWarnsAndDispatchesWithItsEvidence(t *testing.T) {
 		}
 	}
 
-	stored, _, err := b.Record(ctx, id)
+	stored, _, err := b.Ledger.Record(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestAConstrainedAssistantWarnsAndDispatchesWithItsEvidence(t *testing.T) {
 
 	// A caller retrying an answer it did not receive gets the warning made
 	// from the stored evidence. It does not re-read accounts that have moved.
-	replayed, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: "not-used-on-replay"})
+	replayed, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: "not-used-on-replay"})
 	if err != nil || !replayed.Replayed || warningWithCode(replayed.Warnings, "assistant_quota_choice") == nil {
 		t.Fatalf("replay = %+v, err %v", replayed, err)
 	}
@@ -75,13 +75,13 @@ func TestAConstrainedAssistantWarnsAndDispatchesWithItsEvidence(t *testing.T) {
 func TestAnUnreadableQuotaSaysSoWithoutBecomingAGate(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 21, 5, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
-	b.AssistantQuotas = func(time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Dispatch.AssistantQuotas = func(time.Time) ([]brokerstate.AssistantQuotaSnapshot, error) {
 		return nil, errors.New("quota files could not be read")
 	}
 	id := "a1100000-0000-4000-8000-000000000002"
-	writeBrief(t, b, id, b.Dir, nil)
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
+	writeBrief(t, b, id, b.Ledger.Dir, nil)
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("an unreadable quota refused the dispatch: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestAnUnreadableQuotaSaysSoWithoutBecomingAGate(t *testing.T) {
 		!strings.Contains(warning.Message, "continued") {
 		t.Fatalf("warnings = %+v", out.Warnings)
 	}
-	stored, _, err := b.Record(context.Background(), id)
+	stored, _, err := b.Ledger.Record(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}

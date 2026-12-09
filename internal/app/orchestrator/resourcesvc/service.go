@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
 // Service owns managed allocation, compile preparation and reclamation for
@@ -47,20 +48,47 @@ type pressureSweep struct {
 	after string
 }
 
-// Store is the persistence needed to verify ownership, reserve resources,
-// and record durable reclamation and compile preparation decisions.
-type Store interface {
-	taskresources.Store
+// EventStore reads and appends durable lifecycle events and capacity readings.
+type EventStore interface {
 	Append(context.Context, ledger.Event) error
 	LatestEvents(context.Context, string, []string) (map[string]ledger.Event, error)
-	Lease(context.Context, string, string) (ledger.LeaseState, error)
 	Reading(string) capacity.Reading
+}
+
+// LeaseStore inspects active lease holders for compile preparation.
+type LeaseStore interface {
+	Lease(context.Context, string, string) (ledger.LeaseState, error)
+}
+
+// ReceiptStore claims and inspects request receipts for managed resource admission.
+type ReceiptStore interface {
+	receipt.Claimer
+	LookupReceipt(ctx context.Context, k receipt.Key) (receipt.Claim, error)
+}
+
+// ResourceStore persists managed resources, Go cache ownership, and task scan pages.
+type ResourceStore interface {
+	taskresources.ResourceRepository
 	GoCachesByOwner(context.Context, string, string) ([]ledger.GoCache, error)
 	MarkGoCacheCleanup(ctx context.Context, path, kind, id, outcome, reason string, at time.Time) error
 	RegisterGoCache(context.Context, ledger.GoCache) error
 	TaskResourceSourcePage(context.Context, string) ([]ledger.BrokerRow, string, error)
+}
+
+// ReclaimStore records durable reclamation decisions.
+type ReclaimStore interface {
 	MarkReclaim(context.Context, ledger.Reclaim, *ledger.Event) (bool, error)
 	ReclaimOf(context.Context, string, string) (ledger.Reclaim, error)
+}
+
+// Store is the persistence needed to verify ownership, reserve resources,
+// and record durable reclamation and compile preparation decisions.
+type Store struct {
+	Events    EventStore
+	Coord     LeaseStore
+	Receipts  ReceiptStore
+	Resources ResourceStore
+	Handovers ReclaimStore
 }
 
 // TaskSource projects the broker's durable task, root and gate

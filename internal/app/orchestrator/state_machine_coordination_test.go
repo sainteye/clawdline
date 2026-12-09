@@ -36,7 +36,7 @@ func (m *brokerMachine) moveLease(op machineOp, slot int) {
 	case opAcquire:
 		m.acquireLease(owner)
 	case opRenew:
-		got, err := m.broker.Renew(m.ctx, owner)
+		got, err := m.broker.Coordination.Renew(m.ctx, owner)
 		if l.holder != id {
 			m.code(err, "lease_lost")
 			return
@@ -47,7 +47,7 @@ func (m *brokerMachine) moveLease(op machineOp, slot int) {
 		}
 		l.renewed = m.now
 	case opRelease:
-		got, err := m.broker.Release(m.ctx, owner)
+		got, err := m.broker.Coordination.Release(m.ctx, owner)
 		i := l.waiter(id)
 		switch {
 		case l.holder == "":
@@ -84,7 +84,7 @@ func (m *brokerMachine) acquireLease(owner dispatchsvc.LeaseOwner) {
 	m.t.Helper()
 	id := owner.RequestID
 	l := &m.lease
-	got, err := m.broker.Acquire(m.ctx, brokerstate.LeaseRequest{
+	got, err := m.broker.Coordination.Acquire(m.ctx, brokerstate.LeaseRequest{
 		Resource: owner.Resource, Checkout: owner.Checkout, RequestID: id, Holder: id,
 	})
 	if l.holder == id {
@@ -143,18 +143,18 @@ func (m *brokerMachine) moveWait(op machineOp, slot int, release bool) {
 			return
 		}
 		if release {
-			n, err := m.broker.ReleaseWait(m.ctx, id, rootConversation, "", "ready")
+			n, err := m.broker.Coordination.ReleaseWait(m.ctx, id, rootConversation, "", "ready")
 			m.must(err)
 			if n != 1 {
 				m.t.Fatalf("released wait had %d waiters, want 1", n)
 			}
 		} else {
-			m.must(m.broker.CancelWait(m.ctx, id, waiter))
+			m.must(m.broker.Coordination.CancelWait(m.ctx, id, waiter))
 		}
 		m.waits[slot] = ""
 		return
 	}
-	got, err := m.broker.RegisterWait(m.ctx, dispatchsvc.WaitRequest{
+	got, err := m.broker.Coordination.RegisterWait(m.ctx, dispatchsvc.WaitRequest{
 		Repository: m.project, Owner: rootConversation, Waiter: waiter,
 		Paths: []string{machineClaims[slot]}, Reason: "waiting on a file",
 		ReleaseCondition: fmt.Sprintf("wait %d", slot),
@@ -182,7 +182,7 @@ func (m *brokerMachine) openWaitCount() int {
 
 func (m *brokerMachine) checkCoordination() {
 	m.t.Helper()
-	all, err := m.broker.Store.Leases(m.ctx)
+	all, err := m.broker.Ledger.Store.Coord.Leases(m.ctx)
 	m.must(err)
 	want := m.lease
 	if want.holder == "" && len(want.queue) == 0 {
@@ -212,7 +212,7 @@ func (m *brokerMachine) checkCoordination() {
 
 func (m *brokerMachine) checkWaits() {
 	m.t.Helper()
-	open, err := m.broker.Waits(m.ctx)
+	open, err := m.broker.Coordination.Waits(m.ctx)
 	m.must(err)
 	if len(open) > machineWaitCap || len(open) != m.openWaitCount() {
 		m.t.Fatalf("open waits = %+v, want %v", open, m.waits)

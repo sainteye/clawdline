@@ -233,7 +233,7 @@ func (s *workCore) assignWorkV2NewSession(ctx context.Context, id, actor, epicOw
 	if err != nil {
 		return app.WorkV2View{}, err
 	}
-	ra, _, openErr := s.runtime.Broker.OpenRootAssignment(ctx, requestID, brokerstate.RootAssignmentRequest{
+	ra, _, openErr := s.runtime.Broker.Coordination.OpenRootAssignment(ctx, requestID, brokerstate.RootAssignmentRequest{
 		RequestID: requestID, Assistant: assistant, Model: model, Persona: personaID, ProjectDir: item.Item.ProjectPath,
 		Label: item.Item.Title, Assignment: orchmodel.Assignment{
 			Objective: item.Item.Title, Scope: scope,
@@ -336,7 +336,7 @@ func (s *workCore) SettleAwaitedAssignments(ctx context.Context) {
 		return
 	}
 	for _, a := range awaited {
-		ra, err := s.runtime.Broker.RootAssignmentByID(ctx, a.RootAssignment)
+		ra, err := s.runtime.Broker.Coordination.RootAssignmentByID(ctx, a.RootAssignment)
 		if err != nil || ra.State == orchmodel.AssignmentAwaitingDialog {
 			continue
 		}

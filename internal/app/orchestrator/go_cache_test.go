@@ -24,7 +24,7 @@ func cacheTask(t *testing.T, pane string, register bool, states ...model.State) 
 	t.Helper()
 	b, ctx := newTestBroker(t)
 	id := "b7310000-0000-4000-8000-000000000001"
-	work := filepath.Join(b.Resources.Tasks.Path(id), "work")
+	work := filepath.Join(b.Ledger.Resources.Tasks.Path(id), "work")
 	cache := filepath.Join(work, "cache")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func cacheTask(t *testing.T, pane string, register bool, states ...model.State) 
 		ID:              id,
 		Assistant:       "codex",
 		Title:           "gate",
-		Dir:             b.Resources.Tasks.Path(id),
+		Dir:             b.Ledger.Resources.Tasks.Path(id),
 		State:           model.StateSuccess,
 		CreatedAt:       time.Now().Add(-26 * time.Hour),
 		FinishedAt:      time.Now().Add(-25 * time.Hour),
@@ -57,7 +57,7 @@ func cacheTask(t *testing.T, pane string, register bool, states ...model.State) 
 	if err := os.WriteFile(filepath.Join(r.Dir, "result.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("fictional-secret"), "task.success"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("fictional-secret"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
 	if register {
@@ -68,7 +68,7 @@ func cacheTask(t *testing.T, pane string, register bool, states ...model.State) 
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 	// This policy fixture supplies a complete, idle process observation.
 	b.testProcesses().OnUses = func(context.Context, string) string { return "absent" }
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Sessions: []session.Session{{ID: "%root", Assistant: session.AssistantClaude}},
 			Sources: map[string]bool{"tmux": true}}
 	}
@@ -79,8 +79,8 @@ func TestEveryCompletedTaskKeepsScratchForTwentyFourHours(t *testing.T) {
 	for _, state := range []model.State{model.StateSuccess, model.StateFailure, model.StateCancelled} {
 		t.Run(string(state), func(t *testing.T) {
 			b, ctx, r, cache := cacheTask(t, "%child", true, state)
-			b.Clock = func() time.Time { return r.FinishedAt.Add(23 * time.Hour) }
-			rep, err := b.Reclaim(ctx, false)
+			b.Ledger.Clock = func() time.Time { return r.FinishedAt.Add(23 * time.Hour) }
+			rep, err := b.Maintenance.Reclaim(ctx, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,8 +90,8 @@ func TestEveryCompletedTaskKeepsScratchForTwentyFourHours(t *testing.T) {
 			if _, err := os.Stat(cache); err != nil {
 				t.Fatal("fresh scratch removed", err)
 			}
-			b.Clock = func() time.Time { return r.FinishedAt.Add(25 * time.Hour) }
-			rep, err = b.Reclaim(ctx, false)
+			b.Ledger.Clock = func() time.Time { return r.FinishedAt.Add(25 * time.Hour) }
+			rep, err = b.Maintenance.Reclaim(ctx, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -104,11 +104,11 @@ func TestEveryCompletedTaskKeepsScratchForTwentyFourHours(t *testing.T) {
 
 func oneCache(t *testing.T, b *Broker, ctx context.Context, id string) (outcome, reason string) {
 	t.Helper()
-	rows, err := usagestore.NewResource(testSQLite(b.Store).DB()).GoCachesByOwner(ctx, "task", id)
+	rows, err := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).GoCachesByOwner(ctx, "task", id)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("Go cache registration: %d rows, %v", len(rows), err)
 	}
-	if rows[0].Path != b.GateScratch(id).Cache || rows[0].OwnerKind != "task" ||
+	if rows[0].Path != b.Ledger.GateScratch(id).Cache || rows[0].OwnerKind != "task" ||
 		rows[0].OwnerID != id || !rows[0].Rebuildable || rows[0].Purpose == "" || rows[0].CreatedAt.IsZero() {
 		t.Fatalf("incomplete durable cache owner: %+v", rows[0])
 	}
@@ -120,7 +120,7 @@ func TestGateGoCacheRegistrationRejectsSharedAndEscapedPaths(t *testing.T) {
 	if err := b.ResourceService().RegisterGateGoCache(ctx, brokerstate.ResourceTask(r)); err != nil {
 		t.Fatalf("idempotent registration: %v", err)
 	}
-	if err := usagestore.NewResource(testSQLite(b.Store).DB()).RegisterGoCache(ctx, ledger.GoCache{Path: cache, OwnerKind: "task",
+	if err := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).RegisterGoCache(ctx, ledger.GoCache{Path: cache, OwnerKind: "task",
 		OwnerID: "b7310000-0000-4000-8000-000000000002", Purpose: "verification_gate_build_cache",
 		Rebuildable: true, CreatedAt: time.Now()}); err == nil {
 		t.Fatal("a second owner claimed the same cache path")
@@ -149,7 +149,7 @@ func TestGateGoCacheRegistrationRejectsSharedAndEscapedPaths(t *testing.T) {
 	}
 	// The launch preparation must reject the same escape before its chmod.
 	r.Worktree = &brokerstate.Worktree{Path: t.TempDir(), Detached: true}
-	if err := b.PrepareGateReadonly(r); err == nil {
+	if err := b.Coordination.PrepareGateReadonly(r); err == nil {
 		t.Fatal("gate preparation accepted a symlink into shared storage")
 	}
 	if info, err := os.Stat(shared); err != nil || info.Mode().Perm() != 0o500 {
@@ -167,7 +167,7 @@ func TestLegacyUnregisteredGateScratchKeepsLinksForReview(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(cache, "outside")); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := b.Reclaim(ctx, false)
+	rep, err := b.Maintenance.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,15 +180,15 @@ func TestLegacyUnregisteredGateScratchKeepsLinksForReview(t *testing.T) {
 	if got, err := os.ReadFile(keep); err != nil || string(got) != "untouched" {
 		t.Fatalf("outside symlink target changed: %q, %v", got, err)
 	}
-	if rows, err := usagestore.NewResource(testSQLite(b.Store).DB()).GoCachesByOwner(ctx, "task", r.ID); err != nil || len(rows) != 0 {
+	if rows, err := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).GoCachesByOwner(ctx, "task", r.ID); err != nil || len(rows) != 0 {
 		t.Fatalf("legacy cache gained invented registration: %+v, %v", rows, err)
 	}
 }
 
 func TestGateGoCacheKeepsUnknownAndPresentOwnersThenRemovesReadOnlyScratch(t *testing.T) {
 	b, ctx, r, cache := cacheTask(t, "%child", true)
-	b.Reading = func(context.Context) session.Inventory { return session.Inventory{} }
-	rep, err := b.Reclaim(ctx, false)
+	b.Beat.Reading = func(context.Context) session.Inventory { return session.Inventory{} }
+	rep, err := b.Maintenance.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,18 +198,18 @@ func TestGateGoCacheKeepsUnknownAndPresentOwnersThenRemovesReadOnlyScratch(t *te
 	if outcome, reason := oneCache(t, b, ctx, r.ID); outcome != resourcesvc.ReclaimKept || reason != resourcesvc.WhyOwnerUnknown {
 		t.Fatalf("cache after unknown owner: %s/%s", outcome, reason)
 	}
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Sessions: []session.Session{{ID: "%child", Assistant: session.AssistantCodex}},
 			Sources: map[string]bool{"tmux": true}}
 	}
-	rep, err = b.Reclaim(ctx, false)
+	rep, err = b.Maintenance.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d := w6Decision(rep, r.ID, resourcesvc.ReclaimTaskDir); d.Reason != resourcesvc.WhyOwnerPresent {
 		t.Fatalf("present owner: %+v", d)
 	}
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Sessions: []session.Session{{ID: "%root", Assistant: session.AssistantClaude}},
 			Sources: map[string]bool{"tmux": true}}
 	}
@@ -228,7 +228,7 @@ func TestGateGoCacheKeepsUnknownAndPresentOwnersThenRemovesReadOnlyScratch(t *te
 	if err := os.Symlink(outside, filepath.Join(cache, "outside")); err != nil {
 		t.Fatal(err)
 	}
-	rep, err = b.Reclaim(ctx, false)
+	rep, err = b.Maintenance.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestGateGoCacheKeepsUnknownAndPresentOwnersThenRemovesReadOnlyScratch(t *te
 	if err := os.Remove(filepath.Join(cache, "outside")); err != nil {
 		t.Fatal(err)
 	}
-	rep, err = b.Reclaim(ctx, false)
+	rep, err = b.Maintenance.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,9 +261,9 @@ func (interruptedScratchRemoval) RemoveLegacyScratchRooted(string, string) error
 
 func TestGateGoCacheRemovalFailureRetriesAndInterruptedIntentRecovers(t *testing.T) {
 	b, ctx, r, cache := cacheTask(t, "%child", true)
-	fs := b.Resources.FS
-	b.Resources.FS = interruptedScratchRemoval{fs}
-	rep, err := b.Reclaim(ctx, false)
+	fs := b.Ledger.Resources.FS
+	b.Ledger.Resources.FS = interruptedScratchRemoval{fs}
+	rep, err := b.Maintenance.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,8 +276,8 @@ func TestGateGoCacheRemovalFailureRetriesAndInterruptedIntentRecovers(t *testing
 	if _, err := os.Stat(cache); err != nil {
 		t.Fatalf("cache lost after injected failure: %v", err)
 	}
-	b.Resources.FS = fs
-	if _, err := b.Reclaim(ctx, false); err != nil {
+	b.Ledger.Resources.FS = fs
+	if _, err := b.Maintenance.Reclaim(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	if outcome, _ := oneCache(t, b, ctx, r.ID); outcome != resourcesvc.ReclaimRemoved {
@@ -288,14 +288,14 @@ func TestGateGoCacheRemovalFailureRetriesAndInterruptedIntentRecovers(t *testing
 	// work/, but before it records the final cache outcome. The next sweep
 	// reconciles that exact intent rather than losing the cleanup history.
 	b2, ctx2, r2, _ := cacheTask(t, "%child", true)
-	if err := usagestore.NewResource(testSQLite(b2.Store).DB()).MarkGoCacheCleanup(ctx2, b2.GateScratch(r2.ID).Cache, "task", r2.ID,
+	if err := usagestore.NewResource(testSQLite(b2.Ledger.Store).DB()).MarkGoCacheCleanup(ctx2, b2.Ledger.GateScratch(r2.ID).Cache, "task", r2.ID,
 		reclaimRemoving, resourcesvc.WhyWorkScratch, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Join(r2.Dir, "work")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b2.Reclaim(ctx2, false); err != nil {
+	if _, err := b2.Maintenance.Reclaim(ctx2, false); err != nil {
 		t.Fatal(err)
 	}
 	if outcome, reason := oneCache(t, b2, ctx2, r2.ID); outcome != resourcesvc.ReclaimRemoved || reason != resourcesvc.WhyWorkScratch {
@@ -342,7 +342,7 @@ func TestLegacyScratchKeepsMissingOrChangedSavedResults(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			decision := b.ResourceService().ReclaimScratch(ctx, brokerstate.ResourceTabs(b.Read(ctx)), brokerstate.ResourceTask(r), time.Now(), false)
+			decision := b.ResourceService().ReclaimScratch(ctx, brokerstate.ResourceTabs(b.Beat.Read(ctx)), brokerstate.ResourceTask(r), time.Now(), false)
 			if decision.Outcome != resourcesvc.ReclaimKept || decision.Reason != resourcesvc.WhyOutputsUnverified {
 				t.Fatal(decision)
 			}
@@ -363,7 +363,7 @@ func TestLegacyScratchTreatsEmptyListsInSavedResultAsTheAcceptedResult(t *testin
 	if err := os.WriteFile(filepath.Join(r.Dir, "result.json"), []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	decision := b.ResourceService().ReclaimScratch(ctx, brokerstate.ResourceTabs(b.Read(ctx)), brokerstate.ResourceTask(r), time.Now(), false)
+	decision := b.ResourceService().ReclaimScratch(ctx, brokerstate.ResourceTabs(b.Beat.Read(ctx)), brokerstate.ResourceTask(r), time.Now(), false)
 	if decision.Outcome != resourcesvc.ReclaimRemoved || decision.Reason != resourcesvc.WhyWorkScratch {
 		t.Fatal(decision)
 	}

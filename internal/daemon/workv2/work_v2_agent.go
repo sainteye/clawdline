@@ -137,7 +137,7 @@ func (s *workCore) addUnacknowledgedCompletions(ctx context.Context, answer map[
 		answer["unacknowledged_completions_unknown"] = true
 		return
 	}
-	rows, err := s.runtime.Broker.RootCompletions(ctx, conversation)
+	rows, err := s.runtime.Broker.Beat.RootCompletions(ctx, conversation)
 	if err != nil {
 		answer["unacknowledged_completions"] = list
 		answer["unacknowledged_completions_unknown"] = true
@@ -147,7 +147,7 @@ func (s *workCore) addUnacknowledgedCompletions(ctx context.Context, answer map[
 		list = append(list, daemonports.UnacknowledgedCompletionWire{
 			TaskID: c.Record.ID, Title: c.Record.Title, State: string(c.Record.State),
 			Kind:       beatsvc.NoticeKind(c.Record),
-			ResultPath: s.runtime.Broker.ResultPath(c.Record.ID), NoticeID: c.Notice.ID,
+			ResultPath: s.runtime.Broker.Beat.ResultPath(c.Record.ID), NoticeID: c.Notice.ID,
 			NoticeState: string(c.Notice.State), LastError: c.Notice.LastError,
 			AckPath: "/v1/orchestrator/tasks/" + c.Record.ID + "/completion/ack",
 		})
@@ -196,7 +196,7 @@ func (s *workCore) agentTakeSessionTodo(w http.ResponseWriter, r *http.Request, 
 			"This daemon has no broker to say which Session owns that conversation; nothing was taken.")
 		return
 	}
-	if _, err := s.runtime.Broker.LiveRootCaller(r.Context(), conversation); err != nil {
+	if _, err := s.runtime.Broker.Actions.LiveRootCaller(r.Context(), conversation); err != nil {
 		release()
 		if ref, typed := err.(model.Refusal); typed {
 			if ref.RawMessage {
@@ -252,7 +252,7 @@ func (s *workCore) agentAddSessionTodos(w http.ResponseWriter, r *http.Request, 
 			"This daemon has no broker to say which Session owns that conversation; nothing was added.")
 		return
 	}
-	if _, err := s.runtime.Broker.LiveRootCaller(r.Context(), conversation); err != nil {
+	if _, err := s.runtime.Broker.Actions.LiveRootCaller(r.Context(), conversation); err != nil {
 		release()
 		if ref, typed := err.(model.Refusal); typed {
 			if ref.RawMessage {
@@ -509,7 +509,7 @@ func (s *workCore) relaySession(ctx context.Context, runID, sessionID, noRun, no
 		return nil, session.Session{}, &app.WorkError{Status: http.StatusServiceUnavailable, Code: "session_unresolved",
 			Message: "This daemon has no broker to say which Session owns that conversation; " + nothing + "."}
 	}
-	sess, err := s.runtime.Broker.LiveRootSession(ctx, sessionID)
+	sess, err := s.runtime.Broker.Actions.LiveRootSession(ctx, sessionID)
 	if err != nil {
 		if _, typed := err.(model.Refusal); !typed {
 			err = &app.WorkError{Status: http.StatusServiceUnavailable, Code: "session_unresolved",

@@ -70,7 +70,7 @@ func (s *Service) BindRuntime(rt Runtime) {
 	p.DecisionLimit = httptransport.CapacityLimit(capacity.DecisionsOpen)
 	p.DigestLimit = httptransport.CapacityLimit(capacity.WorkDigests)
 	if rt.Broker != nil {
-		p.Bind = rt.Broker.BindWork
+		p.Bind = rt.Broker.Beat.BindWork
 	}
 	s.participation = p
 }

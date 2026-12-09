@@ -99,6 +99,9 @@ type ScheduleBook struct {
 	Audit func(event string, fields map[string]string)
 	// Notify pushes one sentence to the paired devices. Nil sends nothing.
 	Notify func(ctx context.Context, title, body, tag string)
+	// ProductLanguage returns the person's selected product UI language for
+	// schedule notifications.
+	ProductLanguage func() string
 	// Activate turns a bound hook on at the Cloud. Nil is a machine with no
 	// Cloud credential, which is what the Swift app answers
 	// `401 no_machine_credential` for.

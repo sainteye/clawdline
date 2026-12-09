@@ -55,7 +55,7 @@ func (s *Service) BindSecretHandoffs(m app.SecretHandoffMemory) {
 
 // ResolveBotSecretHandoff validates a claiming Bot's live main-chat turn for
 // ClaimSecretHandoff without exposing secret values through HTTP responses.
-func (s *hostRuntime) ResolveBotSecretHandoff(ctx context.Context, handoffID, nativeSessionID string) (string, func(context.Context) error, int, string, string) {
+func (s *Service) ResolveBotSecretHandoff(ctx context.Context, handoffID, nativeSessionID string) (string, func(context.Context) error, int, string, string) {
 	p := &s.projectAssistants
 	p.mu.Lock()
 	host := p.host

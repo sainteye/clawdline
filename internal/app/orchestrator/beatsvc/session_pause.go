@@ -49,7 +49,7 @@ func (b *Service) RequestPause(ctx context.Context, req PauseRequest) (ledger.Pa
 		return ledger.PauseRow{}, model.Refuse(http.StatusBadRequest, "bad_pause", "Name one request id, requester and target conversation id, reason and wake condition.")
 	}
 	now := b.tasks.Now()
-	row, ids, err := b.tasks.Store.DecidePause(ctx, req.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
+	row, ids, err := b.tasks.Store.SessionPauses.DecidePause(ctx, req.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old != nil {
 			if old.ID == req.ID {
 				if old.Requester != req.Requester || old.Reason != req.Reason || old.WakeCondition != req.WakeCondition {
@@ -73,14 +73,14 @@ func (b *Service) RequestPause(ctx context.Context, req PauseRequest) (ledger.Pa
 			break
 		}
 	}
-	return b.tasks.Store.Pause(ctx, row.ID)
+	return b.tasks.Store.SessionPauses.Pause(ctx, row.ID)
 }
 
 func (b *Service) PauseReceipt(ctx context.Context, id, target, stage string) (ledger.PauseRow, error) {
 	if !brokerstate.IsLowercaseUUID(id) || !brokerstate.IsLowercaseUUID(target) {
 		return ledger.PauseRow{}, model.Refuse(http.StatusBadRequest, "bad_pause", "A pause receipt names its request and receiver conversation ids.")
 	}
-	row, _, err := b.tasks.Store.DecidePause(ctx, target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
+	row, _, err := b.tasks.Store.SessionPauses.DecidePause(ctx, target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old == nil || old.ID != id {
 			return nil, nil, model.Refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id for this Session.")
 		}
@@ -125,7 +125,7 @@ func (b *Service) WakePause(ctx context.Context, id, requester string) (ledger.P
 	if !brokerstate.IsLowercaseUUID(id) || !brokerstate.IsLowercaseUUID(requester) {
 		return ledger.PauseRow{}, model.Refuse(http.StatusBadRequest, "bad_pause", "A wake names its request and requester conversation ids.")
 	}
-	old, err := b.tasks.Store.Pause(ctx, id)
+	old, err := b.tasks.Store.SessionPauses.Pause(ctx, id)
 	if err != nil {
 		return ledger.PauseRow{}, model.Refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
 	}
@@ -135,7 +135,7 @@ func (b *Service) WakePause(ctx context.Context, id, requester string) (ledger.P
 	if err := b.wakeReady(ctx, old); err != nil {
 		return ledger.PauseRow{}, err
 	}
-	row, ids, err := b.tasks.Store.DecidePause(ctx, old.Target, func(current *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
+	row, ids, err := b.tasks.Store.SessionPauses.DecidePause(ctx, old.Target, func(current *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if current == nil || current.ID != id {
 			return nil, nil, model.Refuse(http.StatusConflict, "pause_changed", "The pause changed before the wake request.")
 		}
@@ -155,7 +155,7 @@ func (b *Service) WakePause(ctx context.Context, id, requester string) (ledger.P
 		return ledger.PauseRow{}, brokerstate.LeaseStoreError(err)
 	}
 	b.runtime.RunRecorded(ctx, ids)
-	return b.tasks.Store.Pause(ctx, row.ID)
+	return b.tasks.Store.SessionPauses.Pause(ctx, row.ID)
 }
 
 // wakeReady checks a typed wait or lease condition before sending a wake.
@@ -168,7 +168,7 @@ func (b *Service) wakeReady(ctx context.Context, p ledger.PauseRow) error {
 		if !brokerstate.IsLowercaseUUID(id) {
 			return model.Refuse(http.StatusBadRequest, "bad_wake_condition", "A wait condition is wait:<wait id>.")
 		}
-		w, err := b.tasks.Store.WaitByID(ctx, id)
+		w, err := b.tasks.Store.Coord.WaitByID(ctx, id)
 		if err != nil {
 			return model.Refuse(http.StatusConflict, "wait_unconfirmed", "The named wait cannot be confirmed released.")
 		}
@@ -223,11 +223,11 @@ func (b *Service) wakeReady(ctx context.Context, p ledger.PauseRow) error {
 }
 
 func (b *Service) RetryPauseDelivery(ctx context.Context, id string) (ledger.PauseRow, error) {
-	old, err := b.tasks.Store.Pause(ctx, id)
+	old, err := b.tasks.Store.SessionPauses.Pause(ctx, id)
 	if err != nil {
 		return ledger.PauseRow{}, model.Refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
 	}
-	row, ids, err := b.tasks.Store.DecidePause(ctx, old.Target, func(current *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
+	row, ids, err := b.tasks.Store.SessionPauses.DecidePause(ctx, old.Target, func(current *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if current == nil || current.ID != id {
 			return nil, nil, model.Refuse(http.StatusConflict, "pause_changed", "The pause changed before retry.")
 		}
@@ -251,7 +251,7 @@ func (b *Service) RetryPauseDelivery(ctx context.Context, id string) (ledger.Pau
 		return ledger.PauseRow{}, brokerstate.LeaseStoreError(err)
 	}
 	b.runtime.RunRecorded(ctx, ids)
-	return b.tasks.Store.Pause(ctx, row.ID)
+	return b.tasks.Store.SessionPauses.Pause(ctx, row.ID)
 }
 
 func (b *Service) RunPauseDelivery(ctx context.Context, e ledger.Effect) outboxsvc.Result {
@@ -259,7 +259,7 @@ func (b *Service) RunPauseDelivery(ctx context.Context, e ledger.Effect) outboxs
 	if json.Unmarshal(e.Payload, &d) != nil {
 		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "bad_pause_effect"}
 	}
-	p, err := b.tasks.Store.Pause(ctx, d.ID)
+	p, err := b.tasks.Store.SessionPauses.Pause(ctx, d.ID)
 	if err != nil || p.Target != d.Target {
 		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "pause_not_found"}
 	}
@@ -281,7 +281,7 @@ func (b *Service) RunPauseDelivery(ctx context.Context, e ledger.Effect) outboxs
 		}
 	}
 	if outcome != "" {
-		_, _, _ = b.tasks.Store.DecidePause(ctx, p.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
+		_, _, _ = b.tasks.Store.SessionPauses.DecidePause(ctx, p.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 			if old == nil || old.ID != p.ID {
 				return nil, nil, nil
 			}
@@ -295,7 +295,7 @@ func (b *Service) RunPauseDelivery(ctx context.Context, e ledger.Effect) outboxs
 		})
 		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: outcome}
 	}
-	_, _, err = b.tasks.Store.DecidePause(ctx, p.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
+	_, _, err = b.tasks.Store.SessionPauses.DecidePause(ctx, p.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old == nil || old.ID != p.ID {
 			return nil, nil, nil
 		}

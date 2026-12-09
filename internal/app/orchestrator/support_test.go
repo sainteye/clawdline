@@ -96,8 +96,8 @@ func TestSupportAnswerAdmissionCannotBecomeAnOrdinaryDeveloperTask(t *testing.T)
 		{"repository claim", "codex", "none", []string{"docs"}, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			writeBrief(t, b, id, b.Dir, map[string]any{"kind": brokerstate.TaskKindSupportAnswer, "assistant": c.assistant, "isolation": c.isolation, "claims": c.claims})
-			_, err := b.ReadDraftAs(id, c.scheduled, false)
+			writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"kind": brokerstate.TaskKindSupportAnswer, "assistant": c.assistant, "isolation": c.isolation, "claims": c.claims})
+			_, err := b.Dispatch.ReadDraftAs(id, c.scheduled, false)
 			if (err == nil) != c.valid {
 				t.Fatalf("admission valid=%v: %v", c.valid, err)
 			}

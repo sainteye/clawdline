@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -15,71 +18,111 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// OutboxStorePort is the narrow storage boundary needed by outbox effect
-// execution, settlement, receipt release, dead-letter reporting, and push deduplication.
-type OutboxStorePort interface {
-	outboxEffects
-	receiptReleaser
-	taskNotifications
+// StoreRepos groups the narrow persistence repositories used by the broker.
+// Each field carries one cohesive repository surface instead of one combined
+// interface.
+type StoreRepos struct {
+	Events        BrokerEventRepository
+	Tasks         BrokerTaskRepository
+	Notices       BrokerNoticeRepository
+	Coord         BrokerCoordinationRepository
+	Outbox        BrokerOutboxRepository
+	Receipts      BrokerReceiptRepository
+	Handovers     HandoverRepository
+	Resources     ResourceRepository
+	SessionBoards SessionBoardRepository
+	SessionPauses SessionPauseRepository
+	Launches      SquadLaunchRepository
+	WorkBoard     BrokerWorkBoardRepository
+	WorkItems     BrokerWorkItemRepository
+	Todos         BrokerTodoRepository
+	Workflow      BrokerWorkflowRepository
 }
 
-type outboxEffects interface {
-	Effects(ctx context.Context, kind, subject string) ([]ledger.Effect, error)
-	StartEffect(ctx context.Context, id int64) (ledger.Effect, error)
-	FinishEffect(ctx context.Context, id int64, state, outcome string, events []ledger.Event, receipt *receipt.Answer) error
+func (s *StoreRepos) EffectStore() outboxsvc.EffectStore {
+	if s == nil {
+		return outboxsvc.EffectStore{}
+	}
+	return outboxsvc.EffectStore{Outbox: s.Outbox, Receipts: s.Receipts}
 }
 
-type receiptReleaser interface {
-	ReleaseReceipt(ctx context.Context, key receipt.Key) error
+func (s *StoreRepos) LedgerStore() outboxsvc.LedgerStore {
+	if s == nil {
+		return outboxsvc.LedgerStore{}
+	}
+	return outboxsvc.LedgerStore{Tasks: s.Tasks, Notices: s.Notices}
 }
 
-type taskNotifications interface {
-	NotificationCounts(ctx context.Context, taskID string) (perTask, perHour int, err error)
-	RecordNotification(ctx context.Context, taskID, title, body string) (perTask, perHour int, err error)
+func (s *StoreRepos) LineStore() outboxsvc.LineStore {
+	if s == nil {
+		return outboxsvc.LineStore{}
+	}
+	return outboxsvc.LineStore{Board: s.WorkBoard, Items: s.WorkItems}
 }
 
-// LedgerReadStorePort is the narrow read-only task ledger surface used by
-// Broker.Record, Broker.ledger, Broker.TaskWindow, Broker.SessionTasks, and
-// ledgerSnapshot incremental sync.
-type LedgerReadStorePort interface {
-	taskLedgerReader
-	noticeLedgerReader
+func (s *StoreRepos) MessageStore() outboxsvc.MessageStore {
+	if s == nil {
+		return outboxsvc.MessageStore{}
+	}
+	return outboxsvc.MessageStore{Receipts: s.Receipts, Outbox: s.Outbox}
 }
 
-type taskLedgerReader interface {
-	BrokerTask(ctx context.Context, id string) (ledger.BrokerRow, error)
-	BrokerTaskTally(ctx context.Context) (ledger.BrokerTally, error)
-	BrokerTaskHeads(ctx context.Context) ([]ledger.BrokerHead, error)
-	BrokerTaskHeadsSince(ctx context.Context, since time.Time) ([]ledger.BrokerHead, error)
-	BrokerTaskRecords(ctx context.Context, ids []string) (map[string]ledger.BrokerRow, error)
-	BrokerNoticesFor(ctx context.Context, ids []string) (map[string]ledger.BrokerNotice, error)
+func (s *StoreRepos) NoticeLedger() outboxsvc.NoticeLedger {
+	if s == nil {
+		return outboxsvc.NoticeLedger{}
+	}
+	return outboxsvc.NoticeLedger{Coord: s.Coord, Notices: s.Notices}
 }
 
-type noticeLedgerReader interface {
-	BrokerNotice(ctx context.Context, taskID string) (ledger.BrokerNotice, error)
-	BrokerNotices(ctx context.Context) (map[string]ledger.BrokerNotice, error)
+func (s *StoreRepos) CompletionReader() outboxsvc.CompletionReader {
+	if s == nil {
+		return outboxsvc.CompletionReader{}
+	}
+	return outboxsvc.CompletionReader{Notices: s.Notices, Coord: s.Coord}
 }
 
-// BrokerStorePort is the broker's persistence boundary. The same contract
-// governs durable writes, outbox execution, and the ledger's read projections.
-type BrokerStorePort interface {
-	OutboxStorePort
-	LedgerReadStorePort
-	BrokerEventRepository
-	BrokerTaskRepository
-	BrokerCoordinationRepository
-	BrokerOutboxRepository
-	BrokerReceiptRepository
-	BrokerNoticeRepository
+func (s *StoreRepos) ResourceStore() resourcesvc.Store {
+	if s == nil {
+		return resourcesvc.Store{}
+	}
+	return resourcesvc.Store{
+		Events:    s.Events,
+		Coord:     s.Coord,
+		Receipts:  s.Receipts,
+		Resources: s.Resources,
+		Handovers: s.Handovers,
+	}
+}
+
+type rootDeliveryJournal struct {
 	HandoverRepository
-	ResourceRepository
-	SessionBoardRepository
-	SessionPauseRepository
-	SquadLaunchRepository
-	BrokerWorkItemRepository
-	BrokerWorkBoardRepository
-	BrokerTodoRepository
-	BrokerWorkflowRepository
+	BrokerEventRepository
+}
+
+func (s *StoreRepos) RootDeliveryJournal() botsvc.RootDeliveryJournal {
+	if s == nil || s.Handovers == nil || s.Events == nil {
+		return nil
+	}
+	return rootDeliveryJournal{HandoverRepository: s.Handovers, BrokerEventRepository: s.Events}
+}
+
+type rootSweepJournal struct {
+	botsvc.RootCloseJournal
+	botsvc.RootAssignmentJournal
+	botsvc.RootReminderJournal
+	botsvc.CloseNoticeJournal
+}
+
+func (s *StoreRepos) RootSweepJournal() botsvc.RootSweepJournal {
+	if s == nil || s.Handovers == nil || s.Events == nil {
+		return nil
+	}
+	return rootSweepJournal{
+		RootCloseJournal:      s.Handovers,
+		RootAssignmentJournal: s.Handovers,
+		RootReminderJournal:   s.Handovers,
+		CloseNoticeJournal:    s.Events,
+	}
 }
 
 type BrokerEventRepository interface {
@@ -94,12 +137,20 @@ type BrokerEventRepository interface {
 type BrokerTaskRepository interface {
 	AppendBrokerNote(ctx context.Context, taskID, note string) (ledger.BrokerNote, bool, error)
 	BrokerNotes(ctx context.Context, taskID string, limit int) ([]ledger.BrokerNote, error)
+	BrokerNoticesFor(ctx context.Context, ids []string) (map[string]ledger.BrokerNotice, error)
+	BrokerTask(ctx context.Context, id string) (ledger.BrokerRow, error)
+	BrokerTaskHeads(ctx context.Context) ([]ledger.BrokerHead, error)
+	BrokerTaskHeadsSince(ctx context.Context, since time.Time) ([]ledger.BrokerHead, error)
+	BrokerTaskRecords(ctx context.Context, ids []string) (map[string]ledger.BrokerRow, error)
 	BrokerTasksForWorker(ctx context.Context, conversation string) ([]ledger.BrokerRow, error)
 	BrokerTasksInState(ctx context.Context, states []string) ([]ledger.BrokerRow, error)
 	BrokerTasksOwingLanding(ctx context.Context) ([]ledger.BrokerRow, error)
+	BrokerTaskTally(ctx context.Context) (ledger.BrokerTally, error)
 	CreateBrokerTaskTx(ctx context.Context, row ledger.BrokerRow, events []ledger.Event, effects []ledger.Effect,
 		also func(tx ports.BrokerTaskTx) error) ([]int64, error)
 	HasBrokerNote(ctx context.Context, taskID, note string) (bool, error)
+	NotificationCounts(ctx context.Context, taskID string) (perTask, perHour int, err error)
+	RecordNotification(ctx context.Context, taskID, title, body string) (perTask, perHour int, err error)
 	RootLandings(ctx context.Context, workID string, limit int) ([]ledger.RootLanding, error)
 	SaveBrokerTaskWithNotice(ctx context.Context, row ledger.BrokerRow, notice *ledger.BrokerNotice, events []ledger.Event) error
 	UpdateBrokerTask(ctx context.Context, id string, change func(tx ports.BrokerTaskTx, row ledger.BrokerRow) (*ledger.BrokerWrite, error)) (ledger.BrokerRow, []int64, error)
@@ -120,10 +171,13 @@ type BrokerCoordinationRepository interface {
 type BrokerOutboxRepository interface {
 	AdoptEffects(ctx context.Context) ([]ledger.Effect, error)
 	AppendEffectTx(ctx context.Context, tx *sql.Tx, effect ledger.Effect) error
+	Effects(ctx context.Context, kind, subject string) ([]ledger.Effect, error)
+	FinishEffect(ctx context.Context, id int64, state, outcome string, events []ledger.Event, receipt *receipt.Answer) error
 	OwnOpenEffects(ctx context.Context) ([]ledger.Effect, error)
 	Owner() string
 	OwnerGone(name string) bool
 	RecordIntent(ctx context.Context, events []ledger.Event, effects []ledger.Effect) ([]int64, error)
+	StartEffect(ctx context.Context, id int64) (ledger.Effect, error)
 }
 
 type BrokerReceiptRepository interface {
@@ -131,9 +185,12 @@ type BrokerReceiptRepository interface {
 	CompleteReceipt(ctx context.Context, k receipt.Key, a receipt.Answer) error
 	ExpireReceipts(ctx context.Context, scope string, p receipt.Policy, now time.Time) (int64, error)
 	LookupReceipt(ctx context.Context, k receipt.Key) (receipt.Claim, error)
+	ReleaseReceipt(ctx context.Context, key receipt.Key) error
 }
 
 type BrokerNoticeRepository interface {
+	BrokerNotice(ctx context.Context, taskID string) (ledger.BrokerNotice, error)
+	BrokerNotices(ctx context.Context) (map[string]ledger.BrokerNotice, error)
 	DueBrokerNotices(ctx context.Context, now time.Time, limit int) ([]ledger.BrokerNotice, error)
 }
 

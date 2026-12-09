@@ -86,7 +86,7 @@ func (s *botHTTP) projectAssistantMachineAuthority(ctx context.Context, machine 
 }
 
 func (s *botHTTP) paTargetsRegistry() (projectsops.ProjectRegistrySnapshot, error) {
-	registry, err := projectsops.ReadProjectRegistry(s.projectRegistry(), s.icons.Label)
+	registry, err := projectsops.ReadProjectRegistry(s.projectRegistry(), s.Icons.Label)
 	switch {
 	case errors.Is(err, projects.ErrPlaceRegistryFull):
 		return registry, paHTTPFailure(pa.CapacityFull, "project_registry")
@@ -103,7 +103,7 @@ func (s *botHTTP) paTargetsRegistry() (projectsops.ProjectRegistrySnapshot, erro
 func (s *botHTTP) projectAssistantTargetCatalog(machine string, choices []contract.RegisteredProjectChoice) []contract.ProjectAssistantProjectOption {
 	items := make([]contract.ProjectAssistantProjectOption, 0, len(choices))
 	for _, choice := range choices {
-		grid, _ := s.icons.Resolve(choice.Path)
+		grid, _ := s.Icons.Resolve(choice.Path)
 		row := contract.ProjectAssistantProjectOption{Label: choice.Label, Icon: daemonports.WireIcon(grid),
 			Target: contract.ProjectAssistantProjectSelection{MachineID: machine, ProjectID: choice.ID}}
 		if choice.Eligibility == contract.ProjectEligibilityNotRegistered {

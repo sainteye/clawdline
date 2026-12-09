@@ -113,7 +113,7 @@ func TestProjectAssistantSendRecoveryHasOneWinner(t *testing.T) {
 				t.Fatalf("the winner could not safely retry: HTTP %d", replayed)
 			}
 			paAssertHTTPFailure(t, f.request(t, "GET", lookup("foreign-conversation"), f.readonly, nil), http.StatusNotFound, pa.NotFound)
-			x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(t.Context(), f.key)
+			x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(t.Context(), f.key)
 			if err != nil || len(x.Turns) != 1 || len(x.Messages) != 1 || x.Messages[0].Text != want.Text {
 				t.Fatalf("winner or persisted effects changed, turns=%d messages=%+v err=%v", len(x.Turns), x.Messages, err)
 			}

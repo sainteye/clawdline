@@ -28,7 +28,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 	if err = f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 	f.o.NativeWork = nil // The first boot’s registration capture has no reader after restart.
 	f.start(t)
 	f.enable(t)
@@ -43,7 +43,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 	}
 
 	broker := f.o.Broker
-	settled, err := broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Synthetic result retained."})
+	settled, err := broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Synthetic result retained."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 		return errors.New("injected interruption before callback delivery")
 	}
 	broker.Bots.SetAssistantBridge(over)
-	settled, err := broker.Settle(ctx, link.TaskID, model.StateFailure, "", &taskdir.Result{Status: "failure", Summary: "Worker could not complete."})
+	settled, err := broker.Dispatch.Settle(ctx, link.TaskID, model.StateFailure, "", &taskdir.Result{Status: "failure", Summary: "Worker could not complete."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 	if err := origBridge.WorkCompleted(ctx, snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if err := broker.BindWork(ctx, link.TaskID, "a1111111-1111-4111-8111-111111111111", "fixture"); err != nil {
+	if err := broker.Beat.BindWork(ctx, link.TaskID, "a1111111-1111-4111-8111-111111111111", "fixture"); err != nil {
 		t.Fatal(err)
 	}
 	wakeSession.reply <- app.PromptResult{FinalText: "The worker failed."}
@@ -213,7 +213,7 @@ func TestCompletedWorkRespectsForgottenOrigin(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Worker result belongs to earlier context."}); err != nil {
+	if _, err = f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Worker result belongs to earlier context."}); err != nil {
 		t.Fatal(err)
 	}
 	x, err := f.h.store.Export(ctx, n.bot.Key)

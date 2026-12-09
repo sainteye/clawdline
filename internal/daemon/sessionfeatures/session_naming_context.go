@@ -117,7 +117,7 @@ func (s *Service) resolveWrapper(ctx context.Context, first string) string {
 		return text
 	}
 	if id := productcopy.RootAssignmentOpeningID(text); rootAssignmentID.MatchString(id) {
-		if a, err := s.runtime.Broker.RootAssignmentByID(ctx, id); err == nil {
+		if a, err := s.runtime.Broker.Coordination.RootAssignmentByID(ctx, id); err == nil {
 			var sb strings.Builder
 			sb.WriteString("A feature assignment.")
 			if label := strings.TrimSpace(a.Label); label != "" {
@@ -129,11 +129,11 @@ func (s *Service) resolveWrapper(ctx context.Context, first string) string {
 		}
 	}
 	if m := childTaskID.FindStringSubmatch(text); m != nil {
-		if r, _, err := s.runtime.Broker.Record(ctx, m[1]); err == nil {
+		if r, _, err := s.runtime.Broker.Ledger.Record(ctx, m[1]); err == nil {
 			return "A delegated task: " + strings.TrimSpace(r.Title) + "\n" + strings.TrimSpace(r.Instructions)
 		}
 	}
-	if h, ok := s.runtime.Broker.MilestoneHandoffForLine(ctx, text); ok {
+	if h, ok := s.runtime.Broker.Coordination.MilestoneHandoffForLine(ctx, text); ok {
 		if asked, ok := orchestrator.MilestoneNamingText(h); ok {
 			return asked
 		}

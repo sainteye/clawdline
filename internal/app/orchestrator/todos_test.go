@@ -44,7 +44,7 @@ func newTodoBroker(t *testing.T) (*Broker, context.Context, *todoClock) {
 	t.Helper()
 	b, ctx := newTestBroker(t)
 	clock := &todoClock{at: time.Unix(1_789_700_000, 0)}
-	b.Clock = clock.now
+	b.Ledger.Clock = clock.now
 	return b, ctx, clock
 }
 
@@ -52,7 +52,7 @@ func newTodoBroker(t *testing.T) (*Broker, context.Context, *todoClock) {
 // running, beside one other assistant, and the process table answered
 // completely or it did not.
 func seen(b *Broker, complete bool, conversations ...string) {
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		rows := []session.Session{{ID: "%90", Assistant: session.AssistantClaude, ConversationID: "c0ffee00-0000-4000-8000-000000000000"}}
 		for i, c := range conversations {
 			rows = append(rows, session.Session{ID: fmt.Sprintf("%%%d", i+1), Assistant: session.AssistantClaude, ConversationID: c})
@@ -71,14 +71,14 @@ func t2Task(id string, claims []string, at time.Time) brokerstate.Record {
 // admit records a task the way a dispatch does: create, with its to-do.
 func admit(t *testing.T, b *Broker, ctx context.Context, r brokerstate.Record) {
 	t.Helper()
-	if _, err := b.Create(ctx, r, brokerstate.HashSecret("s")); err != nil {
+	if _, err := b.Ledger.Create(ctx, r, brokerstate.HashSecret("s")); err != nil {
 		t.Fatalf("create %s: %v", r.ID[:8], err)
 	}
 }
 
 func todoOf(t *testing.T, b *Broker, ctx context.Context, taskID string) ledger.TodoRow {
 	t.Helper()
-	row, err := testSQLite(b.Store).Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, taskID))
+	row, err := testSQLite(b.Ledger.Store).Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, taskID))
 	if err != nil {
 		t.Fatalf("to-do of %s: %v", taskID[:8], err)
 	}
@@ -98,7 +98,7 @@ func expectTodo(t *testing.T, b *Broker, ctx context.Context, taskID string, sta
 // injecting failures the broker cannot see coming.
 func db(t *testing.T, b *Broker) *sql.DB {
 	t.Helper()
-	h, err := sql.Open("sqlite", filepath.Join(b.Dir, "clawdline.sqlite3")+"?_busy_timeout=2000")
+	h, err := sql.Open("sqlite", filepath.Join(b.Ledger.Dir, "clawdline.sqlite3")+"?_busy_timeout=2000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,10 +124,10 @@ func writeResult(t *testing.T, b *Broker, id, status string) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{"clawdline_protocol": 1, "task_id": id, "task_secret": "s",
 		"status": status, "summary": "done"})
-	if err := os.MkdirAll(b.Resources.Tasks.Path(id), 0o700); err != nil {
+	if err := os.MkdirAll(b.Ledger.Resources.Tasks.Path(id), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), body, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "result.json"), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -144,7 +144,7 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 		t.Fatalf("to-do = %+v", row)
 	}
 	// The same dispatch again is refused and makes nothing twice.
-	if _, err := b.Create(ctx, t2Task(id, []string{"a.go"}, clock.now()), brokerstate.HashSecret("s")); refusalCode(err) != "task_exists" {
+	if _, err := b.Ledger.Create(ctx, t2Task(id, []string{"a.go"}, clock.now()), brokerstate.HashSecret("s")); refusalCode(err) != "task_exists" {
 		t.Fatalf("a second create answered %v", err)
 	}
 	if n := count(t, h, `SELECT COUNT(*) FROM todos WHERE task_id = ?`, id); n != 1 || todoEvents(t, h, id, "todo.opened") != 1 {
@@ -155,7 +155,7 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 	detached := t2Task("70d00002-0000-4000-8000-000000000002", nil, clock.now())
 	detached.Root = nil
 	admit(t, b, ctx, detached)
-	if _, err := testSQLite(b.Store).Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, detached.ID)); !errors.Is(err, ledger.ErrNoTodo) {
+	if _, err := testSQLite(b.Ledger.Store).Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, detached.ID)); !errors.Is(err, ledger.ErrNoTodo) {
 		t.Fatalf("a detached task has a to-do: %v", err)
 	}
 
@@ -165,7 +165,7 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	lost := "70d00003-0000-4000-8000-000000000003"
-	if _, err := b.Create(ctx, t2Task(lost, nil, clock.now()), brokerstate.HashSecret("s")); err == nil {
+	if _, err := b.Ledger.Create(ctx, t2Task(lost, nil, clock.now()), brokerstate.HashSecret("s")); err == nil {
 		t.Fatal("a dispatch whose to-do could not be written was recorded")
 	}
 	if n := count(t, h, `SELECT COUNT(*) FROM broker_tasks WHERE id = ?`, lost); n != 0 {
@@ -176,22 +176,22 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 // Closing by the landing record, in the landing's own transaction: landed.
 func TestALandingClosesItsTodoInTheSameWrite(t *testing.T) {
 	b, ctx, _ := newTodoBroker(t)
-	b.Clock = nil // the proof reads git, which keeps real time
+	b.Ledger.Clock = nil // the proof reads git, which keeps real time
 	h := db(t, b)
 	repo := gitRepo(t)
 	base := gitIn(t, repo, "rev-parse", "HEAD")
 	id := "70d00010-0000-4000-8000-000000000010"
 	writeBrief(t, b, id, repo, map[string]any{"claims": []string{"a.go"}})
-	inv, err := b.ReadInventory(ctx, repo, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !out.Record.State.Terminal() {
-		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -213,7 +213,7 @@ func TestALandingClosesItsTodoInTheSameWrite(t *testing.T) {
 	if _, err := land(b, ctx, id, "landed", "main", commit); err == nil {
 		t.Fatal("a landing whose to-do could not close was recorded")
 	}
-	if r, _, _ := b.Record(ctx, id); r.Landing == nil || r.Landing.State != model.LandingPending {
+	if r, _, _ := b.Ledger.Record(ctx, id); r.Landing == nil || r.Landing.State != model.LandingPending {
 		t.Fatalf("the landing was recorded without its to-do: %+v", r.Landing)
 	}
 	expectTodo(t, b, ctx, id, work.TodoStateOpen, work.ReasonDispatched)
@@ -245,7 +245,7 @@ func TestEachSettlementClosesItsTodo(t *testing.T) {
 
 	abandoned := "70d00020-0000-4000-8000-000000000020"
 	admit(t, b, ctx, t2Task(abandoned, []string{"a.go"}, clock.now()))
-	if _, err := b.Settle(ctx, abandoned, model.StateFailure, "", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, abandoned, model.StateFailure, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	expectTodo(t, b, ctx, abandoned, work.TodoStateOpen, work.ReasonDispatched)
@@ -260,7 +260,7 @@ func TestEachSettlementClosesItsTodo(t *testing.T) {
 	if err := machine(nothing, "pending"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, nothing, model.StateSuccess, "", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, nothing, model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	expectTodo(t, b, ctx, nothing, work.TodoStateOpen, work.ReasonDispatched)
@@ -272,7 +272,7 @@ func TestEachSettlementClosesItsTodo(t *testing.T) {
 	owedNone := "70d00022-0000-4000-8000-000000000022"
 	admit(t, b, ctx, t2Task(owedNone, []string{}, clock.now()))
 	expectTodo(t, b, ctx, owedNone, work.TodoStateOpen, work.ReasonDispatched)
-	if _, err := b.Settle(ctx, owedNone, model.StateSuccess, "", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, owedNone, model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	expectTodo(t, b, ctx, owedNone, work.TodoStateDone, work.ReasonNothingOwed)
@@ -303,12 +303,12 @@ func TestAChildThatDiesLeavesItsTodoOwedOrClosed(t *testing.T) {
 
 	// The fact has not arrived: inside its minute, nothing moves.
 	clock.advance(30 * time.Second)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	expectTodo(t, b, ctx, owing.ID, work.TodoStateOpen, work.ReasonDispatched)
 	expectTodo(t, b, ctx, free.ID, work.TodoStateOpen, work.ReasonDispatched)
 
 	clock.advance(time.Minute)
-	if p := b.Pass(ctx); p.TimedOut != 2 {
+	if p := b.Beat.Pass(ctx); p.TimedOut != 2 {
 		t.Fatalf("the beat timed out %d tasks, want 2", p.TimedOut)
 	}
 	expectTodo(t, b, ctx, owing.ID, work.TodoStateOpen, work.ReasonDispatched)
@@ -324,7 +324,7 @@ func TestARootThatDiesHandsItsTodoOff(t *testing.T) {
 	r := t2Task("70d00040-0000-4000-8000-000000000040", []string{"a.go"}, clock.now())
 	admit(t, b, ctx, r)
 
-	pass := func() brokerstate.Pulse { clock.advance(time.Second); return b.Pass(ctx) }
+	pass := func() brokerstate.Pulse { clock.advance(time.Second); return b.Beat.Pass(ctx) }
 
 	seen(b, true, rootConversation)
 	pass()
@@ -337,7 +337,7 @@ func TestARootThatDiesHandsItsTodoOff(t *testing.T) {
 	// A reading that is not fresh has not said anybody left either.
 	seen(b, true)
 	clock.advance(time.Hour)
-	if got := b.OwnerLiveness(rootConversation, "claude"); got != work.Unknown {
+	if got := b.Maintenance.OwnerLiveness(rootConversation, "claude"); got != work.Unknown {
 		t.Fatalf("a stale reading placed the root as %s", got)
 	}
 
@@ -364,19 +364,19 @@ func TestARootThatDiesHandsItsTodoOff(t *testing.T) {
 	pass()
 	handed := expectTodo(t, b, ctx, r.ID, work.TodoStateHandedOff, work.ReasonOwnerGone)
 	clock.at = handed.HandedOffAt.Add(work.UnownedGrace - time.Minute)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	expectTodo(t, b, ctx, r.ID, work.TodoStateHandedOff, work.ReasonOwnerGone)
 	// Past the grace, on a reading that cannot say: kept.
 	clock.at = handed.HandedOffAt.Add(work.UnownedGrace + time.Minute)
 	seen(b, false)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	expectTodo(t, b, ctx, r.ID, work.TodoStateHandedOff, work.ReasonOwnerGone)
 	// Past the grace and positively gone: dropped. The task and its landing
 	// obligation are untouched — only the reminder stops.
 	seen(b, true)
 	pass()
 	expectTodo(t, b, ctx, r.ID, work.TodoStateDropped, work.ReasonUnowned)
-	after, _, err := b.Record(ctx, r.ID)
+	after, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil || after.State != model.StateBriefed {
 		t.Fatalf("dropping the to-do touched the task: %v %s", err, after.State)
 	}
@@ -402,7 +402,7 @@ func TestALandingBeforeTheResult(t *testing.T) {
 
 	// The child dies; the root settles the landing; then the result appears.
 	clock.advance(2 * time.Minute)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	if _, err := b.Land(ctx, r.ID, brokerstate.LandingRequest{State: "abandoned", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +411,7 @@ func TestALandingBeforeTheResult(t *testing.T) {
 	if err := b.Complete(ctx, r.ID, "s"); refusalCode(err) != "already_done" {
 		t.Fatalf("the late result answered %v", err)
 	}
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	expectTodo(t, b, ctx, r.ID, work.TodoStateDone, work.ReasonAbandoned)
 	if n := count(t, h, `SELECT COUNT(*) FROM todos WHERE task_id = ?`, r.ID); n != 1 || todoEvents(t, h, r.ID, "todo.done") != 1 {
 		t.Fatalf("%d to-dos and %d done events", n, todoEvents(t, h, r.ID, "todo.done"))
@@ -425,7 +425,7 @@ func TestAResultSentTwiceMovesTheTodoOnce(t *testing.T) {
 	h := db(t, b)
 	r := t2Task("70d00060-0000-4000-8000-000000000060", []string{}, clock.now())
 	admit(t, b, ctx, r)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	expectTodo(t, b, ctx, r.ID, work.TodoStateOpen, work.ReasonDispatched)
 
 	writeResult(t, b, r.ID, "success")
@@ -436,8 +436,8 @@ func TestAResultSentTwiceMovesTheTodoOnce(t *testing.T) {
 	if err := b.Complete(ctx, r.ID, "s"); refusalCode(err) != "already_done" {
 		t.Fatalf("the second /complete answered %v", err)
 	}
-	b.Pass(ctx)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
+	b.Beat.Pass(ctx)
 	expectTodo(t, b, ctx, r.ID, work.TodoStateDone, work.ReasonNothingOwed)
 	if n := count(t, h, `SELECT COUNT(*) FROM todos WHERE task_id = ?`, r.ID); n != 1 {
 		t.Fatalf("%d to-dos", n)
@@ -453,18 +453,18 @@ func TestAResultSentTwiceMovesTheTodoOnce(t *testing.T) {
 // with a root is examined once in its life, and one with no root never.
 func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	b, ctx, clock := newTodoBroker(t)
-	dir := b.Dir
+	dir := b.Ledger.Dir
 	kept := t2Task("70d00070-0000-4000-8000-000000000070", []string{"a.go"}, clock.now())
 	admit(t, b, ctx, kept)
 	// Written by a writer that kept no to-dos — the store before T2, or a
 	// crash window — while still owed, and one that is over.
 	missed := t2Task("70d00071-0000-4000-8000-000000000071", []string{"a.go"}, clock.now())
-	if err := b.Save(ctx, missed, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, missed, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	over := t2Task("70d00072-0000-4000-8000-000000000072", []string{}, clock.now())
 	over.State = model.StateSuccess
-	if err := b.Save(ctx, over, brokerstate.HashSecret("s"), "task.success"); err != nil {
+	if err := b.Ledger.Save(ctx, over, brokerstate.HashSecret("s"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
 	// History: tasks that ended long ago, with a root and without one.
@@ -475,7 +475,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 		if i%2 == 1 {
 			old.Root = nil
 		}
-		if err := b.Save(ctx, old, brokerstate.HashSecret("s"), "task.success"); err != nil {
+		if err := b.Ledger.Save(ctx, old, brokerstate.HashSecret("s"), "task.success"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -484,8 +484,8 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	admit(t, b, ctx, behind)
 	settled := behind
 	settled.State, settled.Landing = model.StateFailure, &brokerstate.Landing{State: model.LandingAbandoned}
-	if _, _, err := testSQLite(b.Store).Tasks.Broker.UpdateBrokerTask(ctx, behind.ID, func(_ *taskstore.Tx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
-		return &ledger.BrokerWrite{Row: b.StoredRow(settled)}, nil
+	if _, _, err := testSQLite(b.Ledger.Store).Tasks.Broker.UpdateBrokerTask(ctx, behind.ID, func(_ *taskstore.Tx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
+		return &ledger.BrokerWrite{Row: b.Ledger.StoredRow(settled)}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -493,10 +493,10 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	before := todoOf(t, b, ctx, kept.ID)
 	// A pass nobody started owes no reconcile: a beat's cost is the live
 	// tasks (G33), and a missing to-do waits for the start that owes it.
-	if p := b.Pass(ctx); p.Todos != 0 {
+	if p := b.Beat.Pass(ctx); p.Todos != 0 {
 		t.Fatalf("an ordinary pass reconciled %d to-dos", p.Todos)
 	}
-	if err := testSQLite(b.Store).Close(); err != nil {
+	if err := testSQLite(b.Ledger.Store).Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -510,7 +510,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	start := func() *Broker {
 		nb := New(Config{
 			Ledger: &brokerstate.TaskLedger{
-				Store:     store.NewBrokerStore(st),
+				Store:     newTestStoreRepos(st),
 				Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 				Dir:       dir,
 				Clock:     clock.now,
@@ -519,14 +519,14 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 		seen(nb, true, rootConversation)
 		stopped, cancel := context.WithCancel(ctx)
 		cancel()
-		nb.Run(stopped, time.Hour, nil)
+		nb.Beat.Run(stopped, time.Hour, nil)
 		return nb
 	}
 	b2 := start()
 	// Two more than the to-dos it makes and follows: the two still owed were
 	// stored on no line, and a start binds each to the line its dispatch
 	// would have been given (lines.go) — the one that is over is left alone.
-	if p := b2.Pass(ctx); p.Todos != 3+history/2+2 {
+	if p := b2.Beat.Pass(ctx); p.Todos != 3+history/2+2 {
 		t.Fatalf("the first pass moved %d to-dos, want %d (one made open, the rest recorded over, one followed, two bound)",
 			p.Todos, 3+history/2+2)
 	}
@@ -547,15 +547,15 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	// Again, and on another start: nothing moves, and the start reads only
 	// what is still owed — the two open to-dos' tasks, beside the beat's own
 	// read of the live ones — whatever the history holds.
-	if p := b2.Pass(ctx); p.Todos != 0 {
+	if p := b2.Beat.Pass(ctx); p.Todos != 0 {
 		t.Fatalf("the second pass moved %d", p.Todos)
 	}
 	// The control: what an ordinary pass reads — the live tasks, twice.
 	ordinary, _ := st.Tasks.Broker.ReadCounts()
-	b2.Pass(ctx)
+	b2.Beat.Pass(ctx)
 	after, _ := st.Tasks.Broker.ReadCounts()
 	b3 := start()
-	if p := b3.Pass(ctx); p.Todos != 0 {
+	if p := b3.Beat.Pass(ctx); p.Todos != 0 {
 		t.Fatalf("a second start moved %d", p.Todos)
 	}
 	read, _ := st.Tasks.Broker.ReadCounts()
@@ -586,7 +586,7 @@ func TestTodosNeverReachAPerson(t *testing.T) {
 	seen(b, true)
 	for i := 0; i < 3; i++ {
 		clock.advance(work.UnownedGrace)
-		b.Pass(ctx)
+		b.Beat.Pass(ctx)
 	}
 	expectTodo(t, b, ctx, r.ID, work.TodoStateDropped, work.ReasonUnowned)
 	if pushes != 0 || count(t, h, `SELECT COUNT(*) FROM broker_notifications`) != 0 {
@@ -601,7 +601,7 @@ func TestTodosNeverReachAPerson(t *testing.T) {
 // D36: a dispatch carries its work item, and a respawn is the same work.
 func TestADispatchCarriesItsWorkID(t *testing.T) {
 	b, ctx, _ := newTodoBroker(t)
-	b.Clock = nil
+	b.Ledger.Clock = nil
 	repo := gitRepo(t)
 	workID := "0f0f0f0f-1234-4000-8000-00000000abcd"
 	// The item that dispatch names, because a dispatch may name only an item
@@ -609,11 +609,11 @@ func TestADispatchCarriesItsWorkID(t *testing.T) {
 	plannedItem(t, b, ctx, workID, repo, time.Now())
 	dispatch := func(id string, extra map[string]any) (dispatchsvc.Dispatched, error) {
 		writeBrief(t, b, id, repo, extra)
-		inv, err := b.ReadInventory(ctx, repo, nil)
+		inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
+		return b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
 	}
 	for _, bad := range []any{"not-a-uuid", 42, "0F0F0F0F-1234-4000-8000-00000000ABCD"} {
 		id := "70d00090-0000-4000-8000-00000000009" + fmt.Sprint(len(fmt.Sprint(bad))%10)
@@ -630,7 +630,7 @@ func TestADispatchCarriesItsWorkID(t *testing.T) {
 		t.Fatalf("record %q, to-do %q", out.Record.WorkID, todoOf(t, b, ctx, id).WorkID)
 	}
 	var brief map[string]any
-	body, _ := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(id), "task.json"))
+	body, _ := os.ReadFile(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "task.json"))
 	if err := json.Unmarshal(body, &brief); err != nil || brief["work_id"] != workID {
 		t.Fatalf("task.json lost the work id: %v %v", brief["work_id"], err)
 	}
@@ -654,7 +654,7 @@ func TestADispatchCarriesItsWorkID(t *testing.T) {
 	if out.Record.State != model.StateSpawnFailed {
 		t.Skipf("the test tab opened (%s); nothing to respawn", out.Record.State)
 	}
-	again, err := b.Respawn(ctx, id, "")
+	again, err := b.Dispatch.Respawn(ctx, id, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -672,10 +672,10 @@ func TestASessionReadsItsOwnTodos(t *testing.T) {
 		admit(t, b, ctx, t2Task(fmt.Sprintf("70d1%04d-0000-4000-8000-000000000000", i), []string{}, clock.now()))
 	}
 	closed := "70d10000-0000-4000-8000-000000000000"
-	if _, err := b.Settle(ctx, closed, model.StateSuccess, "", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, closed, model.StateSuccess, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	page, err := b.SessionTodos(ctx, rootConversation, "", "")
+	page, err := b.Beat.SessionTodos(ctx, rootConversation, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,29 +686,29 @@ func TestASessionReadsItsOwnTodos(t *testing.T) {
 	if got := page.Todos[0].Escalation; len(got) != 1 || got[0] != work.SignalCrossSession {
 		t.Fatalf("escalation %v", got)
 	}
-	rest, err := b.SessionTodos(ctx, rootConversation, "", page.Next)
+	rest, err := b.Beat.SessionTodos(ctx, rootConversation, "", page.Next)
 	if err != nil || len(rest.Todos) != 1 || rest.Next != "" {
 		t.Fatalf("second page: %d rows, next %q, %v", len(rest.Todos), rest.Next, err)
 	}
 	if rest.Todos[0].ID == page.Todos[len(page.Todos)-1].ID {
 		t.Fatal("the cursor repeated a row")
 	}
-	done, err := b.SessionTodos(ctx, rootConversation, brokerstate.TodosClosed, "")
+	done, err := b.Beat.SessionTodos(ctx, rootConversation, brokerstate.TodosClosed, "")
 	if err != nil || len(done.Todos) != 1 || done.Todos[0].Task != closed || len(done.Todos[0].Escalation) != 0 {
 		t.Fatalf("closed: %+v %v", done.Todos, err)
 	}
-	if _, err := b.SessionTodos(ctx, rootConversation, "later", ""); refusalCode(err) != "bad_request" {
+	if _, err := b.Beat.SessionTodos(ctx, rootConversation, "later", ""); refusalCode(err) != "bad_request" {
 		t.Fatalf("an unknown filter answered %v", err)
 	}
-	if _, err := b.SessionTodos(ctx, rootConversation, "", "nonsense"); refusalCode(err) != "bad_request" {
+	if _, err := b.Beat.SessionTodos(ctx, rootConversation, "", "nonsense"); refusalCode(err) != "bad_request" {
 		t.Fatalf("a foreign cursor answered %v", err)
 	}
 	// "%1" is the root's terminal in this broker's reading.
-	if _, err := b.SessionTodos(ctx, "%1", "", ""); refusalCode(err) != "session_id_is_terminal" {
+	if _, err := b.Beat.SessionTodos(ctx, "%1", "", ""); refusalCode(err) != "session_id_is_terminal" {
 		t.Fatalf("a terminal id answered %v", err)
 	}
 	// Control: a conversation that owes nothing is an empty list, not an error.
-	empty, err := b.SessionTodos(ctx, "9e9e9e9e-0000-4000-8000-000000000000", "", "")
+	empty, err := b.Beat.SessionTodos(ctx, "9e9e9e9e-0000-4000-8000-000000000000", "", "")
 	if err != nil || len(empty.Todos) != 0 {
 		t.Fatalf("a session that owes nothing: %+v %v", empty, err)
 	}
@@ -729,10 +729,10 @@ func TestBindingPutsATaskAndItsToDoOnALine(t *testing.T) {
 	if bound || line != legacy.ID || from != work.WorkDispatch {
 		t.Fatalf("the rules put it on %q from %q (bound %v)", line, from, bound)
 	}
-	if err := b.BindWork(ctx, legacy.ID, line, from); err != nil {
+	if err := b.Beat.BindWork(ctx, legacy.ID, line, from); err != nil {
 		t.Fatal(err)
 	}
-	r, _, err := b.Record(ctx, legacy.ID)
+	r, _, err := b.Ledger.Record(ctx, legacy.ID)
 	if err != nil || r.WorkID != line || r.WorkFrom != work.WorkDispatch {
 		t.Fatalf("the record: %q %q %v", r.WorkID, r.WorkFrom, err)
 	}
@@ -740,16 +740,16 @@ func TestBindingPutsATaskAndItsToDoOnALine(t *testing.T) {
 	if first.WorkID != line || first.State != work.TodoStateOpen {
 		t.Fatalf("the to-do: %+v", first.Todo)
 	}
-	if err := b.BindWork(ctx, legacy.ID, line, from); err != nil {
+	if err := b.Beat.BindWork(ctx, legacy.ID, line, from); err != nil {
 		t.Fatalf("the same line again: %v", err)
 	}
 	if again := todoOf(t, b, ctx, legacy.ID); again.Version != first.Version {
 		t.Fatal("binding the same line again wrote the to-do")
 	}
-	if err := b.BindWork(ctx, legacy.ID, "0f0f0f0f-0000-4000-8000-0000000000b1", work.WorkNamed); refusalCode(err) != "work_id_mismatch" {
+	if err := b.Beat.BindWork(ctx, legacy.ID, "0f0f0f0f-0000-4000-8000-0000000000b1", work.WorkNamed); refusalCode(err) != "work_id_mismatch" {
 		t.Fatalf("another line: %v", err)
 	}
-	page, err := b.SessionTodos(ctx, rootConversation, brokerstate.TodosOutstanding, "")
+	page, err := b.Beat.SessionTodos(ctx, rootConversation, brokerstate.TodosOutstanding, "")
 	if err != nil || len(page.Todos) != 1 {
 		t.Fatalf("the list: %+v %v", page, err)
 	}
@@ -767,7 +767,7 @@ func TestAStartBindsATaskToTheLineAProposalNamed(t *testing.T) {
 	legacy := t2Task("70d000c0-0000-4000-8000-0000000000c0", []string{"a.go"}, clock.now())
 	admit(t, b, ctx, legacy)
 	named := "0f0f0f0f-0000-4000-8000-0000000000c1"
-	if err := testSQLite(b.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
+	if err := testSQLite(b.Ledger.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		return tx.PutProposal(work.Proposal{ID: "0f0f0f0f-0000-4000-8000-0000000000c2", WorkID: named, TaskID: legacy.ID,
 			Session: rootConversation, Source: work.SourceSession, Project: "/tmp", Title: "t", Signals: []work.Signal{},
 			Effects: []work.Effect{}, AskReason: work.AskHumanAbsent, Channel: work.ChannelToConfirm,
@@ -776,10 +776,10 @@ func TestAStartBindsATaskToTheLineAProposalNamed(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.ReconcileTodos(ctx); err != nil {
+	if _, err := b.Beat.ReconcileTodos(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r, _, err := b.Record(ctx, legacy.ID)
+	r, _, err := b.Ledger.Record(ctx, legacy.ID)
 	if err != nil || r.WorkID != named || r.WorkFrom != work.WorkProposal {
 		t.Fatalf("bound to %q from %q (%v)", r.WorkID, r.WorkFrom, err)
 	}
@@ -789,7 +789,7 @@ func TestAStartBindsATaskToTheLineAProposalNamed(t *testing.T) {
 	// Control: one nobody proposed is on its own line.
 	plain := t2Task("70d000c3-0000-4000-8000-0000000000c3", []string{"a.go"}, clock.now())
 	admit(t, b, ctx, plain)
-	if _, err := b.ReconcileTodos(ctx); err != nil {
+	if _, err := b.Beat.ReconcileTodos(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := todoOf(t, b, ctx, plain.ID); got.WorkID != plain.ID {

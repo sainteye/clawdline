@@ -49,7 +49,7 @@ type handoffPackageSource struct{ b *Coordination }
 func (p handoffPackageSource) ValidID(id string) bool { return brokerstate.UuidShape.MatchString(id) }
 
 func (p handoffPackageSource) ReadPackage(ctx context.Context, id string) (resourcesvc.HandoffPackage, error) {
-	row, err := p.b.tasks.Store.ReadOpened(ctx, ledger.TableHandoffs, id)
+	row, err := p.b.tasks.Store.Handovers.ReadOpened(ctx, ledger.TableHandoffs, id)
 	if err != nil {
 		return resourcesvc.HandoffPackage{}, err
 	}

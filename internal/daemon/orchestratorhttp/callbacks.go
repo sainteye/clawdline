@@ -52,7 +52,7 @@ func (s *Service) brokerCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 	defer cancel()
-	out, err := s.broker().StartCallback(ctx, dispatchsvc.CallbackRequest{
+	out, err := s.broker().Dispatch.StartCallback(ctx, dispatchsvc.CallbackRequest{
 		TaskID: body.TaskID, Intent: body.Intent, Title: body.Title, Argv: body.Argv, Dir: body.Dir, Env: body.Env,
 		TimeoutMinutes: body.TimeoutMinutes, WorkID: body.WorkID,
 		Root: model.RootRef{SessionID: body.Root.SessionID, Assistant: body.Root.Assistant, Label: body.Root.Label},

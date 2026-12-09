@@ -43,7 +43,7 @@ func TestWorkReceiptFindsAcceptedTaskWhoseReplyWasLost(t *testing.T) {
 		t.Fatalf("same-key resend %+v %v", link, err)
 	}
 	waitBridgeSpawn(t, broker, want)
-	rows, _, err := broker.Records(ctx)
+	rows, _, err := broker.Ledger.Records(ctx)
 	if err != nil || len(rows) != 1 || launcher.calls.Load() != 1 {
 		t.Fatalf("task created more than once: rows=%d launches=%d %v", len(rows), launcher.calls.Load(), err)
 	}
@@ -68,7 +68,7 @@ func TestWorkReceiptSaysSafeToResendWhenBrokerWasNeverAsked(t *testing.T) {
 		t.Fatalf("after resend %+v %v", got, err)
 	}
 	waitBridgeSpawn(t, broker, link.TaskID)
-	rows, _, _ := broker.Records(ctx)
+	rows, _, _ := broker.Ledger.Records(ctx)
 	if len(rows) != 1 || launcher.calls.Load() != 1 {
 		t.Fatalf("rows=%d launches=%d", len(rows), launcher.calls.Load())
 	}
@@ -196,7 +196,7 @@ func TestWorkReceiptWhileLaunchOutlivesCaller(t *testing.T) {
 	settle, cancelSettle := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancelSettle()
 	for {
-		row, _, err := broker.Record(settle, want)
+		row, _, err := broker.Ledger.Record(settle, want)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -328,7 +328,7 @@ func TestRootWorkReceiptKeepsTheAcceptedAssignmentAfterLaunchFailure(t *testing.
 	}
 	release <- struct{}{}
 	awaitOpening()
-	root, err := broker.RootAssignmentByID(ctx, link.TaskID)
+	root, err := broker.Coordination.RootAssignmentByID(ctx, link.TaskID)
 	if err != nil || root.State != model.AssignmentFailed {
 		t.Fatalf("Root launch failure was not recorded: %+v %v", root, err)
 	}
@@ -423,7 +423,7 @@ func TestSyncRootDeliveryRetriesNonOwnerSettlementWithoutDuplicatingOwnerResult(
 		t.Fatal(err)
 	}
 	awaitOpening()
-	a, err := broker.RootAssignmentByID(ctx, link.TaskID)
+	a, err := broker.Coordination.RootAssignmentByID(ctx, link.TaskID)
 	if err != nil || a.BotOwner == nil {
 		t.Fatalf("root assignment: %+v %v", a, err)
 	}
@@ -498,7 +498,7 @@ func TestRootSettlementToleratesDeletedMirrorOrOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 		awaitOpening()
-		a, err := broker.RootAssignmentByID(ctx, link.TaskID)
+		a, err := broker.Coordination.RootAssignmentByID(ctx, link.TaskID)
 		if err != nil || a.BotOwner == nil {
 			t.Fatalf("root assignment: %+v %v", a, err)
 		}
@@ -534,12 +534,12 @@ func TestRootSettlementToleratesDeletedMirrorOrOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 		awaitOpening()
-		a, err := broker.RootAssignmentByID(ctx, link.TaskID)
+		a, err := broker.Coordination.RootAssignmentByID(ctx, link.TaskID)
 		if err != nil || a.BotOwner == nil {
 			t.Fatalf("root assignment: %+v %v", a, err)
 		}
 		// Mark Root closed on broker.
-		if _, err := proposalstore.NewHandover(broker.Store.(*store.BrokerStore).Store.DB()).UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+		if _, err := proposalstore.NewHandover(broker.Ledger.Store.Events.(*store.Store).DB()).UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			var cur model.RootAssignment
 			if err := json.Unmarshal(o.Record, &cur); err != nil {
 				return nil, nil, err

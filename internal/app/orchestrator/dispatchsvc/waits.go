@@ -158,7 +158,7 @@ func (b *Coordination) RegisterWait(ctx context.Context, raw WaitRequest) (WaitO
 	}
 	now := b.tasks.Now()
 	var out WaitOutcome
-	ids, err := b.tasks.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
+	ids, err := b.tasks.Store.Coord.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
 		var change ledger.WaitChange
 		var found *ledger.WaitRow
 		for i := range open {
@@ -233,7 +233,7 @@ func (b *Coordination) RegisterWait(ctx context.Context, raw WaitRequest) (WaitO
 }
 
 func (b *Coordination) reloadWait(ctx context.Context, w ledger.WaitRow) ledger.WaitRow {
-	open, err := b.tasks.Store.OpenWaits(ctx)
+	open, err := b.tasks.Store.Coord.OpenWaits(ctx)
 	if err != nil {
 		return w
 	}
@@ -256,7 +256,7 @@ func (b *Coordination) ReleaseWait(ctx context.Context, id, owner, commit, note 
 		return 0, badWait("commit is at most 200 bytes and note at most 1000.")
 	}
 	total := 0
-	ids, err := b.tasks.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
+	ids, err := b.tasks.Store.Coord.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
 		var change ledger.WaitChange
 		for _, w := range open {
 			if w.ID != id {
@@ -318,7 +318,7 @@ func (b *Coordination) CancelWait(ctx context.Context, id, waiter string) error 
 	if !brokerstate.IsLowercaseUUID(waiter) {
 		return sessionIsTerminal(waiter)
 	}
-	_, err := b.tasks.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
+	_, err := b.tasks.Store.Coord.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
 		var change ledger.WaitChange
 		for _, w := range open {
 			if w.ID != id {
@@ -361,7 +361,7 @@ func (b *Coordination) CancelWait(ctx context.Context, id, waiter string) error 
 
 // Waits is every open wait.
 func (b *Coordination) Waits(ctx context.Context) ([]ledger.WaitRow, error) {
-	out, err := b.tasks.Store.OpenWaits(ctx)
+	out, err := b.tasks.Store.Coord.OpenWaits(ctx)
 	if err != nil {
 		return nil, model.StoreError(err)
 	}
@@ -443,7 +443,7 @@ func (b *Coordination) RunWaitDelivery(ctx context.Context, e ledger.Effect) out
 		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: err.Error()}
 	}
 	at := b.tasks.Now()
-	_, err = b.tasks.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
+	_, err = b.tasks.Store.Coord.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
 		var change ledger.WaitChange
 		for _, w := range open {
 			if w.ID != d.Wait {

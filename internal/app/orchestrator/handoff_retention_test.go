@@ -14,7 +14,7 @@ import (
 // one file of the given size.
 func seedPackage(t *testing.T, b *Broker, h brokerstate.Handoff, size int) string {
 	t.Helper()
-	dir := filepath.Join(b.HandoffRoot(), h.ID)
+	dir := filepath.Join(b.Coordination.HandoffRoot(), h.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -23,9 +23,9 @@ func seedPackage(t *testing.T, b *Broker, h brokerstate.Handoff, size int) strin
 	}
 	h.Dir = dir
 	if h.CreatedAt == 0 {
-		h.CreatedAt = b.Now().Unix()
+		h.CreatedAt = b.Ledger.Now().Unix()
 	}
-	if err := b.CreateOpened(t.Context(), ledger.TableHandoffs, h.ID, h.State, h, "handoff.opening", b.Now()); err != nil {
+	if err := b.Coordination.CreateOpened(t.Context(), ledger.TableHandoffs, h.ID, h.State, h, "handoff.opening", b.Ledger.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -55,7 +55,7 @@ func TestAHandoffPackageGoesADayAfterItsHandoffEnded(t *testing.T) {
 	recent := seedPackage(t, b, brokerstate.Handoff{ID: idRecent, State: brokerstate.HandoffDelivered}, 10)
 	clock.at = clock.at.Add(23 * time.Hour)
 
-	rep, err := b.SweepHandoffPackages(ctx)
+	rep, err := b.Coordination.SweepHandoffPackages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestAHandoffPackageGoesADayAfterItsHandoffEnded(t *testing.T) {
 
 func TestAPackageNothingProvesEndedIsKept(t *testing.T) {
 	b, ctx, clock, _ := stuckBroker(t)
-	root := b.HandoffRoot()
+	root := b.Coordination.HandoffRoot()
 	orphan := filepath.Join(root, idOrphan)
 	notAnID := filepath.Join(root, "notes")
 	for _, dir := range []string{orphan, notAnID} {
@@ -94,8 +94,8 @@ func TestAPackageNothingProvesEndedIsKept(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "keep.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := brokerstate.Handoff{ID: idEnded, State: brokerstate.HandoffDelivered, Dir: outside, CreatedAt: b.Now().Unix()}
-	if err := b.CreateOpened(ctx, ledger.TableHandoffs, idEnded, h.State, h, "handoff.opening", b.Now()); err != nil {
+	h := brokerstate.Handoff{ID: idEnded, State: brokerstate.HandoffDelivered, Dir: outside, CreatedAt: b.Ledger.Now().Unix()}
+	if err := b.Coordination.CreateOpened(ctx, ledger.TableHandoffs, idEnded, h.State, h, "handoff.opening", b.Ledger.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -105,7 +105,7 @@ func TestAPackageNothingProvesEndedIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.at = clock.at.Add(48 * time.Hour)
-	rep, err := b.SweepHandoffPackages(ctx)
+	rep, err := b.Coordination.SweepHandoffPackages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,14 +124,14 @@ func TestTheSweepRemovesAtMostItsBatch(t *testing.T) {
 		seedPackage(t, b, brokerstate.Handoff{ID: id, State: brokerstate.HandoffSpawnFailed}, 1)
 	}
 	clock.at = clock.at.Add(25 * time.Hour)
-	rep, err := b.SweepHandoffPackages(ctx)
+	rep, err := b.Coordination.SweepHandoffPackages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rep.Removed != brokerstate.HandoffPackageSweepLimit || rep.Deferred != 2 {
 		t.Fatalf("report %+v, want %d removed and 2 deferred", rep, brokerstate.HandoffPackageSweepLimit)
 	}
-	if rep, _ = b.SweepHandoffPackages(ctx); rep.Removed != 2 {
+	if rep, _ = b.Coordination.SweepHandoffPackages(ctx); rep.Removed != 2 {
 		t.Fatalf("second sweep %+v, want the 2 left", rep)
 	}
 }

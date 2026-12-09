@@ -22,7 +22,7 @@ func (s *automaticClose) SweepChildReminders(ctx context.Context, rows []session
 			live[row.ID] = row
 		}
 	}
-	children, err := s.ports.Broker.LiveBotChildren(ctx)
+	children, err := s.ports.Broker.Actions.LiveBotChildren(ctx)
 	if err != nil {
 		log.Printf("Bot child reminders: task inventory unavailable: %v", err)
 		return
@@ -86,7 +86,7 @@ func (s *automaticClose) SweepChildReminders(ctx context.Context, rows []session
 			Language:        s.ports.Close.ReminderLanguage(),
 			At:              now,
 		}
-		if err := s.ports.Broker.RecordWorkerReminder(ctx, d); err != nil {
+		if err := s.ports.Broker.Actions.RecordWorkerReminder(ctx, d); err != nil {
 			log.Printf("Bot child %s reminder receipt: %v", r.ID, err)
 		}
 	}

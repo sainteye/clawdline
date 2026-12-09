@@ -92,7 +92,7 @@ func (n *projectAssistantNetwork) active(ctx context.Context) (*botnetwork.Store
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.store == nil {
-		st, e := botnetwork.NewStore(ctx, n.server.store.ProjectAssistantDatabase(), n.identity.MachineID)
+		st, e := botnetwork.NewStore(ctx, n.server.Store.ProjectAssistantDatabase(), n.identity.MachineID)
 		if e != nil {
 			return nil, nil, e
 		}
@@ -304,17 +304,17 @@ func (s *networkHTTP) refreshBotNetworkOwner(ctx context.Context) *projectAssist
 // StartBotNetwork binds the normal authenticated Cloud socket. It does no
 // network IO or store creation while Bots are off. The Cloud lifecycle owner
 // must await done before attaching a replacement socket.
-func (s *networkHTTP) StartBotNetwork(ctx context.Context, socket *cloud.Transport) <-chan struct{} {
+func (s *runtimeState) StartBotNetwork(ctx context.Context, socket *cloud.Transport) <-chan struct{} {
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(ctx)
-	s.refreshBotNetworkOwner(ctx)
+	s.networkHTTP().refreshBotNetworkOwner(ctx)
 	go func() {
 		defer close(done)
 		defer cancel()
 		assistantDone := make(chan struct{})
 		go func() {
 			defer close(assistantDone)
-			s.runAssistantSources(ctx, socket)
+			s.networkHTTP().runAssistantSources(ctx, socket)
 		}()
 		defer func() {
 			cancel()
@@ -341,7 +341,7 @@ func (s *networkHTTP) StartBotNetwork(ctx context.Context, socket *cloud.Transpo
 			}
 		}()
 		for ctx.Err() == nil {
-			n := s.refreshBotNetworkOwner(ctx)
+			n := s.networkHTTP().refreshBotNetworkOwner(ctx)
 			if n != nil && n.current(ctx) == nil {
 				if owner != nil && owner != n {
 					owner.stop()

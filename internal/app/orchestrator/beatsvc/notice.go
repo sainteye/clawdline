@@ -35,7 +35,7 @@ const (
 
 func (b *Service) noticePump() outboxsvc.NoticePump[brokerstate.Record] {
 	return outboxsvc.NoticePump[brokerstate.Record]{
-		Memory: &b.tasks.Outbox, Store: b.tasks.Store, Delivery: noticeDelivery{b},
+		Memory: &b.tasks.Outbox, Store: b.tasks.Store.NoticeLedger(), Delivery: noticeDelivery{b},
 		Policy: outboxsvc.NoticePolicy{
 			Attempts: brokerstate.AttemptLimit, HoldStep: NoticeHoldStep, MaxHold: MaxNoticeHold,
 			MaxChoosing: MaxChoosingHold, RetypeAge: maxRetypeAge, PageSize: outboxsvc.CompletionsPage,

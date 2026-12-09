@@ -28,7 +28,7 @@ func (h *projectAssistantHTTP) viewing(w http.ResponseWriter, r *http.Request, r
 }
 
 func (s *hostRuntime) reportBotViewing(bot, conversation string, viewing bool) {
-	if s.broker != nil {
-		s.broker.Bots.ReportViewing(bot, conversation, viewing, time.Now())
+	if s.Broker != nil {
+		s.Broker.Bots.ReportViewing(bot, conversation, viewing, time.Now())
 	}
 }

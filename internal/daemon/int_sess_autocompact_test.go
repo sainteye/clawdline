@@ -35,14 +35,14 @@ func TestIntSessTheWindowSettingHasTheBrokersBounds(t *testing.T) {
 func TestIntSessTheWindowSettingRoundTrips(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "clawdline-next")
 	s := intSessNewAt(t, dir)
-	if got := s.broker.Settings.AutoCompactWindow(); got != 0 {
+	if got := s.broker.Host.Settings.AutoCompactWindow(); got != 0 {
 		t.Fatalf("no file reads as %d, want 0 (none)", got)
 	}
 	rec, snap, refusal := intSessSettingsCall(t, s, http.MethodPost, "application/json", `{"claude_auto_compact_window":60000}`)
 	if rec.Code != http.StatusOK || snap.ClaudeAutoCompactWindow == nil || *snap.ClaudeAutoCompactWindow != 60000 {
 		t.Fatalf("set: %d %s %v", rec.Code, refusal.Error, snap.ClaudeAutoCompactWindow)
 	}
-	if got := s.broker.Settings.AutoCompactWindow(); got != 60000 {
+	if got := s.broker.Host.Settings.AutoCompactWindow(); got != 60000 {
 		t.Fatalf("the broker reads %d after the write", got)
 	}
 	for _, bad := range []string{"49999", "1000001", "-1", "60000.5", `"60000"`} {
@@ -51,14 +51,14 @@ func TestIntSessTheWindowSettingRoundTrips(t *testing.T) {
 			t.Errorf("%s: %d %s", bad, rec.Code, refusal.Error)
 		}
 	}
-	if got := s.broker.Settings.AutoCompactWindow(); got != 60000 {
+	if got := s.broker.Host.Settings.AutoCompactWindow(); got != 60000 {
 		t.Fatalf("a refused write changed the setting to %d", got)
 	}
 	rec, snap, _ = intSessSettingsCall(t, s, http.MethodPost, "application/json", `{"claude_auto_compact_window":0}`)
 	if rec.Code != http.StatusOK || snap.ClaudeAutoCompactWindow == nil || *snap.ClaudeAutoCompactWindow != 0 {
 		t.Fatalf("off: %d %v", rec.Code, snap.ClaudeAutoCompactWindow)
 	}
-	if got := s.broker.Settings.AutoCompactWindow(); got != 0 {
+	if got := s.broker.Host.Settings.AutoCompactWindow(); got != 0 {
 		t.Fatalf("off, the broker reads %d", got)
 	}
 }

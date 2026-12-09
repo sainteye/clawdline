@@ -33,29 +33,29 @@ func TestGrokDispatchOwnsTheWorkspaceAndBriefsOnlyOnce(t *testing.T) {
 		row = out.Row
 		return out, nil
 	}
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Sources: map[string]bool{"owned": true}, Sessions: []session.Session{row}}
 	}
 	termIO(b).OnType = func(ctx context.Context, pane, line string) error {
 		sends++
-		r, _, err := b.Record(ctx, id)
+		r, _, err := b.Ledger.Record(ctx, id)
 		if err != nil || r.PermissionMode != "full" || r.ChildConversationID != row.ConversationID || pane != row.ID {
 			t.Fatal("first input preceded durable ownership")
 		}
-		_, err = b.Accept(ctx, id, w1Secret)
+		_, err = b.Ledger.Accept(ctx, id, w1Secret)
 		return err
 	}
 	writeBrief(t, b, id, repo, map[string]any{"assistant": "grok", "permission_mode": "ask", "isolation": "worktree", "claims": []string{"program.go"}})
-	inv, err := b.ReadInventory(ctx, repo, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req := dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true, Generation: inv.Generation}
-	out, err := b.Dispatch(ctx, req)
+	out, err := b.Dispatch.Dispatch(ctx, req)
 	if err != nil || out.Record.State != model.StateBriefed {
 		t.Fatalf("dispatch=%+v %v", out.Record, err)
 	}
-	if _, err := b.Dispatch(ctx, req); err != nil {
+	if _, err := b.Dispatch.Dispatch(ctx, req); err != nil {
 		t.Fatal(err)
 	}
 	if opens != 1 || sends != 1 {
@@ -65,7 +65,7 @@ func TestGrokDispatchOwnsTheWorkspaceAndBriefsOnlyOnce(t *testing.T) {
 
 func TestGrokDispatchUsesFullForEveryValidTaskPermission(t *testing.T) {
 	b, _ := newTestBroker(t)
-	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"orchestrator_permission": "ask"}); err != nil {
+	if _, err := nextconfig.Open(b.Ledger.Dir).Set(map[string]any{"orchestrator_permission": "ask"}); err != nil {
 		t.Fatal(err)
 	}
 	ownedIO(b).OnProviderAvailable = func(context.Context, string) bool { return true }
@@ -75,14 +75,14 @@ func TestGrokDispatchUsesFullForEveryValidTaskPermission(t *testing.T) {
 	}
 	const id = "d8400002-0000-4000-8000-000000000002"
 	for _, mode := range []string{"", "ask", "edits", "full"} {
-		writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "grok", "permission_mode": mode})
-		r, err := b.ReadDraft(id)
+		writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": "grok", "permission_mode": mode})
+		r, err := b.Dispatch.ReadDraft(id)
 		if err != nil || r.PermissionMode != "full" {
 			t.Errorf("permission %q: admitted %q, err=%v", mode, r.PermissionMode, err)
 		}
 	}
-	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "grok", "permission_mode": "invalid"})
-	_, err := b.ReadDraft(id)
+	writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": "grok", "permission_mode": "invalid"})
+	_, err := b.Dispatch.ReadDraft(id)
 	var refusal model.Refusal
 	if !errors.As(err, &refusal) || refusal.Code != "bad_task" {
 		t.Fatalf("invalid permission refusal=%v", err)

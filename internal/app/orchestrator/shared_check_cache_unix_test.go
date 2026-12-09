@@ -26,12 +26,12 @@ func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T
 	for i := 0; i < 2; i++ {
 		req := callbackRequest(t, uuid.NewString(), "sh", "-c", `while ! test -e release; do sleep 0.05; done`)
 		req.Dir = project
-		if _, err := b.StartCallback(ctx, req); err != nil {
+		if _, err := b.Dispatch.StartCallback(ctx, req); err != nil {
 			t.Fatal(err)
 		}
 		end := time.Now().Add(5 * time.Second)
 		for {
-			r, _, err := b.Record(ctx, req.TaskID)
+			r, _, err := b.Ledger.Record(ctx, req.TaskID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,11 +59,11 @@ func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T
 	if err != nil || first.Resource.ID != second.Resource.ID || first.Path != second.Path {
 		t.Fatal("checks did not share their Project cache", first, second, err)
 	}
-	st, err := testSQLite(b.Store).Tasks.Coord.Lease(ctx, brokerstate.ResourceCompile, compileKey)
+	st, err := testSQLite(b.Ledger.Store).Tasks.Coord.Lease(ctx, brokerstate.ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) > 0 {
 		t.Fatal("ordinary checks reserved native compilation", st, err)
 	}
-	plan, err := b.Resources.Managed.Plan(ctx, resourcesvc.ResourceOwnerScope(), []string{first.Resource.ID})
+	plan, err := b.Ledger.Resources.Managed.Plan(ctx, resourcesvc.ResourceOwnerScope(), []string{first.Resource.ID})
 	if err != nil || plan.Items[0].Decision.Outcome != "kept" {
 		t.Fatal("active ordinary check cache became disposable", plan, err)
 	}
@@ -76,20 +76,20 @@ func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T
 func TestCompletionNotifiesManagedReclaimerWithoutWaitingForLegacyInterval(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.Resources.ReclaimAuto = true
+	b.Ledger.Resources.ReclaimAuto = true
 	req := callbackRequest(t, uuid.NewString(), "sh", "-c", `printf temporary > "$GOCACHE/rebuildable"; printf retained > "$CLAWDLINE_ARTIFACT_DIR/result.txt"`)
-	if _, err := b.StartCallback(ctx, req); err != nil {
+	if _, err := b.Dispatch.StartCallback(ctx, req); err != nil {
 		t.Fatal(err)
 	}
 	r := settledWithin(t, b, ctx, req.TaskID, 5*time.Second)
 	end := time.Now().Add(5 * time.Second)
 	for {
-		row, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResource(ctx, filepath.Base(r.Callback.CachePath))
+		row, err := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).TaskResource(ctx, filepath.Base(r.Callback.CachePath))
 		if err != nil {
 			t.Fatal(err)
 		}
 		removed := row.Class == taskresource.Cache && row.LastOutcome == "removed"
-		running := resourcesvc.CleanupProgress(&b.Resources).Running
+		running := resourcesvc.CleanupProgress(&b.Ledger.Resources).Running
 		if removed && !running {
 			break
 		}

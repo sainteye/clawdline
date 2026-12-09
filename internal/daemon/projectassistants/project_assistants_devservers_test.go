@@ -29,11 +29,11 @@ func TestDevServerCloudWordsReachPairedSourceAndKeepKnownHandleFences(t *testing
 	if err := host.Disable(ctx); err != nil {
 		t.Fatal(err)
 	}
-	bot, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Bot(ctx, f.key)
+	bot, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Bot(ctx, f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := serverstore.NewCatalog(ctx, f.s.store.ProjectAssistantDatabase())
+	catalog, err := serverstore.NewCatalog(ctx, f.s.Store.ProjectAssistantDatabase())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,11 +137,11 @@ func TestHumanServerHTTPAcceptsOnlyKnownIDsAndPreservesReadOnlyDeviceAuthority(t
 	if err := host.Disable(ctx); err != nil {
 		t.Fatal(err)
 	}
-	bot, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Bot(ctx, f.key)
+	bot, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Bot(ctx, f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := serverstore.NewCatalog(ctx, f.s.store.ProjectAssistantDatabase())
+	c, err := serverstore.NewCatalog(ctx, f.s.Store.ProjectAssistantDatabase())
 	if err != nil {
 		t.Fatal(err)
 	}

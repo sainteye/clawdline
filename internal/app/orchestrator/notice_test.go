@@ -62,22 +62,22 @@ func TestADeliveredNoticeIsNotTypedAgainInsideAMinute(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	start := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
 	now := start
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000001")
 
-	if b.PumpNotices(ctx); typed != 1 {
+	if b.Beat.PumpNotices(ctx); typed != 1 {
 		t.Fatalf("the first delivery typed %d lines", typed)
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if got := after.Notice.NextRetryAt.Sub(start); got != firstNoticeAcknowledgementDelay {
 		t.Fatalf("the next typing is armed %s after the first, want %s", got, firstNoticeAcknowledgementDelay)
 	}
 	// The old ladder's first four deadlines, counted from the first delivery.
 	for _, elapsed := range []time.Duration{5 * time.Second, 15 * time.Second, 35 * time.Second, 75 * time.Second} {
 		now = start.Add(elapsed)
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		if typed != 1 {
 			t.Fatalf("the notice was typed again %s after the first copy", elapsed)
 		}
@@ -89,12 +89,12 @@ func TestADeliveredNoticeIsNotTypedAgainInsideAMinute(t *testing.T) {
 	for i, gap := range []time.Duration{firstNoticeAcknowledgementDelay, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, maxAckWait} {
 		spent += gap
 		now = start.Add(spent - time.Second)
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		if typed != i+1 {
 			t.Fatalf("copy %d arrived a second before its %s rung", i+2, gap)
 		}
 		now = start.Add(spent)
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		if typed != i+2 {
 			t.Fatalf("copy %d did not arrive on its %s rung: typed %d", i+2, gap, typed)
 		}
@@ -112,23 +112,23 @@ func TestADeliveredNoticeStopsAtItsLimitAndIsListed(t *testing.T) {
 	pushes := watchDeadLetterPushes(b)
 	t.Cleanup(func() { pushes.wait(t, 1) })
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000002")
 
 	for i := 0; i < brokerstate.AttemptLimit+4; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(maxAckWait + time.Second)
 	}
 	if typed != brokerstate.AttemptLimit {
 		t.Fatalf("a root that never acknowledged was typed at %d times, want %d", typed, brokerstate.AttemptLimit)
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDeadLetter || after.Notice.Attempts != brokerstate.AttemptLimit {
 		t.Fatalf("after the budget: %+v", after.Notice)
 	}
-	list, err := b.Completions(ctx, false)
+	list, err := b.Ledger.Completions(ctx, false)
 	if err != nil || len(list) != 1 || list[0].Notice.State != model.NoticeDeadLetter {
 		t.Fatalf("what nobody acknowledged: %v %+v", err, list)
 	}
@@ -140,11 +140,11 @@ func TestADeliveredNoticeStopsAtItsLimitAndIsListed(t *testing.T) {
 func TestALandingByTheRootEndsTheResend(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000003")
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != 1 {
 		t.Fatalf("the first delivery typed %d lines", typed)
 	}
@@ -155,7 +155,7 @@ func TestALandingByTheRootEndsTheResend(t *testing.T) {
 		Note: "the child says it is still in the tree"}); err != nil {
 		t.Fatalf("a pending landing from the child: %v", err)
 	}
-	mid, _, _ := b.Record(ctx, r.ID)
+	mid, _, _ := b.Ledger.Record(ctx, r.ID)
 	if mid.Notice.State == model.NoticeAcknowledged {
 		t.Fatalf("a landing signed with the task secret closed the root's notice: %+v", mid.Notice)
 	}
@@ -165,7 +165,7 @@ func TestALandingByTheRootEndsTheResend(t *testing.T) {
 		Note: "read it, nothing to land"}); err != nil {
 		t.Fatalf("landing: %v", err)
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeAcknowledged || after.Notice.ObservedAt.IsZero() ||
 		!after.Notice.AcknowledgedAt.Equal(now) {
 		t.Fatalf("after the root landed it: %+v", after.Notice)
@@ -173,13 +173,13 @@ func TestALandingByTheRootEndsTheResend(t *testing.T) {
 	// And it is not typed again, at its rung or ever after.
 	for _, elapsed := range []time.Duration{firstNoticeAcknowledgementDelay, 4 * time.Minute, maxAckWait, 3 * maxAckWait} {
 		now = now.Add(elapsed)
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 	}
 	if typed != 1 {
 		t.Fatalf("a landed task was announced %d times", typed)
 	}
 	// An ACK afterwards is an honest no-op rather than a refusal.
-	if changed, err := b.Acknowledge(ctx, r.ID, after.Notice.ID); err != nil || changed {
+	if changed, err := b.Beat.Acknowledge(ctx, r.ID, after.Notice.ID); err != nil || changed {
 		t.Fatalf("acknowledging what a landing already closed: %v %v", changed, err)
 	}
 }
@@ -190,7 +190,7 @@ func TestALandingByTheRootEndsTheResend(t *testing.T) {
 func TestADraftInTheComposerHoldsTheNotice(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	drafting := true
@@ -202,11 +202,11 @@ func TestADraftInTheComposerHoldsTheNotice(t *testing.T) {
 	}
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000004")
 
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != 0 {
 		t.Fatal("the notice was typed onto a draft")
 	}
-	held, _, _ := b.Record(ctx, r.ID)
+	held, _, _ := b.Ledger.Record(ctx, r.ID)
 	// A hold is not an attempt: holding cost the notice none of its budget.
 	if held.Notice.Attempts != 0 || held.Notice.State != model.NoticePending {
 		t.Fatalf("holding spent the budget: %+v", held.Notice)
@@ -216,7 +216,7 @@ func TestADraftInTheComposerHoldsTheNotice(t *testing.T) {
 	if held.Notice.LastError == nil || held.Notice.LastError.Code != holdComposer.Code {
 		t.Fatalf("a hold with no reason on it: %+v", held.Notice.LastError)
 	}
-	list, err := b.Completions(ctx, false)
+	list, err := b.Ledger.Completions(ctx, false)
 	if err != nil || len(list) != 1 || list[0].Notice.LastError == nil ||
 		list[0].Notice.LastError.Code != holdComposer.Code {
 		t.Fatalf("what this machine is sitting on: %v %+v", err, list)
@@ -225,11 +225,11 @@ func TestADraftInTheComposerHoldsTheNotice(t *testing.T) {
 	// It goes the moment the composer is clear.
 	drafting = false
 	now = now.Add(noticeHoldStep)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != 1 {
 		t.Fatalf("after the draft was sent, typed %d", typed)
 	}
-	if after, _, _ := b.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered ||
+	if after, _, _ := b.Ledger.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered ||
 		after.Notice.Attempts != 1 || after.Notice.LastError != nil {
 		t.Fatalf("after the hold: %+v", after.Notice)
 	}
@@ -242,7 +242,7 @@ func TestADraftInTheComposerHoldsTheNotice(t *testing.T) {
 func TestAHeldNoticeIsBoundedAndSaysWhyInItsPush(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return draftedComposer, true }
@@ -258,18 +258,18 @@ func TestAHeldNoticeIsBoundedAndSaysWhyInItsPush(t *testing.T) {
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000005")
 
 	// The first pass holds; every pass a whole hold later spends an attempt.
-	b.PumpNotices(ctx)
-	if first, _, _ := b.Record(ctx, r.ID); first.Notice.Attempts != 0 {
+	b.Beat.PumpNotices(ctx)
+	if first, _, _ := b.Ledger.Record(ctx, r.ID); first.Notice.Attempts != 0 {
 		t.Fatalf("the first look spent an attempt: %+v", first.Notice)
 	}
 	for i := 0; i < brokerstate.AttemptLimit; i++ {
 		now = now.Add(maxNoticeHold + time.Second)
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 	}
 	if typed != 0 {
 		t.Fatalf("a held notice was typed %d times", typed)
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDeadLetter || after.Notice.Attempts != brokerstate.AttemptLimit {
 		t.Fatalf("a hold that never ended: %+v", after.Notice)
 	}
@@ -296,14 +296,14 @@ func TestAHeldNoticeIsBoundedAndSaysWhyInItsPush(t *testing.T) {
 func TestACopyAlreadyWaitingIsNotTypedOverAndAFirstOneStillGoes(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return queuedComposer, true }
 
 	// Nothing has been delivered yet, and the message waiting is not this one.
 	first := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000006")
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != 1 {
 		t.Fatalf("a first delivery was held behind somebody else's queued message: typed %d", typed)
 	}
@@ -311,11 +311,11 @@ func TestACopyAlreadyWaitingIsNotTypedOverAndAFirstOneStillGoes(t *testing.T) {
 	// Now the copy in that queue is this notice, and the ladder's next rung is
 	// not a reason to put another one behind it.
 	now = now.Add(firstNoticeAcknowledgementDelay)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != 1 {
 		t.Fatalf("a second copy was typed behind the first: typed %d", typed)
 	}
-	held, _, _ := b.Record(ctx, first.ID)
+	held, _, _ := b.Ledger.Record(ctx, first.ID)
 	if held.Notice.LastError == nil || held.Notice.LastError.Code != "notice_queued" {
 		t.Fatalf("the hold does not say a copy is already waiting: %+v", held.Notice.LastError)
 	}
@@ -344,7 +344,7 @@ func TestAMenuHeldPastTheOldLadderStillGetsTheNoticeOnceItIsGone(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	start := time.Date(2026, 9, 25, 20, 7, 0, 0, time.UTC)
 	now := start
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	choosing := true
@@ -354,13 +354,13 @@ func TestAMenuHeldPastTheOldLadderStillGetsTheNoticeOnceItIsGone(t *testing.T) {
 	// Two hours on the menu: longer than eight ten-minute holds by forty
 	// minutes, which is where the old code gave up.
 	for now.Sub(start) < 2*time.Hour {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(5 * time.Minute)
 	}
 	if typed != 0 {
 		t.Fatalf("the notice was typed into a menu %d times", typed)
 	}
-	held, _, _ := b.Record(ctx, r.ID)
+	held, _, _ := b.Ledger.Record(ctx, r.ID)
 	if held.Notice.State != model.NoticePending || held.Notice.Attempts != 0 {
 		t.Fatalf("two hours on a menu spent the notice's budget: %+v", held.Notice)
 	}
@@ -370,11 +370,11 @@ func TestAMenuHeldPastTheOldLadderStillGetsTheNoticeOnceItIsGone(t *testing.T) {
 	}
 
 	choosing = false
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != 1 {
 		t.Fatalf("the menu was answered and the notice was typed %d times", typed)
 	}
-	if after, _, _ := b.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered || after.Notice.Attempts != 1 {
+	if after, _, _ := b.Ledger.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered || after.Notice.Attempts != 1 {
 		t.Fatalf("after the menu: %+v", after.Notice)
 	}
 }
@@ -388,13 +388,13 @@ func TestAMenuHoldHasACeilingAndSaysSo(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	start := time.Date(2026, 9, 25, 20, 7, 0, 0, time.UTC)
 	now := start
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	choosing := true
 	termIO(b).OnChoosing = func(context.Context, string) bool { return choosing }
 	state := session.StateWaiting
-	b.Live = rootAt(&state)
+	b.Host.Live = rootAt(&state)
 	var mu sync.Mutex
 	bodies := []string{}
 	pushesDone := watchDeadLetterPushes(b)
@@ -407,15 +407,15 @@ func TestAMenuHoldHasACeilingAndSaysSo(t *testing.T) {
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000012")
 
 	for now.Sub(start) < maxChoosingHold-time.Minute {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(30 * time.Minute)
 	}
-	if before, _, _ := b.Record(ctx, r.ID); before.Notice.State != model.NoticePending {
+	if before, _, _ := b.Ledger.Record(ctx, r.ID); before.Notice.State != model.NoticePending {
 		t.Fatalf("given up before the ceiling: %+v", before.Notice)
 	}
 	now = start.Add(maxChoosingHold)
-	b.PumpNotices(ctx)
-	after, _, _ := b.Record(ctx, r.ID)
+	b.Beat.PumpNotices(ctx)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDeadLetter || after.Notice.Attempts != 0 || typed != 0 {
 		t.Fatalf("at the ceiling: typed %d, %+v", typed, after.Notice)
 	}
@@ -432,16 +432,16 @@ func TestAMenuHoldHasACeilingAndSaysSo(t *testing.T) {
 
 	// Still on the menu: nothing. Answered and working: nothing. Idle: once.
 	now = now.Add(time.Minute)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	choosing, state = false, session.StateWorking
 	now = now.Add(time.Minute)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != 0 {
 		t.Fatalf("a dead letter was typed at a root that was not idle: %d", typed)
 	}
 	state = session.StateIdle
 	now = now.Add(time.Minute)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != 1 {
 		t.Fatalf("the root turned idle and the dead letter was typed %d times", typed)
 	}
@@ -456,49 +456,49 @@ func TestADeadLetterIsTypedOnceMoreWhenItsRootTurnsIdle(t *testing.T) {
 	pushes := watchDeadLetterPushes(b)
 	t.Cleanup(func() { pushes.wait(t, 1) })
 	now := time.Date(2026, 9, 25, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	state := session.StateWorking
-	b.Live = rootAt(&state)
+	b.Host.Live = rootAt(&state)
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000013")
 
 	for i := 0; i < brokerstate.AttemptLimit+2; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(maxAckWait + time.Second)
 	}
-	dead, _, _ := b.Record(ctx, r.ID)
+	dead, _, _ := b.Ledger.Record(ctx, r.ID)
 	if dead.Notice.State != model.NoticeDeadLetter || typed != brokerstate.AttemptLimit {
 		t.Fatalf("the ladder did not end: typed %d, %+v", typed, dead.Notice)
 	}
 
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != brokerstate.AttemptLimit {
 		t.Fatalf("a dead letter was typed at a working root")
 	}
 	state = session.StateIdle
 	now = now.Add(time.Minute)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed != brokerstate.AttemptLimit+1 {
 		t.Fatalf("the root read idle and the dead letter was typed %d extra times", typed-brokerstate.AttemptLimit)
 	}
-	again, _, _ := b.Record(ctx, r.ID)
+	again, _, _ := b.Ledger.Record(ctx, r.ID)
 	if again.Notice.State != model.NoticeDeadLetter || again.Notice.Attempts != brokerstate.AttemptLimit+1 ||
 		!again.Notice.LastAttemptAt.Equal(now) {
 		t.Fatalf("the extra attempt is not on the record: %+v", again.Notice)
 	}
-	if retyped, err := testSQLite(b.Store).EventCount(ctx, "task.completion.retyped"); err != nil || retyped != 1 {
+	if retyped, err := testSQLite(b.Ledger.Store).EventCount(ctx, "task.completion.retyped"); err != nil || retyped != 1 {
 		t.Fatalf("%d retyped events: %v", retyped, err)
 	}
 	for i := 0; i < 5; i++ {
 		now = now.Add(time.Hour)
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 	}
 	if typed != brokerstate.AttemptLimit+1 {
 		t.Fatalf("the dead letter was retyped %d times", typed-brokerstate.AttemptLimit)
 	}
 	// Acknowledging it still works, and ends it.
-	if changed, err := b.Acknowledge(ctx, r.ID, again.Notice.ID); err != nil || !changed {
+	if changed, err := b.Beat.Acknowledge(ctx, r.ID, again.Notice.ID); err != nil || !changed {
 		t.Fatalf("ack after the retype: %v %v", changed, err)
 	}
 }
@@ -510,17 +510,17 @@ func TestUnacknowledgedCompletionsAreListedForTheirRoot(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000014")
 	other := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000015")
-	list, err := b.RootCompletions(ctx, rootConversation)
+	list, err := b.Beat.RootCompletions(ctx, rootConversation)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("a root's unacknowledged completions: %v %+v", err, list)
 	}
-	if none, err := b.RootCompletions(ctx, "00000000-0000-4000-8000-00000000dead"); err != nil || len(none) != 0 {
+	if none, err := b.Beat.RootCompletions(ctx, "00000000-0000-4000-8000-00000000dead"); err != nil || len(none) != 0 {
 		t.Fatalf("another root sees %d: %v", len(none), err)
 	}
-	if _, err := b.Acknowledge(ctx, r.ID, r.Notice.ID); err != nil {
+	if _, err := b.Beat.Acknowledge(ctx, r.ID, r.Notice.ID); err != nil {
 		t.Fatal(err)
 	}
-	list, _ = b.RootCompletions(ctx, rootConversation)
+	list, _ = b.Beat.RootCompletions(ctx, rootConversation)
 	if len(list) != 1 || list[0].Record.ID != other.ID {
 		t.Fatalf("after one ack: %+v", list)
 	}

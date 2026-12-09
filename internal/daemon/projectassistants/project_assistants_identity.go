@@ -28,7 +28,7 @@ func botLocalIdentity(v nextconfig.Values) (adaptercloud.Identity, bool, error) 
 	return adaptercloud.Identity{MachineID: id}, true, nil
 }
 
-func (s *hostRuntime) Identity() (adaptercloud.Identity, error) {
+func (s *runtimeState) Identity() (adaptercloud.Identity, error) {
 	if s.executionMachineID != "" {
 		// This seam is supplied only by a fixture. Retain a seeded Cloud
 		// identity's precedence when the fixture exercises that path.

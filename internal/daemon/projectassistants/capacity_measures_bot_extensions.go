@@ -9,10 +9,10 @@ import (
 )
 
 func (s *capacityHTTP) connectorRows(table string) capacity.Reading {
-	if s.store == nil {
+	if s.Store == nil {
 		return capacity.Unmeasured("connector store unavailable")
 	}
-	db := s.store.ProjectAssistantDatabase()
+	db := s.Store.ProjectAssistantDatabase()
 	var exists, used int64
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?`, table).Scan(&exists); err != nil {
 		return capacity.Unmeasured("connector schema unreadable")

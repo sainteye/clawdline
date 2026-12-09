@@ -105,7 +105,7 @@ func TestRestartReadOnlyEnforcementCoversBothRecoveryPaths(t *testing.T) {
 		if err := f.h.Close(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		f.o.Broker = f.broker(t, f.o.Broker.Dir)
+		f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 		f.start(t)
 		f.enable(t)
 		if err := f.h.Recover(t.Context(), target.Key); err != nil {
@@ -141,7 +141,7 @@ func TestRestartReadOnlyEnforcementCoversBothRecoveryPaths(t *testing.T) {
 			turn, err := f.h.store.Turn(ctx, n.bot.Key, n.prompt.Turn.ID)
 			return err == nil && turn.State == pa.TurnSucceeded
 		})
-		settled, err := f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Done."})
+		settled, err := f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Done."})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +159,7 @@ func TestRestartReadOnlyEnforcementCoversBothRecoveryPaths(t *testing.T) {
 		if err := f.h.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
-		f.o.Broker = f.broker(t, f.o.Broker.Dir)
+		f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 		f.o.NativeWork = nil
 		f.start(t)
 		f.enable(t)
@@ -346,7 +346,7 @@ func TestDisableAndCloseWaitForInFlightStartupRecovery(t *testing.T) {
 				}
 				return baseSource(sctx, key, write)
 			}
-			f.o.Broker = f.broker(t, f.o.Broker.Dir)
+			f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 			f.o.NativeWork = nil
 			f.o.DeferBackgroundStart = true
 			f.start(t)

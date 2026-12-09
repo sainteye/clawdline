@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -30,13 +31,13 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 	dir := t.TempDir()
 	b := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
 	})
 	s := New(dir)
-	s.BindRuntime(Runtime{Store: st, Broker: b})
+	s.BindRuntime(Runtime{Store: st, Broker: daemonports.NewWorkBroker(b)})
 	fixture := newWorkFixture(t, dir, s)
 	ctx := context.Background()
 
@@ -50,7 +51,7 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 			Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}
-		out, err := b.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{
+		out, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{
 			Status: "success", Summary: "done",
 			Leftovers: []work.Leftover{{Title: "the retry ladder has no ceiling", Why: "out of budget"}}})
 		if err != nil {
@@ -77,7 +78,7 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 		return fixture.serve(req)
 	}
 	state := func(id string) model.NoticeState {
-		after, _, err := b.Record(ctx, id)
+		after, _, err := b.Ledger.Record(ctx, id)
 		if err != nil || after.Notice == nil {
 			t.Fatalf("reading the notice back: %v", err)
 		}

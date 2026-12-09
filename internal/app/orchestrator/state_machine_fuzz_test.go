@@ -213,8 +213,10 @@ func (m *brokerMachine) reopen() {
 	m.must(err)
 	m.db = db
 	cfg := m.host
+	repos := newTestStoreRepos(db)
+	repos.Outbox = &machineEffectStore{BrokerOutboxRepository: repos.Outbox}
 	cfg.Ledger = &brokerstate.TaskLedger{
-		Store: &machineEffectStore{BrokerStorePort: store.NewBrokerStore(db)}, Dir: m.state, Clock: func() time.Time { return m.now },
+		Store: repos, Dir: m.state, Clock: func() time.Time { return m.now },
 		Resources: resourcesvc.Service{
 			Projects: projects.BrokerProjects{}, Tasks: taskdir.New(m.state), Git: m.git,
 			ReclaimGrace: machineGrace,
@@ -222,7 +224,7 @@ func (m *brokerMachine) reopen() {
 	}
 	m.broker = New(cfg)
 	m.pushes = watchDeadLetterPushes(m.broker)
-	m.broker.Reading = func(ctx context.Context) session.Inventory {
+	m.broker.Beat.Reading = func(ctx context.Context) session.Inventory {
 		return session.Inventory{Sessions: m.live(ctx), Sources: map[string]bool{"tmux": true}}
 	}
 }

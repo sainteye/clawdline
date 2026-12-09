@@ -104,7 +104,7 @@ func TestIntSessRootReminderSweepDetectsKnownIdleAndStuckOnce(t *testing.T) {
 			t.Fatalf("unbounded or incorrect output tail: %q", d.Tail)
 		}
 	}
-	stored, err := s.broker.RootAssignmentByID(ctx, a.ID)
+	stored, err := s.broker.Coordination.RootAssignmentByID(ctx, a.ID)
 	if want != 0 || err != nil || botsvc.AssistantRootLink(stored).State != "executing" {
 		t.Fatalf("conditions or work state: %v, %+v, %v", want, stored, err)
 	}
@@ -128,7 +128,7 @@ func intSessRootReminderFixture(t *testing.T, s *Server, p *intSessPane, repo st
 		return transcript.Page{Entries: []transcript.Entry{{Kind: transcript.KindAssistant, Text: strings.Repeat("輸", intSessRootUnreportedTailLimit) + " last output"}}}, nil
 	}
 	var got []botsvc.RootReminder
-	s.broker.Clock = func() time.Time { return time.Now().Add(intSessWorkAutoCloseIdleLimit) }
+	s.broker.Ledger.Clock = func() time.Time { return time.Now().Add(intSessWorkAutoCloseIdleLimit) }
 	s.broker.Bots.AssistantBridge = &botsvc.AssistantBridgeFuncs{
 		OnRootReminded: func(_ context.Context, d botsvc.RootReminder, owner model.RootBotOwner) error {
 			if owner.Fence != a.BotOwner.Fence {

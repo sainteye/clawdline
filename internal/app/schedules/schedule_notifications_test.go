@@ -32,7 +32,7 @@ func TestScheduleNotificationLanguageIsProductPreferenceOnly(t *testing.T) {
 			},
 		},
 	})
-	book := ScheduleBook{Broker: broker}
+	book := ScheduleBook{Broker: broker.Dispatch, ProductLanguage: broker.Host.ProductLanguage}
 	if got := book.notificationLanguage(); got != "en" {
 		t.Fatalf("unset product language = %q", got)
 	}

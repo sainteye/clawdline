@@ -38,7 +38,7 @@ func TestABotCommandRunsWithItsTurnAndShowsHowItEnded(t *testing.T) {
 	// Two Bots over the same native Claude Code session files: one whose
 	// turn that started the command is still running, one whose turn ended.
 	native := "native-command-session"
-	store := featurestore.New(f.s.store.ProjectAssistantDatabase())
+	store := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 	template, err := store.Export(ctx, f.key)
 	if err != nil {
 		t.Fatal(err)
