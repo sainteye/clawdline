@@ -34,11 +34,11 @@ type SessionHandoff struct {
 	sharedMemory string
 }
 
-func sharedMachineMemory(ctx context.Context, r *Engine, bot pa.Bot) string {
-	if r.o.SharedMemory == nil {
+func sharedMachineMemory(ctx context.Context, o RuntimeOptions, bot pa.Bot) string {
+	if o.SharedMemory == nil {
 		return ""
 	}
-	return r.o.SharedMemory(ctx, bot)
+	return o.SharedMemory(ctx, bot)
 }
 
 // memoryContextDigest also tracks the rules, so an existing binding receives

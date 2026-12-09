@@ -27,18 +27,18 @@ func expiredRestartPermission(t pa.Turn, offers []pa.PermissionOffer, now time.T
 
 // Park the original turn in the queue before starting another native process.
 // The snapshot, input, exchange and admission receipt keep their original IDs.
-func requeueInterruptedTurnLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn) (bool, error) {
+func (rc *restartCoordinator) requeueInterruptedTurnLocked(ctx context.Context, key pa.BotKey, t pa.Turn) (bool, error) {
 	if !interruptedChatTurn(t) || t.RestartAttempts >= pa.MaxTurnRestartAttempts {
 		return false, nil
 	}
-	if card, err := handoffForTurn(ctx, r, t); err != nil || card != nil {
+	if card, err := handoffForTurn(ctx, rc.o.Handoffs, t); err != nil || card != nil {
 		return false, err
 	}
-	if allowed, err := restartExchangeCurrent(ctx, r, t); err != nil || !allowed {
+	if allowed, err := rc.restartExchangeCurrent(ctx, t); err != nil || !allowed {
 		return false, err
 	}
 	for {
-		x, err := r.o.Repository.Export(ctx, a.key)
+		x, err := rc.o.Repository.Export(ctx, key)
 		if err != nil {
 			return false, err
 		}
@@ -52,7 +52,7 @@ func requeueInterruptedTurnLocked(ctx context.Context, r *Engine, a *runtimeActo
 			return false, nil
 		}
 		for _, binding := range x.Bindings {
-			if binding.Fence == t.Fence && checkNativeHistory(ctx, r, binding) != nil {
+			if binding.Fence == t.Fence && checkNativeHistory(ctx, rc.o.NativeHistory, binding) != nil {
 				return false, nil
 			}
 		}
@@ -65,13 +65,13 @@ func requeueInterruptedTurnLocked(ctx context.Context, r *Engine, a *runtimeActo
 		var permissions []pa.PermissionOffer
 		for _, offer := range x.Permissions {
 			if offer.TurnID == t.ID && offer.Fence == t.Fence && offer.State == pa.PermissionPending {
-				offer.State = terminalPermissionState(offer, pa.TurnUnknown, r.o.Clock())
+				offer.State = terminalPermissionState(offer, pa.TurnUnknown, rc.o.Clock())
 				permissions = append(permissions, offer)
 				events = append(events, pa.Event{Fence: t.Fence, Kind: pa.PermissionAnswered, Permission: &offer})
 			}
 		}
-		cmd := r.command(a.key, pa.SendOperation, "runtime-requeue-"+t.ID+"-"+strconv.Itoa(next.RestartAttempts), t.Fence)
-		_, err = r.mutate(ctx, x.Bot, Mutation{Command: cmd, Conversation: &c, Turn: &next, Permissions: permissions, Events: events,
+		cmd := runtimeCommand(key, pa.SendOperation, "runtime-requeue-"+t.ID+"-"+strconv.Itoa(next.RestartAttempts), t.Fence)
+		_, err = mutateBot(ctx, *rc.o, x.Bot, Mutation{Command: cmd, Conversation: &c, Turn: &next, Permissions: permissions, Events: events,
 			Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: t.ID}})
 		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
 			return err == nil, err
@@ -79,11 +79,11 @@ func requeueInterruptedTurnLocked(ctx context.Context, r *Engine, a *runtimeActo
 	}
 }
 
-func restartExchangeCurrent(ctx context.Context, r *Engine, t pa.Turn) (bool, error) {
+func (rc *restartCoordinator) restartExchangeCurrent(ctx context.Context, t pa.Turn) (bool, error) {
 	if t.ExchangeID == "" || t.ExchangeSupplement {
 		return true, nil
 	}
-	p, err := collaboration(r)
+	p, err := collaborationRepo(rc.o.Repository)
 	if err != nil {
 		return false, err
 	}
@@ -122,8 +122,8 @@ func restartStep(bot pa.Bot, t pa.Turn) selectedFallbackStep {
 // reconcileLostWorkerLocked handles active rows with no current worker.
 // A row from a previous runtime gets the startup decision; an abandoned row
 // from this runtime keeps the worker-lost outcome.
-func reconcileLostWorkerLocked(ctx context.Context, r *Engine, a *runtimeActor) ([]pa.Turn, error) {
-	pending, err := r.o.Repository.PendingTurns(ctx, a.key)
+func (rc *restartCoordinator) reconcileLostWorkerLocked(ctx context.Context, key pa.BotKey) ([]pa.Turn, error) {
+	pending, err := rc.o.Repository.PendingTurns(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func reconcileLostWorkerLocked(ctx context.Context, r *Engine, a *runtimeActor) 
 		if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
 			continue
 		}
-		x, e := r.o.Repository.Export(ctx, a.key)
+		x, e := rc.o.Repository.Export(ctx, key)
 		if e != nil {
 			return lost, e
 		}
@@ -145,9 +145,9 @@ func reconcileLostWorkerLocked(ctx context.Context, r *Engine, a *runtimeActor) 
 			continue
 		}
 		field := WorkerLostField
-		if interruptedChatTurn(t) && t.StartedAt.Before(r.startedAt) {
+		if interruptedChatTurn(t) && t.StartedAt.Before(rc.pool.startedAtTime()) {
 			field = RestartField
-			recovered, err := requeueInterruptedTurnLocked(ctx, r, a, t)
+			recovered, err := rc.requeueInterruptedTurnLocked(ctx, key, t)
 			if err != nil {
 				return lost, err
 			}
@@ -156,7 +156,7 @@ func reconcileLostWorkerLocked(ctx context.Context, r *Engine, a *runtimeActor) 
 				continue
 			}
 		}
-		if e = quiesceTurn(ctx, r.o.Repository, r.o.Clock, r.o.ID, a.key, x, t, field); e != nil {
+		if e = quiesceTurn(ctx, rc.o.Repository, rc.o.Clock, rc.o.ID, key, x, t, field); e != nil {
 			return lost, e
 		}
 		lost = append(lost, t)
@@ -166,14 +166,12 @@ func reconcileLostWorkerLocked(ctx context.Context, r *Engine, a *runtimeActor) 
 
 // preserveDuringRestartLocked hands durable pending work to the next runtime
 // after closure of the current native owner.
-func preserveDuringRestartLocked(r *Engine, a *runtimeActor, t pa.Turn) bool {
-	if a.lifetime.Err() == nil || unknownField(r) != RestartField {
+func (rc *restartCoordinator) preserveDuringRestartLocked(a *runtimeActor, t pa.Turn) bool {
+	if a.lifetime.Err() == nil || rc.pool.unknownField() != RestartField {
 		return false
 	}
 	if interruptedChatTurn(t) {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		return !a.owner.isRetained() && a.sessionState.handle() == nil
+		return !rc.pool.actorRetained(a) && a.sessionState.handle() == nil
 	}
 	return unstartedExchangeReply(t) || pa.QueuedChatRestartWork(t) || pa.RestartRecoveryQueued(t)
 }
@@ -195,7 +193,7 @@ func restartRejectOption(options []pa.PermissionOption) string {
 // rejectRestartPermissionLocked denies a native permission request during a
 // read-only restart continuation without aborting the turn, so the model can
 // finish inspecting and reporting instead of landing in held_unknown.
-func rejectRestartPermissionLocked(ctx context.Context, r *Engine, a *runtimeActor, bot pa.Bot, t pa.Turn, e ProtocolEvent, locked *bool) error {
+func (rc *restartCoordinator) rejectRestartPermissionLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, t pa.Turn, e ProtocolEvent, locked *bool) error {
 	if e.Trace != nil || e.Message != "" {
 		return runtimeFailure(pa.Invalid, "incoming_payload")
 	}
@@ -213,8 +211,8 @@ func rejectRestartPermissionLocked(ctx context.Context, r *Engine, a *runtimeAct
 	if a.sessionState.handle() == nil || a.sessionState.isClosing() || a.stopped.Load() {
 		return runtimeFailure(pa.StaleGeneration, "permission_session")
 	}
-	cmd := r.command(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
-	if rec, err := r.replay(ctx, cmd, pa.SendOperation); err != nil {
+	cmd := runtimeCommand(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
+	if rec, err := replayCommand(ctx, rc.o.Repository, cmd, pa.SendOperation); err != nil {
 		return err
 	} else if rec != nil {
 		return nil
@@ -224,7 +222,7 @@ func rejectRestartPermissionLocked(ctx context.Context, r *Engine, a *runtimeAct
 		m.Turn = &t
 		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.TurnUpdated, Turn: &t})
 	}
-	if _, err := r.mutate(ctx, bot, m); err != nil {
+	if _, err := mutateBot(ctx, *rc.o, bot, m); err != nil {
 		return err
 	}
 	session := a.sessionState.handle()

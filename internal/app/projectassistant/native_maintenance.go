@@ -59,11 +59,11 @@ type NativeMaintenanceHistory interface {
 	CheckNativeHistory(context.Context, pa.ExecutionBinding) error
 }
 
-func checkNativeHistory(ctx context.Context, r *Engine, binding pa.ExecutionBinding) error {
-	if r.o.NativeHistory == nil {
+func checkNativeHistory(ctx context.Context, history NativeMaintenanceHistory, binding pa.ExecutionBinding) error {
+	if history == nil {
 		return nil
 	}
-	return r.o.NativeHistory.CheckNativeHistory(ctx, binding)
+	return history.CheckNativeHistory(ctx, binding)
 }
 
 // QualifyNativeMaintenance is an explicit internal operation with an isolated,
@@ -89,7 +89,7 @@ func (r *Engine) QualifyNativeMaintenance(ctx context.Context, intent NativeMain
 		}
 		return old, e
 	}
-	a, err := reserveNativeMaintenance(r, fence)
+	a, err := r.reserveNativeMaintenance(fence)
 	if err != nil {
 		return record, err
 	}
@@ -105,7 +105,7 @@ func (r *Engine) QualifyNativeMaintenance(ctx context.Context, intent NativeMain
 	defer stop()
 	defer cancel()
 
-	bot, target, err := maintenanceTarget(ctx, r, intent, check)
+	bot, target, err := r.maintenanceTarget(ctx, intent, check)
 	if err != nil {
 		return record, err
 	}
@@ -127,7 +127,7 @@ func (r *Engine) QualifyNativeMaintenance(ctx context.Context, intent NativeMain
 	// A crash after reservation is conservatively unknown, even before Begin.
 	var reserved bool
 	err = r.o.Memory.WithCurrent(ctx, fence.Key, intent.Binding.MemoryRevision, func(pa.ContextSnapshot) error {
-		currentBot, current, e := maintenanceTarget(ctx, r, intent, check)
+		currentBot, current, e := r.maintenanceTarget(ctx, intent, check)
 		if e != nil {
 			return e
 		}
@@ -144,11 +144,11 @@ func (r *Engine) QualifyNativeMaintenance(ctx context.Context, intent NativeMain
 		return record, maintenanceReplayError(record)
 	}
 
-	result, runErr := runNativeMaintenance(ctx, r, a, intent, bot, target, provider, check)
+	result, runErr := r.runNativeMaintenance(ctx, a, intent, bot, target, provider, check)
 	if runErr == nil {
 		final := NativeMaintenanceRecord{Intent: intent, State: result.State, NativeID: result.ID}
 		err = r.o.Memory.WithCurrent(ctx, fence.Key, intent.Binding.MemoryRevision, func(pa.ContextSnapshot) error {
-			currentBot, current, e := maintenanceTarget(ctx, r, intent, check)
+			currentBot, current, e := r.maintenanceTarget(ctx, intent, check)
 			if e != nil {
 				return e
 			}
@@ -186,7 +186,7 @@ func maintenanceReplayError(record NativeMaintenanceRecord) error {
 	}
 }
 
-func reserveNativeMaintenance(r *Engine, fence pa.Fence) (*runtimeActor, error) {
+func (r *Engine) reserveNativeMaintenance(fence pa.Fence) (*runtimeActor, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.disabled[pa.ProjectSelection{MachineID: fence.Project.MachineID, ProjectID: fence.Project.ProjectID}] {
@@ -213,7 +213,7 @@ func reserveNativeMaintenance(r *Engine, fence pa.Fence) (*runtimeActor, error) 
 	return a, nil
 }
 
-func maintenanceTarget(ctx context.Context, r *Engine, intent NativeMaintenanceIntent, check func(context.Context) error) (pa.Bot, pa.ProjectResolution, error) {
+func (r *Engine) maintenanceTarget(ctx context.Context, intent NativeMaintenanceIntent, check func(context.Context) error) (pa.Bot, pa.ProjectResolution, error) {
 	fence := intent.Binding.Fence
 	var target pa.ProjectResolution
 	if err := ctx.Err(); err != nil {
@@ -272,7 +272,7 @@ func maintenanceTarget(ctx context.Context, r *Engine, intent NativeMaintenanceI
 	return bot, target, err
 }
 
-func runNativeMaintenance(ctx context.Context, r *Engine, a *runtimeActor, intent NativeMaintenanceIntent, bot pa.Bot, target pa.ProjectResolution, provider Provider, check func(context.Context) error) (result NativeCompactionResult, err error) {
+func (r *Engine) runNativeMaintenance(ctx context.Context, a *runtimeActor, intent NativeMaintenanceIntent, bot pa.Bot, target pa.ProjectResolution, provider Provider, check func(context.Context) error) (result NativeCompactionResult, err error) {
 	binding := intent.Binding
 	a.mu.Lock()
 	if !a.sessionState.beginOpening() {
@@ -297,7 +297,7 @@ func runNativeMaintenance(ctx context.Context, r *Engine, a *runtimeActor, inten
 		}
 		return result, err
 	}
-	defer func() { err = errors.Join(err, closeSession(r, a, session)) }()
+	defer func() { err = errors.Join(err, r.closeSession(a, session)) }()
 	if err != nil {
 		return result, err
 	}
@@ -316,7 +316,7 @@ func runNativeMaintenance(ctx context.Context, r *Engine, a *runtimeActor, inten
 	}
 	var pending PendingNativeCompaction
 	err = r.o.Memory.WithCurrent(ctx, a.key, binding.MemoryRevision, func(pa.ContextSnapshot) error {
-		currentBot, current, e := maintenanceTarget(ctx, r, intent, check)
+		currentBot, current, e := r.maintenanceTarget(ctx, intent, check)
 		if e != nil {
 			return e
 		}

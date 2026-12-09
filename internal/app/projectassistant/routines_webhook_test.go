@@ -198,7 +198,7 @@ func TestRoutineFollowUpResumesMainAndBoundsItsChain(t *testing.T) {
 	f := newRoutineIsolationFixture(t)
 	f.submit(t, "person")
 	main := f.receive(t)
-	saved, err := f.r.Routine(context.Background(), main.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic build is still running; inspect its result", IdempotencyKey: "follow-up"})
+	saved, err := f.r.Routines.Routine(context.Background(), main.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic build is still running; inspect its result", IdempotencyKey: "follow-up"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestRoutineFollowUpResumesMainAndBoundsItsChain(t *testing.T) {
 	if !d.FollowUp || d.FollowUpChain != 0 || d.Title != "確認建置結果" || d.Name != d.Title || d.Instruction != "Synthetic build is still running; inspect its result" {
 		t.Fatal(d)
 	}
-	next, err := f.r.Routine(context.Background(), follow.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic build result is pending", IdempotencyKey: "continue"})
+	next, err := f.r.Routines.Routine(context.Background(), follow.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic build result is pending", IdempotencyKey: "continue"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestRoutineFollowUpIsRefusedInsideIsolatedRun(t *testing.T) {
 	f.schedule(t, "isolated", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
 	f.tick(t)
 	s := f.receive(t)
-	_, err := f.r.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic status pending", IdempotencyKey: "forbidden"})
+	_, err := f.r.Routines.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic status pending", IdempotencyKey: "forbidden"})
 	if pa.Code(err) != pa.ScopeDenied {
 		t.Fatal("isolated run set a main follow-up", err)
 	}
@@ -280,7 +280,7 @@ func TestRoutineFollowUpLimitsCancelAndStopKeepFuture(t *testing.T) {
 	f.submit(t, "person")
 	main := f.receive(t)
 	call := func(q app.RoutineRequest) (app.RoutineResult, error) {
-		return f.r.Routine(context.Background(), main.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, q)
+		return f.r.Routines.Routine(context.Background(), main.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, q)
 	}
 	for _, q := range []app.RoutineRequest{
 		{Minutes: 0, Title: "確認狀態", Content: "Synthetic pending"}, {Minutes: pa.MaxRoutineFollowUpSeconds/60 + 1, Title: "確認狀態", Content: "Synthetic pending"}, {Minutes: 1, Title: "確認狀態", Content: strings.Repeat("界", pa.MaxRoutineFollowUpTokens+1)},
@@ -345,7 +345,7 @@ func TestRoutineFollowUpChainStopsAndForgettingRefusesStaleNote(t *testing.T) {
 	f.tick(t)
 	s := f.receive(t)
 	q := app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic build pending", IdempotencyKey: "chain-overflow"}
-	_, err = f.r.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, q)
+	_, err = f.r.Routines.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, q)
 	if pa.Code(err) != pa.CapacityFull {
 		t.Fatal("follow-up chain kept running", err)
 	}
@@ -353,7 +353,7 @@ func TestRoutineFollowUpChainStopsAndForgettingRefusesStaleNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	q.IdempotencyKey = "stale-after-forget"
-	_, err = f.r.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, q)
+	_, err = f.r.Routines.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, q)
 	if pa.Code(err) != pa.ContextStale {
 		t.Fatal("stale execution restored forgotten reminder", err)
 	}

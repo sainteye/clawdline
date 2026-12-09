@@ -19,7 +19,7 @@ func (w NativeWork) ListBots(ctx context.Context, q pa.BotDirectoryQuery) (pa.Bo
 	if e = s.journal(ctx, "listBots"); e != nil {
 		return pa.BotDirectoryPage{}, e
 	}
-	return s.r.ListBots(ctx, s.q.Binding.Fence, s.turnID, q)
+	return s.r.Collaboration.ListBots(ctx, s.q.Binding.Fence, s.turnID, q)
 }
 
 func (w NativeWork) MessageBot(ctx context.Context, q pa.BotMessageRequest) (pa.Exchange, error) {
@@ -35,7 +35,7 @@ func (w NativeWork) MessageBot(ctx context.Context, q pa.BotMessageRequest) (pa.
 	if e = s.journal(ctx, "messageBot"); e != nil {
 		return pa.Exchange{}, e
 	}
-	return s.r.MessageBot(ctx, s.q.Binding.Fence, s.turnID, q)
+	return s.r.Collaboration.MessageBot(ctx, s.q.Binding.Fence, s.turnID, q)
 }
 
 // AskPerson only creates a decision offer; nothing on this surface answers one.
@@ -52,7 +52,7 @@ func (w NativeWork) AskPerson(ctx context.Context, q pa.AskPersonRequest) (pa.Pe
 	if e = s.journal(ctx, "askPerson"); e != nil {
 		return pa.PermissionOffer{}, e
 	}
-	return s.r.AskPerson(ctx, s.q.Binding.Fence, s.turnID, q)
+	return s.r.Decisions.AskPerson(ctx, s.q.Binding.Fence, s.turnID, q)
 }
 
 // ListQuestions lists the open questions in this Bot's visible chat.
@@ -66,7 +66,7 @@ func (w NativeWork) ListQuestions(ctx context.Context) ([]pa.PendingQuestion, er
 		return nil, e
 	}
 	defer cancel()
-	return s.r.ListQuestions(ctx, s.q.Binding.Fence, s.turnID)
+	return s.r.Decisions.ListQuestions(ctx, s.q.Binding.Fence, s.turnID)
 }
 
 // WithdrawQuestion withdraws one of this Bot's open questions; it never
@@ -84,7 +84,7 @@ func (w NativeWork) WithdrawQuestion(ctx context.Context, q pa.WithdrawQuestionR
 	if e = s.journal(ctx, "withdrawQuestion"); e != nil {
 		return pa.PermissionOffer{}, e
 	}
-	return s.r.WithdrawQuestion(ctx, s.q.Binding.Fence, s.turnID, q)
+	return s.r.Decisions.WithdrawQuestion(ctx, s.q.Binding.Fence, s.turnID, q)
 }
 
 func (h *Host) CollaborationUsage(ctx context.Context) (int64, int64, error) {

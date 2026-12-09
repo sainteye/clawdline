@@ -11,24 +11,39 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
+type routinePool interface {
+	acquire(pa.BotKey) (*runtimeActor, error)
+	release(*runtimeActor)
+	authorized(context.Context, pa.BotKey, pa.ProjectScope) error
+	setProject(*runtimeActor, pa.ProjectScope)
+	kickLocked(*runtimeActor)
+}
+
+// RoutineService owns Bot routine tools, delegated routine creation/pausing,
+// scheduled ticking, human routine capability checks, and not-started retries.
+type RoutineService struct {
+	o    *RuntimeOptions
+	pool routinePool
+}
+
 // Routine changes enter only through an execution-bound host capability. This
 // method rechecks its full fence under the same actor lock as chat admission.
-func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q RoutineRequest) (RoutineResult, error) {
-	a, err := r.acquire(f.Key)
+func (rs *RoutineService) Routine(ctx context.Context, f pa.Fence, turnID string, q RoutineRequest) (RoutineResult, error) {
+	a, err := rs.pool.acquire(f.Key)
 	if err != nil {
 		return RoutineResult{}, err
 	}
-	defer r.release(a)
+	defer rs.pool.release(a)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	bot, err := r.o.Repository.Bot(ctx, f.Key)
+	bot, err := rs.o.Repository.Bot(ctx, f.Key)
 	if err != nil {
 		return RoutineResult{}, err
 	}
-	if err = r.authorized(ctx, f.Key, bot.Project); err != nil {
+	if err = rs.pool.authorized(ctx, f.Key, bot.Project); err != nil {
 		return RoutineResult{}, err
 	}
-	x, err := r.o.Repository.Export(ctx, f.Key)
+	x, err := rs.o.Repository.Export(ctx, f.Key)
 	if err != nil {
 		return RoutineResult{}, err
 	}
@@ -43,7 +58,7 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 			continue
 		}
 		if turn.Origin == pa.BotRequestOrigin {
-			return delegatedRoutine(ctx, r, f, turn, q, x)
+			return rs.delegatedRoutine(ctx, f, turn, q, x)
 		}
 		if turn.Origin == pa.NetworkRequestOrigin && q.Action != "list" {
 			return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_delegation")
@@ -51,7 +66,7 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 		break
 	}
 	if q.Action == "hook" {
-		return routineHookResult(ctx, r, f, q.ID)
+		return rs.routineHookResult(ctx, f, q.ID)
 	}
 	if q.Action == "list" {
 		return listRoutines(x), nil
@@ -59,10 +74,10 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 	if q.Action == "read_progress" {
 		for _, d := range x.Routines {
 			if d.ID == q.ID && !d.Deleted && d.Key == f.Key && d.Project == f.Project && d.ConversationID == f.ConversationID {
-				if err = r.authorized(ctx, f.Key, bot.Project); err != nil {
+				if err = rs.pool.authorized(ctx, f.Key, bot.Project); err != nil {
 					return RoutineResult{}, err
 				}
-				if current, e := r.o.Memory.Current(ctx, f.Key); e != nil {
+				if current, e := rs.o.Memory.Current(ctx, f.Key); e != nil {
 					return RoutineResult{}, e
 				} else if current.Revision != x.Memory.Revision {
 					return RoutineResult{}, runtimeFailure(pa.ContextStale, "routine_progress_read")
@@ -86,19 +101,19 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 		Action  string
 		Request RoutineRequest
 	}{q.Action, q}
-	cmd := r.command(f.Key, pa.EditOperation, "routine-"+turnID+"-"+q.IdempotencyKey, payload)
-	if prior, e := r.replay(ctx, cmd, pa.EditOperation); e != nil {
+	cmd := runtimeCommand(f.Key, pa.EditOperation, "routine-"+turnID+"-"+q.IdempotencyKey, payload)
+	if prior, e := replayCommand(ctx, rs.o.Repository, cmd, pa.EditOperation); e != nil {
 		return RoutineResult{}, e
 	} else if prior != nil {
 		if q.Action == "rotate_hook" {
-			return routineHookResult(ctx, r, f, prior.ResourceID)
+			return rs.routineHookResult(ctx, f, prior.ResourceID)
 		}
 		return routineWriteResult(q, prior.ResourceID), nil
 	}
 	// Do not accept a schedule whose isolated runs would replace the main
 	// native history on an adapter that cannot resume it.
 	if q.Action == "save" || q.Action == "follow_up" || q.Action == "test" || q.Action == "enable" && q.Enabled != nil && *q.Enabled {
-		caps, e := r.o.Provider.Capabilities(ctx, bot)
+		caps, e := rs.o.Provider.Capabilities(ctx, bot)
 		if e != nil {
 			return RoutineResult{}, e
 		}
@@ -111,9 +126,9 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 	}
 	var m Mutation
 	if q.Action == "follow_up" {
-		m, err = prepareFollowUp(r, f, turnID, q, cmd, x)
+		m, err = rs.prepareFollowUp(f, turnID, q, cmd, x)
 	} else {
-		m, err = prepareRoutineMutation(f, q, cmd, x.Routines, x.RoutineRuns, r.o.Clock(), r.o.ID, r.newRoutineRun)
+		m, err = prepareRoutineMutation(f, q, cmd, x.Routines, x.RoutineRuns, rs.o.Clock(), rs.o.ID, rs.newRoutineRun)
 	}
 	if err != nil {
 		return RoutineResult{}, err
@@ -122,12 +137,12 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 		m.Routine.ProgressRevision = x.Memory.Revision
 	}
 	// Revalidate after the export and before the effect, including source revocation.
-	if err = r.authorized(ctx, f.Key, bot.Project); err != nil {
+	if err = rs.pool.authorized(ctx, f.Key, bot.Project); err != nil {
 		return RoutineResult{}, err
 	}
-	rec, err := r.mutate(ctx, bot, m)
+	rec, err := mutateBot(ctx, *rs.o, bot, m)
 	if err == nil && q.Action == "rotate_hook" {
-		return routineHookResult(ctx, r, f, rec.ResourceID)
+		return rs.routineHookResult(ctx, f, rec.ResourceID)
 	}
 	return routineWriteResult(q, rec.ResourceID), err
 }
@@ -147,8 +162,8 @@ func listRoutines(x Export) RoutineResult {
 	return out
 }
 
-func routineHookResult(ctx context.Context, r *Engine, f pa.Fence, id string) (RoutineResult, error) {
-	repo, ok := r.o.Repository.(RoutineHookRepository)
+func (rs *RoutineService) routineHookResult(ctx context.Context, f pa.Fence, id string) (RoutineResult, error) {
+	repo, ok := rs.o.Repository.(RoutineHookRepository)
 	if !ok {
 		return RoutineResult{}, runtimeFailure(pa.Unsupported, "routine_hook")
 	}
@@ -159,7 +174,7 @@ func routineHookResult(ctx context.Context, r *Engine, f pa.Fence, id string) (R
 	if d.Key != f.Key || d.Project != f.Project || d.ConversationID != f.ConversationID || d.Deleted {
 		return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_owner")
 	}
-	if err = r.authorized(ctx, f.Key, f.Project); err != nil {
+	if err = rs.pool.authorized(ctx, f.Key, f.Project); err != nil {
 		return RoutineResult{}, err
 	}
 	return RoutineResult{ID: id, Hook: &RoutineHookResult{URL: RoutineHookPath(id), Key: secret}}, nil
@@ -172,15 +187,15 @@ func advanceTickRoutineVersion(d *pa.Routine, pausedByFailure bool) {
 	d.AdvanceRuntimeVersion()
 }
 
-func (r *Engine) newRoutineRun(d pa.Routine) pa.RoutineRun {
+func (rs *RoutineService) newRoutineRun(d pa.Routine) pa.RoutineRun {
 	source := "schedule"
 	if d.FollowUp {
 		source = "follow_up"
 	}
-	return pa.RoutineRun{Source: source, MemoryRevision: d.MemoryRevision, ID: r.o.ID(), RoutineID: d.ID, Key: d.Key, Project: d.Project, ConversationID: d.ConversationID, State: pa.TurnQueued, CreatedAt: r.o.Clock(), TimeoutSeconds: d.TimeoutSeconds}
+	return pa.RoutineRun{Source: source, MemoryRevision: d.MemoryRevision, ID: rs.o.ID(), RoutineID: d.ID, Key: d.Key, Project: d.Project, ConversationID: d.ConversationID, State: pa.TurnQueued, CreatedAt: rs.o.Clock(), TimeoutSeconds: d.TimeoutSeconds}
 }
 
-func prepareFollowUp(r *Engine, f pa.Fence, turnID string, q RoutineRequest, cmd pa.Command, x Export) (Mutation, error) {
+func (rs *RoutineService) prepareFollowUp(f pa.Fence, turnID string, q RoutineRequest, cmd pa.Command, x Export) (Mutation, error) {
 	for _, binding := range x.Bindings {
 		if binding.Fence == f && binding.SessionSlot != "" {
 			return Mutation{}, runtimeFailure(pa.ScopeDenied, "follow_up_own_chat")
@@ -223,8 +238,8 @@ func prepareFollowUp(r *Engine, f pa.Fence, turnID string, q RoutineRequest, cmd
 	if chain > pa.MaxRoutineFollowUpChain {
 		return Mutation{}, runtimeFailure(pa.CapacityFull, "follow_up_chain")
 	}
-	now := r.o.Clock()
-	d := pa.Routine{ID: r.o.ID(), Key: f.Key, Project: f.Project, ConversationID: f.ConversationID, Name: title, Title: title, Instruction: note, TimeoutSeconds: int64(r.o.Limits.ControlWindow() / time.Second), Enabled: true, DefinitionVersion: 1, Version: 1, FollowUp: true, FollowUpChain: chain, MemoryRevision: x.Memory.Revision}
+	now := rs.o.Clock()
+	d := pa.Routine{ID: rs.o.ID(), Key: f.Key, Project: f.Project, ConversationID: f.ConversationID, Name: title, Title: title, Instruction: note, TimeoutSeconds: int64(rs.o.Limits.ControlWindow() / time.Second), Enabled: true, DefinitionVersion: 1, Version: 1, FollowUp: true, FollowUpChain: chain, MemoryRevision: x.Memory.Revision}
 	// The title is the person's line; the complete bounded note remains instruction.
 	d, err := pa.SetRoutineSchedule(d, pa.Routine{}, []pa.RoutineTrigger{{Type: "once", At: now.Add(time.Duration(q.Minutes) * time.Minute).UnixMilli()}}, now)
 	if err != nil {
@@ -247,81 +262,31 @@ func routineFollowUpWaiting(d pa.Routine, runs []pa.RoutineRun) bool {
 
 // TickRoutines advances one Bot under its existing actor; there is no new
 // provider or goroutine per definition. Unknown execution is a durable barrier.
-func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
-	a, err := r.acquire(key)
+func (rs *RoutineService) TickRoutines(ctx context.Context, key pa.BotKey) error {
+	a, err := rs.pool.acquire(key)
 	if err != nil {
 		return err
 	}
-	defer r.release(a)
+	defer rs.pool.release(a)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	bot, err := r.o.Repository.Bot(ctx, key)
+	bot, err := rs.o.Repository.Bot(ctx, key)
 	if err != nil {
 		return err
 	}
-	if err = r.authorized(ctx, key, bot.Project); err != nil {
+	if err = rs.pool.authorized(ctx, key, bot.Project); err != nil {
 		return err
 	}
-	x, err := r.o.Repository.Export(ctx, key)
+	x, err := rs.o.Repository.Export(ctx, key)
 	if err != nil {
 		return err
 	}
-	now := r.o.Clock()
-	for _, d := range x.Routines {
-		if d.Deleted || !d.Enabled || d.NextDue.IsZero() || now.Before(d.NextDue) {
-			continue
-		}
-		if d.FollowUp && d.MemoryRevision < x.Memory.ForgottenThrough {
-			continue
-		}
-		exists := false
-		for _, run := range x.RoutineRuns {
-			if run.RoutineID == d.ID && run.State == pa.TurnQueued {
-				exists = true
-			}
-		}
-		cmd := r.command(key, pa.EditOperation, "routine-due-"+d.ID+"-"+d.NextDue.UTC().Format(time.RFC3339Nano), d.NextDue)
-		advanced, advanceErr := pa.AdvanceRoutineSchedule(d, now)
-		m := Mutation{Command: cmd, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: d.ID}}
-		if advanceErr != nil {
-			var failure *pa.Failure
-			if !errors.As(advanceErr, &failure) || failure.Code != pa.Invalid || failure.Field != "routine_cron_future" {
-				return advanceErr
-			}
-			// Pause only this definition, retaining every original deadline and
-			// trigger (Advance may have partially advanced an OR schedule).
-			// Existing terminal run/turn events report a scheduling failure
-			// without claiming a native prompt ever started.
-			d.Enabled = false
-			run := r.newRoutineRun(d)
-			run.State, run.FinishedAt, run.Published = pa.TurnFailed, &now, true
-			f := currentFence(bot, x.Conversation)
-			turn := pa.Turn{ID: "routine-turn-" + run.ID, RoutineRunID: run.ID, Fence: f, MessageID: "routine-notice-" + run.ID, State: pa.TurnFailed, IdempotencyKey: "routine-" + run.ID, Failure: failure}
-			run.TurnID = turn.ID
-			msg := pa.Message{ID: turn.MessageID, Fence: f, TurnID: turn.ID, Kind: pa.NoticeMessage, Text: d.Name, At: now}
-			m.RoutineRun, m.Turn, m.Messages = &run, &turn, []pa.Message{msg}
-			m.Receipt.State = pa.EffectFailed
-			m.Events = []pa.Event{{Fence: f, Kind: pa.MessageCreated, Message: &msg}, {Fence: f, Kind: pa.TurnUpdated, Turn: &turn}}
-		} else {
-			d = advanced
-			nearLimit := pa.IsLeadCheckIn(d.ID) && r.o.LeadQuotaNear != nil && r.o.LeadQuotaNear(bot, now)
-			if !exists && !nearLimit {
-				run := r.newRoutineRun(d)
-				m.RoutineRun = &run
-			}
-		}
-		advanceTickRoutineVersion(&d, advanceErr != nil)
-		m.Routine = &d
-		if _, err = r.mutate(ctx, bot, m); err != nil {
-			return err
-		}
-		x, err = r.o.Repository.Export(ctx, key)
-		if err != nil {
-			return err
-		}
-		bot = x.Bot
+	now := rs.o.Clock()
+	x, err = rs.advanceDueRoutinesLocked(ctx, key, x, now)
+	if err != nil {
+		return err
 	}
-	pending, err := r.o.Repository.PendingTurns(ctx, key)
+	pending, err := rs.o.Repository.PendingTurns(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -337,13 +302,9 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 					return nil
 				}
 			}
-			if t.State == pa.TurnQueued && !a.working {
-				setProject(r, a, bot.Project)
-				a.working = true
-				r.mu.Lock()
-				a.owner.acquireUser()
-				r.mu.Unlock()
-				go r.work(a)
+			if t.State == pa.TurnQueued {
+				rs.pool.setProject(a, x.Bot.Project)
+				rs.pool.kickLocked(a)
 			}
 			return nil
 		}
@@ -351,6 +312,72 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 	if len(pending) >= pa.MaxAutomationBacklog {
 		return nil
 	}
+	return rs.admitNextRoutineRunLocked(ctx, a, x, now)
+}
+
+func (rs *RoutineService) advanceDueRoutinesLocked(ctx context.Context, key pa.BotKey, x Export, now time.Time) (Export, error) {
+	bot := x.Bot
+	for _, d := range x.Routines {
+		if d.Deleted || !d.Enabled || d.NextDue.IsZero() || now.Before(d.NextDue) {
+			continue
+		}
+		if d.FollowUp && d.MemoryRevision < x.Memory.ForgottenThrough {
+			continue
+		}
+		exists := false
+		for _, run := range x.RoutineRuns {
+			if run.RoutineID == d.ID && run.State == pa.TurnQueued {
+				exists = true
+			}
+		}
+		cmd := runtimeCommand(key, pa.EditOperation, "routine-due-"+d.ID+"-"+d.NextDue.UTC().Format(time.RFC3339Nano), d.NextDue)
+		advanced, advanceErr := pa.AdvanceRoutineSchedule(d, now)
+		m := Mutation{Command: cmd, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: d.ID}}
+		if advanceErr != nil {
+			var failure *pa.Failure
+			if !errors.As(advanceErr, &failure) || failure.Code != pa.Invalid || failure.Field != "routine_cron_future" {
+				return x, advanceErr
+			}
+			// Pause only this definition, retaining every original deadline and
+			// trigger (Advance may have partially advanced an OR schedule).
+			// Existing terminal run/turn events report a scheduling failure
+			// without claiming a native prompt ever started.
+			d.Enabled = false
+			run := rs.newRoutineRun(d)
+			run.State, run.FinishedAt, run.Published = pa.TurnFailed, &now, true
+			f := currentFence(bot, x.Conversation)
+			turn := pa.Turn{ID: "routine-turn-" + run.ID, RoutineRunID: run.ID, Fence: f, MessageID: "routine-notice-" + run.ID, State: pa.TurnFailed, IdempotencyKey: "routine-" + run.ID, Failure: failure}
+			run.TurnID = turn.ID
+			msg := pa.Message{ID: turn.MessageID, Fence: f, TurnID: turn.ID, Kind: pa.NoticeMessage, Text: d.Name, At: now}
+			m.RoutineRun, m.Turn, m.Messages = &run, &turn, []pa.Message{msg}
+			m.Receipt.State = pa.EffectFailed
+			m.Events = []pa.Event{{Fence: f, Kind: pa.MessageCreated, Message: &msg}, {Fence: f, Kind: pa.TurnUpdated, Turn: &turn}}
+		} else {
+			d = advanced
+			nearLimit := pa.IsLeadCheckIn(d.ID) && rs.o.LeadQuotaNear != nil && rs.o.LeadQuotaNear(bot, now)
+			if !exists && !nearLimit {
+				run := rs.newRoutineRun(d)
+				m.RoutineRun = &run
+			}
+		}
+		advanceTickRoutineVersion(&d, advanceErr != nil)
+		m.Routine = &d
+		if _, err := mutateBot(ctx, *rs.o, bot, m); err != nil {
+			return x, err
+		}
+		var err error
+		x, err = rs.o.Repository.Export(ctx, key)
+		if err != nil {
+			return x, err
+		}
+		bot = x.Bot
+	}
+	return x, nil
+}
+
+func (rs *RoutineService) admitNextRoutineRunLocked(ctx context.Context, a *runtimeActor, x Export, now time.Time) error {
+	bot := x.Bot
+	key := a.key
 	for _, run := range x.RoutineRuns {
 		if run.State != pa.TurnQueued || run.TurnID != "" || run.NotBefore.After(now) {
 			continue
@@ -368,14 +395,14 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 			at := now
 			run.FinishedAt = &at
 			run.Published = true
-			_, err = r.mutate(ctx, bot, Mutation{Command: r.command(key, pa.EditOperation, "routine-cancel-"+run.ID, run.ID), RoutineRun: &run, Receipt: pa.Receipt{State: pa.EffectFailed, ResourceID: run.ID}})
+			_, err := mutateBot(ctx, *rs.o, bot, Mutation{Command: runtimeCommand(key, pa.EditOperation, "routine-cancel-"+run.ID, run.ID), RoutineRun: &run, Receipt: pa.Receipt{State: pa.EffectFailed, ResourceID: run.ID}})
 			return err
 		}
 		c := x.Conversation
 		var binding *pa.ExecutionBinding
 		if c.BindingID == "" {
 			// Keep a main binding for the first chat even when a routine runs first.
-			c.BindingID, c.Generation = r.o.ID(), 1
+			c.BindingID, c.Generation = rs.o.ID(), 1
 			binding = &pa.ExecutionBinding{Fence: currentFence(bot, c), Agent: bot.Agent, LoginProfile: bot.LoginProfile,
 				InstructionRevision: bot.Instructions.Revision, MemoryRevision: x.Memory.Revision, ForgottenThrough: x.Memory.ForgottenThrough}
 		}
@@ -384,18 +411,12 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 		// The notice is provenance, never the hidden instruction presented as a person.
 		msg := pa.Message{ID: turn.MessageID, Fence: f, TurnID: turn.ID, Kind: pa.NoticeMessage, Text: d.Name, At: now}
 		run.TurnID = turn.ID
-		_, err = r.mutate(ctx, bot, Mutation{Command: r.command(key, pa.SendOperation, "routine-admit-"+run.ID, run.ID), RoutineRun: &run, Turn: &turn, Conversation: &c, Binding: binding, Messages: []pa.Message{msg}, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: turn.ID}, Events: []pa.Event{{Fence: f, Kind: pa.MessageCreated, Message: &msg}, {Fence: f, Kind: pa.TurnUpdated, Turn: &turn}}})
+		_, err := mutateBot(ctx, *rs.o, bot, Mutation{Command: runtimeCommand(key, pa.SendOperation, "routine-admit-"+run.ID, run.ID), RoutineRun: &run, Turn: &turn, Conversation: &c, Binding: binding, Messages: []pa.Message{msg}, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: turn.ID}, Events: []pa.Event{{Fence: f, Kind: pa.MessageCreated, Message: &msg}, {Fence: f, Kind: pa.TurnUpdated, Turn: &turn}}})
 		if err != nil {
 			return err
 		}
-		setProject(r, a, bot.Project)
-		if !a.working {
-			a.working = true
-			r.mu.Lock()
-			a.owner.acquireUser()
-			r.mu.Unlock()
-			go r.work(a)
-		}
+		rs.pool.setProject(a, bot.Project)
+		rs.pool.kickLocked(a)
 		return nil
 	}
 	return nil
@@ -466,12 +487,12 @@ func (e *routineNotStarted) Unwrap() error { return e.cause }
 
 // A qualified provider refusal must agree with the durable effect ledger.
 // An ordinary OpenNotStarted only proves cleanup ownership, not no effects.
-func routineRefusedBeforeSend(ctx context.Context, r *Engine, key pa.BotKey, t pa.Turn, cause error) bool {
+func (rs *RoutineService) routineRefusedBeforeSend(ctx context.Context, key pa.BotKey, t pa.Turn, cause error) bool {
 	var refusal *PreSendRefusal
 	if t.RoutineRunID == "" || len(t.Attempts) != 0 || !errors.As(cause, &refusal) || refusal.Failure == nil || pa.Code(cause) == pa.ExecutionEffectUnknown || pa.Code(cause) == pa.OutcomeUnknown {
 		return false
 	}
-	x, err := r.o.Repository.Export(ctx, key)
+	x, err := rs.o.Repository.Export(ctx, key)
 	if err != nil {
 		return false
 	}
@@ -500,12 +521,12 @@ func routineRefusedBeforeSend(ctx context.Context, r *Engine, key pa.BotKey, t p
 
 // Only a qualified refusal followed by confirmed cleanup permits retry. Keep its
 // run, turn and send idempotency key; a timeout or missing handle proves nothing.
-func retryRoutineNotStartedLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, cause error) (bool, error) {
+func (rs *RoutineService) retryRoutineNotStartedLocked(ctx context.Context, a *runtimeActor, t pa.Turn, cause error) (bool, error) {
 	var proof *routineNotStarted
 	if t.RoutineRunID == "" || !errors.As(cause, &proof) || errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled) || a.lifetime.Err() != nil {
 		return false, nil
 	}
-	x, err := r.o.Repository.Export(ctx, a.key)
+	x, err := rs.o.Repository.Export(ctx, a.key)
 	if err != nil {
 		return false, err
 	}
@@ -522,11 +543,11 @@ func retryRoutineNotStartedLocked(ctx context.Context, r *Engine, a *runtimeActo
 	if _, _, err = routineForTurn(x, t); err != nil {
 		return false, err
 	}
-	if err = r.authorized(ctx, a.key, x.Bot.Project); err != nil {
+	if err = rs.pool.authorized(ctx, a.key, x.Bot.Project); err != nil {
 		return false, err
 	}
 	delays := [...]time.Duration{time.Minute, 5 * time.Minute, time.Duration(pa.MaxRoutineRetryDelaySeconds) * time.Second}
-	run.NotBefore = r.o.Clock().Add(delays[run.RetryCount])
+	run.NotBefore = rs.o.Clock().Add(delays[run.RetryCount])
 	run.RetryCount++
 	run.NotStartedProved = true
 	run.State = pa.TurnQueued
@@ -537,6 +558,6 @@ func retryRoutineNotStartedLocked(ctx context.Context, r *Engine, a *runtimeActo
 	if c.ActiveTurnID == t.ID {
 		c.ActiveTurnID = ""
 	}
-	_, err = r.mutate(ctx, x.Bot, Mutation{Command: r.command(a.key, pa.EditOperation, fmt.Sprintf("routine-retry-%s-%d", run.ID, run.RetryCount), run), RoutineNotStarted: true, RoutineRun: &run, Turn: &t, Conversation: &c, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: run.ID}, Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}})
+	_, err = mutateBot(ctx, *rs.o, x.Bot, Mutation{Command: runtimeCommand(a.key, pa.EditOperation, fmt.Sprintf("routine-retry-%s-%d", run.ID, run.RetryCount), run), RoutineNotStarted: true, RoutineRun: &run, Turn: &t, Conversation: &c, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: run.ID}, Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}})
 	return err == nil, err
 }

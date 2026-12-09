@@ -8,8 +8,26 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func decisions(r *Engine) (DecisionRepository, error) {
-	p, ok := r.o.Repository.(DecisionRepository)
+type decisionPool interface {
+	acquire(pa.BotKey) (*runtimeActor, error)
+	release(*runtimeActor)
+	authorized(context.Context, pa.BotKey, pa.ProjectScope) error
+}
+
+type decisionWaker interface {
+	wakeBot(pa.BotKey)
+}
+
+// DecisionService owns Bot-to-person decision offers, question listing,
+// withdrawal, expiry, memory proposals, and forwarding answers back to peers.
+type DecisionService struct {
+	o      *RuntimeOptions
+	pool   decisionPool
+	collab decisionWaker
+}
+
+func (ds *DecisionService) decisions() (DecisionRepository, error) {
+	p, ok := ds.o.Repository.(DecisionRepository)
 	if !ok {
 		return nil, runtimeFailure(pa.Unsupported, "decisions")
 	}
@@ -18,36 +36,36 @@ func decisions(r *Engine) (DecisionRepository, error) {
 
 // AskPerson records a question for the person from the Bot's active turn.
 // In a peer request the question lands in the visible recipient's main chat.
-func (r *Engine) AskPerson(ctx context.Context, fence pa.Fence, turnID string, q pa.AskPersonRequest) (pa.PermissionOffer, error) {
-	p, err := decisions(r)
+func (ds *DecisionService) AskPerson(ctx context.Context, fence pa.Fence, turnID string, q pa.AskPersonRequest) (pa.PermissionOffer, error) {
+	p, err := ds.decisions()
 	if err != nil {
 		return pa.PermissionOffer{}, err
 	}
 	if err = pa.CheckAskPerson(q); err != nil {
 		return pa.PermissionOffer{}, err
 	}
-	a, err := r.acquire(fence.Key)
+	a, err := ds.pool.acquire(fence.Key)
 	if err != nil {
 		return pa.PermissionOffer{}, err
 	}
-	defer r.release(a)
+	defer ds.pool.release(a)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.stopped.Load() || a.turnID != turnID {
 		return pa.PermissionOffer{}, runtimeFailure(pa.StaleGeneration, "decision_turn")
 	}
-	bot, err := r.o.Repository.Bot(ctx, fence.Key)
+	bot, err := ds.o.Repository.Bot(ctx, fence.Key)
 	if err != nil {
 		return pa.PermissionOffer{}, err
 	}
-	if err = r.authorized(ctx, bot.Key, bot.Project); err != nil {
+	if err = ds.pool.authorized(ctx, bot.Key, bot.Project); err != nil {
 		return pa.PermissionOffer{}, err
 	}
-	return p.OfferDecision(ctx, fence, turnID, q, r.o.Clock())
+	return p.OfferDecision(ctx, fence, turnID, q, ds.o.Clock())
 }
 
-func questions(r *Engine) (QuestionRepository, error) {
-	p, ok := r.o.Repository.(QuestionRepository)
+func (ds *DecisionService) questions() (QuestionRepository, error) {
+	p, ok := ds.o.Repository.(QuestionRepository)
 	if !ok {
 		return nil, runtimeFailure(pa.Unsupported, "questions")
 	}
@@ -56,8 +74,8 @@ func questions(r *Engine) (QuestionRepository, error) {
 
 // ListQuestions returns the open questions in the Bot's visible chat, from
 // its active turn.
-func (r *Engine) ListQuestions(ctx context.Context, fence pa.Fence, turnID string) ([]pa.PendingQuestion, error) {
-	p, err := questions(r)
+func (ds *DecisionService) ListQuestions(ctx context.Context, fence pa.Fence, turnID string) ([]pa.PendingQuestion, error) {
+	p, err := ds.questions()
 	if err != nil {
 		return nil, err
 	}
@@ -66,46 +84,46 @@ func (r *Engine) ListQuestions(ctx context.Context, fence pa.Fence, turnID strin
 
 // WithdrawQuestion closes one of the Bot's own open questions from its
 // active turn. A requesting Bot that waited on it is woken with the reason.
-func (r *Engine) WithdrawQuestion(ctx context.Context, fence pa.Fence, turnID string, q pa.WithdrawQuestionRequest) (pa.PermissionOffer, error) {
-	p, err := questions(r)
+func (ds *DecisionService) WithdrawQuestion(ctx context.Context, fence pa.Fence, turnID string, q pa.WithdrawQuestionRequest) (pa.PermissionOffer, error) {
+	p, err := ds.questions()
 	if err != nil {
 		return pa.PermissionOffer{}, err
 	}
 	if err = pa.CheckWithdrawQuestion(q); err != nil {
 		return pa.PermissionOffer{}, err
 	}
-	a, err := r.acquire(fence.Key)
+	a, err := ds.pool.acquire(fence.Key)
 	if err != nil {
 		return pa.PermissionOffer{}, err
 	}
-	defer r.release(a)
+	defer ds.pool.release(a)
 	a.mu.Lock()
 	if a.stopped.Load() || a.turnID != turnID {
 		a.mu.Unlock()
 		return pa.PermissionOffer{}, runtimeFailure(pa.StaleGeneration, "decision_turn")
 	}
-	offer, x, err := p.WithdrawQuestion(ctx, fence, turnID, q, r.o.Clock())
+	offer, x, err := p.WithdrawQuestion(ctx, fence, turnID, q, ds.o.Clock())
 	a.mu.Unlock()
 	if err != nil {
 		return pa.PermissionOffer{}, err
 	}
 	if x.Delivery == "queued" || x.Delivery == "waiting" {
-		wakeBot(r, x.Source.Key)
+		ds.collab.wakeBot(x.Source.Key)
 	}
 	return offer, nil
 }
 
 // ExpireWaitingDecisions closes questions for the person that expired while
 // a requesting Bot waited on them, and wakes each requester with that reply.
-func (r *Engine) ExpireWaitingDecisions(ctx context.Context, machine string, at time.Time) error {
-	p, ok := r.o.Repository.(DecisionExpiry)
+func (ds *DecisionService) ExpireWaitingDecisions(ctx context.Context, machine string, at time.Time) error {
+	p, ok := ds.o.Repository.(DecisionExpiry)
 	if !ok {
 		return nil
 	}
 	expired, err := p.ExpireWaitingDecisions(ctx, machine, at)
 	for _, x := range expired {
 		if x.Delivery == "queued" || x.Delivery == "waiting" {
-			wakeBot(r, x.Source.Key)
+			ds.collab.wakeBot(x.Source.Key)
 		}
 	}
 	return err
@@ -115,27 +133,27 @@ func (r *Engine) ExpireWaitingDecisions(ctx context.Context, machine string, at 
 // another Bot into a proposal in its Memory panel. Text from a peer
 // never reaches memory on the Bot's own say: only the person's press on the
 // card writes it.
-func (r *Engine) ProposeMemory(ctx context.Context, fence pa.Fence, turnID, text string) (pa.PermissionOffer, error) {
+func (ds *DecisionService) ProposeMemory(ctx context.Context, fence pa.Fence, turnID, text string) (pa.PermissionOffer, error) {
 	text = strings.TrimSpace(text)
 	if err := pa.CheckMemoryProposal(text); err != nil {
 		return pa.PermissionOffer{}, err
 	}
-	return r.AskPerson(ctx, fence, turnID, pa.AskPersonRequest{Question: pa.MemoryProposalQuestion, SuggestedReplies: []string{"Save", "Don't save"}, Memory: text})
+	return ds.AskPerson(ctx, fence, turnID, pa.AskPersonRequest{Question: pa.MemoryProposalQuestion, SuggestedReplies: []string{"Save", "Don't save"}, Memory: text})
 }
 
 // forwardDecision sends the result of the person's answer turn back to the
 // Bot that was waiting for it.
-func forwardDecision(ctx context.Context, r *Engine, key pa.BotKey, t pa.Turn, text string) error {
-	p, err := decisions(r)
+func (ds *DecisionService) forwardDecision(ctx context.Context, key pa.BotKey, t pa.Turn, text string) error {
+	p, err := ds.decisions()
 	if err != nil {
 		return err
 	}
-	x, err := p.ForwardDecision(ctx, key, t, text, r.o.Clock())
+	x, err := p.ForwardDecision(ctx, key, t, text, ds.o.Clock())
 	if err != nil {
 		return err
 	}
 	if x.Delivery == "queued" || x.Delivery == "waiting" {
-		wakeBot(r, x.Source.Key)
+		ds.collab.wakeBot(x.Source.Key)
 	}
 	return nil
 }

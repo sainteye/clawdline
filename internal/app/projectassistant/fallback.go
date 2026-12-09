@@ -13,25 +13,25 @@ type AgentRestRepository interface {
 	AgentRest(context.Context, string, pa.Agent) (*pa.AgentRest, error)
 }
 
-func checkAttemptBoundary(ctx context.Context, r *Engine, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, checkMemory bool) error {
+func (ar *attemptRunner) checkAttemptBoundary(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, checkMemory bool) error {
 	if t.Room != nil {
-		if err := admitRoomTurn(ctx, r, *t.Room); err != nil {
+		if err := ar.rooms.admitRoomTurn(ctx, *t.Room); err != nil {
 			return err
 		}
 	}
 	if t.Network != nil {
-		if r.o.NetworkCheck == nil {
+		if ar.o.NetworkCheck == nil {
 			return runtimeFailure(pa.Unsupported, "network_gate")
 		}
-		if e := r.o.NetworkCheck(ctx, t); e != nil {
+		if e := ar.o.NetworkCheck(ctx, t); e != nil {
 			return e
 		}
 	}
 	if pa.DiscoveryHandoffWork(t) != "" {
-		if r.o.DiscoveryCheck == nil {
+		if ar.o.DiscoveryCheck == nil {
 			return runtimeFailure(pa.Unsupported, "discovery_handoff_gate")
 		}
-		if err := r.o.DiscoveryCheck(ctx, t); err != nil {
+		if err := ar.o.DiscoveryCheck(ctx, t); err != nil {
 			return err
 		}
 	}
@@ -40,24 +40,24 @@ func checkAttemptBoundary(ctx context.Context, r *Engine, a *runtimeActor, bot p
 	if a.stopped.Load() || ctx.Err() != nil {
 		return runtimeFailure(pa.ExecutionEffectUnknown, "stopped_before_attempt")
 	}
-	if err := r.authorized(ctx, a.key, bot.Project); err != nil {
+	if err := ar.pool.authorized(ctx, a.key, bot.Project); err != nil {
 		return err
 	}
-	_, current, err := currentForStart(ctx, r, a.key, bot, c)
+	_, current, err := currentForStart(ctx, ar.o.Repository, a.key, bot, c)
 	if err != nil {
 		return err
 	}
 	if current.BindingID != t.Fence.BindingID || current.Generation != t.Fence.Generation {
 		return runtimeFailure(pa.StaleGeneration, "attempt_fence")
 	}
-	binding, err := r.o.Repository.Binding(ctx, a.key, current.BindingID)
+	binding, err := ar.o.Repository.Binding(ctx, a.key, current.BindingID)
 	if err != nil {
 		return err
 	}
 	if binding.Revoked {
 		return runtimeFailure(pa.Revoked, "attempt_binding")
 	}
-	resolved, err := r.o.ProjectResolver.Resolve(ctx, pa.ProjectSelection{MachineID: bot.Key.MachineID, ProjectID: bot.Project.ProjectID})
+	resolved, err := ar.o.ProjectResolver.Resolve(ctx, pa.ProjectSelection{MachineID: bot.Key.MachineID, ProjectID: bot.Project.ProjectID})
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func checkAttemptBoundary(ctx context.Context, r *Engine, a *runtimeActor, bot p
 		return nil
 	}
 	// WithCurrent owns the memory lock at Send; only Open reads it here.
-	memory, err := r.o.Memory.Current(ctx, a.key)
+	memory, err := ar.o.Memory.Current(ctx, a.key)
 	if err != nil {
 		return err
 	}
@@ -82,8 +82,8 @@ func checkAttemptBoundary(ctx context.Context, r *Engine, a *runtimeActor, bot p
 }
 
 // selectAgent retains the old internal query for callers that need only the Agent.
-func (r *Engine) selectAgent(ctx context.Context, bot pa.Bot, t pa.Turn) (pa.Agent, error) {
-	step, err := r.selectStep(ctx, bot, t)
+func (ar *attemptRunner) selectAgent(ctx context.Context, bot pa.Bot, t pa.Turn) (pa.Agent, error) {
+	step, err := ar.selectStep(ctx, bot, t)
 	return step.Agent, err
 }
 
@@ -92,13 +92,13 @@ type selectedFallbackStep struct {
 	primaryRestReason string
 }
 
-func (r *Engine) selectStep(ctx context.Context, bot pa.Bot, t pa.Turn) (selectedFallbackStep, error) {
+func (ar *attemptRunner) selectStep(ctx context.Context, bot pa.Bot, t pa.Turn) (selectedFallbackStep, error) {
 	primary := pa.FallbackStep{Agent: bot.Agent, LoginProfile: bot.LoginProfile}
 	usePrimary := selectedFallbackStep{FallbackStep: primary}
 	if t.RoutineRunID != "" || len(t.Attempts) == 0 && !pa.HasFallbacks(bot) {
 		return usePrimary, nil
 	}
-	rests, ok := r.o.Repository.(AgentRestRepository)
+	rests, ok := ar.o.Repository.(AgentRestRepository)
 	if !ok && pa.HasFallbacks(bot) {
 		return selectedFallbackStep{}, runtimeFailure(pa.Unsupported, "agent_rests")
 	}
@@ -119,7 +119,7 @@ func (r *Engine) selectStep(ctx context.Context, bot pa.Bot, t pa.Turn) (selecte
 			if err != nil {
 				return selectedFallbackStep{}, err
 			}
-			if rest != nil && r.o.Clock().Before(rest.Until) {
+			if rest != nil && ar.o.Clock().Before(rest.Until) {
 				if step == primary && knownFallbackReason(ProviderFailureReason(rest.Reason)) {
 					primaryRestReason = rest.Reason
 				}
@@ -140,7 +140,7 @@ func (r *Engine) selectStep(ctx context.Context, bot pa.Bot, t pa.Turn) (selecte
 	return selectedFallbackStep{}, runtimeFailure(pa.Unsupported, "agents_resting_or_attempted")
 }
 
-func appendAttempt(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Turn, stage pa.AttemptStage, binding *pa.ExecutionBinding, rest *pa.AgentRest) error {
+func (ar *attemptRunner) appendAttempt(ctx context.Context, a *runtimeActor, t *pa.Turn, stage pa.AttemptStage, binding *pa.ExecutionBinding, rest *pa.AgentRest) error {
 	if len(t.Attempts) == 0 {
 		return nil
 	}
@@ -149,7 +149,7 @@ func appendAttempt(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Turn, 
 	for {
 		// Native events may have appended facts while Open/Send/Wait ran. Reload
 		// rather than overwriting that evidence with the worker's older snapshot.
-		latest, err := r.o.Repository.Turn(ctx, a.key, t.ID)
+		latest, err := ar.o.Repository.Turn(ctx, a.key, t.ID)
 		if err != nil {
 			return err
 		}
@@ -173,12 +173,12 @@ func appendAttempt(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Turn, 
 		}
 		next := latest
 		next.Attempts = append(slices.Clone(latest.Attempts), f)
-		bot, err := r.o.Repository.Bot(ctx, a.key)
+		bot, err := ar.o.Repository.Bot(ctx, a.key)
 		if err != nil {
 			return err
 		}
-		cmd := r.command(a.key, pa.SendOperation, "runtime-attempt-"+next.ID+"-"+strconv.Itoa(len(next.Attempts)), f)
-		_, err = r.mutate(ctx, bot, Mutation{Command: cmd, Turn: &next, Binding: binding, AgentRest: rest, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: next.ID}, Events: []pa.Event{{Fence: next.Fence, Kind: pa.TurnUpdated, Turn: &next}}})
+		cmd := runtimeCommand(a.key, pa.SendOperation, "runtime-attempt-"+next.ID+"-"+strconv.Itoa(len(next.Attempts)), f)
+		_, err = mutateBot(ctx, *ar.o, bot, Mutation{Command: cmd, Turn: &next, Binding: binding, AgentRest: rest, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: next.ID}, Events: []pa.Event{{Fence: next.Fence, Kind: pa.TurnUpdated, Turn: &next}}})
 		if err == nil {
 			*t = next
 			return nil
@@ -191,7 +191,7 @@ func appendAttempt(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Turn, 
 
 // Only this explicit provider guarantee can enter the no-send transition. It
 // is checked before Send is called, never in a Send/Wait/permission error path.
-func refuseBeforeSend(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Turn, binding pa.ExecutionBinding, err error) (bool, error) {
+func (ar *attemptRunner) refuseBeforeSend(ctx context.Context, a *runtimeActor, t *pa.Turn, binding pa.ExecutionBinding, err error) (bool, error) {
 	if len(t.Attempts) == 0 {
 		return false, nil
 	}
@@ -202,7 +202,7 @@ func refuseBeforeSend(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Tur
 	if pa.Code(err) == pa.ExecutionEffectUnknown || pa.Code(err) == pa.OutcomeUnknown {
 		return false, nil
 	}
-	x, e := r.o.Repository.Export(ctx, a.key)
+	x, e := ar.o.Repository.Export(ctx, a.key)
 	if e != nil {
 		return false, e
 	}
@@ -239,12 +239,12 @@ func refuseBeforeSend(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Tur
 	f.Stage = pa.AttemptRefused
 	t.Attempts = append(slices.Clone(t.Attempts), f)
 	binding.Revoked = true
-	latest, e := r.o.Repository.Bot(ctx, a.key)
+	latest, e := ar.o.Repository.Bot(ctx, a.key)
 	if e != nil {
 		return false, e
 	}
-	cmd := r.command(a.key, pa.SendOperation, "runtime-refused-"+t.ID+"-"+strconv.Itoa(f.Ordinal), f)
-	_, e = r.mutate(ctx, latest, Mutation{Command: cmd, Turn: t, Binding: &binding, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: t.ID}, Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: t}}})
+	cmd := runtimeCommand(a.key, pa.SendOperation, "runtime-refused-"+t.ID+"-"+strconv.Itoa(f.Ordinal), f)
+	_, e = mutateBot(ctx, *ar.o, latest, Mutation{Command: cmd, Turn: t, Binding: &binding, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: t.ID}, Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: t}}})
 	return e == nil, e
 }
 
@@ -260,13 +260,13 @@ func terminalQuota(t pa.Turn, err error) *TerminalQuotaFailure {
 // closeQuotaAttempt runs after confirmed native cleanup. It re-reads the
 // ledger because output, permissions and tool calls can arrive during Wait
 // or cleanup. The transition, revocation and login rest are one transaction.
-func closeQuotaAttempt(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Turn, binding pa.ExecutionBinding, reason ProviderFailureReason) (bool, error) {
+func (ar *attemptRunner) closeQuotaAttempt(ctx context.Context, a *runtimeActor, t *pa.Turn, binding pa.ExecutionBinding, reason ProviderFailureReason) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.stopped.Load() || ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	latest, err := r.o.Repository.Turn(ctx, a.key, t.ID)
+	latest, err := ar.o.Repository.Turn(ctx, a.key, t.ID)
 	if err != nil {
 		return false, err
 	}
@@ -278,22 +278,22 @@ func closeQuotaAttempt(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Tu
 	if f.Stage != pa.AttemptSent || f.NativeActivity || f.ToolActivity || f.AnswerObserved || f.CleanupConfirmed {
 		return false, nil
 	}
-	bot, err := r.o.Repository.Bot(ctx, a.key)
+	bot, err := ar.o.Repository.Bot(ctx, a.key)
 	if err != nil {
 		return false, err
 	}
-	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
+	if err = ar.pool.authorized(ctx, a.key, bot.Project); err != nil {
 		return false, err
 	}
 	f.Stage, f.Reason, f.Effect, f.CleanupConfirmed = pa.AttemptClosed, string(reason), "none", true
 	latest.Attempts = append(slices.Clone(latest.Attempts), f)
-	rest, err := attemptRest(ctx, r, bot, latest)
+	rest, err := ar.attemptRest(ctx, bot, latest)
 	if err != nil {
 		return false, err
 	}
 	binding.Revoked = true
-	cmd := r.command(a.key, pa.SendOperation, "runtime-quota-"+t.ID+"-"+binding.Fence.BindingID, f)
-	_, err = r.mutate(ctx, bot, Mutation{Command: cmd, Turn: &latest, Binding: &binding, AgentRest: rest,
+	cmd := runtimeCommand(a.key, pa.SendOperation, "runtime-quota-"+t.ID+"-"+binding.Fence.BindingID, f)
+	_, err = mutateBot(ctx, *ar.o, bot, Mutation{Command: cmd, Turn: &latest, Binding: &binding, AgentRest: rest,
 		Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: latest.ID}, Events: []pa.Event{{Fence: latest.Fence, Kind: pa.TurnUpdated, Turn: &latest}}})
 	if err != nil {
 		return false, err
@@ -302,8 +302,8 @@ func closeQuotaAttempt(ctx context.Context, r *Engine, a *runtimeActor, t *pa.Tu
 	return true, nil
 }
 
-func attemptRest(ctx context.Context, r *Engine, bot pa.Bot, t pa.Turn) (*pa.AgentRest, error) {
-	store, ok := r.o.Repository.(AgentRestRepository)
+func (ar *attemptRunner) attemptRest(ctx context.Context, bot pa.Bot, t pa.Turn) (*pa.AgentRest, error) {
+	store, ok := ar.o.Repository.(AgentRestRepository)
 	if !ok {
 		return nil, runtimeFailure(pa.Unsupported, "agent_rests")
 	}
@@ -312,7 +312,7 @@ func attemptRest(ctx context.Context, r *Engine, bot pa.Bot, t pa.Turn) (*pa.Age
 	if err != nil {
 		return nil, err
 	}
-	rest := pa.RestAfter(bot.Key.MachineID, f.Agent, f.Reason, r.o.Clock(), before)
+	rest := pa.RestAfter(bot.Key.MachineID, f.Agent, f.Reason, ar.o.Clock(), before)
 	if rest != nil {
 		rest.LoginProfile = f.LoginProfile
 	}
@@ -321,14 +321,14 @@ func attemptRest(ctx context.Context, r *Engine, bot pa.Bot, t pa.Turn) (*pa.Age
 
 // holdAttempt records cleanup knowledge without granting replay authority. It
 // never promotes a diagnostic provider category to no-effect evidence.
-func holdAttempt(r *Engine, a *runtimeActor, turn pa.Turn, cause error, cleanup bool) error {
+func (ar *attemptRunner) holdAttempt(a *runtimeActor, turn pa.Turn, cause error, cleanup bool) error {
 	if len(turn.Attempts) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), r.o.Limits.CleanupTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), ar.o.Limits.CleanupTimeout)
 	defer cancel()
 	for {
-		latest, err := r.o.Repository.Turn(ctx, a.key, turn.ID)
+		latest, err := ar.o.Repository.Turn(ctx, a.key, turn.ID)
 		if err != nil {
 			return err
 		}
@@ -347,19 +347,19 @@ func holdAttempt(r *Engine, a *runtimeActor, turn pa.Turn, cause error, cleanup 
 			f.Reason = string(failure.Reason)
 		}
 		latest.Attempts = append(slices.Clone(latest.Attempts), f)
-		bot, err := r.o.Repository.Bot(ctx, a.key)
+		bot, err := ar.o.Repository.Bot(ctx, a.key)
 		if err != nil {
 			return err
 		}
 		var rest *pa.AgentRest
 		if cleanup && terminalQuota(latest, cause) != nil {
-			rest, err = attemptRest(ctx, r, bot, latest)
+			rest, err = ar.attemptRest(ctx, bot, latest)
 			if err != nil {
 				return err
 			}
 		}
-		cmd := r.command(a.key, pa.SendOperation, "runtime-held-"+turn.ID+"-"+f.Fence.BindingID, f)
-		_, err = r.mutate(ctx, bot, Mutation{Command: cmd, Turn: &latest, AgentRest: rest, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: turn.ID}, Events: []pa.Event{{Fence: latest.Fence, Kind: pa.TurnUpdated, Turn: &latest}}})
+		cmd := runtimeCommand(a.key, pa.SendOperation, "runtime-held-"+turn.ID+"-"+f.Fence.BindingID, f)
+		_, err = mutateBot(ctx, *ar.o, bot, Mutation{Command: cmd, Turn: &latest, AgentRest: rest, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: turn.ID}, Events: []pa.Event{{Fence: latest.Fence, Kind: pa.TurnUpdated, Turn: &latest}}})
 		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
 			return err
 		}

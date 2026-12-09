@@ -63,15 +63,34 @@ func heldAutomaticWork(x Export, turnID string) int {
 	return held
 }
 
+type restartPool interface {
+	startedAtTime() time.Time
+	unknownField() string
+	actorRetained(*runtimeActor) bool
+	Submit(context.Context, Submission) (pa.Receipt, error)
+}
+
+type restartWaker interface {
+	wakeBot(pa.BotKey)
+}
+
+// restartCoordinator owns interrupted-turn recovery, restart continuation
+// admission, declined-restart release, and lost-worker reconciliation.
+type restartCoordinator struct {
+	o      *RuntimeOptions
+	pool   restartPool
+	collab restartWaker
+}
+
 // releaseLateReview applies the restart decision again once a review is
 // queued: a review admitted after the restart waits behind the interrupted
 // turn exactly like work already queued when the restart was decided, and
 // is released the same way instead of waiting for the person's next message.
-func releaseLateReview(ctx context.Context, r *Engine, key pa.BotKey) error {
-	if err := r.ResumeInterrupted(ctx, key); err != nil {
+func (rc *restartCoordinator) releaseLateReview(ctx context.Context, key pa.BotKey) error {
+	if err := rc.ResumeInterrupted(ctx, key); err != nil {
 		return err
 	}
-	wakeBot(r, key)
+	rc.collab.wakeBot(key)
 	return nil
 }
 
@@ -105,61 +124,65 @@ func restartSource(pending []pa.Turn) (pa.Turn, bool) {
 // the continuation is declined, a queue waiting behind the interrupted turn
 // is released instead (releaseDeclinedRestart); nothing is repeated.
 func (r *Engine) ResumeInterrupted(ctx context.Context, key pa.BotKey) error {
-	pending, err := r.o.Repository.PendingTurns(ctx, key)
+	return r.restart.ResumeInterrupted(ctx, key)
+}
+
+func (rc *restartCoordinator) ResumeInterrupted(ctx context.Context, key pa.BotKey) error {
+	pending, err := rc.o.Repository.PendingTurns(ctx, key)
 	if err != nil {
 		return err
 	}
 	t, ok := restartSource(pending)
 	if !ok {
-		return declined(ctx, r, key, pending)
+		return rc.declined(ctx, key, pending)
 	}
-	command := r.command(key, pa.SendOperation, pa.RestartContinuationPrefix+t.ID, t.ID)
-	if receipt, err := r.o.Repository.Receipt(ctx, command); err != nil || receipt != nil {
+	command := runtimeCommand(key, pa.SendOperation, pa.RestartContinuationPrefix+t.ID, t.ID)
+	if receipt, err := rc.o.Repository.Receipt(ctx, command); err != nil || receipt != nil {
 		// An admitted continuation is the queue head (restartQueueHead).
 		return err
 	}
-	x, err := r.o.Repository.Export(ctx, key)
+	x, err := rc.o.Repository.Export(ctx, key)
 	if err != nil {
 		return err
 	}
 	task := pa.WorkCompletionTask(t)
 	if !restartOrigin(t) || t.StartedAt == nil || len(t.Attempts) > 0 || pa.RestartSessionMode(x.Bot.Agent) == "" ||
 		interruptedPermission(t, x.Permissions) || openRestartTool(x, t) {
-		return declined(ctx, r, key, pending)
+		return rc.declined(ctx, key, pending)
 	}
-	if card, e := handoffForTurn(ctx, r, t); e != nil || card != nil {
+	if card, e := handoffForTurn(ctx, rc.o.Handoffs, t); e != nil || card != nil {
 		return e
 	}
-	binding, err := r.o.Repository.Binding(ctx, key, t.Fence.BindingID)
+	binding, err := rc.o.Repository.Binding(ctx, key, t.Fence.BindingID)
 	if err != nil {
 		return nil
 	}
 	if !matchesRestartBinding(x, t.ID, binding) {
-		return declined(ctx, r, key, pending)
+		return rc.declined(ctx, key, pending)
 	}
-	feature, source, err := r.o.Authorize(ctx, key)
+	feature, source, err := rc.o.Authorize(ctx, key)
 	if err != nil {
 		return err
 	}
-	if err = checkNativeHistory(ctx, r, binding); err != nil {
+	if err = checkNativeHistory(ctx, rc.o.NativeHistory, binding); err != nil {
 		return err
 	}
 	for _, message := range x.Messages {
-		if message.ID != t.MessageID || r.o.Clock().Sub(message.At) >= staleResume {
+		if message.ID != t.MessageID || rc.o.Clock().Sub(message.At) >= staleResume {
 			continue
 		}
 		quote := ""
 		if task != "" {
 			if err = checkWorkCompletion(x, task, message.QuoteMessageID, true); err != nil {
-				return declined(ctx, r, key, pending)
+				return rc.declined(ctx, key, pending)
 			}
 			quote = message.QuoteMessageID
 		}
-		_, err = r.Submit(ctx, Submission{Command: command, Feature: feature, Source: source, Notice: true, RestartSource: t.ID,
+		_, err = rc.pool.Submit(ctx, Submission{Command: command, Feature: feature, Source: source, Notice: true, RestartSource: t.ID,
 			Message: pa.SendMessage{Fence: currentFence(x.Bot, x.Conversation), Text: resumePrompt, QuoteMessageID: quote}})
 		return err
 	}
-	return declined(ctx, r, key, pending)
+	return rc.declined(ctx, key, pending)
 }
 
 // restartNotRepeatedPrefix names the chat notice that an interrupted turn
@@ -173,7 +196,7 @@ const restartNotRepeatedPrefix = "restart-not-repeated-"
 // unknown turn does; nothing runs meanwhile and something waits behind them.
 // The old execution receipt stays unknown, a visible notice says the turn was
 // not repeated, and the next prompt starts with restartNotRepeatedPrompt.
-func releaseDeclinedRestart(ctx context.Context, r *Engine, key pa.BotKey, pending []pa.Turn) (bool, error) {
+func (rc *restartCoordinator) releaseDeclinedRestart(ctx context.Context, key pa.BotKey, pending []pa.Turn) (bool, error) {
 	var unknown []pa.Turn
 	queued := false
 	for _, t := range pending {
@@ -196,7 +219,7 @@ func releaseDeclinedRestart(ctx context.Context, r *Engine, key pa.BotKey, pendi
 		return false, nil
 	}
 	for _, t := range unknown {
-		x, err := r.o.Repository.Export(ctx, key)
+		x, err := rc.o.Repository.Export(ctx, key)
 		if err != nil {
 			return false, err
 		}
@@ -212,11 +235,11 @@ func releaseDeclinedRestart(ctx context.Context, r *Engine, key pa.BotKey, pendi
 			c.ActiveTurnID = ""
 		}
 		id := restartNotRepeatedPrefix + t.ID
-		msg := pa.Message{ID: id, Fence: t.Fence, TurnID: t.ID, Kind: pa.NoticeMessage, At: r.o.Clock(),
+		msg := pa.Message{ID: id, Fence: t.Fence, TurnID: t.ID, Kind: pa.NoticeMessage, At: rc.o.Clock(),
 			Text:   "Clawdline restarted while this turn was running. It was not repeated; the Bot continues with the next message and first checks what finished. / Clawdline 重新啟動時這個回合還在執行。它沒有重做；Bot 會繼續處理下一則訊息，並先確認哪些已經完成。",
 			Notice: &pa.NoticeRef{Key: pa.NoticeRestartNotRepeated, Cause: t.ID}}
-		_, err = r.mutate(ctx, x.Bot, Mutation{
-			Command: r.command(key, pa.SendOperation, id, t.ID), Conversation: &c, Turn: &old,
+		_, err = mutateBot(ctx, *rc.o, x.Bot, Mutation{
+			Command: runtimeCommand(key, pa.SendOperation, id, t.ID), Conversation: &c, Turn: &old,
 			Messages: []pa.Message{msg}, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: t.ID},
 			Events: []pa.Event{{Fence: old.Fence, Kind: pa.TurnUpdated, Turn: &old}, {Fence: t.Fence, Kind: pa.MessageCreated, Message: &msg}},
 		})
@@ -227,8 +250,8 @@ func releaseDeclinedRestart(ctx context.Context, r *Engine, key pa.BotKey, pendi
 	return true, nil
 }
 
-func declined(ctx context.Context, r *Engine, key pa.BotKey, pending []pa.Turn) error {
-	_, err := releaseDeclinedRestart(ctx, r, key, pending)
+func (rc *restartCoordinator) declined(ctx context.Context, key pa.BotKey, pending []pa.Turn) error {
+	_, err := rc.releaseDeclinedRestart(ctx, key, pending)
 	return err
 }
 
@@ -291,17 +314,17 @@ func openRestartTool(x Export, t pa.Turn) bool {
 
 // The durable admission receipt identifies the queue entry across restarts.
 // An interrupted recovery itself is left for inspection, never replayed.
-func restartQueueHead(ctx context.Context, r *Engine, key pa.BotKey, pending []pa.Turn) (*pa.Turn, bool, error) {
+func (rc *restartCoordinator) restartQueueHead(ctx context.Context, key pa.BotKey, pending []pa.Turn) (*pa.Turn, bool, error) {
 	old, ok := restartSource(pending)
 	if !ok {
 		return nil, false, nil
 	}
-	command := r.command(key, pa.SendOperation, pa.RestartContinuationPrefix+old.ID, old.ID)
-	receipt, err := r.o.Repository.Receipt(ctx, command)
+	command := runtimeCommand(key, pa.SendOperation, pa.RestartContinuationPrefix+old.ID, old.ID)
+	receipt, err := rc.o.Repository.Receipt(ctx, command)
 	if err != nil || receipt == nil {
 		return nil, false, err
 	}
-	resume, err := r.o.Repository.Turn(ctx, key, receipt.ResourceID)
+	resume, err := rc.o.Repository.Turn(ctx, key, receipt.ResourceID)
 	if err != nil || pa.RestartSourceTurn(resume) != old.ID {
 		return nil, false, err
 	}
@@ -311,14 +334,14 @@ func restartQueueHead(ctx context.Context, r *Engine, key pa.BotKey, pending []p
 	if resume.State == pa.TurnFailed || resume.State == pa.TurnCancelled {
 		// The continuation ended without settling its source; nothing will
 		// resume it, so the queue behind it is released without a repeat.
-		released, err := releaseDeclinedRestart(ctx, r, key, pending)
+		released, err := rc.releaseDeclinedRestart(ctx, key, pending)
 		return nil, released, err
 	}
 	if resume.State != pa.TurnSucceeded {
 		return nil, false, nil
 	}
 	for {
-		bot, err := r.o.Repository.Bot(ctx, key)
+		bot, err := rc.o.Repository.Bot(ctx, key)
 		if err != nil {
 			return nil, false, err
 		}
@@ -326,8 +349,8 @@ func restartQueueHead(ctx context.Context, r *Engine, key pa.BotKey, pending []p
 		if err != nil {
 			return nil, false, err
 		}
-		_, err = r.mutate(ctx, bot, Mutation{
-			Command: r.command(key, pa.SendOperation, "runtime-restart-resolved-"+old.ID, resume.ID), Turn: &settled,
+		_, err = mutateBot(ctx, *rc.o, bot, Mutation{
+			Command: runtimeCommand(key, pa.SendOperation, "runtime-restart-resolved-"+old.ID, resume.ID), Turn: &settled,
 			Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: old.ID},
 			Events:  []pa.Event{{Fence: old.Fence, Kind: pa.TurnUpdated, Turn: &settled}},
 		})

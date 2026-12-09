@@ -3851,7 +3851,7 @@
         },
         {
           "path": "internal/app/projectassistant/send_now.go",
-          "symbol": "trySteerFollowUpLocked"
+          "symbol": "steerCoordinator.trySteerFollowUpLocked"
         },
         {
           "path": "internal/app/projectassistant/session_message.go",
@@ -4121,7 +4121,7 @@
       "sources": [
         {
           "path": "internal/app/projectassistant/send_now.go",
-          "symbol": "trySteerFollowUpLocked"
+          "symbol": "steerCoordinator.trySteerFollowUpLocked"
         },
         {
           "path": "internal/app/projectassistant/runtime.go",
@@ -5204,7 +5204,7 @@
         },
         {
           "path": "internal/app/projectassistant/attempt.go",
-          "symbol": "chooseAttemptBindingLocked"
+          "symbol": "attemptRunner.chooseAttemptBindingLocked"
         },
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go"

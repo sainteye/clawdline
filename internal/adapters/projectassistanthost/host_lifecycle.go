@@ -75,7 +75,7 @@ func (h *Host) resumeInterrupted(parent context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		r.ResumeExchangeReplies(key)
+		r.Collaboration.ResumeExchangeReplies(key)
 	}
 }
 
@@ -463,7 +463,7 @@ func (h *Host) routineTick(ctx context.Context) {
 					if needed {
 						r, e := h.runtime()
 						if e == nil {
-							_ = r.TickRoutines(ctx, b.Bot.Key)
+							_ = r.Routines.TickRoutines(ctx, b.Bot.Key)
 						}
 					}
 				}

@@ -367,7 +367,7 @@ func TestQueuedDiscoveryHandoffSurvivesAPlannedRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	receivePrompt(t, f.provider)
-	command := f.r.command(f.key, pa.SendOperation, work.DiscoveryHandoffPrefix+"board-item", "board-item")
+	command := runtimeCommand(f.key, pa.SendOperation, work.DiscoveryHandoffPrefix+"board-item", "board-item")
 	admitted, err := f.r.Submit(t.Context(), Submission{Command: command, Notice: true, Feature: pa.FeatureState{Enabled: true}, Source: f.source,
 		Message: pa.SendMessage{Fence: f.fence(), Text: "Start the approved discovery item"},
 	})

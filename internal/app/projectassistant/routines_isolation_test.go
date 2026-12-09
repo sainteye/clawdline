@@ -148,7 +148,7 @@ func (f *routineIsolationFixture) schedule(t *testing.T, id string, triggers ...
 }
 func (f *routineIsolationFixture) tick(t *testing.T) {
 	t.Helper()
-	if err := f.r.TickRoutines(context.Background(), f.b.Key); err != nil {
+	if err := f.r.Routines.TickRoutines(context.Background(), f.b.Key); err != nil {
 		t.Fatalf("one exhausted definition blocked the Bot tick: %v", err)
 	}
 }
@@ -335,7 +335,7 @@ func TestRoutineScheduleIsolationStorageFailureHaltsAndRollsBack(t *testing.T) {
 	if _, err := f.db.Exec(`CREATE TRIGGER reject_schedule_failure BEFORE INSERT ON project_assistant_receipts WHEN NEW.command_key LIKE 'routine-due-%' BEGIN SELECT RAISE(ABORT,'fixture schedule storage failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	err := f.r.TickRoutines(context.Background(), f.b.Key)
+	err := f.r.Routines.TickRoutines(context.Background(), f.b.Key)
 	if err == nil || !strings.Contains(err.Error(), "fixture schedule storage failure") {
 		t.Fatalf("storage failure did not halt safely: %v", err)
 	}

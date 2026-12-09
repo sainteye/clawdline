@@ -24,7 +24,7 @@ func (s fallbackRestReader) AgentRest(_ context.Context, machine string, agent p
 
 func TestFallbackRestSelectsVisibleTurnsWithoutSubstitutingRoutines(t *testing.T) {
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	r := Engine{o: RuntimeOptions{Repository: fallbackRestReader{now: now}, Clock: func() time.Time { return now }}}
+	r := attemptRunner{o: &RuntimeOptions{Repository: fallbackRestReader{now: now}, Clock: func() time.Time { return now }}}
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Agent: pa.ClaudeCode, FallbackAgents: pa.FallbackConfigOf([]pa.Agent{pa.Codex})}
 	agent, err := r.selectAgent(context.Background(), bot, pa.Turn{})
 	if err != nil || agent != pa.Codex {
@@ -38,7 +38,7 @@ func TestFallbackRestSelectsVisibleTurnsWithoutSubstitutingRoutines(t *testing.T
 
 func TestFallbackRestsNeverPreventANewPrimaryAttempt(t *testing.T) {
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	r := Engine{o: RuntimeOptions{Repository: fallbackRestReader{now: now, all: true}, Clock: func() time.Time { return now }}}
+	r := attemptRunner{o: &RuntimeOptions{Repository: fallbackRestReader{now: now, all: true}, Clock: func() time.Time { return now }}}
 	for _, fallbacks := range [][]pa.Agent{nil, {pa.Codex}} {
 		bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Agent: pa.ClaudeCode, FallbackAgents: pa.FallbackConfigOf(fallbacks)}
 		agent, err := r.selectAgent(context.Background(), bot, pa.Turn{})
@@ -95,7 +95,7 @@ func TestResumeRefusalRechecksAuthorityWithoutLeakingOpeningUsage(t *testing.T) 
 
 func TestAnUnqualifiedAlternateModeDoesNotBlockNewPrimaryInput(t *testing.T) {
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	r := Engine{o: RuntimeOptions{Repository: fallbackRestReader{now: now}, Clock: func() time.Time { return now }}}
+	r := attemptRunner{o: &RuntimeOptions{Repository: fallbackRestReader{now: now}, Clock: func() time.Time { return now }}}
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Agent: pa.ClaudeCode, Mode: "plan", FallbackAgents: pa.FallbackConfigOf([]pa.Agent{pa.Codex})}
 	agent, err := r.selectAgent(context.Background(), bot, pa.Turn{})
 	if err != nil || agent != pa.ClaudeCode {
@@ -128,7 +128,7 @@ func TestSelectedFallbackRestAndAttemptsOnlyExcludeTheirExactLogin(t *testing.T)
 	now := time.Now()
 	first, second := strings.Repeat("1", 32), strings.Repeat("2", 32)
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Agent: pa.Codex, LoginProfile: first, FallbackSteps: pa.FallbackStepConfigOf([]pa.FallbackStep{{Agent: pa.Codex, LoginProfile: second}, {Agent: pa.ClaudeCode}})}
-	r := Engine{o: RuntimeOptions{Repository: selectedRestReader{now: now, profile: first}, Clock: func() time.Time { return now }}}
+	r := attemptRunner{o: &RuntimeOptions{Repository: selectedRestReader{now: now, profile: first}, Clock: func() time.Time { return now }}}
 	step, err := r.selectStep(context.Background(), bot, pa.Turn{})
 	if err != nil || step.Agent != pa.Codex || step.LoginProfile != second {
 		t.Fatalf("one login rested the whole Agent: %+v %v", step, err)

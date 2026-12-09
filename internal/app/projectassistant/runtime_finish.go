@@ -142,15 +142,15 @@ func promptQuoteText(export Export, message pa.Message, fence pa.Fence) (*Prompt
 	return &PromptQuote{MessageID: message.ID, Text: text}, nil
 }
 
-func finishLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, state pa.TurnState, text string, cause error) error {
-	return finishWithContextLocked(ctx, r, a, t, state, text, text, cause, pa.ContextSample{})
+func (ar *attemptRunner) finishLocked(ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text string, cause error) error {
+	return ar.finishWithContextLocked(ctx, a, t, state, text, text, cause, pa.ContextSample{})
 }
 
 // text is the chat's fallback reply; answer is what a correlated Bot reply
 // or a forwarded decision carries to the requester.
-func finishWithContextLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
+func (ar *attemptRunner) finishWithContextLocked(ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
 	for {
-		err := finishOnceLocked(ctx, r, a, t, state, text, answer, cause, usage)
+		err := ar.finishOnceLocked(ctx, a, t, state, text, answer, cause, usage)
 		if !collaborationAggregateConflict(err) {
 			return err
 		}
@@ -162,7 +162,7 @@ func finishWithContextLocked(ctx context.Context, r *Engine, a *runtimeActor, t 
 	}
 }
 
-func collectFinishMessages(r *Engine, a *runtimeActor, bot pa.Bot, export Export, t pa.Turn, state pa.TurnState, text string) ([]pa.Message, bool, error) {
+func (ar *attemptRunner) collectFinishMessages(a *runtimeActor, bot pa.Bot, export Export, t pa.Turn, state pa.TurnState, text string) ([]pa.Message, bool, error) {
 	var messages []pa.Message
 	silentRoutine := false
 	if state == pa.TurnSucceeded && (t.Origin != pa.BotRequestOrigin || t.ExchangeSupplement) {
@@ -184,12 +184,12 @@ func collectFinishMessages(r *Engine, a *runtimeActor, bot pa.Bot, export Export
 			if err := pa.ValidateMessage(final); err != nil {
 				return nil, false, err
 			}
-			messages = append(messages, pa.Message{ID: "reply-" + t.ID, Fence: t.Fence, TurnID: t.ID, Kind: pa.AssistantMessage, Text: final, At: r.o.Clock()})
+			messages = append(messages, pa.Message{ID: "reply-" + t.ID, Fence: t.Fence, TurnID: t.ID, Kind: pa.AssistantMessage, Text: final, At: ar.o.Clock()})
 		}
 	}
 	if state == pa.TurnSucceeded {
 		if notice := attemptSwitchNotice(export, t, bot.Agent, bot.LoginProfile); notice != "" {
-			messages = append(messages, pa.Message{ID: "switch-" + t.ID, Fence: t.Fence, TurnID: t.ID, Kind: pa.NoticeMessage, Text: notice, At: r.o.Clock()})
+			messages = append(messages, pa.Message{ID: "switch-" + t.ID, Fence: t.Fence, TurnID: t.ID, Kind: pa.NoticeMessage, Text: notice, At: ar.o.Clock()})
 		}
 		if a.compacted != nil && a.compacted.TurnID == t.ID {
 			messages = append(messages, *a.compacted)
@@ -198,7 +198,7 @@ func collectFinishMessages(r *Engine, a *runtimeActor, bot pa.Bot, export Export
 	return messages, silentRoutine, nil
 }
 
-func settleFinishPermissions(r *Engine, export Export, t pa.Turn, state pa.TurnState) ([]pa.PermissionOffer, []pa.Event, error) {
+func (ar *attemptRunner) settleFinishPermissions(export Export, t pa.Turn, state pa.TurnState) ([]pa.PermissionOffer, []pa.Event, error) {
 	var permissions []pa.PermissionOffer
 	var events []pa.Event
 	for _, offer := range export.Permissions {
@@ -208,7 +208,7 @@ func settleFinishPermissions(r *Engine, export Export, t pa.Turn, state pa.TurnS
 		if offer.Fence != t.Fence {
 			return nil, nil, runtimeFailure(pa.ScopeDenied, "terminal_permission")
 		}
-		offer.State = terminalPermissionState(offer, state, r.o.Clock())
+		offer.State = terminalPermissionState(offer, state, ar.o.Clock())
 		permissions = append(permissions, offer)
 		p := offer
 		events = append(events, pa.Event{Fence: t.Fence, Kind: pa.PermissionAnswered, Permission: &p})
@@ -229,12 +229,12 @@ func hasNativeTurnReaction(export Export, bot pa.Bot, t pa.Turn) bool {
 	return false
 }
 
-func resolveFinishRoutine(ctx context.Context, r *Engine, key pa.BotKey, export *Export, t pa.Turn, state pa.TurnState) (*pa.RoutineRun, *pa.Routine, error) {
+func (ar *attemptRunner) resolveFinishRoutine(ctx context.Context, key pa.BotKey, export *Export, t pa.Turn, state pa.TurnState) (*pa.RoutineRun, *pa.Routine, error) {
 	if t.RoutineRunID == "" {
 		return nil, nil, nil
 	}
 	if export.Bot.Key == (pa.BotKey{}) {
-		loaded, err := r.o.Repository.Export(ctx, key)
+		loaded, err := ar.o.Repository.Export(ctx, key)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -246,7 +246,7 @@ func resolveFinishRoutine(ctx context.Context, r *Engine, key pa.BotKey, export 
 			copy := v
 			copy.State = state
 			copy.NotStartedProved = false
-			at := r.o.Clock()
+			at := ar.o.Clock()
 			copy.FinishedAt = &at
 			copy.Published = state != pa.TurnUnknown
 			run = &copy
@@ -270,26 +270,26 @@ func resolveFinishRoutine(ctx context.Context, r *Engine, key pa.BotKey, export 
 	return run, routine, nil
 }
 
-func finishOnceLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
-	bot, err := r.o.Repository.Bot(ctx, a.key)
+func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
+	bot, err := ar.o.Repository.Bot(ctx, a.key)
 	if err != nil {
 		return err
 	}
-	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
+	c, err := ar.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
 	if err != nil {
 		return err
 	}
 	var export Export
 	if state == pa.TurnSucceeded || t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission || t.State == pa.TurnUnknown {
-		export, err = r.o.Repository.Export(ctx, a.key)
+		export, err = ar.o.Repository.Export(ctx, a.key)
 		if err != nil {
 			return err
 		}
 	}
 	if state == pa.TurnSucceeded && t.Network != nil {
-		if r.o.NetworkCheck == nil {
+		if ar.o.NetworkCheck == nil {
 			state, cause = pa.TurnUnknown, runtimeFailure(pa.Unsupported, "network_gate")
-		} else if e := r.o.NetworkCheck(ctx, t); e != nil {
+		} else if e := ar.o.NetworkCheck(ctx, t); e != nil {
 			state, cause = pa.TurnUnknown, e
 		}
 	}
@@ -298,18 +298,18 @@ func finishOnceLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn
 			return err
 		}
 	}
-	if t, err = t.Finish(state, finishFailure(r, a, t, state, cause)); err != nil {
+	if t, err = t.Finish(state, ar.finishFailure(a, t, state, cause)); err != nil {
 		return err
 	}
 	if c.ActiveTurnID == t.ID {
 		c.ActiveTurnID = ""
 		c.ContextUsage = usage
 	}
-	messages, silentRoutine, err := collectFinishMessages(r, a, bot, export, t, state, text)
+	messages, silentRoutine, err := ar.collectFinishMessages(a, bot, export, t, state, text)
 	if err != nil {
 		return err
 	}
-	permissions, permEvents, err := settleFinishPermissions(r, export, t, state)
+	permissions, permEvents, err := ar.settleFinishPermissions(export, t, state)
 	if err != nil {
 		return err
 	}
@@ -321,7 +321,7 @@ func finishOnceLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn
 		trace := pa.Trace{TurnID: t.ID, Category: "no_visible_reply", Complete: true}
 		events = append(events, pa.Event{Fence: t.Fence, Kind: pa.TraceUpdated, Trace: &trace})
 	}
-	run, routine, err := resolveFinishRoutine(ctx, r, a.key, &export, t, state)
+	run, routine, err := ar.resolveFinishRoutine(ctx, a.key, &export, t, state)
 	if err != nil {
 		return err
 	}
@@ -339,7 +339,7 @@ func finishOnceLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn
 		}
 		clearProfile = last.LoginProfile
 	}
-	cmd := r.command(a.key, pa.SendOperation, "runtime-finish-"+t.ID, t)
+	cmd := runtimeCommand(a.key, pa.SendOperation, "runtime-finish-"+t.ID, t)
 	m := Mutation{
 		QuietCompletion: silentRoutine, ClearLoginProfile: clearProfile, ClearAgentRest: clearRest,
 		Command: cmd, Conversation: &c, Turn: &t, Routine: routine, RoutineRun: run,
@@ -347,11 +347,11 @@ func finishOnceLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn
 		Receipt: pa.Receipt{State: effect, ResourceID: t.ID}, Events: events,
 	}
 	if t.ExchangeID != "" && !t.ExchangeSupplement {
-		p, err := collaboration(r)
+		p, err := collaborationRepo(ar.o.Repository)
 		if err != nil {
 			return err
 		}
-		if m, err = prepareMutation(ctx, r, bot, m); err != nil {
+		if m, err = prepareMutation(ctx, *ar.o, bot, m); err != nil {
 			return err
 		}
 		_, err = p.FinishExchange(ctx, m, answer)
@@ -359,14 +359,14 @@ func finishOnceLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn
 			return err
 		}
 	} else if t.Room != nil {
-		if err = finishRoomTurn(ctx, r, bot, m, text); err != nil {
+		if err = ar.rooms.finishRoomTurn(ctx, bot, m, text); err != nil {
 			return err
 		}
-	} else if _, err = r.mutate(ctx, bot, m); err != nil {
+	} else if _, err = mutateBot(ctx, *ar.o, bot, m); err != nil {
 		return err
 	}
 	if t.DecisionExchangeID != "" {
-		return forwardDecision(ctx, r, bot.Key, t, answer)
+		return ar.decisions.forwardDecision(ctx, bot.Key, t, answer)
 	}
 	return nil
 }
@@ -375,17 +375,15 @@ func finishOnceLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn
 // An unknown outcome keeps a planned restart's recovery marker, and a turn
 // whose steer was in flight says so; other failures keep allowlisted
 // diagnostics without changing their effect state.
-func finishFailure(r *Engine, a *runtimeActor, t pa.Turn, state pa.TurnState, cause error) *pa.Failure {
+func (ar *attemptRunner) finishFailure(a *runtimeActor, t pa.Turn, state pa.TurnState, cause error) *pa.Failure {
 	if cause == nil {
 		return nil
 	}
 	wasSteering := t.Steering
 	field := "execution"
 	if state == pa.TurnUnknown {
-		r.mu.Lock()
-		retained := a.owner.isRetained()
-		r.mu.Unlock()
-		field = unknownField(r)
+		retained := ar.pool.actorRetained(a)
+		field = ar.pool.unknownField()
 		if field == RestartField && restartOrigin(t) && !retained && a.sessionState.handle() == nil && !a.sessionState.isOpening() && !wasSteering {
 			field = RestartConfirmedField
 		}

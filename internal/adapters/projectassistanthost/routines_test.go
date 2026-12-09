@@ -69,7 +69,7 @@ func TestRoutineCompletionRetryKeepsOneResultWithoutAnotherPrompt(t *testing.T) 
 	if pa.Code(e) != pa.IdempotencyConflict {
 		t.Fatalf("action was absent from the durable command identity: %v", e)
 	}
-	if e = f.h.engine.TickRoutines(context.Background(), b.Key); e != nil {
+	if e = f.h.engine.Routines.TickRoutines(context.Background(), b.Key); e != nil {
 		t.Fatal(e)
 	}
 	main.reply <- app.PromptResult{}
@@ -199,7 +199,7 @@ func TestRoutineOnceAdmissionRollsBackAndDoesNotReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	millis.Store(base.Add(time.Minute).UnixMilli())
-	if err = f.h.engine.TickRoutines(context.Background(), b.Key); err == nil {
+	if err = f.h.engine.Routines.TickRoutines(context.Background(), b.Key); err == nil {
 		t.Fatal("injected admission failure accepted")
 	}
 	x, err = f.h.store.Export(context.Background(), b.Key)
@@ -209,10 +209,10 @@ func TestRoutineOnceAdmissionRollsBackAndDoesNotReplay(t *testing.T) {
 	if _, err = f.o.Database.Exec(`DROP TRIGGER fail_once_admission`); err != nil {
 		t.Fatal(err)
 	}
-	if err = f.h.engine.TickRoutines(context.Background(), b.Key); err != nil {
+	if err = f.h.engine.Routines.TickRoutines(context.Background(), b.Key); err != nil {
 		t.Fatal(err)
 	}
-	if err = f.h.engine.TickRoutines(context.Background(), b.Key); err != nil {
+	if err = f.h.engine.Routines.TickRoutines(context.Background(), b.Key); err != nil {
 		t.Fatal(err)
 	}
 	// Editing a now-spent once trigger must preserve it and its saved timeout.
@@ -235,7 +235,7 @@ func TestRoutineOnceAdmissionRollsBackAndDoesNotReplay(t *testing.T) {
 	}
 	routine.reply <- app.PromptResult{FinalText: "Once completed."}
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-	if err = f.h.engine.TickRoutines(context.Background(), b.Key); err != nil {
+	if err = f.h.engine.Routines.TickRoutines(context.Background(), b.Key); err != nil {
 		t.Fatal(err)
 	}
 	x, err = f.h.store.Export(context.Background(), b.Key)
@@ -380,7 +380,7 @@ func TestPeerRequestCreatesRoutineOnTheRecipientBot(t *testing.T) {
 	})
 	clock.Store(due.Unix())
 	fixtureEventually(t, func() bool {
-		err := f.h.engine.TickRoutines(ctx, recipient.Key)
+		err := f.h.engine.Routines.TickRoutines(ctx, recipient.Key)
 		if err != nil && pa.Code(err) != pa.CapacityFull {
 			t.Fatal(err)
 		}

@@ -53,20 +53,28 @@ type Engine struct {
 	disabled  map[pa.ProjectSelection]bool
 	closed    bool
 	// restarting marks the daemon's own shutdown (CloseForRestart).
-	restarting          bool
-	changed             chan struct{}
-	pendingWakes        map[pa.BotKey]struct{}            // committed collaboration work, never native retry
-	waking              bool                              // Engine.mu: one waiter for actor capacity per runtime
-	steeringSettlements map[pa.BotKey]*steeringSettlement // Engine.mu; survives actor release
-	steeringRetry       *time.Timer                       // Engine.mu; one wake timer for parked settlements
-	startRetries        map[string]int                    // Engine.mu; unrecorded start retries by turn
+	restarting bool
+	changed    chan struct{}
+
+	// Internal runtime coordinators wired via narrow capability interfaces.
+	attempts    *attemptRunner
+	steer       *steerCoordinator
+	submissions *submissionCoordinator
+	restart     *restartCoordinator
+	rooms       *roomCoordinator
+
+	// Exported domain services called directly by host adapters and tests.
+	Collaboration *CollaborationService
+	Decisions     *DecisionService
+	Routines      *RoutineService
+	MemoryTools   *MemoryToolService
 }
 
 var _ Runtime = (*Engine)(nil)
 
 func (r *Engine) Usage() RuntimeUsage {
 	r.mu.Lock()
-	usage := RuntimeUsage{ActiveActors: len(r.actors), SteeringSettlements: len(r.steeringSettlements), Known: true}
+	usage := RuntimeUsage{ActiveActors: len(r.actors), SteeringSettlements: r.steer.settlementCount(), Known: true}
 	var actors []*runtimeActor
 	for _, a := range r.actors {
 		if a.owner.processOwned {
@@ -124,7 +132,49 @@ func NewRuntime(o RuntimeOptions) (*Engine, error) {
 	if o.Repository == nil || o.Memory == nil || o.WorkBridge == nil || o.ProjectResolver == nil || o.Provider == nil || o.Clock == nil || o.ID == nil || o.Authorize == nil || o.Limits.MaxBots < 1 || o.Limits.PromptTimeout < 0 || o.Limits.CleanupTimeout <= 0 {
 		return nil, runtimeFailure(pa.Invalid, "runtime_options")
 	}
-	return &Engine{o: o, startedAt: o.Clock(), actors: make(map[pa.BotKey]*runtimeActor), disabled: make(map[pa.ProjectSelection]bool), changed: make(chan struct{})}, nil
+	e := &Engine{
+		o:         o,
+		startedAt: o.Clock(),
+		actors:    make(map[pa.BotKey]*runtimeActor),
+		disabled:  make(map[pa.ProjectSelection]bool),
+		changed:   make(chan struct{}),
+	}
+	rooms := &roomCoordinator{o: &e.o}
+	memoryTools := &MemoryToolService{o: &e.o}
+	routines := &RoutineService{o: &e.o, pool: e}
+	steer := &steerCoordinator{o: &e.o, pool: e}
+	collab := &CollaborationService{o: &e.o, pool: e, steer: steer}
+	decisions := &DecisionService{o: &e.o, pool: e, collab: collab}
+	restart := &restartCoordinator{o: &e.o, pool: e, collab: collab}
+	attempts := &attemptRunner{
+		o:         &e.o,
+		pool:      e,
+		steer:     steer,
+		rooms:     rooms,
+		restart:   restart,
+		routines:  routines,
+		collab:    collab,
+		decisions: decisions,
+	}
+	steer.finisher = attempts
+	submissions := &submissionCoordinator{
+		o:       &e.o,
+		pool:    e,
+		rooms:   rooms,
+		steer:   steer,
+		restart: restart,
+		collab:  collab,
+	}
+	e.rooms = rooms
+	e.MemoryTools = memoryTools
+	e.Routines = routines
+	e.steer = steer
+	e.Collaboration = collab
+	e.Decisions = decisions
+	e.restart = restart
+	e.attempts = attempts
+	e.submissions = submissions
+	return e, nil
 }
 
 func (r *Engine) acquire(key pa.BotKey) (*runtimeActor, error) {
@@ -135,13 +185,13 @@ func (r *Engine) acquire(key pa.BotKey) (*runtimeActor, error) {
 	}
 	a := r.actors[key]
 	// A new message re-checks a retained cleanup once instead of repeating
-	// the old answer: the same verified retryCleanup the retry loop uses,
+	// the old answer: the same verified cleanup retry the retry loop uses,
 	// which releases the owner only when Close confirms cleanup. When another
 	// owner holds the actor, the message is refused as before.
 	if a != nil && a.owner.isRetained() && a.owner.users == 0 {
 		a.owner.acquireUser()
 		r.mu.Unlock()
-		retryCleanup(r, a)
+		r.retryCleanupWith(a, false)
 		r.mu.Lock()
 		if r.closed {
 			return nil, runtimeFailure(pa.Disabled, "runtime")
@@ -164,13 +214,26 @@ func (r *Engine) acquire(key pa.BotKey) (*runtimeActor, error) {
 	return a, nil
 }
 
+// borrowActor acquires an existing, unretained actor without allocating a new
+// slot. Used to serialize exchange supplements with an active recipient worker.
+func (r *Engine) borrowActor(key pa.BotKey) *runtimeActor {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	a := r.actors[key]
+	if a == nil || a.owner.isRetained() || a.maintenance {
+		return nil
+	}
+	a.owner.acquireUser()
+	return a
+}
+
 func (r *Engine) newActorLocked(key pa.BotKey) *runtimeActor {
 	lifetime, stop := context.WithCancel(context.Background())
-	pending := r.steeringSettlements[key]
-	a := &runtimeActor{key: key, lifetime: lifetime, stop: stop, steeringSettlement: pending}
-	if pending != nil {
-		a.lostReply = pending.lostReply
-	}
+	pending, lostReply := r.steer.pendingSettlement(key)
+	a := &runtimeActor{key: key, lifetime: lifetime, stop: stop, steeringSettlement: pending, lostReply: lostReply}
 	r.actors[key] = a
 	return a
 }
@@ -188,8 +251,75 @@ func (r *Engine) release(a *runtimeActor) {
 	r.notifyLocked()
 	r.mu.Unlock()
 	if startGen != 0 {
-		go retryRetained(r, a, startGen)
+		go r.retryRetained(a, startGen)
 	}
+}
+
+// kickLocked starts the worker when it stopped, for instance behind a message
+// that was being steered. The caller holds a.mu.
+func (r *Engine) kickLocked(a *runtimeActor) {
+	if a.working {
+		return
+	}
+	a.working = true
+	r.mu.Lock()
+	a.owner.acquireUser()
+	r.mu.Unlock()
+	go r.work(a)
+}
+
+func (r *Engine) resumeParkedSteering(candidates []parkedSteeringCandidate) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	needRetry := false
+	for _, cand := range candidates {
+		project := pa.ProjectSelection{MachineID: cand.project.MachineID, ProjectID: cand.project.ProjectID}
+		if r.disabled[project] {
+			continue
+		}
+		if r.actors[cand.key] != nil || len(r.actors) >= r.o.Limits.MaxBots {
+			needRetry = true
+			continue
+		}
+		if !r.steer.claimParked(cand.key, cand.pending) {
+			continue
+		}
+		a := r.newActorLocked(cand.key)
+		a.owner.project = cand.project
+		a.working = true
+		a.owner.acquireUser()
+		go r.work(a)
+	}
+	if needRetry {
+		r.steer.armRetry()
+	}
+}
+
+func (r *Engine) changeSignal() (<-chan struct{}, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.changed, r.closed
+}
+
+func (r *Engine) startedAtTime() time.Time { return r.startedAt }
+
+func (r *Engine) actorRetained(a *runtimeActor) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return a.owner.isRetained()
+}
+
+func (r *Engine) setProcessOwned(a *runtimeActor, owned bool) {
+	r.mu.Lock()
+	if owned {
+		a.owner.markProcessOwned()
+	} else {
+		a.owner.clearProcessOwnedIfUnretained()
+	}
+	r.mu.Unlock()
 }
 
 func (r *Engine) authorized(ctx context.Context, key pa.BotKey, project pa.ProjectScope) error {
@@ -216,20 +346,16 @@ func currentFence(bot pa.Bot, c pa.Conversation) pa.Fence {
 	return pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: c.ID, BindingID: c.BindingID, Generation: c.Generation}
 }
 
-func (r *Engine) replay(ctx context.Context, c pa.Command, op pa.Operation) (*pa.Receipt, error) {
+func replayCommand(ctx context.Context, repo Repository, c pa.Command, op pa.Operation) (*pa.Receipt, error) {
 	if c.Operation != op {
 		return nil, runtimeFailure(pa.Invalid, "operation")
 	}
-	x, err := r.o.Repository.Receipt(ctx, c)
+	x, err := repo.Receipt(ctx, c)
 	if err != nil {
 		return nil, err
 	}
 	_, err = pa.DecideReplay(c, x)
 	return x, err
-}
-
-func (r *Engine) command(key pa.BotKey, op pa.Operation, id string, payload any) pa.Command {
-	return runtimeCommand(key, op, id, payload)
 }
 
 func runtimeCommand(key pa.BotKey, op pa.Operation, id string, payload any) pa.Command {
@@ -238,20 +364,20 @@ func runtimeCommand(key pa.BotKey, op pa.Operation, id string, payload any) pa.C
 	return pa.Command{Key: key, Operation: op, IdempotencyKey: id, ContentHash: hex.EncodeToString(h[:])}
 }
 
-// mutate increments the aggregate version once. Repository.Commit owns all
+// mutateBot increments the aggregate version once. Repository.Commit owns all
 // atomic facts/receipt/event allocation; no external IO runs inside its tx.
-func (r *Engine) mutate(ctx context.Context, bot pa.Bot, m Mutation) (pa.Receipt, error) {
-	prepared, err := prepareMutation(ctx, r, bot, m)
+func mutateBot(ctx context.Context, o RuntimeOptions, bot pa.Bot, m Mutation) (pa.Receipt, error) {
+	prepared, err := prepareMutation(ctx, o, bot, m)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	return r.o.Repository.Commit(ctx, prepared)
+	return o.Repository.Commit(ctx, prepared)
 }
 
-func prepareMutation(ctx context.Context, r *Engine, bot pa.Bot, m Mutation) (Mutation, error) {
+func prepareMutation(ctx context.Context, o RuntimeOptions, bot pa.Bot, m Mutation) (Mutation, error) {
 	if len(m.Messages) > 0 {
 		if m.Conversation == nil {
-			c, err := r.o.Repository.Conversation(ctx, bot.Key, bot.ConversationID)
+			c, err := o.Repository.Conversation(ctx, bot.Key, bot.ConversationID)
 			if err != nil {
 				return Mutation{}, err
 			}
@@ -272,21 +398,21 @@ func prepareMutation(ctx context.Context, r *Engine, bot pa.Bot, m Mutation) (Mu
 	}
 	m.ExpectedVersion = bot.Version
 	bot.Version++
-	bot.UpdatedAt = r.o.Clock()
+	bot.UpdatedAt = o.Clock()
 	m.Bot = &bot
 	if m.Receipt.ID == "" {
-		m.Receipt.ID = r.o.ID()
+		m.Receipt.ID = o.ID()
 	}
 	m.Receipt.Command = m.Command
 	for i := range m.Events {
 		m.Events[i].Version = pa.ContractVersion
-		m.Events[i].ID = r.o.ID()
-		m.Events[i].At = r.o.Clock()
+		m.Events[i].ID = o.ID()
+		m.Events[i].At = o.Clock()
 	}
 	return m, nil
 }
 
-func checkPlainMessageFence(ctx context.Context, r *Engine, submission Submission, current pa.Fence) error {
+func checkPlainMessageFence(ctx context.Context, repo Repository, submission Submission, current pa.Fence) error {
 	m := submission.Message
 	plainText := submission.SessionRelay || (!submission.Notice && submission.AuthorityCheck != nil)
 	if !plainText || submission.Network != nil || submission.Room != nil ||
@@ -303,7 +429,7 @@ func checkPlainMessageFence(ctx context.Context, r *Engine, submission Submissio
 	if got.Generation < 1 || got.Generation >= current.Generation || got.BindingID == "" {
 		return runtimeFailure(pa.StaleGeneration, "fence")
 	}
-	binding, err := r.o.Repository.Binding(ctx, got.Key, got.BindingID)
+	binding, err := repo.Binding(ctx, got.Key, got.BindingID)
 	if err != nil && pa.Code(err) != pa.NotFound {
 		return err
 	}
@@ -315,22 +441,22 @@ func checkPlainMessageFence(ctx context.Context, r *Engine, submission Submissio
 
 // Recover normalizes interrupted durable work before waking the queue.
 func (r *Engine) Recover(ctx context.Context, key pa.BotKey) error {
-	if err := recover(ctx, r, key); err != nil {
+	if err := r.recover(ctx, key); err != nil {
 		return err
 	}
 	if err := r.ResumeInterrupted(ctx, key); err != nil {
 		return err
 	}
-	wakeBot(r, key)
+	r.Collaboration.wakeBot(key)
 	return nil
 }
 
-func recover(ctx context.Context, r *Engine, key pa.BotKey) error {
+func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 	// Reply delivery must wake the sender after releasing the recipient lock.
 	var ended []pa.Turn
 	defer func() {
 		for _, t := range ended {
-			wakeExchangeReply(r, t)
+			r.Collaboration.wakeExchangeReply(t)
 		}
 	}()
 	a, err := r.acquire(key)
@@ -343,7 +469,7 @@ func recover(ctx context.Context, r *Engine, key pa.BotKey) error {
 	if a.working && a.turnID != "" {
 		return nil
 	}
-	if _, err := settleSteeringLocked(ctx, r, a); err != nil {
+	if _, err := r.steer.settleSteeringLocked(ctx, a); err != nil {
 		return err
 	}
 	pending, err := r.o.Repository.PendingTurns(ctx, key)
@@ -351,7 +477,7 @@ func recover(ctx context.Context, r *Engine, key pa.BotKey) error {
 		return err
 	}
 	for _, t := range pending {
-		if recovered, e := requeueInterruptedTurnLocked(ctx, r, a, t); e != nil {
+		if recovered, e := r.restart.requeueInterruptedTurnLocked(ctx, a.key, t); e != nil {
 			return e
 		} else if recovered || pa.RestartRecoveryQueued(t) {
 			continue
@@ -375,7 +501,7 @@ func recover(ctx context.Context, r *Engine, key pa.BotKey) error {
 				state = pa.TurnUnknown
 			}
 			if t.State != pa.TurnUnknown {
-				if err = finishLocked(ctx, r, a, t, state, "", runtimeFailure(pa.ExecutionEffectUnknown, "restart")); err != nil {
+				if err = r.attempts.finishLocked(ctx, a, t, state, "", runtimeFailure(pa.ExecutionEffectUnknown, "restart")); err != nil {
 					return err
 				}
 				ended = append(ended, t)
@@ -383,7 +509,7 @@ func recover(ctx context.Context, r *Engine, key pa.BotKey) error {
 			continue
 		}
 		if t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission || t.Steering {
-			if err = finishLocked(ctx, r, a, t, pa.TurnUnknown, "", runtimeFailure(pa.ExecutionEffectUnknown, "restart")); err != nil {
+			if err = r.attempts.finishLocked(ctx, a, t, pa.TurnUnknown, "", runtimeFailure(pa.ExecutionEffectUnknown, "restart")); err != nil {
 				return err
 			}
 		}
@@ -397,7 +523,7 @@ func (r *Engine) work(a *runtimeActor) {
 		a.mu.Lock()
 		if a.lifetime.Err() != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), r.o.Limits.CleanupTimeout)
-			err := stopPendingLocked(ctx, r, a)
+			err := r.stopPendingLocked(ctx, a)
 			cancel()
 			if err != nil && a.steeringSettlement == nil {
 				r.retain(a, err)
@@ -406,29 +532,29 @@ func (r *Engine) work(a *runtimeActor) {
 			a.mu.Unlock()
 			return
 		}
-		if err := retrySteeringLocked(a.lifetime, r, a); err != nil {
+		if err := r.steer.retrySteeringLocked(a.lifetime, a); err != nil {
 			if a.lifetime.Err() != nil {
 				a.mu.Unlock()
 				continue
 			}
-			parkSteeringLocked(r, a)
+			r.steer.parkSteeringLocked(a)
 			a.working = false
 			a.mu.Unlock()
 			return
 		}
 		if a.lostReply {
 			ctx, cancel := context.WithTimeout(a.lifetime, r.o.Limits.CleanupTimeout)
-			lost, _ := reconcileLostWorkerLocked(ctx, r, a)
+			lost, _ := r.restart.reconcileLostWorkerLocked(ctx, a.key)
 			cancel()
 			a.lostReply = false
 			a.working = false
 			a.mu.Unlock()
 			for _, t := range lost {
-				wakeExchangeReply(r, t)
+				r.Collaboration.wakeExchangeReply(t)
 			}
 			return
 		}
-		turn, changed := nextQueuedTurnLocked(r, a)
+		turn, changed := r.attempts.nextQueuedTurnLocked(a)
 		if changed {
 			a.mu.Unlock()
 			continue
@@ -444,9 +570,9 @@ func (r *Engine) work(a *runtimeActor) {
 		a.pendingPermissions = 0
 		a.stopped.Store(false)
 		a.mu.Unlock()
-		err := runOwnedTurn(ctx, r, a, *turn)
+		err := r.attempts.runOwnedTurn(ctx, a, *turn)
 		cancel()
-		wakeExchangeReply(r, *turn)
+		r.Collaboration.wakeExchangeReply(*turn)
 		a.mu.Lock()
 		a.cancel = nil
 		if a.handoffAuthority.TurnID == turn.ID {
@@ -455,15 +581,15 @@ func (r *Engine) work(a *runtimeActor) {
 		a.turnID = ""
 		if err != nil && a.completion == nil && !errors.Is(err, errPeerRequestYield) {
 			latest, e := r.o.Repository.Turn(context.Background(), a.key, turn.ID)
-			preserve := e == nil && preserveDuringRestartLocked(r, a, latest)
-			if e == nil && keptForRetryLocked(r, a, latest, err) {
+			preserve := e == nil && r.restart.preserveDuringRestartLocked(a, latest)
+			if e == nil && r.attempts.keptForRetryLocked(a, latest, err) {
 				a.working = false
 				a.mu.Unlock()
 				return
 			}
 			if e == nil && !preserve && (latest.State == pa.TurnRunning || latest.State == pa.TurnWaitingPermission || latest.State == pa.TurnQueued) {
 				state, cause := classifyTurnFailure(a, latest, err)
-				if e = finishLocked(context.Background(), r, a, latest, state, "", cause); e != nil {
+				if e = r.attempts.finishLocked(context.Background(), a, latest, state, "", cause); e != nil {
 					settling := a.steeringSettlement != nil
 					a.lostReply = settling
 					a.working = settling
@@ -476,7 +602,7 @@ func (r *Engine) work(a *runtimeActor) {
 			}
 		}
 		a.mu.Unlock()
-		wakeExchangeReply(r, *turn)
+		r.Collaboration.wakeExchangeReply(*turn)
 		a.mu.Lock()
 		r.mu.Lock()
 		retained := a.owner.isRetained()
@@ -515,135 +641,13 @@ func classifyTurnFailure(a *runtimeActor, latest pa.Turn, err error) (pa.TurnSta
 	return state, err
 }
 
-func runOwnedTurn(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	r.mu.Lock()
-	a.owner.markProcessOwned()
-	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		a.owner.clearProcessOwnedIfUnretained()
-		r.mu.Unlock()
-	}()
-	runCtx, end, err := turnPromptContext(ctx, r, t)
-	if err != nil {
-		return err
-	}
-	defer end()
-	return execute(runCtx, r, a, t)
-}
-
-// nextQueuedTurnLocked selects runnable work. changed asks the worker to
-// release the lock and read again after settling an interrupted turn.
-func nextQueuedTurnLocked(r *Engine, a *runtimeActor) (turn *pa.Turn, changed bool) {
-	if err := promoteExchangeReply(a.lifetime, r, a.key); err != nil {
-		return nil, false
-	}
-	pending, err := r.o.Repository.PendingTurns(context.Background(), a.key)
-	if err != nil || len(pending) == 0 || !backgroundSlotReady(a.lifetime, r, a.key) {
-		return nil, false
-	}
-	blocked := false
-	var routineNotDue map[string]bool
-	routineReady := func(t pa.Turn) bool {
-		if t.RoutineRunID == "" {
-			return true
-		}
-		if routineNotDue == nil {
-			var ok bool
-			if routineNotDue, ok = routineNotDueSet(r, a.key); !ok {
-				return false
-			}
-		}
-		return !routineNotDue[t.RoutineRunID]
-	}
-	for i := range pending {
-		t := pending[i]
-		if t.State == pa.TurnUnknown || t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission || t.Steering || a.steering[t.ID] {
-			blocked = true
-			break
-		}
-		if t.State != pa.TurnQueued && t.State != pa.TurnAccepted {
-			continue
-		}
-		if pa.RestartRecoveryQueued(t) {
-			turn = &t
-			continue
-		}
-		if !routineReady(t) {
-			continue
-		}
-		if turn == nil {
-			turn = &t
-			continue
-		}
-		if pa.RestartRecoveryQueued(*turn) {
-			continue
-		}
-		if preferQueuedTurn(*turn, t) {
-			turn = &t
-		}
-	}
-	if blocked && a.lifetime.Err() == nil {
-		resume, settled, err := restartQueueHead(a.lifetime, r, a.key, pending)
-		if err == nil && settled {
-			return nil, true
-		}
-		if err == nil && resume != nil {
-			turn, blocked = resume, false
-		}
-	}
-	if blocked || turn == nil || turn.QueueEditID != "" {
-		return nil, false
-	}
-	return turn, false
-}
-
-func turnPromptContext(lifetime context.Context, r *Engine, turn pa.Turn) (context.Context, context.CancelFunc, error) {
-	timeout := r.o.Limits.PromptTimeout
-	if turn.RoutineRunID != "" {
-		x, err := r.o.Repository.Export(lifetime, turn.Fence.Key)
-		if err != nil {
-			return nil, nil, err
-		}
-		d, _, err := routineForTurn(x, turn)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !d.FollowUp {
-			timeout = time.Duration(d.TimeoutSeconds) * time.Second
-		}
-	} else if repo, ok := r.o.Repository.(backgroundOwnership); ok && timeout > 0 {
-		owner, err := repo.BackgroundOwner(lifetime, turn.Fence.Key)
-		if err != nil {
-			return nil, nil, err
-		}
-		if owner.BotID != "" {
-			ctx, cancel := context.WithCancel(lifetime)
-			return ctx, cancel, nil
-		}
-	}
-	if timeout == 0 {
-		ctx, cancel := context.WithCancel(lifetime)
-		return ctx, cancel, nil
-	}
-	ctx, cancel := context.WithTimeout(lifetime, timeout)
-	return ctx, cancel, nil
-}
-
-func execute(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn) error {
-	return executeAttempt(ctx, r, a, t, nil)
-}
-
 func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, err error) {
 	if q.ReleaseUnconfirmed {
 		return r.ReleaseUnconfirmed(ctx, q)
 	}
 	defer func() {
 		if err == nil {
-			err = discardTakenBackInputs(ctx, r, q, receipt)
+			err = discardTakenBackInputs(ctx, r.o, q, receipt)
 		}
 	}()
 	a, err := r.acquire(q.Command.Key)
@@ -660,7 +664,7 @@ func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, e
 	if err = r.authorized(ctx, a.key, bot.Project); err != nil && !errors.Is(err, context.Canceled) {
 		return pa.Receipt{}, err
 	}
-	if receipt, e := r.replay(ctx, q.Command, pa.StopOperation); e != nil {
+	if receipt, e := replayCommand(ctx, r.o.Repository, q.Command, pa.StopOperation); e != nil {
 		return pa.Receipt{}, e
 	} else if receipt != nil {
 		return *receipt, nil
@@ -673,13 +677,13 @@ func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, e
 		return pa.Receipt{}, err
 	}
 	if q.TurnID != "" && c.ActiveTurnID != q.TurnID {
-		return unqueueLocked(ctx, r, a, bot, q)
+		return r.attempts.unqueueLocked(ctx, a, bot, q)
 	}
 	a.stopped.Store(true)
 	if a.cancel != nil {
 		a.cancel()
 	}
-	if _, err = settleSteeringLocked(ctx, r, a); err != nil {
+	if _, err = r.steer.settleSteeringLocked(ctx, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	pending, err := r.o.Repository.PendingTurns(ctx, a.key)
@@ -694,11 +698,11 @@ func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, e
 		if t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission || t.Steering {
 			state = pa.TurnUnknown
 		}
-		if err = finishLocked(ctx, r, a, t, state, "", runtimeFailure(pa.ExecutionEffectUnknown, "stopped")); err != nil {
+		if err = r.attempts.finishLocked(ctx, a, t, state, "", runtimeFailure(pa.ExecutionEffectUnknown, "stopped")); err != nil {
 			return pa.Receipt{}, err
 		}
 	}
-	if err = cancelDueFollowUpsLocked(ctx, r, a); err != nil {
+	if err = cancelDueFollowUpsLocked(ctx, r.o, a.key); err != nil {
 		return pa.Receipt{}, err
 	}
 	bot, err = r.o.Repository.Bot(ctx, a.key)
@@ -709,54 +713,24 @@ func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, e
 	if a.turnID != "" {
 		state = pa.EffectAccepted
 	}
-	receipt, err = r.mutate(ctx, bot, Mutation{Command: q.Command, Receipt: pa.Receipt{State: state, ResourceID: q.TurnID}})
+	receipt, err = mutateBot(ctx, r.o, bot, Mutation{Command: q.Command, Receipt: pa.Receipt{State: state, ResourceID: q.TurnID}})
 	if sess := a.sessionState.handle(); sess != nil {
 		_ = sess.Cancel(ctx)
 	}
 	return receipt, err
 }
 
-// unqueueLocked is Codync's unqueue (host/src/agent/bot/steer.rs): stopping a
-// turn that is still queued takes that one message back before it is sent,
-// and leaves the running turn and the rest of the queue alone. The caller holds a.mu.
-func unqueueLocked(ctx context.Context, r *Engine, a *runtimeActor, bot pa.Bot, q StopRequest) (pa.Receipt, error) {
-	pending, err := r.o.Repository.PendingTurns(ctx, a.key)
-	if err != nil {
-		return pa.Receipt{}, err
-	}
-	for _, t := range pending {
-		if t.ID != q.TurnID {
-			continue
-		}
-		if t.State != pa.TurnQueued || t.Steering || a.turnID == t.ID {
-			break
-		}
-		if err = finishLocked(ctx, r, a, t, pa.TurnCancelled, "", nil); err != nil {
-			return pa.Receipt{}, err
-		}
-		if bot, err = r.o.Repository.Bot(ctx, a.key); err != nil {
-			return pa.Receipt{}, err
-		}
-		receipt, err := r.mutate(ctx, bot, Mutation{Command: q.Command, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: t.ID}})
-		if t.QueueEditID != "" {
-			kickLocked(r, a)
-		}
-		return receipt, err
-	}
-	return pa.Receipt{}, runtimeFailure(pa.StaleVersion, "stop_turn")
-}
-
 func (r *Engine) Disable(ctx context.Context, project pa.ProjectSelection) error {
-	return shutdown(ctx, r, &project)
+	return r.shutdown(ctx, &project)
 }
 
-func promptFiles(ctx context.Context, r *Engine, input *pa.Message) ([]PromptFile, error) {
+func promptFiles(ctx context.Context, inputs InputReader, input *pa.Message) ([]PromptFile, error) {
 	var files []PromptFile
 	for _, file := range pa.ShownFiles(input.Files) {
-		if r.o.Inputs == nil {
+		if inputs == nil {
 			return nil, runtimeFailure(pa.Unsupported, "input_files")
 		}
-		path, e := r.o.Inputs.SentPath(ctx, input.Fence, file)
+		path, e := inputs.SentPath(ctx, input.Fence, file)
 		if e != nil {
 			return nil, e
 		}
@@ -765,18 +739,18 @@ func promptFiles(ctx context.Context, r *Engine, input *pa.Message) ([]PromptFil
 	return files, nil
 }
 
-// images reads a message's pictures; a picture that cannot be read fails the
+// promptImages reads a message's pictures; a picture that cannot be read fails the
 // turn before anything is sent, rather than sending the text alone.
-func (r *Engine) images(key pa.BotKey, attachments []pa.Attachment) ([]PromptImage, error) {
-	if len(attachments) == 0 {
+func promptImages(attachments AttachmentReader, key pa.BotKey, list []pa.Attachment) ([]PromptImage, error) {
+	if len(list) == 0 {
 		return nil, nil
 	}
-	if r.o.Attachments == nil {
+	if attachments == nil {
 		return nil, runtimeFailure(pa.Unsupported, "attachments")
 	}
-	out := make([]PromptImage, 0, len(attachments))
-	for _, a := range pa.ShownAttachments(attachments) {
-		data, err := r.o.Attachments.Read(key, a)
+	out := make([]PromptImage, 0, len(list))
+	for _, a := range pa.ShownAttachments(list) {
+		data, err := attachments.Read(key, a)
 		if err != nil {
 			return nil, runtimeFailure(pa.NotFound, "attachment")
 		}
@@ -789,12 +763,12 @@ func (r *Engine) images(key pa.BotKey, attachments []pa.Attachment) ([]PromptIma
 // starts. Only the versions may differ from what the start was prepared
 // against: the project, agent, permission policy, instructions, conversation
 // identity, generation, binding and active turn must all be unchanged.
-func currentForStart(ctx context.Context, r *Engine, key pa.BotKey, prepared pa.Bot, preparedConversation pa.Conversation) (pa.Bot, pa.Conversation, error) {
-	bot, err := r.o.Repository.Bot(ctx, key)
+func currentForStart(ctx context.Context, repo Repository, key pa.BotKey, prepared pa.Bot, preparedConversation pa.Conversation) (pa.Bot, pa.Conversation, error) {
+	bot, err := repo.Bot(ctx, key)
 	if err != nil {
 		return pa.Bot{}, pa.Conversation{}, err
 	}
-	c, err := r.o.Repository.Conversation(ctx, key, bot.ConversationID)
+	c, err := repo.Conversation(ctx, key, bot.ConversationID)
 	if err != nil {
 		return pa.Bot{}, pa.Conversation{}, err
 	}
@@ -813,12 +787,12 @@ func sameExecutionConfig(a, b pa.Bot) bool {
 // routineNotDueSet returns the set of routine runs whose NotBefore time is still
 // in the future, so future-scheduled routine turns never head-of-line block
 // ready work-result reviews or direct user turns.
-func routineNotDueSet(r *Engine, key pa.BotKey) (map[string]bool, bool) {
-	x, err := r.o.Repository.Export(context.Background(), key)
+func routineNotDueSet(repo Repository, clock func() time.Time, key pa.BotKey) (map[string]bool, bool) {
+	x, err := repo.Export(context.Background(), key)
 	if err != nil {
 		return nil, false
 	}
-	now := r.o.Clock()
+	now := clock()
 	out := map[string]bool{}
 	for _, run := range x.RoutineRuns {
 		if run.NotBefore.After(now) {
@@ -826,12 +800,4 @@ func routineNotDueSet(r *Engine, key pa.BotKey) (map[string]bool, bool) {
 		}
 	}
 	return out, true
-}
-
-// preferQueuedTurn reports whether candidate should run ahead of current.
-func preferQueuedTurn(current, candidate pa.Turn) bool {
-	if pa.IsWorkReminderTurn(current) && (pa.IsWorkResultTurn(candidate) || pa.DirectUserTurn(candidate)) {
-		return true
-	}
-	return current.MainPeerRequest && pa.DirectUserTurn(candidate)
 }

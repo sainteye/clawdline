@@ -339,7 +339,7 @@ func TestRoutineBrowserToolsAreVisibleAndCallable(t *testing.T) {
 			if _, err = tools.Routines(ctx, app.RoutineRequest{Action: "test", IdempotencyKey: "test", ID: saved.ID}); err != nil {
 				t.Fatal(err)
 			}
-			if err = f.h.engine.TickRoutines(ctx, b.Key); err != nil {
+			if err = f.h.engine.Routines.TickRoutines(ctx, b.Key); err != nil {
 				t.Fatal(err)
 			}
 			main.reply <- app.PromptResult{}

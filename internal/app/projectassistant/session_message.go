@@ -36,7 +36,7 @@ func (r *Engine) SubmitSessionMessage(ctx context.Context, key pa.BotKey, projec
 		return pa.Receipt{}, err
 	}
 	identity, _ := json.Marshal([3]string{message.Assistant, message.ConversationID, id})
-	command := r.command(key, pa.SendOperation, fmt.Sprintf("session-message-%x", sha256.Sum256(identity)), [2]string{project.CanonicalID, message.Text})
+	command := runtimeCommand(key, pa.SendOperation, fmt.Sprintf("session-message-%x", sha256.Sum256(identity)), [2]string{project.CanonicalID, message.Text})
 	// Quote sender fields so a crafted Session title cannot insert lines into
 	// the attribution. Preserve the message's markdown and line breaks.
 	text := fmt.Sprintf("Message from Session %q (%s) / 來自 Session %q 的訊息\n\n"+

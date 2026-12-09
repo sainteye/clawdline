@@ -81,7 +81,7 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 	if err := check(ctx); err != nil {
 		return pa.Receipt{}, err
 	}
-	if receipt, err := r.replay(ctx, q.Command, pa.QueueEditOperation); err != nil {
+	if receipt, err := replayCommand(ctx, r.o.Repository, q.Command, pa.QueueEditOperation); err != nil {
 		return pa.Receipt{}, err
 	} else if receipt != nil {
 		return *receipt, nil
@@ -90,7 +90,7 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	setProject(r, a, bot.Project)
+	r.setProject(a, bot.Project)
 	if err := r.authorized(ctx, a.key, bot.Project); err != nil {
 		return pa.Receipt{}, err
 	}
@@ -121,7 +121,7 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 	var edited *pa.Message
 	switch q.Action {
 	case "begin", "save":
-		m, err := queueEditMessage(ctx, r, turn)
+		m, err := queueEditMessage(ctx, r.o.Repository, turn)
 		if err != nil {
 			return pa.Receipt{}, err
 		}
@@ -152,16 +152,16 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 	if edited != nil {
 		events = append(events, pa.Event{Fence: edited.Fence, Kind: pa.QueuedMessageEdited, Message: edited})
 	}
-	receipt, err := r.mutate(ctx, bot, Mutation{Command: q.Command, Turn: &turn, QueuedMessageEdit: edited,
+	receipt, err := mutateBot(ctx, r.o, bot, Mutation{Command: q.Command, Turn: &turn, QueuedMessageEdit: edited,
 		Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: editID}, Events: events})
 	if err == nil && q.Action != "begin" {
-		kickLocked(r, a)
+		r.kickLocked(a)
 	}
 	return receipt, err
 }
 
-func queueEditMessage(ctx context.Context, r *Engine, turn pa.Turn) (pa.Message, error) {
-	export, err := r.o.Repository.Export(ctx, turn.Fence.Key)
+func queueEditMessage(ctx context.Context, repo Repository, turn pa.Turn) (pa.Message, error) {
+	export, err := repo.Export(ctx, turn.Fence.Key)
 	if err != nil {
 		return pa.Message{}, err
 	}

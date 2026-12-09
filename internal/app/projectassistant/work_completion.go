@@ -22,17 +22,17 @@ import (
 // person is not reviewed again when it settles, and replay or a restart finds
 // the receipt and queues nothing.
 func (r *Engine) WakeWorkCompletion(ctx context.Context, link pa.WorkLink, feature pa.FeatureState, source pa.SourceStatus) error {
-	return wakeWorkCompletion(ctx, r, link, link.ResultMessageID, WorkCompletionSuffix(link), feature, source)
+	return r.wakeWorkCompletion(ctx, link, link.ResultMessageID, WorkCompletionSuffix(link), feature, source)
 }
 
-func wakeWorkCompletion(ctx context.Context, r *Engine, link pa.WorkLink, message, receipt string, feature pa.FeatureState, source pa.SourceStatus) error {
+func (r *Engine) wakeWorkCompletion(ctx context.Context, link pa.WorkLink, message, receipt string, feature pa.FeatureState, source pa.SourceStatus) error {
 	key := link.Fence.Key
-	command := r.command(key, pa.SendOperation, pa.WorkCompletionPrefix+receipt, message)
+	command := runtimeCommand(key, pa.SendOperation, pa.WorkCompletionPrefix+receipt, message)
 	if existing, err := r.o.Repository.Receipt(ctx, command); err != nil && pa.Code(err) != pa.IdempotencyConflict {
 		return err
 	} else if existing != nil || pa.Code(err) == pa.IdempotencyConflict {
 		// A replay retries the release a failed earlier attempt left undone.
-		return releaseLateReview(ctx, r, key)
+		return r.restart.releaseLateReview(ctx, key)
 	}
 	check := func(ctx context.Context) (Export, error) {
 		x, err := r.o.Repository.Export(ctx, key)
@@ -51,7 +51,7 @@ func wakeWorkCompletion(ctx context.Context, r *Engine, link pa.WorkLink, messag
 		if reminder || workerReminder {
 			return nil
 		}
-		return refuseWorkCompletionChain(ctx, r, x, command, link)
+		return r.refuseWorkCompletionChain(ctx, x, command, link)
 	}
 	prompt := WorkCompletionPrompt(link)
 	if reminder {
@@ -70,7 +70,7 @@ func wakeWorkCompletion(ctx context.Context, r *Engine, link pa.WorkLink, messag
 	if err != nil {
 		return err
 	}
-	return releaseLateReview(ctx, r, key)
+	return r.restart.releaseLateReview(ctx, key)
 }
 
 func WorkCompletionSuffix(link pa.WorkLink) string {
@@ -138,13 +138,13 @@ func workCompletionChain(x Export, link pa.WorkLink) int {
 
 // At the chain limit the person is told in the chat, under the same receipt
 // key, so the refusal is written once and the task is never woken later.
-func refuseWorkCompletionChain(ctx context.Context, r *Engine, x Export, command pa.Command, link pa.WorkLink) error {
+func (r *Engine) refuseWorkCompletionChain(ctx context.Context, x Export, command pa.Command, link pa.WorkLink) error {
 	fence := link.Fence
-	language := replyLanguage(r)
+	language := replyLanguage(r.o)
 	text := productcopy.Format(language, "bot.work.review_limit", map[string]string{"status": workReviewStatus(language, link), "limit": strconv.Itoa(pa.MaxRoutineFollowUpChain)})
 	message := pa.Message{ID: "work-completion-limit-" + WorkCompletionSuffix(link), Fence: fence, TurnID: link.TurnID, Kind: pa.NoticeMessage, Text: text, At: r.o.Clock(),
 		Notice: &pa.NoticeRef{Key: pa.NoticeWorkReviewHeld, Cause: link.TaskID}}
-	_, err := r.mutate(ctx, x.Bot, Mutation{
+	_, err := mutateBot(ctx, r.o, x.Bot, Mutation{
 		Command: command, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: message.ID},
 		Messages: []pa.Message{message},
 		Events:   []pa.Event{{Fence: fence, Kind: pa.MessageCreated, Message: &message}},
@@ -215,7 +215,7 @@ func checkWorkCompletion(x Export, taskID, quoteID string, requireFinishedOrigin
 // same task finds the receipt and queues no review turn.
 func (r *Engine) RefuseWorkCompletion(ctx context.Context, link pa.WorkLink, refusal error) error {
 	key := link.Fence.Key
-	command := r.command(key, pa.SendOperation, pa.WorkCompletionPrefix+WorkCompletionSuffix(link), link.ResultMessageID)
+	command := runtimeCommand(key, pa.SendOperation, pa.WorkCompletionPrefix+WorkCompletionSuffix(link), link.ResultMessageID)
 	if receipt, err := r.o.Repository.Receipt(ctx, command); err != nil {
 		if pa.Code(err) == pa.IdempotencyConflict {
 			return nil
@@ -241,11 +241,11 @@ func (r *Engine) RefuseWorkCompletion(ctx context.Context, link pa.WorkLink, ref
 		reason += " (" + field + ")"
 	}
 	fence := link.Fence
-	language := replyLanguage(r)
+	language := replyLanguage(r.o)
 	text := productcopy.Format(language, "bot.work.review_refused", map[string]string{"status": workReviewStatus(language, link), "reason": reason})
 	message := pa.Message{ID: "work-completion-refused-" + WorkCompletionSuffix(link), Fence: fence, TurnID: link.TurnID, Kind: pa.NoticeMessage, Text: text, At: r.o.Clock(),
 		Notice: &pa.NoticeRef{Key: pa.NoticeWorkReviewHeld, Cause: link.TaskID}}
-	_, err = r.mutate(ctx, x.Bot, Mutation{
+	_, err = mutateBot(ctx, r.o, x.Bot, Mutation{
 		Command: command, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: message.ID},
 		Messages: []pa.Message{message},
 		Events:   []pa.Event{{Fence: fence, Kind: pa.MessageCreated, Message: &message}},

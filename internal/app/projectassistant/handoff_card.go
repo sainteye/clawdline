@@ -196,23 +196,23 @@ func afterRequest(request context.Context, check func(context.Context) error) fu
 	}
 }
 
-func commitHandoffAwareInput(ctx context.Context, r *Engine, bot pa.Bot, submission Submission, m Mutation) (pa.Receipt, error) {
-	repository, ok := resolveHandoffs(r.o.Handoffs)
+func (sc *submissionCoordinator) commitHandoffAwareInput(ctx context.Context, bot pa.Bot, submission Submission, m Mutation) (pa.Receipt, error) {
+	repository, ok := resolveHandoffs(sc.o.Handoffs)
 	if !ok && submission.Message.Handoff != nil {
 		return pa.Receipt{}, runtimeFailure(pa.Unsupported, "handoff_card")
 	}
 	if !ok || submission.Notice {
-		return r.mutate(ctx, bot, m)
+		return mutateBot(ctx, *sc.o, bot, m)
 	}
-	prepared, err := prepareMutation(ctx, r, bot, m)
+	prepared, err := prepareMutation(ctx, *sc.o, bot, m)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
 	return repository.CommitHandoffInput(ctx, prepared, submission.Message.Fence, submission.Message.Handoff)
 }
 
-func handoffForTurn(ctx context.Context, r *Engine, turn pa.Turn) (*pa.HandoffCard, error) {
-	repository, ok := resolveHandoffs(r.o.Handoffs)
+func handoffForTurn(ctx context.Context, explicit HandoffRepository, turn pa.Turn) (*pa.HandoffCard, error) {
+	repository, ok := resolveHandoffs(explicit)
 	if !ok || !mainChatTurn(turn) || turn.Room != nil {
 		return nil, nil
 	}

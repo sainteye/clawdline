@@ -206,7 +206,7 @@ func TestRuntimeRetainedCleanupRefusesNewMessageAsNotAccepted(t *testing.T) {
 		t.Fatalf("a message refused before admission was reported as %v", err)
 	}
 	cmd := pa.Command{Key: f.key, Operation: pa.SendOperation, IdempotencyKey: "two", ContentHash: strings.Repeat("a", 64)}
-	if receipt, e := f.r.replay(context.Background(), cmd, pa.SendOperation); e != nil || receipt != nil {
+	if receipt, e := replayCommand(context.Background(), f.r.o.Repository, cmd, pa.SendOperation); e != nil || receipt != nil {
 		t.Fatalf("a refused message left a receipt %+v %v", receipt, e)
 	}
 	if f.provider.count() != 1 {

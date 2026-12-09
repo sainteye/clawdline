@@ -38,7 +38,6 @@ internal/app/orchestrator/dispatchsvc/handoffs.go	Coordination.OpenHandoff	128	4
 internal/app/orchestrator/dispatchsvc/handoffs.go	Coordination.OpenSession	106	35
 internal/app/orchestrator/dispatchsvc/leases.go	Coordination.Acquire	139	35
 internal/app/orchestrator/dispatchsvc/spawn.go	Service.Spawn	122	28
-internal/app/projectassistant/routines.go	Engine.TickRoutines	113	30
 internal/app/terminals/stream.go	Watch.run	141	43
 internal/app/usage_overview.go	UsageLedger.Overview	150	39
 internal/app/work_units.go	FoldWorkUnit	166	52

@@ -10,5 +10,5 @@ func (f runtimeFacade) CheckHumanRoutine(ctx context.Context, bot pa.Bot, fence 
 	if err != nil {
 		return err
 	}
-	return r.CheckHumanRoutine(ctx, bot, fence)
+	return r.Routines.CheckHumanRoutine(ctx, bot, fence)
 }

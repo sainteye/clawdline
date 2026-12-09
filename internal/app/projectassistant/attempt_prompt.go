@@ -66,14 +66,14 @@ func attemptPrompt(s *attemptStart, filtered pa.ContextSnapshot) (string, *Sessi
 	return text, handoff, nil
 }
 
-func claimAttemptHandoff(ctx context.Context, r *Engine, s *attemptStart, handoff *SessionHandoff) error {
+func (ar *attemptRunner) claimAttemptHandoff(ctx context.Context, s *attemptStart, handoff *SessionHandoff) error {
 	if handoff == nil {
 		return runtimeFailure(pa.ContextStale, "handoff_native_opening")
 	}
 	if err := s.handoffCheck(ctx); err != nil {
 		return err
 	}
-	handoffs, ok := resolveHandoffs(r.o.Handoffs)
+	handoffs, ok := resolveHandoffs(ar.o.Handoffs)
 	if !ok {
 		return runtimeFailure(pa.Unsupported, "handoff_card")
 	}

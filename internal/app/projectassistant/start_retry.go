@@ -24,25 +24,25 @@ func (e *startNotRecorded) Unwrap() error { return e.err }
 // storage failure. After MaximumBotUnrecordedStartRetries it lets the turn
 // fail as before, so a write that keeps failing is seen. It reports whether
 // it took the turn. The caller holds a.mu.
-func retryUnrecordedStartLocked(r *Engine, a *runtimeActor, latest pa.Turn, err error) bool {
+func (ar *attemptRunner) retryUnrecordedStartLocked(a *runtimeActor, latest pa.Turn, err error) bool {
 	var notRecorded *startNotRecorded
 	if latest.State != pa.TurnQueued || !errors.As(err, &notRecorded) || a.lifetime.Err() != nil {
 		return false
 	}
-	r.mu.Lock()
-	tries := r.startRetries[latest.ID]
+	ar.mu.Lock()
+	tries := ar.startRetries[latest.ID]
 	if tries >= capacity.MaximumBotUnrecordedStartRetries {
-		delete(r.startRetries, latest.ID)
-		r.mu.Unlock()
+		delete(ar.startRetries, latest.ID)
+		ar.mu.Unlock()
 		return false
 	}
-	if r.startRetries == nil {
-		r.startRetries = map[string]int{}
+	if ar.startRetries == nil {
+		ar.startRetries = map[string]int{}
 	}
-	r.startRetries[latest.ID] = tries + 1
-	r.mu.Unlock()
+	ar.startRetries[latest.ID] = tries + 1
+	ar.mu.Unlock()
 	key := a.key
-	time.AfterFunc(steeringRetryDelay(r), func() { wakeBot(r, key) })
+	time.AfterFunc(steeringRetryDelay(*ar.o), func() { ar.collab.wakeBot(key) })
 	return true
 }
 
@@ -51,17 +51,17 @@ func retryUnrecordedStartLocked(r *Engine, a *runtimeActor, latest pa.Turn, err 
 // proved not to have started whose retry was recorded. A routine retry that
 // could not be recorded is not kept: the run ends failed, never replayed,
 // instead of staying running with no agent and holding the Bot's queue.
-func keptForRetryLocked(r *Engine, a *runtimeActor, latest pa.Turn, err error) bool {
-	if retryUnrecordedStartLocked(r, a, latest, err) {
+func (ar *attemptRunner) keptForRetryLocked(a *runtimeActor, latest pa.Turn, err error) bool {
+	if ar.retryUnrecordedStartLocked(a, latest, err) {
 		return true
 	}
-	retried, _ := retryRoutineNotStartedLocked(context.Background(), r, a, latest, err)
+	retried, _ := ar.routines.retryRoutineNotStartedLocked(context.Background(), a, latest, err)
 	return retried
 }
 
 // startRecorded forgets a turn's unrecorded start retries once it starts.
-func startRecorded(r *Engine, turnID string) {
-	r.mu.Lock()
-	delete(r.startRetries, turnID)
-	r.mu.Unlock()
+func (ar *attemptRunner) startRecorded(turnID string) {
+	ar.mu.Lock()
+	delete(ar.startRetries, turnID)
+	ar.mu.Unlock()
 }

@@ -692,7 +692,7 @@ func TestHostNativeMaintenanceHistoryKeepsIsolatedRoutineAvailable(t *testing.T)
 	if _, reserved, err := journal.Reserve(ctx, intent); !reserved || err != nil {
 		t.Fatal("could not stage a pending main history intent", reserved, err)
 	}
-	if err := f.h.engine.TickRoutines(ctx, bot.Key); err != nil {
+	if err := f.h.engine.Routines.TickRoutines(ctx, bot.Key); err != nil {
 		t.Fatal(err)
 	}
 	main.reply <- app.PromptResult{FinalText: "main done"}
