@@ -340,7 +340,7 @@ func (s *workCore) agentFinishItem(w http.ResponseWriter, r *http.Request, id st
 		refuse(withDetections(err, detections))
 		return
 	}
-	s.runtime.Broker.RunRecorded(r.Context(), changed.EffectIDs)
+	s.runtime.Broker.Actions.RunRecorded(r.Context(), changed.EffectIDs)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(answer)
 }

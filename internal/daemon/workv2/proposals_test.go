@@ -37,7 +37,7 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 		},
 	})
 	s := New(dir)
-	s.BindRuntime(Runtime{Store: st, Broker: b})
+	s.BindRuntime(Runtime{Store: st, Broker: daemonports.NewWorkBroker(b)})
 	fixture := newWorkFixture(t, dir, s)
 	ctx := context.Background()
 

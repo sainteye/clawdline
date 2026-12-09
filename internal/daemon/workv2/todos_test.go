@@ -63,13 +63,13 @@ func TestAPersonReadsASessionsTodosFromItsRow(t *testing.T) {
 	}}
 	actions := app.Actions{Inventory: app.Inventory{Process: todoProcesses{reading}}}
 	s := New(dir)
-	s.BindRuntime(Runtime{Store: st, Broker: orchestrator.New(orchestrator.Config{
+	s.BindRuntime(Runtime{Store: st, Broker: daemonports.NewWorkBroker(orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
-	}),
+	})),
 		FindSessionForRead: actions.FindForRead})
 	fixture := newWorkFixture(t, dir, s, testRoute("/v1/sessions/{id}/todos", httptransport.MustPolicyForRoute("/v1/sessions/"),
 		func(w http.ResponseWriter, r *http.Request) {
@@ -135,13 +135,13 @@ func TestASessionsTodosAreReadWithTheMachineToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(dir)
-	s.BindRuntime(Runtime{Store: st, Broker: orchestrator.New(orchestrator.Config{
+	s.BindRuntime(Runtime{Store: st, Broker: daemonports.NewWorkBroker(orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},
-	})})
+	}))})
 	fixture := newWorkFixture(t, dir, s, testRoute("/v1/orchestrator/sessions/{id}/todos", httptransport.MustPolicyForRoute("/v1/orchestrator/sessions/"),
 		func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet {

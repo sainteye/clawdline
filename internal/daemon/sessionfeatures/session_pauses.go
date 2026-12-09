@@ -75,7 +75,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 		if !daemonports.DecodeClosed(w, r, &body, "request_id", "requester_session_id", "target_session_id", "reason", "wake_condition") {
 			return
 		}
-		if _, err := s.runtime.Broker.LiveRootSession(ctx, body.Requester); err != nil {
+		if _, err := s.runtime.Broker.Sessions.LiveRootSession(ctx, body.Requester); err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
@@ -105,13 +105,13 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 	var row ledger.PauseRow
 	switch action {
 	case "observed", "safe", "resumed":
-		if _, err = s.runtime.Broker.LiveRootSession(ctx, body.Session); err != nil {
+		if _, err = s.runtime.Broker.Sessions.LiveRootSession(ctx, body.Session); err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		row, err = s.runtime.Broker.Beat.PauseReceipt(ctx, id, body.Session, action)
 	case "wake", "retry":
-		if _, err := s.runtime.Broker.LiveRootSession(ctx, body.Session); err != nil {
+		if _, err := s.runtime.Broker.Sessions.LiveRootSession(ctx, body.Session); err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}

@@ -196,7 +196,7 @@ func (s *workCore) agentTakeSessionTodo(w http.ResponseWriter, r *http.Request, 
 			"This daemon has no broker to say which Session owns that conversation; nothing was taken.")
 		return
 	}
-	if _, err := s.runtime.Broker.LiveRootCaller(r.Context(), conversation); err != nil {
+	if _, err := s.runtime.Broker.Actions.LiveRootCaller(r.Context(), conversation); err != nil {
 		release()
 		if ref, typed := err.(model.Refusal); typed {
 			if ref.RawMessage {
@@ -252,7 +252,7 @@ func (s *workCore) agentAddSessionTodos(w http.ResponseWriter, r *http.Request, 
 			"This daemon has no broker to say which Session owns that conversation; nothing was added.")
 		return
 	}
-	if _, err := s.runtime.Broker.LiveRootCaller(r.Context(), conversation); err != nil {
+	if _, err := s.runtime.Broker.Actions.LiveRootCaller(r.Context(), conversation); err != nil {
 		release()
 		if ref, typed := err.(model.Refusal); typed {
 			if ref.RawMessage {
@@ -509,7 +509,7 @@ func (s *workCore) relaySession(ctx context.Context, runID, sessionID, noRun, no
 		return nil, session.Session{}, &app.WorkError{Status: http.StatusServiceUnavailable, Code: "session_unresolved",
 			Message: "This daemon has no broker to say which Session owns that conversation; " + nothing + "."}
 	}
-	sess, err := s.runtime.Broker.LiveRootSession(ctx, sessionID)
+	sess, err := s.runtime.Broker.Actions.LiveRootSession(ctx, sessionID)
 	if err != nil {
 		if _, typed := err.(model.Refusal); !typed {
 			err = &app.WorkError{Status: http.StatusServiceUnavailable, Code: "session_unresolved",

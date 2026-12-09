@@ -63,7 +63,7 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 		},
 	})
 	s := New(dir)
-	s.BindRuntime(Runtime{Store: st, Broker: b})
+	s.BindRuntime(Runtime{Store: st, Broker: daemonports.NewWorkBroker(b)})
 	fixture := newWorkFixture(t, dir, s)
 	ctx := t.Context()
 	const conversation = "10000000-0000-4000-8000-000000000004"

@@ -3,6 +3,7 @@ package botsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -124,6 +125,9 @@ func RootBotSection(owner model.RootBotOwner) string {
 // RootAssignmentsForTerminals returns the latest launch recorded for each
 // requested terminal. Callers still need to match the live process.
 func RootAssignmentsForTerminals(ctx context.Context, journal RootAssignmentJournal, terminals []string) ([]model.RootAssignment, error) {
+	if journal == nil {
+		return nil, model.StoreError(errors.New("root assignment store unavailable"))
+	}
 	rows, err := journal.LatestRootAssignmentsForTerminals(ctx, terminals)
 	if err != nil {
 		return nil, model.StoreError(err)

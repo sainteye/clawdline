@@ -3,8 +3,11 @@ package botsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -61,5 +64,16 @@ func TestIsLowercaseUUID(t *testing.T) {
 		if got := isLowercaseUUID(tc.in); got != tc.want {
 			t.Errorf("isLowercaseUUID(%q) = %v, want %v", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestRootAssignmentsForTerminalsNilJournalReturnsStoreError(t *testing.T) {
+	_, err := RootAssignmentsForTerminals(context.Background(), nil, []string{"%1"})
+	if err == nil {
+		t.Fatal("expected store error for nil journal")
+	}
+	var ref model.Refusal
+	if !errors.As(err, &ref) || ref.Status == 0 {
+		t.Fatalf("expected typed model.Refusal store error, got %v", err)
 	}
 }

@@ -83,8 +83,9 @@ func cloudStandIn(t *testing.T) *standIn {
 	svc := New(Options{StateDir: state})
 	runs := &app.Runs{Store: st}
 	svc.BindRuntime(daemonports.ScheduleRuntime{
-		Store:  st,
-		Broker: broker,
+		Store:           st,
+		Broker:          broker.Dispatch,
+		ProductLanguage: broker.Host.ProductLanguage,
 		Places: func(context.Context) []appschedules.SchedulePlace {
 			return []appschedules.SchedulePlace{{ID: place, Label: "clawdline-go", Path: project}}
 		},

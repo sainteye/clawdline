@@ -37,7 +37,7 @@ func newDeliveryFixture(t *testing.T) (*deliveryFixture, session.Session) {
 	broker.Host.Live = func(context.Context) []session.Session { return []session.Session{row} }
 	f := &deliveryFixture{Service: New(), store: st, broker: broker}
 	f.BindRuntime(daemonports.SessionLifecycleRuntime{
-		Store: st, Broker: broker, WorkViewerChanged: func() {},
+		Store: st, Broker: daemonports.NewSessionLifecycleBroker(broker), WorkViewerChanged: func() {},
 		OpenDeliveredTodos: app.NewWorkSystemV2WithRepository(daemonports.NewWorkV2Repository(st)).OpenDeliveredTodos,
 	})
 	handler, gate := mountRoute(t, "/v1/orchestrator/sessions/", httptransport.MustPolicyForRoute("/v1/orchestrator/sessions/"),

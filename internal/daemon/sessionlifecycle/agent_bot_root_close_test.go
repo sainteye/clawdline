@@ -170,7 +170,7 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, model.Roo
 	}
 	work := workv2.New(f.broker.Ledger.Dir)
 	work.BindRuntime(daemonports.WorkRuntime{
-		Store: f.store, Broker: f.broker, Reading: f.runtime.Reading,
+		Store: f.store, Broker: daemonports.NewWorkBroker(f.broker), Reading: f.runtime.Reading,
 		Close: daemonports.WorkCloseRuntime{
 			AuditClose: f.AuditClose,
 			CloseAudited: func(ctx context.Context, actor string, row session.Session) (session.Session, error) {

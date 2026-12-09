@@ -233,11 +233,7 @@ func (s *workCore) assignWorkV2NewSession(ctx context.Context, id, actor, epicOw
 	if err != nil {
 		return app.WorkV2View{}, err
 	}
-	openRoot := s.openRootAssignment
-	if openRoot == nil {
-		openRoot = s.runtime.Broker.Coordination.OpenRootAssignment
-	}
-	ra, _, openErr := openRoot(ctx, requestID, brokerstate.RootAssignmentRequest{
+	ra, _, openErr := s.runtime.Broker.Coordination.OpenRootAssignment(ctx, requestID, brokerstate.RootAssignmentRequest{
 		RequestID: requestID, Assistant: assistant, Model: model, Persona: personaID, ProjectDir: item.Item.ProjectPath,
 		Label: item.Item.Title, Assignment: orchmodel.Assignment{
 			Objective: item.Item.Title, Scope: scope,

@@ -272,7 +272,7 @@ func (s *automaticClose) settleWorkAutoCloseReview(ctx context.Context, c workAu
 		link := orchestrator.AssistantWorkSnapshotOf(r).Link
 		code = "work_review_pending"
 		if s.workClose.reviewed(ctx, link, r.AssistantOwner.ContinueOnCompletion) {
-			code = s.ports.Broker.SettleIntegratedWorkReview(ctx, r)
+			code = s.ports.Broker.Actions.SettleIntegratedWorkReview(ctx, r)
 		}
 	}
 	if code != "" {
@@ -358,7 +358,7 @@ func (s *automaticClose) tryWorkAutoClose(ctx context.Context, c workAutoCloseCa
 	if c.explicit {
 		method = "scheduled"
 		if !c.root {
-			if err := s.ports.Broker.ClearBotChildClose(context.WithoutCancel(ctx), c.id, c.ready); err != nil {
+			if err := s.ports.Broker.Actions.ClearBotChildClose(context.WithoutCancel(ctx), c.id, c.ready); err != nil {
 				log.Printf("session auto-close: queued child receipt unavailable: %v", err)
 			}
 		}
@@ -430,7 +430,7 @@ func (s *automaticClose) workAutoCloseProof(ctx context.Context, c workAutoClose
 	if !c.explicit && !s.workClose.reviewed(ctx, botsvc.AssistantRootLink(a), false) {
 		return "work_report_dispatcher_pending"
 	}
-	return s.ports.Broker.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
+	return s.ports.Broker.Actions.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
 }
 
 // ChildCloseProof checks a child delivery against its current execution and latest run.
@@ -443,7 +443,7 @@ func (s *automaticClose) ChildCloseProof(ctx context.Context, r brokerstate.Reco
 	if r.ReportedInputRevision != r.WorkInputRevision || run.Seq != 0 && !run.At.Before(reported.Truncate(time.Second)) {
 		return "work_report_superseded"
 	}
-	return s.ports.Broker.ProveWorkAutoCloseChild(ctx, r)
+	return s.ports.Broker.Actions.ProveWorkAutoCloseChild(ctx, r)
 }
 
 // RootCloseReport resolves the report that still belongs to a Root assignment.
@@ -493,7 +493,7 @@ func (s *automaticClose) workAutoCloseRefused(ctx context.Context, c workAutoClo
 			if c.root {
 				err = botsvc.ChangeRootCloseRequest(outcome, s.ports.Broker.Ledger.RootSweepJournal(), s.ports.Broker.Ledger.Now, c.id, c.reportID, nil)
 			} else {
-				err = s.ports.Broker.ClearBotChildClose(outcome, c.id, c.ready)
+				err = s.ports.Broker.Actions.ClearBotChildClose(outcome, c.id, c.ready)
 			}
 			if err != nil {
 				log.Printf("session auto-close: superseded request could not be cleared: %v", err)

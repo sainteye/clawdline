@@ -148,9 +148,9 @@ func newCloseFixture(t *testing.T) *closeFixture {
 	}
 	broker.Host.Live = func(ctx context.Context) []session.Session { return read(ctx).Sessions }
 	work := workv2.New(broker.Ledger.Dir)
-	work.BindRuntime(daemonports.WorkRuntime{Store: st, Broker: broker})
+	work.BindRuntime(daemonports.WorkRuntime{Store: st, Broker: daemonports.NewWorkBroker(broker)})
 	f.BindRuntime(daemonports.SessionLifecycleRuntime{
-		Store: st, Broker: broker, FreshReading: read, Reading: read,
+		Store: st, Broker: daemonports.NewSessionLifecycleBroker(broker), FreshReading: read, Reading: read,
 		CloseEvidence: func(_ context.Context, _ session.Inventory, id string) (daemonports.SessionCloseEvidence, bool) {
 			return f.evidence, id == f.row.ID
 		},

@@ -68,7 +68,7 @@ func (a *sessionLifecycleAssembly) runtime() daemonports.SessionLifecycleRuntime
 		LiveOf:    daemonports.SessionLive,
 	}
 	if broker := a.host.brokerHandle(); broker != nil {
-		rt.Broker = broker
+		rt.Broker = daemonports.NewSessionLifecycleBroker(broker)
 	}
 	if src := a.host.sessionProviders().ReadingSource(); src != nil {
 		rt.RecentReading = src.ScannedWithin

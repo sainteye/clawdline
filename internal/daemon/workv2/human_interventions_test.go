@@ -174,7 +174,7 @@ func humanInterventionTestServer(t *testing.T) (*noteFixture, string, string) {
 		Sessions: []session.Session{target}, Complete: true, Provenance: "ps", Sources: map[string]bool{"ps": true},
 	}}}}
 	service := New(dir)
-	service.BindRuntime(Runtime{Store: st, Broker: broker, FindSession: actions.Find, ProductLanguage: func() string { return "en" }})
+	service.BindRuntime(Runtime{Store: st, Broker: daemonports.NewWorkBroker(broker), FindSession: actions.Find, ProductLanguage: func() string { return "en" }})
 	handler := workwire.New(workwire.Routes{
 		RoutePath:          httptransport.RoutePath,
 		WriteRefusal:       httptransport.WriteRefusal,

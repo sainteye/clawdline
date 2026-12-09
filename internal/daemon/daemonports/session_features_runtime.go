@@ -10,9 +10,63 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
+
+// SessionFeatureLedger is the narrow task-ledger read surface used by session features.
+type SessionFeatureLedger interface {
+	Record(context.Context, string) (brokerstate.Record, string, error)
+	Records(context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
+}
+
+// SessionFeatureCoordination is the narrow handoff and assignment surface used by session features.
+type SessionFeatureCoordination interface {
+	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
+	MilestoneHandoffForLine(context.Context, string) (brokerstate.Handoff, bool)
+	NameHandoff(context.Context, string, string) (brokerstate.Handoff, bool, error)
+	Handoffs(context.Context) ([]brokerstate.Handoff, error)
+}
+
+// SessionFeatureBeat is the narrow pause-coordination surface used by session features.
+type SessionFeatureBeat interface {
+	RequestPause(context.Context, beatsvc.PauseRequest) (ledger.PauseRow, error)
+	PauseReceipt(context.Context, string, string, string) (ledger.PauseRow, error)
+	WakePause(context.Context, string, string) (ledger.PauseRow, error)
+	RetryPauseDelivery(context.Context, string) (ledger.PauseRow, error)
+}
+
+// SessionFeatureSessions is the narrow live-session and effect-delivery surface used by session features.
+type SessionFeatureSessions interface {
+	LiveRootSession(context.Context, string) (session.Session, error)
+	RunRecorded(context.Context, []int64) []outboxsvc.Result
+}
+
+// SessionFeatureBroker scopes session features to the exact broker sub-services they use.
+type SessionFeatureBroker struct {
+	Ledger       SessionFeatureLedger
+	Coordination SessionFeatureCoordination
+	Beat         SessionFeatureBeat
+	Sessions     SessionFeatureSessions
+}
+
+// NewSessionFeatureBroker binds the narrow session-feature ports from a live Broker.
+func NewSessionFeatureBroker(b *orchestrator.Broker) *SessionFeatureBroker {
+	if b == nil {
+		return nil
+	}
+	return &SessionFeatureBroker{
+		Ledger:       b.Ledger,
+		Coordination: b.Coordination,
+		Beat:         b.Beat,
+		Sessions:     b,
+	}
+}
 
 // SessionNamingHost reads the provider-owned conversation and persists native titles.
 type SessionNamingHost interface {
@@ -43,7 +97,7 @@ type SessionFeatureList struct {
 // optional Session features. All callbacks are bound before serving requests.
 type SessionFeaturesRuntime struct {
 	Store               *store.Store
-	Broker              *orchestrator.Broker
+	Broker              *SessionFeatureBroker
 	OwnedHost           func(session.Assistant) SessionNamingHost
 	RecordPath          func(session.Session) string
 	OwnOverlay          func(context.Context, []ownrecords.Live) (ownrecords.Own, error)

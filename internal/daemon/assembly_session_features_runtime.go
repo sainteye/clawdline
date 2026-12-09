@@ -53,7 +53,7 @@ func (a *sessionLifecycleAssembly) featuresRuntime() daemonports.SessionFeatures
 		AvailableAssistants: a.projects.availableAssistants,
 	}
 	if broker := a.host.brokerHandle(); broker != nil {
-		rt.Broker = broker
+		rt.Broker = daemonports.NewSessionFeatureBroker(broker)
 	}
 	if icons := a.projects.icons(); icons != nil {
 		rt.ProjectLabel = icons.Label

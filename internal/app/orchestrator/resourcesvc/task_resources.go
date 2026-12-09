@@ -36,9 +36,14 @@ func (s *Service) Enable(stateDir string) error {
 	if err != nil {
 		return err
 	}
-	if st := s.store(); st.Receipts != nil && st.Resources != nil {
-		service.Store = managedResourceStore{ReceiptStore: st.Receipts, ResourceRepository: st.Resources}
+	if s.store == nil {
+		return errors.New("resource store unavailable")
 	}
+	st := s.store()
+	if st.Receipts == nil || st.Resources == nil {
+		return errors.New("resource store unavailable")
+	}
+	service.Store = managedResourceStore{ReceiptStore: st.Receipts, ResourceRepository: st.Resources}
 	service.Clock, service.Owner, service.OtherUsage = s.timing.Now, s.Owner, s.LegacyUsage
 	service.Uses = func(ctx context.Context, r taskresource.Resource) string {
 		return s.UsePresence(ctx, filepath.Join(service.FS.Path(), r.ID))

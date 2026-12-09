@@ -39,7 +39,7 @@ func testService(t *testing.T) (*Service, *orchestrator.Broker) {
 		},
 	})
 	svc := New(Options{StateDir: dir})
-	svc.BindRuntime(Runtime{Store: st, Broker: broker})
+	svc.BindRuntime(Runtime{Store: st, Broker: daemonports.NewSessionFeatureBroker(broker)})
 	return svc, broker
 }
 

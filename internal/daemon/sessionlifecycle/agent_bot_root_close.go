@@ -108,7 +108,7 @@ func (s *Service) explicitBotRootCloseProof(ctx context.Context, a model.RootAss
 	if id == "" {
 		id = "legacy:" + strconv.FormatInt(delivery.Seq, 10)
 	}
-	return id, s.runtime.Broker.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
+	return id, s.runtime.Broker.Close.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
 }
 
 func botCloseAuditRefusal(audit agentCloseAudit) *botsvc.BotRootCloseRefusal {
@@ -188,7 +188,7 @@ func (s *Service) CloseBotChild(ctx context.Context, r brokerstate.Record) error
 		if code := s.explicitChildCloseProof(ctx, r, audit.Target); code != "" {
 			return &botsvc.BotRootCloseRefusal{Code: "close_blocked", Field: code}
 		}
-		if err := s.runtime.Broker.RequestBotChildClose(ctx, r); err != nil {
+		if err := s.runtime.Broker.Close.RequestBotChildClose(ctx, r); err != nil {
 			return err
 		}
 		s.runtime.WorkViewerChanged()

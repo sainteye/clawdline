@@ -163,7 +163,7 @@ func (a *workAssembly) runtime() daemonports.WorkRuntime {
 		rt.RunIntent = a.ext.sessionFeatures.RunIntent
 	}
 	if broker := a.host.brokerHandle(); broker != nil {
-		rt.Broker = broker
+		rt.Broker = daemonports.NewWorkBroker(broker)
 	}
 	return rt
 }

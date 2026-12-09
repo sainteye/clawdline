@@ -4,22 +4,22 @@ import (
 	"context"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // ScheduleRuntime is what the schedules feature module needs from the running
-// daemon: its store, its broker, and the person-facing callbacks the schedule
-// book reports through. internal/daemon/schedules owns the routes and clock.
+// daemon: its store, its narrow dispatch broker, product language reader, and
+// the person-facing callbacks the schedule book reports through.
 type ScheduleRuntime struct {
-	Store    *store.Store
-	Broker   *orchestrator.Broker
-	Places   func(ctx context.Context) []schedules.SchedulePlace
-	Audit    func(event string, fields map[string]string)
-	Notify   func(ctx context.Context, title, body, tag string)
-	RelayRun func(ctx context.Context, id string) (*work.Run, error)
+	Store           *store.Store
+	Broker          schedules.ScheduleBroker
+	ProductLanguage func() string
+	Places          func(ctx context.Context) []schedules.SchedulePlace
+	Audit           func(event string, fields map[string]string)
+	Notify          func(ctx context.Context, title, body, tag string)
+	RelayRun        func(ctx context.Context, id string) (*work.Run, error)
 }
 
 // ScheduleService is the narrow bridge between the extracted schedules module

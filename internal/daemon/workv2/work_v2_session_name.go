@@ -56,7 +56,7 @@ func (s *workCore) agentNameItemSession(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var display *string
-	if live, err := s.runtime.Broker.LiveRootSession(r.Context(), owner); err == nil {
+	if live, err := s.runtime.Broker.Actions.LiveRootSession(r.Context(), owner); err == nil {
 		shown := s.runtime.SessionDisplayLabel(r.Context(), live)
 		display = &shown
 	}

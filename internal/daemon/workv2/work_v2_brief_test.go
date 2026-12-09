@@ -9,6 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -34,18 +35,21 @@ func TestBoardAssignmentDeliversDesignGuidanceToANewRoot(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			s, p, v := newAssignedRouteFixture(t, session.StateIdle)
 			var opened brokerstate.RootAssignmentRequest
-			s.openRootAssignment = func(_ context.Context, _ string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error) {
-				opened = req
-				raw, err := json.Marshal(map[string]any{
-					"id":       "10000000-0000-4000-8000-000000000021",
-					"state":    model.AssignmentAwaitingDialog,
-					"executor": map[string]string{"terminal_id": p.s.ID},
-				})
-				if err != nil {
-					return model.RootAssignment{}, false, err
-				}
-				var a model.RootAssignment
-				return a, false, json.Unmarshal(raw, &a)
+			s.runtime.Broker.Coordination = stubWorkCoordination{
+				WorkCoordination: s.runtime.Broker.Coordination,
+				onOpen: func(_ context.Context, _ string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error) {
+					opened = req
+					raw, err := json.Marshal(map[string]any{
+						"id":       "10000000-0000-4000-8000-000000000021",
+						"state":    model.AssignmentAwaitingDialog,
+						"executor": map[string]string{"terminal_id": p.s.ID},
+					})
+					if err != nil {
+						return model.RootAssignment{}, false, err
+					}
+					var a model.RootAssignment
+					return a, false, json.Unmarshal(raw, &a)
+				},
 			}
 			ctx := context.Background()
 			item, err := s.workV2().Create(ctx, app.NewWorkV2{
@@ -70,4 +74,13 @@ func TestBoardAssignmentDeliversDesignGuidanceToANewRoot(t *testing.T) {
 			}
 		})
 	}
+}
+
+type stubWorkCoordination struct {
+	daemonports.WorkCoordination
+	onOpen func(context.Context, string, brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error)
+}
+
+func (s stubWorkCoordination) OpenRootAssignment(ctx context.Context, requestID string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error) {
+	return s.onOpen(ctx, requestID, req)
 }
