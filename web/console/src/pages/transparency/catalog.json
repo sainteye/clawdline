@@ -184,7 +184,7 @@
         },
         {
           "path": "internal/daemon/assembly_projects_ops.go",
-          "symbol": "memoryLaunchText"
+          "symbol": "projectsAssembly.memoryLaunchText"
         }
       ],
       "original": [
@@ -5854,7 +5854,7 @@
     "internal/daemon/antigravity/antigravity_project_owner.go": "b9e77bae0c6c983414db288ad0410efc99a1beadd8fc5f59b806e98ede9a0728",
     "internal/daemon/antigravity/antigravity_runtime.go": "a25cef04258329a7488352492fff45eb63280a2613288b28020e6ff33e8f67da",
     "internal/daemon/antigravity/grok_owned.go": "df014834080af412abb969288bf68c51f0e9f6f0a58dc2caaff0c4aff6734dd7",
-    "internal/daemon/assembly_projects_ops.go": "5c4b6c8cd9330379ce2b124377d2930824510bb66208b6de1be809bd4dbcce64",
+    "internal/daemon/assembly_projects_ops.go": "cd4835c3dca1953aaadd44a412249195d3e67ae04d11dd9ce450bfcd6b0a97ec",
     "internal/daemon/configops/integration_settings.go": "2fa45809cee3ad244eec502906cb54d9c759373ba41bcac2212d74e1a38dd0b0",
     "internal/daemon/orchestratorhttp/coordinator.go": "93f1c0a37b585487c419c5c471186a96ff0eed9da0b5a1501294d30f2a181242",
     "internal/daemon/orchestratorhttp/workflow_launch.go": "de25690905c1ab4751e9e52b54200fe6bd5f2dbb9176300928d7e4af41c85c57",

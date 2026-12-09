@@ -73,6 +73,20 @@ func progressEvent(note ledger.BrokerNote) contract.BrokerProgressEvent {
 	return contract.BrokerProgressEvent{Seq: note.Seq, TaskID: note.TaskID, Note: note.Note, At: note.At.Unix()}
 }
 
+// daemonHost exposes live Server handles to domain assemblers without coupling
+// assembler methods to *Server.
+type daemonHost interface {
+	config() config.Config
+	storeHandle() *store.Store
+	brokerHandle() *orchestrator.Broker
+	httpServer() *httptransport.Server
+	sessionProviders() *daemonports.SessionProviders
+	lifecycleSvc() daemonports.SessionLifecycleService
+	subagents() daemonports.SubagentsPort
+	bootIDFunc() daemonports.BootIDFunc
+	desktopCapsFunc() daemonports.DesktopCapabilitiesFunc
+}
+
 // Server owns the daemon runtime and its HTTP transport.
 type Server struct {
 	*httptransport.Server
@@ -86,6 +100,13 @@ type Server struct {
 	bootID              daemonports.BootIDFunc
 	desktopCapabilities daemonports.DesktopCapabilitiesFunc
 	ext                 *featureBindings
+	sessions            *sessionAssembly
+	sessionLifecycle    *sessionLifecycleAssembly
+	work                *workAssembly
+	orchestrator        *orchestratorAssembly
+	projects            *projectsAssembly
+	configCloud         *configCloudAssembly
+	integrations        *integrationsAssembly
 	background          context.Context
 	cancelBackground    context.CancelFunc
 	closeOnce           sync.Once
@@ -125,10 +146,54 @@ func newAssembly(cfg config.Config, bindings *featureBindings) (*Server, error) 
 	}
 	background, cancel := context.WithCancel(context.Background())
 	bindings.runs = &app.Runs{Store: st}
-	return &Server{
+	srv := &Server{
 		cfg: cfg, store: st, ext: bindings, SessionProviders: bindings.sessions.Providers(),
 		background: background, cancelBackground: cancel,
-	}, nil
+	}
+	sessions := &sessionAssembly{host: srv, ext: bindings}
+	lifecycle := &sessionLifecycleAssembly{host: srv, ext: bindings}
+	work := &workAssembly{host: srv, ext: bindings}
+	orch := &orchestratorAssembly{host: srv, ext: bindings}
+	proj := &projectsAssembly{host: srv, ext: bindings}
+	cfgCloud := &configCloudAssembly{host: srv, ext: bindings}
+	integ := &integrationsAssembly{host: srv, ext: bindings}
+
+	sessions.lifecycle, sessions.work, sessions.orchestrator = lifecycle, work, orch
+	sessions.projects, sessions.configCloud, sessions.integrations = proj, cfgCloud, integ
+
+	lifecycle.sessions, lifecycle.work, lifecycle.orchestrator = sessions, work, orch
+	lifecycle.projects, lifecycle.configCloud, lifecycle.integrations = proj, cfgCloud, integ
+
+	work.sessions, work.lifecycle, work.orchestrator = sessions, lifecycle, orch
+	work.projects, work.configCloud, work.integrations = proj, cfgCloud, integ
+
+	orch.sessions, orch.lifecycle, orch.work = sessions, lifecycle, work
+	orch.projects, orch.configCloud, orch.integrations = proj, cfgCloud, integ
+
+	proj.sessions, proj.lifecycle, proj.work = sessions, lifecycle, work
+	proj.orchestrator, proj.configCloud, proj.integrations = orch, cfgCloud, integ
+
+	cfgCloud.sessions, cfgCloud.lifecycle, cfgCloud.work = sessions, lifecycle, work
+	cfgCloud.orchestrator, cfgCloud.projects, cfgCloud.integrations = orch, proj, integ
+
+	integ.sessions, integ.lifecycle, integ.work = sessions, lifecycle, work
+	integ.orchestrator, integ.projects, integ.configCloud = orch, proj, cfgCloud
+
+	srv.sessions, srv.sessionLifecycle, srv.work = sessions, lifecycle, work
+	srv.orchestrator, srv.projects, srv.configCloud, srv.integrations = orch, proj, cfgCloud, integ
+	return srv, nil
+}
+
+func (s *Server) config() config.Config                             { return s.cfg }
+func (s *Server) storeHandle() *store.Store                         { return s.store }
+func (s *Server) brokerHandle() *orchestrator.Broker                { return s.broker }
+func (s *Server) httpServer() *httptransport.Server                 { return s.Server }
+func (s *Server) sessionProviders() *daemonports.SessionProviders   { return s.SessionProviders }
+func (s *Server) lifecycleSvc() daemonports.SessionLifecycleService { return s.lifecycle }
+func (s *Server) subagents() daemonports.SubagentsPort              { return s.agents }
+func (s *Server) bootIDFunc() daemonports.BootIDFunc                { return s.bootID }
+func (s *Server) desktopCapsFunc() daemonports.DesktopCapabilitiesFunc {
+	return s.desktopCapabilities
 }
 
 // BackgroundContext ends when the daemon starts closing.
@@ -137,16 +202,27 @@ func (s *Server) BackgroundContext() context.Context { return s.background }
 // Close stops the daemon's workers and modules before closing their shared store.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
-		s.cancelBackground()
-		moduleErr := s.Server.Close()
+		if s.cancelBackground != nil {
+			s.cancelBackground()
+		}
+		var moduleErr error
+		if s.Server != nil {
+			moduleErr = s.Server.Close()
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		graphErr := StopCodeGraph(s, ctx)
-		if graphErr != nil {
-			graphErr = fmt.Errorf("codegraph: shutdown cleanup did not finish: %w", graphErr)
+		var graphErr error
+		if s.ext != nil && s.ext.projectsOps != nil {
+			graphErr = s.ext.projectsOps.StopCodeGraph(ctx)
+			if graphErr != nil {
+				graphErr = fmt.Errorf("codegraph: shutdown cleanup did not finish: %w", graphErr)
+			}
+			s.ext.projectsOps.StopGitHub()
 		}
-		StopGitHub(s)
-		resourceErr := CloseTaskResources(s)
+		var resourceErr error
+		if s.orchestrator != nil {
+			resourceErr = s.orchestrator.closeTaskResources()
+		}
 		var storeErr error
 		if s.store != nil {
 			storeErr = s.store.Close()
@@ -175,29 +251,25 @@ func (srv *Server) configureInventory() {
 		Agents:   srv.agents,
 	}
 
-	if ag := antigravityService(srv); ag != nil {
-		ag.BindTerminals(processes, identity, hosts)
-		hosts = append(hosts, ag.Terminal())
+	if srv.ext != nil && srv.ext.antigravity != nil {
+		srv.ext.antigravity.BindTerminals(processes, identity, hosts)
+		hosts = append(hosts, srv.ext.antigravity.Terminal())
 	}
 	inventory.Terminals = hosts
-	inventory.SquadRole = func(ctx context.Context, row session.Session) string {
-		return sessionSquadRole(srv, ctx, row)
-	}
+	inventory.SquadRole = srv.integrations.sessionSquadRole
 	isolated := config.Isolated()
 	inventory.DiscoverExternal = func() bool {
 		if isolated {
 			// A live process can name an open rollout outside the provider home.
 			return false
 		}
-		v, err := settingsFile(srv).Read()
+		v, err := daemonports.SettingsFile(cfg.Dir).Read()
 		// An unreadable preference must not broaden discovery.
 		return err == nil && v.SessionAutoDiscovery()
 	}
 	srv.ConfigureInventory(inventory)
 	if srv.agents != nil {
-		srv.agents.SetRecord(func(item session.Session) string {
-			return recordPath(srv, item)
-		})
+		srv.agents.SetRecord(srv.sessions.recordPath)
 	}
 	inventoryBackoffMax := time.Duration(httptransport.CapacityLimit(capacity.CacheSessionInventory)) * time.Second
 	inventoryBackoffFirst := min(app.ScreenBackoffFirst, inventoryBackoffMax)
@@ -219,7 +291,7 @@ func (srv *Server) configureInventory() {
 	})
 	// The iTerm2 scan switch follows the settings file from the first
 	// reading on; a write that names it moves it again (settings.go).
-	if v, err := settingsFile(srv).Read(); err == nil {
+	if v, err := daemonports.SettingsFile(cfg.Dir).Read(); err == nil {
 		daemonports.ApplyITermScan(v)
 	} else {
 		terminal.SetITermIntegration(false)
@@ -235,7 +307,9 @@ func (srv *Server) configureInventory() {
 	})
 	inventory.Held.SetLimits(httptransport.CapacityLimit(capacity.ScreensCaptureSlots),
 		httptransport.CapacityLimit(capacity.CacheTerminalScreens))
-	setSubagentLimit(srv, httptransport.CapacityLimit(capacity.CacheBackgroundAgents))
+	if srv.agents != nil {
+		srv.agents.SetLimit(httptransport.CapacityLimit(capacity.CacheBackgroundAgents))
+	}
 	inventory.Activity.SetLimit(httptransport.CapacityLimit(capacity.SessionsActivityReads))
 	if h, ok := inventory.Identity.(*transcript.Host); ok {
 		h.Titles().SetLimit(httptransport.CapacityLimit(capacity.CacheTranscriptTitles))
@@ -250,7 +324,7 @@ func (s *Server) StartScheduler(ctx context.Context) {
 
 func (s *Server) Serve(ln net.Listener) error {
 	// The serving lifetime owns the bounded reclaim worker.
-	if screens := s.sessionScreens(); screens != nil {
+	if screens := s.sessions.screens(); screens != nil {
 		ctx, cancel := context.WithTimeout(s.background, 30*time.Second)
 		done := make(chan struct{})
 		go func() {
@@ -262,12 +336,4 @@ func (s *Server) Serve(ln net.Listener) error {
 		defer func() { cancel(); <-done }()
 	}
 	return s.Server.Serve(ln)
-}
-
-func (s *Server) reading(ctx context.Context) session.Inventory {
-	return s.SessionProviders.Reading(ctx)
-}
-
-func (s *Server) freshReading(ctx context.Context) session.Inventory {
-	return s.SessionProviders.FreshReading(ctx)
 }

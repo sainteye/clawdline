@@ -6,74 +6,47 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
-	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func withOwnSessionTitles(s *Server, base ownrecords.Snapshot, now time.Time) ownrecords.Snapshot {
-	if project := sessionFeaturesHooks(s).WithOwnTitles; project != nil {
-		return project(base, now)
+func (a *sessionLifecycleAssembly) withOwnTitles(base ownrecords.Snapshot, now time.Time) ownrecords.Snapshot {
+	if a.ext != nil && a.ext.sessionFeatures.WithOwnTitles != nil {
+		return a.ext.sessionFeatures.WithOwnTitles(base, now)
 	}
 	return base
 }
 
-func sessionDisplayLabel(s *Server, ctx context.Context, item session.Session) string {
-	if label := sessionFeaturesHooks(s).DisplayLabel; label != nil {
-		return label(ctx, item)
+func (a *sessionLifecycleAssembly) displayLabel(ctx context.Context, item session.Session) string {
+	if a.ext != nil && a.ext.sessionFeatures.DisplayLabel != nil {
+		return a.ext.sessionFeatures.DisplayLabel(ctx, item)
 	}
 	return daemonports.SessionRowLabel(item, ownrecords.Titles{}, "")
 }
 
-func publishedSessionLabel(s *Server, item session.Session) string {
-	if label := sessionFeaturesHooks(s).PublishedLabel; label != nil {
-		return label(item)
-	}
-	return ""
-}
-
-func promptSuggestion(s *Server, item session.Session, requested string, now time.Time) *contract.PromptSuggestion {
-	if suggest := sessionFeaturesHooks(s).PromptSuggestion; suggest != nil {
-		return suggest(item, requested, now)
-	}
-	return nil
-}
-
-func reloadPromptSuggestions(s *Server) {
-	if reload := sessionFeaturesHooks(s).ReloadPromptSuggestions; reload != nil {
-		reload()
+func (a *sessionLifecycleAssembly) reloadPromptSuggestions() {
+	if a.ext != nil && a.ext.sessionFeatures.ReloadPromptSuggestions != nil {
+		a.ext.sessionFeatures.ReloadPromptSuggestions()
 	}
 }
 
-func automaticOwnedTitle(s *Server, ctx context.Context, item session.Session) {
-	if title := sessionFeaturesHooks(s).AutomaticTitle; title != nil {
-		title(ctx, item)
+func (a *sessionLifecycleAssembly) nameUntitledHandoff(h brokerstate.Handoff) {
+	if a.ext != nil && a.ext.sessionFeatures.NameHandoff != nil {
+		a.ext.sessionFeatures.NameHandoff(h)
 	}
 }
 
-func nameUntitledHandoff(s *Server, h brokerstate.Handoff) {
-	if name := sessionFeaturesHooks(s).NameHandoff; name != nil {
-		name(h)
+func (a *sessionLifecycleAssembly) recapsOn() bool {
+	if a.ext == nil {
+		return false
 	}
-}
-
-// SessionRecapsOn reports whether the current machine settings enable Session recaps.
-func SessionRecapsOn(s *Server) bool {
-	h := sessionFeaturesHooks(s)
+	h := a.ext.sessionFeatures
 	return h.RecapFor != nil && h.RecapsOn != nil && h.RecapsOn()
 }
 
 // StartWaiting starts the Session waiting notification loop after the broker beat.
 func (s *Server) StartWaiting(ctx context.Context) {
-	if start := sessionFeaturesHooks(s).StartWaiting; start != nil {
-		go start(ctx)
+	if s.ext != nil && s.ext.sessionFeatures.StartWaiting != nil {
+		go s.ext.sessionFeatures.StartWaiting(ctx)
 	}
-}
-
-func waitTargets(s *Server, ctx context.Context, tasks []*ownrecords.Task, labels map[string]string,
-	places map[string]daemonports.HeavySlotPlace) ([]contract.SessionWaitTarget, int64) {
-	if targets := sessionFeaturesHooks(s).WaitTargets; targets != nil {
-		return targets(ctx, tasks, labels, places)
-	}
-	return nil, 0
 }

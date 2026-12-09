@@ -16,7 +16,6 @@ internal/adapters/transcript	LedgerState	49	100
 internal/app/orchestrator	Broker	68	341
 internal/app/orchestrator/brokerstate	Record	71	100
 internal/app/projectassistant	Service	40	105
-internal/daemon	Server	40	314
 internal/daemon/daemonports	SessionCoreRuntime	42	100
 internal/daemon/projectassistants	Service	90	100
 internal/daemon/sessions	Service	40	139

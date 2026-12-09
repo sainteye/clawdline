@@ -6,39 +6,31 @@ import (
 	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
-	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// ScheduleRuntime returns the store, broker and callbacks the schedules
-// module binds to after composition-root construction.
-func ScheduleRuntime(s *Server) daemonports.ScheduleRuntime {
-	rt := daemonports.ScheduleRuntime{
-		Store:  s.store,
-		Broker: s.broker,
+func (a *configCloudAssembly) scheduleRuntime() daemonports.ScheduleRuntime {
+	return daemonports.ScheduleRuntime{
+		Store:  a.host.storeHandle(),
+		Broker: a.host.brokerHandle(),
 		Places: func(ctx context.Context) []schedules.SchedulePlace {
-			list := listProjectPlaces(s, liveDirectories(s, ctx), 40)
+			list := a.projects.listProjectPlaces(a.projects.liveDirectories(ctx), 40)
 			out := make([]schedules.SchedulePlace, 0, len(list))
 			for _, p := range list {
 				out = append(out, schedules.SchedulePlace{ID: p.ID, Label: p.Label, Path: p.Path})
 			}
 			return out
 		},
-		Audit: func(event string, fields map[string]string) {
-			audit(s, event, fields)
-		},
+		Audit: a.audit,
 		Notify: func(ctx context.Context, title, body, tag string) {
-			if !notificationEnabled(s, "push_on_schedule_failure") {
+			if !a.notificationEnabled("push_on_schedule_failure") {
 				return
 			}
 			// A push that could not be sent is logged by the sender; the run
 			// it is about has already been decided and recorded.
-			_, _ = PushSend(s, ctx, title, body, "", tag, "")
+			_, _ = a.pushSend(ctx, title, body, "", tag, "")
 		},
-		RelayRun: func(ctx context.Context, id string) (*work.Run, error) {
-			return relayRun(s, ctx, id)
-		},
+		RelayRun: a.orchestrator.relayRun,
 	}
-	return rt
 }
 
 // StartScheduleWebhooks starts the schedules module's Cloud webhook delivery
@@ -54,7 +46,7 @@ func (s *Server) StartScheduleWebhooks(ctx context.Context, identity scheduleweb
 
 // scheduledConversation reports whether a finished scheduled run's
 // conversation resumes as an ordinary Session.
-func scheduledConversation(s *Server, ctx context.Context, dir, assistant, conversation string) bool {
-	return s.ext != nil && s.ext.schedules != nil &&
-		s.ext.schedules.ScheduledConversation(ctx, dir, assistant, conversation)
+func (a *configCloudAssembly) scheduledConversation(ctx context.Context, dir, assistant, conversation string) bool {
+	return a.ext != nil && a.ext.schedules != nil &&
+		a.ext.schedules.ScheduledConversation(ctx, dir, assistant, conversation)
 }

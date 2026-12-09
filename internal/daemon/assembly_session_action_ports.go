@@ -15,19 +15,24 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func recordRootClosure(s *Server, ctx context.Context, assignment string, closed session.Session, method string, forced bool) error {
-	forgetClosedBrowser(s, closed.ConversationID)
-	if assignment == "" || s.broker == nil {
+func (a *sessionAssembly) recordRootClosure(ctx context.Context, assignment string, closed session.Session, method string, forced bool) error {
+	if a.ext != nil && a.ext.browser != nil {
+		a.ext.browser.ForgetClosedSession(closed.ConversationID)
+	}
+	broker := a.host.brokerHandle()
+	if assignment == "" || broker == nil {
 		return nil
 	}
-	return s.broker.RecordRootClosure(context.WithoutCancel(ctx), assignment, closed, method, forced)
+	return broker.RecordRootClosure(context.WithoutCancel(ctx), assignment, closed, method, forced)
 }
 
 // An agent's audit and close are separate reads. A reused terminal must not
 // turn the earlier Root projection into a receipt for a later Session.
-func recordAuditedRootClosure(s *Server, ctx context.Context, audit daemonports.WorkCloseAudit, closed session.Session, method string) error {
+func (a *sessionAssembly) recordAuditedRootClosure(ctx context.Context, audit daemonports.WorkCloseAudit, closed session.Session, method string) error {
 	if audit.RootAssignment == "" {
-		forgetClosedBrowser(s, closed.ConversationID)
+		if a.ext != nil && a.ext.browser != nil {
+			a.ext.browser.ForgetClosedSession(closed.ConversationID)
+		}
 		return nil
 	}
 	before := audit.Target
@@ -37,7 +42,7 @@ func recordAuditedRootClosure(s *Server, ctx context.Context, audit daemonports.
 		(before.PID == 0 && before.ConversationID == "") {
 		return errors.New("closed Session changed since Root identity was audited")
 	}
-	return recordRootClosure(s, ctx, audit.RootAssignment, closed, method, false)
+	return a.recordRootClosure(ctx, audit.RootAssignment, closed, method, false)
 }
 
 // closeActions is actions for a person's close: a forced one first takes the
@@ -45,40 +50,42 @@ func recordAuditedRootClosure(s *Server, ctx context.Context, audit daemonports.
 // same operation the Board's own unassign route runs, in the person's name;
 // every one takes it off the items waiting on the person to deploy, and
 // stops the heavy commands it handed to the daemon once it is gone.
-func closeActions(s *Server, r *http.Request) app.Actions {
-	return closeActionsAs(s, httptransport.PersonPrincipal(r))
+func (a *sessionAssembly) closeActions(r *http.Request) app.Actions {
+	return a.closeActionsAs(httptransport.PersonPrincipal(r))
 }
 
 // closeActionsAs is closeActions in a named principal's name: a close carried
 // out later, when the request that asked for it is gone.
-func closeActionsAs(s *Server, actor string) app.Actions {
-	a := actions(s)
-	if s.store == nil {
-		return a
+func (a *sessionAssembly) closeActionsAs(actor string) app.Actions {
+	act := a.actions()
+	if a.host.storeHandle() == nil {
+		return act
 	}
-	a.ReleaseUnstarted = func(ctx context.Context, sess session.Session) error {
-		return releaseUnstarted(s, ctx, sess.ConversationID, actor)
+	act.ReleaseUnstarted = func(ctx context.Context, sess session.Session) error {
+		return a.releaseUnstarted(ctx, sess.ConversationID, actor)
 	}
-	a.ReleaseAwaitingDeploy = func(ctx context.Context, sess session.Session) error {
-		return releaseAwaitingDeploy(s, ctx, sess.ConversationID, actor)
+	act.ReleaseAwaitingDeploy = func(ctx context.Context, sess session.Session) error {
+		return a.releaseAwaitingDeploy(ctx, sess.ConversationID, actor)
 	}
-	a.StopHeavyCallbacks = func(ctx context.Context, sess session.Session) {
-		stopHeavyCallbacks(s, ctx, sess, actor)
+	act.StopHeavyCallbacks = func(ctx context.Context, sess session.Session) {
+		if lc := a.host.lifecycleSvc(); lc != nil {
+			lc.StopHeavyCallbacks(ctx, sess, actor)
+		}
 	}
-	return a
+	return act
 }
 
 // releaseAwaitingDeploy takes the conversation off every Board item it owns
 // that waits on the person to deploy it, keeping that decision open. An item
 // already released answers item_unassigned and is skipped, so a retried close
 // goes on from where the first stopped.
-func releaseAwaitingDeploy(s *Server, ctx context.Context, conversation, actor string) error {
-	items, err := sessionstore.New(s.store.DB()).DeployingAwaitingPersonItems(ctx, conversation)
+func (a *sessionAssembly) releaseAwaitingDeploy(ctx context.Context, conversation, actor string) error {
+	items, err := sessionstore.New(a.host.storeHandle().DB()).DeployingAwaitingPersonItems(ctx, conversation)
 	if err != nil {
 		return err
 	}
 	for _, item := range items {
-		_, err := workV2(s).ReleaseAtClose(ctx, item.ID, item.Version, actor)
+		_, err := a.work.workV2().ReleaseAtClose(ctx, item.ID, item.Version, actor)
 		var refused *app.WorkError
 		if errors.As(err, &refused) && refused.Code == "item_unassigned" {
 			continue
@@ -95,13 +102,13 @@ func releaseAwaitingDeploy(s *Server, ctx context.Context, conversation, actor s
 // longer this close's to release: the first answers item_unassigned, and the
 // second is not in the list, so a retried close after a partial release goes
 // on from where the first stopped.
-func releaseUnstarted(s *Server, ctx context.Context, conversation, actor string) error {
-	items, err := sessionstore.New(s.store.DB()).UnstartedBoardItems(ctx, conversation)
+func (a *sessionAssembly) releaseUnstarted(ctx context.Context, conversation, actor string) error {
+	items, err := sessionstore.New(a.host.storeHandle().DB()).UnstartedBoardItems(ctx, conversation)
 	if err != nil {
 		return err
 	}
 	for _, item := range items {
-		_, err := workV2(s).Unassign(ctx, item.ID, item.Version, actor, nil)
+		_, err := a.work.workV2().Unassign(ctx, item.ID, item.Version, actor, nil)
 		var refused *app.WorkError
 		if errors.As(err, &refused) && refused.Code == "item_unassigned" {
 			continue
@@ -120,13 +127,14 @@ func releaseUnstarted(s *Server, ctx context.Context, conversation, actor string
 // conversation is theirs again. That last one is written to the store now
 // rather than left to the beat to infer from two readings
 // (orchestrator/linger.go).
-func personWrote(s *Server, ctx context.Context, r *http.Request, sent session.Session, text string) {
-	heardFrom(s, sent)
-	issueRun(s, ctx, r, sent, text)
-	if s.broker == nil {
+func (a *sessionAssembly) personWrote(ctx context.Context, r *http.Request, sent session.Session, text string) {
+	a.work.heardFrom(sent)
+	a.orchestrator.issueRun(ctx, r, sent, text)
+	broker := a.host.brokerHandle()
+	if broker == nil {
 		return
 	}
-	if _, err := s.broker.KeepAfterPersonMessage(ctx, sent.ID); err != nil {
+	if _, err := broker.KeepAfterPersonMessage(ctx, sent.ID); err != nil {
 		log.Printf("send: the pending close of %s could not be given up: %v", sent.ID, err)
 	}
 }
@@ -137,8 +145,8 @@ type processPin struct {
 	rootAssignment string
 }
 
-func closeEvidence(s *Server, w http.ResponseWriter, ctx context.Context, id, expected string, force bool, pin *processPin) bool {
-	svc := s.sessionService()
+func (a *sessionAssembly) closeEvidence(w http.ResponseWriter, ctx context.Context, id, expected string, force bool, pin *processPin) bool {
+	svc := a.service()
 	if svc == nil {
 		httptransport.WriteRefusal(w, http.StatusConflict, "close_inventory_unavailable", "A fresh Session inventory did not complete. Try again after the next scan.")
 		return false
@@ -150,9 +158,17 @@ func closeEvidence(s *Server, w http.ResponseWriter, ctx context.Context, id, ex
 	return ok
 }
 
-func actions(s *Server) app.Actions {
-	if svc := s.sessionService(); svc != nil {
+func (a *sessionAssembly) actions() app.Actions {
+	if svc := a.service(); svc != nil {
 		return svc.Actions()
 	}
-	return app.Actions{Store: s.store}
+	return app.Actions{Store: a.host.storeHandle()}
+}
+
+func (a *sessionAssembly) find(ctx context.Context, id string) (session.Session, error) {
+	return a.actions().Find(ctx, id)
+}
+
+func (a *sessionAssembly) findForRead(ctx context.Context, id string) (session.Session, error) {
+	return a.actions().FindForRead(ctx, id)
 }

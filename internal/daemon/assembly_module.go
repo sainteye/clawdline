@@ -2,49 +2,22 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func sessionFeaturesHooks(s *Server) *daemonports.SessionFeaturesHooks {
-	if s.ext == nil {
-		return &daemonports.SessionFeaturesHooks{}
-	}
-	return &s.ext.sessionFeatures
-}
-
-func workHooks(s *Server) *daemonports.WorkV2Hooks {
-	if s.ext == nil {
-		return &daemonports.WorkV2Hooks{}
-	}
-	return &s.ext.work
-}
-
-func configOpsHooks(s *Server) *daemonports.ConfigOpsHooks {
-	if s.ext == nil {
-		return &daemonports.ConfigOpsHooks{}
-	}
-	return &s.ext.configOps
-}
-
 // StartVoiceWork provides the daemon lifetime to the registered voice worker.
 func (s *Server) StartVoiceWork(ctx context.Context) {
 	if s.ext != nil && s.ext.startVoiceWork != nil {
 		s.ext.startVoiceWork(ctx)
 	}
-}
-
-func browserService(s *Server) daemonports.BrowserService {
-	if s.ext == nil {
-		return nil
-	}
-	return s.ext.browser
 }
 
 // CloseComputer stops the computer driver if a ComputerService was wired.
@@ -57,39 +30,49 @@ func (s *Server) CloseComputer() error {
 
 var errSquadUnavailable = errors.New("squad runtime is not attached")
 
-// BindSquadRuntime attaches the daemon's squad callbacks before serving requests.
-func BindSquadRuntime(s *Server, runtime daemonports.SquadRuntime) {
-	s.ext.squad = runtime
-}
-
-func squadRuntime(s *Server) daemonports.SquadRuntime {
-	if s.ext == nil {
-		return nil
-	}
-	return s.ext.squad
-}
-
-func squadCatalog(s *Server, ctx context.Context) (squad.Catalog, error) {
-	if squad := squadRuntime(s); squad != nil {
-		return squad.Catalog(ctx)
+func (a *integrationsAssembly) squadCatalog(ctx context.Context) (squad.Catalog, error) {
+	if a.ext != nil && a.ext.squad != nil {
+		return a.ext.squad.Catalog(ctx)
 	}
 	return squad.Catalog{}, errSquadUnavailable
 }
 
-func squadListedPlaces(s *Server, ctx context.Context) []projects.Place {
-	return listProjectPlaces(s, liveDirectories(s, ctx), int(httptransport.CapacityLimit(capacity.SquadPlaceLookup)))
+func (a *integrationsAssembly) squadListedPlaces(ctx context.Context) []projects.Place {
+	return a.projects.listProjectPlaces(a.projects.liveDirectories(ctx), int(httptransport.CapacityLimit(capacity.SquadPlaceLookup)))
 }
 
-func squadAutoDispatchEnabled(s *Server, ctx context.Context) (bool, error) {
-	if squad := squadRuntime(s); squad != nil {
-		return squad.AutoDispatchEnabled(ctx)
+func (a *integrationsAssembly) squadAutoDispatchEnabled(ctx context.Context) (bool, error) {
+	if a.ext != nil && a.ext.squad != nil {
+		return a.ext.squad.AutoDispatchEnabled(ctx)
 	}
 	return false, errSquadUnavailable
 }
 
-func sessionSquadRole(s *Server, ctx context.Context, row session.Session) string {
-	if squad := squadRuntime(s); squad != nil {
-		return squad.SessionRole(ctx, row)
+func (a *integrationsAssembly) sessionSquadRole(ctx context.Context, row session.Session) string {
+	if a.ext != nil && a.ext.squad != nil {
+		return a.ext.squad.SessionRole(ctx, row)
 	}
 	return ""
+}
+
+func (a *integrationsAssembly) resolveSquadLaunch(ctx context.Context, personaID, projectPath string) (squad.LaunchSnapshot, error) {
+	if a.ext != nil && a.ext.squad != nil {
+		return a.ext.squad.ResolveLaunch(ctx, personaID, projectPath)
+	}
+	return squad.LaunchSnapshot{}, errSquadUnavailable
+}
+
+func (a *integrationsAssembly) resolveSquadSnapshot(ctx context.Context, personaID, projectPath string) (json.RawMessage, error) {
+	if a.ext != nil && a.ext.squad != nil {
+		return a.ext.squad.ResolveSnapshot(ctx, personaID, projectPath)
+	}
+	return nil, errSquadUnavailable
+}
+
+func (a *integrationsAssembly) requireSquadWorkActor(w http.ResponseWriter, r *http.Request, conversationID string) bool {
+	if a.ext != nil && a.ext.squad != nil {
+		return a.ext.squad.RequireWorkActor(w, r, conversationID)
+	}
+	httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The Session actor could not be checked.")
+	return false
 }
