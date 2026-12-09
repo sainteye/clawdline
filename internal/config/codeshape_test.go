@@ -118,11 +118,40 @@ func (s structSize) over() bool {
 	return s.fields > maxStructFields || s.methods > maxTypeMethods
 }
 
+type structLiteral struct {
+	ownFields         int
+	embedded          []rawTypeRef
+	fieldOnlyEmbedded []rawTypeRef
+}
+
 type structDeclaration struct {
 	literal  bool
-	fields   int
+	decls    []structLiteral
+	rawBases []rawTypeRef
+}
+
+type resolvedStructDeclaration struct {
+	decls    []resolvedStructLiteral
 	embedded []string
-	bases    []string
+}
+
+type resolvedStructLiteral struct {
+	ownFields         int
+	embedded          []string
+	fieldOnlyEmbedded []string
+}
+
+type fileImportTable struct {
+	named     map[string]string
+	unaliased []string
+	dot       []string
+}
+
+type rawTypeRef struct {
+	pkg     string
+	imports fileImportTable
+	impName string
+	name    string
 }
 
 // measureFunction counts the statements and branches in a body, including
@@ -169,11 +198,10 @@ func receiverTypeName(t ast.Expr) string {
 	return ""
 }
 
-// peelTypeExpr unwraps parens, variadic ellipsis, pointer stars, and generic
-// instantiation brackets from a type expression. When the underlying type is an
-// unqualified local identifier, it returns that name, whether any `*` was seen,
-// and any generic type argument expressions.
-func peelTypeExpr(t ast.Expr) (name string, isPtr bool, typeArgs []ast.Expr) {
+// peelRefExpr unwraps parens, variadic ellipsis, pointer stars, and generic
+// instantiation brackets from a type expression. It recognizes both unqualified
+// local identifiers (impName == "") and package-qualified selectors (impName != "").
+func peelRefExpr(t ast.Expr) (impName, name string, isPtr bool, typeArgs []ast.Expr) {
 	for {
 		switch x := t.(type) {
 		case *ast.ParenExpr:
@@ -201,10 +229,27 @@ func peelTypeExpr(t ast.Expr) (name string, isPtr bool, typeArgs []ast.Expr) {
 		}
 		break
 	}
-	if id, ok := t.(*ast.Ident); ok {
-		return id.Name, isPtr, typeArgs
+	switch x := t.(type) {
+	case *ast.Ident:
+		return "", x.Name, isPtr, typeArgs
+	case *ast.SelectorExpr:
+		if pkgID, ok := x.X.(*ast.Ident); ok {
+			return pkgID.Name, x.Sel.Name, isPtr, typeArgs
+		}
 	}
-	return "", false, nil
+	return "", "", false, nil
+}
+
+// peelTypeExpr unwraps parens, variadic ellipsis, pointer stars, and generic
+// instantiation brackets from a type expression. When the underlying type is an
+// unqualified local identifier, it returns that name, whether any `*` was seen,
+// and any generic type argument expressions.
+func peelTypeExpr(t ast.Expr) (name string, isPtr bool, typeArgs []ast.Expr) {
+	impName, name, isPtr, typeArgs := peelRefExpr(t)
+	if impName != "" {
+		return "", false, nil
+	}
+	return name, isPtr, typeArgs
 }
 
 func typeParamNames(list *ast.FieldList) map[string]bool {
@@ -298,28 +343,120 @@ type genericInst struct {
 }
 
 type typeShapeCollector struct {
-	structs       map[string]structDeclaration
-	declaredTypes map[string]bool
-	methods       map[string]map[string]bool
-	aliases       map[string]string
-	ptrTypes      map[string]string
-	definedBases  map[string]string
-	genericTypes  map[string]genericTypeDef
-	typeSpecInsts map[string]genericInst
-	couplings     []paramCoupling
+	module          string
+	pkgNames        map[string]string
+	structs         map[string]structDeclaration
+	declaredTypes   map[string]bool
+	methods         map[string]map[string]bool
+	ifaceMethods    map[string]map[string]bool
+	ifaceEmbedded   map[string][]rawTypeRef
+	aliases         map[string]string
+	rawCrossAliases map[string]rawTypeRef
+	ptrTypes        map[string]string
+	definedBases    map[string]string
+	genericTypes    map[string]genericTypeDef
+	typeSpecInsts   map[string]genericInst
+	couplings       []paramCoupling
 }
 
-func newTypeShapeCollector() *typeShapeCollector {
+func newTypeShapeCollector(module string) *typeShapeCollector {
 	return &typeShapeCollector{
-		structs:       map[string]structDeclaration{},
-		declaredTypes: map[string]bool{},
-		methods:       map[string]map[string]bool{},
-		aliases:       map[string]string{},
-		ptrTypes:      map[string]string{},
-		definedBases:  map[string]string{},
-		genericTypes:  map[string]genericTypeDef{},
-		typeSpecInsts: map[string]genericInst{},
+		module:          module,
+		pkgNames:        map[string]string{},
+		structs:         map[string]structDeclaration{},
+		declaredTypes:   map[string]bool{},
+		methods:         map[string]map[string]bool{},
+		ifaceMethods:    map[string]map[string]bool{},
+		ifaceEmbedded:   map[string][]rawTypeRef{},
+		aliases:         map[string]string{},
+		rawCrossAliases: map[string]rawTypeRef{},
+		ptrTypes:        map[string]string{},
+		definedBases:    map[string]string{},
+		genericTypes:    map[string]genericTypeDef{},
+		typeSpecInsts:   map[string]genericInst{},
 	}
+}
+
+func (tc *typeShapeCollector) fileImports(f *ast.File) fileImportTable {
+	tbl := fileImportTable{named: map[string]string{}}
+	if tc.module == "" {
+		return tbl
+	}
+	prefix := tc.module + "/"
+	for _, imp := range f.Imports {
+		target, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || !strings.HasPrefix(target, prefix) {
+			continue
+		}
+		relPkg := strings.TrimPrefix(target, prefix)
+		if imp.Name != nil {
+			switch imp.Name.Name {
+			case "_":
+				continue
+			case ".":
+				tbl.dot = append(tbl.dot, relPkg)
+			default:
+				tbl.named[imp.Name.Name] = relPkg
+			}
+		} else {
+			tbl.unaliased = append(tbl.unaliased, relPkg)
+		}
+	}
+	return tbl
+}
+
+func (tc *typeShapeCollector) hasKnownType(key string) bool {
+	if tc.declaredTypes[key] || tc.aliases[key] != "" || tc.ptrTypes[key] != "" {
+		return true
+	}
+	if _, ok := tc.rawCrossAliases[key]; ok {
+		return true
+	}
+	if _, ok := tc.structs[key]; ok {
+		return true
+	}
+	if _, ok := tc.methods[key]; ok {
+		return true
+	}
+	if _, ok := tc.ifaceMethods[key]; ok {
+		return true
+	}
+	if _, ok := tc.ifaceEmbedded[key]; ok {
+		return true
+	}
+	return false
+}
+
+func (tc *typeShapeCollector) resolveRawRef(ref rawTypeRef) string {
+	if ref.name == "" {
+		return ""
+	}
+	if ref.impName == "" {
+		localKey := ref.pkg + "\t" + ref.name
+		if tc.hasKnownType(localKey) || len(ref.imports.dot) == 0 {
+			return localKey
+		}
+		for _, dotPkg := range ref.imports.dot {
+			cand := dotPkg + "\t" + ref.name
+			if tc.hasKnownType(cand) {
+				return cand
+			}
+		}
+		return localKey
+	}
+	if targetPkg, ok := ref.imports.named[ref.impName]; ok {
+		return targetPkg + "\t" + ref.name
+	}
+	for _, candPkg := range ref.imports.unaliased {
+		pkgName := tc.pkgNames[candPkg]
+		if pkgName == "" {
+			pkgName = filepath.Base(candPkg)
+		}
+		if pkgName == ref.impName {
+			return candPkg + "\t" + ref.name
+		}
+	}
+	return ""
 }
 
 // recordTypeExprCouplings recursively walks a parameter or constraint type
@@ -449,14 +586,19 @@ func functionName(fd *ast.FuncDecl) string {
 	return fd.Name.Name
 }
 
-// addFile records struct field counts, embedded types, type aliases, pointer
-// type definitions/aliases (including generic pointer aliases and defined-type
-// chains), distinct receiver method names, and same-package functions, func
-// vars, and cross-type methods taking *T in any parameter or constraint
-// position for one file, keyed by "pkg<TAB>type". Across GOOS files, field
-// counts keep the maximum declaration, and embedded types, method names, and *T
+// addFile records struct field counts, embedded types (same-package and
+// cross-package), type aliases, pointer type definitions/aliases (including
+// generic pointer aliases and defined-type chains), distinct receiver method
+// names, internal interface methods, and same-package functions, func vars,
+// and cross-type methods taking *T in any parameter or constraint position for
+// one file, keyed by "pkg<TAB>type". Across GOOS files, flattened field counts
+// keep the maximum declaration, and embedded types, method names, and *T
 // coupled functions are retained from every file.
 func (tc *typeShapeCollector) addFile(pkg string, f *ast.File) {
+	if f.Name != nil && f.Name.Name != "" {
+		tc.pkgNames[pkg] = f.Name.Name
+	}
+	imports := tc.fileImports(f)
 	for _, decl := range f.Decls {
 		switch d := decl.(type) {
 		case *ast.GenDecl:
@@ -474,20 +616,50 @@ func (tc *typeShapeCollector) addFile(pkg string, f *ast.File) {
 					if st, ok := ast.Unparen(ts.Type).(*ast.StructType); ok {
 						decl := tc.structs[key]
 						decl.literal = true
-						decl.fields = max(decl.fields, countStructFields(st))
-						for _, fld := range st.Fields.List {
-							if len(fld.Names) == 0 {
-								if name := receiverTypeName(fld.Type); name != "" {
-									decl.embedded = append(decl.embedded, name)
-								}
-							}
-						}
+						decl.decls = append(decl.decls, extractStructLiteral(pkg, imports, st))
 						tc.structs[key] = decl
 						continue
 					}
+					if it, ok := ast.Unparen(ts.Type).(*ast.InterfaceType); ok {
+						if it.Methods != nil {
+							for _, fld := range it.Methods.List {
+								if len(fld.Names) > 0 {
+									if tc.ifaceMethods[key] == nil {
+										tc.ifaceMethods[key] = map[string]bool{}
+									}
+									for _, id := range fld.Names {
+										if id.Name != "" && id.Name != "_" {
+											tc.ifaceMethods[key][id.Name] = true
+										}
+									}
+								} else if impName, name, _, _ := peelRefExpr(fld.Type); name != "" {
+									tc.ifaceEmbedded[key] = append(tc.ifaceEmbedded[key], rawTypeRef{
+										pkg:     pkg,
+										imports: imports,
+										impName: impName,
+										name:    name,
+									})
+								}
+							}
+						}
+						continue
+					}
 					tpIdx := typeParamIndex(ts.TypeParams)
-					target, isPtr, typeArgs := peelTypeExpr(ts.Type)
+					impName, target, isPtr, typeArgs := peelRefExpr(ts.Type)
 					if target == "" {
+						continue
+					}
+					if impName != "" {
+						if !isPtr {
+							ref := rawTypeRef{pkg: pkg, imports: imports, impName: impName, name: target}
+							if ts.Assign.IsValid() {
+								tc.rawCrossAliases[key] = ref
+							} else if len(tpIdx) == 0 {
+								decl := tc.structs[key]
+								decl.rawBases = append(decl.rawBases, ref)
+								tc.structs[key] = decl
+							}
+						}
 						continue
 					}
 					if len(tpIdx) > 0 {
@@ -547,7 +719,7 @@ func (tc *typeShapeCollector) addFile(pkg string, f *ast.File) {
 						tc.aliases[key] = base
 					} else {
 						decl := tc.structs[key]
-						decl.bases = append(decl.bases, base)
+						decl.rawBases = append(decl.rawBases, rawTypeRef{pkg: pkg, imports: imports, name: target})
 						tc.structs[key] = decl
 						tc.definedBases[key] = base
 					}
@@ -630,20 +802,44 @@ func (tc *typeShapeCollector) addFile(pkg string, f *ast.File) {
 	}
 }
 
-func countStructFields(st *ast.StructType) int {
-	var total int
+func extractStructLiteral(pkg string, imports fileImportTable, st *ast.StructType) structLiteral {
+	var lit structLiteral
+	if st == nil || st.Fields == nil {
+		return lit
+	}
 	for _, fld := range st.Fields.List {
-		count := 1
+		if len(fld.Names) == 0 {
+			if impName, name, _, _ := peelRefExpr(fld.Type); name != "" {
+				lit.embedded = append(lit.embedded, rawTypeRef{
+					pkg:     pkg,
+					imports: imports,
+					impName: impName,
+					name:    name,
+				})
+				continue
+			}
+			lit.ownFields++
+			continue
+		}
+		mult := len(fld.Names)
+		nestedOwn := 1
+		var nestedEmbedded []rawTypeRef
 		ast.Inspect(fld.Type, func(n ast.Node) bool {
 			if nested, ok := n.(*ast.StructType); ok {
-				count += countStructFields(nested)
+				sub := extractStructLiteral(pkg, imports, nested)
+				nestedOwn += sub.ownFields
+				nestedEmbedded = append(nestedEmbedded, sub.embedded...)
+				nestedEmbedded = append(nestedEmbedded, sub.fieldOnlyEmbedded...)
 				return false
 			}
 			return true
 		})
-		total += max(1, len(fld.Names)) * count
+		lit.ownFields += mult * nestedOwn
+		for range mult {
+			lit.fieldOnlyEmbedded = append(lit.fieldOnlyEmbedded, nestedEmbedded...)
+		}
 	}
-	return total
+	return lit
 }
 
 func resolveTypeAlias(key string, aliases map[string]string) string {
@@ -658,65 +854,184 @@ func resolveTypeAlias(key string, aliases map[string]string) string {
 	return key
 }
 
+func resolveAllAliases(key string, localAliases, crossAliases map[string]string) string {
+	seen := map[string]bool{}
+	for !seen[key] {
+		seen[key] = true
+		if next := localAliases[key]; next != "" {
+			key = next
+			continue
+		}
+		if next := crossAliases[key]; next != "" {
+			key = next
+			continue
+		}
+		break
+	}
+	return key
+}
+
 // A definition such as type New Existing keeps the underlying struct's fields
 // (including its embeddings). The new type has its own receiver methods.
-func resolveStructDeclarations(declarations map[string]structDeclaration, aliases map[string]string) map[string]structDeclaration {
-	resolved := map[string]structDeclaration{}
+func (tc *typeShapeCollector) resolveStructDeclarations(crossAliases map[string]string) map[string]resolvedStructDeclaration {
+	resolved := map[string]resolvedStructDeclaration{}
 	active := map[string]bool{}
-	var resolve func(string) (structDeclaration, bool)
-	resolve = func(key string) (structDeclaration, bool) {
+	var resolve func(string) (resolvedStructDeclaration, bool)
+	resolve = func(key string) (resolvedStructDeclaration, bool) {
 		if decl, ok := resolved[key]; ok {
 			return decl, true
 		}
-		decl, ok := declarations[key]
+		raw, ok := tc.structs[key]
 		if !ok || active[key] {
-			return structDeclaration{}, false
+			return resolvedStructDeclaration{}, false
 		}
 		active[key] = true
-		isStruct := decl.literal
-		for _, base := range decl.bases {
-			if underlying, ok := resolve(resolveTypeAlias(base, aliases)); ok {
+		isStruct := raw.literal
+		var out resolvedStructDeclaration
+		for _, lit := range raw.decls {
+			rl := resolvedStructLiteral{ownFields: lit.ownFields}
+			for _, emb := range lit.embedded {
+				target := tc.resolveRawRef(emb)
+				rl.embedded = append(rl.embedded, target)
+				if target != "" {
+					out.embedded = append(out.embedded, target)
+				}
+			}
+			for _, emb := range lit.fieldOnlyEmbedded {
+				rl.fieldOnlyEmbedded = append(rl.fieldOnlyEmbedded, tc.resolveRawRef(emb))
+			}
+			out.decls = append(out.decls, rl)
+		}
+		for _, baseRef := range raw.rawBases {
+			baseKey := tc.resolveRawRef(baseRef)
+			if baseKey == "" {
+				continue
+			}
+			if underlying, ok := resolve(resolveAllAliases(baseKey, tc.aliases, crossAliases)); ok {
 				isStruct = true
-				decl.fields = max(decl.fields, underlying.fields)
-				decl.embedded = append(decl.embedded, underlying.embedded...)
+				out.decls = append(out.decls, underlying.decls...)
+				out.embedded = append(out.embedded, underlying.embedded...)
 			}
 		}
 		delete(active, key)
 		if isStruct {
-			resolved[key] = decl
+			resolved[key] = out
 		}
-		return decl, isStruct
+		return out, isStruct
 	}
-	for key := range declarations {
+	for key := range tc.structs {
 		resolve(key)
 	}
 	return resolved
 }
 
-// Each embedded local struct contributes its method names. A union across Go
-// targets also keeps names that may be shadowed or ambiguous on some targets.
-func countStructMethods(key string, structs map[string]structDeclaration, methods map[string]map[string]bool, aliases map[string]string) int {
-	if len(structs[key].embedded) == 0 {
-		return len(methods[key])
+// countFlattenedStructFields returns the effective field count of a struct
+// after flattening anonymous embedded structs (both same-package and
+// cross-package internal structs, including through type aliases). Across GOOS
+// declarations it takes the maximum flattened declaration; an empty embedded
+// struct still occupies 1 field slot on its container.
+func countFlattenedStructFields(
+	key string,
+	structs map[string]resolvedStructDeclaration,
+	localAliases, crossAliases map[string]string,
+	memo map[string]int,
+	visiting map[string]bool,
+) int {
+	if n, ok := memo[key]; ok {
+		return n
 	}
-	pkg, _, _ := strings.Cut(key, "\t")
+	if visiting[key] {
+		return 1
+	}
+	decl, ok := structs[key]
+	if !ok {
+		return 1
+	}
+	visiting[key] = true
+	best := 0
+	contrib := func(rawTarget string) int {
+		if rawTarget == "" {
+			return 1
+		}
+		target := resolveAllAliases(rawTarget, localAliases, crossAliases)
+		if _, isStruct := structs[target]; !isStruct {
+			return 1
+		}
+		return max(1, countFlattenedStructFields(target, structs, localAliases, crossAliases, memo, visiting))
+	}
+	for _, lit := range decl.decls {
+		total := lit.ownFields
+		for _, emb := range lit.embedded {
+			total += contrib(emb)
+		}
+		for _, emb := range lit.fieldOnlyEmbedded {
+			total += contrib(emb)
+		}
+		if total > best {
+			best = total
+		}
+	}
+	delete(visiting, key)
+	memo[key] = best
+	return best
+}
+
+// Each embedded struct or interface contributes its promoted method names:
+// same-package embeddings promote all methods; cross-package embeddings
+// promote exported methods (matching Go visibility). A union across Go targets
+// also keeps names that may be shadowed or ambiguous on some targets.
+func countStructMethods(
+	rootKey string,
+	structs map[string]resolvedStructDeclaration,
+	methods map[string]map[string]bool,
+	ifaceMethods map[string]map[string]bool,
+	ifaceEmbedded map[string][]string,
+	localAliases, crossAliases map[string]string,
+) int {
+	if len(structs[rootKey].embedded) == 0 {
+		return len(methods[rootKey])
+	}
+	rootPkg, _, _ := strings.Cut(rootKey, "\t")
 	names := map[string]bool{}
 	seen := map[string]bool{}
+	addMethods := func(ownerKey string, ms map[string]bool) {
+		ownerPkg, _, _ := strings.Cut(ownerKey, "\t")
+		samePkg := ownerPkg == rootPkg
+		for m := range ms {
+			if samePkg || ast.IsExported(m) {
+				names[m] = true
+			}
+		}
+	}
 	var visit func(string)
-	visit = func(key string) {
-		if seen[key] {
+	visit = func(cur string) {
+		if cur == "" || seen[cur] {
 			return
 		}
-		seen[key] = true
-		maps.Copy(names, methods[key])
-		for _, name := range structs[key].embedded {
-			target := resolveTypeAlias(pkg+"\t"+name, aliases)
-			if _, localStruct := structs[target]; localStruct {
+		seen[cur] = true
+		addMethods(cur, methods[cur])
+		addMethods(cur, ifaceMethods[cur])
+		for _, rawTarget := range structs[cur].embedded {
+			target := resolveAllAliases(rawTarget, localAliases, crossAliases)
+			if target == "" {
+				continue
+			}
+			_, hasStruct := structs[target]
+			_, hasMethods := methods[target]
+			_, hasIface := ifaceMethods[target]
+			_, hasIfaceEmb := ifaceEmbedded[target]
+			if hasStruct || hasMethods || hasIface || hasIfaceEmb {
+				visit(target)
+			}
+		}
+		for _, rawTarget := range ifaceEmbedded[cur] {
+			target := resolveAllAliases(rawTarget, localAliases, crossAliases)
+			if target != "" {
 				visit(target)
 			}
 		}
 	}
-	visit(key)
+	visit(rootKey)
 	return len(names)
 }
 
@@ -848,10 +1163,27 @@ func (tc *typeShapeCollector) collect() map[string]structSize {
 			addFree(canonical, c.rawRecv, c.pkg, c.funcID)
 		}
 	}
-	structs := resolveStructDeclarations(tc.structs, tc.aliases)
+	crossAliases := map[string]string{}
+	for key, ref := range tc.rawCrossAliases {
+		if target := tc.resolveRawRef(ref); target != "" {
+			crossAliases[key] = target
+		}
+	}
+	resolvedIfaceEmbedded := map[string][]string{}
+	for key, refs := range tc.ifaceEmbedded {
+		for _, ref := range refs {
+			if target := tc.resolveRawRef(ref); target != "" {
+				resolvedIfaceEmbedded[key] = append(resolvedIfaceEmbedded[key], target)
+			}
+		}
+	}
+	structs := tc.resolveStructDeclarations(crossAliases)
+	fieldMemo := map[string]int{}
 	out := map[string]structSize{}
-	for k, decl := range structs {
-		out[k] = structSize{fields: decl.fields, methods: countStructMethods(k, structs, mergedMethods, tc.aliases) + len(mergedFree[k])}
+	for k := range structs {
+		fields := countFlattenedStructFields(k, structs, tc.aliases, crossAliases, fieldMemo, map[string]bool{})
+		methods := countStructMethods(k, structs, mergedMethods, tc.ifaceMethods, resolvedIfaceEmbedded, tc.aliases, crossAliases) + len(mergedFree[k])
+		out[k] = structSize{fields: fields, methods: methods}
 	}
 	for k, ms := range mergedMethods {
 		if _, seen := out[k]; !seen {
@@ -907,7 +1239,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 		forwarding: map[string]int{},
 		reexports:  map[string]int{},
 	}
-	typeCollector := newTypeShapeCollector()
+	typeCollector := newTypeShapeCollector(module)
 	antiFake := newAntiFakeCollector(module)
 	fset := token.NewFileSet()
 	for _, top := range []string{"internal", "cmd"} {
@@ -1531,7 +1863,7 @@ func (*Outer) OwnSecond() {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	tc := newTypeShapeCollector()
+	tc := newTypeShapeCollector("")
 	tc.addFile(pkg, f)
 	sizes := tc.collect()
 	if got := sizes[pkg+"\tDerived"]; got != (structSize{fields: 1, methods: maxTypeMethods - 1}) {
@@ -1541,6 +1873,115 @@ func (*Outer) OwnSecond() {}
 	assertProblems(t, unfixed, []string{
 		fmt.Sprintf("%s.Outer has 1 fields and %d methods", pkg, maxTypeMethods+1),
 	})
+}
+
+func TestAStructGuardCountsCrossPackageEmbeddingsAndFlattenedFields(t *testing.T) {
+	const (
+		module   = "example.com/mod"
+		subPkg   = "internal/app/sub"
+		misPkg   = "internal/app/dir_name"
+		ifacePkg = "internal/app/ports"
+		outerPkg = "internal/app/outer"
+	)
+	subSrc := `package sub
+type inner struct{ u1, u2 int }
+func (*inner) InnerExported() {}
+func (*inner) innerHidden() {}
+
+type Service struct {
+	inner
+	A, B int
+}
+func (*Service) Run() {}
+func (*Service) Stop() {}
+func (*Service) localOnly() {}
+
+type Gen[T any] struct {
+	g1, g2, g3 int
+}
+func (*Gen[T]) GenOp() {}
+func (*Gen[T]) genHidden() {}
+`
+	// Package name ("renamed") differs from directory basename ("dir_name").
+	misSrc := `package renamed
+type Part struct { p1, p2, p3, p4 int }
+func (*Part) Step() {}
+func (*Part) secret() {}
+`
+	ifaceSrc := `package ports
+type Base interface {
+	BaseMethod()
+	baseHidden()
+}
+type Port interface {
+	Base
+	PortMethod()
+}
+`
+	outerSrc := `package outer
+import (
+	"example.com/mod/internal/app/dir_name"
+	"example.com/mod/internal/app/ports"
+	subalias "example.com/mod/internal/app/sub"
+)
+type svcAlias = subalias.Service
+type genAlias[T any] = subalias.Gen[T]
+
+type LocalEmbed struct { l1, l2 int }
+func (*LocalEmbed) localPromoted() {}
+
+type Outer struct {
+	*svcAlias
+	*genAlias[int]
+	renamed.Part
+	ports.Port
+	LocalEmbed
+	namedOnly *subalias.Service
+	own       int
+}
+func (*Outer) Own() {}
+func (*Outer) Stop() {} // overrides Service.Stop; must not double-count
+
+type Derived subalias.Service
+func (*Derived) Extra() {}
+`
+	fset := token.NewFileSet()
+	parse := func(name, src string) *ast.File {
+		t.Helper()
+		f, err := parser.ParseFile(fset, name, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	// Deliberately add outer BEFORE sub/dir_name/ports to prove WalkDir order independence.
+	tc := newTypeShapeCollector(module)
+	tc.addFile(outerPkg, parse("outer.go", outerSrc))
+	tc.addFile(subPkg, parse("sub.go", subSrc))
+	tc.addFile(misPkg, parse("mis.go", misSrc))
+	tc.addFile(ifacePkg, parse("ports.go", ifaceSrc))
+	sizes := tc.collect()
+
+	// sub.Service: inner(2) + A,B(2) = 4 fields; own(Run,Stop,localOnly=3) + inner(InnerExported,innerHidden=2) = 5 methods.
+	if got := sizes[subPkg+"\tService"]; got != (structSize{fields: 4, methods: 5}) {
+		t.Fatalf("sub.Service measured %+v, want {fields:4 methods:5}", got)
+	}
+	// Outer fields: svcAlias(4) + genAlias(3) + renamed.Part(4) + ports.Port(1) + LocalEmbed(2) + namedOnly(1) + own(1) = 16.
+	// Outer methods: Own, Stop (own=2) + svcAlias exported(Run, InnerExported=2; Stop deduped; localOnly/innerHidden excluded)
+	//   + genAlias exported(GenOp=1) + renamed.Part exported(Step=1) + ports.Port exported(BaseMethod, PortMethod=2; baseHidden excluded)
+	//   + LocalEmbed same-pkg(localPromoted=1) = 9.
+	if got := sizes[outerPkg+"\tOuter"]; got != (structSize{fields: 16, methods: 9}) {
+		t.Fatalf("outer.Outer measured %+v, want {fields:16 methods:9}", got)
+	}
+	// Derived subalias.Service: inherits flattened fields (4) and promoted exported methods from inner (InnerExported),
+	// plus its own Extra(), NOT Service's own Run/Stop/localOnly.
+	if got := sizes[outerPkg+"\tDerived"]; got != (structSize{fields: 4, methods: 2}) {
+		t.Fatalf("outer.Derived measured %+v, want {fields:4 methods:2}", got)
+	}
+	// Interfaces must not appear as struct entries.
+	if _, leaked := sizes[ifacePkg+"\tPort"]; leaked {
+		t.Fatalf("interface ports.Port leaked into struct sizes: %+v", sizes[ifacePkg+"\tPort"])
+	}
 }
 
 func TestAStructGuardCountsSamePackagePointerParamFunctions(t *testing.T) {
@@ -1575,7 +2016,7 @@ func builtinPtr(s *string) {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	tc := newTypeShapeCollector()
+	tc := newTypeShapeCollector("")
 	tc.addFile(pkg, f)
 	sizes := tc.collect()
 	// Engine: 1 receiver method + 11 distinct coupled forms (firstParam, afterCtx,
@@ -1602,7 +2043,7 @@ func builtinPtr(s *string) {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	btc := newTypeShapeCollector()
+	btc := newTypeShapeCollector("")
 	btc.addFile(pkg, bf)
 	bSizes := btc.collect()
 	_, unfixed, _ := structProblems(bSizes, nil)
@@ -1670,7 +2111,7 @@ func stateStep2(s *state) {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	tc := newTypeShapeCollector()
+	tc := newTypeShapeCollector("")
 	tc.addFile(pkg, f)
 	sizes := tc.collect()
 
@@ -1702,7 +2143,7 @@ func stateStep2(s *state) {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	stc := newTypeShapeCollector()
+	stc := newTypeShapeCollector("")
 	stc.addFile(pkg, sf)
 	_, unfixed, _ := structProblems(stc.collect(), nil)
 	assertProblems(t, unfixed, []string{
@@ -1743,7 +2184,7 @@ func TestAStructGuardCountsFieldsInInlineStructs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tc := newTypeShapeCollector()
+	tc := newTypeShapeCollector("")
 	tc.addFile(pkg, f)
 	sizes := tc.collect()
 	_, unfixed, _ := structProblems(sizes, nil)
@@ -1767,7 +2208,7 @@ func TestAStructGuardRefusesGrowthNewGodStructAndShrinkage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tc := newTypeShapeCollector()
+	tc := newTypeShapeCollector("")
 	tc.addFile("internal/app/p", f1)
 	tc.addFile("internal/app/p", f2)
 	sizes := tc.collect()

@@ -20,7 +20,7 @@ const (
 	// behind thin facades instead of letting callers talk to cohesive collaborators.
 	// Go struct embedding (promoted methods) is a composition mechanism rather
 	// than hand-written forwarding wrappers and is bounded separately by the
-	// struct-size guard for same-package promoted methods.
+	// struct-size guard for same-package and cross-package promoted methods.
 	maxForwardingMethods = 20
 	// maxPackageReexports bounds exported type aliases (`type X = sub.Y`),
 	// internal-module symbol re-exports (`var/const X = sub.Y`), and exported
