@@ -13,28 +13,28 @@ import (
 
 type startReading = session.Inventory
 
-func readForStart(s *Server, ctx context.Context) startReading {
+func (a *sessionAssembly) readForStart(ctx context.Context) startReading {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	return s.freshReading(ctx)
+	return a.host.sessionProviders().FreshReading(ctx)
 }
 
-func starter(s *Server, reading startReading) app.Starter {
-	if svc := s.sessionService(); svc != nil {
+func (a *sessionAssembly) starter(reading startReading) app.Starter {
+	if svc := a.service(); svc != nil {
 		return svc.PrepareStarter(reading)("")
 	}
 	return app.Starter{}
 }
 
-func warmShells(s *Server) *terminal.WarmShells {
-	if svc := s.sessionService(); svc != nil {
+func (a *sessionAssembly) warmShells() *terminal.WarmShells {
+	if svc := a.service(); svc != nil {
 		return svc.WarmShells()
 	}
 	return terminal.NewWarmShells()
 }
 
-func placeRoute(s *Server, w http.ResponseWriter, r *http.Request) {
-	if svc := s.sessionService(); svc != nil {
+func (a *sessionAssembly) placeRoute(w http.ResponseWriter, r *http.Request) {
+	if svc := a.service(); svc != nil {
 		svc.ServePlace(w, r)
 		return
 	}

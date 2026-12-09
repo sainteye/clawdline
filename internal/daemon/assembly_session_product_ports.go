@@ -39,13 +39,13 @@ func (p listProducer) unsubscribe(id int) { p.Unsubscribe(id) }
 
 func (p listProducer) startConfirmed(id string) func() { return p.StartConfirmed(id) }
 
-func lists(s *Server) listProducer {
-	p := sessionProducts(s)
+func (a *sessionAssembly) lists() listProducer {
+	p := a.products()
 	return listProducer{SessionProducts: p, sessions: listSessionReader{p}, tasks: listTaskReader{p}}
 }
 
-func sessionProducts(s *Server) daemonports.SessionProducts {
-	if svc := s.sessionService(); svc != nil {
+func (a *sessionAssembly) products() daemonports.SessionProducts {
+	if svc := a.service(); svc != nil {
 		return svc.Products()
 	}
 	return daemonports.SessionProducts{
@@ -66,46 +66,55 @@ func sessionProducts(s *Server) daemonports.SessionProducts {
 }
 
 func (s *Server) CloudSessions(ctx context.Context) ([]byte, bool) {
-	if svc := s.sessionService(); svc != nil {
-		return svc.CloudSessions(ctx)
+	if s.ext != nil && s.ext.sessions != nil {
+		return s.ext.sessions.CloudSessions(ctx)
 	}
 	return nil, false
 }
 
 func (s *Server) CloudSessionsFresh(ctx context.Context) ([]byte, bool) {
-	if svc := s.sessionService(); svc != nil {
-		return svc.CloudSessionsFresh(ctx)
+	if s.ext != nil && s.ext.sessions != nil {
+		return s.ext.sessions.CloudSessionsFresh(ctx)
 	}
 	return nil, false
 }
 
 func (s *Server) CloudSessionLook(id string) {
-	if svc := s.sessionService(); svc != nil {
-		svc.CloudSessionLook(id)
+	if s.ext != nil && s.ext.sessions != nil {
+		s.ext.sessions.CloudSessionLook(id)
 	}
 }
 
-func serveSessionList(s *Server, w http.ResponseWriter, r *http.Request) {
-	if svc := s.sessionService(); svc != nil {
+// CloudPromptChanges is a content-free invalidation signal. Only the current
+// authenticated s/ row carries the suggestion, never the ss/ status feed.
+func (s *Server) CloudPromptChanges() <-chan struct{} {
+	if screens := s.sessions.screens(); screens != nil {
+		return screens.PromptChanges()
+	}
+	return nil
+}
+
+func (a *sessionAssembly) serveList(w http.ResponseWriter, r *http.Request) {
+	if svc := a.service(); svc != nil {
 		svc.ServeSessions(w, r)
 		return
 	}
 	httptransport.WriteNoSuchRoute(w, r)
 }
 
-func sessionsPayload(s *Server, ctx context.Context) daemonports.SessionsSnapshot {
-	return sessionsPayloadFrom(s, ctx, s.reading(ctx))
+func (a *sessionAssembly) payload(ctx context.Context) daemonports.SessionsSnapshot {
+	return a.payloadFrom(ctx, a.host.sessionProviders().Reading(ctx))
 }
 
-func sessionsPayloadFrom(s *Server, ctx context.Context, inv session.Inventory) daemonports.SessionsSnapshot {
-	if svc := s.sessionService(); svc != nil {
+func (a *sessionAssembly) payloadFrom(ctx context.Context, inv session.Inventory) daemonports.SessionsSnapshot {
+	if svc := a.service(); svc != nil {
 		return svc.SnapshotFrom(ctx, inv)
 	}
 	return daemonports.SessionsSnapshot{Sessions: []daemonports.SessionRowWire{}}
 }
 
-func sessionEventSource(s *Server) httptransport.SessionEventSource {
-	products := sessionProducts(s)
+func (a *sessionAssembly) eventSource() httptransport.SessionEventSource {
+	products := a.products()
 	return httptransport.SessionEventSource{
 		Subscribe: products.Subscribe, Unsubscribe: products.Unsubscribe,
 		Snapshot: func() httptransport.SessionEvent { return sessionEvent(products.Snapshot()) },

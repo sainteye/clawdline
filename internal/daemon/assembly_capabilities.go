@@ -12,12 +12,12 @@ import (
 
 // platformCapabilities is every platform capability, in ports.CapabilityNames
 // order.
-func platformCapabilities(s *Server, ctx context.Context) ports.Capabilities {
+func (a *configCloudAssembly) platformCapabilities(ctx context.Context) ports.Capabilities {
 	var all ports.Capabilities
-	if s.broker != nil {
-		all = append(all, s.broker.ChildCapabilities(ctx)...)
+	if broker := a.host.brokerHandle(); broker != nil {
+		all = append(all, broker.ChildCapabilities(ctx)...)
 	}
-	all = append(all, desktopCapabilitiesFor(s, ctx)...)
+	all = append(all, a.desktopCapabilities(ctx)...)
 	all = append(all, terminal.OwnedTerminalCapability(ctx))
 	out := make(ports.Capabilities, 0, len(ports.CapabilityNames))
 	for _, name := range ports.CapabilityNames {
@@ -28,21 +28,22 @@ func platformCapabilities(s *Server, ctx context.Context) ports.Capabilities {
 	return out
 }
 
-func desktopCapabilitiesFor(s *Server, ctx context.Context) ports.Capabilities {
-	if s.desktopCapabilities == nil {
+func (a *configCloudAssembly) desktopCapabilities(ctx context.Context) ports.Capabilities {
+	fn := a.host.desktopCapsFunc()
+	if fn == nil {
 		return nil
 	}
 	available := false
-	if svc := s.sessionService(); svc != nil {
+	if svc := a.sessions.service(); svc != nil {
 		pictures := svc.ActionPictures()
 		available = pictures.Pasteboard != nil && pictures.Pasteboard.Available()
 	}
-	return s.desktopCapabilities(ctx, available)
+	return fn(ctx, available)
 }
 
 // platformDiagnostics is /v1/diagnostics.platform.
-func platformDiagnostics(s *Server, ctx context.Context) contract.PlatformDiagnostics {
-	caps := platformCapabilities(s, ctx)
+func (a *configCloudAssembly) platformDiagnostics(ctx context.Context) contract.PlatformDiagnostics {
+	caps := a.platformCapabilities(ctx)
 	out := contract.PlatformDiagnostics{Os: runtime.GOOS, Arch: runtime.GOARCH,
 		Capabilities: make([]contract.PlatformCapability, 0, len(caps))}
 	for _, c := range caps {

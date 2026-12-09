@@ -13,69 +13,72 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func SessionLifecycleRuntime(s *Server) daemonports.SessionLifecycleRuntime {
+func (a *sessionLifecycleAssembly) runtime() daemonports.SessionLifecycleRuntime {
+	providers := a.host.sessionProviders()
 	rt := daemonports.SessionLifecycleRuntime{
-		Store: s.store, Reading: s.reading, FreshReading: s.freshReading,
+		Store:        a.host.storeHandle(),
+		Reading:      providers.Reading,
+		FreshReading: providers.FreshReading,
 		CloseEvidence: func(ctx context.Context, inv session.Inventory, terminal string) (daemonports.SessionCloseEvidence, bool) {
-			return sessionCloseEvidence(s, ctx, inv, terminal)
+			return a.closeEvidence(ctx, inv, terminal)
 		},
-		Actions:      func() daemonports.SessionLifecycleActions { return actions(s) },
-		CloseActions: func(actor string) daemonports.SessionLifecycleCloseActions { return closeActionsAs(s, actor) },
-		RecordAuditedRootClosure: func(ctx context.Context, audit daemonports.WorkCloseAudit, closed session.Session, method string) error {
-			return recordAuditedRootClosure(s, ctx, audit, closed, method)
-		},
-		RecordRootClosure: func(ctx context.Context, assignment string, closed session.Session, method string, forced bool) error {
-			return recordRootClosure(s, ctx, assignment, closed, method, forced)
-		},
+		Actions:                  func() daemonports.SessionLifecycleActions { return a.sessions.actions() },
+		CloseActions:             func(actor string) daemonports.SessionLifecycleCloseActions { return a.sessions.closeActionsAs(actor) },
+		RecordAuditedRootClosure: a.sessions.recordAuditedRootClosure,
+		RecordRootClosure:        a.sessions.recordRootClosure,
 		AddUnacknowledgedCompletions: func(ctx context.Context, answer map[string]any, conversation string) {
-			addUnacknowledgedCompletions(s, ctx, answer, conversation)
+			if a.ext != nil && a.ext.work.AddUnacknowledgedCompletions != nil {
+				a.ext.work.AddUnacknowledgedCompletions(ctx, answer, conversation)
+			}
 		},
-		RootCloseReport: func(ctx context.Context, a model.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
-			return rootCloseReport(s, ctx, a, row, run, legacy)
+		RootCloseReport: func(ctx context.Context, assignment model.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
+			if a.ext != nil && a.ext.work.RootCloseReport != nil {
+				return a.ext.work.RootCloseReport(ctx, assignment, row, run, legacy)
+			}
+			return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_unreadable"
 		},
 		ChildCloseProof: func(ctx context.Context, r brokerstate.Record, row session.Session, run ledger.Event) string {
-			return childCloseProof(s, ctx, r, row, run)
+			if a.ext != nil && a.ext.work.ChildCloseProof != nil {
+				return a.ext.work.ChildCloseProof(ctx, r, row, run)
+			}
+			return "work_report_execution_unknown"
 		},
 		RefreshWorkViewer: func(ctx context.Context, row session.Session) {
-			refreshWorkViewer(s, ctx, row)
+			if a.ext != nil && a.ext.work.RefreshWorkViewer != nil {
+				a.ext.work.RefreshWorkViewer(ctx, row)
+			}
 		},
-		WorkAutoCloseViewer: func(ctx context.Context, row session.Session) string {
-			return workAutoCloseViewer(s, ctx, row)
-		},
-		WorkViewerChanged: func() {
-			workViewerChanged(s)
-		},
+		WorkAutoCloseViewer: a.work.autoCloseViewer,
+		WorkViewerChanged:   a.work.viewerChanged,
 		OpenDeliveredTodos: func(ctx context.Context, conversation string) ([]work.DirectTodoV2, bool, error) {
-			return workV2(s).OpenDeliveredTodos(ctx, conversation)
+			return a.work.workV2().OpenDeliveredTodos(ctx, conversation)
 		},
 		AgentPath: func(item session.Session, agent string) (string, bool) {
-			if s.agents == nil {
-				return "", false
+			if agents := a.host.subagents(); agents != nil {
+				return agents.AgentPath(item, agent)
 			}
-			return s.agents.AgentPath(item, agent)
+			return "", false
 		},
 		AgentTranscriptPage: func(id string, item session.Session, path string, limit int, before int64) contract.TranscriptPage {
-			if svc := s.sessionService(); svc != nil {
+			if svc := a.sessions.service(); svc != nil {
 				return svc.AgentTranscriptPage(id, item, path, limit, before)
 			}
 			return contract.TranscriptPage{ID: id, Evidence: contract.EvidenceNone, Entries: []contract.TranscriptEntry{}}
 		},
-		MachineID: func() string {
-			return cloudExecutionMachine(s)
-		},
-		LiveOf: daemonports.SessionLive,
+		MachineID: a.cloudExecutionMachine,
+		LiveOf:    daemonports.SessionLive,
 	}
-	if s.broker != nil {
-		rt.Broker = s.broker
+	if broker := a.host.brokerHandle(); broker != nil {
+		rt.Broker = broker
 	}
-	if s.ReadingSource() != nil {
-		rt.RecentReading = s.ReadingSource().ScannedWithin
+	if src := providers.ReadingSource(); src != nil {
+		rt.RecentReading = src.ScannedWithin
 	}
 	return rt
 }
 
-func sessionCloseEvidence(s *Server, ctx context.Context, inv session.Inventory, terminal string) (daemonports.SessionCloseEvidence, bool) {
-	rows := sessionsPayloadFrom(s, ctx, inv).Sessions
+func (a *sessionLifecycleAssembly) closeEvidence(ctx context.Context, inv session.Inventory, terminal string) (daemonports.SessionCloseEvidence, bool) {
+	rows := a.sessions.payloadFrom(ctx, inv).Sessions
 	for i := range rows {
 		row := &rows[i]
 		if row.ID == terminal {

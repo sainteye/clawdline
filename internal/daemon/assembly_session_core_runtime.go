@@ -2,14 +2,10 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"net/http"
-	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
@@ -17,193 +13,196 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/domain/task"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Bindings for the feature's remaining collaborators are callbacks rather than
 // a dependency on the Server or its lifecycle.
-func sessionCoreRuntimeFor(s *Server) daemonports.SessionCoreRuntime {
+func (a *sessionAssembly) coreRuntime() daemonports.SessionCoreRuntime {
 	runtime := daemonports.SessionCoreRuntime{
 		SessionLaunchRuntime: daemonports.SessionLaunchRuntime{
-			OwnedStart: antigravityService(s),
-			ListProjectPlaces: func(live []string, limit int) []projects.Place {
-				return listProjectPlaces(s, live, limit)
-			},
-			RegisteredPlaceForStart: func(id string) (projects.Place, bool) {
-				return registeredPlaceForStart(s, id)
-			},
-			ResolveSquadSnapshot: func(ctx context.Context, personaID string, projectPath string) (json.RawMessage, error) {
-				return resolveSquadSnapshot(s, ctx, personaID, projectPath)
-			},
-			MemoryLaunchText: func(dir string) string {
-				return memoryLaunchText(s, dir)
-			},
-			PrepareWorkflow: func(ctx context.Context, root string, resume string, parent string) (workflowlaunch.Prepared, error) {
-				return prepareWorkflow(s, ctx, root, resume, parent)
-			},
-			BoardTitles: func(ctx context.Context, projectPath string, assistant string, conversations []string, known []model.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
-				return boardTitles(s, ctx, projectPath, assistant, conversations, known)
+			ListProjectPlaces:       a.projects.listProjectPlaces,
+			RegisteredPlaceForStart: a.projects.registeredPlaceForStart,
+			ResolveSquadSnapshot:    a.integrations.resolveSquadSnapshot,
+			MemoryLaunchText:        a.projects.memoryLaunchText,
+			PrepareWorkflow:         a.orchestrator.prepareWorkflow,
+			BoardTitles: func(ctx context.Context, projectPath, assistant string, conversations []string, known []model.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
+				if a.ext != nil && a.ext.work.BoardTitles != nil {
+					return a.ext.work.BoardTitles(ctx, projectPath, assistant, conversations, known)
+				}
+				return nil, nil
 			},
 			StartCoordinator: func(w http.ResponseWriter, r *http.Request, assistant string) {
-				startCoordinator(s, w, r, assistant)
+				if a.ext != nil && a.ext.orchestrator.StartCoordinator != nil {
+					a.ext.orchestrator.StartCoordinator(w, r, assistant)
+					return
+				}
+				httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The machine coordinator is unavailable.")
 			},
-			ResumeOwnedAssistant: func(w http.ResponseWriter, r *http.Request, id string, conversation string, persona string, assistant string) {
-				resumeOwnedAssistant(s, w, r, id, conversation, persona, assistant)
-			},
-			PastOwnedAssistant: func(w http.ResponseWriter, r *http.Request, ctx context.Context, place projects.Place, limit int, assistant string) {
-				pastOwnedAssistant(s, w, r, ctx, place, limit, assistant)
-			},
-			ScheduledConversation: func(ctx context.Context, dir string, assistant string, conversation string) bool {
-				return scheduledConversation(s, ctx, dir, assistant, conversation)
-			},
+			ResumeOwnedAssistant:  a.integrations.resumeOwnedAssistant,
+			PastOwnedAssistant:    a.integrations.pastOwnedAssistant,
+			ScheduledConversation: a.configCloud.scheduledConversation,
 			HoldLaunch: func(id string) {
-				if s.lifecycle != nil {
-					s.lifecycle.NoteLaunch(id)
+				if lc := a.host.lifecycleSvc(); lc != nil {
+					lc.NoteLaunch(id)
 				}
 			},
 		},
-		SessionMeasureRuntime: sessionMeasureRuntime(s),
-		ProjectIcons: func() *icon.Registry {
-			return ProjectIcons(s)
+		SessionMeasureRuntime: a.measureRuntime(),
+		ProjectIcons:          a.projects.icons,
+		Owed:                  a.orchestrator.owed,
+		TaskPage: func(ctx context.Context) (contract.TaskList, error) {
+			if a.ext != nil && a.ext.orchestrator.TaskPage != nil {
+				return a.ext.orchestrator.TaskPage(ctx, 0, 50)
+			}
+			return contract.TaskList{}, errOrchestratorRecordsUnavailable
 		},
-		Owed: func(ctx context.Context, sessions []session.Session) ([]task.Obligation, error) {
-			return owed(s, ctx, sessions)
-		},
-		TaskPage: func(ctx context.Context) (contract.TaskList, error) { return tasksPayload(s, ctx, 0, 50) },
-		ObserveExecutions: func(ctx context.Context, inv session.Inventory, items []session.Session, lives []ownrecords.Live) map[string]string {
-			return observeExecutions(s, ctx, inv, items, lives)
-		},
-		ProjectHeavyWork: func(ctx context.Context, tasks []brokerstate.Record, unreadable []outboxsvc.Unreadable, err error) daemonports.SessionHeavyWork {
-			return projectSessionHeavyWork(s, ctx, tasks, unreadable, err)
-		},
-		OwnOverlayOf: func(ctx context.Context, lives []ownrecords.Live, tasks []brokerstate.Record, unreadable []outboxsvc.Unreadable, readErr error) (ownrecords.Own, error) {
-			return ownOverlayOf(s, ctx, lives, tasks, unreadable, readErr)
-		},
-		WithOwnSessionTitles: func(base ownrecords.Snapshot, now time.Time) ownrecords.Snapshot {
-			return withOwnSessionTitles(s, base, now)
-		},
+		ObserveExecutions:    a.lifecycle.observeExecutions,
+		ProjectHeavyWork:     a.projectHeavyWork,
+		OwnOverlayOf:         a.orchestrator.ownOverlayOf,
+		WithOwnSessionTitles: a.lifecycle.withOwnTitles,
 		LookupDispatchBot: func(ctx context.Context, key projectassistant.BotKey) (projectassistant.Bot, error) {
-			return lookupDispatchBot(s, ctx, key)
+			if a.ext != nil && a.ext.projectAssistants != nil {
+				return a.ext.projectAssistants.LookupDispatchBot(ctx, key)
+			}
+			return projectassistant.Bot{}, errors.New("Bot registry unavailable")
 		},
-		CachedProjectKey: func(cwd string) (string, bool) {
-			return cachedProjectKey(s, cwd)
-		},
-		OwnCrown: orchestratorHooks(s).OwnCrown,
+		CachedProjectKey: a.projects.cachedProjectKey,
 		Recap: func(item session.Session) *contract.SessionRecap {
-			if !SessionRecapsOn(s) {
+			if !a.lifecycle.recapsOn() {
 				return nil
 			}
-			return sessionFeaturesHooks(s).RecapFor(item)
+			return a.ext.sessionFeatures.RecapFor(item)
 		},
 		OwnedContextUsage: func(item session.Session) (int64, int64, bool) {
-			if host := ownedHost(s, item.Assistant); host != nil {
+			if host := a.integrations.ownedHost(item.Assistant); host != nil {
 				usage, ok := host.ContextUsage(item)
 				return usage.Used, usage.Size, ok
 			}
 			return 0, 0, false
 		},
 		Antigravity: func() (ports.AntigravityBindings, func(context.Context, ports.AntigravityBinding) error) {
-			if ag := antigravityService(s); ag != nil {
-				return ag.Bindings(), ag.CheckActionPolicy
+			if a.ext != nil && a.ext.antigravity != nil {
+				return a.ext.antigravity.Bindings(), a.ext.antigravity.CheckActionPolicy
 			}
 			return nil, nil
 		},
-		PrepareSend: func(ctx context.Context, id string, expected string, text string) (string, func(error), error) {
-			return prepareCodegraphSend(s, ctx, id, expected, text)
+		PrepareSend: func(ctx context.Context, id, expected, text string) (string, func(error), error) {
+			if a.ext != nil && a.ext.projectsOps != nil {
+				return a.ext.projectsOps.PrepareCodegraphSend(ctx, id, expected, text)
+			}
+			return "", func(error) {}, nil
 		},
-		PersonWrote: func(ctx context.Context, r *http.Request, sent session.Session, text string) {
-			personWrote(s, ctx, r, sent, text)
-		},
+		PersonWrote: a.personWrote,
 		ConfigureCodegraphGuidance: func(ctx context.Context, w http.ResponseWriter, r *http.Request, id string, raw []byte) {
-			configureCodegraphGuidance(s, ctx, w, r, id, raw)
+			if a.ext != nil && a.ext.projectsOps != nil {
+				a.ext.projectsOps.ConfigureCodegraphGuidance(ctx, w, r, id, raw)
+				return
+			}
+			httptransport.WriteNoSuchRoute(w, r)
 		},
-		TitleRoute: sessionFeaturesHooks(s).TitleRoute,
-		SessionDisplayLabel: func(ctx context.Context, item session.Session) string {
-			return sessionDisplayLabel(s, ctx, item)
-		},
-		CloseActions: func(r *http.Request) app.Actions {
-			return closeActions(s, r)
-		},
-		RecordRootClosure: func(ctx context.Context, assignment string, closed session.Session, method string, forced bool) error {
-			return recordRootClosure(s, ctx, assignment, closed, method, forced)
-		},
+		SessionDisplayLabel: a.lifecycle.displayLabel,
+		CloseActions:        a.closeActions,
+		RecordRootClosure:   a.recordRootClosure,
 	}
-	if s.broker != nil {
-		runtime.SessionTasks = s.broker.SessionTasks
-		runtime.OwedOf = s.broker.OwedOf
-		runtime.SessionLanguage = s.broker.SessionLanguage
+	if a.ext != nil {
+		runtime.OwnedStart = a.ext.antigravity
+		runtime.OwnCrown = a.ext.orchestrator.OwnCrown
+		runtime.TitleRoute = a.ext.sessionFeatures.TitleRoute
+	}
+	if broker := a.host.brokerHandle(); broker != nil {
+		runtime.SessionTasks = broker.SessionTasks
+		runtime.OwedOf = broker.OwedOf
+		runtime.SessionLanguage = broker.SessionLanguage
 	}
 	return runtime
 }
 
-func sessionMeasureRuntime(s *Server) daemonports.SessionMeasureRuntime {
+func (a *sessionAssembly) measureRuntime() daemonports.SessionMeasureRuntime {
 	r := daemonports.SessionMeasureRuntime{
 		LaunchHoldCount: func() int {
-			if s.lifecycle != nil {
-				return s.lifecycle.LaunchHoldCount()
+			if lc := a.host.lifecycleSvc(); lc != nil {
+				return lc.LaunchHoldCount()
 			}
 			return 0
 		},
-		SecretUsage: configOpsHooks(s).SecretUsage,
 		ScheduledClosesReading: func() capacity.Reading {
-			return scheduledClosesReading(s)
+			if lc := a.host.lifecycleSvc(); lc != nil {
+				return lc.ScheduledClosesReading()
+			}
+			return capacity.Reading{Known: true, Note: "in memory; a restart drops them"}
 		},
 		WorkViewerReading: func() capacity.Reading {
-			return workViewerReading(s)
+			if a.ext != nil && a.ext.work.ViewerReading != nil {
+				return a.ext.work.ViewerReading()
+			}
+			return capacity.Reading{Known: true}
 		},
-		ExecutionMachine: func() string {
-			return executionMachine(s)
-		},
+		ExecutionMachine: a.lifecycle.executionMachine,
 		HumanInterventionCapacityReading: func(open bool) capacity.Reading {
-			return humanInterventionCapacityReading(s, open)
+			if a.ext != nil && a.ext.observability != nil {
+				return a.ext.observability.Capacity().HumanInterventionCapacityReading(open)
+			}
+			return capacity.Unmeasured("the observability service is not configured")
 		},
 	}
-	if s.agents != nil {
-		r.AgentRows = s.agents.RowsReading
+	if a.ext != nil {
+		r.SecretUsage = a.ext.configOps.SecretUsage
+	}
+	if agents := a.host.subagents(); agents != nil {
+		r.AgentRows = agents.RowsReading
 	}
 	return r
 }
 
-func projectSessionHeavyWork(s *Server, ctx context.Context, tasks []brokerstate.Record, unreadable []outboxsvc.Unreadable, err error) daemonports.SessionHeavyWork {
-	conversation, work, places := runningHeavyCallback(s, ctx)
+func (a *sessionAssembly) projectHeavyWork(ctx context.Context, tasks []brokerstate.Record, unreadable []outboxsvc.Unreadable, err error) daemonports.SessionHeavyWork {
+	var conversation string
+	var work *contract.SessionHeavyWork
+	var places map[string]daemonports.HeavySlotPlace
+	if lc := a.host.lifecycleSvc(); lc != nil {
+		conversation, work, places = lc.RunningHeavyCallback(ctx)
+	}
 	callbacks, known := map[string][]contract.SessionShell{}, true
-	if s.broker != nil {
-		callbacks, known = callbackShells(s, tasks, unreadable, err, places)
+	if a.host.brokerHandle() != nil {
+		if lc := a.host.lifecycleSvc(); lc != nil {
+			callbacks, known = lc.CallbackShells(tasks, unreadable, err, places)
+		} else {
+			callbacks, known = nil, false
+		}
 	}
 	return daemonports.SessionHeavyWork{
 		Conversation: conversation, Work: work, Callbacks: callbacks, CallbacksKnown: known,
 		WaitTargets: func(ctx context.Context, tasks []*ownrecords.Task, labels map[string]string) ([]contract.SessionWaitTarget, int64) {
-			return waitTargets(s, ctx, tasks, labels, places)
+			if a.ext != nil && a.ext.sessionFeatures.WaitTargets != nil {
+				return a.ext.sessionFeatures.WaitTargets(ctx, tasks, labels, places)
+			}
+			return nil, 0
 		},
 	}
 }
 
-func handleSessionExtension(s *Server, w http.ResponseWriter, r *http.Request) bool {
-	if s.lifecycle != nil && s.lifecycle.HandleSessionRoute(w, r) {
+func (a *sessionAssembly) handleExtension(w http.ResponseWriter, r *http.Request) bool {
+	if lc := a.host.lifecycleSvc(); lc != nil && lc.HandleSessionRoute(w, r) {
 		return true
 	}
-	if svc := projectsOps(s); svc != nil && svc.HandleSessionRoute(w, r) {
+	if a.ext != nil && a.ext.projectsOps != nil && a.ext.projectsOps.HandleSessionRoute(w, r) {
 		return true
 	}
 	if id, ok := daemonports.SessionVerbIs(r, "todos", http.MethodGet); ok {
-		sessionTodosRead(s, w, r, id)
+		if a.ext != nil && a.ext.work.SessionTodosRead != nil {
+			a.ext.work.SessionTodosRead(w, r, id)
+		} else {
+			httptransport.WriteNoSuchRoute(w, r)
+		}
 		return true
 	}
-	if skills := configOpsHooks(s).SessionSkills; skills != nil {
+	if a.ext != nil && a.ext.configOps.SessionSkills != nil {
 		if id, ok := daemonports.SessionVerbIs(r, "skills", http.MethodGet); ok {
-			skills(w, r, id)
+			a.ext.configOps.SessionSkills(w, r, id)
 			return true
 		}
 	}
 	return false
-}
-
-func resolveSquadSnapshot(s *Server, ctx context.Context, personaID, projectPath string) (json.RawMessage, error) {
-	if squad := squadRuntime(s); squad != nil {
-		return squad.ResolveSnapshot(ctx, personaID, projectPath)
-	}
-	return nil, errSquadUnavailable
 }

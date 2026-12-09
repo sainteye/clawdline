@@ -8,35 +8,36 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
-	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func antigravityService(s *Server) daemonports.AntigravityService {
-	if s.ext == nil {
-		return nil
-	}
-	return s.ext.antigravity
+type integrationsAssembly struct {
+	host         daemonHost
+	ext          *featureBindings
+	sessions     *sessionAssembly
+	lifecycle    *sessionLifecycleAssembly
+	work         *workAssembly
+	orchestrator *orchestratorAssembly
+	projects     *projectsAssembly
+	configCloud  *configCloudAssembly
 }
 
 // StartAntigravityRuntime starts the provider owners before the daemon serves.
 func (s *Server) StartAntigravityRuntime(ctx context.Context) func() {
-	if ag := antigravityService(s); ag != nil {
-		ag.Start(ctx)
-		return func() { _ = ag.Close() }
+	if s.ext != nil && s.ext.antigravity != nil {
+		s.ext.antigravity.Start(ctx)
+		return func() { _ = s.ext.antigravity.Close() }
 	}
 	return func() {}
 }
 
-// RegisteredProjectPath checks the current Project catalog for a canonical root.
-func RegisteredProjectPath(s *Server, ctx context.Context, root string) bool {
-	for _, project := range workV2Projects(s, ctx) {
+// registeredProjectPath checks the current Project catalog for a canonical root.
+func (a *integrationsAssembly) registeredProjectPath(ctx context.Context, root string) bool {
+	for _, project := range a.projects.workV2Projects(ctx) {
 		if project.Path == root {
 			return true
 		}
@@ -44,60 +45,55 @@ func RegisteredProjectPath(s *Server, ctx context.Context, root string) bool {
 	return false
 }
 
-// OwnedSessionCallbacks supply shared services used by protocol-owned Sessions.
-func OwnedSessionCallbacks(s *Server) (
+// ownedSessionCallbacks supply shared services used by protocol-owned Sessions.
+func (a *integrationsAssembly) ownedSessionCallbacks() (
 	title func(context.Context, session.Session), quota func(*contract.SessionLimits, error), memory func(string) string,
 ) {
 	return func(ctx context.Context, item session.Session) {
-			automaticOwnedTitle(s, ctx, item)
+			if a.ext != nil && a.ext.sessionFeatures.AutomaticTitle != nil {
+				a.ext.sessionFeatures.AutomaticTitle(ctx, item)
+			}
 		}, func(reading *contract.SessionLimits, err error) {
-			recordNativeGeminiQuota(s, reading, err)
-		}, func(dir string) string {
-			return memoryLaunchText(s, dir)
-		}
+			if a.ext != nil && a.ext.observability != nil {
+				a.ext.observability.RecordNativeGeminiQuota(reading, err)
+			}
+		}, a.projects.memoryLaunchText
 }
 
-func ownedHost(s *Server, assistant session.Assistant) *antigravitysession.Host {
-	if ag := antigravityService(s); ag != nil {
-		return ag.OwnedHost(assistant)
+func (a *integrationsAssembly) ownedHost(assistant session.Assistant) *antigravitysession.Host {
+	if a.ext != nil && a.ext.antigravity != nil {
+		return a.ext.antigravity.OwnedHost(assistant)
 	}
 	return nil
 }
 
-func ownedHosts(s *Server) []*antigravitysession.Host {
-	if ag := antigravityService(s); ag != nil {
-		return ag.OwnedHosts()
+func (a *integrationsAssembly) ownedHosts() []*antigravitysession.Host {
+	if a.ext != nil && a.ext.antigravity != nil {
+		return a.ext.antigravity.OwnedHosts()
 	}
 	return nil
+}
+
+func (a *integrationsAssembly) ownedAgent(assistant session.Assistant) bool {
+	return a.ownedHost(assistant) != nil
 }
 
 func ownedAntigravityUnavailable() error {
 	return &antigravitysession.Error{Code: "unavailable", Delivery: "not_written"}
 }
 
-func openOwnedAssistant(s *Server, ctx context.Context, starter app.Starter, place projects.Place, persona, model string, addDirs []string, assistant string) (session.Session, error) {
-	if ag := antigravityService(s); ag != nil {
-		return ag.OpenOwnedAssistant(ctx, starter, place, persona, model, addDirs, assistant)
+func (a *integrationsAssembly) openOwnedAssistant(ctx context.Context, starter app.Starter, place projects.Place, persona, model string, addDirs []string, assistant string) (session.Session, error) {
+	if a.ext != nil && a.ext.antigravity != nil {
+		return a.ext.antigravity.OpenOwnedAssistant(ctx, starter, place, persona, model, addDirs, assistant)
 	}
 	return session.Session{}, ownedAntigravityUnavailable()
 }
 
-func openOwnedAntigravityChild(s *Server, ctx context.Context, r brokerstate.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (brokerstate.OwnedChild, error) {
-	if ag := antigravityService(s); ag != nil {
-		return ag.OpenOwnedChild(ctx, r, cwd, launchID, files, workflow)
+func (a *integrationsAssembly) pastOwnedAssistant(w http.ResponseWriter, r *http.Request, ctx context.Context, place projects.Place, limit int, assistant string) {
+	var ag daemonports.AntigravityService
+	if a.ext != nil {
+		ag = a.ext.antigravity
 	}
-	return brokerstate.OwnedChild{}, ownedAntigravityUnavailable()
-}
-
-func stopOwnedAntigravityChild(s *Server, ctx context.Context, id, native, cwd string) error {
-	if ag := antigravityService(s); ag != nil {
-		return ag.StopOwnedChild(ctx, id, native, cwd)
-	}
-	return ownedAntigravityUnavailable()
-}
-
-func pastOwnedAssistant(s *Server, w http.ResponseWriter, r *http.Request, ctx context.Context, place projects.Place, limit int, assistant string) {
-	ag := antigravityService(s)
 	if ag == nil || ag.OwnedHost(session.Assistant(assistant)) == nil {
 		daemonports.RefuseOwnedFoundation(w, assistant)
 		return
@@ -115,8 +111,11 @@ func pastOwnedAssistant(s *Server, w http.ResponseWriter, r *http.Request, ctx c
 	httptransport.WriteJSON(w, out)
 }
 
-func resumeOwnedAssistant(s *Server, w http.ResponseWriter, r *http.Request, id, conversation, persona, assistant string) {
-	ag := antigravityService(s)
+func (a *integrationsAssembly) resumeOwnedAssistant(w http.ResponseWriter, r *http.Request, id, conversation, persona, assistant string) {
+	var ag daemonports.AntigravityService
+	if a.ext != nil {
+		ag = a.ext.antigravity
+	}
 	if ag == nil || ag.OwnedHost(session.Assistant(assistant)) == nil {
 		daemonports.RefuseOwnedFoundation(w, assistant)
 		return
@@ -128,9 +127,9 @@ func resumeOwnedAssistant(s *Server, w http.ResponseWriter, r *http.Request, id,
 	defer release()
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	place, ok := registeredPlaceForStart(s, id)
+	place, ok := a.projects.registeredPlaceForStart(id)
 	if !ok {
-		place, ok = starter(s, readForStart(s, ctx)).Place(ctx, id)
+		place, ok = a.sessions.starter(a.sessions.readForStart(ctx)).Place(ctx, id)
 	}
 	if !ok {
 		daemonports.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No place named that", "")
@@ -147,12 +146,12 @@ func resumeOwnedAssistant(s *Server, w http.ResponseWriter, r *http.Request, id,
 		return
 	}
 	httptransport.WriteJSON(w, out)
-	if ready := lists(s).startConfirmed(out.ID); ready != nil {
+	if ready := a.sessions.lists().startConfirmed(out.ID); ready != nil {
 		go ready()
 	}
 }
 
-func antigravityProjectConsentRoute(s *Server, w http.ResponseWriter, r *http.Request, place string) {
+func (a *integrationsAssembly) projectConsentRoute(w http.ResponseWriter, r *http.Request, place string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		httptransport.WriteRefusal(w, 405, "method_not_allowed", "Read Antigravity consent with GET or change it with POST.")
@@ -166,12 +165,15 @@ func antigravityProjectConsentRoute(s *Server, w http.ResponseWriter, r *http.Re
 		httptransport.WriteRefusal(w, 403, "forbidden", "Changing Antigravity consent requires send access to this machine.")
 		return
 	}
-	project, found := workV2Project(s, r.Context(), place)
+	project, found := a.projects.workV2Project(r.Context(), place)
 	if !found {
 		httptransport.WriteRefusal(w, 404, "project_not_found", "Choose a Project that this machine currently lists.")
 		return
 	}
-	ag := antigravityService(s)
+	var ag daemonports.AntigravityService
+	if a.ext != nil {
+		ag = a.ext.antigravity
+	}
 	if ag == nil {
 		httptransport.WriteRefusal(w, 503, "antigravity_project_unavailable", "Antigravity consent is unavailable on this machine. Read its status again before changing it.")
 		return
