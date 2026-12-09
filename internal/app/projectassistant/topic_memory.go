@@ -10,7 +10,7 @@ import (
 
 // editTopicMemory consumes a literal replacement with an explicit index revision.
 // Its command digest is derived from the requested edit, never a later snapshot.
-func editTopicMemory(ctx context.Context, r *Engine, key pa.BotKey, turnID, callID string, note MemoryNoteEdit) (pa.MemoryRevision, error) {
+func (m *MemoryToolService) editTopicMemory(ctx context.Context, key pa.BotKey, turnID, callID string, note MemoryNoteEdit) (pa.MemoryRevision, error) {
 	if note.ExpectedRevision < 1 {
 		return pa.MemoryRevision{}, runtimeFailure(pa.Invalid, "memory_revision")
 	}
@@ -21,13 +21,13 @@ func editTopicMemory(ctx context.Context, r *Engine, key pa.BotKey, turnID, call
 		}
 		op = pa.ForgetOperation
 	}
-	command := r.command(key, op, "runtime-topic-memory-"+turnID+"-"+callID, note)
-	prior, err := r.replay(ctx, command, op)
+	command := runtimeCommand(key, op, "runtime-topic-memory-"+turnID+"-"+callID, note)
+	prior, err := replayCommand(ctx, m.o.Repository, command, op)
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
 	if prior != nil {
-		feed, ok := r.o.Repository.(EventFeed)
+		feed, ok := m.o.Repository.(EventFeed)
 		if !ok || prior.EventSeq < 1 {
 			return pa.MemoryRevision{}, runtimeFailure(pa.Unsupported, "memory_receipt")
 		}
@@ -40,14 +40,14 @@ func editTopicMemory(ctx context.Context, r *Engine, key pa.BotKey, turnID, call
 		}
 		return *page.Items[0].Memory, nil
 	}
-	index, err := r.MemoryIndex(ctx, key)
+	index, err := m.MemoryIndex(ctx, key)
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
 	if index.Revision != note.ExpectedRevision {
 		return pa.MemoryRevision{}, runtimeFailure(pa.StaleVersion, "memory")
 	}
-	current, err := r.o.Memory.Current(ctx, key)
+	current, err := m.o.Memory.Current(ctx, key)
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
@@ -79,7 +79,7 @@ func editTopicMemory(ctx context.Context, r *Engine, key pa.BotKey, turnID, call
 		for _, source := range sources {
 			ids = append(ids, source.ID)
 		}
-		return r.o.Memory.Forget(ctx, ForgetRequest{Command: command, Project: current.Project, ExpectedRevision: note.ExpectedRevision, SourceIDs: ids})
+		return m.o.Memory.Forget(ctx, ForgetRequest{Command: command, Project: current.Project, ExpectedRevision: note.ExpectedRevision, SourceIDs: ids})
 	}
 	entry := pa.MemoryEntry{ID: id, Key: key, Project: current.Project, Kind: pa.TopicMemory, Title: note.Title, Summary: note.Summary, Text: note.Body, Revision: note.ExpectedRevision}
 	if err = pa.ValidateMemoryContent(entry); err != nil {
@@ -92,5 +92,5 @@ func editTopicMemory(ctx context.Context, r *Engine, key pa.BotKey, turnID, call
 		}
 	}
 	entry.Sources = append(entry.Sources, own)
-	return r.o.Memory.Save(ctx, MemoryWrite{Command: command, Entry: entry, ExpectedRevision: note.ExpectedRevision})
+	return m.o.Memory.Save(ctx, MemoryWrite{Command: command, Entry: entry, ExpectedRevision: note.ExpectedRevision})
 }

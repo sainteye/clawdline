@@ -68,7 +68,7 @@ func (h *Host) dispatchPeerWork(ctx context.Context, r *app.Engine, owner pa.Fen
 	}
 	taskID := botsvc.AssistantTaskID(q.Command)
 	q.OwnerTurnID = app.PeerDispatchNoticePrefix + taskID
-	fence, err := r.PeerDispatchFence(ctx, owner, q.OwnerTurnID)
+	fence, err := r.Collaboration.PeerDispatchFence(ctx, owner, q.OwnerTurnID)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -101,7 +101,7 @@ func (h *Host) dispatchPeerWork(ctx context.Context, r *app.Engine, owner pa.Fen
 	case errors.Is(dispatchErr, context.Canceled):
 		code = "cancelled"
 	}
-	if err = r.RecordPeerDispatchFailure(ctx, q, taskID, code, field); err != nil {
+	if err = r.Collaboration.RecordPeerDispatchFailure(ctx, q, taskID, code, field); err != nil {
 		return link, errors.Join(dispatchErr, err)
 	}
 	return link, dispatchErr

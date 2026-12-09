@@ -20,11 +20,11 @@ type HumanRoutineCapabilities interface {
 }
 
 // Capability inspection starts no native session and allocates no actor slot.
-func (r *Engine) CheckHumanRoutine(ctx context.Context, bot pa.Bot, f pa.Fence) error {
-	if err := r.authorized(ctx, bot.Key, bot.Project); err != nil {
+func (rs *RoutineService) CheckHumanRoutine(ctx context.Context, bot pa.Bot, f pa.Fence) error {
+	if err := rs.pool.authorized(ctx, bot.Key, bot.Project); err != nil {
 		return err
 	}
-	caps, err := r.o.Provider.Capabilities(ctx, bot)
+	caps, err := rs.o.Provider.Capabilities(ctx, bot)
 	if err != nil {
 		return err
 	}

@@ -7,9 +7,9 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func incoming(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEvent) error {
+func (r *Engine) incoming(ctx context.Context, a *runtimeActor, e ProtocolEvent) error {
 	for {
-		err := incomingOnce(ctx, r, a, e)
+		err := r.incomingOnce(ctx, a, e)
 		if !collaborationAggregateConflict(err) {
 			return err
 		}
@@ -21,7 +21,7 @@ func incoming(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEvent) 
 	}
 }
 
-func incomingOnce(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEvent) error {
+func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEvent) error {
 	a.mu.Lock()
 	locked := true
 	defer func() {
@@ -61,7 +61,7 @@ func incomingOnce(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEve
 			return runtimeFailure(pa.ReadOnly, "restart_continuation")
 		}
 		if e.Permission != nil {
-			return rejectRestartPermissionLocked(ctx, r, a, bot, t, e, &locked)
+			return r.restart.rejectRestartPermissionLocked(ctx, a, bot, t, e, &locked)
 		}
 	}
 	pictures, err := roomOutputAttachment(t, e)
@@ -72,11 +72,11 @@ func incomingOnce(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEve
 		// A room or a hidden background worker has no chat the person reads.
 		return runtimeFailure(pa.ScopeDenied, "notify_person_scope")
 	}
-	if handled, err := peerPublication(ctx, r, t, e); handled {
+	if handled, err := r.Collaboration.peerPublication(ctx, t, e); handled {
 		return err
 	}
-	cmd := r.command(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
-	if rec, err := r.replay(ctx, cmd, pa.SendOperation); err != nil {
+	cmd := runtimeCommand(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
+	if rec, err := replayCommand(ctx, r.o.Repository, cmd, pa.SendOperation); err != nil {
 		return err
 	} else if rec != nil {
 		return nil
@@ -127,7 +127,7 @@ func incomingOnce(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEve
 		m.Turn = &t
 		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.TurnUpdated, Turn: &t})
 	}
-	_, err = r.mutate(ctx, bot, m)
+	_, err = mutateBot(ctx, r.o, bot, m)
 	if err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func incomingOnce(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEve
 		for _, option := range e.Permission.Options {
 			if option.Allow && option.Kind == pa.AllowOnce && (option.ReadOnly || bot.PermissionPolicy == pa.Approve) {
 				answer := pa.PermissionAnswer{Fence: e.Fence, OfferID: e.Permission.ID, TurnID: e.TurnID, OptionID: option.ID}
-				command := r.command(a.key, pa.AnswerOperation, "runtime-auto-read-"+e.Permission.ID, answer)
+				command := runtimeCommand(a.key, pa.AnswerOperation, "runtime-auto-read-"+e.Permission.ID, answer)
 				a.mu.Unlock()
 				locked = false
 				_, err = r.Answer(ctx, AnswerRequest{Command: command, Answer: answer})
@@ -166,7 +166,7 @@ func (r *Engine) Publish(ctx context.Context, e ProtocolEvent) error {
 		return runtimeFailure(pa.StaleGeneration, "chat_tool")
 	}
 	defer r.release(a)
-	return incoming(ctx, r, a, e)
+	return r.incoming(ctx, a, e)
 }
 
 // DispatchWork delegates mutations to the existing claims/worktree broker.
@@ -202,7 +202,7 @@ func (r *Engine) DispatchWork(ctx context.Context, q pa.WorkRequest) (pa.WorkLin
 		a.mu.Unlock()
 		return pa.WorkLink{}, err
 	}
-	receipt, err := r.replay(ctx, q.Command, pa.DispatchOperation)
+	receipt, err := replayCommand(ctx, r.o.Repository, q.Command, pa.DispatchOperation)
 	if err != nil {
 		a.mu.Unlock()
 		return pa.WorkLink{}, err
@@ -212,7 +212,7 @@ func (r *Engine) DispatchWork(ctx context.Context, q pa.WorkRequest) (pa.WorkLin
 		// task from broker facts and refuses an unknown broker admission, so
 		// only a dispatch that never reached the broker runs now.
 		a.mu.Unlock()
-		return finishDispatch(ctx, r, a, q, fence)
+		return r.finishDispatch(ctx, a, q, fence)
 	}
 	workMutation := Mutation{Command: q.Command, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: q.TurnID}}
 	turn, readErr := r.o.Repository.Turn(ctx, a.key, q.TurnID)
@@ -224,18 +224,18 @@ func (r *Engine) DispatchWork(ctx context.Context, q pa.WorkRequest) (pa.WorkLin
 		workMutation.Turn = &turn
 		workMutation.Events = []pa.Event{{Fence: fence, Kind: pa.TurnUpdated, Turn: &turn}}
 	}
-	_, err = r.mutate(ctx, bot, workMutation)
+	_, err = mutateBot(ctx, r.o, bot, workMutation)
 	a.mu.Unlock()
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
-	return finishDispatch(ctx, r, a, q, fence)
+	return r.finishDispatch(ctx, a, q, fence)
 }
 
 // finishDispatch asks the bridge for the task and reads the persisted link
 // back. A task the broker accepted but whose link was not persisted carries
 // its task_id in the outcome-unknown failure.
-func finishDispatch(ctx context.Context, r *Engine, a *runtimeActor, q pa.WorkRequest, fence pa.Fence) (pa.WorkLink, error) {
+func (r *Engine) finishDispatch(ctx context.Context, a *runtimeActor, q pa.WorkRequest, fence pa.Fence) (pa.WorkLink, error) {
 	link, err := r.o.WorkBridge.Dispatch(ctx, q)
 	if err != nil {
 		return pa.WorkLink{}, err
@@ -290,7 +290,7 @@ func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error
 	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
 		return pa.Receipt{}, err
 	}
-	if receipt, e := r.replay(ctx, q.Command, pa.AnswerOperation); e != nil {
+	if receipt, e := replayCommand(ctx, r.o.Repository, q.Command, pa.AnswerOperation); e != nil {
 		return pa.Receipt{}, e
 	} else if receipt != nil {
 		return *receipt, nil
@@ -317,7 +317,7 @@ func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error
 	// A card raised in a member's room turn is the member's own (its fence,
 	// checked above), and is answerable only while that room still wants
 	// the turn.
-	if err = recheckRoomCard(ctx, r, p); err != nil {
+	if err = r.rooms.recheckRoomCard(ctx, p); err != nil {
 		return pa.Receipt{}, err
 	}
 	session := a.sessionState.handle()
@@ -325,13 +325,13 @@ func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error
 		return pa.Receipt{}, runtimeFailure(pa.StaleGeneration, "permission_session")
 	}
 	if strings.HasPrefix(p.NativeRequestID, sourcePermissionPrefix) {
-		return answerSourcePermission(ctx, r, a, bot, p, q)
+		return r.answerSourcePermission(ctx, a, bot, p, q)
 	}
 	// Persist unknown before the external write. A crash here is inspectable,
 	// never an automatic repeat of a native permission response.
 	p.State = pa.PermissionUnknown
 	p.SelectedOptionID = q.Answer.OptionID
-	receipt, err := r.mutate(ctx, bot, Mutation{Command: q.Command, Permissions: []pa.PermissionOffer{p}, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: p.ID}, Events: []pa.Event{{Fence: p.Fence, Kind: pa.PermissionAnswered, Permission: &p}}})
+	receipt, err := mutateBot(ctx, r.o, bot, Mutation{Command: q.Command, Permissions: []pa.PermissionOffer{p}, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: p.ID}, Events: []pa.Event{{Fence: p.Fence, Kind: pa.PermissionAnswered, Permission: &p}}})
 	if err != nil {
 		return pa.Receipt{}, err
 	}
@@ -355,8 +355,8 @@ func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error
 		}
 		events = append(events, pa.Event{Fence: p.Fence, Kind: pa.TurnUpdated, Turn: &t})
 	}
-	cmd := r.command(a.key, pa.AnswerOperation, "runtime-answer-"+p.ID, p)
-	delivered, err := r.mutate(ctx, bot, Mutation{Command: cmd, Turn: &t, Permissions: []pa.PermissionOffer{p}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: p.ID}, Events: events})
+	cmd := runtimeCommand(a.key, pa.AnswerOperation, "runtime-answer-"+p.ID, p)
+	delivered, err := mutateBot(ctx, r.o, bot, Mutation{Command: cmd, Turn: &t, Permissions: []pa.PermissionOffer{p}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: p.ID}, Events: events})
 	if err != nil {
 		return receipt, err
 	}

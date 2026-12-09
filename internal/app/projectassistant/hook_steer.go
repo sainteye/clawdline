@@ -13,7 +13,7 @@ import (
 // turn, and returns their formatted prompt inputs. Any picture-bearing or
 // ineligible turn stops claiming so FIFO order is preserved and pictures stay
 // queued.
-func pullHookSteer(ctx context.Context, r *Engine, a *runtimeActor) ([]PromptRequest, error) {
+func (sc *steerCoordinator) pullHookSteer(ctx context.Context, a *runtimeActor) ([]PromptRequest, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	running := a.turnID
@@ -21,15 +21,15 @@ func pullHookSteer(ctx context.Context, r *Engine, a *runtimeActor) ([]PromptReq
 		len(a.steering) != 0 || a.steeringSettlement != nil {
 		return nil, nil
 	}
-	bot, err := r.o.Repository.Bot(ctx, a.key)
+	bot, err := sc.o.Repository.Bot(ctx, a.key)
 	if err != nil {
 		return nil, err
 	}
-	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
+	c, err := sc.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
 	if err != nil || c.ActiveTurnID != running {
 		return nil, err
 	}
-	active, err := r.o.Repository.Turn(ctx, a.key, running)
+	active, err := sc.o.Repository.Turn(ctx, a.key, running)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +37,7 @@ func pullHookSteer(ctx context.Context, r *Engine, a *runtimeActor) ([]PromptReq
 		active.RoutineRunID != "" || active.Origin == pa.CompactOrigin {
 		return nil, nil
 	}
-	export, err := r.o.Repository.Export(ctx, a.key)
+	export, err := sc.o.Repository.Export(ctx, a.key)
 	if err != nil {
 		return nil, err
 	}
@@ -68,11 +68,11 @@ func pullHookSteer(ctx context.Context, r *Engine, a *runtimeActor) ([]PromptReq
 			// stop here to preserve FIFO ordering and leave them queued.
 			break
 		}
-		input, err := steeringInput(ctx, r, t, active, msg)
+		input, err := sc.steeringInput(ctx, t, active, msg)
 		if err != nil || len(input.Images) > 0 {
 			break
 		}
-		joined, err := settleHookSteerTurnLocked(ctx, r, a, t, running)
+		joined, err := sc.settleHookSteerTurnLocked(ctx, a.key, t, running)
 		if err != nil {
 			break
 		}
@@ -109,18 +109,18 @@ func hookSteerTurnEligible(t, active pa.Turn, explicitSendNow bool) bool {
 	return t.Origin == pa.HostNoticeOrigin && strings.HasPrefix(t.IdempotencyKey, pa.WorkCompletionPrefix)
 }
 
-func settleHookSteerTurnLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, running string) (pa.Turn, error) {
-	cmd := r.command(a.key, pa.SendNowOperation, "runtime-hook-steer-"+t.ID, pa.Command{
-		Key:            a.key,
+func (sc *steerCoordinator) settleHookSteerTurnLocked(ctx context.Context, key pa.BotKey, t pa.Turn, running string) (pa.Turn, error) {
+	cmd := runtimeCommand(key, pa.SendNowOperation, "runtime-hook-steer-"+t.ID, pa.Command{
+		Key:            key,
 		IdempotencyKey: t.IdempotencyKey,
 		ContentHash:    t.ID,
 	})
 	for {
-		bot, err := r.o.Repository.Bot(ctx, a.key)
+		bot, err := sc.o.Repository.Bot(ctx, key)
 		if err != nil {
 			return pa.Turn{}, err
 		}
-		current, err := r.o.Repository.Turn(ctx, a.key, t.ID)
+		current, err := sc.o.Repository.Turn(ctx, key, t.ID)
 		if err != nil {
 			return pa.Turn{}, err
 		}
@@ -135,7 +135,7 @@ func settleHookSteerTurnLocked(ctx context.Context, r *Engine, a *runtimeActor, 
 		if err != nil {
 			return pa.Turn{}, err
 		}
-		_, err = r.mutate(ctx, bot, Mutation{
+		_, err = mutateBot(ctx, *sc.o, bot, Mutation{
 			Command: cmd,
 			Turn:    &joined,
 			Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: joined.ID},

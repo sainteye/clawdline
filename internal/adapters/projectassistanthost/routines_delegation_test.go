@@ -74,7 +74,7 @@ func TestPeerRequestPausesOnlyRecipientRoutines(t *testing.T) {
 	verifyDelegatedPause(t, f, sender, target, foreign, followUp.ID, list.Definitions)
 
 	clock.Add(int64(time.Hour / time.Second))
-	if err = f.h.engine.TickRoutines(ctx, target.Key); err != nil {
+	if err = f.h.engine.Routines.TickRoutines(ctx, target.Key); err != nil {
 		t.Fatal(err)
 	}
 	_, runs, err := f.h.store.Routines(ctx, target.Key)

@@ -154,12 +154,12 @@ func inputLifecycle(x Export) string {
 
 // A failed cleanup leaves the durable Stop receipt intact. Retrying that same
 // command replays the cancellation and retries only this idempotent cleanup.
-func discardTakenBackInputs(ctx context.Context, r *Engine, q StopRequest, receipt pa.Receipt) error {
-	remover, ok := r.o.Inputs.(InputRemover)
+func discardTakenBackInputs(ctx context.Context, o RuntimeOptions, q StopRequest, receipt pa.Receipt) error {
+	remover, ok := o.Inputs.(InputRemover)
 	if !ok || q.TurnID == "" || receipt.State != pa.EffectDelivered || receipt.ResourceID != q.TurnID {
 		return nil
 	}
-	t, err := r.o.Repository.Turn(ctx, q.Command.Key, q.TurnID)
+	t, err := o.Repository.Turn(ctx, q.Command.Key, q.TurnID)
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func discardTakenBackInputs(ctx context.Context, r *Engine, q StopRequest, recei
 	if t.Fence != q.Fence {
 		return runtimeFailure(pa.ScopeDenied, "input_takeback_fence")
 	}
-	x, err := r.o.Repository.Export(ctx, q.Command.Key)
+	x, err := o.Repository.Export(ctx, q.Command.Key)
 	if err != nil {
 		return err
 	}

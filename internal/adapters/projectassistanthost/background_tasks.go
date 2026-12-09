@@ -96,7 +96,7 @@ func (h *Host) expireWaitingDecisions(ctx context.Context, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	if err = runtime.ExpireWaitingDecisions(ctx, h.o.MachineID, at); err != nil {
+	if err = runtime.Decisions.ExpireWaitingDecisions(ctx, h.o.MachineID, at); err != nil {
 		log.Printf("bots: expire waiting questions: %s", pa.Code(err))
 	}
 	return err

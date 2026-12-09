@@ -123,7 +123,7 @@ func (r *Engine) ManagerContext(ctx context.Context, fence pa.Fence, turnID stri
 		return teampolicy.ManagerContext{}, serviceFailure(pa.ScopeDenied, "bot_request_tools")
 	}
 	if t.Room != nil {
-		if err = admitRoomTurn(ctx, r, *t.Room); err != nil {
+		if err = r.rooms.admitRoomTurn(ctx, *t.Room); err != nil {
 			return teampolicy.ManagerContext{}, err
 		}
 	}

@@ -57,7 +57,7 @@ type attemptStart struct {
 // attemptCleanup closes an opened native session at most once and remembers
 // whether the close was confirmed, which decides how a failed attempt is held.
 type attemptCleanup struct {
-	r         *Engine
+	pool      attemptPool
 	a         *runtimeActor
 	session   ProviderSession
 	done      bool
@@ -65,60 +65,60 @@ type attemptCleanup struct {
 }
 
 func (c *attemptCleanup) close() error {
-	err := closeSession(c.r, c.a, c.session)
+	err := c.pool.closeSession(c.a, c.session)
 	c.done = true
 	c.confirmed = err == nil
 	return err
 }
 
-func executeAttempt(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, original *pa.Bot) (resultErr error) {
+func (ar *attemptRunner) executeAttempt(ctx context.Context, a *runtimeActor, t pa.Turn, original *pa.Bot) (resultErr error) {
 	a.mu.Lock()
-	s, err := startAttemptLocked(ctx, r, a, t, original)
+	s, err := ar.startAttemptLocked(ctx, a, t, original)
 	a.mu.Unlock()
 	if err != nil {
 		return err
 	}
 	if s.turn.Origin == pa.BotRequestOrigin && !s.turn.ExchangeSupplement {
-		if err = startPeerExchange(ctx, r, s.turn); err != nil {
+		if err = ar.startPeerExchange(ctx, s.turn); err != nil {
 			return err
 		}
 	}
-	session, entered, err := openAttemptSession(ctx, r, a, s)
+	session, entered, err := ar.openAttemptSession(ctx, a, s)
 	if !entered {
 		return err
 	}
 	if session == nil {
-		return missingAttemptSession(r, a, err)
+		return ar.missingAttemptSession(a, err)
 	}
-	cleanup := &attemptCleanup{r: r, a: a, session: session}
+	cleanup := &attemptCleanup{pool: ar.pool, a: a, session: session}
 	defer func() {
 		if !cleanup.done {
 			resultErr = errors.Join(resultErr, cleanup.close())
 		}
 		if resultErr != nil {
-			resultErr = errors.Join(resultErr, holdAttempt(r, a, s.turn, resultErr, cleanup.confirmed))
+			resultErr = errors.Join(resultErr, ar.holdAttempt(a, s.turn, resultErr, cleanup.confirmed))
 		}
 	}()
 	if err != nil {
-		return retryAfterRefusedOpen(ctx, r, a, s, cleanup, err)
+		return ar.retryAfterRefusedOpen(ctx, a, s, cleanup, err)
 	}
 	nativeID := session.SessionID()
 	roomAfter := roomHistoryCheckpoint(s, nativeID)
 	replacedRoomSession := s.turn.Room != nil && s.resume && nativeID != s.binding.NativeSessionID
-	if err = bindAttemptSession(ctx, r, a, s, session); err != nil {
+	if err = ar.bindAttemptSession(ctx, a, s, session); err != nil {
 		return err
 	}
-	if err = appendAttempt(ctx, r, a, &s.turn, pa.AttemptOpened, nil, nil); err != nil {
+	if err = ar.appendAttempt(ctx, a, &s.turn, pa.AttemptOpened, nil, nil); err != nil {
 		return err
 	}
-	if err = r.authorized(ctx, a.key, s.bot.Project); err != nil {
+	if err = ar.pool.authorized(ctx, a.key, s.bot.Project); err != nil {
 		return err
 	}
 	if replacedRoomSession {
 		s.resume = false
 	}
 	if s.turn.Room != nil && s.turn.Room.ThroughSeq > 0 {
-		gate, _, err := r.rooms()
+		gate, _, err := ar.rooms.rooms()
 		if err != nil {
 			return err
 		}
@@ -127,39 +127,39 @@ func executeAttempt(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, 
 			return err
 		}
 	}
-	files, err := promptFiles(ctx, r, s.input)
+	files, err := promptFiles(ctx, ar.o.Inputs, s.input)
 	if err != nil {
 		return err
 	}
-	if err = appendAttempt(ctx, r, a, &s.turn, pa.AttemptSending, nil, nil); err != nil {
+	if err = ar.appendAttempt(ctx, a, &s.turn, pa.AttemptSending, nil, nil); err != nil {
 		return err
 	}
-	pending, err := sendAttemptPrompt(ctx, r, a, s, session, files)
+	pending, err := ar.sendAttemptPrompt(ctx, a, s, session, files)
 	if err != nil {
 		return err
 	}
 	if pending == nil {
 		return runtimeFailure(pa.ExecutionEffectUnknown, "missing_pending_prompt")
 	}
-	if err = appendAttempt(ctx, r, a, &s.turn, pa.AttemptSent, nil, nil); err != nil {
+	if err = ar.appendAttempt(ctx, a, &s.turn, pa.AttemptSent, nil, nil); err != nil {
 		return err
 	}
 	result, err := pending.Wait(ctx)
 	if err != nil {
-		return continueAfterQuota(ctx, r, a, s, cleanup, err)
+		return ar.continueAfterQuota(ctx, a, s, cleanup, err)
 	}
-	return finishAnsweredAttempt(ctx, r, a, s, cleanup, result)
+	return ar.finishAnsweredAttempt(ctx, a, s, cleanup, result)
 }
 
 // startAttemptLocked admits the turn, prepares its execution and commits the
 // start. The caller holds a.mu for the whole call and releases it once,
 // whatever the outcome; nothing here unlocks.
-func startAttemptLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Turn, original *pa.Bot) (*attemptStart, error) {
+func (ar *attemptRunner) startAttemptLocked(ctx context.Context, a *runtimeActor, t pa.Turn, original *pa.Bot) (*attemptStart, error) {
 	if a.stopped.Load() || ctx.Err() != nil {
 		return nil, runtimeFailure(pa.ExecutionEffectUnknown, "cancelled_before_start")
 	}
 	if t.MainPeerRequest && !pa.RestartRecoveryQueued(t) && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
-		pending, err := r.o.Repository.PendingTurns(ctx, a.key)
+		pending, err := ar.o.Repository.PendingTurns(ctx, a.key)
 		if err != nil {
 			return nil, err
 		}
@@ -170,19 +170,19 @@ func startAttemptLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Tu
 		}
 	}
 	s := &attemptStart{turn: t}
-	if err := admitAttemptLocked(ctx, r, a, s, original); err != nil {
+	if err := ar.admitAttemptLocked(ctx, a, s, original); err != nil {
 		return nil, err
 	}
-	if err := readAttemptEnvironmentLocked(ctx, r, a, s, original == nil); err != nil {
+	if err := ar.readAttemptEnvironmentLocked(ctx, a, s, original == nil); err != nil {
 		return nil, err
 	}
-	if err := readAttemptInputLocked(ctx, r, a, s); err != nil {
+	if err := ar.readAttemptInputLocked(ctx, a, s); err != nil {
 		return nil, err
 	}
-	if err := chooseAttemptBindingLocked(ctx, r, s); err != nil {
+	if err := ar.chooseAttemptBindingLocked(ctx, s); err != nil {
 		return nil, err
 	}
-	if err := commitAttemptStartLocked(ctx, r, a, s); err != nil {
+	if err := ar.commitAttemptStartLocked(ctx, a, s); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -190,16 +190,16 @@ func startAttemptLocked(ctx context.Context, r *Engine, a *runtimeActor, t pa.Tu
 
 // admitAttemptLocked checks that the turn may still run for this Bot and
 // conversation, before anything is resolved for it.
-func admitAttemptLocked(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart, original *pa.Bot) error {
+func (ar *attemptRunner) admitAttemptLocked(ctx context.Context, a *runtimeActor, s *attemptStart, original *pa.Bot) error {
 	t := s.turn
-	bot, err := r.o.Repository.Bot(ctx, a.key)
+	bot, err := ar.o.Repository.Bot(ctx, a.key)
 	if err != nil {
 		return err
 	}
-	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
+	if err = ar.pool.authorized(ctx, a.key, bot.Project); err != nil {
 		return err
 	}
-	handoffCard, err := handoffForTurn(ctx, r, t)
+	handoffCard, err := handoffForTurn(ctx, ar.o.Handoffs, t)
 	if err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func admitAttemptLocked(ctx context.Context, r *Engine, a *runtimeActor, s *atte
 	if original != nil && !sameExecutionConfig(bot, *original) {
 		return runtimeFailure(pa.StaleVersion, "fallback_configuration")
 	}
-	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
+	c, err := ar.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -224,7 +224,7 @@ func admitAttemptLocked(ctx context.Context, r *Engine, a *runtimeActor, s *atte
 		return runtimeFailure(pa.Revoked, "lead_call")
 	}
 	if pa.RestartRecoveryQueued(t) {
-		if allowed, err := restartExchangeCurrent(ctx, r, t); err != nil {
+		if allowed, err := ar.restart.restartExchangeCurrent(ctx, t); err != nil {
 			return err
 		} else if !allowed {
 			return runtimeFailure(pa.StaleVersion, "restart_exchange")
@@ -239,7 +239,7 @@ func admitAttemptLocked(ctx context.Context, r *Engine, a *runtimeActor, s *atte
 	// A room turn runs only while the room still wants it: checked here,
 	// before any native effect, so a refusal ends a queued turn as failed.
 	if t.Room != nil && t.State == pa.TurnQueued {
-		if err = admitRoomTurn(ctx, r, *t.Room); err != nil {
+		if err = ar.rooms.admitRoomTurn(ctx, *t.Room); err != nil {
 			return err
 		}
 	}
@@ -250,10 +250,10 @@ func admitAttemptLocked(ctx context.Context, r *Engine, a *runtimeActor, s *atte
 // readAttemptEnvironmentLocked resolves the project, the fallback step that
 // runs this attempt, its capabilities, and the memory and history it starts
 // from.
-func readAttemptEnvironmentLocked(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart, firstAttempt bool) error {
+func (ar *attemptRunner) readAttemptEnvironmentLocked(ctx context.Context, a *runtimeActor, s *attemptStart, firstAttempt bool) error {
 	bot, t := s.bot, s.turn
 	selection := pa.ProjectSelection{MachineID: bot.Project.MachineID, ProjectID: bot.Project.ProjectID}
-	resolution, err := r.o.ProjectResolver.Resolve(ctx, selection)
+	resolution, err := ar.o.ProjectResolver.Resolve(ctx, selection)
 	if err == nil {
 		err = pa.ValidateTarget(selection, resolution)
 	}
@@ -267,7 +267,7 @@ func readAttemptEnvironmentLocked(ctx context.Context, r *Engine, a *runtimeActo
 	if pa.RestartRecoveryQueued(t) {
 		step = restartStep(bot, t)
 	} else {
-		step, err = r.selectStep(ctx, bot, t)
+		step, err = ar.selectStep(ctx, bot, t)
 		if err != nil {
 			return err
 		}
@@ -278,14 +278,14 @@ func readAttemptEnvironmentLocked(ctx context.Context, r *Engine, a *runtimeActo
 	if step.Agent != bot.Agent || step.LoginProfile != bot.LoginProfile {
 		effective.RuntimeSettings = pa.RuntimeSettings{}
 	}
-	caps, err := r.o.Provider.Capabilities(ctx, effective)
+	caps, err := ar.o.Provider.Capabilities(ctx, effective)
 	if err == nil {
 		err = pa.CheckExecutionCapabilities(caps, t.Fence)
 	}
 	if err != nil {
 		return err
 	}
-	current, err := r.o.Memory.Current(ctx, a.key)
+	current, err := ar.o.Memory.Current(ctx, a.key)
 	if err != nil {
 		return err
 	}
@@ -297,18 +297,18 @@ func readAttemptEnvironmentLocked(ctx context.Context, r *Engine, a *runtimeActo
 			return err
 		}
 	}
-	snapshot, err := r.o.Memory.Snapshot(ctx, a.key)
+	snapshot, err := ar.o.Memory.Snapshot(ctx, a.key)
 	if err != nil {
 		return err
 	}
-	export, err := r.o.Repository.Export(ctx, a.key)
+	export, err := ar.o.Repository.Export(ctx, a.key)
 	if err != nil {
 		return err
 	}
-	if r.o.Charter != nil {
+	if ar.o.Charter != nil {
 		// Read before anything is sent: a turn never runs on a charter it
 		// could not read.
-		if s.charterVersion, s.charterText, err = r.o.Charter.DeliveredCharter(ctx, bot); err != nil {
+		if s.charterVersion, s.charterText, err = ar.o.Charter.DeliveredCharter(ctx, bot); err != nil {
 			return err
 		}
 	}
@@ -319,7 +319,7 @@ func readAttemptEnvironmentLocked(ctx context.Context, r *Engine, a *runtimeActo
 
 // readAttemptInputLocked finds the queued message, checks who may send it,
 // and composes the prompt text a routine or restart adds to it.
-func readAttemptInputLocked(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart) error {
+func (ar *attemptRunner) readAttemptInputLocked(ctx context.Context, a *runtimeActor, s *attemptStart) error {
 	t, bot, c, export := s.turn, s.bot, s.conversation, s.export
 	var input *pa.Message
 	for i := range export.Messages {
@@ -335,7 +335,7 @@ func readAttemptInputLocked(ctx context.Context, r *Engine, a *runtimeActor, s *
 	if input.Fence.Key != a.key || input.Fence.Project != bot.Project || input.Fence.ConversationID != c.ID || input.Kind != pa.UserMessage && input.Kind != pa.NoticeMessage {
 		return runtimeFailure(pa.ScopeDenied, "queued_message")
 	}
-	if err := quotedCollaborationPrompt(ctx, r, t, input); err != nil {
+	if err := ar.collab.quotedCollaborationPrompt(ctx, t, input); err != nil {
 		return err
 	}
 	peerWorker := t.Origin == pa.BotRequestOrigin && input.Exchange != nil &&
@@ -369,7 +369,7 @@ func readAttemptInputLocked(ctx context.Context, r *Engine, a *runtimeActor, s *
 	if mainID == "" || pa.RestartRecoveryQueued(t) {
 		mainID = c.BindingID
 	}
-	binding, err := r.o.Repository.Binding(ctx, a.key, mainID)
+	binding, err := ar.o.Repository.Binding(ctx, a.key, mainID)
 	if err != nil {
 		return err
 	}
@@ -397,13 +397,13 @@ func readAttemptInputLocked(ctx context.Context, r *Engine, a *runtimeActor, s *
 	if t.CharterEdit != nil {
 		// The charter the person asked about is read when the turn runs, so
 		// the lead proposes against the version that is current then.
-		if r.o.Charter == nil || !bot.Lead || !pa.DirectUserTurn(t) {
+		if ar.o.Charter == nil || !bot.Lead || !pa.DirectUserTurn(t) {
 			return runtimeFailure(pa.ScopeDenied, "charter_edit")
 		}
 		scope := pa.ProjectScope{MachineID: bot.Project.MachineID, ProjectID: t.CharterEdit.ProjectID}
 		switch t.CharterEdit.Target {
 		case pa.CharterEditWorkflow:
-			source, ok := r.o.Charter.(CharterWorkflowSource)
+			source, ok := ar.o.Charter.(CharterWorkflowSource)
 			if !ok {
 				return runtimeFailure(pa.Unsupported, "charter_workflow")
 			}
@@ -413,7 +413,7 @@ func readAttemptInputLocked(ctx context.Context, r *Engine, a *runtimeActor, s *
 			}
 			input.Text = pa.CharterWorkflowEditContext(t.CharterEdit.ProjectID, version, flow, input.Text)
 		case pa.CharterEditText:
-			version, text, err := r.o.Charter.CurrentCharter(ctx, scope)
+			version, text, err := ar.o.Charter.CurrentCharter(ctx, scope)
 			if err != nil {
 				return err
 			}
@@ -446,7 +446,7 @@ func readAttemptInputLocked(ctx context.Context, r *Engine, a *runtimeActor, s *
 
 // chooseAttemptBindingLocked picks the native session this attempt resumes,
 // or decides it starts fresh, and what a fallback carries over.
-func chooseAttemptBindingLocked(ctx context.Context, r *Engine, s *attemptStart) error {
+func (ar *attemptRunner) chooseAttemptBindingLocked(ctx context.Context, s *attemptStart) error {
 	t, bot, binding := s.turn, s.bot, s.binding
 	agent, profile := s.effective.Agent, s.effective.LoginProfile
 	s.fromAgent = binding.Agent
@@ -489,7 +489,7 @@ func chooseAttemptBindingLocked(ctx context.Context, r *Engine, s *attemptStart)
 	// history directory. Isolated routines, Forget and changed instructions
 	// use separate history partitions through the existing filtered-start path.
 	if !s.isolatedRoutine && binding.InstructionRevision == bot.Instructions.Revision && binding.ForgottenThrough == s.current.ForgottenThrough {
-		if err := checkNativeHistory(ctx, r, binding); err != nil {
+		if err := checkNativeHistory(ctx, ar.o.NativeHistory, binding); err != nil {
 			return err
 		}
 	}
@@ -527,17 +527,17 @@ func chooseAttemptBindingLocked(ctx context.Context, r *Engine, s *attemptStart)
 
 // commitAttemptStartLocked mints the attempt's binding and fence and records
 // the turn as running, against the current Bot and conversation.
-func commitAttemptStartLocked(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart) error {
+func (ar *attemptRunner) commitAttemptStartLocked(ctx context.Context, a *runtimeActor, s *attemptStart) error {
 	// Preparation can block on capability, memory or history reads. Authority
 	// checked before those reads does not authorize a later execution start.
-	if err := r.authorized(ctx, a.key, s.bot.Project); err != nil {
+	if err := ar.pool.authorized(ctx, a.key, s.bot.Project); err != nil {
 		return err
 	}
 	// Preparation can take seconds, and the Bot's version also moves for
 	// writes that do not concern this start, such as a reader's position.
 	// Start from the current Bot and conversation when nothing this turn
 	// depends on has changed; anything that has stays a stale refusal.
-	bot, c, err := currentForStart(ctx, r, a.key, s.bot, s.conversation)
+	bot, c, err := currentForStart(ctx, ar.o.Repository, a.key, s.bot, s.conversation)
 	if err != nil {
 		return err
 	}
@@ -549,7 +549,7 @@ func commitAttemptStartLocked(ctx context.Context, r *Engine, a *runtimeActor, s
 	// session ran under the one being replaced here.
 	resumedBindingID := c.BindingID
 	c.Generation++
-	c.BindingID = r.o.ID()
+	c.BindingID = ar.o.ID()
 	if s.isolatedRoutine {
 		binding.SessionSlot = "routine-" + t.RoutineRunID
 	} else {
@@ -565,7 +565,7 @@ func commitAttemptStartLocked(ctx context.Context, r *Engine, a *runtimeActor, s
 	}
 	// A resumed session last heard memory at its binding's revision, and the
 	// machine's shared memory under its binding's digest.
-	sharedText := sharedMachineMemory(ctx, r, bot)
+	sharedText := sharedMachineMemory(ctx, *ar.o, bot)
 	sharedDigest := memoryContextDigest(sharedText, s.snapshot.Text != "")
 	s.memoryChanged = binding.MemoryRevision != s.current.Revision || binding.SharedMemoryDigest != sharedDigest
 	s.compacted = compactedBeforeTurn(s.export, t, resumedBindingID)
@@ -595,7 +595,7 @@ func commitAttemptStartLocked(ctx context.Context, r *Engine, a *runtimeActor, s
 	s.roleChanged = s.resume && binding.LeadRole != leadRole
 	binding.LeadRole = leadRole
 	binding.InstructionRevision = bot.Instructions.Revision
-	t, err = t.Start(r.o.Clock().UTC())
+	t, err = t.Start(ar.o.Clock().UTC())
 	if err != nil {
 		return err
 	}
@@ -606,27 +606,27 @@ func commitAttemptStartLocked(ctx context.Context, r *Engine, a *runtimeActor, s
 	c.ContextUsage = pa.ContextSample{}
 	c.MemoryRevision = s.current.Revision
 	if pa.HasFallbacks(bot) || t.RestartAttempts > 0 {
-		t.Attempts = append(slices.Clone(t.Attempts), openingAttempt(r, s, bot, t))
+		t.Attempts = append(slices.Clone(t.Attempts), openingAttempt(s, bot, t))
 	}
 	s.bot, s.conversation, s.turn, s.binding = bot, c, t, binding
-	cmd := r.command(a.key, pa.SendOperation, "runtime-start-"+t.ID+"-"+binding.Fence.BindingID, t)
+	cmd := runtimeCommand(a.key, pa.SendOperation, "runtime-start-"+t.ID+"-"+binding.Fence.BindingID, t)
 	if s.routineRun != nil {
 		s.routineRun.State = pa.TurnRunning
 		s.routineRun.NotStartedProved = false
 		s.routineRun.BindingID = binding.Fence.BindingID
 	}
-	_, err = r.mutate(ctx, bot, Mutation{Command: cmd, Conversation: &s.conversation, Binding: &s.binding, Turn: &s.turn, RoutineRun: s.routineRun, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: t.ID}, Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &s.turn}}})
+	_, err = mutateBot(ctx, *ar.o, bot, Mutation{Command: cmd, Conversation: &s.conversation, Binding: &s.binding, Turn: &s.turn, RoutineRun: s.routineRun, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: t.ID}, Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &s.turn}}})
 	if err != nil && pa.Code(err) == pa.OutcomeUnknown {
 		return &startNotRecorded{err: err}
 	}
 	if err == nil {
-		startRecorded(r, t.ID)
+		ar.startRecorded(t.ID)
 	}
 	return err
 }
 
 // openingAttempt is the ledger fact for an attempt that is about to open.
-func openingAttempt(r *Engine, s *attemptStart, bot pa.Bot, t pa.Turn) pa.AttemptFact {
+func openingAttempt(s *attemptStart, bot pa.Bot, t pa.Turn) pa.AttemptFact {
 	ordinal := 1
 	if len(t.Attempts) > 0 {
 		ordinal = t.Attempts[len(t.Attempts)-1].Ordinal + 1
@@ -640,8 +640,8 @@ func openingAttempt(r *Engine, s *attemptStart, bot pa.Bot, t pa.Turn) pa.Attemp
 	return attempt
 }
 
-func startPeerExchange(ctx context.Context, r *Engine, t pa.Turn) error {
-	p, err := collaboration(r)
+func (ar *attemptRunner) startPeerExchange(ctx context.Context, t pa.Turn) error {
+	p, err := collaborationRepo(ar.o.Repository)
 	if err != nil {
 		return err
 	}
@@ -651,41 +651,41 @@ func startPeerExchange(ctx context.Context, r *Engine, t pa.Turn) error {
 // openAttemptSession opens the native session while the actor shows it as
 // opening. entered is false when a boundary check refused before Open was
 // called; the caller then returns the refusal as it is.
-func openAttemptSession(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart) (ProviderSession, bool, error) {
+func (ar *attemptRunner) openAttemptSession(ctx context.Context, a *runtimeActor, s *attemptStart) (ProviderSession, bool, error) {
 	a.mu.Lock()
 	if !a.sessionState.beginOpening() {
 		a.mu.Unlock()
 		return nil, false, runtimeFailure(pa.ExecutionEffectUnknown, "owned_cleanup")
 	}
 	a.mu.Unlock()
-	session, entered, err := openNativeSession(ctx, r, a, s)
+	session, entered, err := ar.openNativeSession(ctx, a, s)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.sessionState.finishOpening(session, entered)
 	if entered {
 		if hs, ok := session.(HookSteeringSession); ok && hs.UsesHookSteering() {
 			hs.SetSteerPuller(func(ctx context.Context) ([]PromptRequest, error) {
-				return pullHookSteer(ctx, r, a)
+				return ar.steer.pullHookSteer(ctx, a)
 			})
 		}
 	}
 	return session, entered, err
 }
 
-func openNativeSession(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart) (ProviderSession, bool, error) {
+func (ar *attemptRunner) openNativeSession(ctx context.Context, a *runtimeActor, s *attemptStart) (ProviderSession, bool, error) {
 	t := s.turn
-	err := checkAttemptBoundary(ctx, r, a, s.prepared, s.conversation, t, true)
+	err := ar.checkAttemptBoundary(ctx, a, s.prepared, s.conversation, t, true)
 	if err == nil && s.handoffCheck != nil {
 		err = s.handoffCheck(ctx)
 	}
 	if err == nil {
-		err = checkNativeHistory(ctx, r, s.binding)
+		err = checkNativeHistory(ctx, ar.o.NativeHistory, s.binding)
 	}
 	if err != nil {
 		return nil, false, err
 	}
 	readOnly := pa.RestartReadOnlyTurn(t)
-	session, err := r.o.Provider.Open(ctx, OpenRequest{PrimaryAgent: s.bot.Agent, Bot: s.effective, Binding: s.binding, Directory: s.resolution.Directory, Resume: s.resume, RestartReadOnly: readOnly}, func(ctx context.Context, e ProtocolEvent) error { return incoming(ctx, r, a, e) })
+	session, err := ar.o.Provider.Open(ctx, OpenRequest{PrimaryAgent: s.bot.Agent, Bot: s.effective, Binding: s.binding, Directory: s.resolution.Directory, Resume: s.resume, RestartReadOnly: readOnly}, func(ctx context.Context, e ProtocolEvent) error { return ar.pool.incoming(ctx, a, e) })
 	if session != nil || !s.resume || s.isolatedRoutine || t.Origin == pa.CompactOrigin || pa.RestartSourceTurn(t) != "" || pa.Code(err) != pa.ResumeUnsupported {
 		return session, true, err
 	}
@@ -694,18 +694,18 @@ func openNativeSession(ctx context.Context, r *Engine, a *runtimeActor, s *attem
 	// was sent to the old one, so nothing is repeated.
 	s.resume = false
 	s.binding.NativeSessionID = ""
-	err = checkAttemptBoundary(ctx, r, a, s.prepared, s.conversation, t, true)
+	err = ar.checkAttemptBoundary(ctx, a, s.prepared, s.conversation, t, true)
 	if err == nil {
-		err = checkNativeHistory(ctx, r, s.binding)
+		err = checkNativeHistory(ctx, ar.o.NativeHistory, s.binding)
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	session, err = r.o.Provider.Open(ctx, OpenRequest{PrimaryAgent: s.bot.Agent, Bot: s.effective, Binding: s.binding, Directory: s.resolution.Directory, RestartReadOnly: readOnly}, func(ctx context.Context, e ProtocolEvent) error { return incoming(ctx, r, a, e) })
+	session, err = ar.o.Provider.Open(ctx, OpenRequest{PrimaryAgent: s.bot.Agent, Bot: s.effective, Binding: s.binding, Directory: s.resolution.Directory, RestartReadOnly: readOnly}, func(ctx context.Context, e ProtocolEvent) error { return ar.pool.incoming(ctx, a, e) })
 	return session, true, err
 }
 
-func missingAttemptSession(r *Engine, a *runtimeActor, err error) error {
+func (ar *attemptRunner) missingAttemptSession(a *runtimeActor, err error) error {
 	if err == nil {
 		err = runtimeFailure(pa.ExecutionEffectUnknown, "missing_session")
 	}
@@ -714,7 +714,7 @@ func missingAttemptSession(r *Engine, a *runtimeActor, err error) error {
 	// permits releasing an unused slot but never entering fallback.
 	var notStarted *OpenNotStarted
 	if !errors.As(err, &notStarted) && pa.Code(err) != pa.ResumeUnsupported {
-		r.retain(a, err)
+		ar.pool.retain(a, err)
 	}
 	return err
 }
@@ -722,17 +722,17 @@ func missingAttemptSession(r *Engine, a *runtimeActor, err error) error {
 // retryAfterRefusedOpen handles an Open that returned a session and an
 // error: a routine refused before sending ends unstarted, and a refusal
 // proved safe moves on to the next configured identity.
-func retryAfterRefusedOpen(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart, cleanup *attemptCleanup, err error) error {
+func (ar *attemptRunner) retryAfterRefusedOpen(ctx context.Context, a *runtimeActor, s *attemptStart, cleanup *attemptCleanup, err error) error {
 	if s.turn.RestartAttempts > 0 {
 		return err
 	}
-	if routineRefusedBeforeSend(ctx, r, a.key, s.turn, err) {
+	if ar.routines.routineRefusedBeforeSend(ctx, a.key, s.turn, err) {
 		if closeErr := cleanup.close(); closeErr != nil {
 			return errors.Join(err, closeErr)
 		}
 		return &routineNotStarted{cause: err}
 	}
-	safe, e := refuseBeforeSend(ctx, r, a, &s.turn, s.binding, err)
+	safe, e := ar.refuseBeforeSend(ctx, a, &s.turn, s.binding, err)
 	if e != nil {
 		return e
 	}
@@ -743,20 +743,20 @@ func retryAfterRefusedOpen(ctx context.Context, r *Engine, a *runtimeActor, s *a
 	if e = cleanup.close(); e != nil {
 		return e
 	}
-	rest, e := attemptRest(ctx, r, s.bot, s.turn)
+	rest, e := ar.attemptRest(ctx, s.bot, s.turn)
 	if e != nil {
 		return e
 	}
-	if e = appendAttempt(ctx, r, a, &s.turn, pa.AttemptClosed, nil, rest); e != nil {
+	if e = ar.appendAttempt(ctx, a, &s.turn, pa.AttemptClosed, nil, rest); e != nil {
 		return e
 	}
 	// Recursion is bounded by the validated unique configured identities, never
 	// a same-agent retry; ctx and the process owner belong to the logical turn.
-	return executeAttempt(ctx, r, a, s.turn, &s.prepared)
+	return ar.executeAttempt(ctx, a, s.turn, &s.prepared)
 }
 
 // bindAttemptSession records the opened native session on the binding.
-func bindAttemptSession(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart, session ProviderSession) error {
+func (ar *attemptRunner) bindAttemptSession(ctx context.Context, a *runtimeActor, s *attemptStart, session ProviderSession) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.stopped.Load() || ctx.Err() != nil {
@@ -767,17 +767,17 @@ func bindAttemptSession(ctx context.Context, r *Engine, a *runtimeActor, s *atte
 		return runtimeFailure(pa.ScopeDenied, "native_session_id_changed")
 	}
 	s.binding.NativeSessionID = nativeID
-	cmd := r.command(a.key, pa.SendOperation, "runtime-bound-"+s.turn.ID+"-"+s.binding.Fence.BindingID, s.binding)
+	cmd := runtimeCommand(a.key, pa.SendOperation, "runtime-bound-"+s.turn.ID+"-"+s.binding.Fence.BindingID, s.binding)
 	var err error
 	for {
-		s.bot, _, err = currentForStart(ctx, r, a.key, s.prepared, s.conversation)
+		s.bot, _, err = currentForStart(ctx, ar.o.Repository, a.key, s.prepared, s.conversation)
 		if err != nil {
 			return err
 		}
-		if err = r.authorized(ctx, a.key, s.bot.Project); err != nil {
+		if err = ar.pool.authorized(ctx, a.key, s.bot.Project); err != nil {
 			return err
 		}
-		_, err = r.mutate(ctx, s.bot, Mutation{Command: cmd, Binding: &s.binding, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: s.turn.ID}})
+		_, err = mutateBot(ctx, *ar.o, s.bot, Mutation{Command: cmd, Binding: &s.binding, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: s.turn.ID}})
 		if !collaborationAggregateConflict(err) {
 			return err
 		}
@@ -791,9 +791,9 @@ func bindAttemptSession(ctx context.Context, r *Engine, a *runtimeActor, s *atte
 
 // sendAttemptPrompt sends the prompt under the memory revision the start
 // recorded, checking authority again at the send boundary.
-func sendAttemptPrompt(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart, session ProviderSession, files []PromptFile) (PendingPrompt, error) {
+func (ar *attemptRunner) sendAttemptPrompt(ctx context.Context, a *runtimeActor, s *attemptStart, session ProviderSession, files []PromptFile) (PendingPrompt, error) {
 	var pending PendingPrompt
-	err := r.o.Memory.WithCurrent(ctx, a.key, s.current.Revision, func(filtered pa.ContextSnapshot) error {
+	err := ar.o.Memory.WithCurrent(ctx, a.key, s.current.Revision, func(filtered pa.ContextSnapshot) error {
 		if err := pa.CheckContext(filtered, s.current); err != nil {
 			return err
 		}
@@ -803,7 +803,7 @@ func sendAttemptPrompt(ctx context.Context, r *Engine, a *runtimeActor, s *attem
 		if s.turn.Origin != pa.CompactOrigin {
 			shared = pa.CharterOpening(s.charterVersion, s.charterText)
 		}
-		sharedText := sharedMachineMemory(ctx, r, s.bot)
+		sharedText := sharedMachineMemory(ctx, *ar.o, s.bot)
 		if sharedText != "" || filtered.Text != "" {
 			shared += pa.MemoryPrecedenceOpening()
 		}
@@ -818,20 +818,20 @@ func sendAttemptPrompt(ctx context.Context, r *Engine, a *runtimeActor, s *attem
 		filtered.Text = shared + filtered.Text
 		// WithCurrent may wait behind a memory writer. Check again at the
 		// actual send boundary rather than trusting the pre-lock snapshot.
-		if err = r.authorized(ctx, a.key, s.bot.Project); err != nil {
+		if err = ar.pool.authorized(ctx, a.key, s.bot.Project); err != nil {
 			return err
 		}
-		images, err := r.images(a.key, s.input.Attachments)
+		images, err := promptImages(ar.o.Attachments, a.key, s.input.Attachments)
 		if err != nil {
 			return err
 		}
 		// The sending fact was persisted before acquiring the memory lock.
 		// Recheck the exact authority at the external write boundary.
-		if err = checkAttemptBoundary(ctx, r, a, s.prepared, s.conversation, s.turn, false); err != nil {
+		if err = ar.checkAttemptBoundary(ctx, a, s.prepared, s.conversation, s.turn, false); err != nil {
 			return err
 		}
 		if s.handoffCard != nil {
-			if err = claimAttemptHandoff(ctx, r, s, handoff); err != nil {
+			if err = ar.claimAttemptHandoff(ctx, s, handoff); err != nil {
 				return err
 			}
 		}
@@ -839,14 +839,14 @@ func sendAttemptPrompt(ctx context.Context, r *Engine, a *runtimeActor, s *attem
 			pending, err = session.Send(ctx, PromptRequest{Turn: s.turn, Text: compactCommand, Context: filtered, Compact: true})
 			return err
 		}
-		pending, err = session.Send(ctx, PromptRequest{Turn: s.turn, Text: promptText, Context: filtered, Quote: s.quote, Handoff: handoff, Images: images, Files: files, ReplyLanguage: replyLanguage(r), OpeningMemory: !s.resume && handoff == nil, MemoryChanged: s.resume && s.memoryChanged, Compacted: s.resume && s.compacted})
+		pending, err = session.Send(ctx, PromptRequest{Turn: s.turn, Text: promptText, Context: filtered, Quote: s.quote, Handoff: handoff, Images: images, Files: files, ReplyLanguage: replyLanguage(*ar.o), OpeningMemory: !s.resume && handoff == nil, MemoryChanged: s.resume && s.memoryChanged, Compacted: s.resume && s.compacted})
 		return err
 	})
-	if err == nil && r.o.Charter != nil && s.turn.Origin != pa.CompactOrigin {
+	if err == nil && ar.o.Charter != nil && s.turn.Origin != pa.CompactOrigin {
 		// The sent version feeds the charter's readers; the prompt is
 		// already sent, so a failed note does not fail the turn.
-		_ = r.o.Charter.CharterDelivered(context.WithoutCancel(ctx), s.bot, s.turn.ID, s.charterVersion)
-		if recorder, ok := r.o.Charter.(CharterCheckRecorder); ok && s.charterCheck {
+		_ = ar.o.Charter.CharterDelivered(context.WithoutCancel(ctx), s.bot, s.turn.ID, s.charterVersion)
+		if recorder, ok := ar.o.Charter.(CharterCheckRecorder); ok && s.charterCheck {
 			_ = recorder.CharterChecked(context.WithoutCancel(ctx), s.bot, s.turn.ID, s.charterVersion)
 		}
 	}
@@ -855,7 +855,7 @@ func sendAttemptPrompt(ctx context.Context, r *Engine, a *runtimeActor, s *attem
 
 // continueAfterQuota moves a turn whose agent ran out of quota before any
 // output to the next configured identity; any other wait error is returned.
-func continueAfterQuota(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart, cleanup *attemptCleanup, err error) error {
+func (ar *attemptRunner) continueAfterQuota(ctx context.Context, a *runtimeActor, s *attemptStart, cleanup *attemptCleanup, err error) error {
 	quota := terminalQuota(s.turn, err)
 	if quota == nil || !quota.NoOutput || a.stopped.Load() || ctx.Err() != nil || s.turn.RestartAttempts > 0 {
 		return err
@@ -863,25 +863,25 @@ func continueAfterQuota(ctx context.Context, r *Engine, a *runtimeActor, s *atte
 	if closeErr := cleanup.close(); closeErr != nil {
 		return errors.Join(closeErr, err)
 	}
-	continued, transitionErr := closeQuotaAttempt(ctx, r, a, &s.turn, s.binding, quota.Failure.Reason)
+	continued, transitionErr := ar.closeQuotaAttempt(ctx, a, &s.turn, s.binding, quota.Failure.Reason)
 	if transitionErr != nil || !continued {
 		return errors.Join(err, transitionErr)
 	}
-	if _, selectErr := r.selectStep(ctx, s.prepared, s.turn); selectErr != nil {
+	if _, selectErr := ar.selectStep(ctx, s.prepared, s.turn); selectErr != nil {
 		return err
 	}
-	return executeAttempt(ctx, r, a, s.turn, &s.prepared)
+	return ar.executeAttempt(ctx, a, s.turn, &s.prepared)
 }
 
 // finishAnsweredAttempt closes the session of an answered prompt and
 // records the turn as finished.
-func finishAnsweredAttempt(ctx context.Context, r *Engine, a *runtimeActor, s *attemptStart, cleanup *attemptCleanup, result PromptResult) error {
-	if err := appendAttempt(ctx, r, a, &s.turn, pa.AttemptAnswered, nil, nil); err != nil {
+func (ar *attemptRunner) finishAnsweredAttempt(ctx context.Context, a *runtimeActor, s *attemptStart, cleanup *attemptCleanup, result PromptResult) error {
+	if err := ar.appendAttempt(ctx, a, &s.turn, pa.AttemptAnswered, nil, nil); err != nil {
 		return err
 	}
 	session := cleanup.session
 	usage := completedContextSample(session, s.turn)
-	compactedNotice := compactionNotice(session, s.turn, r.o.Clock())
+	compactedNotice := compactionNotice(session, s.turn, ar.o.Clock())
 	nativeCompacted := compactedDuringTurn(session, s.turn)
 	if s.turn.Origin == pa.CompactOrigin {
 		compactedNotice = withPriorUsage(compactedNotice, session, s.priorUsage)
@@ -889,7 +889,7 @@ func finishAnsweredAttempt(ctx context.Context, r *Engine, a *runtimeActor, s *a
 	if err := cleanup.close(); err != nil {
 		return err
 	}
-	if err := appendAttempt(ctx, r, a, &s.turn, pa.AttemptClosed, nil, nil); err != nil {
+	if err := ar.appendAttempt(ctx, a, &s.turn, pa.AttemptClosed, nil, nil); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -899,7 +899,7 @@ func finishAnsweredAttempt(ctx context.Context, r *Engine, a *runtimeActor, s *a
 	}
 	t := s.turn
 	t.NativeCompacted = nativeCompacted
-	if err := r.authorized(ctx, a.key, s.bot.Project); err != nil {
+	if err := ar.pool.authorized(ctx, a.key, s.bot.Project); err != nil {
 		return err
 	}
 	if t.Origin == pa.CompactOrigin {
@@ -907,22 +907,22 @@ func finishAnsweredAttempt(ctx context.Context, r *Engine, a *runtimeActor, s *a
 		// notice says what happened. An answered /compact that reported no
 		// compaction is a definite failure, never a silent success.
 		if compactedNotice == nil {
-			return finishWithContextLocked(ctx, r, a, t, pa.TurnFailed, "", "", runtimeFailure(pa.Unsupported, compactNotReported), usage)
+			return ar.finishWithContextLocked(ctx, a, t, pa.TurnFailed, "", "", runtimeFailure(pa.Unsupported, compactNotReported), usage)
 		}
 		result = PromptResult{}
 	}
 	a.compacted = compactedNotice
-	err := finishWithContextLocked(ctx, r, a, t, pa.TurnSucceeded, result.FinalText, result.answer(), nil, usage)
+	err := ar.finishWithContextLocked(ctx, a, t, pa.TurnSucceeded, result.FinalText, result.answer(), nil, usage)
 	a.compacted = nil
 	if pa.Code(err) == pa.ContextStale {
 		var f *pa.Failure
 		if errors.As(err, &f) && f.Field == "owner_memory_forgotten" {
-			return finishWithContextLocked(ctx, r, a, t, pa.TurnFailed, "", "", f, pa.ContextSample{})
+			return ar.finishWithContextLocked(ctx, a, t, pa.TurnFailed, "", "", f, pa.ContextSample{})
 		}
 	}
 	if err != nil && (t.RoutineRunID != "" || t.ExchangeID != "") {
 		a.completion = &routineCompletion{turn: t, text: result.FinalText, answer: result.answer()}
-		r.retain(a, err)
+		ar.pool.retain(a, err)
 	}
 	return err
 }

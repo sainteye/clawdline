@@ -24,7 +24,7 @@ func (r *Engine) NewSession(ctx context.Context, command pa.Command, expected in
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if prior, err := r.replay(ctx, command, pa.EditOperation); err != nil || prior != nil {
+	if prior, err := replayCommand(ctx, r.o.Repository, command, pa.EditOperation); err != nil || prior != nil {
 		if err != nil {
 			return pa.Receipt{}, err
 		}
@@ -47,7 +47,7 @@ func (r *Engine) NewSession(ctx context.Context, command pa.Command, expected in
 	chat.SessionResetGeneration = chat.Generation
 	chat.SessionResetAfter = chat.LastMessageSeq
 	chat.ContextUsage = pa.ContextSample{}
-	receipt, err := r.mutate(ctx, bot, Mutation{
+	receipt, err := mutateBot(ctx, r.o, bot, Mutation{
 		Command: command, Conversation: &chat, StartFreshSession: true, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: chat.ID},
 	})
 	if err != nil {

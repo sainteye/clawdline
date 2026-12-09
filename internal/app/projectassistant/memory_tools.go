@@ -38,20 +38,25 @@ type MemoryNoteEdit struct {
 	Forget           bool   `json:"forget,omitempty"`
 }
 
+// MemoryToolService owns Bot-facing memory index, detail, and edit operations.
+type MemoryToolService struct {
+	o *RuntimeOptions
+}
+
 // MemoryEntries returns a Bot's live entries in a stable order, oldest
 // revision first, for its read_memory and search_memory tools.
-func (r *Engine) MemoryEntries(ctx context.Context, key pa.BotKey) ([]pa.MemoryEntry, error) {
-	index, err := r.MemoryIndex(ctx, key)
+func (m *MemoryToolService) MemoryEntries(ctx context.Context, key pa.BotKey) ([]pa.MemoryEntry, error) {
+	index, err := m.MemoryIndex(ctx, key)
 	return index.Entries, err
 }
 
-func (r *Engine) MemoryIndex(ctx context.Context, key pa.BotKey) (MemoryIndex, error) {
-	if reader, ok := r.o.Repository.(interface {
+func (m *MemoryToolService) MemoryIndex(ctx context.Context, key pa.BotKey) (MemoryIndex, error) {
+	if reader, ok := m.o.Repository.(interface {
 		MemoryIndex(context.Context, pa.BotKey) (MemoryIndex, error)
 	}); ok {
 		return reader.MemoryIndex(ctx, key)
 	}
-	x, err := r.o.Repository.Export(ctx, key)
+	x, err := m.o.Repository.Export(ctx, key)
 	if err != nil {
 		return MemoryIndex{}, err
 	}
@@ -95,7 +100,7 @@ func SearchMemory(entries []pa.MemoryEntry, query string) (out []pa.MemoryEntry,
 // EditMemory applies a Bot's edit for its current turn. The caller has
 // already checked that turnID is the Bot's active turn under the current
 // fence; callID makes a repeated tool call the same change.
-func (r *Engine) EditMemory(ctx context.Context, key pa.BotKey, turnID, callID string, edit MemoryEdit) (pa.MemoryRevision, error) {
+func (m *MemoryToolService) EditMemory(ctx context.Context, key pa.BotKey, turnID, callID string, edit MemoryEdit) (pa.MemoryRevision, error) {
 	if turnID == "" || callID == "" {
 		return pa.MemoryRevision{}, runtimeFailure(pa.Invalid, "memory_call")
 	}
@@ -103,17 +108,17 @@ func (r *Engine) EditMemory(ctx context.Context, key pa.BotKey, turnID, callID s
 		if edit.Append != "" || edit.Old != "" || edit.New != "" || edit.Delete {
 			return pa.MemoryRevision{}, runtimeFailure(pa.Invalid, "memory_edit")
 		}
-		return editTopicMemory(ctx, r, key, turnID, callID, *edit.Note)
+		return m.editTopicMemory(ctx, key, turnID, callID, *edit.Note)
 	}
-	bot, err := r.o.Repository.Bot(ctx, key)
+	bot, err := m.o.Repository.Bot(ctx, key)
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
-	current, err := r.o.Memory.Current(ctx, key)
+	current, err := m.o.Memory.Current(ctx, key)
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
-	entries, err := r.MemoryEntries(ctx, key)
+	entries, err := m.MemoryEntries(ctx, key)
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
@@ -125,7 +130,7 @@ func (r *Engine) EditMemory(ctx context.Context, key pa.BotKey, turnID, callID s
 		text := strings.TrimSpace(edit.Append)
 		sum := sha256.Sum256([]byte(id))
 		entry := pa.MemoryEntry{ID: "bot-" + hex.EncodeToString(sum[:8]), Key: key, Project: bot.Project, Text: text}
-		return saveBotMemory(ctx, r, id, entry, nil, current)
+		return m.saveBotMemory(ctx, id, entry, nil, current)
 	}
 	if edit.Old == "" {
 		return pa.MemoryRevision{}, runtimeFailure(pa.Invalid, "memory_edit")
@@ -152,29 +157,29 @@ func (r *Engine) EditMemory(ctx context.Context, key pa.BotKey, turnID, callID s
 		if edit.Delete && edit.New != "" {
 			return pa.MemoryRevision{}, runtimeFailure(pa.Invalid, "memory_edit")
 		}
-		cmd := r.command(key, pa.ForgetOperation, id, struct{ Entry string }{target.ID})
-		return r.o.Memory.Forget(ctx, ForgetRequest{Command: cmd, Project: bot.Project, ExpectedRevision: current.Revision, SourceIDs: []string{target.ID}})
+		cmd := runtimeCommand(key, pa.ForgetOperation, id, struct{ Entry string }{target.ID})
+		return m.o.Memory.Forget(ctx, ForgetRequest{Command: cmd, Project: bot.Project, ExpectedRevision: current.Revision, SourceIDs: []string{target.ID}})
 	}
 	entry := *target
 	entry.Text = text
-	return saveBotMemory(ctx, r, id, entry, target.Sources, current)
+	return m.saveBotMemory(ctx, id, entry, target.Sources, current)
 }
 
 // MemoryDetail reads one stored body under the current Bot and full Project.
 // The index does not carry bodies or file paths; an ID is scoped by the actor.
-func (r *Engine) MemoryDetail(ctx context.Context, key pa.BotKey, id string) (pa.MemoryDetail, error) {
-	reader, ok := r.o.Repository.(MemoryReader)
+func (m *MemoryToolService) MemoryDetail(ctx context.Context, key pa.BotKey, id string) (pa.MemoryDetail, error) {
+	reader, ok := m.o.Repository.(MemoryReader)
 	if !ok || id == "" {
 		return pa.MemoryDetail{}, runtimeFailure(pa.Unsupported, "memory_detail")
 	}
 	var bot pa.Bot
 	var err error
-	if owner, ok := r.o.Repository.(interface {
+	if owner, ok := m.o.Repository.(interface {
 		MemoryBot(context.Context, pa.BotKey) (pa.Bot, error)
 	}); ok {
 		bot, err = owner.MemoryBot(ctx, key)
 	} else {
-		bot, err = r.o.Repository.Bot(ctx, key)
+		bot, err = m.o.Repository.Bot(ctx, key)
 	}
 	if err != nil {
 		return pa.MemoryDetail{}, err
@@ -198,7 +203,7 @@ func (r *Engine) MemoryDetail(ctx context.Context, key pa.BotKey, id string) (pa
 	return pa.MemoryDetail{Layer: "bot", ID: id, Revision: layer.Revision, Kind: row.Kind, Title: row.Title, Summary: row.Text, Text: body, MemoryGroup: group}, ctx.Err()
 }
 
-func saveBotMemory(ctx context.Context, r *Engine, id string, entry pa.MemoryEntry, sources []pa.MemorySource, current pa.MemoryRevision) (pa.MemoryRevision, error) {
+func (m *MemoryToolService) saveBotMemory(ctx context.Context, id string, entry pa.MemoryEntry, sources []pa.MemorySource, current pa.MemoryRevision) (pa.MemoryRevision, error) {
 	if err := pa.ValidateMessage(entry.Text); err != nil {
 		return pa.MemoryRevision{}, err
 	}
@@ -214,9 +219,9 @@ func saveBotMemory(ctx context.Context, r *Engine, id string, entry pa.MemoryEnt
 	entry.Sources = append(entry.Sources, own)
 	entry.Revision = current.Revision
 	entry.Forgotten = false
-	cmd := r.command(entry.Key, pa.MemorySaveOperation, id, struct {
+	cmd := runtimeCommand(entry.Key, pa.MemorySaveOperation, id, struct {
 		Entry            pa.MemoryEntry
 		ExpectedRevision int64
 	}{entry, current.Revision})
-	return r.o.Memory.Save(ctx, MemoryWrite{Command: cmd, Entry: entry, ExpectedRevision: current.Revision})
+	return m.o.Memory.Save(ctx, MemoryWrite{Command: cmd, Entry: entry, ExpectedRevision: current.Revision})
 }

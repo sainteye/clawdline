@@ -23,19 +23,23 @@ import (
 // the transaction that writes the room line. Nothing here retries a member
 // turn whose effect is unknown.
 
-func (r *Engine) rooms() (RoomGate, RoomRepository, error) {
-	if r.o.Rooms == nil {
+type roomCoordinator struct {
+	o *RuntimeOptions
+}
+
+func (rc *roomCoordinator) rooms() (RoomGate, RoomRepository, error) {
+	if rc.o.Rooms == nil {
 		return nil, nil, runtimeFailure(pa.Unsupported, "group_rooms")
 	}
-	repo, ok := r.o.Repository.(RoomRepository)
+	repo, ok := rc.o.Repository.(RoomRepository)
 	if !ok {
 		return nil, nil, runtimeFailure(pa.Unsupported, "group_rooms")
 	}
-	return r.o.Rooms, repo, nil
+	return rc.o.Rooms, repo, nil
 }
 
-func admitRoomSubmission(ctx context.Context, r *Engine, s Submission) error {
-	gate, _, err := r.rooms()
+func (rc *roomCoordinator) admitRoomSubmission(ctx context.Context, s Submission) error {
+	gate, _, err := rc.rooms()
 	if err != nil {
 		return err
 	}
@@ -45,8 +49,8 @@ func admitRoomSubmission(ctx context.Context, r *Engine, s Submission) error {
 	return gate.Admit(ctx, *s.Room)
 }
 
-func admitRoomTurn(ctx context.Context, r *Engine, t pa.RoomTicket) error {
-	gate, _, err := r.rooms()
+func (rc *roomCoordinator) admitRoomTurn(ctx context.Context, t pa.RoomTicket) error {
+	gate, _, err := rc.rooms()
 	if err != nil {
 		return err
 	}
@@ -68,12 +72,12 @@ func roomOutputAttachment(t pa.Turn, e ProtocolEvent) ([]pa.Attachment, error) {
 // finishRoomTurn commits the member's terminal facts and the room line in
 // one transaction, then tells the room what happened. A refused ticket is
 // reported, not returned: the member's own turn did finish.
-func finishRoomTurn(ctx context.Context, r *Engine, bot pa.Bot, m Mutation, text string) error {
-	gate, repo, err := r.rooms()
+func (rc *roomCoordinator) finishRoomTurn(ctx context.Context, bot pa.Bot, m Mutation, text string) error {
+	gate, repo, err := rc.rooms()
 	if err != nil {
 		return err
 	}
-	m, err = prepareMutation(ctx, r, bot, m)
+	m, err = prepareMutation(ctx, *rc.o, bot, m)
 	if err != nil {
 		return err
 	}
@@ -91,8 +95,8 @@ func keepsAfterOwnChatStop(t pa.Turn, active string) bool {
 	return t.Room != nil && t.Room.Late && t.State == pa.TurnQueued && t.ID != active
 }
 
-func recheckRoomCard(ctx context.Context, r *Engine, p pa.PermissionOffer) error {
-	t, err := r.o.Repository.Turn(ctx, p.Fence.Key, p.TurnID)
+func (rc *roomCoordinator) recheckRoomCard(ctx context.Context, p pa.PermissionOffer) error {
+	t, err := rc.o.Repository.Turn(ctx, p.Fence.Key, p.TurnID)
 	if err != nil {
 		return err
 	}
@@ -102,7 +106,7 @@ func recheckRoomCard(ctx context.Context, r *Engine, p pa.PermissionOffer) error
 	if t.Room.Member != p.Fence.Key {
 		return runtimeFailure(pa.ScopeDenied, "room_permission")
 	}
-	return admitRoomTurn(ctx, r, *t.Room)
+	return rc.admitRoomTurn(ctx, *t.Room)
 }
 
 // CancelRoomTurns drops member's queued room turns for group, and with
@@ -127,7 +131,7 @@ func (r *Engine) CancelRoomTurns(ctx context.Context, group, member pa.BotKey, a
 			continue
 		}
 		if t.State == pa.TurnQueued && a.turnID != t.ID {
-			if e := finishLocked(ctx, r, a, t, pa.TurnCancelled, "", nil); e != nil {
+			if e := r.attempts.finishLocked(ctx, a, t, pa.TurnCancelled, "", nil); e != nil {
 				errs = append(errs, e)
 			}
 			continue

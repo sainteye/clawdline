@@ -39,23 +39,23 @@ type RuntimeOptions struct {
 	Charter CharterSource
 }
 
-func replyLanguage(r *Engine) string {
-	if r.o.ReplyLanguage != nil {
-		return r.o.ReplyLanguage()
+func replyLanguage(o RuntimeOptions) string {
+	if o.ReplyLanguage != nil {
+		return o.ReplyLanguage()
 	}
 	return ""
 }
 
 type backgroundChannelKey struct{}
 
-func backgroundSlotReady(ctx context.Context, r *Engine, key pa.BotKey) bool {
-	repo, ok := r.o.Repository.(interface {
+func backgroundSlotReady(ctx context.Context, repo Repository, key pa.BotKey) bool {
+	r, ok := repo.(interface {
 		BackgroundSlotWaiting(context.Context, pa.BotKey) (bool, error)
 	})
 	if !ok {
 		return true
 	}
-	waiting, err := repo.BackgroundSlotWaiting(ctx, key)
+	waiting, err := r.BackgroundSlotWaiting(ctx, key)
 	return err == nil && !waiting
 }
 

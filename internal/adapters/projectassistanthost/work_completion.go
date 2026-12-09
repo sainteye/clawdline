@@ -79,7 +79,7 @@ func wakePeerDispatchReview(ctx context.Context, h *Host, link pa.WorkLink) (boo
 	}
 	runtime, err := h.runtime()
 	if err == nil {
-		_, err = runtime.WakePeerDispatchReview(ctx, link)
+		_, err = runtime.Collaboration.WakePeerDispatchReview(ctx, link)
 	}
 	return true, err
 }

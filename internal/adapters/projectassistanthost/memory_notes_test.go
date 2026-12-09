@@ -167,7 +167,7 @@ func TestHostTopicNoteEditsKeepRevisionAndReplayIdentity(t *testing.T) {
 	}
 	// Engine replay returns the original immutable result, even after forgetting.
 	// Host turn checks remain independent and may already prohibit further tools.
-	result, err := f.h.engine.EditMemory(ctx, bot.Key, prompt.Turn.ID, "create-note", create)
+	result, err := f.h.engine.MemoryTools.EditMemory(ctx, bot.Key, prompt.Turn.ID, "create-note", create)
 	if err != nil || result.Revision != 2 {
 		t.Fatal("original receipt was not preserved", result, err)
 	}
@@ -175,7 +175,7 @@ func TestHostTopicNoteEditsKeepRevisionAndReplayIdentity(t *testing.T) {
 	if err != nil || len(current) != 0 {
 		t.Fatal("replay resurrected a forgotten note", current, err)
 	}
-	if _, err = f.h.engine.MemoryDetail(ctx, bot.Key, id); pa.Code(err) != pa.NotFound {
+	if _, err = f.h.engine.MemoryTools.MemoryDetail(ctx, bot.Key, id); pa.Code(err) != pa.NotFound {
 		t.Fatal("forgotten body readable", err)
 	}
 	session.reply <- app.PromptResult{FinalText: "Done"}

@@ -469,12 +469,12 @@ func (w NativeWork) Routines(ctx context.Context, request app.RoutineRequest) (a
 		return app.RoutineResult{}, e
 	}
 	if request.Action != "webhook_status" {
-		return s.r.Routine(ctx, s.q.Binding.Fence, s.turnID, request)
+		return s.r.Routines.Routine(ctx, s.q.Binding.Fence, s.turnID, request)
 	}
 	// Reuse the owning execution's hook read and keep credentials inside
 	// the Host while waiting for the source worker outside the actor lock.
 	request.Action = "hook"
-	hook, e := s.r.Routine(ctx, s.q.Binding.Fence, s.turnID, request)
+	hook, e := s.r.Routines.Routine(ctx, s.q.Binding.Fence, s.turnID, request)
 	if e != nil {
 		return app.RoutineResult{}, e
 	}
@@ -483,7 +483,7 @@ func (w NativeWork) Routines(ctx context.Context, request app.RoutineRequest) (a
 		return result, nil
 	}
 	publicURL := s.h.o.Network.RoutineWebhookURL(ctx, hook.ID, hook.Hook.Key, true)
-	current, e := s.r.Routine(ctx, s.q.Binding.Fence, s.turnID, request)
+	current, e := s.r.Routines.Routine(ctx, s.q.Binding.Fence, s.turnID, request)
 	if e != nil {
 		return app.RoutineResult{}, e
 	}
@@ -522,7 +522,7 @@ func (w NativeWork) MemoryIndex(ctx context.Context) (app.MemoryIndex, error) {
 	if e = s.journal(ctx, "memory"); e != nil {
 		return app.MemoryIndex{}, e
 	}
-	return s.r.MemoryIndex(ctx, w.memoryKey())
+	return s.r.MemoryTools.MemoryIndex(ctx, w.memoryKey())
 }
 
 func (w NativeWork) Memory(ctx context.Context) ([]pa.MemoryEntry, error) {
@@ -543,7 +543,7 @@ func (w NativeWork) MemoryDetail(ctx context.Context, id string) (pa.MemoryDetai
 	if e = s.journal(ctx, "memory-detail"); e != nil {
 		return pa.MemoryDetail{}, e
 	}
-	return s.r.MemoryDetail(ctx, w.memoryKey(), id)
+	return s.r.MemoryTools.MemoryDetail(ctx, w.memoryKey(), id)
 }
 
 func (w NativeWork) EditMemory(ctx context.Context, id string, edit app.MemoryEdit) error {

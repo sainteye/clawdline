@@ -45,7 +45,7 @@ type sourcePermission struct {
 
 // sourcePermissionCurrent holds actor.mu. A memory save alone is harmless;
 // Forget invalidates a request derived from an older captured context.
-func sourcePermissionCurrent(ctx context.Context, r *Engine, a *runtimeActor, q SourcePermissionRequest) (pa.Bot, pa.Turn, error) {
+func (r *Engine) sourcePermissionCurrent(ctx context.Context, a *runtimeActor, q SourcePermissionRequest) (pa.Bot, pa.Turn, error) {
 	if err := ctx.Err(); err != nil {
 		return pa.Bot{}, pa.Turn{}, err
 	}
@@ -100,7 +100,7 @@ func sourcePermissionCurrent(ctx context.Context, r *Engine, a *runtimeActor, q 
 // holds no actor, memory or SQLite lock. No provider Answer RPC is issued for
 // this namespace, and no choice is released before its answer commit succeeds.
 func (r *Engine) RequestSourcePermission(ctx context.Context, q SourcePermissionRequest) (pa.PermissionOption, error) {
-	return requestSourcePermission(ctx, r, q, "", nil, false)
+	return r.requestSourcePermission(ctx, q, "", nil, false)
 }
 
 // RequestHumanPermission asks the person on a card that no Bot permission
@@ -109,7 +109,7 @@ func (r *Engine) RequestHumanPermission(ctx context.Context, q SourcePermissionR
 	if !strings.HasPrefix(id, DispatchPermissionPrefix) || len(id) == len(DispatchPermissionPrefix) {
 		return pa.PermissionOption{}, runtimeFailure(pa.Invalid, "source_permission")
 	}
-	return requestSourcePermission(ctx, r, q, id, nil, true)
+	return r.requestSourcePermission(ctx, q, id, nil, true)
 }
 
 // ReviewTeamPlan presents a host-owned, explicitly human team decision on the
@@ -128,11 +128,11 @@ func (r *Engine) ReviewTeamPlan(ctx context.Context, plan TeamPlan, execution Ma
 		Action:  pa.PermissionAction{Title: plan.TargetName, ToolKind: kind, Detail: plan.Detail},
 		Options: []pa.PermissionOption{{ID: teamReviewAllow, Kind: pa.AllowOnce, Allow: true}, {ID: teamReviewDeny, Kind: pa.RejectOnce}},
 	}
-	_, err = requestSourcePermission(ctx, r, q, plan.ID, decide, true)
+	_, err = r.requestSourcePermission(ctx, q, plan.ID, decide, true)
 	return err
 }
 
-func requestSourcePermission(ctx context.Context, r *Engine, q SourcePermissionRequest, id string, teamDecision func(context.Context, bool, pa.SourceStatus) error, human bool) (pa.PermissionOption, error) {
+func (r *Engine) requestSourcePermission(ctx context.Context, q SourcePermissionRequest, id string, teamDecision func(context.Context, bool, pa.SourceStatus) error, human bool) (pa.PermissionOption, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok || !r.o.Clock().Before(deadline) || q.Action.Shortened || strings.TrimSpace(q.Action.Title) == "" || strings.TrimSpace(q.Action.ToolKind) == "" || len(q.Options) == 0 {
 		return pa.PermissionOption{}, runtimeFailure(pa.Invalid, "source_permission")
@@ -166,7 +166,7 @@ func requestSourcePermission(ctx context.Context, r *Engine, q SourcePermissionR
 	}
 	defer r.release(a)
 	a.mu.Lock()
-	bot, turn, err := sourcePermissionCurrent(ctx, r, a, q)
+	bot, turn, err := r.sourcePermissionCurrent(ctx, a, q)
 	if err != nil {
 		a.mu.Unlock()
 		return pa.PermissionOption{}, err
@@ -206,8 +206,8 @@ func requestSourcePermission(ctx context.Context, r *Engine, q SourcePermissionR
 		a.mu.Unlock()
 		return pa.PermissionOption{}, err
 	}
-	command := r.command(a.key, pa.SendOperation, id, entry.offer)
-	_, err = r.mutate(ctx, bot, Mutation{Command: command, Turn: &turn, Permissions: []pa.PermissionOffer{entry.offer}, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: id}, Events: []pa.Event{{Fence: q.Fence, Kind: pa.PermissionOffered, Permission: &entry.offer}, {Fence: q.Fence, Kind: pa.TurnUpdated, Turn: &turn}}})
+	command := runtimeCommand(a.key, pa.SendOperation, id, entry.offer)
+	_, err = mutateBot(ctx, r.o, bot, Mutation{Command: command, Turn: &turn, Permissions: []pa.PermissionOffer{entry.offer}, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: id}, Events: []pa.Event{{Fence: q.Fence, Kind: pa.PermissionOffered, Permission: &entry.offer}, {Fence: q.Fence, Kind: pa.TurnUpdated, Turn: &turn}}})
 	if err == nil {
 		a.pendingPermissions++
 		a.permissionFence = q.Fence
@@ -217,7 +217,7 @@ func requestSourcePermission(ctx context.Context, r *Engine, q SourcePermissionR
 	delivered := false
 	defer func() {
 		if !delivered {
-			abandonSourcePermission(r, a, entry)
+			r.abandonSourcePermission(a, entry)
 		}
 	}()
 	if err != nil {
@@ -229,7 +229,7 @@ func requestSourcePermission(ctx context.Context, r *Engine, q SourcePermissionR
 		for _, option := range q.Options {
 			if option.Allow && option.Kind == pa.AllowOnce && (option.ReadOnly || bot.PermissionPolicy == pa.Approve) {
 				answer := pa.PermissionAnswer{Fence: q.Fence, OfferID: id, TurnID: q.TurnID, OptionID: option.ID}
-				if _, err := r.Answer(ctx, AnswerRequest{Command: r.command(a.key, pa.AnswerOperation, "source-auto-"+id, answer), Answer: answer}); err != nil {
+				if _, err := r.Answer(ctx, AnswerRequest{Command: runtimeCommand(a.key, pa.AnswerOperation, "source-auto-"+id, answer), Answer: answer}); err != nil {
 					return pa.PermissionOption{}, err
 				}
 				break
@@ -239,7 +239,7 @@ func requestSourcePermission(ctx context.Context, r *Engine, q SourcePermissionR
 	select {
 	case <-entry.ready:
 		a.mu.Lock()
-		_, _, err := sourcePermissionCurrent(ctx, r, a, q)
+		_, _, err := r.sourcePermissionCurrent(ctx, a, q)
 		option := entry.option
 		a.mu.Unlock()
 		if err != nil {
@@ -256,7 +256,7 @@ func requestSourcePermission(ctx context.Context, r *Engine, q SourcePermissionR
 
 // answerSourcePermission holds actor.mu and performs no external IO. A rule
 // choice is returned to its registered handler only after the durable answer.
-func answerSourcePermission(ctx context.Context, r *Engine, a *runtimeActor, bot pa.Bot, offer pa.PermissionOffer, q AnswerRequest) (pa.Receipt, error) {
+func (r *Engine) answerSourcePermission(ctx context.Context, a *runtimeActor, bot pa.Bot, offer pa.PermissionOffer, q AnswerRequest) (pa.Receipt, error) {
 	entry := a.sourcePermissions[offer.NativeRequestID]
 	if entry == nil || entry.abandoned || entry.completed || offer.ID != entry.offer.ID || offer.Fence != entry.offer.Fence || offer.TurnID != entry.offer.TurnID || !reflect.DeepEqual(offer.Action, entry.offer.Action) || !reflect.DeepEqual(offer.Options, entry.offer.Options) {
 		return pa.Receipt{}, runtimeFailure(pa.StaleGeneration, "source_permission")
@@ -266,7 +266,7 @@ func answerSourcePermission(ctx context.Context, r *Engine, a *runtimeActor, bot
 		return pa.Receipt{}, runtimeFailure(pa.Revoked, "source_permission_lifetime")
 	default:
 	}
-	_, turn, err := sourcePermissionCurrent(ctx, r, a, entry.request)
+	_, turn, err := r.sourcePermissionCurrent(ctx, a, entry.request)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
@@ -299,7 +299,7 @@ func answerSourcePermission(ctx context.Context, r *Engine, a *runtimeActor, bot
 			return pa.Receipt{}, err
 		}
 	}
-	receipt, err := r.mutate(ctx, bot, Mutation{Command: q.Command, Turn: &turn, Permissions: []pa.PermissionOffer{offer}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: offer.ID}, Events: []pa.Event{{Fence: offer.Fence, Kind: pa.PermissionAnswered, Permission: &offer}, {Fence: offer.Fence, Kind: pa.TurnUpdated, Turn: &turn}}})
+	receipt, err := mutateBot(ctx, r.o, bot, Mutation{Command: q.Command, Turn: &turn, Permissions: []pa.PermissionOffer{offer}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: offer.ID}, Events: []pa.Event{{Fence: offer.Fence, Kind: pa.PermissionAnswered, Permission: &offer}, {Fence: offer.Fence, Kind: pa.TurnUpdated, Turn: &turn}}})
 	if err != nil {
 		return receipt, err // Never turn a lost commit acknowledgement into a grant.
 	}
@@ -311,7 +311,7 @@ func answerSourcePermission(ctx context.Context, r *Engine, a *runtimeActor, bot
 	return receipt, decisionErr
 }
 
-func abandonSourcePermission(r *Engine, a *runtimeActor, entry *sourcePermission) {
+func (r *Engine) abandonSourcePermission(a *runtimeActor, entry *sourcePermission) {
 	ctx, cancel := context.WithTimeout(context.Background(), r.o.Limits.CleanupTimeout)
 	defer cancel()
 	a.mu.Lock()
@@ -356,8 +356,8 @@ func abandonSourcePermission(r *Engine, a *runtimeActor, entry *sourcePermission
 		updated = &turn
 		events = append(events, pa.Event{Fence: turn.Fence, Kind: pa.TurnUpdated, Turn: &turn})
 	}
-	command := r.command(a.key, pa.AnswerOperation, "source-cancel-"+stored.ID, stored)
-	if _, err := r.mutate(ctx, bot, Mutation{Command: command, Turn: updated, Permissions: []pa.PermissionOffer{stored}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: stored.ID}, Events: events}); err == nil && entry.counted {
+	command := runtimeCommand(a.key, pa.AnswerOperation, "source-cancel-"+stored.ID, stored)
+	if _, err := mutateBot(ctx, r.o, bot, Mutation{Command: command, Turn: updated, Permissions: []pa.PermissionOffer{stored}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: stored.ID}, Events: events}); err == nil && entry.counted {
 		retireSourcePermissionCount(a, entry)
 	}
 }

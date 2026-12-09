@@ -40,8 +40,8 @@ func PeerDispatchRequesterName(name string) string {
 
 // PeerDispatchFence resolves the main chat before admission without writing
 // a notice. A replay retains the fence of its already admitted dispatch.
-func (r *Engine) PeerDispatchFence(ctx context.Context, owner pa.Fence, turnID string) (pa.Fence, error) {
-	x, err := peerDispatchChat(ctx, r, owner)
+func (cs *CollaborationService) PeerDispatchFence(ctx context.Context, owner pa.Fence, turnID string) (pa.Fence, error) {
+	x, err := cs.peerDispatchChat(ctx, owner)
 	if err != nil {
 		return pa.Fence{}, err
 	}
@@ -53,28 +53,28 @@ func (r *Engine) PeerDispatchFence(ctx context.Context, owner pa.Fence, turnID s
 	return currentFence(x.Bot, x.Conversation), nil
 }
 
-func peerDispatchChat(ctx context.Context, r *Engine, owner pa.Fence) (Export, error) {
-	x, err := r.o.Repository.Export(ctx, owner.Key)
+func (cs *CollaborationService) peerDispatchChat(ctx context.Context, owner pa.Fence) (Export, error) {
+	x, err := cs.o.Repository.Export(ctx, owner.Key)
 	if err != nil {
 		return Export{}, err
 	}
 	if x.Bot.Project != owner.Project || x.Bot.ConversationID != owner.ConversationID {
 		return Export{}, runtimeFailure(pa.StaleVersion, "work_owner")
 	}
-	return x, r.authorized(ctx, owner.Key, x.Bot.Project)
+	return x, cs.pool.authorized(ctx, owner.Key, x.Bot.Project)
 }
 
 // RecordPeerDispatchFailure writes a separate, finished card for a refusal
 // that left no task in the broker. It cannot own or wake any work.
-func (r *Engine) RecordPeerDispatchFailure(ctx context.Context, q pa.WorkRequest, taskID, code, field string) error {
-	a, err := r.acquire(q.OwnerFence.Key)
+func (cs *CollaborationService) RecordPeerDispatchFailure(ctx context.Context, q pa.WorkRequest, taskID, code, field string) error {
+	a, err := cs.pool.acquire(q.OwnerFence.Key)
 	if err != nil {
 		return err
 	}
-	defer r.release(a)
+	defer cs.pool.release(a)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	x, err := peerDispatchChat(ctx, r, q.OwnerFence)
+	x, err := cs.peerDispatchChat(ctx, q.OwnerFence)
 	if err != nil {
 		return err
 	}
@@ -85,9 +85,9 @@ func (r *Engine) RecordPeerDispatchFailure(ctx context.Context, q pa.WorkRequest
 		}
 	}
 	fence := currentFence(x.Bot, x.Conversation)
-	turn, message := peerDispatchNotice(x, fence, id, taskID, q.Title, q.PeerDispatch, r.o.Clock(), code, field)
-	_, err = r.mutate(ctx, x.Bot, Mutation{
-		Command: r.command(fence.Key, pa.SendOperation, id, message.Text), Turn: &turn, Messages: []pa.Message{message},
+	turn, message := peerDispatchNotice(x, fence, id, taskID, q.Title, q.PeerDispatch, cs.o.Clock(), code, field)
+	_, err = mutateBot(ctx, *cs.o, x.Bot, Mutation{
+		Command: runtimeCommand(fence.Key, pa.SendOperation, id, message.Text), Turn: &turn, Messages: []pa.Message{message},
 		Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: id},
 		Events:  []pa.Event{{Fence: fence, Kind: pa.MessageCreated, Message: &message}, {Fence: fence, Kind: pa.TurnUpdated, Turn: &turn}},
 	})

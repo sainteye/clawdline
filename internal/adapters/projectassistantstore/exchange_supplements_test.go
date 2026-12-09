@@ -62,7 +62,7 @@ func TestBotSupplementRacesCompletionAndReplaysLostAdmission(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("source prompt did not start")
 			}
-			original, err := r.MessageBot(t.Context(), source.Fence, source.ID, pa.BotMessageRequest{TargetBotID: b.Key.BotID, Text: "Initial request.", IdempotencyKey: "original"})
+			original, err := r.Collaboration.MessageBot(t.Context(), source.Fence, source.ID, pa.BotMessageRequest{TargetBotID: b.Key.BotID, Text: "Initial request.", IdempotencyKey: "original"})
 			if err != nil || original.MessageDelivery != pa.BotMessageNewExchange {
 				t.Fatalf("initial request = %+v, %v", original, err)
 			}
@@ -85,17 +85,17 @@ func TestBotSupplementRacesCompletionAndReplaysLostAdmission(t *testing.T) {
 				repo.loseReply = true
 			}
 			q := pa.BotMessageRequest{TargetBotID: b.Key.BotID, Text: "Add one condition.", IdempotencyKey: "supplement", ReplyToExchangeID: original.ID}
-			got, err := r.MessageBot(t.Context(), source.Fence, source.ID, q)
+			got, err := r.Collaboration.MessageBot(t.Context(), source.Fence, source.ID, q)
 			if mode == "append committed but response lost" {
 				if pa.Code(err) != pa.OutcomeUnknown {
 					t.Fatalf("the first call did not lose its response: %+v, %v", got, err)
 				}
-				got, err = r.MessageBot(t.Context(), source.Fence, source.ID, q)
+				got, err = r.Collaboration.MessageBot(t.Context(), source.Fence, source.ID, q)
 			}
 			if err != nil || got.MessageDelivery != want || (got.ID == original.ID) != (want == pa.BotMessageQueuedInThread) {
 				t.Fatalf("delivery = %+v, %v, want %s", got, err, want)
 			}
-			again, err := r.MessageBot(t.Context(), source.Fence, source.ID, q)
+			again, err := r.Collaboration.MessageBot(t.Context(), source.Fence, source.ID, q)
 			if err != nil || again.ID != got.ID || again.MessageDelivery != want || again.SupplementTurnID != got.SupplementTurnID {
 				t.Fatalf("replayed delivery = %+v, %v", again, err)
 			}

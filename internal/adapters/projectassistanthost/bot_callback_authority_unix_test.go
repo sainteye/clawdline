@@ -362,7 +362,7 @@ func TestHostBotCallbackRefusedWithoutGrantAndInRoutines(t *testing.T) {
 		mainSession.reply <- app.PromptResult{FinalText: "Saved"}
 		fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 
-		if err := f.h.engine.TickRoutines(t.Context(), b.Key); err != nil {
+		if err := f.h.engine.Routines.TickRoutines(t.Context(), b.Key); err != nil {
 			t.Fatal(err)
 		}
 		routinePrompt := fixtureReceive(t, f.p.sent)

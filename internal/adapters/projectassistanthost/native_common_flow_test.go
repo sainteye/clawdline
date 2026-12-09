@@ -728,7 +728,7 @@ func commonFlowAgent(t *testing.T, root string, agent pa.Agent, p *commonFlowPro
 		if _, err := commonFlowTurn(t, f, b, batch, "routine", text, stem+"-routine-ready"); err != nil {
 			return err
 		}
-		if err := f.h.engine.TickRoutines(ctx, b.Key); err != nil {
+		if err := f.h.engine.Routines.TickRoutines(ctx, b.Key); err != nil {
 			return err
 		}
 		x, err := commonFlowWait(t, f, b, batch, func(x app.Export) (bool, error) {

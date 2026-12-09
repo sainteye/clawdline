@@ -85,7 +85,7 @@ func TestUnrelatedMessageKeepsQuestionsAndAQuotedReplyClosesThem(t *testing.T) {
 	q := ledgerReceive(t, p)
 	var offers []pa.PermissionOffer
 	for _, question := range []string{"Ship today?", "Tag it 2.1?"} {
-		offer, err := r.AskPerson(testContext, q.Turn.Fence, q.Turn.ID, pa.AskPersonRequest{Question: question, SuggestedReplies: []string{"Yes"}})
+		offer, err := r.Decisions.AskPerson(testContext, q.Turn.Fence, q.Turn.ID, pa.AskPersonRequest{Question: question, SuggestedReplies: []string{"Yes"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func TestPersonMessageClosesTheQuestionItWrotePast(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := ledgerReceive(t, p)
-	offer, err := r.AskPerson(testContext, q.Turn.Fence, q.Turn.ID, pa.AskPersonRequest{Question: "Ship today?", SuggestedReplies: []string{"Yes"}})
+	offer, err := r.Decisions.AskPerson(testContext, q.Turn.Fence, q.Turn.ID, pa.AskPersonRequest{Question: "Ship today?", SuggestedReplies: []string{"Yes"}})
 	if err != nil {
 		t.Fatal(err)
 	}
