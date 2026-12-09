@@ -172,7 +172,7 @@ func TestConnectorCredentialHTTPNativeIsolationAndFixedOperationReplay(t *testin
 		t.Fatal("an uncertain backend effect was retried or received another credential")
 	}
 	var holds int
-	if err := f.s.store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM project_assistant_connector_holds`).Scan(&holds); err != nil || holds != 0 {
+	if err := f.s.Store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM project_assistant_connector_holds`).Scan(&holds); err != nil || holds != 0 {
 		t.Fatal("verified native shutdown did not release its exact credential holds", holds, err)
 	}
 	exported := f.request(t, "GET", base+"/export?machine_id="+f.key.MachineID, f.local, nil)

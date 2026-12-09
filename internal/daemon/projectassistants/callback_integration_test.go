@@ -73,7 +73,7 @@ func (pr *gateCallbackPrompt) Wait(ctx context.Context) (app.PromptResult, error
 func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	f.s.coreHandler()
-	f.s.broker = f.s.coreBroker
+	f.s.Broker = f.s.coreBroker
 	// Make f.project a git repository so the Bot has a repository Project grant.
 	cmd := exec.Command("git", "init", "-q")
 	cmd.Dir = f.project
@@ -181,7 +181,7 @@ func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 	close(prov.release)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		rec, _, err := f.s.broker.Record(context.Background(), taskID)
+		rec, _, err := f.s.Broker.Record(context.Background(), taskID)
 		if err == nil && rec.State.Terminal() {
 			if rec.State != model.StateSuccess {
 				t.Fatalf("Bot callback settled as %s: %s", rec.State, rec.Verdict)

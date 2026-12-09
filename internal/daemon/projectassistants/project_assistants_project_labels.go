@@ -40,7 +40,7 @@ func (s *botHTTP) registeredProjectLabels(ids []string) map[string]string {
 		if _, ok := wanted[id]; !ok {
 			continue
 		}
-		label := s.icons.Label(row.Path)
+		label := s.Icons.Label(row.Path)
 		if strings.TrimSpace(label) == "" {
 			label = filepath.Base(row.Path)
 		}

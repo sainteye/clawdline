@@ -42,7 +42,7 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 	live := session.Session{ID: "pane-root", Backend: session.BackendTmux, Assistant: session.AssistantClaude, ConversationID: terminal, State: session.StateWorking}
 	s := paneService(t, &pane{s: live})
 	s.cfg.Dir = t.TempDir()
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{live} }
+	s.Broker.Live = func(context.Context) []session.Session { return []session.Session{live} }
 	s.mountBrowser()
 	if _, err := s.settingsFile().Set(map[string]any{"browser_policy": json.RawMessage(`{"order":["isolated","native","user_chrome"],"automatic":{"native":false,"isolated":true,"user_chrome":false}}`)}); err != nil {
 		t.Fatal(err)
@@ -617,7 +617,7 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 		}})
 		return countingProvider{Provider: p, open: func() { counted.Lock(); opens++; counted.Unlock() }, send: func() { counted.Lock(); sends++; counted.Unlock() }}, e
 	}
-	hosted, err := projectassistanthost.New(context.Background(), projectassistanthost.Options{Database: f.s.store.ProjectAssistantDatabase(), Reader: f.s.store.ProjectAssistantReader(), MachineID: f.key.MachineID, Projects: resolver, Broker: f.s.broker, Clock: time.Now, ID: projectAssistantID, Limits: app.RuntimeLimits{MaxBots: 2, PromptTimeout: 30 * time.Second, CleanupTimeout: 2 * time.Second}, Authority: f.s.projectAssistantAuthority, Source: f.s.projectAssistantSource, Provider: provider, ReadViewByteLimit: 1 << 20, Browser: f.s.projectAssistantBrowser()})
+	hosted, err := projectassistanthost.New(context.Background(), projectassistanthost.Options{Database: f.s.Store.ProjectAssistantDatabase(), Reader: f.s.Store.ProjectAssistantReader(), MachineID: f.key.MachineID, Projects: resolver, Broker: f.s.Broker, Clock: time.Now, ID: projectAssistantID, Limits: app.RuntimeLimits{MaxBots: 2, PromptTimeout: 30 * time.Second, CleanupTimeout: 2 * time.Second}, Authority: f.s.projectAssistantAuthority, Source: f.s.projectAssistantSource, Provider: provider, ReadViewByteLimit: 1 << 20, Browser: f.s.projectAssistantBrowser()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +637,7 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 	if h.request(t, "POST", "/v1/project-assistants", q, nil) != 200 {
 		t.Fatal("create")
 	}
-	st := store.New(f.s.store.ProjectAssistantDatabase())
+	st := store.New(f.s.Store.ProjectAssistantDatabase())
 	turnFinished := func(id string) app.Export {
 		t.Helper()
 		_, admission := h.send(t, id)

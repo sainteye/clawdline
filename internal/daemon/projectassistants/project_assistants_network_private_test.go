@@ -142,7 +142,7 @@ func TestBotCloudPrivateSourceSpine(t *testing.T) {
 			return f.s.botNetworkCapabilities(ctx, fixture.AccountID, f.key.MachineID).Peer.State == pa.NetworkReady
 		})
 		on := true
-		_, e = featurestore.New(f.s.store.ProjectAssistantDatabase()).SaveNetworkSettings(ctx, pa.NetworkSettingsWrite{Scope: pa.NetworkScope{AccountID: fixture.AccountID, Key: f.key, Project: paDomainProjectScope(got.Bot.Project)}, Fence: pa.Fence{Key: f.key, Project: paDomainProjectScope(got.Bot.Project), ConversationID: got.Conversation.ID, BindingID: got.Conversation.BindingID, Generation: got.Conversation.Generation}, ExpectedBotVersion: got.Bot.Version, Patch: pa.NetworkSettingsPatch{OfferedToNetwork: &on}}, pa.NetworkCapabilities{Peer: pa.NetworkCapability{State: pa.NetworkReady}})
+		_, e = featurestore.New(f.s.Store.ProjectAssistantDatabase()).SaveNetworkSettings(ctx, pa.NetworkSettingsWrite{Scope: pa.NetworkScope{AccountID: fixture.AccountID, Key: f.key, Project: paDomainProjectScope(got.Bot.Project)}, Fence: pa.Fence{Key: f.key, Project: paDomainProjectScope(got.Bot.Project), ConversationID: got.Conversation.ID, BindingID: got.Conversation.BindingID, Generation: got.Conversation.Generation}, ExpectedBotVersion: got.Bot.Version, Patch: pa.NetworkSettingsPatch{OfferedToNetwork: &on}}, pa.NetworkCapabilities{Peer: pa.NetworkCapability{State: pa.NetworkReady}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -190,7 +190,7 @@ func TestBotCloudPrivateSourceSpine(t *testing.T) {
 		t.Fatalf("real source request: %+v %v", result, e)
 	}
 	wait(func() bool {
-		x, e := featurestore.New(b.s.store.ProjectAssistantDatabase()).Export(ctx, b.key)
+		x, e := featurestore.New(b.s.Store.ProjectAssistantDatabase()).Export(ctx, b.key)
 		if e == nil && len(x.Turns) == 1 && (x.Turns[0].State == pa.TurnUnknown || x.Turns[0].State == pa.TurnFailed) {
 			t.Fatalf("actual native result remains unknown: %+v", x.Turns[0])
 		}

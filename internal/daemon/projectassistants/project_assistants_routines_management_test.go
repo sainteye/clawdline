@@ -414,7 +414,7 @@ func TestProjectAssistantRoutineHumanPreservesOnceORAndMetadata(t *testing.T) {
 	}
 	page = routineHumanPage(t, f, server, "", "", 100)
 	d := page.Definitions[0]
-	st := store.New(f.s.store.ProjectAssistantDatabase())
+	st := store.New(f.s.Store.ProjectAssistantDatabase())
 	original, err := st.RoutineDefinition(context.Background(), f.key, d.ID)
 	if err != nil {
 		t.Fatal(err)

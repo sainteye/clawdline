@@ -28,10 +28,10 @@ func (s *capacityHTTP) botRoutineHookCapacityMeasures() map[string]func() capaci
 // Capacity reads never install the optional module or create hook authority.
 func (s *capacityHTTP) botRoutineHookStoredMeasure(table, query, note string) func() capacity.Reading {
 	return func() capacity.Reading {
-		if s.store == nil {
+		if s.Store == nil {
 			return capacity.Unmeasured("webhook source store is unavailable")
 		}
-		db := s.store.ProjectAssistantDatabase()
+		db := s.Store.ProjectAssistantDatabase()
 		var exists, used int64
 		if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?`, table).Scan(&exists); err != nil {
 			return capacity.Unmeasured("webhook source table cannot be inspected")

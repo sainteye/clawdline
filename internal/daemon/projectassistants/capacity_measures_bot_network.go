@@ -9,10 +9,10 @@ import (
 func (s *networkHTTP) botCloudMeasure(kind string) func() capacity.Reading {
 	return func() capacity.Reading {
 		if kind == "receipts" {
-			if s.store == nil {
+			if s.Store == nil {
 				return capacity.Unmeasured("Bot Cloud store unavailable")
 			}
-			db := s.store.ProjectAssistantDatabase()
+			db := s.Store.ProjectAssistantDatabase()
 			var exists, used int64
 			if e := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='project_assistant_network_cloud_receipts'`).Scan(&exists); e != nil {
 				return capacity.Unmeasured("Bot Cloud receipt table unreadable")
@@ -60,10 +60,10 @@ func (s *networkHTTP) botCloudMeasure(kind string) func() capacity.Reading {
 }
 
 func (s *networkHTTP) botNetworkGrantMeasure() capacity.Reading {
-	if s.store == nil {
+	if s.Store == nil {
 		return capacity.Unmeasured("Bot network source store is unavailable")
 	}
-	db := s.store.ProjectAssistantDatabase()
+	db := s.Store.ProjectAssistantDatabase()
 	var exists, used int64
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='project_assistant_network_grants'`).Scan(&exists); err != nil {
 		return capacity.Unmeasured("Bot network grant table cannot be inspected")
@@ -93,10 +93,10 @@ func (s *networkHTTP) botAssistantFramesMeasure() capacity.Reading {
 
 func (s *networkHTTP) botAssistantRowsMeasure(table string) func() capacity.Reading {
 	return func() capacity.Reading {
-		if s.store == nil {
+		if s.Store == nil {
 			return capacity.Unmeasured("assistant source store is unavailable")
 		}
-		db := s.store.ProjectAssistantDatabase()
+		db := s.Store.ProjectAssistantDatabase()
 		var exists, used int64
 		if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?`, table).Scan(&exists); err != nil {
 			return capacity.Unmeasured("assistant source table cannot be inspected")
@@ -123,10 +123,10 @@ func (s *networkHTTP) botAssistantRowsMeasure(table string) func() capacity.Read
 // Read the same retained namespace counted at admission. Terminal and unknown
 // effects remain occupancy; unavailable storage is never an invented zero.
 func (s *networkHTTP) botNetworkReceiptMeasure() capacity.Reading {
-	if s.store == nil {
+	if s.Store == nil {
 		return capacity.Unmeasured("Bot network source store is unavailable")
 	}
-	db := s.store.ProjectAssistantDatabase()
+	db := s.Store.ProjectAssistantDatabase()
 	var exists, used int64
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='project_assistant_network_receipts'`).Scan(&exists); err != nil {
 		return capacity.Unmeasured("Bot network receipt table cannot be inspected")

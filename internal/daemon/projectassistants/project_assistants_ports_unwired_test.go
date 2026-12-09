@@ -37,7 +37,7 @@ func TestProjectAssistantOmittedPortsStayVisibleAndSafe(t *testing.T) {
 		t.Fatalf("enable project assistants: %d %s", rec.Code, rec.Body.String())
 	}
 	_ = s1.StopProjectAssistants(context.Background())
-	_ = s1.store.Close()
+	_ = s1.Store.Close()
 
 	// Exercise optional adapter failures in a standalone service.
 	s2, err := newTestService(t, cfg)
@@ -49,7 +49,7 @@ func TestProjectAssistantOmittedPortsStayVisibleAndSafe(t *testing.T) {
 	s2.projectAssistants.nativeACP = false
 	t.Cleanup(func() {
 		_ = s2.StopProjectAssistants(context.Background())
-		_ = s2.store.Close()
+		_ = s2.Store.Close()
 	})
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://127.0.0.1"+path, strings.NewReader(body))

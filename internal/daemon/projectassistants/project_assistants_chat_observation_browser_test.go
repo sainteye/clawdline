@@ -133,7 +133,7 @@ func TestProjectAssistantChatObservationBrowser(t *testing.T) {
 				}
 			}
 			if name == "decision-card" || name == "decision-recovery" {
-				store := projectassistantstore.New(f.s.store.ProjectAssistantDatabase())
+				store := projectassistantstore.New(f.s.Store.ProjectAssistantDatabase())
 				var once sync.Once
 				provider.offerDecision = func(ctx context.Context, turn pa.Turn) (err error) {
 					once.Do(func() {

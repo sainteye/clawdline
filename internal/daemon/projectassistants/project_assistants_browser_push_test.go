@@ -34,7 +34,7 @@ func TestBotNewSitePushOpensItsOwnChat(t *testing.T) {
 	bot := f.get(t, f.local)
 	f.s.executionMachineID = f.key.MachineID
 	destinations := make(chan outboxsvc.PushDestination, 1)
-	f.s.broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
+	f.s.Broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnSend: func(ctx context.Context, _, _, session, _ string, dest outboxsvc.PushDestination) (int, int, error) {
 			destinations <- dest
 			return 1, 0, nil
@@ -84,7 +84,7 @@ func TestBotNewSitePushOpensItsOwnChat(t *testing.T) {
 // Seed real durable tool records and their reply without calling a provider.
 func seedBotBrowserReply(t *testing.T, f *paServerFixture, key pa.BotKey) {
 	t.Helper()
-	store := featurestore.New(f.s.store.ProjectAssistantDatabase())
+	store := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 	x, err := store.Export(t.Context(), key)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func TestBotBrowserReplyEntryFacts(t *testing.T) {
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	seedBotBrowserReply(t, f, f.key)
-	x, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Export(t.Context(), f.key)
+	x, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Export(t.Context(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}

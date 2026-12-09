@@ -303,7 +303,7 @@ func loginCapabilitiesFixture(t *testing.T, wraps ...func(app.Provider) app.Prov
 	}
 	var profiles *botloginprofiles.Registry
 	f.s.projectAssistants.loginProfiles = func(ctx context.Context) (app.LoginProfiles, error) {
-		r, e := botloginprofiles.New(ctx, f.s.store.ProjectAssistantDatabase(), f.s.cfg.Dir, "synthetic-source-account", f.key.MachineID, observedLoginNative{t: t, LoginNative: acp.InstalledLoginNative{Resolve: func(_ context.Context, _ pa.Agent, env []string) (acp.Configuration, error) {
+		r, e := botloginprofiles.New(ctx, f.s.Store.ProjectAssistantDatabase(), f.s.cfg.Dir, "synthetic-source-account", f.key.MachineID, observedLoginNative{t: t, LoginNative: acp.InstalledLoginNative{Resolve: func(_ context.Context, _ pa.Agent, env []string) (acp.Configuration, error) {
 			return acp.Configuration{Executable: exe, Arguments: []string{"-test.run=^TestLoginCapabilitiesPeer$", "--"}, Environment: append(append([]string{}, env...), "CLAWDLINE_LOGIN_PEER=native")}, nil
 		}}})
 		profiles = r

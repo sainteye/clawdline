@@ -72,7 +72,7 @@ func fallbackHTTPCreate(t *testing.T, f *paServerFixture) {
 func fallbackHTTPWait(t *testing.T, f *paServerFixture) app.Export {
 	t.Helper()
 	paResilienceAwait(t, func() bool { return f.s.projectAssistants.host.Usage().ActiveActors == 0 })
-	x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestProjectAssistantFallbackHTTPKeepsLogicalTurnAndDurableRest(t *testing.T
 	if err = archiveStore.Restore(context.Background(), historical); err != nil {
 		t.Fatalf("legitimate historical multi-Agent snapshot refused: %v", err)
 	}
-	rest, err := store.New(f.s.store.ProjectAssistantDatabase()).AgentRest(context.Background(), f.key.MachineID, pa.ClaudeCode)
+	rest, err := store.New(f.s.Store.ProjectAssistantDatabase()).AgentRest(context.Background(), f.key.MachineID, pa.ClaudeCode)
 	if err != nil || rest == nil || rest.Until.Sub(time.Unix(0, now.Load())) != time.Duration(pa.MaxFallbackUsageRestSeconds)*time.Second {
 		t.Fatalf("rest: %+v %v", rest, err)
 	}
@@ -203,7 +203,7 @@ func TestProjectAssistantFallbackHTTPKeepsLogicalTurnAndDurableRest(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.store.Close() })
+	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.Store.Close() })
 	restarted.projectAssistants.provider, restarted.projectAssistants.clock = providerFactory, clock
 	f.s, f.h = restarted, restarted.Handler()
 	paServerOK(t, f.send(t, f.local, "second"))
@@ -302,7 +302,7 @@ func TestProjectAssistantFallbackHTTPTransitionFailureRemainsUnknown(t *testing.
 			// Select the actual lifecycle fact, independent of ledger length.
 			latest := `(SELECT json_extract(CAST(t.data AS TEXT),'$.attempts[#-1].stage') FROM project_assistant_bot_facts t WHERE t.machine=NEW.machine AND t.bot=NEW.bot AND t.collection='Turns' AND t.member=json_extract(NEW.data,'$.resource_id'))`
 			condition := map[string]string{"refusal": "NEW.command_key LIKE 'runtime-refused-%'", "closed": "NEW.command_key LIKE 'runtime-attempt-%' AND " + latest + "='closed'", "alternate-start": "NEW.command_key LIKE 'runtime-start-%' AND EXISTS(SELECT 1 FROM project_assistant_receipts WHERE command_key LIKE 'runtime-refused-%')", "send": "NEW.command_key LIKE 'runtime-attempt-%' AND " + latest + "='sending'"}[boundary]
-			_, err := f.s.store.ProjectAssistantDatabase().Exec(`CREATE TRIGGER fallback_receipt_failure BEFORE INSERT ON project_assistant_receipts WHEN ` + condition + ` BEGIN SELECT RAISE(ABORT,'scripted receipt failure'); END`)
+			_, err := f.s.Store.ProjectAssistantDatabase().Exec(`CREATE TRIGGER fallback_receipt_failure BEFORE INSERT ON project_assistant_receipts WHEN ` + condition + ` BEGIN SELECT RAISE(ABORT,'scripted receipt failure'); END`)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -318,7 +318,7 @@ func TestProjectAssistantFallbackHTTPTransitionFailureRemainsUnknown(t *testing.
 			if alternateOpens.Load() != wantAlternate {
 				t.Fatalf("alternate Opens=%d want %d", alternateOpens.Load(), wantAlternate)
 			}
-			_, err = f.s.store.ProjectAssistantDatabase().Exec(`DROP TRIGGER fallback_receipt_failure`)
+			_, err = f.s.Store.ProjectAssistantDatabase().Exec(`DROP TRIGGER fallback_receipt_failure`)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -331,7 +331,7 @@ func TestProjectAssistantFallbackHTTPTransitionFailureRemainsUnknown(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.store.Close() })
+			t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.Store.Close() })
 			restarted.projectAssistants.provider = factory
 			f.s, f.h = restarted, restarted.Handler()
 			paServerOK(t, f.request(t, "GET", routeForFallbackExport(f), f.local, nil))
@@ -439,7 +439,7 @@ func TestProjectAssistantFallbackHTTPUnknownNeverOpensAlternate(t *testing.T) {
 			paServerOK(t, f.send(t, f.local, "uncertain"))
 			if stage == "missing-handle" || stage == "cleanup" {
 				paResilienceAwait(t, func() bool {
-					x, e := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+					x, e := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 					return e == nil && len(x.Turns) == 1 && x.Turns[0].State == pa.TurnUnknown
 				})
 			} else {
@@ -462,7 +462,7 @@ func TestProjectAssistantFallbackHTTPUnknownNeverOpensAlternate(t *testing.T) {
 			}
 			if stage == "missing-handle" || stage == "cleanup" {
 				u := f.s.projectAssistants.host.Usage()
-				x, e := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+				x, e := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -690,7 +690,7 @@ func TestProjectAssistantFallbackHTTPClaudeTerminalQuota(t *testing.T) {
 			if turn.State != want || alternate.Load() != wantAlternate {
 				t.Fatalf("first state=%s alternate=%d, want %s/%d: %+v", turn.State, alternate.Load(), want, wantAlternate, turn)
 			}
-			repo := store.New(f.s.store.ProjectAssistantDatabase())
+			repo := store.New(f.s.Store.ProjectAssistantDatabase())
 			rest, err := repo.AgentRest(context.Background(), f.key.MachineID, pa.ClaudeCode)
 			if err != nil || rest == nil || rest.Reason != "usage_limit" {
 				t.Fatalf("Claude rest=%+v err=%v", rest, err)

@@ -85,7 +85,7 @@ func (n *projectAssistantNetwork) prepareAssistant(ctx context.Context) {
 		len(p.Link) != sha256.Size || p.KeyID == "" {
 		return
 	}
-	receipts, err := botnetwork.NewAssistantStore(ctx, n.server.store.ProjectAssistantDatabase(), p.AccountID, p.MachineID)
+	receipts, err := botnetwork.NewAssistantStore(ctx, n.server.Store.ProjectAssistantDatabase(), p.AccountID, p.MachineID)
 	if err != nil {
 		return
 	}

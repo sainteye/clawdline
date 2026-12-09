@@ -276,10 +276,10 @@ func TestProjectAssistantTargetsDefaultOff(t *testing.T) {
 		t.Fatal("metadata initialized a provider")
 	}
 	var tables int
-	if err := f.s.store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&tables); err != nil || tables != 0 {
+	if err := f.s.Store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&tables); err != nil || tables != 0 {
 		t.Fatalf("default-off catalog installed feature tables: %d %v", tables, err)
 	}
-	if f.s.projectAssistants.host != nil || f.s.broker.Bots.CurrentAssistantAuthority() != nil {
+	if f.s.projectAssistants.host != nil || f.s.Broker.Bots.CurrentAssistantAuthority() != nil {
 		t.Fatal("default-off catalog enabled runtime")
 	}
 }

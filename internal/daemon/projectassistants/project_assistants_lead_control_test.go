@@ -561,7 +561,7 @@ func TestLeadRosterOmitsUserPerspectiveWhenUnverifiedAndTracksActivityDot(t *tes
 	if err := json.Unmarshal(w.Body.Bytes(), &workerState); err != nil {
 		t.Fatal(err)
 	}
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	var headRaw []byte
 	if err := db.QueryRow(`SELECT data FROM project_assistant_bots WHERE machine=? AND bot=?`, f.key.MachineID, "worker").Scan(&headRaw); err != nil {
 		t.Fatal(err)

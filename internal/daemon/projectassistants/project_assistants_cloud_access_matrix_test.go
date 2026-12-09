@@ -282,7 +282,7 @@ func (m *paMatrix) readBody(t *testing.T, id string, seq int64) contract.Project
 
 func (m *paMatrix) export(t *testing.T) app.Export {
 	t.Helper()
-	x, err := featurestore.New(m.s.store.ProjectAssistantDatabase()).Export(context.Background(), m.key)
+	x, err := featurestore.New(m.s.Store.ProjectAssistantDatabase()).Export(context.Background(), m.key)
 	if err != nil {
 		t.Fatal(err)
 	}

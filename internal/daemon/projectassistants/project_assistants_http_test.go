@@ -1189,7 +1189,7 @@ func TestSendNowToAnAgentThatCannotSteerLeavesTheMessageQueued(t *testing.T) {
 	if failure := paAssertHTTPFailure(t, now, http.StatusNotImplemented, pa.Unsupported); failure.Field != app.SteeringField {
 		t.Fatalf("Send now to an agent without steering names %q", failure.Field)
 	}
-	x, err := paStore.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := paStore.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}

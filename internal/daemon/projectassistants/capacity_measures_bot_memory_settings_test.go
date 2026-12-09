@@ -80,7 +80,7 @@ func TestBotSettingsCapacityReadsDurableValuesAndUnknown(t *testing.T) {
 	}
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	if _, err := db.Exec(`UPDATE project_assistant_bots SET data=json_set(CAST(data AS TEXT),'$.Bot.runtime_settings',json('{"model":"synthetic-large","options":{"effort":"high","fast":"true"}}'))`); err != nil {
 		t.Fatal(err)
 	}

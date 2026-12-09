@@ -124,7 +124,7 @@ func TestLeadMaintainsAnotherBotsMemoryAndContext(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("target did not receive a native prompt")
 		}
-		repo := featurestore.New(f.s.store.ProjectAssistantDatabase())
+		repo := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			turn, err := repo.Turn(t.Context(), paDomainBotKey(create.Command.Key), receipt.ResourceID)
@@ -187,7 +187,7 @@ func TestLeadMaintainsAnotherBotsMemoryAndContext(t *testing.T) {
 	if after.Conversation.ID != before.Conversation.ID || after.Conversation.LastMessageSeq <= got.Conversation.LastMessageSeq || after.Conversation.Generation <= got.Conversation.Generation {
 		t.Fatalf("fresh session did not keep the original chat: before %+v, after %+v", got.Conversation, after.Conversation)
 	}
-	repo := featurestore.New(f.s.store.ProjectAssistantDatabase())
+	repo := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 	export, err := repo.Export(t.Context(), paDomainBotKey(create.Command.Key))
 	if err != nil || len(export.Messages) == 0 || export.Messages[0].Text != "History to preserve." {
 		t.Fatalf("the original history is unavailable: %v", err)

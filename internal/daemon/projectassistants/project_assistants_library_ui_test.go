@@ -52,7 +52,7 @@ func libraryUIFixture(t *testing.T) *paServerFixture {
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	ctx := context.Background()
-	x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(ctx, f.key)
+	x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(ctx, f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,10 +86,10 @@ func libraryUIFixture(t *testing.T) *paServerFixture {
 		out.Name = entry.name
 		out.ArtifactID = entry.artifact
 		m := pa.Message{ID: entry.id, Fence: fence, Kind: pa.AssistantMessage, Text: entry.name, Output: &out, At: time.Now()}
-		if _, err = store.New(f.s.store.ProjectAssistantDatabase()).Commit(ctx, app.Mutation{Command: libraryFixtureCommand(f.key, entry.id), ExpectedVersion: x.Bot.Version, Messages: []pa.Message{m}, Receipt: pa.Receipt{ID: entry.id, State: pa.EffectDelivered}}); err != nil {
+		if _, err = store.New(f.s.Store.ProjectAssistantDatabase()).Commit(ctx, app.Mutation{Command: libraryFixtureCommand(f.key, entry.id), ExpectedVersion: x.Bot.Version, Messages: []pa.Message{m}, Receipt: pa.Receipt{ID: entry.id, State: pa.EffectDelivered}}); err != nil {
 			t.Fatal(err)
 		}
-		x, err = store.New(f.s.store.ProjectAssistantDatabase()).Export(ctx, f.key)
+		x, err = store.New(f.s.Store.ProjectAssistantDatabase()).Export(ctx, f.key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +100,7 @@ func libraryUIFixture(t *testing.T) *paServerFixture {
 		messages = append(messages, pa.Message{ID: fmt.Sprintf("library-text-%d", i), Fence: fence, Kind: pa.AssistantMessage, Text: "Synthetic history", At: time.Now()})
 	}
 	command := libraryFixtureCommand(f.key, "library-seed")
-	if _, err = store.New(f.s.store.ProjectAssistantDatabase()).Commit(ctx, app.Mutation{Command: command, ExpectedVersion: x.Bot.Version, Messages: messages, Receipt: pa.Receipt{ID: "library-seeded", State: pa.EffectDelivered}}); err != nil {
+	if _, err = store.New(f.s.Store.ProjectAssistantDatabase()).Commit(ctx, app.Mutation{Command: command, ExpectedVersion: x.Bot.Version, Messages: messages, Receipt: pa.Receipt{ID: "library-seeded", State: pa.EffectDelivered}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,7 +130,7 @@ func TestProjectAssistantLibraryReadOnlySnapshots(t *testing.T) {
 	if outputs != 3 || inputs != 1 || pictures != 1 {
 		t.Fatalf("shared counts output/input/picture=%d/%d/%d", outputs, inputs, pictures)
 	}
-	x, err := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}

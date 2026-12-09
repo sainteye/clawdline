@@ -105,7 +105,7 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 	}
 	k.Scope += ".discovery"
 	raw, _ := json.Marshal(q)
-	previous, proceed := daemonports.ClaimReceipt(s.store.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(key.BotID), raw), receipt.Policy{}, "idempotency_key_reused")
+	previous, proceed := daemonports.ClaimReceipt(s.Store.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(key.BotID), raw), receipt.Policy{}, "idempotency_key_reused")
 	if previous != nil {
 		daemonports.WriteReceiptReplay(w, previous)
 	}
@@ -113,19 +113,19 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 		return
 	}
 	var answer []byte
-	effect, err := board.NewDiscoveryService(&s.store.Work.Items, &s.store.Work.Assignments).JudgeDiscovery(r.Context(), key.MachineID, key.BotID, q.ID, actor, q.DiscoveryDecision,
+	effect, err := board.NewDiscoveryService(&s.Store.Work.Items, &s.Store.Work.Assignments).JudgeDiscovery(r.Context(), key.MachineID, key.BotID, q.ID, actor, q.DiscoveryDecision,
 		func(result board.WorkV2View) (receipt.Key, receipt.Answer) {
 			reply := discoveryReply(key, map[string]any{"ok": true, "work_id": result.Item.ID, "version": q.Version + 1})
 			answer, _ = json.Marshal(reply)
 			return k, receipt.Answer{Status: http.StatusOK, Body: answer}
 		})
 	if err != nil {
-		_ = s.store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		paWriteHTTPFailure(w, discoveryJudgmentFailure(err))
 		return
 	}
-	if effect != 0 && s.broker != nil {
-		s.broker.RunRecorded(r.Context(), []int64{effect})
+	if effect != 0 && s.Broker != nil {
+		s.Broker.RunRecorded(r.Context(), []int64{effect})
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -164,19 +164,19 @@ func (s *botHTTP) discoveryRead(r *http.Request, key pa.BotKey) (any, error) {
 	limit := capacity.MaximumDiscoveryInboxPageRows + 1
 	switch q.Get("collection") {
 	case "projects":
-		return s.store.Work.Assignments.DiscoveryProjects(ctx, machine, bot)
+		return s.Store.Work.Assignments.DiscoveryProjects(ctx, machine, bot)
 	case "cards":
 		var ids []string
 		if err := json.Unmarshal([]byte(round), &ids); err != nil || len(ids) == 0 || len(ids) > pa.MaxPageRows {
 			return nil, paHTTPFailure(pa.Invalid, "discovery_card_messages")
 		}
-		rows, err := s.store.Work.Assignments.DiscoveryCards(ctx, machine, bot, round, offset, limit)
+		rows, err := s.Store.Work.Assignments.DiscoveryCards(ctx, machine, bot, round, offset, limit)
 		return discoveryPage(rows, offset), err
 	case "rounds":
-		rows, err := s.store.Work.Assignments.DiscoveryRounds(ctx, machine, bot, project, offset, limit)
+		rows, err := s.Store.Work.Assignments.DiscoveryRounds(ctx, machine, bot, project, offset, limit)
 		return discoveryPage(rows, offset), err
 	case "findings":
-		rows, err := s.store.Work.Assignments.DiscoveryProposals(ctx, machine, bot, project, q.Get("type"), q.Get("group"), round, limit)
+		rows, err := s.Store.Work.Assignments.DiscoveryProposals(ctx, machine, bot, project, q.Get("type"), q.Get("group"), round, limit)
 		next := ""
 		if len(rows) > capacity.MaximumDiscoveryInboxPageRows {
 			rows = rows[:capacity.MaximumDiscoveryInboxPageRows]
@@ -184,13 +184,13 @@ func (s *botHTTP) discoveryRead(r *http.Request, key pa.BotKey) (any, error) {
 		}
 		return map[string]any{"items": rows, "next": next}, err
 	case "discarded":
-		rows, err := s.store.Work.Assignments.DiscoveryDiscarded(ctx, machine, bot, round, offset, limit)
+		rows, err := s.Store.Work.Assignments.DiscoveryDiscarded(ctx, machine, bot, round, offset, limit)
 		return discoveryPage(rows, offset), err
 	case "rules":
 		if err := s.discoveryProjectForBot(r, key, project); err != nil {
 			return nil, err
 		}
-		rows, err := s.store.Work.Assignments.DiscoveryRules(ctx, machine, project, offset, limit)
+		rows, err := s.Store.Work.Assignments.DiscoveryRules(ctx, machine, project, offset, limit)
 		return discoveryPage(rows, offset), err
 	default:
 		return nil, paHTTPFailure(pa.Invalid, "discovery_collection")
@@ -207,7 +207,7 @@ func discoveryPage[T any](rows []T, offset int) map[string]any {
 }
 
 func (s *botHTTP) discoveryProjectForBot(r *http.Request, key pa.BotKey, id string) error {
-	rows, err := s.store.Work.Assignments.DiscoveryProjects(r.Context(), key.MachineID, key.BotID)
+	rows, err := s.Store.Work.Assignments.DiscoveryProjects(r.Context(), key.MachineID, key.BotID)
 	if err != nil {
 		return err
 	}
@@ -226,7 +226,7 @@ func (s *botHTTP) discoveryAction(r *http.Request, key pa.BotKey, q discoveryAct
 			return err
 		}
 	}
-	return s.store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	return s.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		switch q.Action {
 		case "save_rule":
 			if strings.TrimSpace(q.Topic) == "" {

@@ -186,7 +186,7 @@ func outputMCPFixture(t *testing.T) (*paServerFixture, app.Export) {
 	paServerOK(t, f.send(t, f.local, "publish-fixture"))
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		x, e := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+		x, e := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -261,7 +261,7 @@ func TestProjectAssistantOutputOwnedMCPHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.store.Close() })
+	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.Store.Close() })
 	f.s = restarted
 	f.h = restarted.Handler()
 	paServerOK(t, f.request(t, "GET", paOutputFixturePath(f, cards[0], 0, false), f.local, nil))

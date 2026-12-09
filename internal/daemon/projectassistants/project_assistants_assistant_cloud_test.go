@@ -165,7 +165,7 @@ func TestAssistantCloudPrivateSource(t *testing.T) {
 	})
 	paServerOK(t, r)
 	checkCloud("online")
-	x, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Export(ctx, f.key)
+	x, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Export(ctx, f.key)
 	if err != nil || len(x.Turns) != 1 || x.Turns[0].State != pa.TurnSucceeded || x.Turns[0].Origin != pa.NetworkRequestOrigin ||
 		x.Turns[0].Network == nil || x.Turns[0].Network.Assistant == nil {
 		t.Fatalf("expected exactly one assistant-origin native effect, persisted in SQLite: turns=%d err=%v", len(x.Turns), err)

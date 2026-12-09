@@ -142,7 +142,7 @@ func TestOwnerReaderUpgradeMigratesLegacyCursorsReactionsAndPreservesReplay(t *t
 	// 3. Pre-upgrade /read receipt for browser on Bot 1 hashed with legacyReader.
 	// 4. Pre-upgrade single-chat reaction row under legacyActor ("👍", revision=1) + its receipt.
 	// 5. Pre-upgrade group-chat reaction row under legacyActor ("🎉", revision=1) + its receipt.
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	setCursors := func(botID, convID string, cursors map[string]pa.ReadCursor) {
 		t.Helper()
 		var raw []byte

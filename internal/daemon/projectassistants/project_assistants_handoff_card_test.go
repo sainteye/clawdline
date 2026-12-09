@@ -279,7 +279,7 @@ func TestHandoffCardSourceRestartRetainsDraftAndNeverRepeatsAnUnknownInput(t *te
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = s.StopProjectAssistants(context.Background()); _ = s.store.Close() })
+		t.Cleanup(func() { _ = s.StopProjectAssistants(context.Background()); _ = s.Store.Close() })
 		s.projectAssistants.provider = probe.provider
 		if err = s.StartProjectAssistants(t.Context()); err != nil {
 			t.Fatal(err)
@@ -304,7 +304,7 @@ func TestHandoffCardSourceRestartRetainsDraftAndNeverRepeatsAnUnknownInput(t *te
 	if len(probe.prompts) != 2 || len(source.Messages) != 3 {
 		t.Fatalf("restart replayed an unknown input: prompts=%v, messages=%d", probe.prompts, len(source.Messages))
 	}
-	x, err := store.New(f.s.store.ProjectAssistantDatabase()).Turn(t.Context(), f.key, receipt.ResourceID)
+	x, err := store.New(f.s.Store.ProjectAssistantDatabase()).Turn(t.Context(), f.key, receipt.ResourceID)
 	if err != nil || x.State != pa.TurnUnknown {
 		t.Fatalf("unknown execution fact lost: %+v %v", x, err)
 	}

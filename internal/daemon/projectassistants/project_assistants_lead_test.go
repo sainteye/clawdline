@@ -63,7 +63,7 @@ func TestPersonalBotWorkspaceIsSourceOwnedAndRetryStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.store.Close() })
+	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.Store.Close() })
 	f.s, f.h = restarted, restarted.Handler()
 	if after := f.get(t, f.lan).Bot; after.Name != edit.Settings.Name || after.Project != bot.Project || after.ConversationID != bot.ConversationID {
 		t.Fatal("rename or host restart changed the personal Bot's workspace or conversation")
@@ -81,7 +81,7 @@ func TestLeadSetupCreatesOnceAndKeepsDeletedLeadGone(t *testing.T) {
 	f.s.projectAssistants.defaultLeadAgent = func(time.Time) pa.Agent { return pa.Codex }
 	f.enable(t)
 	key := pa.BotKey{MachineID: f.key.MachineID, BotID: "default-lead"}
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	var raw []byte
 	if err := db.QueryRow(`SELECT data FROM project_assistant_routines WHERE machine=? AND bot=?`, key.MachineID, key.BotID).Scan(&raw); err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestLeadVoiceGreetingIsIdempotentAndTextSurvivesRebinding(t *testing.T) {
 	f.s.projectAssistants.provider = func() (app.Provider, error) { return &alignmentProvider{}, nil }
 	f.enable(t)
 	key := pa.BotKey{MachineID: f.key.MachineID, BotID: "default-lead"}
-	bots := store.New(f.s.store.ProjectAssistantDatabase())
+	bots := store.New(f.s.Store.ProjectAssistantDatabase())
 	bot, err := bots.Bot(t.Context(), key)
 	if err != nil {
 		t.Fatal(err)

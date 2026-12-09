@@ -68,7 +68,7 @@ func TestHandoffHistoryGateBeforeFreshOpen(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			ctx := context.Background()
 			f, probe := newHandoffSource(t)
-			repository := store.New(f.s.store.ProjectAssistantDatabase())
+			repository := store.New(f.s.Store.ProjectAssistantDatabase())
 			before, err := repository.Export(ctx, f.key)
 			if err != nil {
 				t.Fatal(err)
@@ -157,7 +157,7 @@ func TestHandoffHistoryRechecksViewerBeforeOpen(t *testing.T) {
 			}
 			// Admission also discovers capabilities. Wait for the durable input
 			// rather than assuming a particular number of discovery calls.
-			x, readErr := store.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+			x, readErr := store.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 			if readErr != nil {
 				if armed.Swap(false) {
 					revoked <- readErr

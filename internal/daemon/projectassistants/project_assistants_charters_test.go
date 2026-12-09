@@ -202,7 +202,7 @@ func TestCharterHTTPReadUsesWALReaderWhileWriterIsBusy(t *testing.T) {
 	paCharterWrite(t, f, "PUT", chartersPath+"/charter", f.lan, map[string]any{
 		"machine_id": m, "project_id": p, "idempotency_key": "wal-save-1", "expected_version": 0, "text": "WAL reader check.", "reason": "seed",
 	})
-	tx, err := f.s.store.ProjectAssistantDatabase().BeginTx(t.Context(), nil)
+	tx, err := f.s.Store.ProjectAssistantDatabase().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

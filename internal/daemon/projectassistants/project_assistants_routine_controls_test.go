@@ -83,7 +83,7 @@ try {
 	}
 	var count int
 	var state, source, delivery string
-	err = f.s.store.ProjectAssistantDatabase().QueryRow(`SELECT count(*),state,json_extract(CAST(data AS TEXT),'$.source'),json_extract(CAST(data AS TEXT),'$.delivery_id') FROM project_assistant_routine_runs WHERE json_extract(CAST(data AS TEXT),'$.delivery_id')='controls-delivery'`).Scan(&count, &state, &source, &delivery)
+	err = f.s.Store.ProjectAssistantDatabase().QueryRow(`SELECT count(*),state,json_extract(CAST(data AS TEXT),'$.source'),json_extract(CAST(data AS TEXT),'$.delivery_id') FROM project_assistant_routine_runs WHERE json_extract(CAST(data AS TEXT),'$.delivery_id')='controls-delivery'`).Scan(&count, &state, &source, &delivery)
 	if err != nil || count != 1 || state != "succeeded" || source != "webhook" || delivery != "controls-delivery" {
 		t.Fatal("persisted event receipt mismatch", count, state, source, err)
 	}

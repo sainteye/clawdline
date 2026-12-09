@@ -28,7 +28,7 @@ func (s *hostRuntime) projectAssistantComputer() *projectassistanthost.ComputerA
 // LiveSession resolves a live Session by conversation ID for vertical feature modules.
 
 // CloudAccountID returns the paired Cloud account ID for viewer grant validation.
-func (s *hostRuntime) CloudAccountID() (string, bool) {
+func (s *runtimeState) CloudAccountID() (string, bool) {
 	i, err := s.Identity()
 	if err != nil || !i.Valid() {
 		return "", false
@@ -38,8 +38,8 @@ func (s *hostRuntime) CloudAccountID() (string, bool) {
 
 // ComputerBotPolicy is the bridge's read of one Bot's grant, from the
 // running Bot Host. Without a Host no Bot is granted.
-func (s *hostRuntime) ComputerBotPolicy(actorID string) (computer.BotPolicy, bool) {
-	return s.computerBotPolicy(actorID)
+func (s *runtimeState) ComputerBotPolicy(actorID string) (computer.BotPolicy, bool) {
+	return s.hostRuntime().computerBotPolicy(actorID)
 }
 
 // projectAssistantComputerWith reads Bot grants through policy, which must be

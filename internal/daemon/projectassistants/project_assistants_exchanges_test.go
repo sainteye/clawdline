@@ -50,7 +50,7 @@ func TestProjectAssistantExchangeCapturedReadSQLite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	if _, err = db.Exec(`INSERT INTO project_assistant_exchanges(machine,id,source,target,outstanding,revision,data) VALUES(?,?,?,?,?,?,?)`, f.key.MachineID, x.ID, f.key.BotID, "review-peer", false, x.Revision, raw); err != nil {
 		t.Fatal(err)
 	}
@@ -165,14 +165,14 @@ func TestServerRestartContinuesOriginalQueueAcrossTwoBoots(t *testing.T) {
 		if err := f.s.StopProjectAssistants(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.s.store.Close(); err != nil {
+		if err := f.s.Store.Close(); err != nil {
 			t.Fatal(err)
 		}
 		restarted, err := newTestService(t, f.s.cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.store.Close() })
+		t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.Store.Close() })
 		f.s, f.h = restarted, restarted.Handler()
 		provider := &paSoakPeer{resume: true}
 		restarted.projectAssistants.provider = func() (app.Provider, error) { return provider, nil }
@@ -212,7 +212,7 @@ func TestServerSendUnblocksQueueAfterUnverifiedRestart(t *testing.T) {
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	exchange := seedQueuedBotStatus(t, f, pa.TurnUnknown)
-	repo := featurestore.New(f.s.store.ProjectAssistantDatabase())
+	repo := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 	before, err := repo.Export(ctx, f.key)
 	if err != nil || len(before.Turns) != 2 {
 		t.Fatalf("seeded turns: %v, %v", before.Turns, err)
@@ -245,7 +245,7 @@ func TestServerSendUnblocksQueueAfterUnverifiedRestart(t *testing.T) {
 	got := client.get(t)
 	input := contract.ProjectAssistantSendRequest{Command: f.command(pa.SendOperation, "continue"), Text: "continue",
 		Fence: paWireFence(pa.Fence{Key: f.key, Project: paDomainProjectScope(got.Bot.Project), ConversationID: got.Conversation.ID, BindingID: got.Conversation.BindingID, Generation: got.Conversation.Generation})}
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_manual_continue BEFORE INSERT ON project_assistant_receipts
 		WHEN NEW.command_key='continue' BEGIN SELECT RAISE(ABORT, 'injected admission failure'); END`); err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestServerSendIsAdmittedBehindAnyUnknownTurn(t *testing.T) {
 			f.enable(t)
 			paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 			exchange := seedQueuedBotStatus(t, f, pa.TurnUnknown)
-			db := f.s.store.ProjectAssistantDatabase()
+			db := f.s.Store.ProjectAssistantDatabase()
 			if _, err := db.ExecContext(ctx, `UPDATE project_assistant_bot_facts SET data=json_set(CAST(data AS TEXT),'$.failure.field',?) WHERE machine=? AND bot=? AND collection='Turns' AND member='original'`,
 				tc.field, f.key.MachineID, f.key.BotID); err != nil {
 				t.Fatal(err)
@@ -355,7 +355,7 @@ func TestServerRestartPreservesQueuedBotStatus(t *testing.T) {
 			f.enable(t)
 			paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 			exchange := seedQueuedBotStatus(t, f, tc.original)
-			db := f.s.store.ProjectAssistantDatabase()
+			db := f.s.Store.ProjectAssistantDatabase()
 			if err := f.s.StopProjectAssistants(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -368,20 +368,20 @@ func TestServerRestartPreservesQueuedBotStatus(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := f.s.store.Close(); err != nil {
+			if err := f.s.Store.Close(); err != nil {
 				t.Fatal(err)
 			}
 			restarted, err := newTestService(t, f.s.cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.store.Close() })
+			t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.Store.Close() })
 			provider := &paSoakPeer{}
 			restarted.projectAssistants.provider = func() (app.Provider, error) { return provider, nil }
 			if err = restarted.StartProjectAssistants(ctx); err != nil {
 				t.Fatal(err)
 			}
-			store := featurestore.New(restarted.store.ProjectAssistantDatabase())
+			store := featurestore.New(restarted.Store.ProjectAssistantDatabase())
 			if tc.original == pa.TurnSucceeded {
 				f.s, f.h = restarted, restarted.Handler()
 				export := paSoakAwait(t, f, exchange.ReplyTurnID, pa.TurnSucceeded)
@@ -462,7 +462,7 @@ func seedQueuedBotStatus(t *testing.T, f *paServerFixture, originalState pa.Turn
 		{ID: original.MessageID, TurnID: original.ID, Fence: fence, Seq: 1, Kind: pa.UserMessage, Text: "Ask the peer.", At: time.Now().Add(-2 * time.Hour)},
 		{ID: reply.MessageID, TurnID: reply.ID, Fence: fence, Seq: 2, Kind: pa.NoticeMessage, Text: exchange.Request, At: time.Now(), Exchange: &exchange},
 	}
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	xRaw, _ := json.Marshal(exchange)
 	tRaw, _ := json.Marshal(map[string]pa.Turn{original.ID: original, reply.ID: reply})
 	mRaw, _ := json.Marshal(messages)

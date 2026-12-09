@@ -67,7 +67,7 @@ func TestProjectAssistantServerRevocationDuringExecutionPreparation(t *testing.T
 	}
 	close(release)
 	paResilienceAwait(t, func() bool { return f.s.projectAssistants.host.Usage().ActiveActors == 0 })
-	x, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil || len(x.Turns) != 1 || x.Turns[0].State != pa.TurnFailed || len(x.Messages) != 1 || opens.Load() != 0 {
 		t.Fatalf("revoked execution persisted effects: turns=%+v messages=%d opens=%d error=%v", x.Turns, len(x.Messages), opens.Load(), err)
 	}
@@ -105,7 +105,7 @@ func TestProjectAssistantServerLongQueueAndReconnectDoNotRepeatEffects(t *testin
 	for i := 1; i <= queued; i++ {
 		paServerOK(t, f.send(t, f.local, fmt.Sprintf("queued-%d", i)))
 	}
-	st := featurestore.New(f.s.store.ProjectAssistantDatabase())
+	st := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 	before, err := st.Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestProjectAssistantServerLateOpenRetainsUnknownCleanupHandle(t *testing.T)
 	}
 	close(release)
 	paResilienceAwait(t, func() bool {
-		x, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+		x, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 		return err == nil && len(x.Turns) == 1 && x.Turns[0].State == pa.TurnUnknown
 	})
 	paAssertHTTPFailure(t, f.request(t, "POST", "/v1/settings/project-assistants", f.local, `{"enabled":true}`), 500, pa.ExecutionEffectUnknown)

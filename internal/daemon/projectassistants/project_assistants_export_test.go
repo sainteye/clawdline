@@ -19,7 +19,7 @@ import (
 func TestProjectAssistantExportIncludesStoredRoutinesAndGroupsWithoutSecrets(t *testing.T) {
 	f, _, server := newRoutineHumanFixture(t)
 	ctx := context.Background()
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	repository := store.New(db)
 	bot, err := repository.Bot(ctx, f.key)
 	if err != nil {

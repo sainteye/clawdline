@@ -34,11 +34,11 @@ type botRoutineHookWorker struct {
 
 // StartBotRoutineHooks has a separate sequential lane and no provider calls.
 // Its owner must await done before starting a replacement Cloud generation.
-func (s *networkHTTP) StartBotRoutineHooks(ctx context.Context, id bh.Identity, cloud bh.Cloud) <-chan struct{} {
+func (s *runtimeState) StartBotRoutineHooks(ctx context.Context, id bh.Identity, cloud bh.Cloud) <-chan struct{} {
 	done := make(chan struct{})
-	worker := &botRoutineHookWorker{server: s.runtimeState, identity: id, cloud: cloud, ctx: ctx}
-	if s.store != nil {
-		worker.store = projectassistantstore.NewCloudHookStore(s.store.ProjectAssistantDatabase())
+	worker := &botRoutineHookWorker{server: s, identity: id, cloud: cloud, ctx: ctx}
+	if s.Store != nil {
+		worker.store = projectassistantstore.NewCloudHookStore(s.Store.ProjectAssistantDatabase())
 	}
 	s.projectAssistants.cloudHooks.mu.Lock()
 	s.projectAssistants.cloudHooks.worker = worker

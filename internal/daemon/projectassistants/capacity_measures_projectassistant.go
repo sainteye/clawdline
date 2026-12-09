@@ -491,10 +491,10 @@ func (s *capacityHTTP) measures() map[string]func() capacity.Reading {
 // A rule is durable and the limit is per Bot. Read through the query-only pool
 // so periodic diagnostics do not wait for the Bot writer.
 func (s *capacityHTTP) botDispatchRulesMeasure() capacity.Reading {
-	if s.store == nil {
+	if s.Store == nil {
 		return capacity.Unmeasured("Bot dispatch rule store unavailable")
 	}
-	db := s.store.ProjectAssistantReader()
+	db := s.Store.ProjectAssistantReader()
 	var exists, used int64
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='project_assistant_dispatch_rules'`).Scan(&exists); err != nil {
 		return capacity.Unmeasured("Bot dispatch rule table cannot be inspected")

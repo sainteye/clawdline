@@ -50,7 +50,7 @@ func TestProjectAssistantMetadataEventCursor(t *testing.T) {
 	}
 	// A synthetic stored message lets the real read command establish a positive
 	// reader observation without starting a provider or changing metadata events.
-	store := featurestore.New(f.s.store.ProjectAssistantDatabase())
+	store := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 	x, err := store.Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
@@ -61,10 +61,10 @@ func TestProjectAssistantMetadataEventCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.s.store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',1) WHERE machine=? AND bot=?`, string(messages), f.key.MachineID, f.key.BotID); err != nil {
+	if _, err = f.s.Store.ProjectAssistantDatabase().Exec(`UPDATE project_assistant_bots SET data=json_set(data,'$.Messages',json(?),'$.Conversation.last_message_seq',1) WHERE machine=? AND bot=?`, string(messages), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
-	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
+	if err := projectassistanttest.MoveInlineCollections(context.Background(), f.s.Store.ProjectAssistantDatabase(), f.key.MachineID, f.key.BotID); err != nil {
 		t.Fatal(err)
 	}
 	root, err := filepath.Abs("../../..")

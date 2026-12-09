@@ -301,7 +301,7 @@ func routineHTTPMCPActorABA(t *testing.T, mode string) {
 	}
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
-	st := store.New(f.s.store.ProjectAssistantDatabase())
+	st := store.New(f.s.Store.ProjectAssistantDatabase())
 	wait := func(ch <-chan struct{}, name string) {
 		t.Helper()
 		select {

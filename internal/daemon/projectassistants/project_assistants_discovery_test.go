@@ -358,7 +358,7 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 		t.Fatalf("round card did not follow the round: %+v", cards.Items)
 	}
 	if takeOver {
-		tail, err := f.s.store.Work.Assignments.DiscoveryProposals(t.Context(), f.key.MachineID, f.key.BotID, round.ProjectID, "", "pending", finding.ID, 1)
+		tail, err := f.s.Store.Work.Assignments.DiscoveryProposals(t.Context(), f.key.MachineID, f.key.BotID, round.ProjectID, "", "pending", finding.ID, 1)
 		if err != nil || len(tail) != 1 || !tail[0].Finding.After.Comparable || tail[0].ID == finding.ID {
 			t.Fatalf("judging the page boundary skipped the next comparable finding: %+v %v", tail, err)
 		}
@@ -371,7 +371,7 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("accepted discovery did not reach the Bot")
 		}
-		rows, err := f.s.store.Tasks.Outbox.Effects(t.Context(), work.DiscoveryHandoffEffect, linked.WorkID)
+		rows, err := f.s.Store.Tasks.Outbox.Effects(t.Context(), work.DiscoveryHandoffEffect, linked.WorkID)
 		if err != nil || len(rows) != 1 || rows[0].Outcome != "admitted" {
 			t.Fatalf("replay changed the one handoff effect: %+v %v", rows, err)
 		}
@@ -387,11 +387,11 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 		link := map[string]any{"id": "fixture-link", "task_id": "fixture-task", "board_item_id": linked.WorkID, "state": "executing",
 			"worker_session": "fixture-session", "worker_terminal": "fixture-terminal", "started_at": time.Now().UTC().Format(time.RFC3339)}
 		data, _ := json.Marshal(link)
-		if _, err := f.s.store.ProjectAssistantDatabase().ExecContext(t.Context(), `INSERT INTO project_assistant_bot_facts(machine,bot,collection,member,ord,data)
+		if _, err := f.s.Store.ProjectAssistantDatabase().ExecContext(t.Context(), `INSERT INTO project_assistant_bot_facts(machine,bot,collection,member,ord,data)
 			SELECT machine,'fixture-other-bot','WorkLinks','fixture-link',0,? FROM project_assistant_bots WHERE machine=? AND bot=?`, data, f.key.MachineID, f.key.BotID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.s.store.ProjectAssistantDatabase().ExecContext(t.Context(), `INSERT INTO project_assistant_bots(machine,bot,version,data)
+		if _, err := f.s.Store.ProjectAssistantDatabase().ExecContext(t.Context(), `INSERT INTO project_assistant_bots(machine,bot,version,data)
 			SELECT machine,'fixture-other-bot',version,data FROM project_assistant_bots WHERE machine=? AND bot=?`, f.key.MachineID, f.key.BotID); err != nil {
 			t.Fatal(err)
 		}
@@ -403,7 +403,7 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 		failed := map[string]any{"id": "fixture-failed", "task_id": "fixture-failed-task", "board_item_id": linked.WorkID, "state": "failed",
 			"worker_session": "dead-session", "worker_terminal": "dead-terminal", "started_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
 		data, _ = json.Marshal(failed)
-		if _, err := f.s.store.ProjectAssistantDatabase().ExecContext(t.Context(), `INSERT INTO project_assistant_bot_facts(machine,bot,collection,member,ord,data)
+		if _, err := f.s.Store.ProjectAssistantDatabase().ExecContext(t.Context(), `INSERT INTO project_assistant_bot_facts(machine,bot,collection,member,ord,data)
 			VALUES(?,'fixture-other-bot','WorkLinks','fixture-failed',1,?)`, f.key.MachineID, data); err != nil {
 			t.Fatal(err)
 		}
@@ -412,7 +412,7 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 			t.Fatalf("a failed dispatch replaced the live Session: %+v", got)
 		}
 		for _, phase := range []work.Phase{work.PhaseImplementing, work.PhaseDone} {
-			if err := f.s.store.Work.Items.WriteWorkV2(t.Context(), func(tx *store.WorkV2Tx) error {
+			if err := f.s.Store.Work.Items.WriteWorkV2(t.Context(), func(tx *store.WorkV2Tx) error {
 				item, err := tx.Items().Item(linked.WorkID)
 				if err != nil {
 					return err

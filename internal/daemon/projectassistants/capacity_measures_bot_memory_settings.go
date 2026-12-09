@@ -20,10 +20,10 @@ type charterCapacityUsage struct {
 
 func (s *capacityHTTP) readCharterCapacity() (charterCapacityUsage, error) {
 	var usage charterCapacityUsage
-	if s.store == nil {
+	if s.Store == nil {
 		return usage, errors.New("Bot charter store unavailable")
 	}
-	db := s.store.ProjectAssistantReader()
+	db := s.Store.ProjectAssistantReader()
 	var tables int
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table'
 		AND name IN ('project_assistant_charter_versions', 'project_assistant_charter_proposals')`).Scan(&tables); err != nil {
@@ -182,10 +182,10 @@ func (s *capacityHTTP) withCharterCapacityMeasures(measures map[string]func() ca
 
 func (s *capacityHTTP) memorySettingsMeasure(query, note string) func() capacity.Reading {
 	return func() capacity.Reading {
-		if s.store == nil {
+		if s.Store == nil {
 			return capacity.Unmeasured("Bot settings store unavailable")
 		}
-		db := s.store.ProjectAssistantDatabase()
+		db := s.Store.ProjectAssistantDatabase()
 		var exists, used int64
 		if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='project_assistant_bots'`).Scan(&exists); err != nil {
 			return capacity.Unmeasured("Bot settings table cannot be inspected")
@@ -201,10 +201,10 @@ func (s *capacityHTTP) memorySettingsMeasure(query, note string) func() capacity
 }
 
 func (s *capacityHTTP) loginProfileMeasure() capacity.Reading {
-	if s.store == nil {
+	if s.Store == nil {
 		return capacity.Unmeasured("Bot login store unavailable")
 	}
-	db := s.store.ProjectAssistantDatabase()
+	db := s.Store.ProjectAssistantDatabase()
 	var exists, used int64
 	if e := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='project_assistant_login_profiles'`).Scan(&exists); e != nil {
 		return capacity.Unmeasured("Bot login table cannot be inspected")

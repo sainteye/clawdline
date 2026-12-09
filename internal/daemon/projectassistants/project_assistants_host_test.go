@@ -36,7 +36,7 @@ import (
 
 func TestProductionBotDispatchDefaultsToClaude(t *testing.T) {
 	s := New(config.Config{Dir: t.TempDir()})
-	policy, err := s.projectAssistantDispatchPolicy(t.Context(), pa.BotKey{})
+	policy, err := s.hostRuntime().projectAssistantDispatchPolicy(t.Context(), pa.BotKey{})
 	if err != nil || !policy.Allowed || policy.Assistant != projects.AssistantClaude {
 		t.Fatalf("unexpected Bot dispatch policy: %+v, %v", policy, err)
 	}
@@ -110,7 +110,7 @@ func newPAServerFixture(t *testing.T, paired bool) *paServerFixture {
 		if err := s.StopProjectAssistants(context.Background()); err != nil {
 			t.Logf("fixture cleanup: %v", err)
 		}
-		if err := s.store.Close(); err != nil {
+		if err := s.Store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -245,10 +245,10 @@ func TestProjectAssistantServerExplicitOffAndTrueGateLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	var tables int
-	if err := f.s.store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&tables); err != nil {
+	if err := f.s.Store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 0 || f.s.broker.Bots.CurrentAssistantAuthority() != nil || f.providerCalls.Load() != 0 {
+	if tables != 0 || f.s.Broker.Bots.CurrentAssistantAuthority() != nil || f.providerCalls.Load() != 0 {
 		t.Fatal("explicit off installed runtime")
 	}
 	status := f.request(t, "GET", "/v1/project-assistants/status", f.local, nil)
@@ -410,7 +410,7 @@ func TestProjectAssistantServerFreshLocalLeadSurvivesCloudSignInAndRestart(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.store.Close() })
+	t.Cleanup(func() { _ = restarted.StopProjectAssistants(context.Background()); _ = restarted.Store.Close() })
 	restarted.projectAssistants.defaultLeadAgent = func(time.Time) pa.Agent { return pa.ClaudeCode }
 	restarted.projectAssistants.provider = f.s.projectAssistants.provider
 	if err := restarted.StartProjectAssistants(t.Context()); err != nil {
@@ -451,7 +451,7 @@ func TestProjectAssistantServerOptOutQuiescesRestartedQueueWithoutActors(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = other.StopProjectAssistants(context.Background()); _ = other.store.Close() })
+	t.Cleanup(func() { _ = other.StopProjectAssistants(context.Background()); _ = other.Store.Close() })
 	if err := other.StartProjectAssistants(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestProjectAssistantServerOptOutQuiescesRestartedQueueWithoutActors(t *test
 
 func persistPAServerQueue(t *testing.T, f *paServerFixture) (*featurestore.Store, pa.Turn) {
 	t.Helper()
-	st := featurestore.New(f.s.store.ProjectAssistantDatabase())
+	st := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 	x, err := st.Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
@@ -491,7 +491,7 @@ func TestProjectAssistantServerCleanupFailurePersistsFalseAndUnknown(t *testing.
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	st, turn := persistPAServerQueue(t, f)
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	if _, err := db.Exec(`CREATE TRIGGER deny_pa_cleanup BEFORE UPDATE ON project_assistant_bots BEGIN SELECT RAISE(ABORT,'synthetic cleanup failure'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -684,7 +684,7 @@ func TestProjectAssistantServerRevalidatesWitnessAfterCapabilityAdmission(t *tes
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	paAssertHTTPFailure(t, f.send(t, f.lan, "revoke-at-admission"), 403, pa.Revoked)
-	x, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -887,7 +887,7 @@ func TestProjectAssistantServerMissingProviderRefusesWithoutInventingReadiness(t
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	paAssertHTTPFailure(t, f.send(t, f.local, "unconfigured-provider"), 503, pa.CLINotInstalled)
-	x, err := featurestore.New(f.s.store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
+	x, err := featurestore.New(f.s.Store.ProjectAssistantDatabase()).Export(context.Background(), f.key)
 	if err != nil || len(x.Turns) != 0 || len(x.Messages) != 0 {
 		t.Fatal("missing provider accepted work", err)
 	}
@@ -900,7 +900,7 @@ func TestProjectAssistantServerMissingProviderRefusesWithoutInventingReadiness(t
 
 func TestProjectAssistantServerUnreadableInstalledSchemaIsNotKnownZero(t *testing.T) {
 	f := newPAServerFixture(t, true)
-	if _, err := f.s.store.ProjectAssistantDatabase().Exec(`CREATE TABLE project_assistant_schema (id INTEGER PRIMARY KEY, version INTEGER NOT NULL); INSERT INTO project_assistant_schema VALUES(1,42)`); err != nil {
+	if _, err := f.s.Store.ProjectAssistantDatabase().Exec(`CREATE TABLE project_assistant_schema (id INTEGER PRIMARY KEY, version INTEGER NOT NULL); INSERT INTO project_assistant_schema VALUES(1,42)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.s.StartProjectAssistants(context.Background()); pa.Code(err) != pa.Unsupported {
@@ -916,7 +916,7 @@ func TestProjectAssistantServerUnreadableInstalledSchemaIsNotKnownZero(t *testin
 func TestProjectAssistantServerExistingHostInspectionFailureRetainsUnknownUntilFreshSuccess(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	f.enable(t)
-	db := f.s.store.ProjectAssistantDatabase()
+	db := f.s.Store.ProjectAssistantDatabase()
 	if _, err := db.Exec(`UPDATE project_assistant_schema SET version=42 WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
