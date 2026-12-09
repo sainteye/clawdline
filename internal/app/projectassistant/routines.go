@@ -282,7 +282,7 @@ func (rs *RoutineService) TickRoutines(ctx context.Context, key pa.BotKey) error
 		return err
 	}
 	now := rs.o.Clock()
-	x, err = rs.advanceDueRoutinesLocked(ctx, key, x, now)
+	x, bot, err = rs.advanceDueRoutinesLocked(ctx, key, bot, x, now)
 	if err != nil {
 		return err
 	}
@@ -302,8 +302,8 @@ func (rs *RoutineService) TickRoutines(ctx context.Context, key pa.BotKey) error
 					return nil
 				}
 			}
-			if t.State == pa.TurnQueued {
-				rs.pool.setProject(a, x.Bot.Project)
+			if t.State == pa.TurnQueued && !a.working {
+				rs.pool.setProject(a, bot.Project)
 				rs.pool.kickLocked(a)
 			}
 			return nil
@@ -312,11 +312,10 @@ func (rs *RoutineService) TickRoutines(ctx context.Context, key pa.BotKey) error
 	if len(pending) >= pa.MaxAutomationBacklog {
 		return nil
 	}
-	return rs.admitNextRoutineRunLocked(ctx, a, x, now)
+	return rs.admitNextRoutineRunLocked(ctx, a, bot, x, now)
 }
 
-func (rs *RoutineService) advanceDueRoutinesLocked(ctx context.Context, key pa.BotKey, x Export, now time.Time) (Export, error) {
-	bot := x.Bot
+func (rs *RoutineService) advanceDueRoutinesLocked(ctx context.Context, key pa.BotKey, bot pa.Bot, x Export, now time.Time) (Export, pa.Bot, error) {
 	for _, d := range x.Routines {
 		if d.Deleted || !d.Enabled || d.NextDue.IsZero() || now.Before(d.NextDue) {
 			continue
@@ -336,7 +335,7 @@ func (rs *RoutineService) advanceDueRoutinesLocked(ctx context.Context, key pa.B
 		if advanceErr != nil {
 			var failure *pa.Failure
 			if !errors.As(advanceErr, &failure) || failure.Code != pa.Invalid || failure.Field != "routine_cron_future" {
-				return x, advanceErr
+				return x, bot, advanceErr
 			}
 			// Pause only this definition, retaining every original deadline and
 			// trigger (Advance may have partially advanced an OR schedule).
@@ -363,20 +362,19 @@ func (rs *RoutineService) advanceDueRoutinesLocked(ctx context.Context, key pa.B
 		advanceTickRoutineVersion(&d, advanceErr != nil)
 		m.Routine = &d
 		if _, err := mutateBot(ctx, *rs.o, bot, m); err != nil {
-			return x, err
+			return x, bot, err
 		}
 		var err error
 		x, err = rs.o.Repository.Export(ctx, key)
 		if err != nil {
-			return x, err
+			return x, bot, err
 		}
 		bot = x.Bot
 	}
-	return x, nil
+	return x, bot, nil
 }
 
-func (rs *RoutineService) admitNextRoutineRunLocked(ctx context.Context, a *runtimeActor, x Export, now time.Time) error {
-	bot := x.Bot
+func (rs *RoutineService) admitNextRoutineRunLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, x Export, now time.Time) error {
 	key := a.key
 	for _, run := range x.RoutineRuns {
 		if run.State != pa.TurnQueued || run.TurnID != "" || run.NotBefore.After(now) {
