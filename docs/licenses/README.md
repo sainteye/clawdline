@@ -1,29 +1,19 @@
-# Clawdline licensing
+# Clawdline licensing history
 
-Clawdline-owned code is available under [PolyForm Noncommercial 1.0.0](../../LICENSE)
-starting with the commit that introduced that license. The first release containing
-that commit is the first release under the new terms. Earlier releases remain
-available under their MIT license, as recorded by the LICENSE file at each release
-tag. Third-party components retain their original licenses and notices, including
-the upstream license texts in this directory and the notices shipped with the
-components.
+| Source or release | License |
+| --- | --- |
+| Public releases through v3.7.0 | MIT. Those releases retain their MIT terms. |
+| Main beginning on 2026-12-09 at `35d7044b7377d32c1ed6ee6517a437aaf153c26e` | PolyForm Noncommercial 1.0.0 briefly applied to Clawdline-owned work on main. No public release was built under it. |
+| Main from the commit introducing this Apache License 2.0 text | [Apache License 2.0](../../LICENSE), SPDX identifier `Apache-2.0`. Commercial and noncommercial use are permitted under its terms. |
 
-PolyForm has a published standard text and an SPDX identifier
-(`PolyForm-Noncommercial-1.0.0`). It permits noncommercial use, including personal
-use without an anticipated commercial application, and specifies permitted uses
-by named classes of organizations. Commercial use outside the public license
-requires a separate license from the copyright holder. See
-[commercial licensing inquiries](https://github.com/sainteye/clawdline/issues/new).
-The license does not grant permission to use Clawdline's name or logo as branding
-for another product or service.
+Each released version is licensed as recorded in the `LICENSE` file at its tag.
+Third-party components retain their original licenses and notices, including
+the upstream license texts in this directory and the notices shipped with
+the components.
 
-[Dado's OpenBot](https://github.com/nightly-labs/openbot/blob/main/LICENSE) uses
-the same license and offers a [separate commercial license](https://dado.run/terms).
-[TinyHumans OpenHuman](https://github.com/tinyhumansai/openhuman/blob/main/LICENSE)
-allows commercial use under GPLv3.
-[MausBot's community edition](https://github.com/milind-soni/OpenMausBot/blob/main/LICENSING.md)
-and [Rakazo](https://github.com/elie222/rakazo/blob/main/LICENSE) allow commercial use
-under Apache 2.0. Paid hosted services are governed by their own terms.
+Section 6 of the Apache License 2.0 grants no trademark rights. The Clawdline
+name and logo may not be used to brand another product or service without
+permission.
 
 The authorship review counted 8,490 commits reachable from
 `8b120a6235fb754ea03ce558238633eea9bcfd08`. GitHub's list of merged pull requests

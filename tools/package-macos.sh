@@ -178,7 +178,7 @@ cp "$TMUX_DIR"/licenses/*.txt "$BUILD/Contents/Resources/licenses/"
 # The shell's own files — the mascot packs its menu lists. Copied, like the
 # console below: nothing in the bundle points outside it.
 cp -R shell/darwin/Resources/. "$BUILD/Contents/Resources/"
-cp LICENSE "$BUILD/Contents/Resources/LICENSE"
+cp LICENSE NOTICE "$BUILD/Contents/Resources/"
 # This marker describes native shell inputs, excluding the bundled daemon and
 # web console. A service install can keep its existing App when only those
 # service-owned payloads change, preserving WebKit's keychain identity.
@@ -186,7 +186,7 @@ cp LICENSE "$BUILD/Contents/Resources/LICENSE"
   find shell/darwin -type f -print | LC_ALL=C sort | while IFS= read -r file; do
     shasum -a 256 "$file"
   done
-  shasum -a 256 tools/package-macos.sh LICENSE
+  shasum -a 256 tools/package-macos.sh LICENSE NOTICE
   printf '%s\n' "$(swiftc --version)" "$MACOS_MIN" "$CLAWDLINE_CODESIGN_ID"
 } | shasum -a 256 | awk '{print $1}' > "$BUILD/Contents/Resources/shell-revision"
 
@@ -251,7 +251,7 @@ cat > "$BUILD/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>$NAME</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>NSHumanReadableCopyright</key><string>© 2026 Sean Cheng · PolyForm Noncommercial 1.0.0</string>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Sean Cheng · Apache-2.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>Clawdline</string>
   <key>LSMinimumSystemVersion</key><string>$MACOS_MIN</string>

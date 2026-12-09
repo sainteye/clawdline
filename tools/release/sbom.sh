@@ -20,9 +20,9 @@
 #                     source pins): what the build was given, not proof that
 #                     every listed package ended up in the minified bundle
 #
-# Both commands read LICENSE, web/package-lock.json and tools/release/tmux/sources.sh
-# at the manifest's commit, never this checkout's copies, so they
-# run in a checkout that has that commit. Node and Go are the only tools used.
+# Both commands read LICENSE, NOTICE (for Apache-2.0), web/package-lock.json and
+# tools/release/tmux/sources.sh at the manifest's commit, never this checkout's
+# copies. They must run in a checkout that has that commit.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -39,6 +39,15 @@ commit=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(pro
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "sbom: manifest.json names no commit" >&2; exit 1; }
 git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "sbom: commit $commit is not in this checkout; fetch it first" >&2; exit 1; }
 git show "$commit:LICENSE" >"$work/LICENSE"
+project_license=NOASSERTION
+if grep -Eq '^ +Version 2\.0, January 2004$' "$work/LICENSE"; then
+  project_license=Apache-2.0
+  git show "$commit:NOTICE" >"$work/NOTICE" ||
+    { echo "sbom: commit $commit has no Clawdline NOTICE" >&2; exit 1; }
+elif [ "$(head -n 1 "$work/LICENSE")" = "# PolyForm Noncommercial License 1.0.0" ]; then
+  # Preserve the original SPDX output for archives made during the transition.
+  project_license=PolyForm-Noncommercial-1.0.0
+fi
 git show "$commit:web/package-lock.json" >"$work/package-lock.json"
 # The tmux pins are the commit's too, not this checkout's: a release built
 # before a pin moved still names the pins it was built with. They are read as
@@ -57,17 +66,14 @@ TMUX_VERSION=$TMUX_VERSION TMUX_URL=$TMUX_URL TMUX_SHA256=$TMUX_SHA256 \
 LIBEVENT_VERSION=$LIBEVENT_VERSION LIBEVENT_URL=$LIBEVENT_URL LIBEVENT_SHA256=$LIBEVENT_SHA256 \
 UTF8PROC_VERSION=$UTF8PROC_VERSION UTF8PROC_URL=$UTF8PROC_URL UTF8PROC_SHA256=$UTF8PROC_SHA256 \
 NCURSES_VERSION=$NCURSES_VERSION NCURSES_URL=$NCURSES_URL NCURSES_SHA256=$NCURSES_SHA256 \
-  node - "$mode" "$dir" "$work" <<'JS'
+  node - "$mode" "$dir" "$work" "$project_license" <<'JS'
 const fs = require("fs"), path = require("path"), crypto = require("crypto"), cp = require("child_process");
-const [mode, dir, work] = process.argv.slice(2);
+const [mode, dir, work, projectLicense] = process.argv.slice(2);
 const fail = (msg) => { console.error("sbom: " + msg); process.exit(1); };
 const sha256 = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
 const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json")));
 const lock = JSON.parse(fs.readFileSync(path.join(work, "package-lock.json")));
 const lockSHA = sha256(path.join(work, "package-lock.json"));
-const licenseFile = path.join(work, "LICENSE");
-const polyform = fs.readFileSync(licenseFile, "utf8").startsWith("# PolyForm Noncommercial License 1.0.0\n");
-const projectLicense = polyform ? "PolyForm-Noncommercial-1.0.0" : "NOASSERTION";
 if ((lock.packages?.console?.license || "NOASSERTION") !== projectLicense) {
   fail("the console lockfile's license does not match the manifest commit's Clawdline LICENSE");
 }
@@ -149,10 +155,14 @@ function npmPackages() {
 function generate(a) {
   const root = unpack(a.name), what = inspect(root);
   if (projectLicense !== "NOASSERTION") {
-    const licensePath = a.kind === "app" ? "Clawdline Next.app/Contents/Resources/LICENSE" : "LICENSE";
-    const notice = what.files.find((file) => file.rel === licensePath);
-    if (!notice || notice.link || notice.sha256 !== sha256(licenseFile)) {
-      fail(`${a.name} does not carry the manifest commit's Clawdline LICENSE at ${licensePath}`);
+    const resourceDir = a.kind === "app" ? "Clawdline Next.app/Contents/Resources/" : "";
+    const notices = projectLicense === "Apache-2.0" ? ["LICENSE", "NOTICE"] : ["LICENSE"];
+    for (const name of notices) {
+      const relative = resourceDir + name;
+      const file = what.files.find((file) => file.rel === relative);
+      if (!file || file.link || file.sha256 !== sha256(path.join(work, name))) {
+        fail(`${a.name} does not carry the manifest commit's Clawdline ${name} at ${relative}`);
+      }
     }
   }
   const doc = {

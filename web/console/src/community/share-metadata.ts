@@ -8,7 +8,7 @@ export type ShareMetadata = { title: string; description: string; canonical: str
 const en = {
   cloud: "Clawdline Cloud", community: "Community", questions: "Q&A · Usage questions", issues: "Issues · Problem reports", ideas: "Ideas · Feature proposals", mine: "My discussions", create: "Start a discussion", help: "Frequently asked questions", admin: "Admin area",
   cloudDescription: "Manage your AI agent sessions with Clawdline Cloud.",
-  communityDescription: "Ask questions, report issues and share ideas with the Clawdline community.",
+  communityDescription: "Ask questions, report issues and share ideas with the Clawdline open-source community.",
   questionsDescription: "Find answers and discuss how to use Clawdline, its settings and supported workflows.",
   issuesDescription: "Report problems, discuss reproduction steps and follow fixes in Clawdline.",
   ideasDescription: "Propose features, discuss use cases and follow ideas from review to release.",
@@ -21,7 +21,7 @@ const en = {
 const zh: typeof en = {
   cloud: "Clawdline Cloud", community: "社群討論", questions: "使用問答", issues: "Issues · 問題回報", ideas: "Ideas · 功能提案", mine: "我的討論", create: "發起討論", help: "常見問題", admin: "Admin 專區",
   cloudDescription: "透過 Clawdline Cloud 管理你的 AI Agent 工作階段。",
-  communityDescription: "在 Clawdline 社群提問、回報問題、分享想法，一起討論更好的使用方式。",
+  communityDescription: "在 Clawdline 開源社群提問、回報問題、分享想法，一起討論更好的使用方式。",
   questionsDescription: "查找答案，一起討論 Clawdline 的操作、設定與支援的工作流程。",
   issuesDescription: "回報 Clawdline 的使用問題、討論重現步驟，並追蹤修正進度。",
   ideasDescription: "提出 Clawdline 功能建議、討論使用情境，追蹤提案從審核到推出的進度。",
