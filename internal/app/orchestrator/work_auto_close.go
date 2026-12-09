@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -156,39 +157,50 @@ func (b *Broker) proveChildBranch(ctx context.Context, w *brokerstate.Worktree, 
 
 func (b *Broker) proveChildCheckoutOrRemoved(ctx context.Context, repo, path, target, expectedHead string, commits ...string) string {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return b.proveCommitsOnTarget(ctx, repo, target, append(commits, expectedHead)...)
+		return proveCommitsOnTarget(ctx, b.Ledger.Resources.Git, repo, target, append(commits, expectedHead)...)
 	} else if err != nil {
 		return "work_checkout_unknown"
 	}
 	return b.proveCleanTargetCheckout(ctx, repo, path, target, expectedHead, commits...)
 }
 
-// ProveWorkAutoCloseRoot accepts a named report checkout or the checkout in
-// structured delivery evidence. An exact Board landing is another receipt
-// when the assignment and conversation both identify it. When a Root reports
-// ready without naming landed commits (for example read-only investigation or
-// deduplication), a clean checkout whose HEAD is already on the target branch
-// proves no unlanded local work remains in that checkout.
+// ProveWorkAutoCloseRoot checks the Root's Project checkout and any delivery
+// proof that belongs to that repository. If the Session is in another
+// repository, the assignment still identifies the Project checkout to audit.
 func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignment, row session.Session, commit, checkout, evidence string) string {
-	if b.Ledger.Resources.Git == nil || a.ProjectDir == "" || row.CWD == "" {
+	g := b.Ledger.Resources.Git
+	if g == nil || a.ProjectDir == "" || row.CWD == "" {
 		return "work_checkout_unknown"
 	}
-	repo, err := b.Ledger.Resources.Git.Toplevel(ctx, a.ProjectDir)
+	repo, err := g.Toplevel(ctx, a.ProjectDir)
 	if err != nil {
 		return "work_checkout_unknown"
+	}
+	projectGitDir, err := g.CommonDir(ctx, a.ProjectDir)
+	if err != nil {
+		return "work_checkout_unknown"
+	}
+	path := a.ProjectDir
+	if row.CWD != path {
+		liveGitDir, err := g.CommonDir(ctx, row.CWD)
+		if err != nil {
+			return "work_checkout_unknown"
+		}
+		if liveGitDir == projectGitDir {
+			path = row.CWD
+		}
 	}
 	target, code := b.workAutoCloseTarget(ctx, repo)
 	if code != "" {
 		return code
 	}
-	if code := b.proveCleanTargetCheckout(ctx, repo, row.CWD, target, ""); code != "" {
+	if code := proveTargetCheckout(ctx, g, repo, path, target, ""); code != "" {
 		return code
 	}
 	if commit != "" {
-		if !WorkReportCommit(commit) || !filepath.IsAbs(checkout) {
-			return "work_landing_unknown"
+		if checked, code := b.proveRootReportCheckout(ctx, repo, projectGitDir, target, checkout, commit); checked || code != "" {
+			return code
 		}
-		return b.proveCleanTargetCheckout(ctx, repo, checkout, target, "", commit)
 	}
 	if evidence != "" {
 		var outer session.DeliveryEvidence
@@ -196,11 +208,12 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignm
 			Root string `json:"root"`
 			Head string `json:"head"`
 		}
-		if json.Unmarshal([]byte(evidence), &outer) != nil || json.Unmarshal(outer.GitReceipt, &receipt) != nil ||
-			!filepath.IsAbs(receipt.Root) || !WorkReportCommit(receipt.Head) {
+		if json.Unmarshal([]byte(evidence), &outer) != nil || json.Unmarshal(outer.GitReceipt, &receipt) != nil {
 			return "work_landing_unknown"
 		}
-		return b.proveCleanTargetCheckout(ctx, repo, receipt.Root, target, "", receipt.Head)
+		if checked, code := b.proveRootReportCheckout(ctx, repo, projectGitDir, target, receipt.Root, receipt.Head); checked || code != "" {
+			return code
+		}
 	}
 	if a.BotOwner.BoardItemID != "" {
 		landings, err := b.Ledger.Store.Tasks.RootLandings(ctx, a.BotOwner.BoardItemID, ledger.WorkV2RootLandingLimit)
@@ -209,11 +222,26 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignm
 		}
 		for _, l := range landings {
 			if l.SessionID == row.ConversationID && l.Repository == repo && l.Target == target {
-				return b.proveCleanTargetCheckout(ctx, repo, row.CWD, target, "", l.Commit)
+				return proveCommitsOnTarget(ctx, g, repo, target, l.Commit)
 			}
 		}
 	}
 	return ""
+}
+
+func (b *Broker) proveRootReportCheckout(ctx context.Context, repo, projectGitDir, target, path, commit string) (checked bool, code string) {
+	if !WorkReportCommit(commit) || !filepath.IsAbs(path) {
+		return false, "work_landing_unknown"
+	}
+	g := b.Ledger.Resources.Git
+	reportGitDir, err := g.CommonDir(ctx, path)
+	if err != nil {
+		return false, "work_checkout_unknown"
+	}
+	if reportGitDir != projectGitDir {
+		return false, ""
+	}
+	return true, proveTargetCheckout(ctx, g, repo, path, target, "", commit)
 }
 
 func WorkReportCommit(commit string) bool {
@@ -237,22 +265,26 @@ func (b *Broker) proveCleanTargetCheckout(ctx context.Context, repo, path, targe
 	if err != nil || gotRepo != repo {
 		return "work_checkout_unknown"
 	}
-	clean, known := b.Ledger.Resources.Git.CleanForClose(ctx, path)
+	return proveTargetCheckout(ctx, b.Ledger.Resources.Git, repo, path, target, expectedHead, commits...)
+}
+
+func proveTargetCheckout(ctx context.Context, g resourcesvc.GitPort, repo, path, target, expectedHead string, commits ...string) string {
+	clean, known := g.CleanForClose(ctx, path)
 	if !known {
 		return "work_checkout_unknown"
 	}
 	if !clean {
 		return "work_checkout_dirty"
 	}
-	head, err := b.Ledger.Resources.Git.ResolveCommit(ctx, path, "HEAD")
+	head, err := g.ResolveCommit(ctx, path, "HEAD")
 	if err != nil || (expectedHead != "" && head != expectedHead) {
 		return "work_checkout_head_changed"
 	}
-	return b.proveCommitsOnTarget(ctx, repo, target, append(commits, head)...)
+	return proveCommitsOnTarget(ctx, g, repo, target, append(commits, head)...)
 }
 
-func (b *Broker) proveCommitsOnTarget(ctx context.Context, repo, target string, commits ...string) string {
-	tip, err := b.Ledger.Resources.Git.RefCommit(ctx, repo, "refs/heads/"+target)
+func proveCommitsOnTarget(ctx context.Context, g resourcesvc.GitPort, repo, target string, commits ...string) string {
+	tip, err := g.RefCommit(ctx, repo, "refs/heads/"+target)
 	if err != nil || tip == "" {
 		return "work_landing_unreadable"
 	}
@@ -260,7 +292,7 @@ func (b *Broker) proveCommitsOnTarget(ctx context.Context, repo, target string, 
 		if !WorkReportCommit(oid) {
 			return "work_landing_unknown"
 		}
-		integrated, err := b.Ledger.Resources.Git.IsAncestor(ctx, repo, oid, tip)
+		integrated, err := g.IsAncestor(ctx, repo, oid, tip)
 		if err != nil {
 			return "work_landing_unreadable"
 		}

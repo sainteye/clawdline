@@ -1171,8 +1171,10 @@ terminal 還掛著同一個 conversation 時顯示。
   `CLAWDLINE_PROTOCOL_SESSION_FILE` 找出你的 conversation（都沒有就用
   `--conversation`），向 `GET /v1/orchestrator/whoami` 問出 terminal，再把 `{"summary"}` 送到
   `POST /v1/orchestrator/sessions/<terminal>/complete`。
-- Session 可以結束時，填寫 `--close ready`。Bot 開啟的 Root 若有程式碼交付，可在乾淨的工作樹用
-  `--landed-commit <完整 SHA>` 提供落地提交。Daemon 會等 Bot 審查、落地證明、寬限期及安全檢查。
+- Session 可以結束時，填寫 `--close ready`。Bot 開啟的 Root 若在指派的專案交付程式碼，可在乾淨的
+  工作目錄用 `--landed-commit <完整 SHA>` 提供落地提交。Daemon 會查核專案工作目錄是否乾淨，
+  以及提交是否已在整合分支。若成果全部在其他儲存庫，Root 自行驗證交付並在回報中摘要。
+  自動關閉還會等待 Bot 審查、閒置寬限期以及原有的安全檢查。
 - 仍需保留時，填寫 `--close keep --close-reason "<白話原因>"`。只有在等落地時，加上
   `--close-until landing`。省略決策時，Bot 與 Session 清單會顯示保留（未說明）。續做後可在新回報更新。
 - 摘要與保留原因長度為 1–500 字元。舊式呼叫未帶 key 時，每次建立新收據，以最新的為準。

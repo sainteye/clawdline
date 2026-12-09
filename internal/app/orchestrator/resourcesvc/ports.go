@@ -24,6 +24,7 @@ type GitPort interface {
 	BranchExists(ctx context.Context, repo, branch string) (exists bool, known bool)
 	BranchesContaining(ctx context.Context, repo, commit string) ([]string, error)
 	CleanForClose(ctx context.Context, checkout string) (clean, known bool)
+	CommonDir(ctx context.Context, dir string) (string, error)
 	CommitMessage(ctx context.Context, repo, commit string) (string, error)
 	CommitTree(ctx context.Context, repo, tree, parent, message string) (string, error)
 	Commits(ctx context.Context, repo, base, branch string) (int, bool)

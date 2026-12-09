@@ -1354,9 +1354,11 @@ conversation.
   or the daemon-published `CLAWDLINE_PROTOCOL_SESSION_FILE` for an owned Gemini conversation
   (`--conversation` otherwise), asks `GET /v1/orchestrator/whoami` for the terminal, and posts
   `{"summary"}` to `POST /v1/orchestrator/sessions/<terminal>/complete`.
-- Use `--close ready` when the Session can end. A Bot-opened Root with code can specify
-  `--landed-commit <full SHA>` from a clean checkout. The daemon waits for review, proven landing,
-  a grace period and its existing safety checks.
+- Use `--close ready` when the Session can end. For code delivered in the assigned Project,
+  a Bot-opened Root can specify `--landed-commit <full SHA>` from a clean checkout. The daemon
+  checks that the Project checkout is clean and its commits are on the integration branch.
+  When all work was in another repository, the Root verifies that delivery and summarizes it
+  in the report. Automatic close also waits for the Bot's review, the idle grace and the usual safety checks.
 - Use `--close keep --close-reason "<plain-language reason>"` when it needs to stay open.
   Add `--close-until landing` only when landing is the sole condition. If omitted, the Bot
   and the Session list show keep (not stated). A new report after resuming can change the decision.
