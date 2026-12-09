@@ -108,11 +108,11 @@ func (s *Service) ClaimSecretHandoff(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	valid, _, target, terminal := s.secretHandoffNote(r.Context(), id)
-	if !valid || target != body.ConversationID || s.runtime.LiveRootSession == nil {
+	if !valid || target != body.ConversationID || s.runtime.LiveSession == nil {
 		httptransport.WriteRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is not available to this Session.")
 		return
 	}
-	live, err := s.runtime.LiveRootSession(r.Context(), body.ConversationID)
+	live, err := s.runtime.LiveSession(r.Context(), body.ConversationID)
 	if err != nil || live.ID != terminal {
 		httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_target_changed", "The target Session is no longer live at this terminal.")
 		return

@@ -37,7 +37,7 @@ type Runtime struct {
 	Store              *store.Store
 	FindSession        func(context.Context, string) (session.Session, error)
 	FindSessionForRead func(context.Context, string) (session.Session, error)
-	LiveRootSession    func(context.Context, string) (session.Session, error)
+	LiveSession        func(context.Context, string) (session.Session, error)
 	AdmitPinnedTarget  func(http.ResponseWriter, *http.Request, string) bool
 	SessionGeneration  func(context.Context, string) (string, bool)
 	ExecutionMachine   func() string

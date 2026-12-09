@@ -88,14 +88,6 @@ func SessionGenerationForPush(s *Server, ctx context.Context, id string) (string
 	return "", false
 }
 
-// LiveRootSession resolves only root Sessions for the one-time secret receiver.
-func LiveRootSession(s *Server, ctx context.Context, conversation string) (session.Session, error) {
-	if s.broker == nil {
-		return session.Session{}, errors.New("session registry unavailable")
-	}
-	return s.broker.LiveRootSession(ctx, conversation)
-}
-
 // AdmitPinnedTarget applies the shared execution fence to a module request.
 func AdmitPinnedTarget(s *Server, w http.ResponseWriter, r *http.Request, id string) bool {
 	return admitPinnedTarget(s, w, r, id)
@@ -195,8 +187,8 @@ func configOpsRuntime(srv *Server, squadCatalog func(context.Context) (squad.Cat
 		FindSessionForRead: func(ctx context.Context, id string) (session.Session, error) {
 			return FindSessionForRead(srv, ctx, id)
 		},
-		LiveRootSession: func(ctx context.Context, conversation string) (session.Session, error) {
-			return LiveRootSession(srv, ctx, conversation)
+		LiveSession: func(ctx context.Context, conversation string) (session.Session, error) {
+			return LiveSession(srv, ctx, conversation)
 		},
 		AdmitPinnedTarget: func(w http.ResponseWriter, r *http.Request, id string) bool {
 			return AdmitPinnedTarget(srv, w, r, id)

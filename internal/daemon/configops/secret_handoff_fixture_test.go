@@ -44,7 +44,7 @@ func newHandoffFixture(t *testing.T) (*handoffFixture, string, string) {
 	s := New(Options{StateDir: dir})
 	s.BindRuntime(Runtime{
 		Store: st,
-		LiveRootSession: func(_ context.Context, conversation string) (session.Session, error) {
+		LiveSession: func(_ context.Context, conversation string) (session.Session, error) {
 			if conversation == handoffTarget {
 				return session.Session{ID: "pane-target"}, nil
 			}
