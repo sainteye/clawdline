@@ -176,13 +176,17 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignm
 	if err != nil {
 		return "work_checkout_unknown"
 	}
+	projectGitDir, err := g.CommonDir(ctx, a.ProjectDir)
+	if err != nil {
+		return "work_checkout_unknown"
+	}
 	path := a.ProjectDir
 	if row.CWD != path {
-		liveRepo, err := g.Toplevel(ctx, row.CWD)
+		liveGitDir, err := g.CommonDir(ctx, row.CWD)
 		if err != nil {
 			return "work_checkout_unknown"
 		}
-		if liveRepo == repo {
+		if liveGitDir == projectGitDir {
 			path = row.CWD
 		}
 	}
@@ -194,7 +198,7 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignm
 		return code
 	}
 	if commit != "" {
-		if checked, code := b.proveRootReportCheckout(ctx, repo, target, checkout, commit); checked || code != "" {
+		if checked, code := b.proveRootReportCheckout(ctx, repo, projectGitDir, target, checkout, commit); checked || code != "" {
 			return code
 		}
 	}
@@ -207,7 +211,7 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignm
 		if json.Unmarshal([]byte(evidence), &outer) != nil || json.Unmarshal(outer.GitReceipt, &receipt) != nil {
 			return "work_landing_unknown"
 		}
-		if checked, code := b.proveRootReportCheckout(ctx, repo, target, receipt.Root, receipt.Head); checked || code != "" {
+		if checked, code := b.proveRootReportCheckout(ctx, repo, projectGitDir, target, receipt.Root, receipt.Head); checked || code != "" {
 			return code
 		}
 	}
@@ -225,16 +229,16 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignm
 	return ""
 }
 
-func (b *Broker) proveRootReportCheckout(ctx context.Context, repo, target, path, commit string) (checked bool, code string) {
+func (b *Broker) proveRootReportCheckout(ctx context.Context, repo, projectGitDir, target, path, commit string) (checked bool, code string) {
 	if !WorkReportCommit(commit) || !filepath.IsAbs(path) {
 		return false, "work_landing_unknown"
 	}
 	g := b.Resources.Git
-	reportRepo, err := g.Toplevel(ctx, path)
+	reportGitDir, err := g.CommonDir(ctx, path)
 	if err != nil {
 		return false, "work_checkout_unknown"
 	}
-	if reportRepo != repo {
+	if reportGitDir != projectGitDir {
 		return false, ""
 	}
 	return true, proveTargetCheckout(ctx, g, repo, path, target, "", commit)

@@ -23,7 +23,7 @@ func communicationRefusal(code, field string) (reason, next string) {
 	case "work_report_dispatcher_pending", "work_review_pending":
 		return "The dispatcher has not received or reviewed the current delivery. / 派工者尚未收到或覆核這一份交付。", "Check work_status after the report reaches the dispatcher. / 等派工者收到回報後，再查看 work_status。"
 	case "work_checkout_unknown":
-		return "The close audit could not verify which repository owns a checkout or whether the Project checkout is clean. / 關閉稽核無法確認工作目錄屬於哪個儲存庫，或無法確認專案工作目錄是否乾淨。", "Ask the worker to check the assigned Project checkout and any checkout named in the report, then retry close. / 請工作階段檢查指派的專案工作目錄和回報列出的工作目錄，再重試關閉。"
+		return "The close audit could not verify which repository owns a checkout or whether the Project checkout is clean. / 關閉稽核無法確認工作目錄屬於哪個儲存庫，或無法確認專案工作目錄是否乾淨。", "Ask the worker to check the assigned Project checkout and any checkout named in the report. If a reported checkout was removed, ask the worker to verify the delivery and report again from the Project checkout before retrying close. / 請工作階段檢查指派的專案工作目錄與回報列出的工作目錄。若回報列出的工作目錄已移除，請工作階段驗證交付並從專案工作目錄重新回報，再重試關閉。"
 	case "work_landing_unreadable":
 		return "The close audit could not verify the Project's landing records or integration branch history. / 關閉稽核無法核對專案的落地紀錄或整合分支的提交歷史。", "Check the landing in work_status and ask the worker to verify that the Project's primary branch is readable and contains its delivery commits, then retry close. / 請用 work_status 查看落地狀態，請工作階段確認專案的主要分支可讀，且包含這次交付的提交，再重試關閉。"
 	case "root_closeability", "work_task_changed", "work_report_changed_or_in_grace", "close_not_proven", "work_report_execution_unknown", "work_landing_unknown", "work_branch_unreadable":

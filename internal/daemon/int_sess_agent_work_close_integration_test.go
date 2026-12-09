@@ -84,7 +84,7 @@ func intSessAutoCloseGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func intSessAutoCloseFixture(t *testing.T) (*Server, *intSessPane, string, string, string) {
+func intSessAutoCloseFixture(t *testing.T, initArgs ...string) (*Server, *intSessPane, string, string, string) {
 	t.Helper()
 	p := &intSessPane{s: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		State: session.StateIdle, Evidence: session.EvidenceScreen, ConversationID: "10000000-0000-4000-8000-000000000004", PID: os.Getpid()}}
@@ -94,7 +94,7 @@ func intSessAutoCloseFixture(t *testing.T) (*Server, *intSessPane, string, strin
 	s := intSessPaneServer(t, p)
 	intSessAutoCloseBind(s, intSessAutoClosePane{intSessPane: p})
 	dir := t.TempDir()
-	intSessAutoCloseGit(t, dir, "init", "-b", "main")
+	intSessAutoCloseGit(t, dir, append([]string{"init", "-b", "main"}, initArgs...)...)
 	intSessAutoCloseGit(t, dir, "commit", "--allow-empty", "-m", "Base")
 	repo, err := s.broker.Resources.Git.Toplevel(t.Context(), dir)
 	if err != nil {
@@ -530,13 +530,15 @@ func TestIntSessWorkAutoCloseGitCost(t *testing.T) {
 
 func TestIntSessBotRootCloseUsesProjectGit(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		externalCWD   bool
-		externalProof string
-		projectWT     bool
-		projectProof  bool
-		dirty         bool
-		wantCode      string
+		name           string
+		externalCWD    bool
+		externalProof  string
+		projectWT      bool
+		projectCWD     bool
+		projectProof   bool
+		separateGitDir bool
+		dirty          bool
+		wantCode       string
 	}{
 		{name: "no changes or landing proof"},
 		{name: "other repository working directory without landing proof", externalCWD: true},
@@ -546,15 +548,24 @@ func TestIntSessBotRootCloseUsesProjectGit(t *testing.T) {
 		{name: "unmerged Project worktree", externalProof: "evidence", projectWT: true, wantCode: "work_commit_not_on_target"},
 		{name: "unmerged assigned worktree while in another repository", externalCWD: true, projectWT: true, wantCode: "work_commit_not_on_target"},
 		{name: "unmerged Project worktree named in the report", projectProof: true, wantCode: "work_commit_not_on_target"},
+		{name: "unmerged live worktree with a separate Git directory", projectCWD: true, separateGitDir: true, wantCode: "work_commit_not_on_target"},
+		{name: "unmerged reported worktree with a separate Git directory", projectProof: true, separateGitDir: true, wantCode: "work_commit_not_on_target"},
 	} {
 		for _, how := range []string{"manual", "automatic"} {
 			t.Run(tc.name+"/"+how, func(t *testing.T) {
-				s, p, repo, w, _ := intSessAutoCloseFixture(t)
+				var initArgs []string
+				if tc.separateGitDir {
+					initArgs = []string{"--separate-git-dir", filepath.Join(t.TempDir(), "git-admin")}
+				}
+				s, p, repo, w, _ := intSessAutoCloseFixture(t, initArgs...)
 				projectCheckout := repo
 				if tc.projectWT {
 					projectCheckout = w
 				}
 				p.s.CWD = projectCheckout
+				if tc.projectCWD {
+					p.s.CWD = w
+				}
 				const summary = "Finished the assigned work."
 				var proof contract.BrokerSessionDeliveryLanding
 				var evidence string

@@ -20,6 +20,18 @@ import (
 // so unknown is carried as unknown all the way to the wire, where it reads as
 // `null` and keeps the row visible.
 
+// CommonDir identifies the Git repository shared by a checkout and its linked worktrees.
+func (g *Git) CommonDir(ctx context.Context, dir string) (string, error) {
+	common, err := g.runIn(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(common) {
+		return "", fmt.Errorf("git did not return an absolute common directory")
+	}
+	return filepath.Clean(common), nil
+}
+
 // Toplevel resolves a directory to the repository that owns it — the **main**
 // worktree, not a linked one.
 //
@@ -28,11 +40,10 @@ import (
 // answers with the linked checkout. `--git-common-dir` is the one that is
 // shared, and its parent is the main worktree.
 func (g *Git) Toplevel(ctx context.Context, dir string) (string, error) {
-	common, err := g.runIn(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := g.CommonDir(ctx, dir)
 	if err != nil {
 		return "", err
 	}
-	common = filepath.Clean(common)
 	if filepath.Base(common) == ".git" {
 		return filepath.Dir(common), nil
 	}
