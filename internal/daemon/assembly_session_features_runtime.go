@@ -13,7 +13,6 @@ import (
 )
 
 func (a *sessionLifecycleAssembly) featuresRuntime() daemonports.SessionFeaturesRuntime {
-	providers := a.host.sessionProviders()
 	rt := daemonports.SessionFeaturesRuntime{
 		Store: a.host.storeHandle(),
 		OwnedHost: func(assistant session.Assistant) daemonports.SessionNamingHost {
@@ -34,7 +33,7 @@ func (a *sessionLifecycleAssembly) featuresRuntime() daemonports.SessionFeatures
 		NotificationEnabled: a.configCloud.notificationEnabled,
 		PromptChanged:       a.promptChanged,
 		ReadingWithin:       a.readingWithin,
-		FreshReading:        providers.FreshReading,
+		FreshReading:        a.host.freshReading,
 		SessionList:         func() daemonports.SessionFeatureList { return projectSessionFeatureList(a.sessions.lists().snapshot()) },
 		PublishedList: func() daemonports.SessionFeatureList {
 			list, _ := a.sessions.lists().sessions.peek()
@@ -82,7 +81,7 @@ func (a *sessionLifecycleAssembly) isBoundCoordinator(ctx context.Context, conve
 		return false
 	}
 	c := a.orchestrator.machineCoordinator()
-	c.Read = a.host.sessionProviders().FreshReading
+	c.Read = a.host.freshReading
 	st, err := c.State(ctx)
 	return err == nil && st.Record != nil && st.Liveness == coordinator.Online && st.Record.ConversationID == conversation
 }

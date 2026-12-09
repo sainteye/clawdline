@@ -16,21 +16,20 @@ import (
 )
 
 type integrationsAssembly struct {
-	host         daemonHost
-	ext          *featureBindings
-	sessions     *sessionAssembly
-	lifecycle    *sessionLifecycleAssembly
-	work         *workAssembly
-	orchestrator *orchestratorAssembly
-	projects     *projectsAssembly
-	configCloud  *configCloudAssembly
+	host        daemonHost
+	ext         *featureBindings
+	sessions    *sessionAssembly
+	lifecycle   *sessionLifecycleAssembly
+	projects    *projectsAssembly
+	configCloud *configCloudAssembly
 }
 
 // StartAntigravityRuntime starts the provider owners before the daemon serves.
 func (s *Server) StartAntigravityRuntime(ctx context.Context) func() {
 	if s.ext != nil && s.ext.antigravity != nil {
-		s.ext.antigravity.Start(ctx)
-		return func() { _ = s.ext.antigravity.Close() }
+		ag := s.ext.antigravity
+		ag.Start(ctx)
+		return func() { _ = ag.Close() }
 	}
 	return func() {}
 }

@@ -26,9 +26,7 @@ import (
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
-func (s *Server) sessionService() daemonports.SessionService         { return s.sessions.service() }
-func (s *Server) reading(ctx context.Context) session.Inventory      { return s.Reading(ctx) }
-func (s *Server) freshReading(ctx context.Context) session.Inventory { return s.FreshReading(ctx) }
+func (s *Server) sessionService() daemonports.SessionService { return s.sessions.service() }
 
 func Store(s *Server) *store.Store                      { return s.store }
 func OrchestratorBroker(s *Server) *orchestrator.Broker { return s.broker }
