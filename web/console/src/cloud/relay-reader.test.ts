@@ -2463,24 +2463,33 @@ test("a Session the machine's newer marker leaves out leaves the single-machine 
   assert.deepEqual(list.sessions.map((row: { id: string }) => row.id), ["s1"])
 })
 
-test("opening a Session the marker no longer lists reads the list again", async () => {
+test("opening a Session the marker no longer lists reads the list again", { timeout: 1500 }, async () => {
   const { r, end, client } = closedOnMachine()
   const frames: string[][] = []
+  let received: (() => void) | undefined
+  const nextFrame = () => new Promise<void>((resolve) => { received = resolve })
   const handle = r.stream().open("/v1/events", {
-    onFrame: (_event: string, data: string) => frames.push((JSON.parse(data) as SessionsSnapshot).sessions.map((row) => row.id)),
+    onFrame: (_event: string, data: string) => {
+      frames.push((JSON.parse(data) as SessionsSnapshot).sessions.map((row) => row.id))
+      received?.()
+      received = undefined
+    },
     onOpen: () => {}, onError: () => {},
   })
-  client.emit({ type: "sessions", identity: { machine: "mac-a", session: "s1" } })
-  await new Promise((resolve) => setTimeout(resolve, 5))
-  assert.deepEqual(frames.at(-1), ["s1", "s2"])
-  const before = frames.length
-  end()
-  const read = r.fetch("/v1/transcript?session=s2")
-  await new Promise((resolve) => setTimeout(resolve, 5))
-  assert.equal(frames.length, before + 1, "the refusal asked for a new list frame")
-  assert.deepEqual(frames.at(-1), ["s1"])
-  await read.catch(() => {})
-  handle.close()
+  try {
+    const initial = nextFrame()
+    client.emit({ type: "sessions", identity: { machine: "mac-a", session: "s1" } })
+    await initial
+    assert.deepEqual(frames.at(-1), ["s1", "s2"])
+    const before = frames.length
+    end()
+    const refreshed = nextFrame()
+    await Promise.all([refreshed, r.fetch("/v1/transcript?session=s2").catch(() => {})])
+    assert.equal(frames.length, before + 1, "the refusal asked for a new list frame")
+    assert.deepEqual(frames.at(-1), ["s1"])
+  } finally {
+    handle.close()
+  }
 })
 
 test("a held title of a closed Session does not stand in for a new child's title", async () => {
