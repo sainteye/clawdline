@@ -315,7 +315,7 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	typer := func(_ context.Context, terminal, _ string) error { typed[terminal]++; return nil }
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
 			Dir:       dir,
 			Clock:     clock,
@@ -358,7 +358,7 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	defer st.Close()
 	b = New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
 			Dir:       dir,
 			Clock:     clock,
@@ -477,7 +477,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 	defer st.Close()
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
 			Dir:       dir,
 		},

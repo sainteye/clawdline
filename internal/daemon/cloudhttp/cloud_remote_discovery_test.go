@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
@@ -50,7 +51,7 @@ func peerMessageService(t *testing.T) (*Service, *peerMessageFixture, agenthando
 	target := agenthandoff.Endpoint{MachineID: "target-machine", SessionID: item.ID, ExecutionGeneration: strings.Repeat("a", 32)}
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 		},

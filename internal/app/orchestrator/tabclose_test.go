@@ -107,7 +107,7 @@ func lingerOwed(t *testing.T, b *Broker, ctx context.Context, id string) (ledger
 
 func latestEvent(t *testing.T, b *Broker, ctx context.Context, kind, id string) (map[string]any, bool) {
 	t.Helper()
-	events, err := b.Store.LatestEvents(ctx, kind, []string{id})
+	events, err := b.Store.Events.LatestEvents(ctx, kind, []string{id})
 	if err != nil {
 		t.Fatal(err)
 	}

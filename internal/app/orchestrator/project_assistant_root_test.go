@@ -336,7 +336,7 @@ func TestRootAdmissionRollsBackWithoutAClaimedReceipt(t *testing.T) {
 	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReadOpened(ctx, ledger.TableRootAssignments, id); !errors.Is(err, ledger.ErrNoOpened) {
 		t.Fatalf("root escaped the transaction rollback: %v", err)
 	}
-	events, err := b.Store.LatestEvents(ctx, "root_assignment.accepted", []string{id})
+	events, err := b.Store.Events.LatestEvents(ctx, "root_assignment.accepted", []string{id})
 	if err != nil || len(events) != 0 {
 		t.Fatalf("acceptance event escaped the transaction rollback: %d events, %v", len(events), err)
 	}

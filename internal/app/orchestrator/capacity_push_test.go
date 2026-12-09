@@ -57,7 +57,7 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	var tags []string
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(later),
+			Store:     newTestStoreRepos(later),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 				mu.Lock()

@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -199,7 +200,7 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 
 	s := New(Runtime{Broker: orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 		},
 		Host: brokerstate.SessionHost{

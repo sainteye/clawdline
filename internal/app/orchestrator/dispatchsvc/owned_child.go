@@ -85,7 +85,7 @@ func (b *Service) spawnOwnedChild(ctx context.Context, r brokerstate.Record, cwd
 	opened()
 	if owned.Row.ID == "" {
 		if prepared.launch.ID != "" {
-			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.tasks.Store.Launches.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		if openErr == nil {
 			openErr = errors.New("owned_child_binding_invalid")
@@ -117,7 +117,7 @@ func (b *Service) spawnOwnedChild(ctx context.Context, r brokerstate.Record, cwd
 	}
 	if openErr != nil {
 		if prepared.launch.ID != "" {
-			_ = b.tasks.Store.FailSquadLaunch(rec, prepared.launch.ID)
+			_ = b.tasks.Store.Launches.FailSquadLaunch(rec, prepared.launch.ID)
 		}
 		return fail(openErr)
 	}
@@ -128,7 +128,7 @@ func (b *Service) spawnOwnedChild(ctx context.Context, r brokerstate.Record, cwd
 		if err := b.recordSquadTerminal(rec, prepared, r.ChildTerminalID); err != nil {
 			return fail(err)
 		}
-		if err := b.tasks.Store.BindSquadConversation(rec, prepared.launch.ID, r.ChildConversationID); err != nil {
+		if err := b.tasks.Store.Launches.BindSquadConversation(rec, prepared.launch.ID, r.ChildConversationID); err != nil {
 			return fail(err)
 		}
 	}

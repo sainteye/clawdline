@@ -24,10 +24,14 @@ import (
 )
 
 func (b *Broker) CheckAssistantRequest(ctx context.Context, q pa.WorkRequest) (botsvc.AssistantCurrent, error) {
+	var board botsvc.AdmissionBoard
+	if b.Store != nil {
+		board = b.Store.WorkItems
+	}
 	return b.Bots.CheckRequest(ctx, q, botsvc.AdmissionChecks{
 		Persona:         func(q pa.WorkRequest) error { _, err := dispatchsvc.AdmitPersona(assistantPersona(q)); return err },
 		ModelNotOffered: b.ModelNotOffered,
-		Board:           b.Store,
+		Board:           board,
 		Claims:          dispatchsvc.AdmitClaims,
 	})
 }
@@ -181,7 +185,7 @@ func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.Assistan
 }
 
 func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantExecutionActor, id string) (model.RootAssignment, error) {
-	claim, err := b.Store.LookupReceipt(ctx, receipt.Key{Scope: dispatchsvc.ScopeRootAssignments, Actor: "machine", Key: id})
+	claim, err := b.Store.Receipts.LookupReceipt(ctx, receipt.Key{Scope: dispatchsvc.ScopeRootAssignments, Actor: "machine", Key: id})
 	if err != nil {
 		return model.RootAssignment{}, model.StoreError(err)
 	}

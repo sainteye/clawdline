@@ -16,17 +16,17 @@ import (
 )
 
 func (b *TaskLedger) RootCloseJournal() botsvc.RootCloseJournal {
-	if b == nil {
+	if b == nil || b.Store == nil {
 		return nil
 	}
-	return b.Store
+	return b.Store.Handovers
 }
 
 func (b *TaskLedger) RootSweepJournal() botsvc.RootSweepJournal {
 	if b == nil {
 		return nil
 	}
-	return b.Store
+	return b.Store.RootSweepJournal()
 }
 
 func (b *TaskLedger) ReportFilesRoot() string {
@@ -35,7 +35,7 @@ func (b *TaskLedger) ReportFilesRoot() string {
 
 // Notes reads what a task has said.
 func (b *TaskLedger) Notes(ctx context.Context, id string) ([]ledger.BrokerNote, error) {
-	return b.Store.BrokerNotes(ctx, id, ProgressKept)
+	return b.Store.Tasks.BrokerNotes(ctx, id, ProgressKept)
 }
 
 // Progress records one material boundary change.

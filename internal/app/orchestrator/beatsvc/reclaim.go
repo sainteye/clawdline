@@ -68,7 +68,7 @@ func (b *Maintenance) LastReclaim() *resourcesvc.ReclaimReport {
 
 // Reclaims is every standing decision, the longest-standing first.
 func (b *Maintenance) Reclaims(ctx context.Context) ([]ledger.Reclaim, error) {
-	rows, err := b.tasks.Store.Reclaims(ctx)
+	rows, err := b.tasks.Store.Handovers.Reclaims(ctx)
 	if err != nil {
 		return nil, model.StoreError(err)
 	}
@@ -284,7 +284,7 @@ func (b *Maintenance) decide(ctx context.Context, rep *resourcesvc.ReclaimReport
 
 // MarkReclaim records one decision, with its event when it is new.
 func (b *Maintenance) MarkReclaim(ctx context.Context, d resourcesvc.ReclaimDecision, at time.Time) error {
-	return resourcesvc.MarkReclaim(ctx, b.tasks.Store, d, at)
+	return resourcesvc.MarkReclaim(ctx, b.tasks.Store.Handovers, d, at)
 }
 
 // ended is when a task's work stopped changing: its settlement, or its

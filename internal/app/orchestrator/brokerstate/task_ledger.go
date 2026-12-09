@@ -129,11 +129,11 @@ const StateUnreadable model.State = "unreadable"
 // rather than a 404 or a 500: the id is taken, and nothing may be done to it
 // until somebody can say what it holds.
 func (b *TaskLedger) Record(ctx context.Context, id string) (Record, string, error) {
-	if b == nil || b.Store == nil {
+	if b == nil || b.Store == nil || b.Store.Tasks == nil || b.Store.Notices == nil {
 		return Record{}, "", model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	st := b.Store
-	row, err := st.BrokerTask(ctx, id)
+	row, err := st.Tasks.BrokerTask(ctx, id)
 	if errors.Is(err, ledger.ErrNoTask) {
 		return Record{}, "", model.NotFoundTask()
 	}
@@ -145,7 +145,7 @@ func (b *TaskLedger) Record(ctx context.Context, id string) (Record, string, err
 		return Record{}, "", taskUnreadable(outboxsvc.UnreadableRow(row, err))
 	}
 	r.applyTexts(row.Texts)
-	n, err := st.BrokerNotice(ctx, id)
+	n, err := st.Notices.BrokerNotice(ctx, id)
 	switch {
 	case err == nil:
 		r.Notice = outboxsvc.NoticeOf(n)
@@ -193,10 +193,10 @@ func (b *TaskLedger) Create(ctx context.Context, r Record, secretHash string, ef
 // CheckTaskCreation detects a taken id before dispatch reserves terminal capacity.
 // CommitTaskCreation still checks uniqueness in the write transaction.
 func (b *TaskLedger) CheckTaskCreation(ctx context.Context, id string) error {
-	if b == nil || b.Store == nil {
+	if b == nil || b.Store == nil || b.Store.Tasks == nil {
 		return model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
-	_, err := b.Store.BrokerTask(ctx, id)
+	_, err := b.Store.Tasks.BrokerTask(ctx, id)
 	switch {
 	case errors.Is(err, ledger.ErrNoTask):
 		return nil
@@ -216,7 +216,7 @@ func taskExists(id string) model.Refusal {
 // CommitTaskCreation writes the task without calling observers. Admission
 // holds its gate across this transaction and publishes afterward.
 func (b *TaskLedger) CommitTaskCreation(ctx context.Context, r Record, secretHash string, effects ...ledger.Effect) ([]int64, error) {
-	if b == nil || b.Store == nil {
+	if b == nil || b.Store == nil || b.Store.Tasks == nil {
 		return nil, model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
@@ -226,7 +226,7 @@ func (b *TaskLedger) CommitTaskCreation(ctx context.Context, r Record, secretHas
 	if r.Gate != nil && r.RespawnOf != "" {
 		gateFamily = r.Gate.FamilyID
 	}
-	ids, err := b.Store.CreateBrokerTaskTx(ctx, ledger.BrokerRow{
+	ids, err := b.Store.Tasks.CreateBrokerTaskTx(ctx, ledger.BrokerRow{
 		ID:                r.ID,
 		Project:           r.ProjectDir,
 		Repository:        r.Repository,
@@ -273,12 +273,12 @@ func (b *TaskLedger) SaveWith(ctx context.Context, r Record, secretHash string, 
 }
 
 func (b *TaskLedger) saveAt(ctx context.Context, r Record, secretHash string, kind string, notice *ledger.BrokerNotice, version int64) error {
-	if b == nil || b.Store == nil {
+	if b == nil || b.Store == nil || b.Store.Tasks == nil {
 		return model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
 	record, texts := r.stored()
-	err := b.Store.SaveBrokerTaskWithNotice(ctx, ledger.BrokerRow{
+	err := b.Store.Tasks.SaveBrokerTaskWithNotice(ctx, ledger.BrokerRow{
 		ID:         r.ID,
 		Project:    r.ProjectDir,
 		Repository: r.Repository,
@@ -373,7 +373,7 @@ func (b *TaskLedger) MutateTx(ctx context.Context, id, kind string, change func(
 // meaning is in the values it replaced — a landing corrected from one commit
 // to another is that pair, and the pair is what the event keeps (D18).
 func (b *TaskLedger) MutateEvent(ctx context.Context, id, kind string, extra map[string]any, change func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error)) (Record, []int64, error) {
-	if b == nil || b.Store == nil {
+	if b == nil || b.Store == nil || b.Store.Tasks == nil {
 		return Record{}, nil, model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	var out Record
@@ -386,7 +386,7 @@ func (b *TaskLedger) MutateEvent(ctx context.Context, id, kind string, extra map
 	// on every pass, so telling a watcher about it would put the five-second
 	// poll back under another name.
 	wrote := false
-	_, ids, err := b.Store.UpdateBrokerTask(ctx, id, func(tx ports.BrokerTaskTx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
+	_, ids, err := b.Store.Tasks.UpdateBrokerTask(ctx, id, func(tx ports.BrokerTaskTx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		r, err := Decode(row.Record)
 		if err != nil {
 			decided = taskUnreadable(outboxsvc.UnreadableRow(row, err))
@@ -497,10 +497,10 @@ var liveStates = []string{string(model.StateQueued), string(model.StateSpawning)
 
 // LiveLedger is liveTasks with the live rows it could not decode.
 func (b *TaskLedger) LiveLedger(ctx context.Context) ([]Record, []outboxsvc.Unreadable, error) {
-	if b == nil || b.Store == nil {
+	if b == nil || b.Store == nil || b.Store.Tasks == nil {
 		return nil, nil, model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
-	rows, err := b.Store.BrokerTasksInState(ctx, liveStates)
+	rows, err := b.Store.Tasks.BrokerTasksInState(ctx, liveStates)
 	if err != nil {
 		return nil, nil, model.StoreError(err)
 	}
@@ -592,15 +592,15 @@ var recordLedgerCodec = outboxsvc.LedgerCodec[Record]{
 }
 
 func (b *TaskLedger) Ledger(ctx context.Context) ([]Record, []outboxsvc.Unreadable, error) {
-	return b.Outbox.Ledger(ctx, b.Store, recordLedgerCodec)
+	return b.Outbox.Ledger(ctx, b.Store.LedgerStore(), recordLedgerCodec)
 }
 
 func (b *TaskLedger) TaskWindow(ctx context.Context, finished int) (outboxsvc.TaskWindow[Record], error) {
-	return b.Outbox.TaskWindow(ctx, b.Store, recordLedgerCodec, finished)
+	return b.Outbox.TaskWindow(ctx, b.Store.LedgerStore(), recordLedgerCodec, finished)
 }
 
 func (b *TaskLedger) SessionTasks(ctx context.Context, terminals []string) ([]Record, []outboxsvc.Unreadable, error) {
-	return b.Outbox.SessionTasks(ctx, b.Store, recordLedgerCodec, terminals)
+	return b.Outbox.SessionTasks(ctx, b.Store.LedgerStore(), recordLedgerCodec, terminals)
 }
 
 // DecodedRecords is ledger for the callers that act on a record's contents — the

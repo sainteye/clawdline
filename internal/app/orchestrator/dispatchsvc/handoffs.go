@@ -104,7 +104,7 @@ func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, mo
 			Language: b.host.SessionLanguage(assistant), Persona: persona,
 			SquadPromptPath: prepared.files.PromptPath, Memory: memory, IntegrationInstructions: integrations})
 		if err != nil {
-			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.tasks.Store.Launches.FailSquadLaunch(ctx, prepared.launch.ID)
 			return orchmodel.OpenedSession{}, err
 		}
 	}
@@ -153,7 +153,7 @@ func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, mo
 		release, err := b.dispatch.Lanes.Acquire(ctx, "open:"+name)
 		if err != nil {
 			if prepared.launch.ID != "" {
-				_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+				_ = b.tasks.Store.Launches.FailSquadLaunch(ctx, prepared.launch.ID)
 			}
 			return orchmodel.OpenedSession{}, orchmodel.RefuseWith(http.StatusTooManyRequests, "terminal_busy",
 				"This machine already has as many terminal writes in hand as it admits; nothing was opened.",
@@ -182,7 +182,7 @@ func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, mo
 	}
 	if err != nil {
 		if prepared.launch.ID != "" {
-			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.tasks.Store.Launches.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		return orchmodel.OpenedSession{}, err
 	}
@@ -313,7 +313,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 	}
 	// A handoff that exists is answered as it is: a resend is not a second
 	// handoff, and nothing about the sender is asked again.
-	if o, err := b.tasks.Store.ReadOpened(ctx, ledger.TableHandoffs, req.ID); err == nil {
+	if o, err := b.tasks.Store.Handovers.ReadOpened(ctx, ledger.TableHandoffs, req.ID); err == nil {
 		h, derr := brokerstate.DecodeHandoff(o)
 		if derr != nil {
 			return brokerstate.Handoff{}, false, derr
@@ -340,7 +340,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 	// with nobody under it. Succession — moving the crown with the work — is
 	// what would answer that, and this daemon does not have it: the refusal
 	// says so plainly rather than naming a route that answers 501 (remedy.go).
-	rec, status, err := b.tasks.Store.Coordinator(ctx)
+	rec, status, err := b.tasks.Store.Coord.Coordinator(ctx)
 	switch {
 	case err != nil:
 		return brokerstate.Handoff{}, false, orchmodel.RefuseWith(http.StatusConflict, "coordinator_store_unreadable",
@@ -436,7 +436,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 	if h.SessionBoards, err = b.captureHandoffSessionBoards(ctx, sender, project); err != nil {
 		return brokerstate.Handoff{}, false, orchmodel.StoreError(err)
 	}
-	items, _, err := b.tasks.Store.WorkV2ItemsPage(ctx, "", from, "open", "", 0, "", ledger.WorkV2OpenLimit)
+	items, _, err := b.tasks.Store.WorkItems.WorkV2ItemsPage(ctx, "", from, "open", "", 0, "", ledger.WorkV2OpenLimit)
 	if err != nil {
 		return brokerstate.Handoff{}, false, orchmodel.StoreError(err)
 	}
@@ -455,7 +455,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 	}
 	if err := b.CreateOpened(ctx, ledger.TableHandoffs, h.ID, h.State, h, "handoff.opening", now); err != nil {
 		if errors.Is(err, ledger.ErrOpenedExists) {
-			if o, rerr := b.tasks.Store.ReadOpened(ctx, ledger.TableHandoffs, req.ID); rerr == nil {
+			if o, rerr := b.tasks.Store.Handovers.ReadOpened(ctx, ledger.TableHandoffs, req.ID); rerr == nil {
 				if replay, derr := brokerstate.DecodeHandoff(o); derr == nil {
 					return replay, true, nil
 				}
@@ -547,7 +547,7 @@ func (b *Coordination) HandoffReceipt(ctx context.Context, h brokerstate.Handoff
 	payload, _ := json.Marshal(outboxsvc.MessageEffect{Target: h.FromTerm, Source: "clawdline", Accepted: b.tasks.Now().Unix(),
 		Wire: "<clawdline-notice>" + string(encoded) + "</clawdline-notice>"})
 	accepted, _ := json.Marshal(map[string]any{"handoff": h.ID, "state": state})
-	ids, err := b.tasks.Store.RecordIntent(ctx,
+	ids, err := b.tasks.Store.Outbox.RecordIntent(ctx,
 		[]ledger.Event{{Kind: "handoff.receipt", Subject: h.ID, Payload: accepted}},
 		[]ledger.Effect{{Kind: EffectHandoffReceipt, Subject: h.FromTerm, Payload: payload}})
 	if err != nil {
@@ -567,7 +567,7 @@ const EffectHandoffReceipt = "handoff.receipt"
 
 // Handoffs is the newest handoffs first.
 func (b *Coordination) Handoffs(ctx context.Context) ([]brokerstate.Handoff, error) {
-	rows, err := b.tasks.Store.ListOpened(ctx, ledger.TableHandoffs, brokerstate.HandoffListLimit)
+	rows, err := b.tasks.Store.Handovers.ListOpened(ctx, ledger.TableHandoffs, brokerstate.HandoffListLimit)
 	if err != nil {
 		return nil, orchmodel.StoreError(err)
 	}
@@ -582,7 +582,7 @@ func (b *Coordination) Handoffs(ctx context.Context) ([]brokerstate.Handoff, err
 
 // HandoffByID reads one handoff.
 func (b *Coordination) HandoffByID(ctx context.Context, id string) (brokerstate.Handoff, error) {
-	o, err := b.tasks.Store.ReadOpened(ctx, ledger.TableHandoffs, id)
+	o, err := b.tasks.Store.Handovers.ReadOpened(ctx, ledger.TableHandoffs, id)
 	if errors.Is(err, ledger.ErrNoOpened) {
 		return brokerstate.Handoff{}, orchmodel.Refuse(http.StatusNotFound, "not_found", "No handoff named that.")
 	}
@@ -594,7 +594,7 @@ func (b *Coordination) HandoffByID(ctx context.Context, id string) (brokerstate.
 
 func (b *Coordination) UpdateHandoff(ctx context.Context, id, kind string, change func(*brokerstate.Handoff)) (brokerstate.Handoff, error) {
 	var out brokerstate.Handoff
-	_, err := b.tasks.Store.UpdateOpened(ctx, ledger.TableHandoffs, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+	_, err := b.tasks.Store.Handovers.UpdateOpened(ctx, ledger.TableHandoffs, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		h, err := brokerstate.DecodeHandoff(o)
 		if err != nil {
 			return nil, nil, err
@@ -615,6 +615,6 @@ func (b *Coordination) CreateOpened(ctx context.Context, table, id, state string
 		return err
 	}
 	payload, _ := json.Marshal(map[string]any{"id": id, "state": state})
-	return b.tasks.Store.CreateOpened(ctx, table, ledger.Opened{ID: id, State: state, Record: body, CreatedAt: now, UpdatedAt: now},
+	return b.tasks.Store.Handovers.CreateOpened(ctx, table, ledger.Opened{ID: id, State: state, Record: body, CreatedAt: now, UpdatedAt: now},
 		[]ledger.Event{{Kind: kind, Subject: id, Payload: payload}})
 }

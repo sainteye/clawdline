@@ -20,10 +20,7 @@ import (
 type sentPush struct{ bot, conversation, decision, title, body, terminal, tag string }
 
 func decisionBroker(t *testing.T, s *store.Store, dir string, sent *[]sentPush) *Broker {
-	var port brokerstate.BrokerStorePort
-	if s != nil {
-		port = store.NewBrokerStore(s)
-	}
+	port := newTestStoreRepos(s)
 	return New(Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     port,
@@ -55,7 +52,7 @@ func TestABotDecisionPushesOnceAndNotAgainAfterARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sent []sentPush
-	if err = botsvc.BotDecisionIntent(ctx, decisionBroker(t, s, dir, &sent).Store, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
+	if err = botsvc.BotDecisionIntent(ctx, decisionBroker(t, s, dir, &sent).Store.Outbox, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -108,7 +105,7 @@ func TestMemoryProposalNeverPushesThePerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err = botsvc.BotDecisionIntent(ctx, b.Store, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
+	if err = botsvc.BotDecisionIntent(ctx, b.Store.Outbox, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {

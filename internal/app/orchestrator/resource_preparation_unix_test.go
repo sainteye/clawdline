@@ -100,7 +100,7 @@ func TestNewCompileWaiterSurvivesStorageMaintenance(t *testing.T) {
 
 	releaseMaintenance()
 	waitPreparationIdle(t, b)
-	events, err := b.Store.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
+	events, err := b.Store.Events.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
 	if err != nil || len(events) != 1 {
 		t.Fatal("the original worker did not prepare the lease", events, err)
 	}
@@ -204,7 +204,7 @@ func TestCancelledInFlightPreparationStopsWithoutALateResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitPreparationIdle(t, b)
-	results, err := b.Store.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
+	results, err := b.Store.Events.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
 	if err != nil || len(results) != 0 {
 		t.Fatal("cancelled work published a late result", results, err)
 	}
@@ -303,7 +303,7 @@ func TestExpiredPreparationRequiresAnotherMeasurement(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitPreparationIdle(t, b)
-	events, err := b.Store.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
+	events, err := b.Store.Events.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestExpiredPreparationRequiresAnotherMeasurement(t *testing.T) {
 	}
 	result.At -= taskresource.PreparationReadySecondsLimit + 1
 	raw, _ := json.Marshal(result)
-	if err := b.Store.Append(ctx, ledger.Event{Kind: "resource.preparation.finished", Subject: req.RequestID, Payload: raw}); err != nil {
+	if err := b.Store.Events.Append(ctx, ledger.Event{Kind: "resource.preparation.finished", Subject: req.RequestID, Payload: raw}); err != nil {
 		t.Fatal(err)
 	}
 	if a, err := b.Acquire(ctx, req); err != nil || a.State != "queued" {
@@ -342,7 +342,7 @@ func TestPreparationReturnsDurableHardCapacityRefusalWithoutHoldingLease(t *test
 			t.Fatalf("attempt %d: expected the durable 507 refusal, got %v", attempt, err)
 		}
 	}
-	events, err := b.Store.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
+	events, err := b.Store.Events.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
 	if err != nil || len(events) != 1 {
 		t.Fatal(events, err)
 	}
@@ -365,7 +365,7 @@ func TestPreparationIgnoresAnOlderMeasurementChangedReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.Append(ctx, ledger.Event{Kind: "resource.preparation.finished", Subject: req.RequestID, Payload: payload}); err != nil {
+	if err := b.Store.Events.Append(ctx, ledger.Event{Kind: "resource.preparation.finished", Subject: req.RequestID, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
 	if a, err := b.Acquire(ctx, req); err != nil || a.State != "queued" {

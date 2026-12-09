@@ -27,7 +27,7 @@ func (b *Coordination) captureHandoffSessionBoards(ctx context.Context, sender s
 		return nil, nil
 	}
 	from := string(sender.Assistant) + ":" + sender.ConversationID
-	boards, err := b.tasks.Store.ActiveSessionBoardIDs(ctx, source.ID, from)
+	boards, err := b.tasks.Store.SessionBoards.ActiveSessionBoardIDs(ctx, source.ID, from)
 	if err != nil || len(boards) == 0 {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (b *Coordination) isHandoffSessionBoardReceiver(h brokerstate.Handoff, row 
 // handoff marker and every Board ownership change commit in one transaction;
 // a later pass can therefore retry without transferring an item twice.
 func (b *Coordination) TendHandoffBoards(ctx context.Context, rd brokerstate.Reading) int {
-	rows, err := b.tasks.Store.PendingBoardHandoffs(ctx, brokerstate.HandoffListLimit)
+	rows, err := b.tasks.Store.Handovers.PendingBoardHandoffs(ctx, brokerstate.HandoffListLimit)
 	if err != nil {
 		log.Printf("broker: read delivered handoffs for Board transfer: %v", err)
 		return 0
@@ -133,7 +133,7 @@ func (b *Coordination) transferHandoffBoard(ctx context.Context, h brokerstate.H
 		return errors.New("handoff receiver is not a distinct bound Session")
 	}
 	now := b.tasks.Now()
-	return b.tasks.Store.WriteWorkV2(ctx, func(tx ports.BrokerWorkV2Tx) error {
+	return b.tasks.Store.WorkItems.WriteWorkV2(ctx, func(tx ports.BrokerWorkV2Tx) error {
 		_, err := tx.UpdateOpened(ledger.TableHandoffs, h.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			current, err := brokerstate.DecodeHandoff(o)
 			if err != nil || current.State != brokerstate.HandoffDelivered || current.BoardTransferredAt != 0 {

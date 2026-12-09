@@ -295,6 +295,19 @@ func TestHostStartsIndependentBotTurnsWithoutGlobalProcessQueue(t *testing.T) {
 	})
 }
 
+func newTestBrokerRepos(st *hoststore.Store) *brokerstate.StoreRepos {
+	if st == nil {
+		return nil
+	}
+	bs := hoststore.NewBrokerStore(st)
+	return &brokerstate.StoreRepos{
+		Events: bs.Store, Tasks: bs.Tasks, Notices: bs.Notices, Coord: bs.Coord,
+		Outbox: bs.Outbox, Receipts: bs.Receipts, Handovers: bs.Handovers, Resources: bs.Resources,
+		SessionBoards: bs.SessionBoards, SessionPauses: bs.Sessions, Launches: bs.Launches,
+		WorkBoard: bs.WorkBoard, WorkItems: bs.WorkItems, Todos: bs.Workflow, Workflow: bs.Workflow,
+	}
+}
+
 func (f *hostFixture) broker(t *testing.T, dir string) *orchestrator.Broker {
 	t.Helper()
 	screen, e := os.ReadFile("../../app/orchestrator/testdata/codex-composer.txt")
@@ -303,7 +316,7 @@ func (f *hostFixture) broker(t *testing.T, dir string) *orchestrator.Broker {
 	}
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     hoststore.NewBrokerStore(f.st),
+			Store:     newTestBrokerRepos(f.st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
 			Dir:       dir,
 		},
@@ -888,7 +901,7 @@ func TestHostForgetUsesOneStoreAndFreshBindingWithoutForeignContext(t *testing.T
 	f.o.Database = f.st.ProjectAssistantDatabase()
 	f.o.Broker = orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     hoststore.NewBrokerStore(f.st),
+			Store:     newTestBrokerRepos(f.st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: oldBroker.Resources.Tasks, Git: oldBroker.Resources.Git},
 			Dir:       oldBroker.Dir,
 		},

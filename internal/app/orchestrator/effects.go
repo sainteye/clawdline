@@ -19,8 +19,12 @@ import (
 
 func (b *Broker) effectHooks() outboxsvc.EffectHooks {
 	rootReaders := botsvc.RootReminderReaders{Assignment: b.RootAssignmentByID, ResolveOpener: b.ResolveRootOpener}
+	var retractStore botsvc.EffectReader
 	if b.Store != nil {
-		rootReaders.Events = b.Store.LatestEvents
+		if b.Store.Events != nil {
+			rootReaders.Events = b.Store.Events.LatestEvents
+		}
+		retractStore = b.Store.Outbox
 	}
 	botHost := botsvc.EffectHost{
 		Push: botsvc.PushDelivery{Port: b.Outbox.Notifications, Language: func() string {
@@ -29,7 +33,7 @@ func (b *Broker) effectHooks() outboxsvc.EffectHooks {
 			}
 			return b.NotificationLanguage()
 		}},
-		RetractStore: b.Store,
+		RetractStore: retractStore,
 		WorkDelivery: b.botWorkDelivery,
 		RootReaders:  rootReaders,
 		WorkerView: func(ctx context.Context, id string) (botsvc.WorkerReminderView, error) {
@@ -132,7 +136,7 @@ func (b *Broker) brokerEffectHandler(kind string) (outboxsvc.Handler, bool) {
 }
 
 func (b *Broker) RunRecorded(ctx context.Context, ids []int64) []outboxsvc.Result {
-	return b.Outbox.RunRecorded(ctx, b.Store, b.effectHooks(), ids)
+	return b.Outbox.RunRecorded(ctx, b.Store.EffectStore(), b.effectHooks(), ids)
 }
 
 // RecoverEffects settles the effects nobody is attending to, and settles each
@@ -153,7 +157,7 @@ func (b *Broker) RunRecorded(ctx context.Context, ids []int64) []outboxsvc.Resul
 //     process can settle the rest, and the proof it uses is the in-memory hold
 //     plus an age past which a row that is still unheld is not a race.
 func (b *Broker) RecoverEffects(ctx context.Context) int {
-	adopted, unattended := b.Outbox.CollectRecoverable(ctx, b.Store, b.Now)
+	adopted, unattended := b.Outbox.CollectRecoverable(ctx, b.Store.EffectStore(), b.Now)
 	n := b.DrainRecoveredEffects(ctx, nil, adopted, unattended, true)
 	n += b.DrainRecoveredEffects(ctx, nil, adopted, unattended, false)
 	return n
@@ -169,12 +173,12 @@ func (b *Broker) DrainRecoveredEffects(ctx context.Context, rd *brokerstate.Read
 				r := b.Read(ctx)
 				rd = &r
 			}
-			return b.Outbox.SettleDeliveryPush(ctx, b.Store, hooks, e, outboxReading(*rd))
+			return b.Outbox.SettleDeliveryPush(ctx, b.Store.EffectStore(), hooks, e, outboxReading(*rd))
 		}
 		if b.Bots.HoldBotDecisionPush(e, b.Now, MaxBotViewingHoldSeconds*time.Second) {
 			return 0 // Left pending; the next beat looks again.
 		}
-		return b.Outbox.Settle(ctx, b.Store, hooks, e, why)
+		return b.Outbox.Settle(ctx, b.Store.EffectStore(), hooks, e, why)
 	}
 	seen := make(map[int64]bool, len(adopted)+len(unattended))
 	n := 0

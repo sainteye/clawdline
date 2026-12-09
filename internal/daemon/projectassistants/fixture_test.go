@@ -72,7 +72,7 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 	s := New(cfg)
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projectadapter.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(cfg.Dir), Git: git.New()},
 		},
 	})

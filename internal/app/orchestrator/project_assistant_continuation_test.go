@@ -373,7 +373,7 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	var latest pa.WorkLink
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(reopened),
+			Store:     newTestStoreRepos(reopened),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
 			Dir:       b.Dir,
 		},
@@ -412,7 +412,7 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	var reviews int
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(reopened),
+			Store:     newTestStoreRepos(reopened),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
 			Dir:       b.Dir,
 		},

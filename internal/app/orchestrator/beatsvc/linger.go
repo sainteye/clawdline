@@ -124,7 +124,7 @@ func TabPolicyOf(r brokerstate.Record, linger time.Duration) TabPolicy {
 func (b *Service) TabPolicy(ctx context.Context, r brokerstate.Record) TabPolicy {
 	linger := b.ChildLinger()
 	if b.tasks.Store != nil && r.KeepsChildRecord() {
-		if pending, err := b.tasks.Store.Lingers(ctx); err == nil {
+		if pending, err := b.tasks.Store.Handovers.Lingers(ctx); err == nil {
 			for _, row := range pending {
 				if row.Task == r.ID {
 					p := TabPolicyOf(r, row.Deadline.Sub(row.CreatedAt))
@@ -340,7 +340,7 @@ func (b *Service) CloseLingers(ctx context.Context, rd brokerstate.Reading) int 
 	if b.LingerStarted.IsZero() {
 		b.LingerStarted = now
 	}
-	rows, err := b.tasks.Store.Lingers(ctx)
+	rows, err := b.tasks.Store.Handovers.Lingers(ctx)
 	if err != nil {
 		return 0
 	}
@@ -423,7 +423,7 @@ func (b *Service) CloseLingers(ctx context.Context, rd brokerstate.Reading) int 
 			effects = append(effects, archive)
 		}
 		payload, _ := json.Marshal(body)
-		ids, err := b.tasks.Store.TakeLinger(ctx, l.Task, []ledger.Event{{Kind: kind, Subject: l.Task, Payload: payload}}, effects)
+		ids, err := b.tasks.Store.Handovers.TakeLinger(ctx, l.Task, []ledger.Event{{Kind: kind, Subject: l.Task, Payload: payload}}, effects)
 		if err != nil {
 			continue
 		}
@@ -464,7 +464,7 @@ func (b *Service) KeepAfterPersonMessage(ctx context.Context, terminalID string)
 	if b.tasks.Store == nil || terminalID == "" {
 		return 0, nil
 	}
-	rows, err := b.tasks.Store.Lingers(ctx)
+	rows, err := b.tasks.Store.Handovers.Lingers(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -475,7 +475,7 @@ func (b *Service) KeepAfterPersonMessage(ctx context.Context, terminalID string)
 		}
 		payload, _ := json.Marshal(map[string]any{"task": l.Task, "backend": l.Backend, "pane": l.Pane,
 			"session": l.Session, "deadline": l.Deadline.Unix(), "present": true, "why": LingerReasonPersonMessage})
-		if _, err := b.tasks.Store.TakeLinger(ctx, l.Task, []ledger.Event{{Kind: "task.child.linger.left", Subject: l.Task, Payload: payload}}, nil); err != nil {
+		if _, err := b.tasks.Store.Handovers.TakeLinger(ctx, l.Task, []ledger.Event{{Kind: "task.child.linger.left", Subject: l.Task, Payload: payload}}, nil); err != nil {
 			if errors.Is(err, ledger.ErrNoLinger) {
 				continue
 			}

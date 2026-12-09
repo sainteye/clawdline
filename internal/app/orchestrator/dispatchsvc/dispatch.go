@@ -245,10 +245,10 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 	// launch before preparing a child: inventory observers run after readers
 	// and may not yet have saved this conversation. No extra scan is needed.
 	if b.tasks.Store != nil && rootSession.WorkflowLaunchID != "" {
-		if err := b.tasks.Store.RecordWorkflowTerminal(ctx, rootSession.WorkflowLaunchID, rootTerminal); err != nil {
+		if err := b.tasks.Store.Workflow.RecordWorkflowTerminal(ctx, rootSession.WorkflowLaunchID, rootTerminal); err != nil {
 			return Dispatched{}, err
 		}
-		if err := b.tasks.Store.BindWorkflowConversation(ctx, rootSession.WorkflowLaunchID, rootTerminal, rootSession.ConversationID); err != nil {
+		if err := b.tasks.Store.Workflow.BindWorkflowConversation(ctx, rootSession.WorkflowLaunchID, rootTerminal, rootSession.ConversationID); err != nil {
 			return Dispatched{}, err
 		}
 	}
@@ -278,7 +278,7 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 
 	record.Dir = b.tasks.Resources.Tasks.Path(record.ID)
 	record.State = model.StateQueued
-	record.Dispatcher = b.tasks.Store.Owner()
+	record.Dispatcher = b.tasks.Store.Outbox.Owner()
 
 	if req.Assistant != nil {
 		current, err := b.runtime.CheckAssistantRequest(ctx, req.Assistant.Request)

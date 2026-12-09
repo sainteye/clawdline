@@ -113,7 +113,7 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 		request.SquadPromptPath = prepared.files.PromptPath
 		launch, err = b.tasks.Resources.Projects.Admit(request)
 		if err != nil {
-			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.tasks.Store.Launches.FailSquadLaunch(ctx, prepared.launch.ID)
 			r.State = model.StateSpawnFailed
 			r.SpawnError = err.Error()
 			r.FinishedAt = b.tasks.Now()
@@ -154,7 +154,7 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 	)
 	if err := outboxsvc.Outside(); err != nil {
 		if prepared.launch.ID != "" {
-			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.tasks.Store.Launches.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		opened()
 		r.State = model.StateSpawnFailed
@@ -190,7 +190,7 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 	opened()
 	if openErr != nil {
 		if prepared.launch.ID != "" {
-			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.tasks.Store.Launches.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		r.State = model.StateSpawnFailed
 		r.SpawnError = openErr.Error()

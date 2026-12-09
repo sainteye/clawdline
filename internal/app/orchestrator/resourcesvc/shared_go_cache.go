@@ -93,7 +93,7 @@ func (s *Service) AttachSharedGoCache(ctx context.Context, r Task, beforeStart b
 // Their output publication is relevant only to their individual resources.
 func (s *Service) sharedGoOwner(ctx context.Context, id string) (taskresources.OwnerState, error) {
 	out := taskresources.OwnerState{Presence: "unknown", UsePresence: "unknown"}
-	resources, next, err := s.store().TaskResourcesByOwnerPage(ctx, "shared_go", id, "")
+	resources, next, err := s.store().Resources.TaskResourcesByOwnerPage(ctx, "shared_go", id, "")
 	if err != nil || next != "" || len(resources) != 1 {
 		return out, errors.New("resource_shared_cache_unknown")
 	}
@@ -107,7 +107,7 @@ func (s *Service) sharedGoOwner(ctx context.Context, id string) (taskresources.O
 	consumers := 0
 	after := ""
 	for {
-		rows, next, err := s.store().TaskResourceSourcePage(ctx, after)
+		rows, next, err := s.store().Resources.TaskResourceSourcePage(ctx, after)
 		if err != nil {
 			return out, err
 		}
@@ -194,7 +194,7 @@ func (s *Service) UseCallbackGoCache(ctx context.Context, id string, mut MutateT
 			return taskresources.Allocation{}, err
 		}
 	}
-	resource, err := s.store().TaskResource(ctx, r.Callback.GoCacheID)
+	resource, err := s.store().Resources.TaskResource(ctx, r.Callback.GoCacheID)
 	if err != nil {
 		return taskresources.Allocation{}, err
 	}

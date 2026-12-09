@@ -187,7 +187,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	}
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestBrokerRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
 			Dir:       dir,
 		},
@@ -507,5 +507,18 @@ func TestWorkBridgeBoardLinkCanArriveAfterAcceptance(t *testing.T) {
 				t.Fatal("projection change relaunched worker")
 			}
 		})
+	}
+}
+
+func newTestBrokerRepos(st *store.Store) *brokerstate.StoreRepos {
+	if st == nil {
+		return nil
+	}
+	bs := store.NewBrokerStore(st)
+	return &brokerstate.StoreRepos{
+		Events: bs.Store, Tasks: bs.Tasks, Notices: bs.Notices, Coord: bs.Coord,
+		Outbox: bs.Outbox, Receipts: bs.Receipts, Handovers: bs.Handovers, Resources: bs.Resources,
+		SessionBoards: bs.SessionBoards, SessionPauses: bs.Sessions, Launches: bs.Launches,
+		WorkBoard: bs.WorkBoard, WorkItems: bs.WorkItems, Todos: bs.Workflow, Workflow: bs.Workflow,
 	}
 }

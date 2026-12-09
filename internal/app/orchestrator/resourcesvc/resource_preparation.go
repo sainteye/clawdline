@@ -86,21 +86,21 @@ func (s *Service) PreparedLease(ctx context.Context, id string, w ledger.LeaseRo
 	s.preparation.mu.Lock()
 	seen := s.preparation.receipts
 	s.preparation.mu.Unlock()
-	cancelled, err := s.store().LatestEvents(ctx, "resource.preparation.cancelled", []string{id})
+	cancelled, err := s.store().Events.LatestEvents(ctx, "resource.preparation.cancelled", []string{id})
 	if err != nil {
 		return false, model.StoreError(err)
 	}
 	if _, ok := cancelled[id]; ok {
 		return false, model.Refuse(409, "lease_cancelled", "This compile request was cancelled; use a new request to queue again.")
 	}
-	completed, err := s.store().LatestEvents(ctx, "resource.preparation.completed", []string{id})
+	completed, err := s.store().Events.LatestEvents(ctx, "resource.preparation.completed", []string{id})
 	if err != nil {
 		return false, model.StoreError(err)
 	}
 	if _, ok := completed[id]; ok {
 		return false, model.Refuse(409, "lease_completed", "This compile lease was released; use a new request to queue again.")
 	}
-	events, err := s.store().LatestEvents(ctx, "resource.preparation.finished", []string{id})
+	events, err := s.store().Events.LatestEvents(ctx, "resource.preparation.finished", []string{id})
 	if err != nil {
 		return false, model.StoreError(err)
 	}
@@ -185,7 +185,7 @@ func (state *resourcePreparationState) poll(ctx context.Context, s *Service, w l
 		rec, done := s.timing.Record(run)
 		defer done()
 		// A cancelled or replaced waiter must not receive a late ready result.
-		st, err := s.store().Lease(rec, s.timing.LeaseKind, s.timing.LeaseKey)
+		st, err := s.store().Coord.Lease(rec, s.timing.LeaseKind, s.timing.LeaseKey)
 		if err != nil {
 			return
 		}
@@ -208,7 +208,7 @@ func (state *resourcePreparationState) poll(ctx context.Context, s *Service, w l
 			return
 		}
 		body, _ := json.Marshal(result)
-		if err := s.store().Append(rec, ledger.Event{Kind: "resource.preparation.finished", Subject: w.RequestID, Payload: body}); err != nil {
+		if err := s.store().Events.Append(rec, ledger.Event{Kind: "resource.preparation.finished", Subject: w.RequestID, Payload: body}); err != nil {
 			log.Printf("resource preparation receipt unavailable: %v", err)
 			return
 		}
@@ -234,7 +234,7 @@ func watchResourcePreparation(ctx context.Context, store Store, timing Timing, c
 		case <-done:
 			return
 		case <-tick.C:
-			st, err := store.Lease(ctx, timing.LeaseKind, timing.LeaseKey)
+			st, err := store.Coord.Lease(ctx, timing.LeaseKind, timing.LeaseKey)
 			present := false
 			for _, current := range st.Waiters {
 				if samePreparationWaiter(current, w) && timing.Now().Sub(current.AskedAt) <= timing.WaiterTTL {

@@ -104,7 +104,7 @@ func (p NoticePump[R]) MoveWith(ctx context.Context, taskID string, seen model.N
 		})
 		effects = append(effects, ledger.Effect{Kind: EffectDeadLetterPush, Subject: taskID, Payload: body})
 	}
-	applied, ids, err := p.Store.UpdateBrokerNoticeWith(ctx,
+	applied, ids, err := p.Store.Coord.UpdateBrokerNoticeWith(ctx,
 		ledger.NoticeExpect{State: string(seen.State), Attempts: seen.Attempts},
 		NoticeRow(taskID, next),
 		[]ledger.Event{{Kind: kind, Subject: taskID, Payload: payload}}, effects)
@@ -184,7 +184,7 @@ const (
 // Best effort, and never an error to its caller: the landing is the fact, and a
 // notice this could not move is left to the pump exactly as before.
 func (p NoticePump[R]) Seen(ctx context.Context, taskID, how string) {
-	if p.Store == nil {
+	if p.Store.Coord == nil {
 		return
 	}
 	// Twice, for the same reason Acknowledge retries: the pump may move the

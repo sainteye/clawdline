@@ -24,7 +24,7 @@ func (s *Service) LegacyUsage(ctx context.Context) (taskresource.Usage, error) {
 		return nil
 	}
 	for {
-		rows, next, err := s.store().TaskResourceSourcePage(ctx, after)
+		rows, next, err := s.store().Resources.TaskResourceSourcePage(ctx, after)
 		if err != nil {
 			return u, err
 		}
@@ -51,7 +51,7 @@ func (s *Service) LegacyUsage(ctx context.Context) (taskresource.Usage, error) {
 			}
 			var cacheSize int64
 			if r.Gate != nil && workSize > 0 {
-				caches, err := s.store().GoCachesByOwner(ctx, "task", r.ID)
+				caches, err := s.store().Resources.GoCachesByOwner(ctx, "task", r.ID)
 				if err != nil {
 					return u, err
 				}

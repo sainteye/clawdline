@@ -60,10 +60,10 @@ func (s *Service[R]) SettleDeliveryPush(ctx context.Context, store EffectStore, 
 		return 0
 	}
 	defer s.Release(e.ID)
-	if store == nil {
+	if store.Outbox == nil {
 		return 0
 	}
-	started, err := store.StartEffect(ctx, e.ID)
+	started, err := store.Outbox.StartEffect(ctx, e.ID)
 	if err != nil {
 		return 0
 	}

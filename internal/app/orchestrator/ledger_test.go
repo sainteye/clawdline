@@ -13,13 +13,13 @@ import (
 )
 
 type countingLedgerStore struct {
-	brokerstate.BrokerStorePort
+	brokerstate.BrokerTaskRepository
 	fullScans int
 }
 
 func (s *countingLedgerStore) BrokerTaskHeads(ctx context.Context) ([]ledger.BrokerHead, error) {
 	s.fullScans++
-	return s.BrokerStorePort.BrokerTaskHeads(ctx)
+	return s.BrokerTaskRepository.BrokerTaskHeads(ctx)
 }
 
 // A writer whose clock ran ahead stamps a row with an updated_at that has
@@ -42,10 +42,12 @@ func TestAFutureUpdatedAtDoesNotKeepTheLedgerOnFullScans(t *testing.T) {
 		}
 	}
 	create("skewed", time.Now().Add(time.Hour))
-	counted := &countingLedgerStore{BrokerStorePort: store.NewBrokerStore(st)}
+	repos := newTestStoreRepos(st)
+	counted := &countingLedgerStore{BrokerTaskRepository: repos.Tasks}
+	repos.Tasks = counted
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store: counted,
+			Store: repos,
 		},
 	})
 	if _, _, err := b.Records(ctx); err != nil {

@@ -27,7 +27,7 @@ func (s *Service) RegisterGateGoCache(ctx context.Context, r Task) error {
 	if err := ValidateGateGoCache(r.Dir, path); err != nil {
 		return err
 	}
-	return s.store().RegisterGoCache(ctx, ledger.GoCache{
+	return s.store().Resources.RegisterGoCache(ctx, ledger.GoCache{
 		Path: path, OwnerKind: "task", OwnerID: r.ID,
 		Purpose: "verification_gate_build_cache", Rebuildable: true, CreatedAt: s.timing.Now(),
 	})
@@ -59,7 +59,7 @@ func (s *Service) RecordGoCacheDecision(ctx context.Context, r Task, d ReclaimDe
 	if r.Gate == nil || d.Reason == WhyLive {
 		return
 	}
-	caches, err := s.store().GoCachesByOwner(ctx, "task", r.ID)
+	caches, err := s.store().Resources.GoCachesByOwner(ctx, "task", r.ID)
 	if err != nil {
 		log.Printf("orchestrator: cannot read Go cache registration for %s: %v", r.ID, err)
 		return
@@ -81,7 +81,7 @@ func (s *Service) RecordGoCacheDecision(ctx context.Context, r Task, d ReclaimDe
 		if c.LastOutcome == outcome && c.LastReason == reason {
 			continue
 		}
-		if err := s.store().MarkGoCacheCleanup(ctx, c.Path, "task", r.ID, outcome, reason, at); err != nil {
+		if err := s.store().Resources.MarkGoCacheCleanup(ctx, c.Path, "task", r.ID, outcome, reason, at); err != nil {
 			log.Printf("orchestrator: cannot record Go cache cleanup for %s: %v", r.ID, err)
 		}
 	}

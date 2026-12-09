@@ -102,10 +102,10 @@ func (b *Broker) LaunchAcceptedRoot(ctx context.Context, a model.RootAssignment,
 // ParentRootAssignment associates a child dispatch with the Root executor
 // already resolved for admission. Missing provenance leaves the link unknown.
 func (b *Broker) ParentRootAssignment(ctx context.Context, row session.Session) string {
-	if b.Store == nil || row.ID == "" {
+	if b.Store == nil || b.Store.Handovers == nil || row.ID == "" {
 		return ""
 	}
-	roots, err := botsvc.RootAssignmentsForTerminals(ctx, b.Store, []string{row.ID})
+	roots, err := botsvc.RootAssignmentsForTerminals(ctx, b.Store.Handovers, []string{row.ID})
 	if err != nil {
 		return ""
 	}
@@ -318,17 +318,17 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	}
 
 	receipt, digest := botsvc.WorkMessageReceipt(outboxsvc.ScopeMessages, owner.Fence, taskID, text, key)
-	claim, err := b.Store.ClaimReceipt(ctx, receipt, digest, requestreceipt.Policy{}, b.Now())
+	claim, err := b.Store.Receipts.ClaimReceipt(ctx, receipt, digest, requestreceipt.Policy{}, b.Now())
 	if err != nil {
 		return outboxsvc.Relayed{}, model.StoreError(err)
 	}
-	if answered, err, done := outboxsvc.Claimed(ctx, b.Store, receipt, claim); done {
+	if answered, err, done := outboxsvc.Claimed(ctx, b.Store.Receipts, receipt, claim); done {
 		return answered, err
 	}
 	recorded := false
 	defer func() {
 		if !recorded {
-			_ = b.Store.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = b.Store.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 
@@ -412,7 +412,7 @@ func (b *Broker) assistantChildMessageTarget(ctx context.Context, r *brokerstate
 		if !ok || !brokerstate.SameAssistantWorkSession(*r, target) {
 			return session.Session{}, brokerstate.AssistantFailure(pa.Expired, "work_finished")
 		}
-		closing, err := b.Store.Effects(ctx, brokerstate.EffectCloseChild, r.ID)
+		closing, err := b.Store.Outbox.Effects(ctx, brokerstate.EffectCloseChild, r.ID)
 		if err != nil {
 			return session.Session{}, model.StoreError(err)
 		}

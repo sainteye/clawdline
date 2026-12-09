@@ -32,7 +32,7 @@ func followupBroker(t *testing.T) (*Broker, *[]quietPush, *time.Time) {
 	var sent []quietPush
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(s),
+			Store:     newTestStoreRepos(s),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Dir:       dir,
 			Clock:     func() time.Time { return now },
@@ -64,7 +64,7 @@ func commitDecision(t *testing.T, b *Broker, offer pa.PermissionOffer) {
 		t.Fatal(err)
 	}
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "m", BotID: "xavia"}, Name: "Xavia"}
-	if err = botsvc.BotDecisionIntent(ctx, b.Store, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
+	if err = botsvc.BotDecisionIntent(ctx, b.Store.Outbox, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {

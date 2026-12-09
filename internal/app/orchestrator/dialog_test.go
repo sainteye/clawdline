@@ -149,7 +149,7 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 	t.Cleanup(func() { _ = reopened.Close() })
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(reopened),
+			Store:     newTestStoreRepos(reopened),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
 			Dir:       x.b.Dir,
 		},

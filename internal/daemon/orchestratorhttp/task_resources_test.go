@@ -27,7 +27,7 @@ func resourceRouter(t *testing.T) (*orchestrator.Broker, http.Handler, string, s
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = broker.ResourceService().Close() })
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
+	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.Events.(*store.Store)}))
 	return broker, handler, local, machine
 }
 
@@ -165,7 +165,7 @@ func TestResourceAdmissionClientTimeoutDoesNotEraseTheServerRefusal(t *testing.T
 	case <-time.After(3 * time.Second):
 		t.Fatal("cancelled handler did not finish")
 	}
-	events, err := b.Store.LatestEvents(context.Background(), "resource.admission_refused", []string{"resources.admit"})
+	events, err := b.Store.Events.LatestEvents(context.Background(), "resource.admission_refused", []string{"resources.admit"})
 	if err != nil || len(events) != 1 {
 		t.Fatal("server decision was lost after client timeout", events, err)
 	}

@@ -18,7 +18,7 @@ import (
 )
 
 type failFirstFinishStore struct {
-	brokerstate.BrokerStorePort
+	brokerstate.BrokerOutboxRepository
 	failNext atomic.Bool
 	failed   atomic.Int32
 }
@@ -28,7 +28,7 @@ func (s *failFirstFinishStore) FinishEffect(ctx context.Context, id int64, state
 		s.failed.Add(1)
 		return errors.New("injected FinishEffect DB write failure")
 	}
-	return s.BrokerStorePort.FinishEffect(ctx, id, state, outcome, events, answer)
+	return s.BrokerOutboxRepository.FinishEffect(ctx, id, state, outcome, events, answer)
 }
 
 // PRE-01 regression: a dead broker leaves a non-idempotent pending effect old
@@ -82,13 +82,13 @@ func TestRecoverEffectsDoesNotDoubleExecuteAdoptedPendingOnFinishFailure(t *test
 	// 2. New broker opens the store with FinishEffect fault injection on first commit.
 	b, _ := w2Broker(t, dir)
 	b.Clock = func() time.Time { return now }
-	realStore := b.Store
-	faultStore := &failFirstFinishStore{BrokerStorePort: realStore}
+	realOutbox := b.Store.Outbox
+	faultStore := &failFirstFinishStore{BrokerOutboxRepository: realOutbox}
 	faultStore.failNext.Store(true)
-	b.Store = faultStore
+	b.Store.Outbox = faultStore
 
 	// Layer (a): CollectRecoverable must return the row in adopted only, NOT unattended.
-	adopted, unattended := b.Outbox.CollectRecoverable(ctx, b.Store, b.Now)
+	adopted, unattended := b.Outbox.CollectRecoverable(ctx, b.Store.EffectStore(), b.Now)
 	if len(adopted) != 1 || adopted[0].ID != effectID {
 		t.Fatalf("adopted = %+v, want 1 row id=%d", adopted, effectID)
 	}
@@ -113,15 +113,15 @@ func TestRecoverEffectsDoesNotDoubleExecuteAdoptedPendingOnFinishFailure(t *test
 	// Feed the STALE `pending` snapshot directly into Settle on the real SQLite
 	// store (exercising StartPendingEffect): it must NOT execute again, must NOT
 	// bump attempts, and must settle the row as `unknown`.
-	b.Store = realStore
-	if settled := b.Outbox.Settle(ctx, b.Store, b.effectHooks(), stalePending, "already started"); settled != 1 {
+	b.Store.Outbox = realOutbox
+	if settled := b.Outbox.Settle(ctx, b.Store.EffectStore(), b.effectHooks(), stalePending, "already started"); settled != 1 {
 		t.Fatalf("Settle on stale pending snapshot returned %d, want 1", settled)
 	}
 	if n := typedLines(t, dir); n != 1 {
 		t.Fatalf("external message handler ran %d times after stale-snapshot replay, want 1", n)
 	}
 
-	effects, err := b.Store.Effects(ctx, outboxsvc.EffectMessage, w2Target)
+	effects, err := b.Store.Outbox.Effects(ctx, outboxsvc.EffectMessage, w2Target)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("Effects = (%+v, %v)", effects, err)
 	}
@@ -174,16 +174,16 @@ func TestRunRefusesToReexecuteStartedNonIdempotentEffectViaStartEffectFallback(t
 		t.Fatal(err)
 	}
 
-	// Wrap store so it only exposes EffectStore (no StartPendingEffect), then call Settle with stale pending snapshot.
-	wrapped := &failFirstFinishStore{BrokerStorePort: b.Store}
+	// Wrap store so it only exposes EffectOutbox (no StartPendingEffect), then call Settle with stale pending snapshot.
+	wrapped := &failFirstFinishStore{BrokerOutboxRepository: b.Store.Outbox}
 	stalePending := ledger.Effect{ID: ids[0], Kind: outboxsvc.EffectMessage, Subject: w2Target, Payload: payload, State: ledger.EffectPending, Receipt: &rcpt}
-	if settled := b.Outbox.Settle(ctx, wrapped, b.effectHooks(), stalePending, "stale snapshot"); settled != 1 {
+	if settled := b.Outbox.Settle(ctx, outboxsvc.EffectStore{Outbox: wrapped, Receipts: b.Store.Receipts}, b.effectHooks(), stalePending, "stale snapshot"); settled != 1 {
 		t.Fatalf("Settle via StartEffect fallback returned %d, want 1", settled)
 	}
 	if n := typedLines(t, dir); n != 0 {
 		t.Fatalf("external message handler ran %d times for already-started row, want 0", n)
 	}
-	effects, err := b.Store.Effects(ctx, outboxsvc.EffectMessage, w2Target)
+	effects, err := b.Store.Outbox.Effects(ctx, outboxsvc.EffectMessage, w2Target)
 	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectUnknown {
 		t.Fatalf("Effects = (%+v, %v), want state=%q", effects, err, ledger.EffectUnknown)
 	}
@@ -237,9 +237,9 @@ func TestRecoverEffectsEndToEndAdoptedPendingFinishFailureExecutesOnce(t *testin
 
 	b, _ := w2Broker(t, dir)
 	b.Clock = func() time.Time { return now }
-	faultStore := &failFirstFinishStore{BrokerStorePort: b.Store}
+	faultStore := &failFirstFinishStore{BrokerOutboxRepository: b.Store.Outbox}
 	faultStore.failNext.Store(true)
-	b.Store = faultStore
+	b.Store.Outbox = faultStore
 
 	if n := b.RecoverEffects(ctx); n != 0 {
 		t.Fatalf("first RecoverEffects settled %d with failing FinishEffect, want 0", n)
@@ -256,7 +256,7 @@ func TestRecoverEffectsEndToEndAdoptedPendingFinishFailureExecutesOnce(t *testin
 	if n := typedLines(t, dir); n != 1 {
 		t.Fatalf("second RecoverEffects repeated external handler: %d lines, want 1", n)
 	}
-	effects, err := b.Store.Effects(ctx, outboxsvc.EffectMessage, w2Target)
+	effects, err := b.Store.Outbox.Effects(ctx, outboxsvc.EffectMessage, w2Target)
 	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectUnknown {
 		t.Fatalf("Effects = (%+v, %v), want state=%q", effects, err, ledger.EffectUnknown)
 	}

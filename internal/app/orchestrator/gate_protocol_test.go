@@ -248,12 +248,12 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	}
 
 	body := gateResultBody(t, r, "focused-log")
-	originalStore := b.Store
-	b.Store = failedGateSettlement{BrokerStorePort: originalStore}
+	originalTasks := b.Store.Tasks
+	b.Store.Tasks = failedGateSettlement{BrokerTaskRepository: originalTasks}
 	if _, err := b.SubmitGateResult(ctx, id, w1Secret, "result-key", body); err == nil {
 		t.Fatal("expected the durable verdict's first settlement to fail")
 	}
-	b.Store = originalStore
+	b.Store.Tasks = originalTasks
 	before, _, _ := b.Record(ctx, id)
 	if before.State != model.StateBriefed {
 		t.Fatalf("settled despite injected boundary: %s", before.State)
@@ -423,7 +423,9 @@ func TestGateRespawnHasOnePersistentDescendantAndNeverMovesCandidate(t *testing.
 	}
 }
 
-type failedGateSettlement struct{ brokerstate.BrokerStorePort }
+type failedGateSettlement struct {
+	brokerstate.BrokerTaskRepository
+}
 
 func (failedGateSettlement) UpdateBrokerTask(context.Context, string, func(ports.BrokerTaskTx, ledger.BrokerRow) (*ledger.BrokerWrite, error)) (ledger.BrokerRow, []int64, error) {
 	return ledger.BrokerRow{}, nil, errors.New("injected settlement write failure")

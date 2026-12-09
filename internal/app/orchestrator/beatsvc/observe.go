@@ -243,7 +243,7 @@ func (b *Service) recordDeath(ctx context.Context, trace *PanicTrace, restarts i
 	// A fresh context: the death is a fact whatever the caller's deadline.
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := b.tasks.Store.Append(writeCtx, ledger.Event{Kind: kind, Subject: "broker", Payload: payload}); err != nil {
+	if err := b.tasks.Store.Events.Append(writeCtx, ledger.Event{Kind: kind, Subject: "broker", Payload: payload}); err != nil {
 		log.Printf("orchestrator: the beat's death could not be recorded: %v", err)
 	}
 }
@@ -559,7 +559,7 @@ func (b *Service) observe(ctx context.Context, rd brokerstate.Reading, live []br
 			"task": c.task, "from": c.from, "to": c.to, "terminal": c.e.TerminalID,
 			"first_unseen_at": c.e.FirstUnseenAt.Unix(),
 		})
-		_ = b.tasks.Store.Append(ctx, ledger.Event{Kind: "task.executor." + c.to, Subject: c.task, Payload: payload})
+		_ = b.tasks.Store.Events.Append(ctx, ledger.Event{Kind: "task.executor." + c.to, Subject: c.task, Payload: payload})
 	}
 }
 
@@ -579,7 +579,7 @@ func (b *Service) RecentProgress(ctx context.Context) ([]ledger.BrokerNote, erro
 	}
 	out := []ledger.BrokerNote{}
 	for _, r := range live {
-		notes, err := b.tasks.Store.BrokerNotes(ctx, r.ID, brokerstate.ProgressKept)
+		notes, err := b.tasks.Store.Tasks.BrokerNotes(ctx, r.ID, brokerstate.ProgressKept)
 		if err != nil {
 			return nil, err
 		}

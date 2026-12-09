@@ -103,7 +103,7 @@ func (s *Service) TaskPage(ctx context.Context, cursor, limit int) (contract.Tas
 	}
 	own := s.ownTaskRows(window.Unreadable, append(window.Live, window.Finished...), screen)
 	rows, page := ownrecords.TaskPage(own, cursor, limit)
-	lingers, err := s.broker().Store.Lingers(ctx)
+	lingers, err := s.broker().Store.Handovers.Lingers(ctx)
 	if err != nil {
 		return contract.TaskList{}, err
 	}

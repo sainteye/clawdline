@@ -68,7 +68,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 		// originating turn remains in the worker's dispatch receipt.
 		a.BotOwner.Fence.Key, a.BotOwner.Fence.ConversationID = opener.Key, opener.ConversationID
 		a.BotOwner.TurnID = app.PeerDispatchNoticePrefix + a.RequestID
-		if _, err = b.Store.UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+		if _, err = b.Store.Handovers.UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			o.Record, err = json.Marshal(a)
 			return &o, nil, err
 		}); err != nil {
@@ -111,7 +111,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 	}
 	b.Bots.SetAssistantBridge(over)
 	for range 2 {
-		if err := botsvc.RecordRootReminder(ctx, b.Store, b.Now, d); err != nil {
+		if err := botsvc.RecordRootReminder(ctx, b.Store.Handovers, b.Now, d); err != nil {
 			t.Fatal(err)
 		}
 		now = now.Add(4 * time.Minute)
@@ -157,7 +157,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 	// A queued reminder becomes obsolete if the report arrives before the
 	// next outbox pass. The report still has its own completion turn.
 	d.Conditions = model.RootUnreportedIdle
-	if err = botsvc.RecordRootReminder(ctx, b.Store, b.Now, d); err != nil {
+	if err = botsvc.RecordRootReminder(ctx, b.Store.Handovers, b.Now, d); err != nil {
 		t.Fatal(err)
 	}
 	close := session.ReportClose{Decision: "ready"}

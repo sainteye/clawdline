@@ -96,7 +96,7 @@ func TestPartialBrokerRefusesUnavailablePorts(t *testing.T) {
 		return nil
 	})
 	m.must(err)
-	effects, err := standalone.Store.Effects(ctx, botsvc.EffectAssistantWorkCompleted, r.ID)
+	effects, err := standalone.Store.Outbox.Effects(ctx, botsvc.EffectAssistantWorkCompleted, r.ID)
 	m.must(err)
 	if len(effects) != 1 || effects[0].State != ledger.EffectPending {
 		t.Fatalf("want one durable pending completion effect, got %+v", effects)
@@ -111,7 +111,7 @@ func TestResourceServiceReadsReplacementStore(t *testing.T) {
 		t.Fatalf("empty store reported an artifact removal: %+v", row)
 	}
 	other, _ := newTestBroker(t)
-	if _, err := other.Store.MarkReclaim(ctx, ledger.Reclaim{
+	if _, err := other.Store.Handovers.MarkReclaim(ctx, ledger.Reclaim{
 		Task: id, Subject: resourcesvc.ReclaimTaskArtifacts, Outcome: resourcesvc.ReclaimRemoved, Reason: resourcesvc.WhyArtifactRetention, LastAt: time.Now(),
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -240,7 +240,9 @@ func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) 
 }
 
 type fakeOutboxStore struct {
-	brokerstate.BrokerStorePort
+	brokerstate.BrokerOutboxRepository
+	brokerstate.BrokerReceiptRepository
+	brokerstate.BrokerTaskRepository
 	effects      []ledger.Effect
 	started      map[int64]ledger.Effect
 	finishedID   int64
@@ -291,7 +293,11 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 	var gotDest outboxsvc.PushDestination
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store: fake,
+			Store: &brokerstate.StoreRepos{
+				Outbox:   fake,
+				Receipts: fake,
+				Tasks:    fake,
+			},
 			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: brokerstate.NotificationPortFuncs{
 				OnSend: func(_ context.Context, _, _, _, _ string, dest outboxsvc.PushDestination) (int, int, error) {
 					gotDest = dest
@@ -311,7 +317,7 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 	}
 
 	// runEffect starts and finishes entirely via OutboxStorePort with Store == nil.
-	out, err := b.Outbox.Run(ctx, b.Store, b.effectHooks(), 2)
+	out, err := b.Outbox.Run(ctx, b.Store.EffectStore(), b.effectHooks(), 2)
 	if err != nil || out.State != ledger.EffectDone || out.Outcome != "retracted" || !gotDest.Quiet {
 		t.Fatalf("runEffect = (%+v, %v), dest=%+v", out, err, gotDest)
 	}
@@ -321,7 +327,8 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 }
 
 type fakeLedgerReadStore struct {
-	brokerstate.BrokerStorePort
+	brokerstate.BrokerTaskRepository
+	brokerstate.BrokerNoticeRepository
 	rows    map[string]ledger.BrokerRow
 	notices map[string]ledger.BrokerNotice
 }
@@ -404,7 +411,10 @@ func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 	}
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store: fake,
+			Store: &brokerstate.StoreRepos{
+				Tasks:   fake,
+				Notices: fake,
+			},
 		},
 	})
 
@@ -447,7 +457,7 @@ func TestOutboxStoreNilGuardsNeverPanic(t *testing.T) {
 		t.Fatal("sendNotify with nil outboxStore succeeded, want error")
 	}
 	payload, _ := json.Marshal(completionPush{Terminal: "%1", After: time.Unix(1, 0), Tag: "done"})
-	n := b.Outbox.SettleDeliveryPush(ctx, b.Store, b.effectHooks(), ledger.Effect{ID: 7, Kind: outboxsvc.EffectSessionDeliveryPush, Payload: payload}, outboxReading(reading{
+	n := b.Outbox.SettleDeliveryPush(ctx, b.Store.EffectStore(), b.effectHooks(), ledger.Effect{ID: 7, Kind: outboxsvc.EffectSessionDeliveryPush, Payload: payload}, outboxReading(reading{
 		At:      time.Unix(10, 0),
 		Sources: map[string]bool{"tmux": true},
 	}))

@@ -142,7 +142,7 @@ func branchCheckedOut(wts []repository.WorktreeEntry, ref string) bool {
 // second answer is false when the sweep has no record of taking it — a
 // checkout gone some other way is unknown, as it always was.
 func (b *Maintenance) ReclaimedDirty(ctx context.Context, taskID string) (dirty bool, kept string, known bool) {
-	row, err := b.tasks.Store.ReclaimOf(ctx, taskID, resourcesvc.ReclaimWorktree)
+	row, err := b.tasks.Store.Handovers.ReclaimOf(ctx, taskID, resourcesvc.ReclaimWorktree)
 	if err != nil {
 		return false, "", false
 	}

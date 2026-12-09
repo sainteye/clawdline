@@ -65,7 +65,7 @@ func cloudStandIn(t *testing.T) *standIn {
 	t.Cleanup(func() { st.Close() })
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(state), Git: git.New()},
 			Dir:       state,
 		},

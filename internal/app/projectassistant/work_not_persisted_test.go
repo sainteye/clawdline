@@ -213,7 +213,7 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 	}
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestBrokerRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
 			Dir:       dir,
 		},
@@ -871,7 +871,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := proposalstore.NewHandover(f.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
+	if err := proposalstore.NewHandover(f.broker.Store.Events.(*store.Store).DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
 		ID: rootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawRoot,
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -882,7 +882,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 		"summary":      "Later ordinary report B body",
 		"at":           deliveredAt + 60,
 	})
-	if _, err := f.broker.Store.AppendWithEffects(ctx, ledger.Event{
+	if _, err := f.broker.Store.Events.AppendWithEffects(ctx, ledger.Event{
 		Kind: "session.delivered", Subject: termID, Payload: laterEvent,
 	}); err != nil {
 		t.Fatal(err)
@@ -923,7 +923,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 			"delivery_id":  "rep-legacy",
 		},
 	})
-	if err := proposalstore.NewHandover(f.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
+	if err := proposalstore.NewHandover(f.broker.Store.Events.(*store.Store).DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
 		ID: legacyRootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawLegacy,
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -934,7 +934,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 		"summary":      "Reused terminal foreign summary",
 		"at":           deliveredAt,
 	})
-	if _, err := f.broker.Store.AppendWithEffects(ctx, ledger.Event{
+	if _, err := f.broker.Store.Events.AppendWithEffects(ctx, ledger.Event{
 		Kind: "session.delivered", Subject: "%99", Payload: reusedEvent,
 	}); err != nil {
 		t.Fatal(err)

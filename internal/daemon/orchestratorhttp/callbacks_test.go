@@ -24,7 +24,7 @@ func TestTheCallbackRouteStartsACommandForTheOrchestratorTokenOnly(t *testing.T)
 	caller := session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateWorking}
 	broker.Live = func(context.Context) []session.Session { return []session.Session{caller} }
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
+	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.Events.(*store.Store)}))
 	dir := t.TempDir()
 	body := func(extra string) string {
 		return `{"task_id":"c5000000-0000-4000-8000-000000000001","title":"The deploy is live","argv":["true"],` +

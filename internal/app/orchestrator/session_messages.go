@@ -63,7 +63,7 @@ func (b *Broker) relay(ctx context.Context, m outboxsvc.Message, key string, all
 
 func (b *Broker) messageRuntime() outboxsvc.MessageRuntime {
 	return outboxsvc.MessageRuntime{
-		Store: b.Store, Now: b.Now, Live: b.Live,
+		Store: b.Store.MessageStore(), Now: b.Now, Live: b.Live,
 		BotSource: func(ctx context.Context, id string) (session.Session, bool, bool) {
 			bot, ok := b.Bots.RunningBot(ctx, id)
 			return bot.CallerSession(id), bot.PeerRequest, ok
@@ -361,7 +361,7 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 	rootDelivery := botsvc.RootDeliveryPayload{
 		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close, ReportFiles: reportMeta,
 	}
-	err = botsvc.RecordSessionDelivery(ctx, b.Store, b.ReportFilesRoot(), func(ctx context.Context, ids []int64) { b.RunRecorded(ctx, ids) }, s, rootDelivery,
+	err = botsvc.RecordSessionDelivery(ctx, b.Store.RootDeliveryJournal(), b.ReportFilesRoot(), func(ctx context.Context, ids []int64) { b.RunRecorded(ctx, ids) }, s, rootDelivery,
 		checkedReports,
 		ledger.Event{Kind: "session.delivered", Subject: terminalID, Payload: payload},
 		ledger.Effect{Kind: outboxsvc.EffectSessionDeliveryPush, Subject: terminalID, Payload: push})

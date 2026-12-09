@@ -72,7 +72,7 @@ func TestSessionDeliveryWaitsForFreshIdleAfterReport(t *testing.T) {
 	if pushes != 0 {
 		t.Fatal("pushed before the final answer was printed")
 	}
-	events, err := b.Store.LatestEvents(ctx, "session.delivered", []string{"%1"})
+	events, err := b.Store.Events.LatestEvents(ctx, "session.delivered", []string{"%1"})
 	if err != nil || len(events) != 1 {
 		t.Fatalf("receipt was not durable: %v %v", events, err)
 	}
@@ -200,7 +200,7 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 			pushes := 0
 			b := New(Config{
 				Ledger: &brokerstate.TaskLedger{
-					Store:     store.NewBrokerStore(later),
+					Store:     newTestStoreRepos(later),
 					Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 					Outbox:    outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}},
 				},
@@ -319,7 +319,7 @@ func TestDeliveryPushConcurrentRecoverySendsOnce(t *testing.T) {
 	<-entered
 	// A second recovery may already have read the pending row before the
 	// first claimed it. It must neither resend nor clear the first hold.
-	b.Outbox.SettleDeliveryPush(ctx, b.Store, b.effectHooks(), rows[0], outboxReading(b.Read(ctx)))
+	b.Outbox.SettleDeliveryPush(ctx, b.Store.EffectStore(), b.effectHooks(), rows[0], outboxReading(b.Read(ctx)))
 	b.RecoverEffects(ctx)
 	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, outboxsvc.EffectSessionDeliveryPush, "%1")
 	close(release)

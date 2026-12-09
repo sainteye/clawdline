@@ -38,7 +38,7 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 	var got outboxsvc.WorkItemCompletedPush
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(later),
+			Store:     newTestStoreRepos(later),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 			Outbox: outboxsvc.Service[brokerstate.Record]{Notifications: &brokerstate.NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 				got = outboxsvc.WorkItemCompletedPush{WorkID: "item-a", Terminal: terminal, Title: title, Body: body, Tag: tag}

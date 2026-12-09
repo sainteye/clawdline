@@ -25,7 +25,7 @@ import (
 func (b *Service) applyTodo(ctx context.Context, taskID string, owner *work.Liveness) bool {
 	at := b.tasks.Now()
 	moved := false
-	_, _, err := b.tasks.Store.UpdateBrokerTask(ctx, taskID, func(tx ports.BrokerTaskTx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
+	_, _, err := b.tasks.Store.Tasks.UpdateBrokerTask(ctx, taskID, func(tx ports.BrokerTaskTx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		r, err := brokerstate.Decode(row.Record)
 		if err != nil {
 			return nil, nil
@@ -59,11 +59,11 @@ func (b *Service) applyTodo(ctx context.Context, taskID string, owner *work.Live
 // never the whole history. Each is decided from a read first and written only
 // when that read says something is due, then decided again inside the write.
 func (b *Service) ReconcileTodos(ctx context.Context) (int, error) {
-	missing, err := b.tasks.Store.TasksWithoutTodo(ctx, work.OriginDispatch)
+	missing, err := b.tasks.Store.Todos.TasksWithoutTodo(ctx, work.OriginDispatch)
 	if err != nil {
 		return 0, model.StoreError(err)
 	}
-	owed, err := b.tasks.Store.OutstandingTodos(ctx)
+	owed, err := b.tasks.Store.Todos.OutstandingTodos(ctx)
 	if err != nil {
 		return 0, model.StoreError(err)
 	}
@@ -73,7 +73,7 @@ func (b *Service) ReconcileTodos(ctx context.Context) (int, error) {
 		held[t.Task] = t
 		ids = append(ids, t.Task)
 	}
-	rows, err := b.tasks.Store.BrokerTaskRecords(ctx, ids)
+	rows, err := b.tasks.Store.Tasks.BrokerTaskRecords(ctx, ids)
 	if err != nil {
 		return 0, model.StoreError(err)
 	}
@@ -139,7 +139,7 @@ func (b *Service) tendTodos(ctx context.Context) int {
 			moved += n
 		}
 	}
-	owed, err := b.tasks.Store.OutstandingTodos(ctx)
+	owed, err := b.tasks.Store.Todos.OutstandingTodos(ctx)
 	if err != nil {
 		return moved
 	}
@@ -209,7 +209,7 @@ func (b *Service) SessionTodos(ctx context.Context, session string, filter broke
 		}
 		q.AfterCreated, q.AfterID = at, id
 	}
-	counts, err := b.tasks.Store.TodoCounts(ctx, session)
+	counts, err := b.tasks.Store.Todos.TodoCounts(ctx, session)
 	if err != nil {
 		return brokerstate.TodoPage{}, model.StoreError(err)
 	}
@@ -222,7 +222,7 @@ func (b *Service) SessionTodos(ctx context.Context, session string, filter broke
 				map[string]any{"terminal": session, "session_id": outboxsvc.Nullable(s.ConversationID)})
 		}
 	}
-	rows, err := b.tasks.Store.Todos(ctx, q)
+	rows, err := b.tasks.Store.Todos.Todos(ctx, q)
 	if err != nil {
 		return brokerstate.TodoPage{}, model.StoreError(err)
 	}
@@ -243,7 +243,7 @@ func (b *Service) SessionTodos(ctx context.Context, session string, filter broke
 		}
 	}
 	if len(ids) > 0 {
-		records, err := b.tasks.Store.BrokerTaskRecords(ctx, ids)
+		records, err := b.tasks.Store.Tasks.BrokerTaskRecords(ctx, ids)
 		if err != nil {
 			return brokerstate.TodoPage{}, model.StoreError(err)
 		}
@@ -264,7 +264,7 @@ func (b *Service) SessionTodos(ctx context.Context, session string, filter broke
 		if _, asked := held[t.WorkID]; !t.State.Outstanding() || t.WorkID == "" || asked {
 			continue
 		}
-		it, err := b.tasks.Store.WorkItem(ctx, t.WorkID)
+		it, err := b.tasks.Store.WorkBoard.WorkItem(ctx, t.WorkID)
 		switch {
 		case err == nil:
 			held[t.WorkID] = it.Place == work.PlaceBoard || it.Place == work.PlaceBacklog

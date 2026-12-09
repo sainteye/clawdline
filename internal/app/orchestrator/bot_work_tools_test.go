@@ -452,13 +452,13 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Store.AppendWithEffects(ctx,
+	if _, err := b.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.seed", Subject: r1.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
 	); err != nil {
 		t.Fatal(err)
 	}
-	compID, err := b.Store.AppendWithEffects(ctx,
+	compID, err := b.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.seed", Subject: r2.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r2.ID},
 	)
@@ -480,7 +480,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	// reminder from above) and verify RecoverEffects drains the completion
 	// BEFORE the earlier reminder once both are eligible.
 	order = nil
-	if _, err := b.Store.AppendWithEffects(ctx,
+	if _, err := b.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.seed2", Subject: r2.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r2.ID},
 	); err != nil {
@@ -679,13 +679,13 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	}
 
 	remPayload, _ := json.Marshal(botsvc.WorkerReminder{TaskID: r1.ID, Round: 1, Conditions: model.WorkerUnreportedEarlyIdle, At: now})
-	if _, err := b.Store.AppendWithEffects(ctx,
+	if _, err := b.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.restart", Subject: r1.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Store.AppendWithEffects(ctx,
+	if _, err := b.Store.Events.AppendWithEffects(ctx,
 		ledger.Event{Kind: "test.restart", Subject: r2.ID, Payload: []byte(`{}`)},
 		ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r2.ID},
 	); err != nil {
@@ -701,7 +701,7 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = restartedStore.Close() })
-	b.Store = store.NewBrokerStore(restartedStore)
+	b.Store = newTestStoreRepos(restartedStore)
 	b.RecoverEffects(ctx)
 	if len(order) != 2 || order[0] != "completed:"+r2.ID || order[1] != "reminder:"+r1.ID {
 		t.Fatalf("post-restart adopted order = %v, want [completed:%s reminder:%s]", order, r2.ID, r1.ID)

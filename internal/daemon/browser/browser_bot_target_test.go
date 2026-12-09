@@ -125,7 +125,7 @@ func newBotTargetFixture(t *testing.T) *botTargetFixture {
 	}
 	var ids atomic.Int64
 	botHost, err := projectassistanthost.New(t.Context(), projectassistanthost.Options{
-		Database: broker.Store.(*store.BrokerStore).Store.ProjectAssistantDatabase(), Reader: broker.Store.(*store.BrokerStore).Store.ProjectAssistantReader(),
+		Database: broker.Store.Events.(*store.Store).ProjectAssistantDatabase(), Reader: broker.Store.Events.(*store.Store).ProjectAssistantReader(),
 		MachineID: f.key.MachineID, Broker: broker, Projects: projects, Clock: time.Now,
 		ID:        func() string { return "browser-fixture-" + strconv.FormatInt(ids.Add(1), 10) },
 		Authority: authority, Source: source, Limits: app.RuntimeLimits{MaxBots: 4, CleanupTimeout: time.Second},

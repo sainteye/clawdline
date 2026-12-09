@@ -40,7 +40,7 @@ func intSessBotRootFor(t *testing.T, s *Server, p *intSessPane, terminal, id str
 	record["executor"] = map[string]any{"terminal_id": terminal, "backend": string(p.s.Backend), "opened_at": start.Unix() - 5}
 	raw, _ = json.Marshal(record)
 	now := time.Now()
-	if err := proposalstore.NewHandover(s.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(t.Context(), ledger.TableRootAssignments,
+	if err := proposalstore.NewHandover(s.broker.Store.Events.(*store.Store).DB()).CreateOpened(t.Context(), ledger.TableRootAssignments,
 		ledger.Opened{ID: id, State: a.State, Record: raw, CreatedAt: now, UpdatedAt: now}, nil); err != nil {
 		t.Fatal(err)
 	}

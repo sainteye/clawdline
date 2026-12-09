@@ -190,7 +190,7 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 	record.Dir = b.tasks.Resources.Tasks.Path(record.ID)
 	// The record is live as soon as it commits. There is no tab to brief.
 	record.State = model.StateBriefed
-	record.Dispatcher = b.tasks.Store.Owner()
+	record.Dispatcher = b.tasks.Store.Outbox.Owner()
 	ids, err := b.createCallback(ctx, &record)
 	if err != nil {
 		return Dispatched{}, err
@@ -458,7 +458,7 @@ func (b *Service) TendCallback(ctx context.Context, r brokerstate.Record) bool {
 	// Not this process's to wait on. Only a callback this process recorded,
 	// or one whose recorder is gone, is this process's to settle: two
 	// daemons on one store must not both decide one.
-	if r.Dispatcher != "" && r.Dispatcher != b.tasks.Store.Owner() && !b.tasks.Store.OwnerGone(r.Dispatcher) {
+	if r.Dispatcher != "" && r.Dispatcher != b.tasks.Store.Outbox.Owner() && !b.tasks.Store.Outbox.OwnerGone(r.Dispatcher) {
 		return false
 	}
 	if r.Callback.PID == 0 && !Attempted(files) {
@@ -496,7 +496,7 @@ func (b *Service) TendCallback(ctx context.Context, r brokerstate.Record) bool {
 
 // StartOpen reports whether r's start effect is still to run, or running.
 func (b *Service) StartOpen(ctx context.Context, id string) bool {
-	effects, err := b.tasks.Store.Effects(ctx, EffectCallbackStart, id)
+	effects, err := b.tasks.Store.Outbox.Effects(ctx, EffectCallbackStart, id)
 	if err != nil {
 		return true
 	}

@@ -22,11 +22,19 @@ import (
 
 const EffectMessage = "session.message"
 
-type MessageStore interface {
+type ReceiptStore interface {
 	ClaimReceipt(context.Context, requestreceipt.Key, string, requestreceipt.Policy, time.Time) (requestreceipt.Claim, error)
 	ReleaseReceipt(context.Context, requestreceipt.Key) error
 	CompleteReceipt(context.Context, requestreceipt.Key, requestreceipt.Answer) error
+}
+
+type IntentRecorder interface {
 	RecordIntent(context.Context, []ledger.Event, []ledger.Effect) ([]int64, error)
+}
+
+type MessageStore struct {
+	Receipts ReceiptStore
+	Outbox   IntentRecorder
 }
 
 // MessageRuntime provides the receipt store and the session lookup needed to
@@ -122,11 +130,11 @@ func Relay(ctx context.Context, rt MessageRuntime, m Message, key string, allowS
 
 	receipt := requestreceipt.Key{Scope: ScopeMessages, Actor: "machine", Key: key}
 	sum := sha256.Sum256([]byte(m.From + "\x00" + m.To + "\x00" + m.Text))
-	claim, err := rt.Store.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), requestreceipt.Policy{}, rt.Now())
+	claim, err := rt.Store.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), requestreceipt.Policy{}, rt.Now())
 	if err != nil {
 		return Relayed{}, model.StoreError(err)
 	}
-	if answered, err, done := Claimed(ctx, rt.Store, receipt, claim); done {
+	if answered, err, done := Claimed(ctx, rt.Store.Receipts, receipt, claim); done {
 		return answered, err
 	}
 	// From here this broker holds the reservation. Every refusal before the
@@ -135,7 +143,7 @@ func Relay(ctx context.Context, rt MessageRuntime, m Message, key string, allowS
 	recorded := false
 	defer func() {
 		if !recorded {
-			_ = rt.Store.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = rt.Store.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 
@@ -230,7 +238,7 @@ func (rt MessageRuntime) TypeMessage(ctx context.Context, receipt requestreceipt
 		ids, err = recordOverride(message, event)
 	} else {
 		payload, _ := json.Marshal(message)
-		ids, err = rt.Store.RecordIntent(ctx, []ledger.Event{event},
+		ids, err = rt.Store.Outbox.RecordIntent(ctx, []ledger.Event{event},
 			[]ledger.Effect{{Kind: EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}})
 		if err != nil {
 			err = model.StoreError(err)
@@ -277,7 +285,7 @@ func unsettled(acceptedAt time.Time, results []Result) error {
 
 // claimed answers a request whose receipt says it is not new, and done is
 // false only for a new one.
-func Claimed(ctx context.Context, store MessageStore, receipt requestreceipt.Key, claim requestreceipt.Claim) (Relayed, error, bool) {
+func Claimed(ctx context.Context, store ReceiptStore, receipt requestreceipt.Key, claim requestreceipt.Claim) (Relayed, error, bool) {
 	switch claim.Outcome {
 	case requestreceipt.New:
 		return Relayed{}, nil, false

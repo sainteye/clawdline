@@ -84,12 +84,14 @@ func (b *Service) Rearm(ctx context.Context, taskID string, includeDeadLetter bo
 			return nil, false, err
 		}
 	}
-	return outboxsvc.Rearm(ctx, b.tasks.Store, taskID, includeDeadLetter, b.tasks.Now, b.MoveNotice, b.tasks.Outbox.ForgetNotice)
+	return outboxsvc.Rearm(ctx, b.tasks.Store.CompletionReader(), taskID, includeDeadLetter, b.tasks.Now, b.MoveNotice, b.tasks.Outbox.ForgetNotice)
 }
 
 func (b *Service) GatherMilestoneObligations(ctx context.Context, from string, items []string) outboxsvc.MilestoneObligations {
 	return outboxsvc.GatherMilestoneObligations(ctx, from, items,
-		func(ctx context.Context, id string) (work.ItemV2, error) { return b.tasks.Store.WorkV2Item(ctx, id) },
+		func(ctx context.Context, id string) (work.ItemV2, error) {
+			return b.tasks.Store.WorkItems.WorkV2Item(ctx, id)
+		},
 		func(ctx context.Context) ([]brokerstate.Record, int, error) {
 			records, unreadable, err := b.tasks.Records(ctx)
 			return records, len(unreadable), err

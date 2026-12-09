@@ -123,7 +123,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	typedFor := map[string]int{}
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(b.Dir), Git: b.Resources.Git},
 			Dir:       b.Dir,
 			Clock:     func() time.Time { return now },

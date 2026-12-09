@@ -5,6 +5,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
 type participationRepository struct {
@@ -33,5 +34,38 @@ func NewWorkV2Repository(st *store.Store) app.WorkV2Ports {
 		WorkMediaRepository:        &st.Work.Media,
 		WorkTodoRepository:         &st.Work.Todos,
 		WorkLandingReader:          st.Tasks.Broker,
+	}
+}
+
+// NewBrokerStoreRepos wires the SQLite-backed repositories behind one Store
+// into the broker's explicit repository bundle.
+func NewBrokerStoreRepos(st *store.Store) *brokerstate.StoreRepos {
+	if st == nil {
+		return nil
+	}
+	return BrokerStoreRepos(store.NewBrokerStore(st))
+}
+
+// BrokerStoreRepos maps a store.BrokerStore onto brokerstate.StoreRepos.
+func BrokerStoreRepos(bs *store.BrokerStore) *brokerstate.StoreRepos {
+	if bs == nil {
+		return nil
+	}
+	return &brokerstate.StoreRepos{
+		Events:        bs.Store,
+		Tasks:         bs.Tasks,
+		Notices:       bs.Notices,
+		Coord:         bs.Coord,
+		Outbox:        bs.Outbox,
+		Receipts:      bs.Receipts,
+		Handovers:     bs.Handovers,
+		Resources:     bs.Resources,
+		SessionBoards: bs.SessionBoards,
+		SessionPauses: bs.Sessions,
+		Launches:      bs.Launches,
+		WorkBoard:     bs.WorkBoard,
+		WorkItems:     bs.WorkItems,
+		Todos:         bs.Workflow,
+		Workflow:      bs.Workflow,
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -32,7 +33,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	broker := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store: store.NewBrokerStore(st),
+			Store: daemonports.NewBrokerStoreRepos(st),
 		},
 	})
 	s := New(Runtime{Broker: broker})
@@ -87,7 +88,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		// reading the table.
 		fresh := orchestrator.New(orchestrator.Config{
 			Ledger: &brokerstate.TaskLedger{
-				Store:     store.NewBrokerStore(st),
+				Store:     daemonports.NewBrokerStoreRepos(st),
 				Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: broker.Resources.Tasks},
 				Dir:       broker.Dir,
 			},

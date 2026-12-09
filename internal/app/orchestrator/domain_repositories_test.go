@@ -5,9 +5,30 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
-func testSQLite(port brokerstate.BrokerStorePort) *store.Store {
-	if observed, ok := port.(*deadLetterPushStore); ok {
-		port = observed.BrokerStorePort
+func newTestStoreRepos(st *store.Store) *brokerstate.StoreRepos {
+	if st == nil {
+		return nil
 	}
-	return port.(*store.BrokerStore).Store
+	bs := store.NewBrokerStore(st)
+	return &brokerstate.StoreRepos{
+		Events:        bs.Store,
+		Tasks:         bs.Tasks,
+		Notices:       bs.Notices,
+		Coord:         bs.Coord,
+		Outbox:        bs.Outbox,
+		Receipts:      bs.Receipts,
+		Handovers:     bs.Handovers,
+		Resources:     bs.Resources,
+		SessionBoards: bs.SessionBoards,
+		SessionPauses: bs.Sessions,
+		Launches:      bs.Launches,
+		WorkBoard:     bs.WorkBoard,
+		WorkItems:     bs.WorkItems,
+		Todos:         bs.Workflow,
+		Workflow:      bs.Workflow,
+	}
+}
+
+func testSQLite(repos *brokerstate.StoreRepos) *store.Store {
+	return repos.Events.(*store.Store)
 }

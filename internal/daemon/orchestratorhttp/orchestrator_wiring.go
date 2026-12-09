@@ -55,7 +55,7 @@ func outboxFault() func(point string, e ledger.Effect) {
 func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*orchestrator.Broker)) *orchestrator.Broker {
 	b := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store: store.NewBrokerStore(st),
+			Store: daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{
 				Projects:       projects.BrokerProjects{},
 				FS:             brokerfs.Resources{},

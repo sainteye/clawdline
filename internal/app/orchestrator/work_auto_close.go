@@ -203,7 +203,7 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignm
 		return b.proveCleanTargetCheckout(ctx, repo, receipt.Root, target, "", receipt.Head)
 	}
 	if a.BotOwner.BoardItemID != "" {
-		landings, err := b.Store.RootLandings(ctx, a.BotOwner.BoardItemID, ledger.WorkV2RootLandingLimit)
+		landings, err := b.Store.Tasks.RootLandings(ctx, a.BotOwner.BoardItemID, ledger.WorkV2RootLandingLimit)
 		if err != nil {
 			return "work_landing_unreadable"
 		}

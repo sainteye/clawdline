@@ -48,7 +48,7 @@ func (b *Service) failStuckAssignments(ctx context.Context) int {
 }
 
 func (b *Service) failStuckAssignmentsIn(ctx context.Context, state, reason string) int {
-	rows, err := b.tasks.Store.ListOpenedIn(ctx, ledger.TableRootAssignments, state, brokerstate.AssignmentListLimit)
+	rows, err := b.tasks.Store.Handovers.ListOpenedIn(ctx, ledger.TableRootAssignments, state, brokerstate.AssignmentListLimit)
 	if err != nil {
 		return 0
 	}
@@ -59,7 +59,7 @@ func (b *Service) failStuckAssignmentsIn(ctx context.Context, state, reason stri
 		}
 		var out model.RootAssignment
 		changed := false
-		_, err := b.tasks.Store.UpdateOpened(ctx, ledger.TableRootAssignments, o.ID, func(cur ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+		_, err := b.tasks.Store.Handovers.UpdateOpened(ctx, ledger.TableRootAssignments, o.ID, func(cur ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			var a model.RootAssignment
 			if cur.State != state || !b.stuckOpening(cur.UpdatedAt) ||
 				json.Unmarshal(cur.Record, &a) != nil || a.State != state {
@@ -90,7 +90,7 @@ func (b *Service) failStuckAssignmentsIn(ctx context.Context, state, reason stri
 }
 
 func (b *Service) failStuckHandoffs(ctx context.Context) int {
-	rows, err := b.tasks.Store.ListOpenedIn(ctx, ledger.TableHandoffs, brokerstate.HandoffOpening, brokerstate.HandoffListLimit)
+	rows, err := b.tasks.Store.Handovers.ListOpenedIn(ctx, ledger.TableHandoffs, brokerstate.HandoffOpening, brokerstate.HandoffListLimit)
 	if err != nil {
 		return 0
 	}
@@ -101,7 +101,7 @@ func (b *Service) failStuckHandoffs(ctx context.Context) int {
 		}
 		var out brokerstate.Handoff
 		changed := false
-		_, err := b.tasks.Store.UpdateOpened(ctx, ledger.TableHandoffs, o.ID, func(cur ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+		_, err := b.tasks.Store.Handovers.UpdateOpened(ctx, ledger.TableHandoffs, o.ID, func(cur ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			h, derr := brokerstate.DecodeHandoff(cur)
 			if cur.State != brokerstate.HandoffOpening || !b.stuckOpening(cur.UpdatedAt) || derr != nil || h.State != brokerstate.HandoffOpening {
 				return nil, nil, nil

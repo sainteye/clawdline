@@ -126,11 +126,10 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 		return NotifyResult{}, model.Refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	outbox := b.Store
-	if outbox == nil {
+	if b.Store == nil || b.Store.Tasks == nil {
 		return NotifyResult{}, model.StoreError(outboxsvc.ErrOutboxStoreUnavailable)
 	}
-	perTask, perHour, err := outbox.NotificationCounts(ctx, id)
+	perTask, perHour, err := b.Store.Tasks.NotificationCounts(ctx, id)
 	if err != nil {
 		return NotifyResult{}, err
 	}
@@ -167,11 +166,10 @@ func (b *Broker) machineNotify(ctx context.Context, title, body, session string,
 		return NotifyResult{}, model.Refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	outbox := b.Store
-	if outbox == nil {
+	if b.Store == nil || b.Store.Tasks == nil {
 		return NotifyResult{}, model.StoreError(outboxsvc.ErrOutboxStoreUnavailable)
 	}
-	_, perHour, err := outbox.NotificationCounts(ctx, machineNotifyTask)
+	_, perHour, err := b.Store.Tasks.NotificationCounts(ctx, machineNotifyTask)
 	if err != nil {
 		return NotifyResult{}, err
 	}
@@ -230,11 +228,10 @@ func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, t
 		return NotifyResult{}, model.Refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	outbox := b.Store
-	if outbox == nil {
+	if b.Store == nil || b.Store.Tasks == nil {
 		return NotifyResult{}, model.StoreError(outboxsvc.ErrOutboxStoreUnavailable)
 	}
-	if _, _, err := outbox.RecordNotification(ctx, task, title, body); err != nil {
+	if _, _, err := b.Store.Tasks.RecordNotification(ctx, task, title, body); err != nil {
 		return NotifyResult{}, err
 	}
 	if failed > 0 {

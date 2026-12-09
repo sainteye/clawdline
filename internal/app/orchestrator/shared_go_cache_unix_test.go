@@ -457,7 +457,7 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 		t.Fatalf("admission took %s, expected process_table_stalled: %v", elapsed, err)
 	}
 	t.Logf("admission refused in %s", time.Since(start))
-	events, err := b.Store.LatestEvents(ctx, "resource.admission_refused", []string{"resources.admit"})
+	events, err := b.Store.Events.LatestEvents(ctx, "resource.admission_refused", []string{"resources.admit"})
 	diagnostic, ok := refusal.Extra["resource_diagnostic"].(taskresources.Diagnostic)
 	var recorded taskresources.Diagnostic
 	if err != nil || !ok || diagnostic.Code != taskresource.ProcessTableStalled || diagnostic.ResourceID != r.SharedGoCache.ID ||

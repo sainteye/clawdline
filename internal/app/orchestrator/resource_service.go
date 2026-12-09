@@ -58,7 +58,7 @@ func (b *Broker) ResourceService() *resourcesvc.Service {
 	if b == nil || b.TaskLedger == nil {
 		return nil
 	}
-	b.Resources.Bind(func() resourcesvc.Store { return b.Store }, resourceTaskSource{b}, resourceOwnerEvidence{b}, resourcesvc.Timing{
+	b.Resources.Bind(func() resourcesvc.Store { return b.Store.ResourceStore() }, resourceTaskSource{b}, resourceOwnerEvidence{b}, resourcesvc.Timing{
 		Now: b.Now, Record: outboxsvc.RecordContext, SweepTimeout: beatsvc.ReclaimDeadline,
 		LeaseKind: brokerstate.ResourceCompile, LeaseKey: brokerstate.CompileKey, LeasePoll: brokerstate.LeaseRetry * time.Second, WaiterTTL: brokerstate.WaiterSilence,
 	}, resourcesvc.AdmissionRecovery{

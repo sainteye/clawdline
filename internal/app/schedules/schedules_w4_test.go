@@ -135,7 +135,7 @@ func newW4(t *testing.T) *w4Fixture {
 		now: time.Date(2026, 9, 18, 9, 0, 30, 0, time.UTC)}
 	f.b = orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestBrokerRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 			Dir:       dir,
 			Clock:     f.at,
@@ -427,7 +427,7 @@ func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 	f := newW4(t)
 	_ = f.st.Close()
 	f.dir, f.st = dir, st
-	f.b.Store, f.b.Resources.Tasks, f.b.Dir = store.NewBrokerStore(st), taskdir.New(dir), dir
+	f.b.Store, f.b.Resources.Tasks, f.b.Dir = newTestBrokerRepos(st), taskdir.New(dir), dir
 	f.book.Store = schedulestore.New(st.DB())
 	t.Cleanup(func() { _ = st.Close() })
 	id := f.schedule(t, "5c000005-0000-4000-8000-000000000005", "old store", map[string]any{"timeout_minutes": 1})
@@ -482,5 +482,18 @@ func TestAFullMachineHandsTheOccurrenceBack(t *testing.T) {
 	}
 	if p := f.book.Beat(ctx); p.Due != 1 || p.Fired != 1 {
 		t.Fatalf("with room again, the same occurrence: %+v", p)
+	}
+}
+
+func newTestBrokerRepos(st *store.Store) *brokerstate.StoreRepos {
+	if st == nil {
+		return nil
+	}
+	bs := store.NewBrokerStore(st)
+	return &brokerstate.StoreRepos{
+		Events: bs.Store, Tasks: bs.Tasks, Notices: bs.Notices, Coord: bs.Coord,
+		Outbox: bs.Outbox, Receipts: bs.Receipts, Handovers: bs.Handovers, Resources: bs.Resources,
+		SessionBoards: bs.SessionBoards, SessionPauses: bs.Sessions, Launches: bs.Launches,
+		WorkBoard: bs.WorkBoard, WorkItems: bs.WorkItems, Todos: bs.Workflow, Workflow: bs.Workflow,
 	}
 }

@@ -418,7 +418,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			if strings.HasSuffix(phase, "deadline") && !errors.Is(attempt.Err(), context.DeadlineExceeded) {
 				t.Fatalf("attempt did not expire: %v", attempt.Err())
 			}
-			if err := b.Outbox.Finish(attempt, b.Store, b.effectHooks(), e, res); err != nil {
+			if err := b.Outbox.Finish(attempt, b.Store.EffectStore(), b.effectHooks(), e, res); err != nil {
 				t.Fatal(err)
 			}
 			// Read a fresh SQLite handle, rather than trusting the handler's
@@ -430,7 +430,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			defer reopened.Close()
 			restarted := New(Config{
 				Ledger: &brokerstate.TaskLedger{
-					Store:     store.NewBrokerStore(reopened),
+					Store:     newTestStoreRepos(reopened),
 					Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks},
 					Dir:       b.Dir,
 				},

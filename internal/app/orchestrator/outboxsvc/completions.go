@@ -37,9 +37,17 @@ type Completion[R any] struct {
 	Notice model.Notice
 }
 
-type CompletionReader interface {
+type NoticeReader interface {
 	BrokerNotice(context.Context, string) (ledger.BrokerNotice, error)
+}
+
+type CompletionNoticeReader interface {
 	CompletionNotices(context.Context, time.Time, bool, int) ([]ledger.BrokerNotice, error)
+}
+
+type CompletionReader struct {
+	Notices NoticeReader
+	Coord   CompletionNoticeReader
 }
 
 // Completions lists the completion ledger: every envelope nobody has
@@ -48,7 +56,7 @@ type CompletionReader interface {
 // the acknowledged ones of the last week as well.
 func Completions[R any](ctx context.Context, store CompletionReader, since time.Time, all bool,
 	record func(context.Context, string) (R, error), unreadable func(string) R) ([]Completion[R], error) {
-	rows, err := store.CompletionNotices(ctx, since.Add(-completionsLookback), all, CompletionsPage)
+	rows, err := store.Coord.CompletionNotices(ctx, since.Add(-completionsLookback), all, CompletionsPage)
 	if err != nil {
 		return nil, model.StoreError(err)
 	}
@@ -75,13 +83,13 @@ func Rearm(ctx context.Context, store CompletionReader, taskID string, includeDe
 	forget func(string)) (rearmed []string, limited bool, err error) {
 	var rows []ledger.BrokerNotice
 	if taskID != "" {
-		n, err := store.BrokerNotice(ctx, taskID)
+		n, err := store.Notices.BrokerNotice(ctx, taskID)
 		if err != nil {
 			return nil, false, model.Refuse(http.StatusNotFound, "not_found", "That task has no completion envelope.")
 		}
 		rows = []ledger.BrokerNotice{n}
 	} else {
-		rows, err = store.CompletionNotices(ctx, time.Time{}, false, CompletionsPage)
+		rows, err = store.Coord.CompletionNotices(ctx, time.Time{}, false, CompletionsPage)
 		if err != nil {
 			return nil, false, model.StoreError(err)
 		}

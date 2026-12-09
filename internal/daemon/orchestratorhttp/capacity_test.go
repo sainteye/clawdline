@@ -9,7 +9,7 @@ import (
 
 func TestBrokerAndResourceMeasuresCoverTheirRegisteredRows(t *testing.T) {
 	broker := moduleBroker(t)
-	svc := New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store, StateDir: broker.Dir})
+	svc := New(Runtime{Broker: broker, Store: broker.Store.Events.(*store.Store), StateDir: broker.Dir})
 	for area, measures := range map[string]map[string]func() capacity.Reading{
 		"broker":    svc.BrokerCapacityMeasures(),
 		"resources": svc.ResourcesCapacityMeasures(),

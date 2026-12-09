@@ -16,19 +16,25 @@ import (
 // Watch the durable write, including unsuccessful push attempts whose
 // outcome is recorded without a push event.
 type deadLetterPushStore struct {
-	brokerstate.BrokerStorePort
+	brokerstate.BrokerCoordinationRepository
+	brokerstate.BrokerOutboxRepository
 	mu      sync.Mutex
 	pending map[int64]chan error
 }
 
 func watchDeadLetterPushes(b *Broker) *deadLetterPushStore {
-	s := &deadLetterPushStore{BrokerStorePort: b.Store, pending: make(map[int64]chan error)}
-	b.Store = s
+	s := &deadLetterPushStore{
+		BrokerCoordinationRepository: b.Store.Coord,
+		BrokerOutboxRepository:       b.Store.Outbox,
+		pending:                      make(map[int64]chan error),
+	}
+	b.Store.Coord = s
+	b.Store.Outbox = s
 	return s
 }
 
 func (s *deadLetterPushStore) UpdateBrokerNoticeWith(ctx context.Context, expect ledger.NoticeExpect, next ledger.BrokerNotice, events []ledger.Event, effects []ledger.Effect) (bool, []int64, error) {
-	applied, ids, err := s.BrokerStorePort.UpdateBrokerNoticeWith(ctx, expect, next, events, effects)
+	applied, ids, err := s.BrokerCoordinationRepository.UpdateBrokerNoticeWith(ctx, expect, next, events, effects)
 	if err == nil && applied {
 		s.mu.Lock()
 		for i, id := range ids {
@@ -42,7 +48,7 @@ func (s *deadLetterPushStore) UpdateBrokerNoticeWith(ctx context.Context, expect
 }
 
 func (s *deadLetterPushStore) FinishEffect(ctx context.Context, id int64, state, outcome string, events []ledger.Event, answer *receipt.Answer) error {
-	err := s.BrokerStorePort.FinishEffect(ctx, id, state, outcome, events, answer)
+	err := s.BrokerOutboxRepository.FinishEffect(ctx, id, state, outcome, events, answer)
 	s.mu.Lock()
 	done := s.pending[id]
 	s.mu.Unlock()

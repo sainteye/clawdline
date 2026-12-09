@@ -55,7 +55,7 @@ func (b *Broker) AmendWorkerClose(ctx context.Context, id, secret string, close 
 
 // A machine-wide Session report cannot amend another worker's task result.
 func (b *Broker) refuseWorkerSessionReport(ctx context.Context, worker session.Session) error {
-	rows, err := b.Store.BrokerTasksForWorker(ctx, worker.ConversationID)
+	rows, err := b.Store.Tasks.BrokerTasksForWorker(ctx, worker.ConversationID)
 	if err != nil {
 		return model.StoreError(err)
 	}

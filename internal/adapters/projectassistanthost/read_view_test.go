@@ -183,7 +183,7 @@ func TestHostReadViewBorrowsReaderAndRebuildExpiresEpoch(t *testing.T) {
 	f.o.Reader = f.st.ProjectAssistantReader()
 	f.o.Broker = orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     hoststore.NewBrokerStore(f.st),
+			Store:     newTestBrokerRepos(f.st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: old.Resources.Tasks, Git: old.Resources.Git},
 			Dir:       old.Dir,
 		},

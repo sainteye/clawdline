@@ -92,7 +92,7 @@ type orchestratorOpened struct {
 // sweep's POST is a dry run unless the body says otherwise.
 func TestTheHandOverRoutesAreTheMachines(t *testing.T) {
 	broker := moduleBroker(t)
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
+	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.Events.(*store.Store)}))
 	for _, target := range []string{"/v1/orchestrator/handoffs", "/v1/orchestrator/root-assignments",
 		"/v1/orchestrator/graphs", "/v1/orchestrator/reclaim"} {
 		if rec := serve(t, handler, http.MethodGet, target, local, "", false); rec.Code != http.StatusForbidden {
@@ -112,7 +112,7 @@ func TestTheHandOverRoutesAreTheMachines(t *testing.T) {
 // Upload is a machine-authenticated field of the closed handoff request.
 func TestHandoffRouteAcceptsUploadedSummaryAndRequiresMachineAuth(t *testing.T) {
 	broker := moduleBroker(t)
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
+	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.Events.(*store.Store)}))
 	const path = "/v1/orchestrator/handoffs"
 	const body = `{"handoff_id":"invalid","summary":"summary","milestone":true}`
 	if rec := serve(t, handler, http.MethodPost, path, local, body, false); rec.Code != http.StatusForbidden {
@@ -126,7 +126,7 @@ func TestHandoffRouteAcceptsUploadedSummaryAndRequiresMachineAuth(t *testing.T) 
 
 func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 	broker := moduleBroker(t)
-	handler, _, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
+	handler, _, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.Events.(*store.Store)}))
 	ctx := context.Background()
 	a := model.RootAssignment{ID: "10000000-0000-4000-8000-000000000001", State: model.AssignmentBriefed,
 		Assistant: "codex", ProjectDir: t.TempDir(), BriefPath: broker.AssignmentRoot() + "/brief/ASSIGNMENT.md",
@@ -138,7 +138,7 @@ func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(a)
-	if err := proposalstore.NewHandover(broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{ID: a.ID, State: a.State,
+	if err := proposalstore.NewHandover(broker.Store.Events.(*store.Store).DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{ID: a.ID, State: a.State,
 		Record: body, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil); err != nil {
 		t.Fatal(err)
 	}

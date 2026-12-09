@@ -13,11 +13,19 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-type LineStore interface {
+type WorkBoardStore interface {
 	WriteWork(context.Context, func(ports.BrokerWorkTx) error) error
-	WriteWorkV2(context.Context, func(ports.BrokerWorkV2Tx) error) error
 	WorkItem(context.Context, string) (work.Item, error)
+}
+
+type WorkItemStore interface {
+	WriteWorkV2(context.Context, func(ports.BrokerWorkV2Tx) error) error
 	WorkV2Item(context.Context, string) (work.ItemV2, error)
+}
+
+type LineStore struct {
+	Board WorkBoardStore
+	Items WorkItemStore
 }
 
 type LineTask struct {
@@ -32,7 +40,7 @@ type PlanReviewDecoder func(json.RawMessage) (work.PlanReviewSummary, bool)
 // proposals are read in a transaction of the board's own.
 func LineFor(ctx context.Context, st LineStore, f work.LineFacts) (workID, from string, err error) {
 	var prior []work.Proposal
-	err = st.WriteWork(ctx, func(tx ports.BrokerWorkTx) error {
+	err = st.Board.WriteWork(ctx, func(tx ports.BrokerWorkTx) error {
 		var err error
 		prior, err = tx.PriorProposals("", f.Task)
 		return err
@@ -66,7 +74,7 @@ func CheckNamedWork(ctx context.Context, st LineStore, r LineTask, decode PlanRe
 // closed, and a store that did not answer refuses.
 func checkAlsoWork(ctx context.Context, st LineStore, r LineTask) error {
 	for _, id := range r.AlsoWorkIDs {
-		v2, err := st.WorkV2Item(ctx, id)
+		v2, err := st.Items.WorkV2Item(ctx, id)
 		switch {
 		case errors.Is(err, ledger.ErrNoWorkV2):
 			return model.RefuseRawWith(http.StatusUnprocessableEntity, "also_work_not_found",
@@ -87,13 +95,13 @@ func checkAlsoWork(ctx context.Context, st LineStore, r LineTask) error {
 
 // checkLineWork is checkNamedWork for the task's own line, work_id.
 func checkLineWork(ctx context.Context, st LineStore, r LineTask, decode PlanReviewDecoder) error {
-	it, err := st.WorkItem(ctx, r.WorkID)
+	it, err := st.Board.WorkItem(ctx, r.WorkID)
 	found := true
 	switch {
 	case errors.Is(err, ledger.ErrNoWork):
 		// A Board (v2) item is a line too: an Epic's owner dispatches the
 		// review of its plan with --work-id <item> (work-system.md).
-		if v2, v2err := st.WorkV2Item(ctx, r.WorkID); v2err == nil {
+		if v2, v2err := st.Items.WorkV2Item(ctx, r.WorkID); v2err == nil {
 			if err := nameableV2(v2, r); err != nil {
 				return err
 			}
@@ -128,7 +136,7 @@ func CommitNamedWork(ctx context.Context, st LineStore, r LineTask, f work.TaskF
 	if r.WorkID == "" || r.WorkFrom != work.WorkNamed {
 		return nil
 	}
-	return st.WriteWork(ctx, func(tx ports.BrokerWorkTx) error {
+	return st.Board.WriteWork(ctx, func(tx ports.BrokerWorkTx) error {
 		it, err := tx.Item(r.WorkID)
 		if errors.Is(err, ledger.ErrNoWork) {
 			// A Board (v2) item: its owner and phase are the Session's to
@@ -161,7 +169,7 @@ func checkPlanReviewBlocking(ctx context.Context, st LineStore, it work.ItemV2, 
 	// the review task in the same transaction (the store has one connection).
 	var docs []work.DocumentV2
 	review := work.PlanReviewSummary{Legacy: true}
-	if err := st.WriteWorkV2(ctx, func(tx ports.BrokerWorkV2Tx) error {
+	if err := st.Items.WriteWorkV2(ctx, func(tx ports.BrokerWorkV2Tx) error {
 		var err error
 		if docs, err = tx.PlanDocuments(it.ID); err != nil {
 			return err

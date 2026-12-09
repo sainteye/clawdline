@@ -94,7 +94,7 @@ func TestCallbackRefusalRetainsResourceLookupCauseAndDeadlineAfterAttemptEnds(t 
 			if diagnostic.Code != want || diagnostic.Caller != "callback.start" || diagnostic.CallerID != r.ID || diagnostic.ResourceID != probe.Resource.ID || diagnostic.Phase != "resource.lookup" || !diagnostic.HasDeadline {
 				t.Fatal(diagnostic)
 			}
-			events, err := b.Store.LatestEvents(ctx, "resource.admission_refused", []string{r.ID})
+			events, err := b.Store.Events.LatestEvents(ctx, "resource.admission_refused", []string{r.ID})
 			if err != nil || len(events) != 1 {
 				t.Fatal("server refusal receipt missing", events, err)
 			}

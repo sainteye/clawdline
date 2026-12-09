@@ -33,9 +33,9 @@ func workflowRequest(h http.Handler, body, credential string, machine bool, head
 // helper prints as a broken step in every session still running it.
 func TestTheRetiredWorkflowStepIsAnsweredAndRecordsNothing(t *testing.T) {
 	b := moduleBroker(t)
-	svc := New(Runtime{Store: b.Store.(*store.BrokerStore).Store})
+	svc := New(Runtime{Store: b.Store.Events.(*store.Store)})
 	handler, local, machine := moduleRouter(t, b.Dir, svc)
-	writesBefore := b.Store.(*store.BrokerStore).Stats().Writes
+	writesBefore := b.Store.Events.(*store.Store).Stats().Writes
 	key := map[string]string{"Idempotency-Key": "k-1", "Content-Type": "application/json"}
 	for _, body := range []string{
 		`{"operation":"begin","run_id":"run-1","classification":"new_work","title":"t","type":"task","phase":"output"}`,
@@ -65,7 +65,7 @@ func TestTheRetiredWorkflowStepIsAnsweredAndRecordsNothing(t *testing.T) {
 			t.Fatalf("an answer that reads as a receipt: %s", rec.Body)
 		}
 	}
-	if w := b.Store.(*store.BrokerStore).Stats().Writes; w != writesBefore {
+	if w := b.Store.Events.(*store.Store).Stats().Writes; w != writesBefore {
 		t.Fatalf("the retired step wrote %d time(s)", w-writesBefore)
 	}
 	if d := svc.WorkflowRetired(); d.Calls != 2 || d.LastAt == 0 {

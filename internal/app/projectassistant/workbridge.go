@@ -595,10 +595,10 @@ func (b *BrokerWorkBridge) settleNonOwnerRootLink(ctx context.Context, holder pa
 }
 
 func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a model.RootAssignment) (string, time.Time) {
-	if b.o.Broker == nil || b.o.Broker.Store == nil || a.Executor == nil || a.Executor.TerminalID == "" {
+	if b.o.Broker == nil || b.o.Broker.Store == nil || b.o.Broker.Store.Events == nil || a.Executor == nil || a.Executor.TerminalID == "" {
 		return "", time.Time{}
 	}
-	events, err := b.o.Broker.Store.LatestEvents(ctx, "session.delivered", []string{a.Executor.TerminalID})
+	events, err := b.o.Broker.Store.Events.LatestEvents(ctx, "session.delivered", []string{a.Executor.TerminalID})
 	if err != nil {
 		return "", time.Time{}
 	}

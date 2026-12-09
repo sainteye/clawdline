@@ -112,7 +112,7 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		events, err := s.broker.Store.LatestEvents(ctx, "resource.preparation.finished", []string{id})
+		events, err := s.broker.Store.Events.LatestEvents(ctx, "resource.preparation.finished", []string{id})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,7 +135,7 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 	}
 	post("/v1/orchestrator/leases/release", `{"resource":"heavy_compile","request_id":"`+id+`"}`)
 
-	resource, err := usagestore.NewResource(s.broker.Store.(*store.BrokerStore).Store.DB()).TaskResource(ctx, cached.ID)
+	resource, err := usagestore.NewResource(s.broker.Store.Events.(*store.Store).DB()).TaskResource(ctx, cached.ID)
 	if err != nil || resource.Manifest == "" || resource.LastExecution != "" {
 		t.Fatal("a within-budget cache should be sealed without starting a cleanup intent", resource, err)
 	}
@@ -312,7 +312,7 @@ func TestCompileHTTPReturnsQueuedWhileDiskPreparationContinues(t *testing.T) {
 	released = true
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		events, err := s.broker.Store.LatestEvents(context.Background(), "resource.preparation.finished", []string{id})
+		events, err := s.broker.Store.Events.LatestEvents(context.Background(), "resource.preparation.finished", []string{id})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -404,7 +404,7 @@ func TestCompileHTTPRepreparesAfterMeasurementChanged(t *testing.T) {
 	if detail := productcopy.HTTPRefusalText("zh-TW", refusal.Error.DetailKey, refusal.Error.Message); detail != "量測途中儲存資料有變動，請稍後重試。" {
 		t.Errorf("Traditional Chinese detail = %q", detail)
 	}
-	events, err := s.broker.Store.LatestEvents(context.Background(), "resource.preparation.finished", []string{id})
+	events, err := s.broker.Store.Events.LatestEvents(context.Background(), "resource.preparation.finished", []string{id})
 	if err != nil || len(events) != 0 {
 		t.Errorf("transient refusal was stored as a finished preparation: %d receipts, %v", len(events), err)
 	}

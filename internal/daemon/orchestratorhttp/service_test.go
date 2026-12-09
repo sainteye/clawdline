@@ -85,7 +85,7 @@ func TestDashboardReadsCoordinatorAndObligationsWithTheLocalToken(t *testing.T) 
 	broker := moduleBroker(t)
 	svc := New(Runtime{
 		Broker:   broker,
-		Store:    broker.Store.(*store.BrokerStore).Store,
+		Store:    broker.Store.Events.(*store.Store),
 		StateDir: broker.Dir,
 		Reading: func(context.Context) session.Inventory {
 			return session.Inventory{Complete: true}
@@ -143,7 +143,7 @@ func moduleBroker(t *testing.T) *orchestrator.Broker {
 	t.Cleanup(func() { _ = st.Close() })
 	return orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     daemonports.NewBrokerStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
 			Dir:       dir,
 		},

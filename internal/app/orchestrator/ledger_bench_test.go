@@ -32,7 +32,7 @@ func historyBroker(tb testing.TB, finished, live int) (*Broker, context.Context)
 	tb.Cleanup(func() { _ = st.Close() })
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
 			Dir:       dir,
 		},

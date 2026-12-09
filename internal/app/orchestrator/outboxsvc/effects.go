@@ -99,13 +99,23 @@ func RecordContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), effectRecordGrace)
 }
 
-// EffectStore is the durable effect and receipt boundary.
-type EffectStore interface {
+// EffectOutbox is the durable outbox surface needed to run and settle effects.
+type EffectOutbox interface {
 	StartEffect(context.Context, int64) (ledger.Effect, error)
 	FinishEffect(context.Context, int64, string, string, []ledger.Event, *receipt.Answer) error
-	ReleaseReceipt(context.Context, receipt.Key) error
 	AdoptEffects(context.Context) ([]ledger.Effect, error)
 	OwnOpenEffects(context.Context) ([]ledger.Effect, error)
+}
+
+// ReceiptReleaser releases a claimed request receipt when an effect gives up its reservation.
+type ReceiptReleaser interface {
+	ReleaseReceipt(context.Context, receipt.Key) error
+}
+
+// EffectStore is the durable effect and receipt boundary.
+type EffectStore struct {
+	Outbox   EffectOutbox
+	Receipts ReceiptReleaser
 }
 
 // Handler describes one kind of effect. Idempotent effects can inspect prior work before retry.
@@ -191,19 +201,19 @@ func (s *Service[R]) run(ctx context.Context, store EffectStore, hooks EffectHoo
 	defer s.Release(id)
 	run, cancel := EffectContext(ctx)
 	defer cancel()
-	if store == nil {
+	if store.Outbox == nil {
 		return Result{Err: ErrOutboxStoreUnavailable}, ErrOutboxStoreUnavailable
 	}
 	var e ledger.Effect
 	startedNow := true
 	if pendingOnly {
-		if ps, ok := store.(pendingEffectStarter); ok {
+		if ps, ok := store.Outbox.(pendingEffectStarter); ok {
 			e, startedNow, err = ps.StartPendingEffect(run, id)
 		} else {
-			e, err = store.StartEffect(run, id)
+			e, err = store.Outbox.StartEffect(run, id)
 		}
 	} else {
-		e, err = store.StartEffect(run, id)
+		e, err = store.Outbox.StartEffect(run, id)
 	}
 	if err != nil {
 		return Result{Err: err}, err
@@ -250,18 +260,18 @@ func (s *Service[R]) Finish(ctx context.Context, store EffectStore, hooks Effect
 	defer cancel()
 	handled, err := hooks.Finish(rec, e, res, answer)
 	if !handled {
-		if store == nil {
+		if store.Outbox == nil {
 			err = ErrOutboxStoreUnavailable
 		} else {
-			err = store.FinishEffect(rec, e.ID, res.State, res.Outcome, res.Events, answer)
+			err = store.Outbox.FinishEffect(rec, e.ID, res.State, res.Outcome, res.Events, answer)
 		}
 	}
 
 	if err == nil && res.Release && e.Receipt != nil {
-		if store == nil {
+		if store.Receipts == nil {
 			err = ErrOutboxStoreUnavailable
 		} else {
-			err = store.ReleaseReceipt(rec, *e.Receipt)
+			err = store.Receipts.ReleaseReceipt(rec, *e.Receipt)
 		}
 	}
 	if err != nil {
@@ -286,8 +296,11 @@ func (s *Service[R]) RunRecorded(ctx context.Context, store EffectStore, hooks E
 }
 
 func (s *Service[R]) CollectRecoverable(ctx context.Context, store EffectStore, clock func() time.Time) (adopted, unattended []ledger.Effect) {
+	if store.Outbox == nil {
+		return nil, nil
+	}
 	var err error
-	adopted, err = store.AdoptEffects(ctx)
+	adopted, err = store.Outbox.AdoptEffects(ctx)
 	if err != nil {
 		log.Printf("orchestrator: unfinished effects could not be read: %v", err)
 	}
@@ -311,7 +324,10 @@ func (s *Service[R]) CollectRecoverable(ctx context.Context, store EffectStore, 
 // unattended is this handle's own open effects that nothing in this process is
 // holding and that are past the age at which "unheld" stops being a race.
 func (s *Service[R]) unattended(ctx context.Context, store EffectStore, clock func() time.Time) []ledger.Effect {
-	own, err := store.OwnOpenEffects(ctx)
+	if store.Outbox == nil {
+		return nil
+	}
+	own, err := store.Outbox.OwnOpenEffects(ctx)
 	if err != nil {
 		log.Printf("orchestrator: this broker's own unfinished effects could not be read: %v", err)
 		return nil

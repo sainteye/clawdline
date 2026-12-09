@@ -182,7 +182,7 @@ func (m *brokerMachine) openWaitCount() int {
 
 func (m *brokerMachine) checkCoordination() {
 	m.t.Helper()
-	all, err := m.broker.Store.Leases(m.ctx)
+	all, err := m.broker.Store.Coord.Leases(m.ctx)
 	m.must(err)
 	want := m.lease
 	if want.holder == "" && len(want.queue) == 0 {

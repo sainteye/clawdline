@@ -262,7 +262,8 @@ func machineCount(occurred bool) int {
 }
 
 type machineAdmissionBarrier struct {
-	brokerstate.BrokerStorePort
+	brokerstate.BrokerTaskRepository
+	brokerstate.BrokerOutboxRepository
 	firstID   string
 	atWrite   chan struct{}
 	resume    chan struct{}
@@ -273,7 +274,7 @@ type machineAdmissionBarrier struct {
 
 func (s *machineAdmissionBarrier) CreateBrokerTaskTx(ctx context.Context, row ledger.BrokerRow, events []ledger.Event, effects []ledger.Effect, also func(ports.BrokerTaskTx) error) ([]int64, error) {
 	if row.ID != s.firstID {
-		return s.BrokerStorePort.CreateBrokerTaskTx(ctx, row, events, effects, also)
+		return s.BrokerTaskRepository.CreateBrokerTaskTx(ctx, row, events, effects, also)
 	}
 	close(s.atWrite)
 	select {
@@ -281,7 +282,7 @@ func (s *machineAdmissionBarrier) CreateBrokerTaskTx(ctx context.Context, row le
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	ids, err := s.BrokerStorePort.CreateBrokerTaskTx(ctx, row, events, effects, also)
+	ids, err := s.BrokerTaskRepository.CreateBrokerTaskTx(ctx, row, events, effects, also)
 	s.committed.Store(err == nil)
 	return ids, err
 }
@@ -292,14 +293,14 @@ func (s *machineAdmissionBarrier) Owner() string {
 		s.planOnce.Do(func() { close(s.planned) })
 	default:
 	}
-	return s.BrokerStorePort.Owner()
+	return s.BrokerOutboxRepository.Owner()
 }
 
 func (s *machineAdmissionBarrier) BrokerTasksInState(ctx context.Context, states []string) ([]ledger.BrokerRow, error) {
 	if _, contender := ctx.(*machineAdmissionContext); contender && !s.committed.Load() {
 		return nil, errors.New("contender read live tasks before the first admission committed")
 	}
-	return s.BrokerStorePort.BrokerTasksInState(ctx, states)
+	return s.BrokerTaskRepository.BrokerTasksInState(ctx, states)
 }
 
 // Observe the contender's cancellation channel after it completes planning.
@@ -324,11 +325,17 @@ func concurrentAdmissions[R any](m *brokerMachine, firstID string, first, second
 	t := m.t
 	t.Helper()
 	barrier := &machineAdmissionBarrier{
-		BrokerStorePort: m.broker.Store, firstID: firstID,
-		atWrite: make(chan struct{}), resume: make(chan struct{}), planned: make(chan struct{}),
+		BrokerTaskRepository:   m.broker.Store.Tasks,
+		BrokerOutboxRepository: m.broker.Store.Outbox,
+		firstID:                firstID,
+		atWrite:                make(chan struct{}), resume: make(chan struct{}), planned: make(chan struct{}),
 	}
-	m.broker.Store = barrier
-	defer func() { m.broker.Store = barrier.BrokerStorePort }()
+	m.broker.Store.Tasks = barrier
+	m.broker.Store.Outbox = barrier
+	defer func() {
+		m.broker.Store.Tasks = barrier.BrokerTaskRepository
+		m.broker.Store.Outbox = barrier.BrokerOutboxRepository
+	}()
 
 	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
 	var running sync.WaitGroup

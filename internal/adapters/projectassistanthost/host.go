@@ -252,12 +252,12 @@ func (h *Host) makeService(ctx context.Context) error {
 		return nil
 	}
 	st := featurestore.New(h.o.Database).WithReader(h.o.Reader)
-	if h.o.Broker.Store != nil {
+	if h.o.Broker.Store != nil && h.o.Broker.Store.Outbox != nil {
 		st.PersonIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, msg pa.Message, reply bool) error {
-			return botsvc.BotPersonMessageIntent(ctx, h.o.Broker.Store, tx, bot, msg, reply, orchestrator.MaxBotDecisionPushRunes)
+			return botsvc.BotPersonMessageIntent(ctx, h.o.Broker.Store.Outbox, tx, bot, msg, reply, orchestrator.MaxBotDecisionPushRunes)
 		}
 		st.DecisionIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, conversation string, offer pa.PermissionOffer) error {
-			return botsvc.BotDecisionIntent(ctx, h.o.Broker.Store, tx, bot, conversation, offer, orchestrator.MaxBotDecisionPushRunes)
+			return botsvc.BotDecisionIntent(ctx, h.o.Broker.Store.Outbox, tx, bot, conversation, offer, orchestrator.MaxBotDecisionPushRunes)
 		}
 	}
 	views := h.o.ReadViews

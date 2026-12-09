@@ -129,7 +129,7 @@ func (b *Service) cancelCaller(ctx context.Context, r brokerstate.Record, c Canc
 	}
 	conversation, bound := strings.TrimSpace(c.SessionID), false
 	if c.Capability != "" {
-		actor, ok, err := b.tasks.Store.AuthenticateSquadActor(ctx, c.Capability)
+		actor, ok, err := b.tasks.Store.Launches.AuthenticateSquadActor(ctx, c.Capability)
 		if err != nil {
 			return "", "", model.Refuse(http.StatusServiceUnavailable, "store_unavailable",
 				"The calling Session's capability could not be checked.")
@@ -165,7 +165,7 @@ func (b *Service) cancelCaller(ctx context.Context, r brokerstate.Record, c Canc
 				"may cancel it.", map[string]any{"root_session": root})
 	}
 	if !bound {
-		_, _, hasSnapshot, err := b.tasks.Store.SquadSnapshotForConversation(ctx, root)
+		_, _, hasSnapshot, err := b.tasks.Store.Launches.SquadSnapshotForConversation(ctx, root)
 		if err != nil {
 			return "", "", model.Refuse(http.StatusServiceUnavailable, "store_unavailable",
 				"Whether the root Session carries a squad capability could not be checked.")

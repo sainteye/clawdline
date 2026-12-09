@@ -134,7 +134,7 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: g},
 			Clock:     func() time.Time { return now },
 		},
@@ -223,7 +223,7 @@ func TestReclaimMergedTaskBranchesPreservesBranchWhenTargetRewindsBeforeDelete(t
 	}
 	b := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     store.NewBrokerStore(st),
+			Store:     newTestStoreRepos(st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: hookedGit},
 			Clock:     func() time.Time { return now },
 		},
