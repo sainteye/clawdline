@@ -30,7 +30,7 @@ queues, change pairing, infer why a machine is offline, or add sleep prevention.
 observations are not offline command delivery: no queued user control payloads enter telemetry.
 Normal work remains independent of monitoring availability and telemetry budgets.
 
-The single-machine open-source product gets local health, journal, watchdog, query and evidence
+The single-machine product gets local health, journal, watchdog, query and evidence
 export. Cloud adds remote history, independent service observations and the cross-source view.
 Service-operator administration and an account owner's paired-machine diagnostics are separate
 permissions, even when the same person holds both. Existing business administration stays intact.

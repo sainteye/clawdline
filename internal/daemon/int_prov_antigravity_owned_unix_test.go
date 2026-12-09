@@ -133,6 +133,19 @@ func TestOwnedHTTPPeer(t *testing.T) {
 			}
 			result = map[string]any{"configOptions": config()}
 		case "session/prompt":
+			data, _ := json.Marshal(req.Params.Prompt)
+			// Quota refreshes use a separate worker and must leave the foreground prompt receipt alone.
+			if len(req.Params.Prompt) == 1 && req.Params.Prompt[0].Text == "/usage" {
+				if err := os.WriteFile(filepath.Join(peerDir, "last-quota-prompt.json"), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				f, _ := os.OpenFile(filepath.Join(peerDir, "usage"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+				f.WriteString("usage\n")
+				f.Close()
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "synthetic-http-native", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "### Quota Limits\n- **Gemini Models**\n  - **Weekly Limit Remaining:** 62% remaining (resets Oct 29, 2026, 07:51 UTC)\n- **Claude and GPT models**\n  - **Weekly Limit Remaining:** 9% remaining\n- **Gemini 4 Argon**\n  - **Gemini 4 Argon Weekly Limit:** 0% remaining (resets Nov 6, 2026, 02:00 UTC)"}}}})
+				result = map[string]string{"stopReason": "end_turn"}
+				break
+			}
 			if os.Getenv("CLW_HTTP_TOOLS") == "yes" {
 				for _, update := range []map[string]any{
 					{"sessionUpdate": "tool_call", "toolCallId": "read-fixture", "title": "Running view_file", "kind": "read", "status": "in_progress", "locations": []map[string]any{{"path": "/workspace/example.go", "line": 11}}},
@@ -145,7 +158,6 @@ func TestOwnedHTTPPeer(t *testing.T) {
 				interruptedPrompt = append(json.RawMessage(nil), req.ID...)
 				continue
 			}
-			data, _ := json.Marshal(req.Params.Prompt)
 			// Prompt readers use this file as the receipt that the native tool
 			// environment is ready. Publish it atomically after its capability.
 			if err := os.WriteFile(filepath.Join(peerDir, "last-capability-path"), []byte(os.Getenv("CLAWDLINE_SQUAD_CAPABILITY_FILE")), 0600); err != nil {
@@ -172,14 +184,7 @@ func TestOwnedHTTPPeer(t *testing.T) {
 				result = map[string]string{"stopReason": "end_turn"}
 				break
 			}
-			if len(req.Params.Prompt) == 1 && req.Params.Prompt[0].Text == "/usage" {
-				f, _ := os.OpenFile(filepath.Join(peerDir, "usage"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-				f.WriteString("usage\n")
-				f.Close()
-				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "synthetic-http-native", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "### Quota Limits\n- **Gemini Models**\n  - **Weekly Limit Remaining:** 62% remaining (resets Oct 29, 2026, 07:51 UTC)\n- **Claude and GPT models**\n  - **Weekly Limit Remaining:** 9% remaining\n- **Gemini 4 Argon**\n  - **Gemini 4 Argon Weekly Limit:** 0% remaining (resets Nov 6, 2026, 02:00 UTC)"}}}})
-				result = map[string]string{"stopReason": "end_turn"}
-				break
-			}
+
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "synthetic-http-native", "update": map[string]any{"sessionUpdate": "usage_update", "used": 12, "size": 100}}})
 			reply := "synthetic HTTP reply"
 			if raw, err := os.ReadFile(filepath.Join(peerDir, "reply-text")); err == nil {
@@ -766,7 +771,10 @@ func TestNativeGeminiAccountQuotaReachesFooterWithoutAUserConversation(t *testin
 	if err != nil || len(inv.Sessions) != 0 {
 		t.Fatalf("quota created a visible Session: %+v %v", inv, err)
 	}
-	rawPrompt, err := os.ReadFile(filepath.Join(root, "last-prompt.json"))
+	if _, err := os.Stat(filepath.Join(root, "last-prompt.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("quota created a foreground prompt receipt: %v", err)
+	}
+	rawPrompt, err := os.ReadFile(filepath.Join(root, "last-quota-prompt.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

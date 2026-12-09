@@ -22,48 +22,6 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-type uuidSessionProvider struct {
-	base app.Provider
-	ids  chan string
-}
-
-func (p *uuidSessionProvider) Capabilities(ctx context.Context, b pa.Bot) (pa.Capabilities, error) {
-	return p.base.Capabilities(ctx, b)
-}
-
-func (p *uuidSessionProvider) Open(ctx context.Context, q app.OpenRequest, emit func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
-	s, err := p.base.Open(ctx, q, emit)
-	if err != nil {
-		return nil, err
-	}
-	id := q.Binding.NativeSessionID
-	if !q.Resume || id == "" {
-		id = dispatchsvc.NewUUID()
-	}
-	p.ids <- id
-	return &uuidProviderSession{ProviderSession: s, id: id}, nil
-}
-
-type uuidProviderSession struct {
-	app.ProviderSession
-	id string
-}
-
-func (s *uuidProviderSession) SessionID() string { return s.id }
-
-func installUUIDProvider(f *hostFixture) chan string {
-	ids := make(chan string, 16)
-	base := f.o.Provider
-	f.o.Provider = func() (app.Provider, error) {
-		p, err := base()
-		if err != nil {
-			return nil, err
-		}
-		return &uuidSessionProvider{base: p, ids: ids}, nil
-	}
-	return ids
-}
-
 func bindHostBotAgent(f *hostFixture) {
 	f.o.Broker.Bots.BotHost = &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{
 		OnBotAgent: func(_ context.Context, conversationID string) (botsvc.BotCaller, bool) {

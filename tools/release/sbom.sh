@@ -20,7 +20,7 @@
 #                     source pins): what the build was given, not proof that
 #                     every listed package ended up in the minified bundle
 #
-# Both commands read web/package-lock.json and tools/release/tmux/sources.sh
+# Both commands read LICENSE, web/package-lock.json and tools/release/tmux/sources.sh
 # at the manifest's commit, never this checkout's copies, so they
 # run in a checkout that has that commit. Node and Go are the only tools used.
 set -euo pipefail
@@ -38,6 +38,7 @@ trap 's=$?; rm -rf -- "$work"; if [ "$finished" != 1 ] && [ "$s" = 0 ]; then exi
 commit=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1])).commit||"")' "$dir/manifest.json")
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "sbom: manifest.json names no commit" >&2; exit 1; }
 git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "sbom: commit $commit is not in this checkout; fetch it first" >&2; exit 1; }
+git show "$commit:LICENSE" >"$work/LICENSE"
 git show "$commit:web/package-lock.json" >"$work/package-lock.json"
 # The tmux pins are the commit's too, not this checkout's: a release built
 # before a pin moved still names the pins it was built with. They are read as
@@ -64,6 +65,12 @@ const sha256 = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).dig
 const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json")));
 const lock = JSON.parse(fs.readFileSync(path.join(work, "package-lock.json")));
 const lockSHA = sha256(path.join(work, "package-lock.json"));
+const licenseFile = path.join(work, "LICENSE");
+const polyform = fs.readFileSync(licenseFile, "utf8").startsWith("# PolyForm Noncommercial License 1.0.0\n");
+const projectLicense = polyform ? "PolyForm-Noncommercial-1.0.0" : "NOASSERTION";
+if ((lock.packages?.console?.license || "NOASSERTION") !== projectLicense) {
+  fail("the console lockfile's license does not match the manifest commit's Clawdline LICENSE");
+}
 const env = process.env;
 const pins = {
   tmux: { version: env.TMUX_VERSION, url: env.TMUX_URL, sha256: env.TMUX_SHA256, license: "ISC" },
@@ -141,6 +148,13 @@ function npmPackages() {
 
 function generate(a) {
   const root = unpack(a.name), what = inspect(root);
+  if (projectLicense !== "NOASSERTION") {
+    const licensePath = a.kind === "app" ? "Clawdline Next.app/Contents/Resources/LICENSE" : "LICENSE";
+    const notice = what.files.find((file) => file.rel === licensePath);
+    if (!notice || notice.link || notice.sha256 !== sha256(licenseFile)) {
+      fail(`${a.name} does not carry the manifest commit's Clawdline LICENSE at ${licensePath}`);
+    }
+  }
   const doc = {
     spdxVersion: "SPDX-2.3", dataLicense: "CC0-1.0", SPDXID: "SPDXRef-DOCUMENT",
     name: a.name,
@@ -169,7 +183,7 @@ function generate(a) {
     const m = b.info;
     const mainID = add({ SPDXID: id("Go-main-" + b.rel), name: m.main, versionInfo: m.vcs || "NOASSERTION", downloadLocation: "https://github.com/sainteye/clawdline",
       filesAnalyzed: false, summary: "artifact-content", comment: `Go main module of ./${b.rel}, ${m.go}, vcs.modified=${m.modified || "unknown"}`,
-      licenseConcluded: "NOASSERTION", licenseDeclared: "NOASSERTION", copyrightText: "NOASSERTION" });
+      licenseConcluded: "NOASSERTION", licenseDeclared: m.main === "github.com/sainteye/clawdline" ? projectLicense : "NOASSERTION", copyrightText: "NOASSERTION" });
     rel(fileID(b.rel), "GENERATED_FROM", mainID);
     for (const d of m.deps) {
       const did = add({ SPDXID: id(`Go-${d.path}@${d.version}`), name: d.path, versionInfo: d.version, downloadLocation: "NOASSERTION",
@@ -207,7 +221,7 @@ function generate(a) {
     const cid = add({ SPDXID: "SPDXRef-Console", name: "@clawdline/console", versionInfo: manifest.commit, downloadLocation: "https://github.com/sainteye/clawdline",
       filesAnalyzed: false, summary: "source-inventory", checksums: [{ algorithm: "SHA256", checksumValue: lockSHA }],
       comment: "the local console bundle; checksum is of web/package-lock.json at the commit. Runtime packages are the lockfile's non-dev entries, build packages its dev entries; neither list was traced module by module into the minified bundle.",
-      licenseConcluded: "NOASSERTION", licenseDeclared: "NOASSERTION", copyrightText: "NOASSERTION" });
+      licenseConcluded: "NOASSERTION", licenseDeclared: projectLicense, copyrightText: "NOASSERTION" });
     rel(archiveID, "CONTAINS", cid);
     for (const p of npmPackages()) {
       const pid = add({ SPDXID: id(`npm-${p.name}@${p.version}`), name: p.name, versionInfo: p.version, downloadLocation: p.resolved,

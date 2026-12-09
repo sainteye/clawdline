@@ -33,6 +33,11 @@ expect_fail() {
 . tools/release/tmux/sources.sh
 version=v0.0.0-test.1
 commit=$(git rev-parse HEAD)
+project_license=NOASSERTION
+license_heading=$(git show "$commit:LICENSE" | sed -n '1p')
+if [ "$license_heading" = '# PolyForm Noncommercial License 1.0.0' ]; then
+  project_license=PolyForm-Noncommercial-1.0.0
+fi
 committed_at=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "$commit")
 gobin="$(go env GOROOT)/bin/gofmt" # any Go binary carries the build information an SBOM reads
 
@@ -42,6 +47,7 @@ make_release() {
   local d=$1 stage="$work/stage.$RANDOM"
   mkdir -p "$d" "$stage/dist/assets" "$stage/libexec" "$stage/licenses"
   cp "$gobin" "$stage/clawdline"
+  git show "$commit:LICENSE" >"$stage/LICENSE"
   printf 'console.log(1)\n' >"$stage/dist/assets/main-abc.js"
   printf '{"stamp":"%s","committed_at":"%s","version":"%s"}\n' "$commit" "$committed_at" "$version" >"$stage/dist/BUILD.json"
   printf '#!/bin/sh\n' >"$stage/libexec/tmux"
@@ -81,8 +87,33 @@ const d = JSON.parse(require("fs").readFileSync(process.argv[1]));
 const has = (s) => d.packages.some((p) => p.summary === s);
 if (!has("artifact-content") || !has("source-inventory")) process.exit(1);
 if (!d.packages.some((p) => p.name === "tmux") || !d.packages.some((p) => p.name === "ncurses")) process.exit(1);
-if (!d.packages.some((p) => p.SPDXID === "SPDXRef-Console")) process.exit(1);
-' "$good/clawdline_${version}_linux_amd64.tar.gz.spdx.json" && ok "the SBOM separates artifact content from source inventory and names tmux, ncurses and the console" || bad "SBOM content"
+if (!d.packages.some((p) => p.SPDXID === "SPDXRef-Console" && p.licenseDeclared === process.argv[2])) process.exit(1);
+if (!d.packages.some((p) => p.name === "utf8proc" && p.licenseDeclared === "MIT")) process.exit(1);
+' "$good/clawdline_${version}_linux_amd64.tar.gz.spdx.json" "$project_license" && ok "the SBOM separates source inventory and preserves the console and utf8proc licenses" || bad "SBOM content"
+
+if [ "$project_license" != NOASSERTION ]; then
+  d="$work/missing-license"; cp -R "$good" "$d"
+  mkdir "$work/relicense"
+  tar -xzf "$d/clawdline_${version}_linux_amd64.tar.gz" -C "$work/relicense"
+  rm "$work/relicense/LICENSE"
+  COPYFILE_DISABLE=1 tar -C "$work/relicense" -czf "$d/clawdline_${version}_linux_amd64.tar.gz" .
+  refresh_manifest "$d"
+  expect_fail "an archive without the project license fails" "does not carry the manifest commit's Clawdline LICENSE" tools/release/sbom.sh verify "$d"
+
+  d="$work/app-license"
+  app_stage="$work/app-license-stage"
+  app_resources="$app_stage/Clawdline Next.app/Contents/Resources"
+  app_archive="Clawdline-${version}-macos-arm64.tar.gz"
+  mkdir -p "$d" "$app_resources"
+  git show "$commit:LICENSE" >"$app_stage/LICENSE"
+  COPYFILE_DISABLE=1 tar -C "$app_stage" -czf "$d/$app_archive" .
+  refresh_manifest "$d"
+  expect_fail "a macOS archive with a license outside the app fails" "Clawdline LICENSE at Clawdline Next.app/Contents/Resources/LICENSE" tools/release/sbom.sh generate "$d"
+  mv "$app_stage/LICENSE" "$app_resources/LICENSE"
+  COPYFILE_DISABLE=1 tar -C "$app_stage" -czf "$d/$app_archive" .
+  refresh_manifest "$d"
+  expect_ok "a macOS archive with the license inside the app passes" tools/release/sbom.sh generate "$d"
+fi
 
 d="$work/no-sbom"; cp -R "$good" "$d"; rm "$d"/*.spdx.json
 expect_fail "a missing SBOM fails" 'has no .*\.spdx\.json' tools/release/sbom.sh verify "$d"
@@ -126,6 +157,22 @@ go run ./tools/release manifest -version "$version" -commit "$moved" -committed-
   -channel beta -base-url "http://127.0.0.1:1/$version" "$d" >/dev/null
 "$pinclone/tools/release/sbom.sh" generate "$d" >/dev/null
 expect_fail "an archive whose tmux is not its commit's pinned tmux fails" 'does not name the pinned tmux 9\.9z' "$pinclone/tools/release/sbom.sh" verify "$d"
+if [ "$project_license" != NOASSERTION ]; then
+  git show "$commit:web/package-lock.json" | node -e '
+const lock = JSON.parse(require("fs").readFileSync(0));
+delete lock.packages.console.license;
+console.log(JSON.stringify(lock));' >"$work/lock-without-license.json"
+  unlabelled=$(cd "$pinclone" && export GIT_INDEX_FILE="$work/license-index" && git read-tree "$commit" &&
+    git update-index --add --cacheinfo "100644,$(git hash-object -w "$work/lock-without-license.json"),web/package-lock.json" &&
+    GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid \
+      git commit-tree -p "$commit" -m "remove console license metadata" "$(git write-tree)")
+  d="$work/unlabelled-console"; cp -R "$good" "$d"
+  rm -f "$d/manifest.json" "$d/SHA256SUMS" "$d"/*.spdx.json
+  (cd "$d" && shasum -a 256 ./*.tar.gz | sed 's# \./# #' >SHA256SUMS)
+  go run ./tools/release manifest -version "$version" -commit "$unlabelled" -committed-at "$committed_at" \
+    -channel beta -base-url "http://127.0.0.1:1/$version" "$d" >/dev/null
+  expect_fail "omitting the console license from its lockfile fails" "console lockfile's license does not match" "$pinclone/tools/release/sbom.sh" generate "$d"
+fi
 rm -rf "$pinclone"
 
 echo "== provenance (stub gh)"
