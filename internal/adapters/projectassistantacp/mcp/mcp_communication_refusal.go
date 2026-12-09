@@ -5,8 +5,10 @@ import pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 func communicationRefusal(code, field string) (reason, next string) {
 	switch field {
 	case "work_checkout_dirty":
-		return "The checkout still has uncommitted changes. / 工作目錄仍有未提交的變更。", "Ask the worker to preserve the changes and leave a clean checkout before retrying close. / 請工作階段先保留變更並整理工作目錄，再重試關閉。"
-	case "work_landing_pending", "work_commit_not_on_target", "worktree_unlanded", "work_branch_moved", "work_checkout_head_changed":
+		return "The Project checkout has uncommitted changes or an unfinished Git operation. / 專案工作目錄有未提交的變更，或有尚未完成的 Git 操作。", "Ask the worker to preserve the changes and finish any Git operation so the Project checkout is clean, then retry close. / 請工作階段保留變更並完成進行中的 Git 操作，確認專案工作目錄乾淨後再重試關閉。"
+	case "work_commit_not_on_target":
+		return "The Project's integration branch is missing a commit from this work. / 專案的整合分支缺少這次工作的提交。", "Check the Project commits and landing in work_status, finish integration, then retry close. / 請用 work_status 核對專案的提交與落地狀態，完成整合後再重試關閉。"
+	case "work_landing_pending", "worktree_unlanded", "work_branch_moved", "work_checkout_head_changed":
 		return "The current work has not been proved on the integration branch. / 尚未證明目前的成果已合併到目標分支。", "Check the current commits and landing in work_status, finish integration, then retry close. / 請查 work_status 核對提交和落地狀態，完成整合後再重試關閉。"
 	case "work_report_keep":
 		return "The current report does not mark the Session ready to close. / 目前回報未標記為可關閉。", "If it can close, ask the worker to update its report with clawdline session report --summary \"Ready to close.\" --close ready. A Bot child also needs its --task-dir and --close-revision from message_work. / 若已可關閉，請用上述指令更新回報。Bot 子任務另需附上 message_work 指示的 --task-dir 和 --close-revision。"
@@ -20,7 +22,11 @@ func communicationRefusal(code, field string) (reason, next string) {
 		return "A person may be viewing this Session. / 可能有人正在查看工作階段。", "Wait until viewing ends and close again. / 等對方看完後再關閉。"
 	case "work_report_dispatcher_pending", "work_review_pending":
 		return "The dispatcher has not received or reviewed the current delivery. / 派工者尚未收到或覆核這一份交付。", "Check work_status after the report reaches the dispatcher. / 等派工者收到回報後，再查看 work_status。"
-	case "root_closeability", "work_task_changed", "work_report_changed_or_in_grace", "close_not_proven", "work_report_execution_unknown", "work_checkout_unknown", "work_landing_unknown", "work_landing_unreadable", "work_branch_unreadable":
+	case "work_checkout_unknown":
+		return "The close audit could not verify which repository owns a checkout or whether the Project checkout is clean. / 關閉稽核無法確認工作目錄屬於哪個儲存庫，或無法確認專案工作目錄是否乾淨。", "Ask the worker to check the assigned Project checkout and any checkout named in the report, then retry close. / 請工作階段檢查指派的專案工作目錄和回報列出的工作目錄，再重試關閉。"
+	case "work_landing_unreadable":
+		return "The close audit could not verify the Project's landing records or integration branch history. / 關閉稽核無法核對專案的落地紀錄或整合分支的提交歷史。", "Check the landing in work_status and ask the worker to verify that the Project's primary branch is readable and contains its delivery commits, then retry close. / 請用 work_status 查看落地狀態，請工作階段確認專案的主要分支可讀，且包含這次交付的提交，再重試關閉。"
+	case "root_closeability", "work_task_changed", "work_report_changed_or_in_grace", "close_not_proven", "work_report_execution_unknown", "work_landing_unknown", "work_branch_unreadable":
 		return "Current Session or Git evidence could not be verified. / 無法核對目前的工作階段或 Git 紀錄。", "Read work_status and verify the current report and checkout before retrying. / 請查看 work_status，核對回報與工作目錄後再重試。"
 	case "work_owner", "work_snapshot", "work_projection", "work_bot":
 		return "This Bot cannot access that work from its current conversation or Project. / 這個 Bot 無法從目前對話或專案存取該工作。", "Use the task ID in its dispatching Bot's chat. / 請在派工 Bot 的對話中使用這個任務 ID。"

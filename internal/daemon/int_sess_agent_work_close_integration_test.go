@@ -528,81 +528,147 @@ func TestIntSessWorkAutoCloseGitCost(t *testing.T) {
 	}
 }
 
-func TestIntSessWorkAutoCloseReadOnlyRootClosesWithoutLandedCommit(t *testing.T) {
+func TestIntSessBotRootCloseUsesProjectGit(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		useWT     bool
-		mutate    func(*testing.T, string)
-		wantClose int
-		wantCode  string
+		name          string
+		externalCWD   bool
+		externalProof string
+		projectWT     bool
+		projectProof  bool
+		dirty         bool
+		wantCode      string
 	}{
-		{name: "clean no-change investigation closes", wantClose: 1, wantCode: "landed_and_safe"},
-		{name: "dirty checkout stays open", mutate: func(t *testing.T, repo string) {
-			if err := os.WriteFile(filepath.Join(repo, "uncommitted.txt"), []byte("keep\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}, wantClose: 0, wantCode: "work_checkout_dirty"},
-		{name: "unmerged worktree commit stays open", useWT: true, wantClose: 0, wantCode: "work_commit_not_on_target"},
+		{name: "no changes or landing proof"},
+		{name: "other repository working directory without landing proof", externalCWD: true},
+		{name: "other repository structured evidence", externalProof: "evidence"},
+		{name: "other repository explicit landing", externalCWD: true, externalProof: "landing"},
+		{name: "dirty Project checkout", externalCWD: true, externalProof: "evidence", dirty: true, wantCode: "work_checkout_dirty"},
+		{name: "unmerged Project worktree", externalProof: "evidence", projectWT: true, wantCode: "work_commit_not_on_target"},
+		{name: "unmerged assigned worktree while in another repository", externalCWD: true, projectWT: true, wantCode: "work_commit_not_on_target"},
+		{name: "unmerged Project worktree named in the report", projectProof: true, wantCode: "work_commit_not_on_target"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, p, repo, w, _ := intSessAutoCloseFixture(t)
-			if tc.useWT {
-				p.s.CWD = w
-			} else {
-				p.s.CWD = repo
-			}
-			a := intSessBotRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000011")
-			if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
-				var r model.RootAssignment
-				if err := json.Unmarshal(o.Record, &r); err != nil {
-					return nil, nil, err
+		for _, how := range []string{"manual", "automatic"} {
+			t.Run(tc.name+"/"+how, func(t *testing.T) {
+				s, p, repo, w, _ := intSessAutoCloseFixture(t)
+				projectCheckout := repo
+				if tc.projectWT {
+					projectCheckout = w
 				}
-				r.ProjectDir = repo
-				r.BriefedAt = ownrecords.ProcessStart(p.s.PID).Unix()
-				o.Record, _ = json.Marshal(r)
-				return &o, nil, nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.broker.ReportSessionDeliveryWithClose(t.Context(), p.s.ID, "Investigated and confirmed duplicate; no code changes needed.", "", contract.BrokerSessionDeliveryLanding{}, session.ReportClose{Decision: "ready"}); err != nil {
-				t.Fatal(err)
-			}
-			events, err := s.store.LatestEvents(t.Context(), daemonports.SessionDeliveredEvent, []string{p.s.ID})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var report daemonports.WorkRootCloseReport
-			if err := json.Unmarshal(events[p.s.ID].Payload, &report); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
-				var assignment model.RootAssignment
-				if err := json.Unmarshal(o.Record, &assignment); err != nil {
-					return nil, nil, err
+				p.s.CWD = projectCheckout
+				const summary = "Finished the assigned work."
+				var proof contract.BrokerSessionDeliveryLanding
+				var evidence string
+				if tc.externalCWD || tc.externalProof != "" {
+					other := t.TempDir()
+					intSessAutoCloseGit(t, other, "init", "-b", "main")
+					intSessAutoCloseGit(t, other, "commit", "--allow-empty", "-m", "External base")
+					base := intSessAutoCloseGit(t, other, "rev-parse", "HEAD")
+					if err := os.WriteFile(filepath.Join(other, "delivery.txt"), []byte("delivered elsewhere\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					intSessAutoCloseGit(t, other, "add", "delivery.txt")
+					intSessAutoCloseGit(t, other, "commit", "-m", "External delivery")
+					head := intSessAutoCloseGit(t, other, "rev-parse", "HEAD")
+					if tc.externalCWD {
+						p.s.CWD = other
+					}
+					switch tc.externalProof {
+					case "landing":
+						proof = contract.BrokerSessionDeliveryLanding{Checkout: other, Commit: head}
+					case "evidence":
+						raw, err := json.Marshal(map[string]any{
+							"schema_version": 1, "summary": summary,
+							"baseline_sha256": strings.Repeat("a", 64), "manifest_sha256": strings.Repeat("b", 64),
+							"git_receipt": map[string]any{
+								"schemaVersion": 1, "ok": true, "root": other, "baselineHead": base,
+								"head": head, "commits": []string{head}, "ownedFiles": 1, "issues": []string{},
+							},
+						})
+						if err != nil {
+							t.Fatal(err)
+						}
+						evidence = string(raw)
+					}
 				}
-				assignment.BotOwner.DeliveryID = report.ID
-				assignment.BotOwner.DeliveryClose = report.Close
-				assignment.BotOwner.DeliveredAt = report.At
-				o.Record, _ = json.Marshal(assignment)
-				return &o, nil, nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if tc.mutate != nil {
-				tc.mutate(t, repo)
-			}
-			s.intSessSweeps().SweepAutoClose(t.Context(), time.Now().Add(intSessWorkAutoCloseIdleLimit), false)
-			if p.closeCalls != tc.wantClose {
-				t.Fatalf("close calls = %d, want %d", p.closeCalls, tc.wantClose)
-			}
-			kind := "session.auto_close_refused"
-			if tc.wantClose == 1 {
-				kind = "session.auto_closed"
-			}
-			if got := intSessAutoCloseReason(t, s, kind, p.s.ID); got != tc.wantCode {
-				t.Fatalf("reason = %q, want %q", got, tc.wantCode)
-			}
-		})
+				if tc.projectProof {
+					proof = contract.BrokerSessionDeliveryLanding{Checkout: w, Commit: intSessAutoCloseGit(t, w, "rev-parse", "HEAD")}
+				}
+				a := intSessBotRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000011")
+				handover := proposalstore.NewHandover(s.store.DB())
+				if _, err := handover.UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+					a.ProjectDir = projectCheckout
+					a.BriefedAt = ownrecords.ProcessStart(p.s.PID).Unix()
+					o.Record, _ = json.Marshal(a)
+					return &o, nil, nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.broker.ReportSessionDeliveryWithClose(t.Context(), p.s.ID, summary, evidence, proof, session.ReportClose{Decision: "ready"}); err != nil {
+					t.Fatal(err)
+				}
+				events, err := s.store.LatestEvents(t.Context(), daemonports.SessionDeliveredEvent, []string{p.s.ID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var report daemonports.WorkRootCloseReport
+				if err := json.Unmarshal(events[p.s.ID].Payload, &report); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := handover.UpdateOpened(t.Context(), ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+					var assignment model.RootAssignment
+					if err := json.Unmarshal(o.Record, &assignment); err != nil {
+						return nil, nil, err
+					}
+					assignment.BotOwner.DeliveryID = report.ID
+					assignment.BotOwner.DeliveryClose = report.Close
+					assignment.BotOwner.DeliveredAt = report.At
+					o.Record, _ = json.Marshal(assignment)
+					return &o, nil, nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if tc.dirty {
+					if err := os.WriteFile(filepath.Join(projectCheckout, "uncommitted.txt"), []byte("keep\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if how == "manual" {
+					s.broker.Bots.BotHost = &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{OnCloseBotRoot: s.sessionLifecycle.closeBotRoot}
+					actor := intSessExplicitCloseActor(t, s, projectCheckout, a.BotOwner.Fence)
+					_, err := s.broker.AssistantCloseWork(t.Context(), actor, a.ID, 0)
+					if tc.wantCode == "" {
+						if err != nil {
+							t.Fatalf("manual close failed: %v", err)
+						}
+					} else {
+						var refusal *pa.Failure
+						if !errors.As(err, &refusal) || refusal.Code != pa.ReadOnly || refusal.Field != tc.wantCode {
+							t.Fatalf("manual close = %+v, want pa_read_only with %s", err, tc.wantCode)
+						}
+					}
+				} else {
+					s.intSessSweeps().SweepAutoClose(t.Context(), time.Now().Add(intSessWorkAutoCloseIdleLimit), false)
+					kind, want := "session.auto_closed", "landed_and_safe"
+					if tc.wantCode != "" {
+						kind, want = "session.auto_close_refused", tc.wantCode
+					}
+					if got := intSessAutoCloseReason(t, s, kind, p.s.ID); got != want {
+						t.Fatalf("reason = %q, want %q (refusal = %q)", got, want, intSessAutoCloseReason(t, s, "session.auto_close_refused", p.s.ID))
+					}
+				}
+				stored, err := s.broker.RootAssignmentByID(t.Context(), a.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.wantCode != "" {
+					if p.closeCalls != 0 || stored.Closure != nil {
+						t.Fatalf("unsafe close calls = %d, receipt = %+v", p.closeCalls, stored.Closure)
+					}
+				} else if p.closeCalls != 1 || stored.Closure == nil || !stored.Closure.Safe || stored.Closure.Forced {
+					t.Fatalf("close calls = %d, receipt = %+v, want one safe close", p.closeCalls, stored.Closure)
+				}
+			})
+		}
 	}
 }
 
