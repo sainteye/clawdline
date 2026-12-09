@@ -34,9 +34,10 @@ const offer=(state:W.ProjectAssistantPermissionState="pending",answer=""):W.Proj
 async function load() {
   globalThis.document??={getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener:()=>{},createElement:()=>({style:{},setAttribute(){},appendChild(){},addEventListener(){}}),documentElement:{style:{},setAttribute(){},lang:"en"},body:{appendChild(){},classList:{add(){},remove(){},toggle(){},contains:()=>false}}} as never
   globalThis.location??=new URL("http://synthetic.invalid/") as never
-  const {outputFiles}=await build({stdin:{contents:'export {ChatRows} from "./ChatRows";export {DecisionCard,DecisionPointer,decisionsUnderCapsules,isMemoryProposal,MemoryProposalReceipt,memorySuggestionInChat} from "./DecisionCard";export {words} from "./words"',
+  const {outputFiles}=await build({stdin:{contents:'export {ChatRows} from "./ChatRows";export {DecisionCard,DecisionPointer,decisionsUnderCapsules,isMemoryProposal,MemoryProposalReceipt,memorySuggestionInChat} from "./DecisionCard";export {SecretHandoffCard} from "./SecretHandoffCard";export {words} from "./words"',
     resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
   const compiled={exports:{} as {ChatRows:typeof import("./ChatRows").ChatRows;DecisionCard:typeof import("./DecisionCard").DecisionCard;
+    SecretHandoffCard:typeof import("./SecretHandoffCard").SecretHandoffCard;
     isMemoryProposal:typeof import("./DecisionCard").isMemoryProposal;MemoryProposalReceipt:typeof import("./DecisionCard").MemoryProposalReceipt;
     memorySuggestionInChat:typeof import("./DecisionCard").memorySuggestionInChat;DecisionPointer:typeof import("./DecisionCard").DecisionPointer;decisionsUnderCapsules:typeof import("./DecisionCard").decisionsUnderCapsules;words:typeof import("./words").words}}
   new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
@@ -201,5 +202,43 @@ test("a pending question offers No need, which the person can press to close it"
     assert.match(html,new RegExp(`<button type="button" class="pa-decision-own pa-decision-dismiss" title="${w.decisionDismissText}"><span>${w.decisionDismiss}</span></button>`))
     const answered=renderToStaticMarkup(React.createElement(DecisionCard,{summary:summary("answered"),offer:offer("answered",w.decisionDismissText),enabled:true,onAnswer:async()=>{},askerName:"Beacon",w}))
     assert.ok(!answered.includes("pa-decision-dismiss"),"an answered question has nothing to close")
+  }
+})
+
+test("SecretHandoffCard renders dedicated input while pending and status text once resolved",async()=>{
+  const {SecretHandoffCard,words}=await load()
+  const baseSummary=(state:W.ProjectAssistantPermissionState="pending"):W.ProjectAssistantReadPermissionSummary=>({
+    ...summary(state),id:"10000000-0000-5000-8000-000000000001",title:"Cloud token",tool_kind:"secret_handoff",decision_kind:undefined,
+  })
+  const baseOffer=(state:W.ProjectAssistantPermissionState="pending",status=""):W.ProjectAssistantPermissionOffer=>({
+    ...offer(state),id:"10000000-0000-5000-8000-000000000001",kind:"secret_handoff",decision:undefined,options:[],
+    secret_handoff:{title:"Cloud token",label:"Provider API Token",reason:"Required to create the VM.",status},
+  })
+  for(const language of ["en","zh-Hant"]){
+    const w=words(language)
+    const pendingHtml=renderToStaticMarkup(React.createElement(SecretHandoffCard,{
+      summary:baseSummary("pending"),offer:baseOffer("pending"),enabled:true,supported:true,onSubmit:async()=>{},botName:"Beacon",w,
+    }))
+    assert.ok(pendingHtml.includes("Provider API Token"),"shows credential label")
+    assert.ok(pendingHtml.includes(w.secretHandoffSubmit),"shows submit button")
+    assert.ok(pendingHtml.includes(w.secretHandoffDecline),"shows decline button")
+    assert.ok(pendingHtml.includes("<textarea"),"renders dedicated secret textarea")
+
+    const receivedHtml=renderToStaticMarkup(React.createElement(SecretHandoffCard,{
+      summary:baseSummary("answered"),offer:baseOffer("answered","received"),enabled:true,supported:true,onSubmit:async()=>{},botName:"Beacon",w,
+    }))
+    assert.ok(receivedHtml.includes(w.secretHandoffReceived.replace("{name}","Beacon")),"shows received state")
+    assert.ok(!receivedHtml.includes("<textarea"),"hides textarea after submission")
+
+    const usedHtml=renderToStaticMarkup(React.createElement(SecretHandoffCard,{
+      summary:baseSummary("answered"),offer:baseOffer("answered","used"),enabled:true,supported:true,onSubmit:async()=>{},botName:"Beacon",w,
+    }))
+    assert.ok(usedHtml.includes(w.secretHandoffUsed),"shows used state")
+
+    const unsupportedHtml=renderToStaticMarkup(React.createElement(SecretHandoffCard,{
+      summary:baseSummary("pending"),offer:baseOffer("pending"),enabled:true,supported:false,onSubmit:async()=>{},botName:"Beacon",w,
+    }))
+    assert.ok(unsupportedHtml.includes(w.secretHandoffUnsupported),"explains upgrade requirement for older machines")
+    assert.ok(!unsupportedHtml.includes("<textarea"),"disables form when source does not support secret handoff")
   }
 })

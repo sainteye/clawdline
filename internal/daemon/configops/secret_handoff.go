@@ -108,23 +108,47 @@ func (s *Service) ClaimSecretHandoff(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	valid, _, target, terminal := s.secretHandoffNote(r.Context(), id)
-	if !valid || target != body.ConversationID || s.runtime.LiveSession == nil {
-		httptransport.WriteRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is not available to this Session.")
-		return
-	}
-	live, err := s.runtime.LiveSession(r.Context(), body.ConversationID)
-	if err != nil || live.ID != terminal {
-		httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_target_changed", "The target Session is no longer live at this terminal.")
-		return
-	}
-	value, err := s.secretHandoffs.Take(id, target)
-	if err != nil {
-		httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_unavailable", "The value was already claimed, expired, or has not arrived.")
-		return
-	}
-	if note, err := s.runtime.Store.Work.Workflow.HumanIntervention(r.Context(), id); err == nil {
-		if _, _, err = app.NewHumanInterventions(&s.runtime.Store.Work.Items, &s.runtime.Store.Work.Workflow).Update(r.Context(), id, target, "resolve", "Secret Handoff used", note.Version, receipt.Key{}, nil); err == nil {
-			s.secretHandoffs.ForgetClaim(id)
+	var value []byte
+	if valid {
+		if target != body.ConversationID || s.runtime.LiveSession == nil {
+			httptransport.WriteRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is not available to this Session.")
+			return
+		}
+		live, err := s.runtime.LiveSession(r.Context(), body.ConversationID)
+		if err != nil || live.ID != terminal {
+			httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_target_changed", "The target Session is no longer live at this terminal.")
+			return
+		}
+		value, err = s.secretHandoffs.Take(id, target)
+		if err != nil {
+			httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_unavailable", "The value was already claimed, expired, or has not arrived.")
+			return
+		}
+		if note, err := s.runtime.Store.Work.Workflow.HumanIntervention(r.Context(), id); err == nil {
+			if _, _, err = app.NewHumanInterventions(&s.runtime.Store.Work.Items, &s.runtime.Store.Work.Workflow).Update(r.Context(), id, target, "resolve", "Secret Handoff used", note.Version, receipt.Key{}, nil); err == nil {
+				s.secretHandoffs.ForgetClaim(id)
+			}
+		}
+	} else {
+		if s.runtime.ResolveBotSecret == nil {
+			httptransport.WriteRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is not available to this Session.")
+			return
+		}
+		scope, markUsed, status, code, detail := s.runtime.ResolveBotSecret(r.Context(), id, body.ConversationID)
+		if status != http.StatusOK {
+			httptransport.WriteRefusal(w, status, code, detail)
+			return
+		}
+		var err error
+		value, err = s.secretHandoffs.Take(id, scope)
+		if err != nil {
+			httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_unavailable", "The value was already claimed, expired, or has not arrived.")
+			return
+		}
+		if markUsed != nil {
+			if err := markUsed(r.Context()); err == nil {
+				s.secretHandoffs.ForgetClaim(id)
+			}
 		}
 	}
 	defer func() {
@@ -168,6 +192,11 @@ func deliverSecretHandoff(port int, nonce, value []byte) error {
 // SecretPending reports whether a Note has an unclaimed value.
 func (s *Service) SecretPending(id, conversation string) bool {
 	return s.secretHandoffs.Pending(id, conversation)
+}
+
+// SecretMemory returns the daemon's shared in-memory Secret Handoff store.
+func (s *Service) SecretMemory() *app.SecretHandoffs {
+	return s.secretHandoffs
 }
 
 // SecretUsage measures pending entries and the largest value in bytes.

@@ -201,7 +201,10 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		ReleaseStatus:   srv.integrations.releaseStatus,
 		CountCloudHook:  srv.CountCloudRoutineHook,
 	})
-	configs.BindRuntime(srv.configCloud.runtime(squadCore.Catalog))
+	bots.BindSecretHandoffs(configs.SecretMemory())
+	cfgRT := srv.configCloud.runtime(squadCore.Catalog)
+	cfgRT.ResolveBotSecret = bots.ResolveBotSecretHandoff
+	configs.BindRuntime(cfgRT)
 	sched.BindRuntime(srv.configCloud.scheduleRuntime())
 	workRT := srv.work.runtime()
 	workRT.Thumbnails = sess.ArtifactThumbnails()

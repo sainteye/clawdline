@@ -55,6 +55,7 @@ export const PROJECT_ASSISTANTS_INPUTS_API_LEVEL = 70
 export const PROJECT_ASSISTANTS_ROSTER_API_LEVEL = 71
 export const PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL = 69
 export const PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL = 146
+export const PROJECT_ASSISTANTS_SECRET_HANDOFF_API_LEVEL = 147
 export const PROJECT_ASSISTANTS_API_LEVEL = 60
 export const PROJECT_ASSISTANTS_VIEW_API_LEVEL = 61
 const PROJECT_ASSISTANTS_FOLLOW_API_LEVEL = 132
@@ -722,6 +723,8 @@ export class ProjectAssistantSourceClient implements SourceClient {
   canKeyProfiles(){try{this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_KEY_PROFILES_API_LEVEL);return true}catch{return false}}
   canFallbackProfiles(){return this.canKeyProfiles()}
   loginSecret(r:W.ProjectAssistantLoginProfileAction,value:string,signal:AbortSignal){const submission:W.ProjectAssistantLoginSecretSubmission={...r,target:r.target??"",value};return this.request<W.ProjectAssistantLoginProfileResponse>(endpoint(r.command.key,"/login-secret"),signal,submission,"POST",true,PROJECT_ASSISTANTS_KEY_PROFILES_API_LEVEL)}
+  canSecretHandoff(){try{this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_SECRET_HANDOFF_API_LEVEL);return true}catch{return false}}
+  secretHandoff(r:W.ProjectAssistantSecretHandoffSubmission,signal:AbortSignal){return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/secret-handoff"),signal,r,"POST",true,PROJECT_ASSISTANTS_SECRET_HANDOFF_API_LEVEL)}
   canLoginProfiles(){try{this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_LOGIN_API_LEVEL);return true}catch{return false}}
   loginProfiles(key:W.ProjectAssistantBotKey,conversation:string,agent:W.ProjectAssistantAgent,signal:AbortSignal){this.key(key);return this.request<W.ProjectAssistantLoginProfilesResponse>(endpoint(key,"/login-profiles")+query({machine_id:this.machineID,conversation_id:conversation,agent}),signal,undefined,"GET",true,PROJECT_ASSISTANTS_LOGIN_API_LEVEL)}
   loginProfileAction(r:W.ProjectAssistantLoginProfileAction,signal:AbortSignal){return this.request<W.ProjectAssistantLoginProfileResponse>(endpoint(r.command.key,"/login-profile"),signal,r,"POST",true,r.kind==="api_key"||r.action==="prepare-key"?PROJECT_ASSISTANTS_KEY_PROFILES_API_LEVEL:PROJECT_ASSISTANTS_LOGIN_API_LEVEL)}

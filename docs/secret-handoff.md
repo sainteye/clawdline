@@ -74,3 +74,30 @@ resubmission. Values are encrypted in a separate protected-file AES-GCM vault;
 this is not an operating-system keychain. See
 [Bot login capabilities](project-assistants-login-capabilities.md) for lifecycle,
 allowlists, refusal boundaries and synthetic verification limits.
+
+## Bot chat Secret Handoff
+
+A persistent Bot can request a one-time secret in its own main chat with the
+owned MCP tool `request_secret(label, reason, title?)` during a turn with user
+authority (v1 refuses peer-request workers, hidden Bots, routines, rooms, and
+network turns). The request is stored as a `PermissionOffer` with
+`kind: "secret_handoff"` and a deterministic UUID v5 ID, containing only
+non-secret metadata and lifecycle status.
+
+The console renders a dedicated `SecretHandoffCard` with an uncontrolled
+textarea and **Hand off securely** / **Decline** actions. Submissions travel
+exclusively through `POST /v1/project-assistants/{bot}/secret-handoff` (and
+Cloud E2EE word `project-assistants.secret-handoff`, API 147) with
+`Cache-Control: no-store` and a value-free operation receipt digest
+(`bot-secret-handoff-operation-v1`). The ordinary `/answer` route refuses
+`secret_handoff` offers.
+
+On submission, the daemon atomically commits the offer receipt, stores the value
+in the shared in-memory `SecretHandoffs` table scoped to that Bot's
+conversation (`15` minute TTL, wiped on restart or single claim), and wakes the
+Bot with a non-secret prompt naming the `handoff_id`. During its active
+main-chat turn, only that Bot can consume the value once through
+`clawdline secret run <handoff_id> -- <command> [args...]`, which routes
+through `ClaimSecretHandoff` and the existing 32-byte nonce loopback receiver.
+Dispatched Child or Root Sessions continue to use their own terminal Secret
+Handoff Notes.

@@ -27,7 +27,8 @@ type AgentCaller struct {
 	// conversation that owns the turn.
 	Outputs app.OutputTools
 	// work is the running turn's own tools; Dispatch reaches dispatch_work.
-	work NativeWork
+	work          NativeWork
+	resolveSecret func(context.Context, string) (string, func(context.Context) error, int, string, string)
 }
 
 // Dispatch is the running turn's dispatch_work with the request a
@@ -81,9 +82,18 @@ func (h *Host) registerAgent(id string, q app.OpenRequest, tools NativeWork, lif
 	alive := func() bool {
 		return !life.closed.Load() && (life.sealed == nil || life.sealed.Err() == nil)
 	}
-	c.entries[id] = agentEntry{life: life, caller: AgentCaller{Key: q.Bot.Key, Name: q.Bot.Name,
-		Assistant: string(agent), Directory: q.Directory, PeerRequest: tools.peerRequest,
-		Fence: fence, TurnID: tools.turnID, TurnAlive: alive, Outputs: tools, work: tools}}
+	h.mu.Lock()
+	st := h.store
+	h.mu.Unlock()
+	botKey := q.Bot.Key
+	peerReq := tools.peerRequest
+	clock := h.o.Clock
+	c.entries[id] = agentEntry{life: life, caller: AgentCaller{Key: botKey, Name: q.Bot.Name,
+		Assistant: string(agent), Directory: q.Directory, PeerRequest: peerReq,
+		Fence: fence, TurnID: tools.turnID, TurnAlive: alive, Outputs: tools, work: tools,
+		resolveSecret: func(ctx context.Context, handoffID string) (string, func(context.Context) error, int, string, string) {
+			return resolveAgentSecretHandoff(ctx, st, clock, botKey, peerReq, alive, handoffID)
+		}}}
 }
 
 // AgentCaller resolves a conversation id to the Bot whose agent is running a

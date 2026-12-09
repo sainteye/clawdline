@@ -339,6 +339,12 @@ type DecisionTools interface {
 	AskPerson(context.Context, pa.AskPersonRequest) (pa.PermissionOffer, error)
 }
 
+// SecretHandoffTools lets a Bot request a one-time secret from the person.
+// It never submits or reads the secret value.
+type SecretHandoffTools interface {
+	RequestSecret(context.Context, pa.RequestSecretInput) (pa.PermissionOffer, error)
+}
+
 // QuestionTools lets a Bot review its open questions for the person and
 // withdraw one that is no longer needed. Neither can answer a question.
 type QuestionTools interface {

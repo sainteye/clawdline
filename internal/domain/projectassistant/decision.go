@@ -88,8 +88,16 @@ type DecisionReply struct {
 	SourceBotID string `json:"source_bot_id,omitempty"`
 }
 
-// NewDecisionReply describes the message that answers a resolved question.
+// NewDecisionReply describes the message that answers a resolved question
+// or records a non-secret Secret Handoff response.
 func NewDecisionReply(offer PermissionOffer) *DecisionReply {
+	if offer.Kind == SecretHandoffOfferKind && offer.SecretHandoff != nil {
+		answer := "Handed off securely"
+		if offer.SecretHandoff.Status == SecretHandoffStatusDeclined {
+			answer = "Declined"
+		}
+		return &DecisionReply{OfferID: offer.ID, Question: offer.SecretHandoff.Label, Answer: answer}
+	}
 	if offer.Kind != DecisionOfferKind || offer.Decision == nil || offer.Decision.Memory != "" {
 		return nil
 	}
@@ -132,14 +140,31 @@ func CheckWithdrawQuestion(q WithdrawQuestionRequest) error {
 }
 
 // QuestionWithdrawable reports whether a Bot may withdraw this offer: a
-// pending ask_person question, never a host-owned memory card or a native
-// tool permission.
+// pending ask_person question or pending Secret Handoff request, never a
+// host-owned memory card or a native tool permission.
 func QuestionWithdrawable(offer PermissionOffer) bool {
-	return offer.Kind == DecisionOfferKind && offer.Decision != nil && offer.Decision.Memory == "" && offer.State == PermissionPending
+	if offer.State != PermissionPending {
+		return false
+	}
+	if offer.Kind == SecretHandoffOfferKind && offer.SecretHandoff != nil {
+		return true
+	}
+	return offer.Kind == DecisionOfferKind && offer.Decision != nil && offer.Decision.Memory == ""
 }
 
-// PendingQuestionOf is the list_questions view of a pending question.
+// PendingQuestionOf is the list_questions view of a pending question or secret request.
 func PendingQuestionOf(offer PermissionOffer) PendingQuestion {
+	if offer.Kind == SecretHandoffOfferKind && offer.SecretHandoff != nil {
+		q := PendingQuestion{
+			QuestionID:       offer.ID,
+			Question:         "[Secret Handoff] " + SecretHandoffTitle(offer.SecretHandoff) + " — " + offer.SecretHandoff.Reason,
+			SuggestedReplies: []string{},
+		}
+		if !offer.ExpiresAt.IsZero() {
+			q.AskedAt = offer.ExpiresAt.Add(-SecretHandoffTTL)
+		}
+		return q
+	}
 	q := PendingQuestion{QuestionID: offer.ID, Question: offer.Decision.Question, FromBotID: offer.Decision.SourceBotID, Request: offer.Decision.Request, SuggestedReplies: []string{}}
 	if !offer.ExpiresAt.IsZero() {
 		q.AskedAt = offer.ExpiresAt.Add(-DecisionOfferTTL)

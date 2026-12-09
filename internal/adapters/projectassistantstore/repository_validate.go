@@ -520,6 +520,12 @@ func validateAggregatePermissionsAndWork(a aggregate, check func(pa.Fence) error
 			}
 			continue
 		}
+		if p.Kind == pa.SecretHandoffOfferKind {
+			if p.TurnID != "" || p.SecretHandoff == nil {
+				return failure(pa.Invalid, "secret_handoff_offer")
+			}
+			continue
+		}
 		t, ok := a.Turns[p.TurnID]
 		if !ok || !t.HasExecutionFence(p.Fence) || p.State == pa.PermissionPending && p.Fence != t.Fence {
 			return failure(pa.ScopeDenied, "permission_turn")

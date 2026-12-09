@@ -319,6 +319,7 @@ export const CARRIED = {
   "project-assistants.routines": "captured Bot source GET /v1/project-assistants/{key.bot_id}/routines",
   "project-assistants.rule-remove": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/rules/remove",
   "project-assistants.rules": "captured Bot source GET /v1/project-assistants/{bot_id}/rules",
+  "project-assistants.secret-handoff": "captured Bot source POST /v1/project-assistants/{bot_id}/secret-handoff",
   "project-assistants.send": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/messages",
   "project-assistants.send-files": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/messages",
   "project-assistants.send-now": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/send-now",

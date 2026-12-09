@@ -215,6 +215,19 @@ type QuestionRepository interface {
 	WithdrawQuestion(context.Context, pa.Fence, string, pa.WithdrawQuestionRequest, time.Time) (pa.PermissionOffer, pa.Exchange, error)
 }
 
+// SecretHandoffRepository stores Bot-to-person one-time Secret Handoff offers.
+type SecretHandoffRepository interface {
+	OfferSecretHandoff(context.Context, pa.Fence, string, pa.RequestSecretInput, time.Time) (pa.PermissionOffer, error)
+	MarkSecretHandoffUsed(context.Context, pa.BotKey, string, time.Time) (pa.PermissionOffer, error)
+}
+
+// SecretHandoffMemory holds pending one-time secrets in daemon memory only.
+type SecretHandoffMemory interface {
+	PutAndCommit(id, scope string, value []byte, commit func() error) error
+	Pending(id, scope string) bool
+	ForgetClaim(id string)
+}
+
 // RoomRepository finishes a group member's room turn: the member's own
 // terminal facts, the final ticket check and the room line commit in one
 // transaction. A refused ticket still finishes the member's own turn; only

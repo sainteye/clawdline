@@ -1388,12 +1388,13 @@ export type ProjectAssistantOperation =
   | "upload"
   | "rename-artifact"
   | "login-profile"
+  | "secret-handoff"
   | "connector-credential"
   | "network-settings"
   | "react"
   | "library-prune"
 
-export const ProjectAssistantOperationValues: readonly ProjectAssistantOperation[] = ["create", "edit", "send", "stop", "send_now", "queue_edit", "rule_remove", "delete", "visibility", "answer", "read", "observe", "forget", "memory_save", "dispatch", "upload", "rename-artifact", "login-profile", "connector-credential", "network-settings", "react", "library-prune"] as const
+export const ProjectAssistantOperationValues: readonly ProjectAssistantOperation[] = ["create", "edit", "send", "stop", "send_now", "queue_edit", "rule_remove", "delete", "visibility", "answer", "read", "observe", "forget", "memory_save", "dispatch", "upload", "rename-artifact", "login-profile", "secret-handoff", "connector-credential", "network-settings", "react", "library-prune"] as const
 
 /**
  * What the native tool asks to do, for the person to read before answering. Display
@@ -1453,12 +1454,13 @@ export interface ProjectAssistantPermissionOffer {
   id: string
 
   /**
-   * Empty for a native tool permission; "decision" for a question a Bot asked the
-   * person with ask_person.
+   * Empty for a native tool permission; "decision" for ask_person; "secret_handoff"
+   * for request_secret.
    */
   kind?: string
   native_request_id: string
   options: ProjectAssistantPermissionOption[]
+  secret_handoff?: ProjectAssistantSecretHandoffRequest
   selected_option_id: string
   state: ProjectAssistantPermissionState
   turn_id: string
@@ -1691,6 +1693,28 @@ export interface ProjectAssistantRulesResponse {
 export interface ProjectAssistantRuntimeSettings {
   model: string
   options: Record<string, string>
+}
+
+/**
+ * Non-secret display metadata and lifecycle state for a Bot Secret Handoff card.
+ * Never contains the secret value.
+ */
+export interface ProjectAssistantSecretHandoffRequest {
+  label: string
+  reason: string
+  request_turn_id?: string
+  status?: string
+  title?: string
+  used_at?: string
+  withdrawn_reason?: string
+}
+
+export interface ProjectAssistantSecretHandoffSubmission {
+  action: string
+  command: ProjectAssistantCommand
+  fence: ProjectAssistantFence
+  offer_id: string
+  value: string
 }
 
 /**

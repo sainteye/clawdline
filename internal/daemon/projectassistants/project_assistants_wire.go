@@ -284,6 +284,20 @@ func paWirePermissionOffer(value pa.PermissionOffer) (contract.ProjectAssistantP
 			Request: d.Request, AnswerText: d.AnswerText, Memory: d.Memory, MemoryExchangeID: d.MemoryExchangeID, WithdrawnReason: d.WithdrawnReason,
 		}
 	}
+	if sh := value.SecretHandoff; sh != nil {
+		wireSH := &contract.ProjectAssistantSecretHandoffRequest{
+			Title: sh.Title, Label: sh.Label, Reason: sh.Reason,
+			RequestTurnID: sh.RequestTurnID, Status: sh.Status, WithdrawnReason: sh.WithdrawnReason,
+		}
+		if sh.UsedAt != nil {
+			usedAt, err := paWireTime(*sh.UsedAt)
+			if err != nil {
+				return out, err
+			}
+			wireSH.UsedAt = usedAt
+		}
+		out.SecretHandoff = wireSH
+	}
 	if a := value.Action; a != nil {
 		action := contract.ProjectAssistantPermissionAction{Title: a.Title, ToolKind: a.ToolKind, Detail: a.Detail, Shortened: a.Shortened, Diffs: make([]contract.ProjectAssistantPermissionDiff, len(a.Diffs))}
 		for i, d := range a.Diffs {

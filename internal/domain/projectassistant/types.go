@@ -576,10 +576,11 @@ type PermissionOffer struct {
 	ExpiresAt        time.Time       `json:"expires_at"`
 	State            PermissionState `json:"state"`
 	SelectedOptionID string          `json:"selected_option_id"`
-	// Kind is empty for a native tool permission and DecisionOfferKind for
-	// a question a Bot asked the person with ask_person.
-	Kind     string           `json:"kind,omitempty"`
-	Decision *DecisionRequest `json:"decision,omitempty"`
+	// Kind is empty for a native tool permission, DecisionOfferKind for
+	// ask_person, and SecretHandoffOfferKind for request_secret.
+	Kind          string                `json:"kind,omitempty"`
+	Decision      *DecisionRequest      `json:"decision,omitempty"`
+	SecretHandoff *SecretHandoffRequest `json:"secret_handoff,omitempty"`
 }
 
 type PermissionState string

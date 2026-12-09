@@ -1181,6 +1181,38 @@
         "answer"
       ]
     },
+    "ProjectAssistantSecretHandoffRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Non-secret display metadata and lifecycle state for a Bot Secret Handoff card. Never contains the secret value.",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "request_turn_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "used_at": {
+          "type": "string"
+        },
+        "withdrawn_reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "reason"
+      ]
+    },
     "ProjectAssistantPermissionOffer": {
       "type": "object",
       "additionalProperties": false,
@@ -1188,10 +1220,13 @@
       "properties": {
         "kind": {
           "type": "string",
-          "description": "Empty for a native tool permission; \"decision\" for a question a Bot asked the person with ask_person."
+          "description": "Empty for a native tool permission; \"decision\" for ask_person; \"secret_handoff\" for request_secret."
         },
         "decision": {
           "$ref": "#/$defs/ProjectAssistantDecisionRequest"
+        },
+        "secret_handoff": {
+          "$ref": "#/$defs/ProjectAssistantSecretHandoffRequest"
         },
         "id": {
           "type": "string"
@@ -2773,6 +2808,7 @@
         "upload",
         "rename-artifact",
         "login-profile",
+        "secret-handoff",
         "connector-credential",
         "network-settings",
         "react",
@@ -5240,6 +5276,39 @@
         "name",
         "value",
         "target"
+      ]
+    },
+    "ProjectAssistantSecretHandoffSubmission": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/ProjectAssistantCommand"
+        },
+        "fence": {
+          "$ref": "#/$defs/ProjectAssistantFence"
+        },
+        "offer_id": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "submit",
+            "decline"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 16384
+        }
+      },
+      "required": [
+        "command",
+        "fence",
+        "offer_id",
+        "action",
+        "value"
       ]
     },
     "ProjectAssistantFallbackStep": {

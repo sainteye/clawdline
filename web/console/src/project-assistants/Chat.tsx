@@ -3,7 +3,7 @@ import { ContextMenu, type CompactBlock } from "./ContextMenu"
 import { BackChevron } from "./roster-icons"
 import { ContextActionStatusRow, useContextActionStatus } from "./NewSessionStatusRow"
 import { ChatModel } from "./ChatModel"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import "../session/jump.css"
 import type * as W from "@clawdline/contract"
 import { useStore } from "../reads/hooks"
@@ -70,6 +70,7 @@ import { answerVoiceCallPermission, observeVoiceCall, voiceBackgroundStopper } f
 import { isBotCallSend, type CallInput } from "./bot-call"
 import { PermissionCard, permissionMachineLabel, permissionState, samePermission } from "./PermissionCard"
 import { DecisionCard, decisionsUnderCapsules, isMemoryProposal, MemoryProposalReceipt, memorySuggestionInChat } from "./DecisionCard"
+import { isSecretHandoffSupported, SecretHandoffCard, submitBotSecretHandoff } from "./SecretHandoffCard"
 import { decisionFollowUp, type DecisionFollowUp } from "./decision-focus"
 import { useChatDecisionFocus } from "./useChatDecisionFocus"
 import { useMessageFocus } from "./message-focus"
@@ -585,7 +586,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       {!thread&&!teamCards&&<TeamApprovals sources={[source]} bots={data?.conversation.active_turn_id?[bot]:[]}/>}
       {(approvals.length>0||pendingPermissionCount>permissionCards.length||!!permissionMore)&&<section className="pa-permissions">
         {(approvals.length>0||pendingPermissionCount>permissionCards.length)&&<h3>{w.permission}{pendingApprovals>0&&` · ${pendingApprovals}`}</h3>}
-        {approvals.map(({summary:row,offer,identity})=>row.tool_kind==="decision"?renderDecision({summary:row,offer,identity}):<PermissionCard key={identity} startExpanded={row.state==="pending"&&row.tool_kind!=="team_create"&&row.tool_kind!=="team_update"&&!collapsedPermissions.current.has(identity)} onExpandedChange={open=>{if(open)collapsedPermissions.current.delete(identity);else collapsedPermissions.current.add(identity)}} summary={row} offer={offer} enabled={enabled&&pendingPermissionCount>0&&currentPermission(row,head)} onDetail={()=>readPermissionDetails(row.id,row.detail_cursor)} onAnswer={answer} context={permissionContext} machine={permissionMachine} w={w}/>)}
+        {approvals.map(item=><ChatApprovalRow key={item.identity} item={item} renderDecision={renderDecision} source={source} botKey={key} botName={bot.name} head={head} enabled={enabled} pendingPermissionCount={pendingPermissionCount} collapsedPermissions={collapsedPermissions} activeMutations={activeMutations} readPermissionDetails={readPermissionDetails} onAnswer={answer} onSecretDone={()=>{if(valid())void refresh(true)}} context={permissionContext} machine={permissionMachine} w={w}/>)}
         {permissionMore&&<button className="pa-pill" onClick={()=>void collection("permissions",permissionMore).catch(readFailed)}>{w.more}</button>}
       </section>}
       {visibleInterruptions.map(turn=>
@@ -728,4 +729,21 @@ function ChatWorkArea({tasks,appearance,open,stop,stopping,outcomes,writable,sho
   return showDispatched
     ?<DispatchedWorkStrip links={[...snapshotWork,...timeline.flatMap(row=>row.work?[row.work]:[])]} work={work} ownProjectID={ownProjectID} background={capsule} onOpen={onOpenWork} w={w}/>
     :capsule
+}
+
+function ChatApprovalRow({item,renderDecision,source,botKey,botName,head,enabled,pendingPermissionCount,collapsedPermissions,activeMutations,readPermissionDetails,onAnswer,onSecretDone,context,machine,w}:{
+  item:{summary:ChatPermissionSummary;offer:W.ProjectAssistantPermissionOffer|undefined;identity:string}
+  renderDecision:(item:{summary:ChatPermissionSummary;offer:W.ProjectAssistantPermissionOffer|undefined;identity:string})=>ReactNode
+  source:SourceClient;botKey:W.ProjectAssistantBotKey;botName:string;head:W.ProjectAssistantReadViewHead|null
+  enabled:boolean;pendingPermissionCount:number;collapsedPermissions:{current:Set<string>};activeMutations:{current:Set<AbortController>}
+  readPermissionDetails:(id:string,cursor:string)=>Promise<boolean>
+  onAnswer:Parameters<typeof PermissionCard>[0]["onAnswer"]
+  onSecretDone:()=>void;context:string;machine:string;w:Words
+}){
+  const {summary:row,offer,identity}=item
+  if(row.tool_kind==="decision")return renderDecision(item)
+  if(row.tool_kind==="secret_handoff"){
+    return <SecretHandoffCard summary={row} offer={offer} enabled={enabled&&currentPermission(row,head)} supported={isSecretHandoffSupported(source)} onDetail={()=>readPermissionDetails(row.id,row.detail_cursor)} onSubmit={(o,action,value)=>submitBotSecretHandoff({source,botKey,activeMutations,offer:o,action,value,onDone:onSecretDone})} botName={botName} w={w}/>
+  }
+  return <PermissionCard startExpanded={row.state==="pending"&&row.tool_kind!=="team_create"&&row.tool_kind!=="team_update"&&!collapsedPermissions.current.has(identity)} onExpandedChange={open=>{if(open)collapsedPermissions.current.delete(identity);else collapsedPermissions.current.add(identity)}} summary={row} offer={offer} enabled={enabled&&pendingPermissionCount>0&&currentPermission(row,head)} onDetail={()=>readPermissionDetails(row.id,row.detail_cursor)} onAnswer={onAnswer} context={context} machine={machine} w={w}/>
 }

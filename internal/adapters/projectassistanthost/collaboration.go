@@ -55,6 +55,27 @@ func (w NativeWork) AskPerson(ctx context.Context, q pa.AskPersonRequest) (pa.Pe
 	return s.r.Decisions.AskPerson(ctx, s.q.Binding.Fence, s.turnID, q)
 }
 
+// RequestSecret creates a one-time Secret Handoff card in the Bot's main chat.
+// It refuses peer-request workers in v1 and never handles secret values.
+func (w NativeWork) RequestSecret(ctx context.Context, q pa.RequestSecretInput) (pa.PermissionOffer, error) {
+	if !w.caps.team || w.scope == nil {
+		return pa.PermissionOffer{}, failure(pa.Disabled, "secret_handoff")
+	}
+	if w.peerRequest {
+		return pa.PermissionOffer{}, failure(pa.ScopeDenied, "secret_handoff_origin")
+	}
+	s := w.scope
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return pa.PermissionOffer{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "requestSecret"); e != nil {
+		return pa.PermissionOffer{}, e
+	}
+	return s.r.Decisions.RequestSecret(ctx, s.q.Binding.Fence, s.turnID, q)
+}
+
 // ListQuestions lists the open questions in this Bot's visible chat.
 func (w NativeWork) ListQuestions(ctx context.Context) ([]pa.PendingQuestion, error) {
 	if !w.caps.team || w.scope == nil {

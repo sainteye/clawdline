@@ -644,6 +644,8 @@ func (s *ViewStore) permissions(ctx context.Context, tx *sql.Tx, q app.ReadViewQ
  'turn_id',json_extract(value,'$.turn_id'),'state',json_extract(value,'$.state'),
  'kind',json_extract(value,'$.kind'),'decision',CASE WHEN json_extract(value,'$.kind')='decision'
  THEN json_object('question',json_extract(value,'$.decision.question'),'memory_exchange_id',json_extract(value,'$.decision.memory_exchange_id')) END,
+ 'secret_handoff',CASE WHEN json_extract(value,'$.kind')='secret_handoff'
+ THEN json_object('title',json_extract(value,'$.secret_handoff.title'),'label',json_extract(value,'$.secret_handoff.label'),'status',json_extract(value,'$.secret_handoff.status')) END,
  'selected_option_id',CASE WHEN priority=2 THEN json_extract(value,'$.selected_option_id') END,
  'anchor_message_seq',CASE WHEN priority<>1 THEN json_extract(value,'$.anchor_message_seq') END,
  'expires_at',json_extract(value,'$.expires_at')) j
@@ -698,6 +700,9 @@ SELECT priority,CASE WHEN spent<=? THEN id ELSE '' END,CASE WHEN spent<=? THEN j
 				item.PermissionSummary.SelectedOptionID = offer.SelectedOptionID
 			}
 		}
+		if offer.Kind == pa.SecretHandoffOfferKind && offer.SecretHandoff != nil {
+			item.PermissionSummary.Title, item.PermissionSummary.ToolKind = pa.SecretHandoffTitle(offer.SecretHandoff), pa.SecretHandoffOfferKind
+		}
 		item.AfterCursor, item.CursorFailure = s.cursor(q, out.Head, viewPosition{Collection: "permissions", Kind: priority, ID: id})
 		out.Items = append(out.Items, item)
 	}
@@ -708,11 +713,11 @@ SELECT priority,CASE WHEN spent<=? THEN id ELSE '' END,CASE WHEN spent<=? THEN j
 // Give that interaction the current fence while retaining the stored offer's
 // original fence for its history. Native approvals still belong to their turn.
 func viewPermissionFence(offer *pa.PermissionOffer, head app.ReadViewHead) error {
-	decision := offer.Kind == pa.DecisionOfferKind
-	if err := viewCheckFence(offer.Fence, head, !decision); err != nil {
+	chatOffer := offer.Kind == pa.DecisionOfferKind || offer.Kind == pa.SecretHandoffOfferKind
+	if err := viewCheckFence(offer.Fence, head, !chatOffer); err != nil {
 		return err
 	}
-	if decision {
+	if chatOffer {
 		offer.Fence = head.CurrentFence
 	}
 	return nil

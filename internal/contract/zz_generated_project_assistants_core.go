@@ -1253,6 +1253,7 @@ const (
 	ProjectAssistantOperationUpload              ProjectAssistantOperation = "upload"
 	ProjectAssistantOperationRenameArtifact      ProjectAssistantOperation = "rename-artifact"
 	ProjectAssistantOperationLoginProfile        ProjectAssistantOperation = "login-profile"
+	ProjectAssistantOperationSecretHandoff       ProjectAssistantOperation = "secret-handoff"
 	ProjectAssistantOperationConnectorCredential ProjectAssistantOperation = "connector-credential"
 	ProjectAssistantOperationNetworkSettings     ProjectAssistantOperation = "network-settings"
 	ProjectAssistantOperationReact               ProjectAssistantOperation = "react"
@@ -1260,7 +1261,7 @@ const (
 )
 
 // ProjectAssistantOperationValues is every value the contract allows, in contract order.
-var ProjectAssistantOperationValues = []ProjectAssistantOperation{ProjectAssistantOperationCreate, ProjectAssistantOperationEdit, ProjectAssistantOperationSend, ProjectAssistantOperationStop, ProjectAssistantOperationSendNow, ProjectAssistantOperationQueueEdit, ProjectAssistantOperationRuleRemove, ProjectAssistantOperationDelete, ProjectAssistantOperationVisibility, ProjectAssistantOperationAnswer, ProjectAssistantOperationRead, ProjectAssistantOperationObserve, ProjectAssistantOperationForget, ProjectAssistantOperationMemorySave, ProjectAssistantOperationDispatch, ProjectAssistantOperationUpload, ProjectAssistantOperationRenameArtifact, ProjectAssistantOperationLoginProfile, ProjectAssistantOperationConnectorCredential, ProjectAssistantOperationNetworkSettings, ProjectAssistantOperationReact, ProjectAssistantOperationLibraryPrune}
+var ProjectAssistantOperationValues = []ProjectAssistantOperation{ProjectAssistantOperationCreate, ProjectAssistantOperationEdit, ProjectAssistantOperationSend, ProjectAssistantOperationStop, ProjectAssistantOperationSendNow, ProjectAssistantOperationQueueEdit, ProjectAssistantOperationRuleRemove, ProjectAssistantOperationDelete, ProjectAssistantOperationVisibility, ProjectAssistantOperationAnswer, ProjectAssistantOperationRead, ProjectAssistantOperationObserve, ProjectAssistantOperationForget, ProjectAssistantOperationMemorySave, ProjectAssistantOperationDispatch, ProjectAssistantOperationUpload, ProjectAssistantOperationRenameArtifact, ProjectAssistantOperationLoginProfile, ProjectAssistantOperationSecretHandoff, ProjectAssistantOperationConnectorCredential, ProjectAssistantOperationNetworkSettings, ProjectAssistantOperationReact, ProjectAssistantOperationLibraryPrune}
 
 // What the native tool asks to do, for the person to read before answering.
 // Display only: it never authorizes anything.
@@ -1305,14 +1306,15 @@ type ProjectAssistantPermissionOffer struct {
 	Fence     ProjectAssistantFence             `json:"fence"`
 	ID        string                            `json:"id"`
 
-	// Empty for a native tool permission; "decision" for a question a Bot asked the
-	// person with ask_person.
-	Kind             string                             `json:"kind,omitempty"`
-	NativeRequestID  string                             `json:"native_request_id"`
-	Options          []ProjectAssistantPermissionOption `json:"options"`
-	SelectedOptionID string                             `json:"selected_option_id"`
-	State            ProjectAssistantPermissionState    `json:"state"`
-	TurnID           string                             `json:"turn_id"`
+	// Empty for a native tool permission; "decision" for ask_person; "secret_handoff"
+	// for request_secret.
+	Kind             string                                `json:"kind,omitempty"`
+	NativeRequestID  string                                `json:"native_request_id"`
+	Options          []ProjectAssistantPermissionOption    `json:"options"`
+	SecretHandoff    *ProjectAssistantSecretHandoffRequest `json:"secret_handoff,omitempty"`
+	SelectedOptionID string                                `json:"selected_option_id"`
+	State            ProjectAssistantPermissionState       `json:"state"`
+	TurnID           string                                `json:"turn_id"`
 }
 
 type ProjectAssistantPermissionOption struct {
@@ -1526,6 +1528,26 @@ type ProjectAssistantRulesResponse struct {
 type ProjectAssistantRuntimeSettings struct {
 	Model   string            `json:"model"`
 	Options map[string]string `json:"options"`
+}
+
+// Non-secret display metadata and lifecycle state for a Bot Secret Handoff
+// card. Never contains the secret value.
+type ProjectAssistantSecretHandoffRequest struct {
+	Label           string `json:"label"`
+	Reason          string `json:"reason"`
+	RequestTurnID   string `json:"request_turn_id,omitempty"`
+	Status          string `json:"status,omitempty"`
+	Title           string `json:"title,omitempty"`
+	UsedAt          string `json:"used_at,omitempty"`
+	WithdrawnReason string `json:"withdrawn_reason,omitempty"`
+}
+
+type ProjectAssistantSecretHandoffSubmission struct {
+	Action  string                  `json:"action"`
+	Command ProjectAssistantCommand `json:"command"`
+	Fence   ProjectAssistantFence   `json:"fence"`
+	OfferID string                  `json:"offer_id"`
+	Value   string                  `json:"value"`
 }
 
 // Codync outline vocabulary. Global entry is always blob/#e39567; it never

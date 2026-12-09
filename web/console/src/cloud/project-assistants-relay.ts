@@ -463,6 +463,7 @@ const POST_BOT_ACTIONS: Readonly<Record<string, string>> = {
   "/connector-secret": "connector-secret",
   "/connector-credential": "connector-credential",
   "/login-secret": "login-secret",
+  "/secret-handoff": "secret-handoff",
   "/login-profile": "login-profile",
   "/send-now": "send-now",
   "/rules/remove": "rule-remove",

@@ -120,7 +120,7 @@ func ParseRoute(
 					switch parts[1] {
 					case "messages":
 						return Route{Bot: bot, Action: "send"}, nil
-					case "stop", "read", "observed", "viewing", "memory", "send-now", "queue-edit", "visibility", "delete", "upload", "login-profile", "login-secret", "connector-credential", "connector-secret", "network-settings", "react", "handoff-card":
+					case "stop", "read", "observed", "viewing", "memory", "send-now", "queue-edit", "visibility", "delete", "upload", "login-profile", "login-secret", "secret-handoff", "connector-credential", "connector-secret", "network-settings", "react", "handoff-card":
 						return Route{Bot: bot, Action: parts[1]}, nil
 					}
 				}

@@ -62,7 +62,7 @@ func viewFenceSQL(value string, current bool) string {
 }
 
 func viewPermissionFenceSQL(value string) string {
-	return "(" + viewFenceSQL(value, true) + " OR (json_extract(" + value + ",'$.kind')='decision' AND " + viewFenceSQL(value, false) + "))"
+	return "(" + viewFenceSQL(value, true) + " OR (json_extract(" + value + ",'$.kind') IN ('decision','secret_handoff') AND " + viewFenceSQL(value, false) + "))"
 }
 
 // Historical display is not execution authority. It still requires the exact

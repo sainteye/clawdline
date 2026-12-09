@@ -196,6 +196,7 @@ var generatedDecoders = map[string]genDecoder{
 	"project-assistants.routines":                 genDecodeProjectAssistantsRoutines,
 	"project-assistants.rule-remove":              genDecodeProjectAssistantsRuleRemove,
 	"project-assistants.rules":                    genDecodeProjectAssistantsRules,
+	"project-assistants.secret-handoff":           genDecodeProjectAssistantsSecretHandoff,
 	"project-assistants.send":                     genDecodeProjectAssistantsSend,
 	"project-assistants.send-files":               genDecodeProjectAssistantsSendFiles,
 	"project-assistants.send-now":                 genDecodeProjectAssistantsSendNow,

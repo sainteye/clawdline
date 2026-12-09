@@ -112,8 +112,9 @@ type Options struct {
 	Inputs      app.InputReader
 	Outputs     featurestore.Outputs
 	// Browser and Computer are optional; without one its tools answer disabled.
-	Browser  *BrowserAccess
-	Computer *ComputerAccess
+	Browser        *BrowserAccess
+	Computer       *ComputerAccess
+	SecretHandoffs app.SecretHandoffMemory
 	// ProductLanguage resolves the language for Bot replies and chat notices.
 	ProductLanguage func() string
 }
@@ -135,6 +136,7 @@ type Host struct {
 	cleanupPending        bool
 	permissionRecovery    bool
 	store                 *featurestore.Store
+	SecretHandoff         *app.SecretHandoffHandler
 	service               *app.Service
 	engine                *app.Engine
 	groups                *app.GroupRooms
@@ -303,13 +305,15 @@ func (h *Host) makeService(ctx context.Context) error {
 			return err
 		}
 	}
-	s, err := app.NewService(app.ServiceOptions{NetworkAccount: h.networkAccount, NetworkSettings: st, NetworkCapabilities: h.o.Network.Capabilities, Extensions: h.o.Extensions, LoginProfiles: profiles, ProjectMemory: h.o.ProjectMemory.ProjectMemory, Configuration: h.configuration, Groups: groups, Rooms: rooms, Repository: st, Dreams: featurestore.NewDreamStore(st), Handoffs: featurestore.NewHandoffStore(st), ReadViews: views, ReadViewByteLimit: h.o.ReadViewByteLimit, Memory: st, Events: st, Runtime: runtimeFacade{h}, Projects: h.o.Projects, Rules: h.o.Rules, SourceRules: hostSourceRules{h}, DevServers: hostDevServers{h}, Commands: newTranscriptCommands(), Deleter: hostBotDeleter{h}, Authorize: h.human, Clock: h.o.Clock, ID: h.o.ID})
+	svcOpts := app.ServiceOptions{NetworkAccount: h.networkAccount, NetworkSettings: st, NetworkCapabilities: h.o.Network.Capabilities, Extensions: h.o.Extensions, LoginProfiles: profiles, ProjectMemory: h.o.ProjectMemory.ProjectMemory, Configuration: h.configuration, Groups: groups, Rooms: rooms, Repository: st, Dreams: featurestore.NewDreamStore(st), Handoffs: featurestore.NewHandoffStore(st), ReadViews: views, ReadViewByteLimit: h.o.ReadViewByteLimit, Memory: st, Events: st, Runtime: runtimeFacade{h}, Projects: h.o.Projects, Rules: h.o.Rules, SourceRules: hostSourceRules{h}, DevServers: hostDevServers{h}, Commands: newTranscriptCommands(), Deleter: hostBotDeleter{h}, SecretHandoffs: h.o.SecretHandoffs, Authorize: h.human, Clock: h.o.Clock, ID: h.o.ID}
+	s, err := app.NewService(svcOpts)
 	if err != nil {
 		if profiles != nil {
 			_ = profiles.Close(context.Background())
 		}
 		return err
 	}
+	sh := app.NewSecretHandoffHandler(svcOpts)
 	h.mu.Lock()
 	if h.service != nil {
 		h.mu.Unlock()
@@ -321,7 +325,7 @@ func (h *Host) makeService(ctx context.Context) error {
 	if h.o.Broker.Store != nil {
 		h.o.Broker.Bots.AttachBotPermission(st.Permission)
 	}
-	h.store, h.groups, h.rooms, h.team, h.profiles, h.service = st, groups, rooms, team, profiles, s
+	h.store, h.groups, h.rooms, h.team, h.profiles, h.service, h.SecretHandoff = st, groups, rooms, team, profiles, s, sh
 	h.mu.Unlock()
 	return nil
 }

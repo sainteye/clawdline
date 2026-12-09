@@ -421,6 +421,7 @@
     {"op": "project-assistants.routines", "http_route_pattern": "/v1/project-assistants/"},
     {"op": "project-assistants.rule-remove", "http_route_pattern": "/v1/project-assistants/"},
     {"op": "project-assistants.rules", "http_route_pattern": "/v1/project-assistants/"},
+    {"op": "project-assistants.secret-handoff", "http_route_pattern": "/v1/project-assistants/"},
     {"op": "project-assistants.send", "http_route_pattern": "/v1/project-assistants/"},
     {"op": "project-assistants.send-files", "http_route_pattern": "/v1/project-assistants/"},
     {"op": "project-assistants.send-now", "http_route_pattern": "/v1/project-assistants/"},

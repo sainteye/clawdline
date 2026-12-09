@@ -63,6 +63,7 @@ type projectAssistantServer struct {
 	firstRun            sync.Mutex
 	firstRunStatus      func(context.Context, pa.Agent) (string, error)
 	routineWebhook      RoutineWebhookPort
+	secretHandoffs      app.SecretHandoffMemory
 	nativeLoginProfiles bool
 	nativeACP           bool
 }
@@ -203,6 +204,7 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 		// owner Host derives from the Bot conversation; see project_assistants_browser.go.
 		Browser:         s.projectAssistantBrowser(),
 		Computer:        computerAccess,
+		SecretHandoffs:  p.secretHandoffs,
 		ProductLanguage: s.BotReplyLanguage,
 	})
 	if err != nil {
@@ -652,7 +654,7 @@ func (s *botHTTP) projectAssistantsRoute(w http.ResponseWriter, r *http.Request)
 		paWriteHTTPFailure(w, err)
 		return
 	}
-	newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{HookPublicURL: s.networkHTTP().botRoutineHookPublicURL, HookUnavailable: p.routineWebhook == nil, Viewing: s.hostRuntime().reportBotViewing, Computer: projectAssistantComputerOptions{Person: s.hostRuntime().computerPersonOperates, Revoked: s.hostRuntime().releaseBotComputer}, Service: service, NativeContext: h.NativeContext, MachineID: i.MachineID, ProjectLabels: s.registeredProjectLabels, Attachments: s.hostRuntime().projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.hostRuntime().projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.hostRuntime().projectAssistantAttachments().Dir}, Thumbs: s.thumbs, ArtifactCache: s.artifactMediaCache, BeforeViewPublish: p.beforeViewPublish,
+	newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{HookPublicURL: s.networkHTTP().botRoutineHookPublicURL, HookUnavailable: p.routineWebhook == nil, Viewing: s.hostRuntime().reportBotViewing, Computer: projectAssistantComputerOptions{Person: s.hostRuntime().computerPersonOperates, Revoked: s.hostRuntime().releaseBotComputer}, Service: service, SecretHandoff: h.SecretHandoff, NativeContext: h.NativeContext, MachineID: i.MachineID, ProjectLabels: s.registeredProjectLabels, Attachments: s.hostRuntime().projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.hostRuntime().projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.hostRuntime().projectAssistantAttachments().Dir}, Thumbs: s.thumbs, ArtifactCache: s.artifactMediaCache, BeforeViewPublish: p.beforeViewPublish,
 		Status: func(ctx context.Context) (pa.SourceStatus, error) {
 			a, err := s.hostRuntime().projectAssistantAuthority(ctx, pa.BotKey{MachineID: i.MachineID}, false)
 			return a.Source, err

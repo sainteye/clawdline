@@ -37,7 +37,9 @@ func projectOpenDecision(a aggregate, out *pa.BotSummary) {
 	now := time.Now()
 	var selected string
 	for id, p := range a.Permissions {
-		if p.Kind == pa.DecisionOfferKind && (p.Decision == nil || p.Decision.Memory == "") && openPermission(p, now) && (selected == "" || p.AnchorMessageSeq > a.Permissions[selected].AnchorMessageSeq || p.AnchorMessageSeq == a.Permissions[selected].AnchorMessageSeq && id < selected) {
+		isQuestion := p.Kind == pa.DecisionOfferKind && (p.Decision == nil || p.Decision.Memory == "")
+		isSecret := p.Kind == pa.SecretHandoffOfferKind && p.SecretHandoff != nil
+		if (isQuestion || isSecret) && openPermission(p, now) && (selected == "" || p.AnchorMessageSeq > a.Permissions[selected].AnchorMessageSeq || p.AnchorMessageSeq == a.Permissions[selected].AnchorMessageSeq && id < selected) {
 			selected = id
 		}
 	}
@@ -45,7 +47,14 @@ func projectOpenDecision(a aggregate, out *pa.BotSummary) {
 		return
 	}
 	out.Status, out.Activity, out.Failure = "needsInput", "", nil
-	if d := a.Permissions[selected].Decision; d != nil {
+	picked := a.Permissions[selected]
+	if picked.Kind == pa.SecretHandoffOfferKind && picked.SecretHandoff != nil {
+		if label := pa.SecretHandoffTitle(picked.SecretHandoff); label != "" {
+			out.Activity = "Secret: " + label
+		}
+		return
+	}
+	if d := picked.Decision; d != nil {
 		out.PendingDecisionKind = pa.RosterDecisionQuestion
 		if q := strings.TrimSpace(strings.SplitN(d.Question, "\n", 2)[0]); q != "" {
 			out.Activity = "Asks: " + q

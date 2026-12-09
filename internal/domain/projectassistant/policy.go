@@ -474,7 +474,7 @@ func DecideReplay(command Command, receipt *Receipt) (ReplayDecision, error) {
 		return "", fail(Invalid, "content_hash")
 	}
 	switch command.Operation {
-	case ReactOperation, NetworkSettingsOperation, ConnectorCredentialOperation, LoginProfileOperation, RenameArtifactOperation, LibraryPruneOperation, CreateOperation, EditOperation, SendOperation, StopOperation, SendNowOperation, QueueEditOperation, RuleRemoveOperation, DeleteOperation, VisibilityOperation, AnswerOperation, ReadOperation, ObserveOperation, ForgetOperation, MemorySaveOperation, DispatchOperation:
+	case ReactOperation, NetworkSettingsOperation, ConnectorCredentialOperation, LoginProfileOperation, SecretHandoffOperation, RenameArtifactOperation, LibraryPruneOperation, CreateOperation, EditOperation, SendOperation, StopOperation, SendNowOperation, QueueEditOperation, RuleRemoveOperation, DeleteOperation, VisibilityOperation, AnswerOperation, ReadOperation, ObserveOperation, ForgetOperation, MemorySaveOperation, DispatchOperation:
 	default:
 		return "", fail(Invalid, "operation")
 	}

@@ -19,6 +19,7 @@ import (
 // trusted request context. Constructing it installs nothing and starts no runtime.
 type projectAssistantHTTPOptions struct {
 	Service         *app.Service
+	SecretHandoff   *app.SecretHandoffHandler
 	NativeContext   func(context.Context, pa.Fence) (app.NativeContextState, error)
 	HookPublicURL   func(context.Context, string, string) string
 	HookUnavailable bool
@@ -252,6 +253,9 @@ func (h *projectAssistantHTTP) handle(w http.ResponseWriter, r *http.Request) (a
 	}
 	if route.action == "login-profiles" || route.action == "login-profile" || route.action == "login-secret" || route.action == "extensions" {
 		return h.loginProfiles(w, r, route)
+	}
+	if route.action == "secret-handoff" {
+		return h.secretHandoff(w, r, route)
 	}
 	if route.action == "connector-credential" || route.action == "connector-secret" {
 		return h.connectorCredential(w, r, route)

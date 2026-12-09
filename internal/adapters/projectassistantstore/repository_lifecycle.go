@@ -456,7 +456,10 @@ func openPermission(p pa.PermissionOffer, now time.Time) bool {
 	if p.State != pa.PermissionPending {
 		return false
 	}
-	return p.Kind != pa.DecisionOfferKind || p.ExpiresAt.IsZero() || now.Before(p.ExpiresAt)
+	if p.Kind != pa.DecisionOfferKind && p.Kind != pa.SecretHandoffOfferKind {
+		return true
+	}
+	return p.ExpiresAt.IsZero() || now.Before(p.ExpiresAt)
 }
 
 // closeDecisionsThePersonAnswered closes, in the commit that admits the

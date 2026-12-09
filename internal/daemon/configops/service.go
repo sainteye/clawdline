@@ -38,6 +38,7 @@ type Runtime struct {
 	FindSession        func(context.Context, string) (session.Session, error)
 	FindSessionForRead func(context.Context, string) (session.Session, error)
 	LiveSession        func(context.Context, string) (session.Session, error)
+	ResolveBotSecret   func(context.Context, string, string) (string, func(context.Context) error, int, string, string)
 	AdmitPinnedTarget  func(http.ResponseWriter, *http.Request, string) bool
 	SessionGeneration  func(context.Context, string) (string, bool)
 	ExecutionMachine   func() string

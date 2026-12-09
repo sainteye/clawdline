@@ -179,6 +179,20 @@ func (s *ownedMCPServer) questionTool(ctx context.Context, name string, argument
 			return nil, err
 		}
 		return map[string]any{"question_id": offer.ID, "state": "waiting_for_person"}, nil
+	case "request_secret":
+		tools, ok := s.tools.(app.SecretHandoffTools)
+		if !ok {
+			return nil, refusal(pa.Unsupported, "secret_handoff")
+		}
+		var q pa.RequestSecretInput
+		if mcpDecode(arguments, &q) != nil {
+			return nil, refusal(pa.Invalid, "request_secret_arguments")
+		}
+		offer, err := tools.RequestSecret(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"handoff_id": offer.ID, "state": "waiting_for_person"}, nil
 	case "list_questions":
 		tools, ok := s.tools.(app.QuestionTools)
 		if !ok {

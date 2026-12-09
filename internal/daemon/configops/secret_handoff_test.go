@@ -1,6 +1,7 @@
 package configops
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -415,5 +416,74 @@ func TestSecretHandoffRejectedSubmissionKeepsNotePending(t *testing.T) {
 				t.Fatal("rejected value was accepted")
 			}
 		})
+	}
+}
+
+func TestClaimSecretHandoffRoutesBotSecretOverLoopback(t *testing.T) {
+	s, _, _ := newHandoffFixture(t)
+	const (
+		handoffID = "20000000-0000-5000-8000-000000000099"
+		botNative = "30000000-0000-4000-8000-000000000088"
+		otherBot  = "30000000-0000-4000-8000-000000000077"
+		botScope  = "bot:machine-1:bot-1:conv-1"
+		secret    = "SAFE_BOT_LOOPBACK_FIXTURE"
+	)
+	if err := s.SecretMemory().Put(handoffID, botScope, []byte(secret)); err != nil {
+		t.Fatal(err)
+	}
+	var markedUsed bool
+	s.runtime.ResolveBotSecret = func(_ context.Context, id, native string) (string, func(context.Context) error, int, string, string) {
+		if id != handoffID || native != botNative {
+			return "", nil, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is not available to this Session."
+		}
+		return botScope, func(context.Context) error { markedUsed = true; return nil }, http.StatusOK, "", ""
+	}
+	claimPath := "/v1/work/v2/agent/human-interventions/" + handoffID + "/claim"
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	nonce := []byte("abcdef0123456789abcdef0123456789")
+	callback := make(chan string, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			callback <- "accept failed"
+			return
+		}
+		defer conn.Close()
+		presented := make([]byte, 32)
+		if _, err := io.ReadFull(conn, presented); err != nil || string(presented) != string(nonce) {
+			callback <- "bad nonce"
+			return
+		}
+		var size [4]byte
+		if _, err := io.ReadFull(conn, size[:]); err != nil {
+			callback <- "bad size"
+			return
+		}
+		val := make([]byte, binary.BigEndian.Uint32(size[:]))
+		if _, err := io.ReadFull(conn, val); err != nil {
+			callback <- "bad value"
+			return
+		}
+		_, _ = conn.Write([]byte{1})
+		callback <- string(val)
+	}()
+	claimBody := func(conv string) string {
+		return fmt.Sprintf(`{"conversation_id":%q,"callback_port":%d,"nonce":%q}`, conv,
+			listener.Addr().(*net.TCPAddr).Port, base64.RawURLEncoding.EncodeToString(nonce))
+	}
+	if denied := s.callHandoff(http.MethodPost, claimPath, claimBody(otherBot), "bot-wrong", true); denied.Code != http.StatusNotFound {
+		t.Fatalf("wrong bot: %d %s", denied.Code, denied.Body)
+	}
+	claim := s.callHandoff(http.MethodPost, claimPath, claimBody(botNative), "bot-claim", true)
+	got := <-callback
+	if claim.Code != http.StatusOK || got != secret || !markedUsed || strings.Contains(claim.Body.String(), secret) || claim.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("bot claim failed: status=%d body=%s got=%q marked=%v", claim.Code, claim.Body, got, markedUsed)
+	}
+	if again := s.callHandoff(http.MethodPost, claimPath, claimBody(botNative), "bot-again", true); again.Code != http.StatusConflict {
+		t.Fatalf("second bot claim: %d %s", again.Code, again.Body)
 	}
 }

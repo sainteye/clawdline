@@ -106,7 +106,9 @@ func (s *Store) WithdrawQuestion(ctx context.Context, fence pa.Fence, turnID str
 		}
 	}
 	offer, ok := owner.Permissions[q.QuestionID]
-	if !ok || offer.Kind != pa.DecisionOfferKind || offer.Decision == nil || offer.Decision.Memory != "" {
+	isDecision := ok && offer.Kind == pa.DecisionOfferKind && offer.Decision != nil && offer.Decision.Memory == ""
+	isSecret := ok && offer.Kind == pa.SecretHandoffOfferKind && offer.SecretHandoff != nil
+	if !isDecision && !isSecret {
 		return pa.PermissionOffer{}, pa.Exchange{}, failure(pa.NotFound, "withdraw_question")
 	}
 	if offer.State != pa.PermissionPending {
@@ -115,9 +117,18 @@ func (s *Store) WithdrawQuestion(ctx context.Context, fence pa.Fence, turnID str
 	if !offer.ExpiresAt.IsZero() && !at.Before(offer.ExpiresAt) {
 		return pa.PermissionOffer{}, pa.Exchange{}, failure(pa.Expired, "withdraw_question_expired")
 	}
-	d := *offer.Decision
-	d.WithdrawnReason = reason
-	offer.Decision = &d
+	var exchangeID, withdrawnQuestion string
+	if isDecision {
+		d := *offer.Decision
+		d.WithdrawnReason = reason
+		offer.Decision = &d
+		exchangeID, withdrawnQuestion = d.ExchangeID, d.Question
+	} else {
+		r := *offer.SecretHandoff
+		r.Status = pa.SecretHandoffStatusWithdrawn
+		r.WithdrawnReason = reason
+		offer.SecretHandoff = &r
+	}
 	m := exchangeMutation(owner, offer.ID+"-withdraw", at, nil, nil)
 	withdrawDecision(&m, offer, pa.PermissionCancelled, at)
 	if err = exchangeApply(ctx, tx, &owner, m); err != nil {
@@ -125,14 +136,14 @@ func (s *Store) WithdrawQuestion(ctx context.Context, fence pa.Fence, turnID str
 	}
 	offer.State = pa.PermissionCancelled
 	var x pa.Exchange
-	if d.ExchangeID != "" {
-		if x, err = exchangeRead(ctx, tx, ownerKey.MachineID, d.ExchangeID); err != nil {
+	if exchangeID != "" {
+		if x, err = exchangeRead(ctx, tx, ownerKey.MachineID, exchangeID); err != nil {
 			return pa.PermissionOffer{}, pa.Exchange{}, err
 		}
 		// An exchange still running has its recipient's turn to answer the
 		// requester; only one already waiting for the person completes here.
 		if x.Outcome == pa.ExchangeNeedsPerson {
-			if x, err = finishPersonExchange(ctx, tx, x, pa.ExchangeCompleted, pa.WithdrawnQuestionReply(d.Question, reason), "-withdrawn-source", at); err != nil {
+			if x, err = finishPersonExchange(ctx, tx, x, pa.ExchangeCompleted, pa.WithdrawnQuestionReply(withdrawnQuestion, reason), "-withdrawn-source", at); err != nil {
 				return pa.PermissionOffer{}, pa.Exchange{}, err
 			}
 		}

@@ -70,6 +70,8 @@ type ServiceOptions struct {
 	Commands CommandReader
 	// Deleter removes a Bot's stored records; without it Delete is unsupported.
 	Deleter BotDeleter
+	// SecretHandoffs is optional; without it Bot Secret Handoff submissions answer unsupported.
+	SecretHandoffs SecretHandoffMemory
 	// Groups and Rooms are optional; without them the group operations
 	// answer unsupported (service_groups.go).
 	Groups    *GroupRooms
@@ -733,7 +735,13 @@ func (s *Service) Answer(ctx context.Context, c pa.Command, answer pa.Permission
 		return pa.Receipt{}, pa.NotSent(err, "answer_authority")
 	}
 	// Only a decision answer carries text or a suggested-reply option; a
-	// native permission answer goes to the runtime unchanged.
+	// native permission answer goes to the runtime unchanged. Secret Handoff
+	// offers must use the dedicated no-store handoff route, never /answer.
+	if answer.OfferID != "" {
+		if offer, e := s.opts.Repository.Permission(ctx, c.Key, answer.OfferID); e == nil && offer.Kind == pa.SecretHandoffOfferKind {
+			return pa.Receipt{}, serviceFailure(pa.Invalid, "secret_handoff_route")
+		}
+	}
 	if answer.Text != "" || strings.HasPrefix(answer.OptionID, pa.DecisionOptionPrefix) {
 		offer, e := s.opts.Repository.Permission(ctx, c.Key, answer.OfferID)
 		if e == nil && offer.Kind == pa.DecisionOfferKind {

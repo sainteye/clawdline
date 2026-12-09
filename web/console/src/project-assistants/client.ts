@@ -104,6 +104,8 @@ export interface SourceClient {
  canKeyProfiles?():boolean
  canFallbackProfiles?():boolean
  loginSecret?(request:W.ProjectAssistantLoginProfileAction,value:string,signal:AbortSignal):Promise<W.ProjectAssistantLoginProfileResponse>
+ canSecretHandoff?():boolean
+ secretHandoff?(request:W.ProjectAssistantSecretHandoffSubmission,signal:AbortSignal):Promise<W.ProjectAssistantReceiptResponse>
  canLoginProfiles?():boolean
  canGrok?():boolean
  canGemini?():boolean

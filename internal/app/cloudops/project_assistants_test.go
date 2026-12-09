@@ -67,6 +67,7 @@ func projectAssistantOperationCases() []operationCase {
 		{"extensions", "GET", "/bot/extensions", map[string]any{"machine_id": "mac-01", "bot_id": "bot", "conversation_id": "chat"}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat"}},
 		{"login-profiles", "GET", "/bot/login-profiles", map[string]any{"machine_id": "mac-01", "bot_id": "bot", "conversation_id": "chat", "agent": "codex"}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat", "agent": "codex"}},
 		{"login-secret", "POST", "/bot/login-secret", map[string]any{"fence": fence, "expected_version": 1, "profile_id": "synthetic-profile", "revision": 1, "agent": "codex", "action": "submit-key", "name": "", "target": "synthetic-target", "value": "SAFE_FIXTURE"}, nil},
+		{"secret-handoff", "POST", "/bot/secret-handoff", map[string]any{"fence": fence, "offer_id": "10000000-0000-5000-8000-000000000001", "action": "submit", "value": "SAFE_BOT_SECRET_FIXTURE"}, nil},
 		{"connector-credential", "POST", "/bot/connector-credential", map[string]any{"fence": fence, "expected_version": 1, "ref": map[string]any{"id": "connector:synthetic", "fingerprint": strings.Repeat("a", 64)}, "action": "prepare", "target": ""}, nil},
 		{"connector-secret", "POST", "/bot/connector-secret", map[string]any{"fence": fence, "expected_version": 1, "ref": map[string]any{"id": "connector:synthetic", "fingerprint": strings.Repeat("a", 64)}, "action": "submit", "target": "synthetic-target", "value": "SAFE_CONNECTOR_FIXTURE"}, nil},
 		{"login-profile", "POST", "/bot/login-profile", map[string]any{"fence": fence, "expected_version": 1, "profile_id": "", "revision": 0, "agent": "codex", "action": "create", "name": "Synthetic account"}, nil},
@@ -160,7 +161,7 @@ func projectAssistantRows(t *testing.T) []cloudvocab.Operation {
 			out = append(out, row)
 		}
 	}
-	if len(out) != 101 {
+	if len(out) != 102 {
 		t.Fatalf("Bot vocabulary has %d words", len(out))
 	}
 	return out
