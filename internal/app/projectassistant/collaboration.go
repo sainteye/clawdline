@@ -39,6 +39,9 @@ type CollaborationService struct {
 }
 
 func (cs *CollaborationService) close() {
+	if cs == nil {
+		return
+	}
 	cs.mu.Lock()
 	cs.closed = true
 	cs.pendingWakes = nil
@@ -253,9 +256,6 @@ func collaborationAggregateConflict(err error) bool {
 
 func (cs *CollaborationService) wakeBot(key pa.BotKey) {
 	if cs.tryWakeBot(key) {
-		return
-	}
-	if _, closed := cs.pool.changeSignal(); closed {
 		return
 	}
 	cs.mu.Lock()

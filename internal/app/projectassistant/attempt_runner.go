@@ -77,7 +77,7 @@ func (ar *attemptRunner) runOwnedTurn(ctx context.Context, a *runtimeActor, t pa
 		return err
 	}
 	defer end()
-	return ar.execute(runCtx, a, t)
+	return ar.executeAttempt(runCtx, a, t, nil)
 }
 
 // nextQueuedTurnLocked selects runnable work. changed asks the worker to
@@ -176,10 +176,6 @@ func (ar *attemptRunner) turnPromptContext(lifetime context.Context, turn pa.Tur
 	}
 	ctx, cancel := context.WithTimeout(lifetime, timeout)
 	return ctx, cancel, nil
-}
-
-func (ar *attemptRunner) execute(ctx context.Context, a *runtimeActor, t pa.Turn) error {
-	return ar.executeAttempt(ctx, a, t, nil)
 }
 
 // unqueueLocked is Codync's unqueue (host/src/agent/bot/steer.rs): stopping a

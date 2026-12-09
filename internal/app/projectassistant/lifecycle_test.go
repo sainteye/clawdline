@@ -434,3 +434,69 @@ func assertReleasedNotice(t *testing.T, f *runtimeFixture, turn, cause string) {
 	}
 	t.Fatal("no notice says the Bot was released without confirmation")
 }
+
+type blockingPendingTurnsRepo struct {
+	Repository
+	onPending       func()
+	routines        []pa.Routine
+	routineCanceled bool
+}
+
+func (r *blockingPendingTurnsRepo) PendingTurns(ctx context.Context, key pa.BotKey) ([]pa.Turn, error) {
+	if r.onPending != nil {
+		fn := r.onPending
+		r.onPending = nil
+		fn()
+	}
+	return r.Repository.PendingTurns(ctx, key)
+}
+
+func (r *blockingPendingTurnsRepo) Export(ctx context.Context, key pa.BotKey) (Export, error) {
+	x, err := r.Repository.Export(ctx, key)
+	if err != nil {
+		return x, err
+	}
+	x.Routines = append([]pa.Routine(nil), r.routines...)
+	return x, nil
+}
+
+func (r *blockingPendingTurnsRepo) Commit(ctx context.Context, m Mutation) (pa.Receipt, error) {
+	if m.Routine != nil && m.Routine.Deleted {
+		r.routineCanceled = true
+	}
+	return r.Repository.Commit(ctx, m)
+}
+
+func TestSealForRestartDuringStopPendingPreservesDueFollowUps(t *testing.T) {
+	f := newRuntimeFixture(t)
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	f.r.o.Clock = func() time.Time { return now }
+	followUp := pa.Routine{
+		ID:          "follow-up-1",
+		Key:         f.key,
+		Name:        "Check build",
+		Instruction: "Inspect result",
+		Enabled:     true,
+		FollowUp:    true,
+		NextDue:     now.Add(-time.Minute),
+	}
+	repo := &blockingPendingTurnsRepo{
+		Repository: f.store,
+		routines:   []pa.Routine{followUp},
+		onPending: func() {
+			// Simulate SealForRestart interleaving while stopPendingLocked is in QuiesceHistoryFor.
+			f.r.SealForRestart()
+		},
+	}
+	f.r.o.Repository = repo
+	a := &runtimeActor{key: f.key}
+	a.mu.Lock()
+	err := f.r.stopPendingLocked(context.Background(), a)
+	a.mu.Unlock()
+	if err != nil {
+		t.Fatalf("stopPendingLocked: %v", err)
+	}
+	if repo.routineCanceled {
+		t.Fatal("due follow-up was cancelled despite SealForRestart interleaving during QuiesceHistoryFor")
+	}
+}

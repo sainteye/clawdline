@@ -186,11 +186,10 @@ func (r *Engine) stopPendingLocked(ctx context.Context, a *runtimeActor) error {
 	if err := r.steer.retrySteeringLocked(ctx, a); err != nil {
 		return err
 	}
-	field := r.unknownField()
-	if err := QuiesceHistoryFor(ctx, r.o.Repository, r.o.Clock, r.o.ID, a.key, field); err != nil {
+	if err := QuiesceHistoryFor(ctx, r.o.Repository, r.o.Clock, r.o.ID, a.key, r.unknownField()); err != nil {
 		return err
 	}
-	if field == RestartField {
+	if r.unknownField() == RestartField {
 		return nil
 	}
 	return cancelDueFollowUpsLocked(ctx, r.o, a.key)
