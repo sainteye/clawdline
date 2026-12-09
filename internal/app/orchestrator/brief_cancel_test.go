@@ -35,8 +35,8 @@ func TestACallerThatHangsUpDuringTheBriefingDoesNotCancelIt(t *testing.T) {
 	ctx, hangUp := context.WithCancel(base)
 	defer hangUp()
 	launcher := &hangUpLauncher{openingLauncher: openingLauncher{pane: "%41"}, hangUp: hangUp}
-	b.Launcher = launcher
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Launcher = launcher
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: launcher.pane, Assistant: session.AssistantClaude},
@@ -51,8 +51,8 @@ func TestACallerThatHangsUpDuringTheBriefingDoesNotCancelIt(t *testing.T) {
 		typed++
 		return nil
 	}
-	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": string(session.AssistantClaude)})
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": string(session.AssistantClaude)})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestACallerThatHangsUpDuringTheBriefingDoesNotCancelIt(t *testing.T) {
 	if out.Record.State != model.StateSpawning || out.Record.Unbriefed || out.Record.SpawnError != "" || typed != 1 {
 		t.Fatalf("state=%v unbriefed=%v spawn_error=%q typed=%d", out.Record.State, out.Record.Unbriefed, out.Record.SpawnError, typed)
 	}
-	again, err := b.Dispatch(base, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	again, err := b.Dispatch.Dispatch(base, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil || !again.Replayed || again.Record.State == model.StateSpawnFailed {
 		t.Fatalf("resend: replayed=%v state=%v error=%v", again.Replayed, again.Record.State, err)
 	}

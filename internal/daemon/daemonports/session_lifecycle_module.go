@@ -8,9 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -50,25 +48,6 @@ type SessionLifecycleService interface {
 	RecheckPinnedTarget(http.ResponseWriter, *http.Request, string) bool
 }
 
-// SessionLifecycleBroker is the task evidence and receipts used by the module.
-type SessionLifecycleBroker interface {
-	Records(context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
-	Record(context.Context, string) (brokerstate.Record, string, error)
-	ReadInventory(context.Context, string, []string) (outboxsvc.Inventory, error)
-	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
-	RootCloseJournal() botsvc.RootCloseJournal
-	Now() time.Time
-	RequestBotChildClose(context.Context, brokerstate.Record) error
-	ProveWorkAutoCloseRoot(context.Context, model.RootAssignment, session.Session, string, string, string) string
-	ReportSessionDeliveryWithReport(context.Context, string, string, string, contract.BrokerSessionDeliveryLanding, session.ReportClose, []session.ReportFile) (orchestrator.SessionDelivery, error)
-	Authenticate(context.Context, string, string) (brokerstate.Record, string, error)
-	AmendWorkerClose(context.Context, string, string, session.ReportClose, int64) error
-	ReadCallbackOutput(context.Context, string, string) (brokerstate.Record, dispatchsvc.CallbackOutput, error)
-	LiveTasks(context.Context) ([]brokerstate.Record, error)
-	CancelTask(context.Context, string, string, string, dispatchsvc.CancelCaller) (dispatchsvc.Cancelled, error)
-	Leases(context.Context) ([]brokerstate.LeaseView, error)
-}
-
 type SessionLifecycleActions interface {
 	Find(context.Context, string) (session.Session, error)
 	FindForRead(context.Context, string) (session.Session, error)
@@ -91,7 +70,7 @@ type SessionCloseEvidence struct {
 // actions and the work ledger after the server and broker are constructed.
 type SessionLifecycleRuntime struct {
 	Store                        *store.Store
-	Broker                       SessionLifecycleBroker
+	Broker                       *orchestrator.Broker
 	Reading                      func(context.Context) session.Inventory
 	FreshReading                 func(context.Context) session.Inventory
 	RecentReading                func(context.Context, time.Duration) session.Inventory

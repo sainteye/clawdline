@@ -18,7 +18,7 @@ func intWorkOwnTodoServer(t *testing.T) (*intWorkFixture, *intWorkPane) {
 	p := &intWorkPane{s: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateWorking}}
 	s := intWorkPaneServer(t, p)
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
 	return s, p
 }
 

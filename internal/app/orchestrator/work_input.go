@@ -16,7 +16,7 @@ import (
 func (b *Broker) noteWorkInput(ctx context.Context, m outboxsvc.MessageEffect) error {
 	if m.WorkRoot != "" {
 		updated := false
-		_, err := b.UpdateAssignment(ctx, m.WorkRoot, "root_assignment.work_input", func(a *model.RootAssignment) {
+		_, err := b.Coordination.UpdateAssignment(ctx, m.WorkRoot, "root_assignment.work_input", func(a *model.RootAssignment) {
 			if a.BotOwner != nil && a.Closure == nil && a.State == model.AssignmentBriefed {
 				a.BotOwner.WorkInputRevision++
 				a.BotOwner.CloseRequestedFor = ""
@@ -27,7 +27,7 @@ func (b *Broker) noteWorkInput(ctx context.Context, m outboxsvc.MessageEffect) e
 			return nil
 		}
 	} else if m.WorkTask != "" {
-		_, err := b.Mutate(ctx, m.WorkTask, "task.work_input", func(r *brokerstate.Record) error {
+		_, err := b.Ledger.Mutate(ctx, m.WorkTask, "task.work_input", func(r *brokerstate.Record) error {
 			if m.ExpectedWorkInputRevision != nil && r.WorkInputRevision != *m.ExpectedWorkInputRevision {
 				return botsvc.ErrReviewChanged
 			}

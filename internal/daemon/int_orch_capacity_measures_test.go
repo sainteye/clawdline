@@ -388,7 +388,7 @@ func intOrchCapacityServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	if _, err := s.broker.Resources.Managed.Measure(t.Context()); err != nil {
+	if _, err := s.broker.Ledger.Resources.Managed.Measure(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return s

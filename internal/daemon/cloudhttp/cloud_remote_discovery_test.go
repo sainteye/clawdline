@@ -125,7 +125,7 @@ func TestPairedMessageWakesTheExactSessionOnceAndReadsItsExactInbox(t *testing.T
 func TestPairedMessageDoesNotRepeatAnUncertainComposerEffect(t *testing.T) {
 	s, _, request := peerMessageService(t)
 	attempts := 0
-	s.runtime.Broker.TerminalIO = &brokerstate.TerminalPortFuncs{
+	s.runtime.Broker.Host.TerminalIO = &brokerstate.TerminalPortFuncs{
 		OnType: func(context.Context, string, string) error {
 			attempts++
 			return errors.New("connection lost after typing")

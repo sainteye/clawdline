@@ -49,7 +49,7 @@ func TestPersonCloseRecordsOnlyTheBoundRootExecutor(t *testing.T) {
 	s := intOrchPaneServer(t, p)
 	a := model.RootAssignment{ID: "10000000-0000-4000-8000-000000000001", State: model.AssignmentBriefed,
 		Assistant: "claude", ProjectDir: t.TempDir(), BriefedAt: start.Unix() + 1,
-		BriefPath: s.broker.AssignmentRoot() + "/brief/ASSIGNMENT.md"}
+		BriefPath: s.broker.Coordination.AssignmentRoot() + "/brief/ASSIGNMENT.md"}
 	withExecutor := intOrchAsJSON(t, a)
 	withExecutor["executor"] = intOrchOrchestratorOpened{TerminalID: "%4", Backend: "tmux", OpenedAt: start.Unix()}
 	body, _ := json.Marshal(withExecutor)
@@ -62,7 +62,7 @@ func TestPersonCloseRecordsOnlyTheBoundRootExecutor(t *testing.T) {
 	if first.Code != http.StatusOK || again.Code != http.StatusOK || again.Header().Get("Idempotent-Replayed") != "true" {
 		t.Fatalf("close/replay: %d %s / %d %s", first.Code, first.Body, again.Code, again.Body)
 	}
-	got, err := s.broker.RootAssignmentByID(context.Background(), a.ID)
+	got, err := s.broker.Coordination.RootAssignmentByID(context.Background(), a.ID)
 	if err != nil || got.Closure == nil || !got.Closure.Safe || got.Closure.TerminalID != "%4" ||
 		got.Closure.ConversationID != p.item.ConversationID {
 		t.Fatalf("Root receipt: %+v %v", got, err)

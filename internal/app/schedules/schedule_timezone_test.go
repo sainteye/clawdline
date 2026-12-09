@@ -127,20 +127,20 @@ func TestScheduleCalendarIntervalSurvivesManualRunAndRetime(t *testing.T) {
 		t.Fatalf("manual: %+v", r)
 	}
 	f.set(f.at().Add(2 * time.Minute))
-	f.b.Pass(ctx)
+	f.b.Beat.Pass(ctx)
 	assertNext(time.Date(2026, 10, 21, 1, 0, 0, 0, time.UTC))
 	f.set(time.Date(2026, 10, 21, 1, 0, 30, 0, time.UTC))
 	if p := f.book.Beat(ctx); p.Fired != 1 {
 		t.Fatalf("first: %+v", p)
 	}
 	f.set(f.at().Add(2 * time.Minute))
-	f.b.Pass(ctx)
+	f.b.Beat.Pass(ctx)
 	assertNext(time.Date(2026, 10, 24, 1, 0, 0, 0, time.UTC))
 	if r := f.book.Run(ctx, id); !r.OK() {
 		t.Fatalf("manual after occurrence: %+v", r)
 	}
 	f.set(f.at().Add(2 * time.Minute))
-	f.b.Pass(ctx)
+	f.b.Beat.Pass(ctx)
 	assertNext(time.Date(2026, 10, 24, 1, 0, 0, 0, time.UTC))
 	// Several missed dates are not replayed; only the latest due date is caught up.
 	f.set(time.Date(2026, 11, 2, 2, 0, 0, 0, time.UTC))
@@ -151,7 +151,7 @@ func TestScheduleCalendarIntervalSurvivesManualRunAndRetime(t *testing.T) {
 		t.Fatalf("duplicate: %+v", p)
 	}
 	f.set(f.at().Add(2 * time.Minute))
-	f.b.Pass(ctx)
+	f.b.Beat.Pass(ctx)
 	body["start"] = "2026-11-03"
 	if r := f.book.Update(ctx, id, body, ScheduleAuthority{}); r.Code != "" {
 		t.Fatalf("retime: %+v", r)

@@ -85,13 +85,13 @@ func TestDashboardReadsCoordinatorAndObligationsWithTheLocalToken(t *testing.T) 
 	broker := moduleBroker(t)
 	svc := New(Runtime{
 		Broker:   broker,
-		Store:    broker.Store.Events.(*store.Store),
-		StateDir: broker.Dir,
+		Store:    broker.Ledger.Store.Events.(*store.Store),
+		StateDir: broker.Ledger.Dir,
 		Reading: func(context.Context) session.Inventory {
 			return session.Inventory{Complete: true}
 		},
 	})
-	handler, local, machine := moduleRouter(t, broker.Dir, svc)
+	handler, local, machine := moduleRouter(t, broker.Ledger.Dir, svc)
 	const coordinatorPath = "/v1/next/coordinator"
 	res := serve(t, handler, http.MethodGet, coordinatorPath, local, "", false)
 	var coordinator contract.CoordinatorSnapshot

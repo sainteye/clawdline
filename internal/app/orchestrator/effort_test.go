@@ -34,7 +34,7 @@ func TestACodexBriefMayNameItsReasoningEffort(t *testing.T) {
 	id := "b8000000-0000-4000-8000-000000000001"
 	for _, want := range []string{"high", "xhigh"} {
 		writeBrief(t, b, id, project, map[string]any{"assistant": "codex", "reasoning_effort": want})
-		r, err := b.ReadDraft(id)
+		r, err := b.Dispatch.ReadDraft(id)
 		if err != nil {
 			t.Fatalf("%s: %v", want, err)
 		}
@@ -45,11 +45,11 @@ func TestACodexBriefMayNameItsReasoningEffort(t *testing.T) {
 	// Absent stays absent: a brief that named nothing is the model's own
 	// default, not a value this broker chose for it.
 	writeBrief(t, b, id, project, map[string]any{"assistant": "codex"})
-	if r, err := b.ReadDraft(id); err != nil || r.ReasoningEffort != "" {
+	if r, err := b.Dispatch.ReadDraft(id); err != nil || r.ReasoningEffort != "" {
 		t.Fatalf("an unnamed effort became %q (%v)", r.ReasoningEffort, err)
 	}
 	writeBrief(t, b, id, project, map[string]any{"assistant": "codex", "reasoning_effort": nil})
-	if r, err := b.ReadDraft(id); err != nil || r.ReasoningEffort != "" {
+	if r, err := b.Dispatch.ReadDraft(id); err != nil || r.ReasoningEffort != "" {
 		t.Fatalf("a null effort became %q (%v)", r.ReasoningEffort, err)
 	}
 }
@@ -75,7 +75,7 @@ func TestAReasoningEffortIsCodexOnlyAndOneOfTwoNames(t *testing.T) {
 			"reasoning_effort must be one of: high, xhigh"},
 	} {
 		writeBrief(t, b, id, project, c.brief)
-		_, err := b.ReadDraft(id)
+		_, err := b.Dispatch.ReadDraft(id)
 		if refusalCode(err) != "bad_task" || refusalMessage(err) != c.want {
 			t.Errorf("%v refused as %q / %q, want %q", c.brief, refusalCode(err), refusalMessage(err), c.want)
 		}
@@ -90,7 +90,7 @@ func TestTheFieldsThisBrokerStillRefusesNameNoRetiredApp(t *testing.T) {
 	id := "b8000000-0000-4000-8000-000000000003"
 	for _, field := range []string{"serialize", "attach_session"} {
 		writeBrief(t, b, id, project, map[string]any{field: []string{"x"}})
-		_, err := b.ReadDraft(id)
+		_, err := b.Dispatch.ReadDraft(id)
 		said := refusalMessage(err)
 		if refusalCode(err) != "bad_task" || !strings.HasPrefix(said, field+" is not supported") {
 			t.Errorf("%s refused as %q / %q", field, refusalCode(err), said)
@@ -140,7 +140,7 @@ func TestABriefWithAWrongTypeNamesTheField(t *testing.T) {
 		{map[string]any{"title": 7}, `task.json field "title" must be a string, not a JSON number`},
 	} {
 		writeBrief(t, b, id, project, c.brief)
-		_, err := b.ReadDraft(id)
+		_, err := b.Dispatch.ReadDraft(id)
 		said := refusalMessage(err)
 		if refusalCode(err) != "bad_task" || !strings.HasPrefix(said, c.want) {
 			t.Errorf("%v refused as %q / %q, want prefix %q", c.brief, refusalCode(err), said, c.want)
@@ -149,16 +149,16 @@ func TestABriefWithAWrongTypeNamesTheField(t *testing.T) {
 			t.Errorf("%v still reads as a missing file: %q", c.brief, said)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "task.json"), []byte(`{"title": `), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "task.json"), []byte(`{"title": `), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.ReadDraft(id); !strings.HasPrefix(refusalMessage(err), "task.json is not valid JSON at byte") {
+	if _, err := b.Dispatch.ReadDraft(id); !strings.HasPrefix(refusalMessage(err), "task.json is not valid JSON at byte") {
 		t.Errorf("a truncated task.json refused as %q", refusalMessage(err))
 	}
-	if err := os.Remove(filepath.Join(b.Resources.Tasks.Path(id), "task.json")); err != nil {
+	if err := os.Remove(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "task.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.ReadDraft(id); !strings.HasPrefix(refusalMessage(err), "No readable task.json") {
+	if _, err := b.Dispatch.ReadDraft(id); !strings.HasPrefix(refusalMessage(err), "No readable task.json") {
 		t.Errorf("a missing task.json refused as %q", refusalMessage(err))
 	}
 }

@@ -28,9 +28,9 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 	s := intOrchServer(t)
 	h := s.Handler()
 	_, machine := intOrchTokens(t, s)
-	s.broker.Resources.AsyncAdmission = false
+	s.broker.Ledger.Resources.AsyncAdmission = false
 	ctx := context.Background()
-	service := s.broker.Resources.Managed
+	service := s.broker.Ledger.Resources.Managed
 	service.FreeSpace = func() (int64, error) { return 1 << 40, nil }
 	service.Uses = func(context.Context, taskresource.Resource) string { return "absent" }
 	project, output := t.TempDir(), t.TempDir()
@@ -102,7 +102,7 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 	// The dev installer submits the same compile lease identity until storage
 	// preparation has a durable outcome. Even another sweep before the lease
 	// poll must leave the prepared admission usable.
-	s.broker.Resources.AsyncAdmission = true
+	s.broker.Ledger.Resources.AsyncAdmission = true
 	id := uuid.NewString()
 	leaseBody := `{"resource":"heavy_compile","request_id":"` + id + `","holder":"dev-install fixture"}`
 	rec = post("/v1/orchestrator/leases", leaseBody)
@@ -112,7 +112,7 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		events, err := s.broker.Store.Events.LatestEvents(ctx, "resource.preparation.finished", []string{id})
+		events, err := s.broker.Ledger.Store.Events.LatestEvents(ctx, "resource.preparation.finished", []string{id})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,7 +135,7 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 	}
 	post("/v1/orchestrator/leases/release", `{"resource":"heavy_compile","request_id":"`+id+`"}`)
 
-	resource, err := usagestore.NewResource(s.broker.Store.Events.(*store.Store).DB()).TaskResource(ctx, cached.ID)
+	resource, err := usagestore.NewResource(s.broker.Ledger.Store.Events.(*store.Store).DB()).TaskResource(ctx, cached.ID)
 	if err != nil || resource.Manifest == "" || resource.LastExecution != "" {
 		t.Fatal("a within-budget cache should be sealed without starting a cleanup intent", resource, err)
 	}
@@ -150,18 +150,18 @@ func TestResourceFailureHTTPDistinguishesLeaseAdmitCancellationAndMissingRecord(
 			s := intOrchServer(t)
 			h := s.Handler()
 			_, machine := intOrchTokens(t, s)
-			s.broker.Resources.AsyncAdmission = false
+			s.broker.Ledger.Resources.AsyncAdmission = false
 			const secretData = "private database query contents"
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			service := s.broker.Resources.Managed
+			service := s.broker.Ledger.Resources.Managed
 			owner := taskresource.Owner{Kind: "task", ID: uuid.NewString(), Project: t.TempDir()}
 			service.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) {
 				return taskresources.OwnerState{Owner: owner}, nil
 			}
 			service.FreeSpace = func() (int64, error) { return 1 << 40, nil }
 			scans := 0
-			s.broker.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+			s.broker.Ledger.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 				scans++
 				if kind == "canceled admit" {
 					cancel()
@@ -247,7 +247,7 @@ func TestResourceFailureHTTPDistinguishesLeaseAdmitCancellationAndMissingRecord(
 				if d.Caller != "heavy.acquire" || d.CallerID != id || !d.HasDeadline {
 					t.Fatal(d)
 				}
-				views, err := s.broker.Leases(context.Background())
+				views, err := s.broker.Coordination.Leases(context.Background())
 				if err != nil || len(views) != 0 {
 					t.Fatal("refused lease was acquired", views, err)
 				}
@@ -262,12 +262,12 @@ func TestCompileHTTPReturnsQueuedWhileDiskPreparationContinues(t *testing.T) {
 	s := intOrchServer(t)
 	h := s.Handler()
 	_, machine := intOrchTokens(t, s)
-	s.broker.Resources.AsyncAdmission = false
-	s.broker.Resources.AsyncAdmission = true
-	s.broker.Resources.Managed.FreeSpace = func() (int64, error) { return 1 << 40, nil }
+	s.broker.Ledger.Resources.AsyncAdmission = false
+	s.broker.Ledger.Resources.AsyncAdmission = true
+	s.broker.Ledger.Resources.Managed.FreeSpace = func() (int64, error) { return 1 << 40, nil }
 	release := make(chan struct{})
 	released := false
-	s.broker.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+	s.broker.Ledger.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 		select {
 		case <-release:
 			return taskresource.Usage{Known: true}, nil
@@ -312,7 +312,7 @@ func TestCompileHTTPReturnsQueuedWhileDiskPreparationContinues(t *testing.T) {
 	released = true
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		events, err := s.broker.Store.Events.LatestEvents(context.Background(), "resource.preparation.finished", []string{id})
+		events, err := s.broker.Ledger.Store.Events.LatestEvents(context.Background(), "resource.preparation.finished", []string{id})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -338,9 +338,9 @@ func TestCompileHTTPRepreparesAfterMeasurementChanged(t *testing.T) {
 	s := intOrchServer(t)
 	h := s.Handler()
 	_, machine := intOrchTokens(t, s)
-	s.broker.Resources.AsyncAdmission = false
-	s.broker.Resources.AsyncAdmission = true
-	service := s.broker.Resources.Managed
+	s.broker.Ledger.Resources.AsyncAdmission = false
+	s.broker.Ledger.Resources.AsyncAdmission = true
+	service := s.broker.Ledger.Resources.Managed
 	service.FreeSpace = func() (int64, error) { return 1 << 40, nil }
 	owner := taskresource.Owner{Kind: "task", ID: uuid.NewString(), Project: t.TempDir()}
 	service.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) {
@@ -404,11 +404,11 @@ func TestCompileHTTPRepreparesAfterMeasurementChanged(t *testing.T) {
 	if detail := productcopy.HTTPRefusalText("zh-TW", refusal.Error.DetailKey, refusal.Error.Message); detail != "量測途中儲存資料有變動，請稍後重試。" {
 		t.Errorf("Traditional Chinese detail = %q", detail)
 	}
-	events, err := s.broker.Store.Events.LatestEvents(context.Background(), "resource.preparation.finished", []string{id})
+	events, err := s.broker.Ledger.Store.Events.LatestEvents(context.Background(), "resource.preparation.finished", []string{id})
 	if err != nil || len(events) != 0 {
 		t.Errorf("transient refusal was stored as a finished preparation: %d receipts, %v", len(events), err)
 	}
-	views, err := s.broker.Leases(context.Background())
+	views, err := s.broker.Coordination.Leases(context.Background())
 	if err != nil || len(views) != 1 || views[0].Holder != nil || len(views[0].Queue) != 1 || views[0].Queue[0].RequestID != id {
 		t.Errorf("transient refusal lost the original waiter: %+v, %v", views, err)
 	}

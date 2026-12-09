@@ -110,11 +110,11 @@ func TestABotHandlingAPeerRequestCannotRelayToASession(t *testing.T) {
 func TestABotAgentHandoffIsRefusedByName(t *testing.T) {
 	b, _ := w2Broker(t, t.TempDir())
 	withBotAgent(b)
-	_, _, err := b.OpenHandoff(t.Context(), dispatchsvc.HandoffRequest{ID: "30000000-0000-4000-8000-000000000001", FromSession: botConversation})
+	_, _, err := b.Coordination.OpenHandoff(t.Context(), dispatchsvc.HandoffRequest{ID: "30000000-0000-4000-8000-000000000001", FromSession: botConversation})
 	if refusalCode(err) != "sender_is_bot" {
 		t.Fatalf("Bot handoff answered %v", err)
 	}
-	_, _, err = b.OpenHandoff(t.Context(), dispatchsvc.HandoffRequest{ID: "30000000-0000-4000-8000-000000000002", FromSession: "20000000-0000-4000-8000-000000000099"})
+	_, _, err = b.Coordination.OpenHandoff(t.Context(), dispatchsvc.HandoffRequest{ID: "30000000-0000-4000-8000-000000000002", FromSession: "20000000-0000-4000-8000-000000000099"})
 	if refusalCode(err) != "sender_not_found" {
 		t.Fatalf("unknown handoff sender answered %v", err)
 	}

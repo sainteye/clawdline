@@ -182,13 +182,13 @@ func BenchmarkIntSessSessionListWithHistory(bm *testing.B) {
 func intSessWholeLedger(s *Server) func(context.Context, []string) ([]brokerstate.Record, []outboxsvc.Unreadable, error) {
 	fresh := orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     s.broker.Store,
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: s.broker.Resources.Tasks},
-			Dir:       s.broker.Dir,
+			Store:     s.broker.Ledger.Store,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: s.broker.Ledger.Resources.Tasks},
+			Dir:       s.broker.Ledger.Dir,
 		},
 	})
 	return func(ctx context.Context, _ []string) ([]brokerstate.Record, []outboxsvc.Unreadable, error) {
-		return fresh.Records(ctx)
+		return fresh.Ledger.Records(ctx)
 	}
 }
 
@@ -262,7 +262,7 @@ func TestIntSessTheSessionListIsTheOneTheWholeHistoryGave(t *testing.T) {
 func TestIntSessSessionTasksLeavesTheRestOfTheHistoryUnread(t *testing.T) {
 	s, inv := intSessSessionHistory(t)
 	ctx := context.Background()
-	whole, _, err := s.broker.Records(ctx)
+	whole, _, err := s.broker.Ledger.Records(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestIntSessSessionTasksLeavesTheRestOfTheHistoryUnread(t *testing.T) {
 	for _, row := range inv.Sessions {
 		terminals = append(terminals, row.ID)
 	}
-	narrow, bad, err := s.broker.SessionTasks(ctx, terminals)
+	narrow, bad, err := s.broker.Ledger.SessionTasks(ctx, terminals)
 	if err != nil || len(bad) != 0 {
 		t.Fatalf("read: %v, %d unreadable", err, len(bad))
 	}

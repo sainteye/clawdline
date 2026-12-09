@@ -79,7 +79,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		row, err := s.runtime.Broker.RequestPause(ctx, beatsvc.PauseRequest{ID: body.RequestID, Requester: body.Requester,
+		row, err := s.runtime.Broker.Beat.RequestPause(ctx, beatsvc.PauseRequest{ID: body.RequestID, Requester: body.Requester,
 			Target: body.Target, Reason: body.Reason, WakeCondition: body.WakeCondition})
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
@@ -109,7 +109,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		row, err = s.runtime.Broker.PauseReceipt(ctx, id, body.Session, action)
+		row, err = s.runtime.Broker.Beat.PauseReceipt(ctx, id, body.Session, action)
 	case "wake", "retry":
 		if _, err := s.runtime.Broker.LiveRootSession(ctx, body.Session); err != nil {
 			daemonports.WriteBrokerError(w, err)
@@ -129,9 +129,9 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "wake" {
-			row, err = s.runtime.Broker.WakePause(ctx, id, body.Session)
+			row, err = s.runtime.Broker.Beat.WakePause(ctx, id, body.Session)
 		} else {
-			row, err = s.runtime.Broker.RetryPauseDelivery(ctx, id)
+			row, err = s.runtime.Broker.Beat.RetryPauseDelivery(ctx, id)
 		}
 	default:
 		httptransport.WriteNoSuchRoute(w, r)

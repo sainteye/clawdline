@@ -37,7 +37,7 @@ func TestAOneTimeScheduleThatRanCanRunAgain(t *testing.T) {
 	finish := func(what string) {
 		t.Helper()
 		f.set(f.at().Add(2 * time.Minute))
-		if p := f.b.Pass(ctx); p.TimedOut != 1 {
+		if p := f.b.Beat.Pass(ctx); p.TimedOut != 1 {
 			t.Fatalf("after %s the broker timed out %d task(s), want one", what, p.TimedOut)
 		}
 	}

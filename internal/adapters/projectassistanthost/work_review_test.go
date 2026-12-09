@@ -83,7 +83,7 @@ func workTurns(t *testing.T, n *nativeFixture) (wakes, results int) {
 
 func reportBotWorkRound(t *testing.T, b *orchestrator.Broker, taskID, summary string, round int) {
 	t.Helper()
-	dir := b.Resources.Tasks.Path(taskID)
+	dir := b.Ledger.Resources.Tasks.Path(taskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -109,21 +109,21 @@ func reportBotWorkRound(t *testing.T, b *orchestrator.Broker, taskID, summary st
 func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
 	n := startNative(t, func(f *hostFixture) {
 		b := f.o.Broker
-		b.Live = func(context.Context) []session.Session {
+		b.Host.Live = func(context.Context) []session.Session {
 			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}}
 		}
 	})
 	ctx, b := t.Context(), n.f.o.Broker
 	link := dispatchUnrequested(t, n, "round-reports")
-	dir := b.Resources.Tasks.Path(link.TaskID)
+	dir := b.Ledger.Resources.Tasks.Path(link.TaskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Accept(ctx, link.TaskID, secret); err != nil {
+	if _, err := b.Ledger.Accept(ctx, link.TaskID, secret); err != nil {
 		t.Fatal(err)
 	}
-	b.Pass(ctx) // Bind the terminal to its native conversation.
+	b.Beat.Pass(ctx) // Bind the terminal to its native conversation.
 	for round := 1; round <= 2; round++ {
 		summary := fmt.Sprintf("Worker report %d.", round)
 		reportBotWorkRound(t, b, link.TaskID, summary, round)
@@ -168,7 +168,7 @@ func TestWorkReviewWakesUnrequestedWorkForEveryEnding(t *testing.T) {
 			n := startNative(t, nil)
 			ctx := context.Background()
 			link := dispatchUnrequested(t, n, "work-"+string(state))
-			if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, state, "", &taskdir.Result{Status: "failure", Summary: "Worker summary."}); err != nil {
+			if _, err := n.f.o.Broker.Dispatch.Settle(ctx, link.TaskID, state, "", &taskdir.Result{Status: "failure", Summary: "Worker summary."}); err != nil {
 				t.Fatal(err)
 			}
 			wake := fixtureReceive(t, n.f.p.sent)
@@ -179,7 +179,7 @@ func TestWorkReviewWakesUnrequestedWorkForEveryEnding(t *testing.T) {
 				t.Fatalf("review turn did not carry the report: %+v", wake.Turn)
 			}
 			// Replaying the delivery finds the receipt and queues nothing.
-			r, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
+			r, _, _ := n.f.o.Broker.Ledger.Record(ctx, link.TaskID)
 			if err := completeWork(ctx, n.f.h, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
 				t.Fatal(err)
 			}
@@ -216,11 +216,11 @@ func TestWorkReviewOffPublishesOnlyUnlessRequested(t *testing.T) {
 	b := n.f.o.Broker
 	for _, task := range []string{quiet.TaskID, requested.TaskID} {
 		waitHostChildOpening(t, b, task)
-		_, secret, err := taskdir.LoadCredential(b.Resources.Tasks.Path(task))
+		_, secret, err := taskdir.LoadCredential(b.Ledger.Resources.Tasks.Path(task))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.Accept(ctx, task, secret); err != nil {
+		if _, err := b.Ledger.Accept(ctx, task, secret); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -247,7 +247,7 @@ func TestLongWorkReviewCanDispatchUntilItsTurnEnds(t *testing.T) {
 	})
 	ctx := context.Background()
 	initial := dispatchUnrequested(t, n, "initial")
-	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to review."}); err != nil {
+	if _, err := n.f.o.Broker.Dispatch.Settle(ctx, initial.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to review."}); err != nil {
 		t.Fatal(err)
 	}
 	review := fixtureReceive(t, n.f.p.sessions)
@@ -286,7 +286,7 @@ func TestWorkReviewTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 	n := startNative(t, func(f *hostFixture) { f.o.Projects = peerFolders{fixtureResolver{f}} })
 	ctx := context.Background()
 	initial := dispatchUnrequested(t, n, "initial")
-	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to review."}); err != nil {
+	if _, err := n.f.o.Broker.Dispatch.Settle(ctx, initial.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to review."}); err != nil {
 		t.Fatal(err)
 	}
 	review := fixtureReceive(t, n.f.p.sessions)
@@ -308,7 +308,7 @@ func TestWorkReviewTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 		t.Fatalf("review turn Board dispatch: %v", err)
 	}
 	// A Board item no message ever named is linked from this review turn.
-	initialRecord, _, err := n.f.o.Broker.Record(ctx, initial.TaskID)
+	initialRecord, _, err := n.f.o.Broker.Ledger.Record(ctx, initial.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestPersonSteeringUpgradesAWorkReviewTurn(t *testing.T) {
 	ctx := context.Background()
 	n.f.setBrokerType(func(context.Context, string, string) error { return nil })
 	initial := dispatchUnrequested(t, n, "initial")
-	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to integrate."}); err != nil {
+	if _, err := n.f.o.Broker.Dispatch.Settle(ctx, initial.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to integrate."}); err != nil {
 		t.Fatal(err)
 	}
 	review := fixtureReceive(t, n.f.p.sessions)
@@ -384,7 +384,7 @@ func TestWorkWaitingForAPersonIsTheOnlyReview(t *testing.T) {
 	n := startNative(t, nil)
 	ctx := context.Background()
 	link := dispatchUnrequested(t, n, "waiting")
-	r, _, err := n.f.o.Broker.Record(ctx, link.TaskID)
+	r, _, err := n.f.o.Broker.Ledger.Record(ctx, link.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestWorkWaitingForAPersonIsTheOnlyReview(t *testing.T) {
 		turn, err := n.f.h.store.Turn(ctx, n.bot.Key, wake.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
-	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Done after the answer."}); err != nil {
+	if _, err := n.f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Done after the answer."}); err != nil {
 		t.Fatal(err)
 	}
 	fixtureEventually(t, func() bool { _, results := workTurns(t, n); return results == 1 })
@@ -473,14 +473,14 @@ func TestAChildsReportingRequestStillWakesTheBotAfterLaterTurns(t *testing.T) {
 	}
 	t.Logf("dispatch fence generation=%d binding=%q; current generation=%d binding=%q", link.Fence.Generation, link.Fence.BindingID, x.Conversation.Generation, x.Conversation.BindingID)
 	reporting := context.WithValue(ctx, requestPerson{}, true)
-	if _, err := n.f.o.Broker.Settle(reporting, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Child summary."}); err != nil {
+	if _, err := n.f.o.Broker.Dispatch.Settle(reporting, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Child summary."}); err != nil {
 		t.Fatal(err)
 	}
 	wake := fixtureReceive(t, n.f.p.sent)
 	if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Turn.Fence.ConversationID != x.Conversation.ID {
 		t.Fatalf("the review turn was not queued in the current conversation: %+v", wake.Turn)
 	}
-	r, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
+	r, _, _ := n.f.o.Broker.Ledger.Record(ctx, link.TaskID)
 	// A replayed delivery reaches the host the way the broker hands it over.
 	if err := completeWork(ctx, n.f.h, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
 		t.Fatal(err)
@@ -517,7 +517,7 @@ func TestWorkReviewSurvivesNewSession(t *testing.T) {
 	}
 
 	const summary = "Worker finished after the Bot started a new session."
-	record, err := f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: summary})
+	record, err := f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: summary})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,7 +559,7 @@ func TestARefusedWakeTellsThePersonInTheChatOnce(t *testing.T) {
 	ctx := context.Background()
 	link := dispatchUnrequested(t, n, "refused")
 	n.f.revoked.Store(true)
-	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Refused summary."}); err != nil {
+	if _, err := n.f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Refused summary."}); err != nil {
 		t.Fatal(err)
 	}
 	var notices []pa.Message
@@ -580,7 +580,7 @@ func TestARefusedWakeTellsThePersonInTheChatOnce(t *testing.T) {
 		t.Fatalf("refusal notice: %+v", notices)
 	}
 	n.f.revoked.Store(false)
-	record, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
+	record, _, _ := n.f.o.Broker.Ledger.Record(ctx, link.TaskID)
 	if err := completeWork(ctx, n.f.h, orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
 		t.Fatal(err)
 	}
@@ -598,10 +598,10 @@ func TestAFullBotStillTakesTheWorkOverWhenCapacityReturns(t *testing.T) {
 	ctx := context.Background()
 	link := dispatchUnrequested(t, n, "capacity")
 	n.f.capacityFull.Store(true)
-	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Capacity summary."}); err != nil {
+	if _, err := n.f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Capacity summary."}); err != nil {
 		t.Fatal(err)
 	}
-	record, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
+	record, _, _ := n.f.o.Broker.Ledger.Record(ctx, link.TaskID)
 	snapshot := orchestrator.AssistantWorkSnapshotOf(record)
 	if err := completeWork(ctx, n.f.h, snapshot); pa.Code(err) != pa.CapacityFull {
 		t.Fatalf("a full Bot answered %v, want capacity_full", err)
@@ -630,10 +630,10 @@ func TestAFullBotAtTheEndOfTheRetryWindowTellsThePerson(t *testing.T) {
 	ctx := context.Background()
 	link := dispatchUnrequested(t, n, "capacity-last")
 	n.f.capacityFull.Store(true)
-	if _, err := n.f.o.Broker.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Last summary."}); err != nil {
+	if _, err := n.f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Last summary."}); err != nil {
 		t.Fatal(err)
 	}
-	record, _, _ := n.f.o.Broker.Record(ctx, link.TaskID)
+	record, _, _ := n.f.o.Broker.Ledger.Record(ctx, link.TaskID)
 	snapshot := orchestrator.AssistantWorkSnapshotOf(record)
 	snapshot.LastAttempt = true
 	if err := completeWork(ctx, n.f.h, snapshot); pa.Code(err) != pa.CapacityFull {
@@ -660,12 +660,12 @@ func TestHostRepairsPreviouslySettledWorkWithoutReview(t *testing.T) {
 	ctx := t.Context()
 	setWorkReview(t, f, n.bot.Key, "off")
 	link := dispatchUnrequested(t, n, "settled-before-restart")
-	r, _, err := f.o.Broker.Record(ctx, link.TaskID)
+	r, _, err := f.o.Broker.Ledger.Record(ctx, link.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fixtureGit(t, r.Worktree.Path, "commit", "--allow-empty", "-qm", "Synthetic delivered change")
-	if _, err = f.o.Broker.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One retained result."}); err != nil {
+	if _, err = f.o.Broker.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One retained result."}); err != nil {
 		t.Fatal(err)
 	}
 	count := func() int64 {
@@ -694,7 +694,7 @@ func TestHostRepairsPreviouslySettledWorkWithoutReview(t *testing.T) {
 		t.Fatalf("missed projection: %d pending deliveries", got)
 	}
 
-	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 	f.start(t)
 	f.enable(t)
 	fixtureEventually(t, func() bool { return count() == 0 })
@@ -740,11 +740,11 @@ func TestHostRepairsClosedBotRootAndSyncsLiveClosureWithoutReview(t *testing.T) 
 		t.Fatalf("initial running count = %d, want 2", got)
 	}
 	// 1) A live close without delivery settles the WorkLink via the outbox without waking a review turn.
-	a1, err := f.o.Broker.RootAssignmentByID(ctx, liveRoot.TaskID)
+	a1, err := f.o.Broker.Coordination.RootAssignmentByID(ctx, liveRoot.TaskID)
 	if err != nil || a1.Executor == nil {
 		t.Fatalf("live root assignment: %+v %v", a1, err)
 	}
-	if err = f.o.Broker.RecordRootClosure(ctx, a1.ID, session.Session{
+	if err = f.o.Broker.Beat.RecordRootClosure(ctx, a1.ID, session.Session{
 		ID: a1.Executor.TerminalID, Backend: session.Backend(a1.Executor.Backend),
 		Assistant: session.Assistant(a1.Assistant), ConversationID: "conv-live",
 	}, "close", false); err != nil {
@@ -762,11 +762,11 @@ func TestHostRepairsClosedBotRootAndSyncsLiveClosureWithoutReview(t *testing.T) 
 	over := cloneAssistantBridge(f.o.Broker.Bots.CurrentAssistantBridge())
 	over.OnRootClosed = nil
 	f.o.Broker.Bots.SetAssistantBridge(over)
-	a2, err := f.o.Broker.RootAssignmentByID(ctx, missedRoot.TaskID)
+	a2, err := f.o.Broker.Coordination.RootAssignmentByID(ctx, missedRoot.TaskID)
 	if err != nil || a2.Executor == nil {
 		t.Fatalf("missed root assignment: %+v %v", a2, err)
 	}
-	if err = f.o.Broker.RecordRootClosure(ctx, a2.ID, session.Session{
+	if err = f.o.Broker.Beat.RecordRootClosure(ctx, a2.ID, session.Session{
 		ID: a2.Executor.TerminalID, Backend: session.Backend(a2.Executor.Backend),
 		Assistant: session.Assistant(a2.Assistant), ConversationID: "conv-missed",
 	}, "close", false); err != nil {
@@ -775,7 +775,7 @@ func TestHostRepairsClosedBotRootAndSyncsLiveClosureWithoutReview(t *testing.T) 
 	if got := runningCount(); got != 1 {
 		t.Fatalf("before restart reconciliation running count = %d, want 1", got)
 	}
-	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 	f.start(t)
 	f.enable(t)
 	fixtureEventually(t, func() bool { return runningCount() == 0 })
@@ -801,7 +801,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 	f := n.f
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(time.Second)
-	f.o.Broker.Clock = func() time.Time { return now }
+	f.o.Broker.Ledger.Clock = func() time.Time { return now }
 	f.setBrokerType(func(context.Context, string, string) error { return nil })
 	s := fixtureReceive(t, f.p.sessions)
 	rootCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{Mode: pa.DispatchModeRoot})
@@ -819,11 +819,11 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 
 	// 1) Closed Root replayed with the same idempotency key keeps unknown instead of rewinding to executing.
 	closedLink := dispatchRoot("root-replay-closed", "Closed before replay")
-	aClosed, err := f.o.Broker.RootAssignmentByID(ctx, closedLink.TaskID)
+	aClosed, err := f.o.Broker.Coordination.RootAssignmentByID(ctx, closedLink.TaskID)
 	if err != nil || aClosed.Executor == nil {
 		t.Fatalf("closed assignment: %+v %v", aClosed, err)
 	}
-	if err = f.o.Broker.RecordRootClosure(ctx, aClosed.ID, session.Session{
+	if err = f.o.Broker.Beat.RecordRootClosure(ctx, aClosed.ID, session.Session{
 		ID: aClosed.Executor.TerminalID, Backend: session.Backend(aClosed.Executor.Backend),
 		Assistant: session.Assistant(aClosed.Assistant), ConversationID: "conv-closed",
 	}, "close", false); err != nil {
@@ -838,7 +838,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 	// This launcher returns one pane ID. Give the successive launches distinct times.
 	now = now.Add(time.Second)
 	deliveredLink := dispatchRoot("root-replay-delivered", "Delivered then closed")
-	aDel, err := f.o.Broker.RootAssignmentByID(ctx, deliveredLink.TaskID)
+	aDel, err := f.o.Broker.Coordination.RootAssignmentByID(ctx, deliveredLink.TaskID)
 	if err != nil || aDel.Executor == nil {
 		t.Fatalf("delivered assignment: %+v %v", aDel, err)
 	}
@@ -848,7 +848,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 		State: session.StateIdle, Evidence: session.EvidenceRegistry,
 		Observation: session.Observation{ObservedAt: now, Freshness: session.FreshnessCurrent},
 	}
-	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{delRow} }
+	f.o.Broker.Host.Live = func(context.Context) []session.Session { return []session.Session{delRow} }
 	deliveredAt := now.Add(time.Minute)
 	now = deliveredAt
 	if _, err = f.o.Broker.ReportSessionDelivery(ctx, aDel.Executor.TerminalID, "Delivered cleanly."); err != nil {
@@ -857,7 +857,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 	now = deliveredAt.Add(10 * time.Minute)
 	f.o.Broker.RecoverEffects(ctx)
 	now = deliveredAt.Add(15 * time.Minute)
-	if err = f.o.Broker.RecordRootClosure(ctx, aDel.ID, delRow, "close", false); err != nil {
+	if err = f.o.Broker.Beat.RecordRootClosure(ctx, aDel.ID, delRow, "close", false); err != nil {
 		t.Fatal(err)
 	}
 	replayedDelivered := dispatchRoot("root-replay-delivered", "Delivered then closed")
@@ -867,7 +867,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 
 	// 3) Interleaving: session report queued (pending) -> close runs first (unknown) -> delivery effect runs -> completed.
 	interLink := dispatchRoot("root-interleaved", "Close before delivery effect")
-	aInter, err := f.o.Broker.RootAssignmentByID(ctx, interLink.TaskID)
+	aInter, err := f.o.Broker.Coordination.RootAssignmentByID(ctx, interLink.TaskID)
 	if err != nil || aInter.Executor == nil {
 		t.Fatalf("interleaved assignment: %+v %v", aInter, err)
 	}
@@ -877,7 +877,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 		State: session.StateIdle, Evidence: session.EvidenceRegistry,
 		Observation: session.Observation{ObservedAt: now, Freshness: session.FreshnessCurrent},
 	}
-	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{interRow} }
+	f.o.Broker.Host.Live = func(context.Context) []session.Session { return []session.Session{interRow} }
 	interDelAt := now.Add(time.Minute)
 	now = interDelAt
 	// Simulate the initial immediate delivery attempt deferring so closure
@@ -892,7 +892,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = interDelAt.Add(5 * time.Second)
-	if err = f.o.Broker.RecordRootClosure(ctx, aInter.ID, interRow, "close", false); err != nil {
+	if err = f.o.Broker.Beat.RecordRootClosure(ctx, aInter.ID, interRow, "close", false); err != nil {
 		t.Fatal(err)
 	}
 	// Closure ran immediately before the pending delivery effect.
@@ -929,7 +929,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 		turn, err := f.h.store.Turn(ctx, n.bot.Key, n.prompt.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
-	aStale, err := f.o.Broker.RootAssignmentByID(ctx, staleDelLink.TaskID)
+	aStale, err := f.o.Broker.Coordination.RootAssignmentByID(ctx, staleDelLink.TaskID)
 	if err != nil || aStale.Executor == nil {
 		t.Fatalf("stale assignment: %+v %v", aStale, err)
 	}
@@ -966,8 +966,8 @@ func TestNativeMessageWorkCanResolveARootMessageUnderItsOriginalKey(t *testing.T
 		ConversationID: "worker-conversation", State: session.StateWorking}
 	var writes atomic.Int32
 	n := startNative(t, func(f *hostFixture) {
-		f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-		f.o.Broker.Sessions = brokerstate.SessionObserverPortFuncs{OnMatchRootWorkProcess: func(model.RootAssignment, session.Session) bool { return true }}
+		f.o.Broker.Host.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+		f.o.Broker.Host.Sessions = brokerstate.SessionObserverPortFuncs{OnMatchRootWorkProcess: func(model.RootAssignment, session.Session) bool { return true }}
 		f.setBrokerType(func(_ context.Context, id, text string) error {
 			if strings.HasPrefix(text, "<clawdline-message>") {
 				if id != worker.ID {

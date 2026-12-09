@@ -7,9 +7,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 )
 
-type dispatchService = dispatchsvc.Service
-type beatService = beatsvc.Service
-
 // Config supplies the collaborators used by a broker on one machine.
 type Config struct {
 	Ledger       *brokerstate.TaskLedger
@@ -22,13 +19,13 @@ type Config struct {
 
 // Broker coordinates task admission, observation and delivery on one machine.
 type Broker struct {
-	*brokerstate.TaskLedger
-	*brokerstate.SessionHost
-	*dispatchService
-	*dispatchsvc.Coordination
-	*beatService
-	*beatsvc.Maintenance
-	Bots *botsvc.Service[brokerstate.Record]
+	Ledger       *brokerstate.TaskLedger
+	Host         *brokerstate.SessionHost
+	Dispatch     *dispatchsvc.Service
+	Coordination *dispatchsvc.Coordination
+	Beat         *beatsvc.Service
+	Maintenance  *beatsvc.Maintenance
+	Bots         *botsvc.Service[brokerstate.Record]
 }
 
 func New(cfg Config) *Broker {
@@ -38,10 +35,10 @@ func New(cfg Config) *Broker {
 	if cfg.Bots == nil {
 		cfg.Bots = &botsvc.Service[brokerstate.Record]{}
 	}
-	b := &Broker{TaskLedger: cfg.Ledger, SessionHost: &cfg.Host, Bots: cfg.Bots}
-	b.TaskLedger.BindDelivery(b)
-	b.beatService, b.Maintenance = beatsvc.New(b.TaskLedger, b.SessionHost, b.Bots, b, b, cfg.Beat)
-	b.dispatchService, b.Coordination = dispatchsvc.New(b.TaskLedger, b.SessionHost, b.Bots, cfg.Dispatch, cfg.Coordination, b, b, b.beatService, b.Maintenance, b.Maintenance)
-	b.beatService.BindDispatch(b.dispatchService, b.Coordination, b.dispatchService)
+	b := &Broker{Ledger: cfg.Ledger, Host: &cfg.Host, Bots: cfg.Bots}
+	b.Ledger.BindDelivery(b)
+	b.Beat, b.Maintenance = beatsvc.New(b.Ledger, b.Host, b.Bots, b, b, cfg.Beat)
+	b.Dispatch, b.Coordination = dispatchsvc.New(b.Ledger, b.Host, b.Bots, cfg.Dispatch, cfg.Coordination, b, b, b.Beat, b.Maintenance, b.Maintenance)
+	b.Beat.BindDispatch(b.Dispatch, b.Coordination, b.Dispatch)
 	return b
 }

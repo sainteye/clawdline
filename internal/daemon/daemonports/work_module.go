@@ -13,11 +13,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -30,41 +27,10 @@ import (
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
-// WorkBroker is the live Session and task behavior used by the work HTTP module.
-type WorkBroker interface {
-	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
-	SessionTodos(context.Context, string, brokerstate.TodoFilter, string) (brokerstate.TodoPage, error)
-	Record(context.Context, string) (brokerstate.Record, string, error)
-	Authenticate(context.Context, string, string) (brokerstate.Record, string, error)
-	NoticeSeen(context.Context, string, string)
-	BindWork(context.Context, string, string, string) error
-	LiveCaller(context.Context, string) (session.Session, error)
-	WhoAmI(context.Context, string) (orchestrator.Identity, error)
-	RunRecorded(context.Context, []int64) []outboxsvc.Result
-	RootSweepJournal() botsvc.RootSweepJournal
-	Now() time.Time
-	ProcessStartTime(int) time.Time
-	ClearBotChildClose(ctx context.Context, id string, reportAt time.Time) error
-	DetectLandingsFor(ctx context.Context, ids []string) []beatsvc.LandingDetection
-	DisplayLanguage() string
-	LiveBotChildren(ctx context.Context) ([]brokerstate.Record, error)
-	LiveRootCaller(ctx context.Context, conversationID string) (session.Session, error)
-	LiveRootSession(ctx context.Context, conversationID string) (session.Session, error)
-	OpenRootAssignment(ctx context.Context, key string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error)
-	ProveWorkAutoCloseChild(ctx context.Context, r brokerstate.Record) string
-	ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignment, row session.Session, commit, checkout, evidence string) string
-	RecordWorkerReminder(ctx context.Context, d botsvc.WorkerReminder) error
-	Records(ctx context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
-	ResultPath(taskID string) string
-	RootAssignments(ctx context.Context) ([]model.RootAssignment, error)
-	RootCompletions(ctx context.Context, conversation string) ([]outboxsvc.Completion[brokerstate.Record], error)
-	SettleIntegratedWorkReview(ctx context.Context, r brokerstate.Record) string
-}
-
 // WorkRuntime supplies the shared state and callbacks the extracted work routes use.
 type WorkRuntime struct {
 	Store               *store.Store
-	Broker              WorkBroker
+	Broker              *orchestrator.Broker
 	Reading             func(context.Context) session.Inventory
 	FindSession         func(context.Context, string) (session.Session, error)
 	FindSessionForRead  func(context.Context, string) (session.Session, error)

@@ -63,7 +63,7 @@ func BotDecisionSummary(question string) string {
 }
 
 func (b *Broker) botWorkDelivery(ctx context.Context, id string) (botsvc.WorkDelivery, error) {
-	r, _, err := b.Record(ctx, id)
+	r, _, err := b.Ledger.Record(ctx, id)
 	if err != nil {
 		return botsvc.WorkDelivery{}, err
 	}
@@ -88,7 +88,7 @@ func (b *Broker) LaunchAcceptedRoot(ctx context.Context, a model.RootAssignment,
 	launch, cancel := outboxsvc.EffectContext(ctx)
 	go func() {
 		defer cancel()
-		b.FinishRootAssignment(launch, a, req, dir)
+		b.Coordination.FinishRootAssignment(launch, a, req, dir)
 		if rootChanged := b.Bots.RootChangedSink(); rootChanged != nil {
 			outcome, done := outboxsvc.RecordContext(launch)
 			defer done()
@@ -102,16 +102,16 @@ func (b *Broker) LaunchAcceptedRoot(ctx context.Context, a model.RootAssignment,
 // ParentRootAssignment associates a child dispatch with the Root executor
 // already resolved for admission. Missing provenance leaves the link unknown.
 func (b *Broker) ParentRootAssignment(ctx context.Context, row session.Session) string {
-	if b.Store == nil || b.Store.Handovers == nil || row.ID == "" {
+	if b.Ledger.Store == nil || b.Ledger.Store.Handovers == nil || row.ID == "" {
 		return ""
 	}
-	roots, err := botsvc.RootAssignmentsForTerminals(ctx, b.Store.Handovers, []string{row.ID})
+	roots, err := botsvc.RootAssignmentsForTerminals(ctx, b.Ledger.Store.Handovers, []string{row.ID})
 	if err != nil {
 		return ""
 	}
 	var match string
 	for _, root := range roots {
-		if root.Closure == nil && root.BotOwner != nil && botsvc.RootExecutorMatchesWithProcessStart(root, row, b.ProcessStartTime) {
+		if root.Closure == nil && root.BotOwner != nil && botsvc.RootExecutorMatchesWithProcessStart(root, row, b.Host.ProcessStartTime) {
 			if match != "" {
 				return ""
 			}
@@ -149,7 +149,7 @@ func (b *Broker) ResolveRootOpener(ctx context.Context, a model.RootAssignment) 
 	if turn.ID == "" || turn.Fence.Key != owner.Command.Key || turn.Fence.Project != owner.Fence.Project || turn.Fence.ConversationID == "" {
 		return a, errRootOpenerUnknown
 	}
-	return b.UpdateAssignment(ctx, a.ID, "root_assignment.opener_recovered", func(current *model.RootAssignment) {
+	return b.Coordination.UpdateAssignment(ctx, a.ID, "root_assignment.opener_recovered", func(current *model.RootAssignment) {
 		if current.BotOwner != nil && current.BotOwner.Fence == owner.Fence && current.BotOwner.Command == owner.Command {
 			current.BotOwner.Fence, current.BotOwner.TurnID = turn.Fence, turn.ID
 		}
@@ -175,7 +175,7 @@ func workerReminderEligible(r brokerstate.Record, round int) bool {
 // LiveBotChildren returns briefed Bot-owned child tasks currently eligible for
 // proactive unreported-work observation, skipping tasks waiting on a callback.
 func (b *Broker) LiveBotChildren(ctx context.Context) ([]brokerstate.Record, error) {
-	live, err := b.LiveTasks(ctx)
+	live, err := b.Ledger.LiveTasks(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +205,7 @@ func (b *Broker) RecordWorkerReminder(ctx context.Context, d botsvc.WorkerRemind
 	if d.Conditions == 0 || d.Round < 1 {
 		return nil
 	}
-	_, ids, err := b.MutateTx(ctx, d.TaskID, "task.worker_reminded", func(_ ports.BrokerTaskTx, r *brokerstate.Record) ([]ledger.Effect, error) {
+	_, ids, err := b.Ledger.MutateTx(ctx, d.TaskID, "task.worker_reminded", func(_ ports.BrokerTaskTx, r *brokerstate.Record) ([]ledger.Effect, error) {
 		if !workerReminderEligible(*r, d.Round) {
 			return nil, brokerstate.ErrUnchanged
 		}
@@ -239,7 +239,7 @@ func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.Assis
 	if !model.IsTaskID(taskID) {
 		return nil, brokerstate.AssistantFailure(pa.Invalid, "task_id")
 	}
-	r, _, err := b.Record(ctx, taskID)
+	r, _, err := b.Ledger.Record(ctx, taskID)
 	if err == nil {
 		if !b.Bots.OwnsWork(ctx, r.AssistantOwner, actor) {
 			return nil, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
@@ -249,7 +249,7 @@ func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.Assis
 	if !model.IsNotFound(err) {
 		return nil, err
 	}
-	a, rootErr := b.RootAssignmentByID(ctx, taskID)
+	a, rootErr := b.Coordination.RootAssignmentByID(ctx, taskID)
 	if rootErr != nil {
 		return nil, rootErr
 	}
@@ -260,16 +260,16 @@ func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.Assis
 }
 
 func (b *Broker) botSessionObservation() botsvc.SessionObservation {
-	obs := botsvc.SessionObservation{ProcessStart: b.ProcessStartTime, Now: b.Now}
-	if b.Live != nil || b.Reading != nil {
+	obs := botsvc.SessionObservation{ProcessStart: b.Host.ProcessStartTime, Now: b.Ledger.Now}
+	if b.Host.Live != nil || b.Beat.Reading != nil {
 		obs.Lookup = func(ctx context.Context, terminal, backend string) (session.Session, bool, bool) {
-			rd := b.Read(ctx)
+			rd := b.Beat.Read(ctx)
 			s, ok := rd.Session(terminal)
 			return s, ok, rd.SourceComplete(backend)
 		}
 	}
-	if b.Sessions != nil {
-		obs.Tail = b.Sessions.WorkSessionTail
+	if b.Host.Sessions != nil {
+		obs.Tail = b.Host.Sessions.WorkSessionTail
 	}
 	return obs
 }
@@ -303,11 +303,11 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	if err != nil {
 		return outboxsvc.Relayed{}, err
 	}
-	r, _, err := b.Record(ctx, taskID)
+	r, _, err := b.Ledger.Record(ctx, taskID)
 	owner := r.AssistantOwner
 	var root model.RootAssignment
 	if model.IsNotFound(err) {
-		root, err = b.RootAssignmentByID(ctx, taskID)
+		root, err = b.Coordination.RootAssignmentByID(ctx, taskID)
 		owner = rootAssistantOwner(root.BotOwner)
 	}
 	if err != nil {
@@ -318,17 +318,17 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	}
 
 	receipt, digest := botsvc.WorkMessageReceipt(outboxsvc.ScopeMessages, owner.Fence, taskID, text, key)
-	claim, err := b.Store.Receipts.ClaimReceipt(ctx, receipt, digest, requestreceipt.Policy{}, b.Now())
+	claim, err := b.Ledger.Store.Receipts.ClaimReceipt(ctx, receipt, digest, requestreceipt.Policy{}, b.Ledger.Now())
 	if err != nil {
 		return outboxsvc.Relayed{}, model.StoreError(err)
 	}
-	if answered, err, done := outboxsvc.Claimed(ctx, b.Store.Receipts, receipt, claim); done {
+	if answered, err, done := outboxsvc.Claimed(ctx, b.Ledger.Store.Receipts, receipt, claim); done {
 		return answered, err
 	}
 	recorded := false
 	defer func() {
 		if !recorded {
-			_ = b.Store.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = b.Ledger.Store.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 
@@ -342,10 +342,10 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		if root.State != model.AssignmentBriefed || root.Executor == nil {
 			return outboxsvc.Relayed{}, brokerstate.AssistantFailure(pa.Offline, "work_not_running")
 		}
-		target, _ = b.Read(ctx).Session(root.Executor.TerminalID)
+		target, _ = b.Beat.Read(ctx).Session(root.Executor.TerminalID)
 		var matchRoot func(model.RootAssignment, session.Session) bool
-		if b.Sessions != nil {
-			matchRoot = b.Sessions.MatchRootWorkProcess
+		if b.Host.Sessions != nil {
+			matchRoot = b.Host.Sessions.MatchRootWorkProcess
 		}
 		if !botsvc.SameRootWorkSession(root, target, matchRoot) {
 			return outboxsvc.Relayed{}, brokerstate.AssistantFailure(pa.Offline, "work_session")
@@ -362,7 +362,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 			message.WorkTask, message.WorkFinished = r.ID, true
 		}
 	}
-	if b.IsChoosing(ctx, target.ID) {
+	if b.Host.IsChoosing(ctx, target.ID) {
 		return outboxsvc.Relayed{}, brokerstate.AssistantFailure(pa.CapacityFull, "work_session_menu")
 	}
 	sender := botsvc.WorkMessageSender(current.BotAgent, owner.BotName, target, taskID)
@@ -388,7 +388,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	if r.CanAmendWorkClose() {
 		revision := r.WorkInputRevision
 		message.ExpectedWorkInputRevision = &revision
-		command := fmt.Sprintf("clawdline session report --task-dir %q --close-revision %d --summary %q --close ready", b.Resources.Tasks.Path(r.ID), revision+1, "Ready to close.")
+		command := fmt.Sprintf("clawdline session report --task-dir %q --close-revision %d --summary %q --close ready", b.Ledger.Resources.Tasks.Path(r.ID), revision+1, "Ready to close.")
 		body = "To amend only this finished task's close decision, use the task credential with:\n" + command +
 			"\nUse --close keep with --close-reason to keep it open. / 只更正已完成任務的關閉決策時，請用上述指令。若要保留，改用 --close keep 並附 --close-reason。\n\n" + body
 	}
@@ -406,13 +406,13 @@ func (b *Broker) assistantChildMessageTarget(ctx context.Context, r *brokerstate
 	if !finished && (r.State != model.StateBriefed || r.ChildTerminalID == "") {
 		return session.Session{}, brokerstate.AssistantFailure(pa.Offline, "work_not_running")
 	}
-	rd := b.Read(ctx)
+	rd := b.Beat.Read(ctx)
 	target, ok := rd.Session(r.ChildTerminalID)
 	if finished {
 		if !ok || !brokerstate.SameAssistantWorkSession(*r, target) {
 			return session.Session{}, brokerstate.AssistantFailure(pa.Expired, "work_finished")
 		}
-		closing, err := b.Store.Outbox.Effects(ctx, brokerstate.EffectCloseChild, r.ID)
+		closing, err := b.Ledger.Store.Outbox.Effects(ctx, brokerstate.EffectCloseChild, r.ID)
 		if err != nil {
 			return session.Session{}, model.StoreError(err)
 		}
@@ -421,10 +421,10 @@ func (b *Broker) assistantChildMessageTarget(ctx context.Context, r *brokerstate
 		}
 	}
 	if r.AssistantReview != nil && !finished {
-		if r.AssistantReviewExpired(b.Now()) || assistantWorkerGone(rd, *r) {
+		if r.AssistantReviewExpired(b.Ledger.Now()) || assistantWorkerGone(rd, *r) {
 			return session.Session{}, brokerstate.AssistantFailure(pa.Expired, "work_finished")
 		}
-		*r = b.NoteChildConversation(ctx, rd, *r)
+		*r = b.Dispatch.NoteChildConversation(ctx, rd, *r)
 		if !brokerstate.SameAssistantWorkSession(*r, target) {
 			return session.Session{}, brokerstate.AssistantFailure(pa.Offline, "work_session")
 		}

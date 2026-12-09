@@ -40,8 +40,8 @@ func notKnown(name ports.CapabilityName) ports.Capability {
 // dispatchOne writes a brief and dispatches it, as a root would.
 func dispatchOne(t *testing.T, b *Broker, ctx context.Context, id string) (dispatchsvc.Dispatched, error) {
 	t.Helper()
-	writeBrief(t, b, id, b.Dir, nil)
-	return b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	writeBrief(t, b, id, b.Ledger.Dir, nil)
+	return b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 }
 
 // ② A fake machine with no terminal to open a child in and no screen to read:
@@ -50,8 +50,8 @@ func dispatchOne(t *testing.T, b *Broker, ctx context.Context, id string) (dispa
 func TestAMachineThatCannotOpenAChildIsRefusedBeforeAnythingExists(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	launcher := &fakeLauncher{} // no tmux, no iTerm2
-	b.Launcher = launcher
-	b.TerminalCapabilities = fakeTerminals(
+	b.Host.Launcher = launcher
+	b.Dispatch.TerminalCapabilities = fakeTerminals(
 		lacks(ports.CapReadScreen, "this fake machine has no screen reader"),
 		has(ports.CapSendKeys, "tmux"),
 	)
@@ -84,24 +84,24 @@ func TestAMachineThatCannotOpenAChildIsRefusedBeforeAnythingExists(t *testing.T)
 
 	// Nothing exists: no record, no briefing, no tab asked for, no dispatch
 	// counted.
-	if _, _, err := b.Record(ctx, id); !isNotFound(err) {
+	if _, _, err := b.Ledger.Record(ctx, id); !isNotFound(err) {
 		t.Fatalf("a refused dispatch left a record: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(b.Resources.Tasks.Path(id), "CHILD.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "CHILD.md")); !os.IsNotExist(err) {
 		t.Fatalf("a refused dispatch wrote CHILD.md: %v", err)
 	}
 	req := dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}
-	for range b.MachineChildren() {
-		if _, err := b.Dispatch(ctx, req); refusalCode(err) != "no_child_capability" {
+	for range b.Dispatch.MachineChildren() {
+		if _, err := b.Dispatch.Dispatch(ctx, req); refusalCode(err) != "no_child_capability" {
 			t.Fatalf("repeated refusal: %v", err)
 		}
 	}
-	b.TerminalCapabilities = nil
-	b.Launcher = nil
-	if _, err := b.Dispatch(ctx, req); refusalCode(err) == "rate_limited" {
+	b.Dispatch.TerminalCapabilities = nil
+	b.Host.Launcher = nil
+	if _, err := b.Dispatch.Dispatch(ctx, req); refusalCode(err) == "rate_limited" {
 		t.Fatalf("capability refusals spent the rate window: %v", err)
 	}
-	if _, _, err := b.Record(ctx, id); err != nil {
+	if _, _, err := b.Ledger.Record(ctx, id); err != nil {
 		t.Fatalf("dispatch after clearing the capability refusal: %v", err)
 	}
 }
@@ -110,8 +110,8 @@ func TestAMachineThatCannotOpenAChildIsRefusedBeforeAnythingExists(t *testing.T)
 // in is missing for that child: typing through iTerm2 reaches no tmux pane.
 func TestACapabilityInTheWrongBackendIsMissingForTheChild(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Launcher = &openingLauncher{pane: "%71"} // a tmux server with panes
-	b.TerminalCapabilities = fakeTerminals(has(ports.CapReadScreen, "tmux", "iterm"), has(ports.CapSendKeys, "iterm"))
+	b.Host.Launcher = &openingLauncher{pane: "%71"} // a tmux server with panes
+	b.Dispatch.TerminalCapabilities = fakeTerminals(has(ports.CapReadScreen, "tmux", "iterm"), has(ports.CapSendKeys, "iterm"))
 	_, err := dispatchOne(t, b, ctx, "c7000002-0000-4000-8000-000000000002")
 	if refusalCode(err) != "no_child_capability" {
 		t.Fatalf("dispatch answered %v", err)
@@ -126,7 +126,7 @@ func TestACapabilityInTheWrongBackendIsMissingForTheChild(t *testing.T) {
 // not be read, refuses nothing, and the spawn decides as it always has.
 func TestAnUnknownCapabilityRefusesNothing(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.TerminalCapabilities = fakeTerminals(notKnown(ports.CapReadScreen), notKnown(ports.CapSendKeys))
+	b.Dispatch.TerminalCapabilities = fakeTerminals(notKnown(ports.CapReadScreen), notKnown(ports.CapSendKeys))
 	out, err := dispatchOne(t, b, ctx, "c7000003-0000-4000-8000-000000000003")
 	if err != nil {
 		t.Fatalf("an unknown answer refused the dispatch: %v", err)
@@ -134,7 +134,7 @@ func TestAnUnknownCapabilityRefusesNothing(t *testing.T) {
 	if out.Record.State != model.StateSpawnFailed {
 		t.Fatalf("with no launcher the spawn still fails as before: %q", out.Record.State)
 	}
-	caps := b.ChildCapabilities(ctx)
+	caps := b.Dispatch.ChildCapabilities(ctx)
 	if c, _ := caps.Find(ports.CapOpenChild); c.State != ports.CapabilityUnknown {
 		t.Fatalf("open_child with no launcher: %+v", c)
 	}
@@ -147,14 +147,14 @@ func TestAMachineWithEveryCapabilityIsAdmitted(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
-	b.Launcher = &openingLauncher{pane: "%72"}
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Launcher = &openingLauncher{pane: "%72"}
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%72", Assistant: session.AssistantClaude},
 		}
 	}
-	b.TerminalCapabilities = fakeTerminals(has(ports.CapReadScreen, "tmux"), has(ports.CapSendKeys, "tmux"))
+	b.Dispatch.TerminalCapabilities = fakeTerminals(has(ports.CapReadScreen, "tmux"), has(ports.CapSendKeys, "tmux"))
 	out, err := dispatchOne(t, b, ctx, "c7000004-0000-4000-8000-000000000004")
 	if err != nil {
 		t.Fatal(err)
@@ -203,22 +203,22 @@ func TestTheNoChildSentenceSaysWhatThisPlatformIs(t *testing.T) {
 // symbols and all; and the briefing names that command, not node.
 func TestAResultFinishedWithoutNodeIsTheOneCollected(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Executable = "/opt/clawdline/bin/clawdline"
-	b.Port = 7791
+	b.Dispatch.Executable = "/opt/clawdline/bin/clawdline"
+	b.Dispatch.Port = 7791
 	id := "c7000005-0000-4000-8000-000000000005"
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "w7", State: model.StateBriefed,
 		Claims: []string{}, TimeoutMinutes: 240}
-	r.CreatedAt = b.Now()
-	r.Dir = b.Resources.Tasks.Path(id)
-	if err := b.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.briefed"); err != nil {
+	r.CreatedAt = b.Ledger.Now()
+	r.Dir = b.Ledger.Resources.Tasks.Path(id)
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret(w1Secret), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	brief := b.ChildBrief(r, b.Dir)
+	brief := b.Dispatch.ChildBrief(r, b.Ledger.Dir)
 	want := "'/opt/clawdline/bin/clawdline' task finish --port 7791 '" + r.Dir + "'"
 	if !strings.Contains(brief, want) || strings.Contains(brief, "node ") {
 		t.Fatalf("the briefing's finishing line is not %q:\n%s", want, brief)
 	}
-	if _, err := b.Resources.Tasks.Write(r.Brief(), brief); err != nil {
+	if _, err := b.Ledger.Resources.Tasks.Write(r.Brief(), brief); err != nil {
 		t.Fatal(err)
 	}
 	result := `{"clawdline_protocol": 1, "task_id": "` + id + `", "task_secret": "` + w1Secret + `",
@@ -233,7 +233,7 @@ func TestAResultFinishedWithoutNodeIsTheOneCollected(t *testing.T) {
 	if err := b.Complete(ctx, id, w1Secret); err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := b.Record(ctx, id)
+	got, _, err := b.Ledger.Record(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}

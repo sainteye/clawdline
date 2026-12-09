@@ -62,8 +62,8 @@ func TestATakeoverOpensWithAHandoffPack(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
-	b.Launcher = &recordingLauncher{pane: "%66"}
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Launcher = &recordingLauncher{pane: "%66"}
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%66", Assistant: session.AssistantClaude}}
 	}
 
@@ -93,7 +93,7 @@ func TestATakeoverOpensWithAHandoffPack(t *testing.T) {
 		State: model.StateSuccess, CreatedAt: time.Now(), Claims: []string{}, WorkID: item, ProjectDir: repo,
 		Worktree: &brokerstate.Worktree{Repository: repo, Path: wt, Branch: "clawdline/task/x", Base: base},
 		Result:   &taskdir.Result{Status: "failure", Summary: "Stopped: the weekly quota ran out."}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -103,7 +103,7 @@ func TestATakeoverOpensWithAHandoffPack(t *testing.T) {
 		Handoff: &brokerstate.HandoffInput{ItemID: item, Title: "Item", Phase: "verifying", OpenSteps: []string{"Write the test"},
 			PreviousSession: "prev-conv", LastMessageUnread: "its terminal %9 is gone"}}
 	digest := assignmentDigest(req)
-	a, _, err := b.OpenRootAssignment(ctx, req.RequestID, req)
+	a, _, err := b.Coordination.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil || a.State != model.AssignmentBriefed {
 		t.Fatalf("%+v %v", a, err)
 	}

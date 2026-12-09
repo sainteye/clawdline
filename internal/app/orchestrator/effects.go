@@ -18,33 +18,33 @@ import (
 )
 
 func (b *Broker) effectHooks() outboxsvc.EffectHooks {
-	rootReaders := botsvc.RootReminderReaders{Assignment: b.RootAssignmentByID, ResolveOpener: b.ResolveRootOpener}
+	rootReaders := botsvc.RootReminderReaders{Assignment: b.Coordination.RootAssignmentByID, ResolveOpener: b.ResolveRootOpener}
 	var retractStore botsvc.EffectReader
-	if b.Store != nil {
-		if b.Store.Events != nil {
-			rootReaders.Events = b.Store.Events.LatestEvents
+	if b.Ledger.Store != nil {
+		if b.Ledger.Store.Events != nil {
+			rootReaders.Events = b.Ledger.Store.Events.LatestEvents
 		}
-		retractStore = b.Store.Outbox
+		retractStore = b.Ledger.Store.Outbox
 	}
 	botHost := botsvc.EffectHost{
-		Push: botsvc.PushDelivery{Port: b.Outbox.Notifications, Language: func() string {
-			if lang, ok := b.BotReplyLanguageSetting(); ok {
+		Push: botsvc.PushDelivery{Port: b.Ledger.Outbox.Notifications, Language: func() string {
+			if lang, ok := b.Ledger.BotReplyLanguageSetting(); ok {
 				return productcopy.Resolve(lang)
 			}
-			return b.NotificationLanguage()
+			return b.Host.NotificationLanguage()
 		}},
 		RetractStore: retractStore,
 		WorkDelivery: b.botWorkDelivery,
 		RootReaders:  rootReaders,
 		WorkerView: func(ctx context.Context, id string) (botsvc.WorkerReminderView, error) {
-			r, _, err := b.Record(ctx, id)
+			r, _, err := b.Ledger.Record(ctx, id)
 			return workerReminderView(r), err
 		},
-		Now: b.Now,
+		Now: b.Ledger.Now,
 	}
 	return outboxsvc.EffectHooks{
 		Handler: func(kind string) (outboxsvc.Handler, bool) {
-			if h, ok := b.Outbox.PushHandler(kind); ok {
+			if h, ok := b.Ledger.Outbox.PushHandler(kind); ok {
 				return h, true
 			}
 			if h, ok := b.Bots.EffectHandler(kind, botHost); ok {
@@ -60,12 +60,12 @@ func (b *Broker) effectHooks() outboxsvc.EffectHooks {
 			return false, nil
 		},
 		RunTimeout: func(kind string) time.Duration {
-			if kind == dispatchsvc.EffectCallbackStart && b.Resources.Managed != nil {
+			if kind == dispatchsvc.EffectCallbackStart && b.Ledger.Resources.Managed != nil {
 				return beatsvc.ReclaimDeadline
 			}
 			return 0
 		},
-		Now:        b.Now,
+		Now:        b.Ledger.Now,
 		RetryDelay: brokerstate.DeferredEffectRetryLimit,
 	}
 }
@@ -74,24 +74,24 @@ func (b *Broker) brokerEffectHandler(kind string) (outboxsvc.Handler, bool) {
 	switch kind {
 	case brokerstate.EffectWorktree:
 		return outboxsvc.Handler{Idempotent: true, Run: func(ctx context.Context, e ledger.Effect) outboxsvc.Result {
-			state, outcome, events := b.Resources.RunWorktreeEffect(ctx, e)
+			state, outcome, events := b.Ledger.Resources.RunWorktreeEffect(ctx, e)
 			return outboxsvc.Result{State: state, Outcome: outcome, Events: events}
 		}}, true
 	case brokerstate.EffectCloseChild:
 		return outboxsvc.Handler{Idempotent: true, Run: b.runCloseChild}, true
 	case brokerstate.EffectPlanReviewDocument:
-		return outboxsvc.Handler{Idempotent: true, Run: b.Outbox.RunPlanReviewDocument}, true
+		return outboxsvc.Handler{Idempotent: true, Run: b.Ledger.Outbox.RunPlanReviewDocument}, true
 	// Codex answers a second archive by finding the first.
 	case outboxsvc.EffectArchiveConversation:
 		return outboxsvc.Handler{Idempotent: true, Run: func(ctx context.Context, e ledger.Effect) outboxsvc.Result {
-			return b.Outbox.RunArchiveConversation(ctx, e, outboxsvc.ArchiveHost{
+			return b.Ledger.Outbox.RunArchiveConversation(ctx, e, outboxsvc.ArchiveHost{
 				Task: func(ctx context.Context, taskID string) (outboxsvc.ArchiveTask, error) {
-					r, _, err := b.Record(ctx, taskID)
+					r, _, err := b.Ledger.Record(ctx, taskID)
 					return brokerstate.ArchiveTask(r), err
 				},
-				Read: func(ctx context.Context) outboxsvc.TerminalReading { return outboxReading(b.Read(ctx)) },
+				Read: func(ctx context.Context) outboxsvc.TerminalReading { return outboxReading(b.Beat.Read(ctx)) },
 				MarkArchived: func(ctx context.Context, taskID, conversation string, at time.Time) error {
-					_, err := b.Mutate(ctx, taskID, "task.child.conversation.archived", func(t *brokerstate.Record) error {
+					_, err := b.Ledger.Mutate(ctx, taskID, "task.child.conversation.archived", func(t *brokerstate.Record) error {
 						if t.ChildConversationID != conversation || !t.ChildConversationArchivedAt.IsZero() {
 							return brokerstate.ErrUnchanged
 						}
@@ -100,7 +100,7 @@ func (b *Broker) brokerEffectHandler(kind string) (outboxsvc.Handler, bool) {
 					})
 					return err
 				},
-				Now: b.Now,
+				Now: b.Ledger.Now,
 			})
 		}}, true
 	case outboxsvc.EffectMessage, dispatchsvc.EffectHandoffReceipt:
@@ -108,35 +108,35 @@ func (b *Broker) brokerEffectHandler(kind string) (outboxsvc.Handler, bool) {
 			return outboxsvc.RunMessage(ctx, messageDelivery{b}, botsvc.AssistantWorkMessageSourcePrefix, e)
 		}}, true
 	case dispatchsvc.EffectCallbackStart:
-		return outboxsvc.Handler{Idempotent: true, Run: b.RunCallbackStart}, true
+		return outboxsvc.Handler{Idempotent: true, Run: b.Dispatch.RunCallbackStart}, true
 	case dispatchsvc.EffectCallbackStop:
-		return outboxsvc.Handler{Idempotent: true, Run: b.RunCallbackStop}, true
+		return outboxsvc.Handler{Idempotent: true, Run: b.Dispatch.RunCallbackStop}, true
 	case botsvc.EffectAssistantRootDelivered:
-		return outboxsvc.Handler{Idempotent: true, Run: b.RunAssistantRootDelivered}, true
+		return outboxsvc.Handler{Idempotent: true, Run: b.Coordination.RunAssistantRootDelivered}, true
 	case brokerstate.EffectAssistantRootClosed:
-		return outboxsvc.Handler{Idempotent: true, Run: b.RunAssistantRootClosed}, true
+		return outboxsvc.Handler{Idempotent: true, Run: b.Coordination.RunAssistantRootClosed}, true
 	case brokerstate.EffectAssistantRootReconciled:
-		return outboxsvc.Handler{Idempotent: true, Run: b.RunAssistantRootReconciled}, true
+		return outboxsvc.Handler{Idempotent: true, Run: b.Coordination.RunAssistantRootReconciled}, true
 	// A push cannot be asked afterwards whether it arrived, so a recovery
 	// never sends one a second time.
 	case outboxsvc.EffectDeadLetterPush:
 		return outboxsvc.Handler{Run: func(ctx context.Context, e ledger.Effect) outboxsvc.Result {
-			return b.Outbox.RunDeadLetterPush(ctx, func(ctx context.Context, id string) (outboxsvc.DeadLetterTask, error) {
-				r, _, err := b.Record(ctx, id)
+			return b.Ledger.Outbox.RunDeadLetterPush(ctx, func(ctx context.Context, id string) (outboxsvc.DeadLetterTask, error) {
+				r, _, err := b.Ledger.Record(ctx, id)
 				return outboxsvc.DeadLetterTask{ID: r.ID, Title: r.Title, State: string(r.State), RootTerminalID: r.RootTerminalID}, err
 			}, e)
 		}}, true
 	case brokerstate.EffectWaitDelivery:
-		return outboxsvc.Handler{Run: b.RunWaitDelivery}, true
+		return outboxsvc.Handler{Run: b.Coordination.RunWaitDelivery}, true
 	case brokerstate.EffectPauseDelivery:
-		return outboxsvc.Handler{Run: b.RunPauseDelivery}, true
+		return outboxsvc.Handler{Run: b.Beat.RunPauseDelivery}, true
 	default:
 		return outboxsvc.Handler{}, false
 	}
 }
 
 func (b *Broker) RunRecorded(ctx context.Context, ids []int64) []outboxsvc.Result {
-	return b.Outbox.RunRecorded(ctx, b.Store.EffectStore(), b.effectHooks(), ids)
+	return b.Ledger.Outbox.RunRecorded(ctx, b.Ledger.Store.EffectStore(), b.effectHooks(), ids)
 }
 
 // RecoverEffects settles the effects nobody is attending to, and settles each
@@ -157,7 +157,7 @@ func (b *Broker) RunRecorded(ctx context.Context, ids []int64) []outboxsvc.Resul
 //     process can settle the rest, and the proof it uses is the in-memory hold
 //     plus an age past which a row that is still unheld is not a race.
 func (b *Broker) RecoverEffects(ctx context.Context) int {
-	adopted, unattended := b.Outbox.CollectRecoverable(ctx, b.Store.EffectStore(), b.Now)
+	adopted, unattended := b.Ledger.Outbox.CollectRecoverable(ctx, b.Ledger.Store.EffectStore(), b.Ledger.Now)
 	n := b.DrainRecoveredEffects(ctx, nil, adopted, unattended, true)
 	n += b.DrainRecoveredEffects(ctx, nil, adopted, unattended, false)
 	return n
@@ -170,15 +170,15 @@ func (b *Broker) DrainRecoveredEffects(ctx context.Context, rd *brokerstate.Read
 	settle := func(e ledger.Effect, why string) int {
 		if e.Kind == outboxsvc.EffectSessionDeliveryPush && e.State == ledger.EffectPending {
 			if rd == nil {
-				r := b.Read(ctx)
+				r := b.Beat.Read(ctx)
 				rd = &r
 			}
-			return b.Outbox.SettleDeliveryPush(ctx, b.Store.EffectStore(), hooks, e, outboxReading(*rd))
+			return b.Ledger.Outbox.SettleDeliveryPush(ctx, b.Ledger.Store.EffectStore(), hooks, e, outboxReading(*rd))
 		}
-		if b.Bots.HoldBotDecisionPush(e, b.Now, MaxBotViewingHoldSeconds*time.Second) {
+		if b.Bots.HoldBotDecisionPush(e, b.Ledger.Now, MaxBotViewingHoldSeconds*time.Second) {
 			return 0 // Left pending; the next beat looks again.
 		}
-		return b.Outbox.Settle(ctx, b.Store.EffectStore(), hooks, e, why)
+		return b.Ledger.Outbox.Settle(ctx, b.Ledger.Store.EffectStore(), hooks, e, why)
 	}
 	seen := make(map[int64]bool, len(adopted)+len(unattended))
 	n := 0
@@ -217,7 +217,7 @@ func (b *Broker) runCloseChild(ctx context.Context, e ledger.Effect) outboxsvc.R
 		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "unreadable effect: " + err.Error()}
 	}
 	if c.WorkConversation != "" {
-		r, _, err := b.Record(ctx, e.Subject)
+		r, _, err := b.Ledger.Record(ctx, e.Subject)
 		if err != nil {
 			return outboxsvc.Result{DeferErr: err}
 		}
@@ -227,10 +227,10 @@ func (b *Broker) runCloseChild(ctx context.Context, e ledger.Effect) outboxsvc.R
 		}
 	}
 	if c.Backend == "owned" {
-		return b.RunCloseOwnedChild(ctx, e, c)
+		return b.Dispatch.RunCloseOwnedChild(ctx, e, c)
 	}
 	if c.WorkConversation != "" {
-		target, ok := b.SessionByTerminal(ctx, c.Pane)
+		target, ok := b.Host.SessionByTerminal(ctx, c.Pane)
 		if ok && target.ConversationID != "" && target.ConversationID != c.WorkConversation {
 			return outboxsvc.Result{State: ledger.EffectDone, Outcome: "work_session_replaced"}
 		}
@@ -238,7 +238,7 @@ func (b *Broker) runCloseChild(ctx context.Context, e ledger.Effect) outboxsvc.R
 			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "work_session_unconfirmed"}
 		}
 	}
-	if b.Launcher == nil {
+	if b.Host.Launcher == nil {
 		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "this daemon has no launcher"}
 	}
 	var (
@@ -247,9 +247,9 @@ func (b *Broker) runCloseChild(ctx context.Context, e ledger.Effect) outboxsvc.R
 	)
 	switch c.Backend {
 	case "":
-		closed, err = b.Launcher.CloseTmuxSession(ctx, c.Pane, c.Session)
+		closed, err = b.Host.Launcher.CloseTmuxSession(ctx, c.Pane, c.Session)
 	case "iterm":
-		closer, ok := b.Launcher.(brokerstate.ItermCloser)
+		closer, ok := b.Host.Launcher.(brokerstate.ItermCloser)
 		if !ok {
 			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "this daemon cannot close an iTerm2 session"}
 		}

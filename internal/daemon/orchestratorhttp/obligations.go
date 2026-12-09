@@ -23,7 +23,7 @@ import (
 // read was written by a dispatch path the broker never took, so a delivery
 // waiting to land was never on it.
 func (s *Service) obligations(w http.ResponseWriter, r *http.Request) {
-	open, err := s.broker().Owed(r.Context(), s.reading(r.Context()).Sessions)
+	open, err := s.broker().Maintenance.Owed(r.Context(), s.reading(r.Context()).Sessions)
 	if err != nil {
 		httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "store_unreadable", err.Error())
 		return

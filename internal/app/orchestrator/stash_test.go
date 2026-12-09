@@ -146,7 +146,7 @@ func rigStash(t *testing.T, c *claudeComposer) (*Broker, context.Context, *time.
 	t.Helper()
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 25, 1, 26, 47, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return c.screen(), true }
 	termIO(b).OnType = func(_ context.Context, _, text string) error { c.submit(text); return nil }
 	termIO(b).OnTypePrepared = func(ctx context.Context, _, text string, prepare outboxsvc.Prepare) error {
@@ -168,19 +168,19 @@ func TestASuggestionInTheComposerNoLongerHoldsTheNotice(t *testing.T) {
 	b, ctx, now := rigStash(t, c)
 	r := finished(t, b, ctx, "5a5e0000-0000-4000-8000-000000000001")
 
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if len(c.typed) != 0 {
 		t.Fatalf("typed on the first look, before the text was seen standing still: %q", c.typed)
 	}
 	*now = now.Add(noticeHoldStep)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if len(c.typed) != 1 || c.typed[0][:len("<clawdline-notice>")] != "<clawdline-notice>" {
 		t.Fatalf("after the second look: typed %q", c.typed)
 	}
 	if c.stash != nil || len(c.lost) != 0 {
 		t.Fatalf("a suggestion left a stash %v or lost %q", c.stash, c.lost)
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDelivered || after.Notice.Attempts != 1 || after.Notice.LastError != nil {
 		t.Fatalf("after delivery: %+v", after.Notice)
 	}
@@ -194,16 +194,16 @@ func TestADraftIsStashedAroundTheNoticeAndComesBack(t *testing.T) {
 	b, ctx, now := rigStash(t, c)
 	r := finished(t, b, ctx, "5a5e0000-0000-4000-8000-000000000002")
 
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	*now = now.Add(noticeHoldStep)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if len(c.typed) != 1 || c.typed[0][:len("<clawdline-notice>")] != "<clawdline-notice>" {
 		t.Fatalf("the notice was not sent alone: %q", c.typed)
 	}
 	if c.value != draft || c.stash != nil || len(c.lost) != 0 {
 		t.Fatalf("the draft did not come back: value %q stash %v lost %q", c.value, c.stash, c.lost)
 	}
-	if after, _, _ := b.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered {
+	if after, _, _ := b.Ledger.Record(ctx, r.ID); after.Notice.State != model.NoticeDelivered {
 		t.Fatalf("after delivery: %+v", after.Notice)
 	}
 }
@@ -217,13 +217,13 @@ func TestAHeldStashIsNeverPressedOver(t *testing.T) {
 	r := finished(t, b, ctx, "5a5e0000-0000-4000-8000-000000000003")
 
 	for i := 0; i < 4; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		*now = now.Add(noticeHoldStep)
 	}
 	if len(c.pressed) != 0 || len(c.typed) != 0 || len(c.lost) != 0 {
 		t.Fatalf("pressed %v, typed %q, lost %q over a held stash", c.pressed, c.typed, c.lost)
 	}
-	if after, _, _ := b.Record(ctx, r.ID); after.Notice.LastError == nil ||
+	if after, _, _ := b.Ledger.Record(ctx, r.ID); after.Notice.LastError == nil ||
 		after.Notice.LastError.Code != holdComposer.Code {
 		t.Fatalf("the hold does not say why: %+v", after.Notice)
 	}
@@ -237,7 +237,7 @@ func TestADraftStillBeingWrittenIsNotStashed(t *testing.T) {
 	finished(t, b, ctx, "5a5e0000-0000-4000-8000-000000000004")
 
 	for _, more := range []string{" the", " landing", ", I", " think"} {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		c.mu.Lock()
 		c.value += more
 		c.mu.Unlock()
@@ -256,13 +256,13 @@ func TestNoStashWhereTheKeystrokeMeansSomethingElse(t *testing.T) {
 	termIO(b).OnStashRebound = func() bool { return true }
 	finished(t, b, ctx, "5a5e0000-0000-4000-8000-000000000005")
 	for i := 0; i < 3; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		*now = now.Add(noticeHoldStep)
 	}
 	if len(c.pressed) != 0 || len(c.typed) != 0 {
 		t.Fatalf("rebound ctrl+s: pressed %v, typed %q", c.pressed, c.typed)
 	}
-	if b.MayStash("codex") {
+	if b.Beat.MayStash("codex") {
 		t.Fatal("a Codex root would be sent Claude Code's stash key")
 	}
 }

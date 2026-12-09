@@ -44,11 +44,11 @@ func settledWithin(t *testing.T, b *Broker, ctx context.Context, id string, d ti
 	t.Helper()
 	deadline := time.Now().Add(d)
 	for {
-		r, _, err := b.Record(ctx, id)
+		r, _, err := b.Ledger.Record(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.State.Terminal() && !b.StartOpen(ctx, id) {
+		if r.State.Terminal() && !b.Dispatch.StartOpen(ctx, id) {
 			return r
 		}
 		if time.Now().After(deadline) {
@@ -76,7 +76,7 @@ func TestACallbackSettlesOnItsExitAndOwesItsRootANotice(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			id := "c0000000-0000-4000-8000-000000000001"
-			out, err := b.StartCallback(ctx, callbackRequest(t, id, tc.argv...))
+			out, err := b.Dispatch.StartCallback(ctx, callbackRequest(t, id, tc.argv...))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,13 +105,13 @@ func TestACallbackSettlesOnItsExitAndOwesItsRootANotice(t *testing.T) {
 			if r.Notice == nil {
 				t.Fatal("a settled callback owes its root a notice and has none")
 			}
-			if got := b.FinishedLine(r, r.Notice.ID); !strings.HasPrefix(got, "callback "+id[:8]+" finished: "+string(tc.state)) {
+			if got := b.Beat.FinishedLine(r, r.Notice.ID); !strings.HasPrefix(got, "callback "+id[:8]+" finished: "+string(tc.state)) {
 				t.Fatalf("notice line %q", got)
 			}
-			if changed, err := b.Acknowledge(ctx, id, r.Notice.ID); err != nil || !changed {
+			if changed, err := b.Beat.Acknowledge(ctx, id, r.Notice.ID); err != nil || !changed {
 				t.Fatalf("first result read was changed=%v, err=%v", changed, err)
 			}
-			if changed, err := b.Acknowledge(ctx, id, r.Notice.ID); err != nil || changed {
+			if changed, err := b.Beat.Acknowledge(ctx, id, r.Notice.ID); err != nil || changed {
 				t.Fatalf("repeated result read was changed=%v, err=%v", changed, err)
 			}
 			if r.Callback.Exit == nil {
@@ -125,15 +125,15 @@ func TestTheSameCallbackStartedTwiceRunsOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c0000000-0000-4000-8000-000000000002"
 	req := callbackRequest(t, id, "sh", "-c", "echo once >> ran")
-	if _, err := b.StartCallback(ctx, req); err != nil {
+	if _, err := b.Dispatch.StartCallback(ctx, req); err != nil {
 		t.Fatal(err)
 	}
-	again, err := b.StartCallback(ctx, req)
+	again, err := b.Dispatch.StartCallback(ctx, req)
 	if err != nil || !again.Replayed {
 		t.Fatalf("the retry was %+v, %v; want a replay", again, err)
 	}
 	req.Intent = dispatchsvc.CallbackIntentHeavy
-	if _, err := b.StartCallback(ctx, req); refusalCode(err) != "intent_conflict" {
+	if _, err := b.Dispatch.StartCallback(ctx, req); refusalCode(err) != "intent_conflict" {
 		t.Fatalf("a changed intent was replayed: %v", err)
 	}
 	settledWithin(t, b, ctx, id, 10*time.Second)
@@ -168,11 +168,11 @@ func TestACallbackIsRefusedBeforeAnythingStarts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := callbackRequest(t, id, "touch", "ran")
 			tc.edit(&req)
-			_, err := b.StartCallback(ctx, req)
+			_, err := b.Dispatch.StartCallback(ctx, req)
 			if got := refusalCode(err); got != tc.code {
 				t.Fatalf("refusal %q (%v), want %q", got, err, tc.code)
 			}
-			if _, _, err := b.Record(ctx, id); !isNotFound(err) {
+			if _, _, err := b.Ledger.Record(ctx, id); !isNotFound(err) {
 				t.Fatalf("a refused callback left a task: %v", err)
 			}
 		})
@@ -184,7 +184,7 @@ func TestADispatchCannotCallItselfACallback(t *testing.T) {
 	id := "c0000000-0000-4000-8000-000000000004"
 	root, _ := json.Marshal(map[string]any{"session_id": rootConversation, "assistant": "claude"})
 	p, claims := 1, []string{}
-	_, err := b.Admit(id, draft{Protocol: &p, TaskID: id, Assistant: "claude", ProjectDir: t.TempDir(), Kind: dispatchsvc.TaskKindCallback,
+	_, err := b.Dispatch.Admit(id, draft{Protocol: &p, TaskID: id, Assistant: "claude", ProjectDir: t.TempDir(), Kind: dispatchsvc.TaskKindCallback,
 		Title: "Do the thing", Instructions: "Do it", Claims: &claims, Root: (*json.RawMessage)(&root)}, false, false)
 	if refusalCode(err) != "bad_task" {
 		t.Fatalf("a dispatch of kind callback was %v; it has no command for the daemon to run and must be refused", err)
@@ -193,7 +193,7 @@ func TestADispatchCannotCallItselfACallback(t *testing.T) {
 
 func TestCallbacksHaveTheirOwnCapAndTakeNoChildSlot(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.MaxChildren = 1
+	b.Dispatch.MaxChildren = 1
 	for i := 0; i < brokerstate.MaxCallbacksPerRoot; i++ {
 		r := brokerstate.Record{
 			Protocol: brokerstate.Protocol, ID: "c1000000-0000-4000-8000-00000000000" + string(rune('0'+i)), Assistant: "claude",
@@ -201,15 +201,15 @@ func TestCallbacksHaveTheirOwnCapAndTakeNoChildSlot(t *testing.T) {
 			Root:     &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 			Callback: &model.Callback{Argv: []string{"true"}, Dir: t.TempDir()},
 		}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	_, err := b.StartCallback(ctx, callbackRequest(t, "c0000000-0000-4000-8000-000000000005", "true"))
+	_, err := b.Dispatch.StartCallback(ctx, callbackRequest(t, "c0000000-0000-4000-8000-000000000005", "true"))
 	if got := refusalCode(err); got != "callback_capacity" {
 		t.Fatalf("callback %d was %q, want callback_capacity", brokerstate.MaxCallbacksPerRoot+1, got)
 	}
-	live, err := b.LiveTasks(ctx)
+	live, err := b.Ledger.LiveTasks(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,14 +222,14 @@ func TestCancellingACallbackStopsItsWholeProcessGroup(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c0000000-0000-4000-8000-000000000006"
 	// The grandchild is what a deploy script leaves behind.
-	if _, err := b.StartCallback(ctx, callbackRequest(t, id, "sh", "-c", "sleep 60 & sleep 60")); err != nil {
+	if _, err := b.Dispatch.StartCallback(ctx, callbackRequest(t, id, "sh", "-c", "sleep 60 & sleep 60")); err != nil {
 		t.Fatal(err)
 	}
-	r, _, _ := b.Record(ctx, id)
+	r, _, _ := b.Ledger.Record(ctx, id)
 	if r.Callback.PGID == 0 || !alive(r.Callback.PGID) {
 		t.Fatalf("not running: %+v", r.Callback)
 	}
-	if _, err := b.CancelTask(ctx, id, "wrong target", "", dispatchsvc.CancelCaller{Person: true, Principal: "local"}); err != nil {
+	if _, err := b.Dispatch.CancelTask(ctx, id, "wrong target", "", dispatchsvc.CancelCaller{Person: true, Principal: "local"}); err != nil {
 		t.Fatal(err)
 	}
 	r = settledWithin(t, b, ctx, id, 10*time.Second)
@@ -250,26 +250,26 @@ func TestACallbackPastItsTimeoutIsStopped(t *testing.T) {
 	id := "c0000000-0000-4000-8000-000000000007"
 	req := callbackRequest(t, id, "sleep", "60")
 	req.TimeoutMinutes = 1
-	if _, err := b.StartCallback(ctx, req); err != nil {
+	if _, err := b.Dispatch.StartCallback(ctx, req); err != nil {
 		t.Fatal(err)
 	}
-	r, _, _ := b.Record(ctx, id)
+	r, _, _ := b.Ledger.Record(ctx, id)
 	later := time.Now().Add(2 * time.Minute)
-	b.Clock = func() time.Time { return later }
-	if !b.TendCallback(ctx, r) {
+	b.Ledger.Clock = func() time.Time { return later }
+	if !b.Dispatch.TendCallback(ctx, r) {
 		t.Fatal("the beat did not settle a callback past its timeout")
 	}
 	r = settledWithin(t, b, ctx, id, time.Second)
 	if r.State != model.StateTimeout || !strings.HasPrefix(r.Verdict, "stopped at its 1-minute timeout") {
 		t.Fatalf("%s: %q", r.State, r.Verdict)
 	}
-	if r.Notice == nil || !strings.HasPrefix(b.FinishedLine(r, r.Notice.ID), "callback "+id[:8]+" finished: timeout") {
+	if r.Notice == nil || !strings.HasPrefix(b.Beat.FinishedLine(r, r.Notice.ID), "callback "+id[:8]+" finished: timeout") {
 		t.Fatalf("timeout has no actionable completion notice: %+v", r.Notice)
 	}
-	if changed, err := b.Acknowledge(ctx, id, r.Notice.ID); err != nil || !changed {
+	if changed, err := b.Beat.Acknowledge(ctx, id, r.Notice.ID); err != nil || !changed {
 		t.Fatalf("timeout result read was changed=%v, err=%v", changed, err)
 	}
-	if changed, err := b.Acknowledge(ctx, id, r.Notice.ID); err != nil || changed {
+	if changed, err := b.Beat.Acknowledge(ctx, id, r.Notice.ID); err != nil || changed {
 		t.Fatalf("repeated timeout read was changed=%v, err=%v", changed, err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
@@ -290,12 +290,12 @@ func stranded(t *testing.T, b *Broker, ctx context.Context, id string, pid int) 
 		CreatedAt: time.Now().Add(-time.Hour), Claims: []string{}, TimeoutMinutes: 240,
 		Root:     &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 		Callback: &model.Callback{Argv: []string{"true"}, Dir: t.TempDir(), PID: pid, PGID: pid},
-		Dir:      b.Resources.Tasks.Path(id),
+		Dir:      b.Ledger.Resources.Tasks.Path(id),
 	}
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	return r, callbackFiles{Dir: r.Dir}
@@ -308,10 +308,10 @@ func TestARestartedDaemonSettlesACallbackFromItsExitFile(t *testing.T) {
 	_ = os.WriteFile(files.Attempt(), []byte("x"), 0o600)
 	_ = os.WriteFile(files.Log(), []byte("pushed\nall green\n"), 0o600)
 	_ = os.WriteFile(files.Exit(), []byte("0"), 0o600)
-	if !b.TendCallback(ctx, r) {
+	if !b.Dispatch.TendCallback(ctx, r) {
 		t.Fatal("the beat did not settle from the exit file")
 	}
-	r, _, _ = b.Record(ctx, id)
+	r, _, _ = b.Ledger.Record(ctx, id)
 	if r.State != model.StateSuccess || !strings.Contains(r.Verdict, "all green") {
 		t.Fatalf("%s: %q", r.State, r.Verdict)
 	}
@@ -324,11 +324,11 @@ func TestAnAttemptedCallbackWithNoExitIsNeverRunAgain(t *testing.T) {
 	id := "c0000000-0000-4000-8000-000000000009"
 	r, files := stranded(t, b, ctx, id, 0)
 	_ = os.WriteFile(files.Attempt(), []byte("x"), 0o600)
-	got := b.RunCallbackStart(ctx, ledger.Effect{Kind: dispatchsvc.EffectCallbackStart, Subject: id})
+	got := b.Dispatch.RunCallbackStart(ctx, ledger.Effect{Kind: dispatchsvc.EffectCallbackStart, Subject: id})
 	if _, err := os.Stat(files.Pid()); err == nil {
 		t.Fatalf("the command was started again: %s", got.Outcome)
 	}
-	r, _, _ = b.Record(ctx, id)
+	r, _, _ = b.Ledger.Record(ctx, id)
 	if r.State != model.StateFailure || !strings.HasPrefix(r.Verdict, "outcome unknown") || r.Callback.NotStarted {
 		t.Fatalf("%s: %q", r.State, r.Verdict)
 	}
@@ -347,21 +347,21 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			req.Intent = dispatchsvc.CallbackIntentHeavy
 			r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Kind: dispatchsvc.TaskKindCallback,
 				Title: req.Title, State: model.StateBriefed, CreatedAt: time.Now(), TimeoutMinutes: 5,
-				Dir: b.Resources.Tasks.Path(id), ProjectDir: req.Dir, Claims: []string{}, Root: &req.Root,
+				Dir: b.Ledger.Resources.Tasks.Path(id), ProjectDir: req.Dir, Claims: []string{}, Root: &req.Root,
 				Callback: &model.Callback{Intent: req.Intent, Argv: req.Argv, Dir: req.Dir}}
 			if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			ids, err := b.Create(ctx, r, "", ledger.Effect{Kind: dispatchsvc.EffectCallbackStart, Subject: id})
+			ids, err := b.Ledger.Create(ctx, r, "", ledger.Effect{Kind: dispatchsvc.EffectCallbackStart, Subject: id})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if phase == "recovered refusal" {
-				if _, err := testSQLite(b.Store).Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
+				if _, err := testSQLite(b.Ledger.Store).Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
 					t.Fatal(err)
 				}
 			}
-			e, err := testSQLite(b.Store).Tasks.Outbox.StartEffect(ctx, ids[0])
+			e, err := testSQLite(b.Ledger.Store).Tasks.Outbox.StartEffect(ctx, ids[0])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -372,13 +372,13 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 				attempt, cancel = context.WithTimeout(ctx, 20*time.Millisecond)
 				defer cancel()
 			}
-			b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+			b.Ledger.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 				return taskresource.Usage{Known: true}, nil
 			}
 			switch phase {
 			case "admission deadline":
 				wantCause = "resource_measurement_interrupted"
-				b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+				b.Ledger.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 					<-c.Done()
 					return taskresource.Usage{}, c.Err()
 				}
@@ -391,13 +391,13 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 					t.Fatal(err)
 				}
 				owner := taskresource.Owner{Kind: "shared_go", ID: uuid.NewSHA1(uuid.NameSpaceURL, []byte(project)).String(), Project: t.TempDir()}
-				originalOwner := b.Resources.Managed.Owner
+				originalOwner := b.Ledger.Resources.Managed.Owner
 				seeded := false
-				b.Resources.Managed.Owner = func(c context.Context, kind, id string) (taskresources.OwnerState, error) {
+				b.Ledger.Resources.Managed.Owner = func(c context.Context, kind, id string) (taskresources.OwnerState, error) {
 					if !seeded {
 						seeded = true // admission has passed; inject before cache attachment
 						resourceID := uuid.NewString()
-						if err := usagestore.NewResource(testSQLite(b.Store).DB()).RegisterTaskResource(ctx, taskresource.Resource{
+						if err := usagestore.NewResource(testSQLite(b.Ledger.Store).DB()).RegisterTaskResource(ctx, taskresource.Resource{
 							ID: resourceID, RelativePath: resourceID, Generation: uuid.NewString(), Owner: owner,
 							Identity: "injected-conflict", Class: taskresource.Cache, CreatedAt: time.Now().Unix(),
 						}); err != nil {
@@ -407,23 +407,23 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 					return originalOwner(c, kind, id)
 				}
 			default:
-				b.Resources.Managed.Owner = func(c context.Context, _, _ string) (taskresources.OwnerState, error) {
+				b.Ledger.Resources.Managed.Owner = func(c context.Context, _, _ string) (taskresources.OwnerState, error) {
 					if phase == "allocation deadline" {
 						<-c.Done()
 					}
 					return taskresources.OwnerState{}, errors.New(wantCause)
 				}
 			}
-			res := b.RunCallbackStart(attempt, e)
+			res := b.Dispatch.RunCallbackStart(attempt, e)
 			if strings.HasSuffix(phase, "deadline") && !errors.Is(attempt.Err(), context.DeadlineExceeded) {
 				t.Fatalf("attempt did not expire: %v", attempt.Err())
 			}
-			if err := b.Outbox.Finish(attempt, b.Store.EffectStore(), b.effectHooks(), e, res); err != nil {
+			if err := b.Ledger.Outbox.Finish(attempt, b.Ledger.Store.EffectStore(), b.effectHooks(), e, res); err != nil {
 				t.Fatal(err)
 			}
 			// Read a fresh SQLite handle, rather than trusting the handler's
 			// return value or an in-memory copy of the task.
-			reopened, err := store.Open(b.Dir)
+			reopened, err := store.Open(b.Ledger.Dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -431,11 +431,11 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			restarted := New(Config{
 				Ledger: &brokerstate.TaskLedger{
 					Store:     newTestStoreRepos(reopened),
-					Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks},
-					Dir:       b.Dir,
+					Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Ledger.Resources.Tasks},
+					Dir:       b.Ledger.Dir,
 				},
 			})
-			got, _, err := restarted.Record(ctx, id)
+			got, _, err := restarted.Ledger.Record(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -449,15 +449,15 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectDone || !strings.Contains(effects[0].Outcome, wantCause) {
 				t.Fatalf("durable effect lost source cause: %+v, %v", effects, err)
 			}
-			if replay, err := restarted.StartCallback(ctx, req); err != nil || !replay.Replayed {
+			if replay, err := restarted.Dispatch.StartCallback(ctx, req); err != nil || !replay.Replayed {
 				t.Fatalf("same ID was not replayed: %+v, %v", replay, err)
 			}
-			if replay := restarted.RunCallbackStart(ctx, e); replay.State != ledger.EffectDone {
+			if replay := restarted.Dispatch.RunCallbackStart(ctx, e); replay.State != ledger.EffectDone {
 				t.Fatalf("settled start was retried: %+v", replay)
 			}
 			restarted.RecoverEffects(ctx)
-			b.TendCallback(ctx, r) // even an old beat snapshot cannot replace the verdict
-			again, _, err := restarted.Record(ctx, id)
+			b.Dispatch.TendCallback(ctx, r) // even an old beat snapshot cannot replace the verdict
+			again, _, err := restarted.Ledger.Record(ctx, id)
 			if err != nil || again.State != got.State || again.Verdict != got.Verdict || !again.FinishedAt.Equal(got.FinishedAt) || again.Notice.ID != got.Notice.ID {
 				t.Fatalf("terminal receipt changed: %+v, %v", again, err)
 			}
@@ -478,21 +478,21 @@ func TestCallbackResourceRefusalPreservesConcurrentCancellation(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
 	id := "c0000000-0000-4000-8000-000000000022"
-	b.Resources.Managed.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) {
-		if _, err := b.Settle(ctx, id, model.StateCancelled, "cancelled during resource preparation", nil); err != nil {
+	b.Ledger.Resources.Managed.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) {
+		if _, err := b.Dispatch.Settle(ctx, id, model.StateCancelled, "cancelled during resource preparation", nil); err != nil {
 			t.Fatal(err)
 		}
 		return taskresources.OwnerState{}, errors.New("resource_measurement_unknown")
 	}
 	req := callbackRequest(t, id, "sh", "-c", "touch should-not-run")
-	out, err := b.StartCallback(ctx, req)
+	out, err := b.Dispatch.StartCallback(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out.Record.State != model.StateCancelled || out.Record.Verdict != "cancelled during resource preparation" || out.Record.Callback.NotStarted {
 		t.Fatalf("cancellation was replaced by resource failure: %+v", out.Record)
 	}
-	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, dispatchsvc.EffectCallbackStart, id)
+	effects, err := testSQLite(b.Ledger.Store).Tasks.Outbox.Effects(ctx, dispatchsvc.EffectCallbackStart, id)
 	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectDone {
 		t.Fatalf("settled cancellation left a failed start effect: %+v, %v", effects, err)
 	}
@@ -512,8 +512,8 @@ func TestARestartedDaemonAdoptsACallbackStillRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = stopGroup(proc.Pgid, time.Second); proc.Wait() })
-	got := b.RunCallbackStart(ctx, ledger.Effect{Kind: dispatchsvc.EffectCallbackStart, Subject: id})
-	r, _, _ = b.Record(ctx, id)
+	got := b.Dispatch.RunCallbackStart(ctx, ledger.Effect{Kind: dispatchsvc.EffectCallbackStart, Subject: id})
+	r, _, _ = b.Ledger.Record(ctx, id)
 	if r.Callback.PID != proc.Pid || r.State.Terminal() {
 		t.Fatalf("not adopted (%s): %+v, %s", got.Outcome, r.Callback, r.State)
 	}
@@ -526,10 +526,10 @@ func TestNoCommandStartsAfterItsCallbackIsSettled(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c0000000-0000-4000-8000-000000000011"
 	r, files := stranded(t, b, ctx, id, 0)
-	if _, err := b.Settle(ctx, id, model.StateCancelled, "cancelled", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateCancelled, "cancelled", nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := startCallbackProcess(r, files, b.CallbackLive(ctx, id))
+	_, err := startCallbackProcess(r, files, b.Dispatch.CallbackLive(ctx, id))
 	if !errors.Is(err, errCallbackSettled) {
 		t.Fatalf("a start after settlement answered %v", err)
 	}
@@ -553,21 +553,21 @@ func TestTheLockFencesStartingFromSettling(t *testing.T) {
 	if err != nil || held == nil {
 		t.Fatalf("fence: %v", err)
 	}
-	if _, err := startCallbackProcess(r, files, b.CallbackLive(ctx, id)); err == nil || attempted(files) {
+	if _, err := startCallbackProcess(r, files, b.Dispatch.CallbackLive(ctx, id)); err == nil || attempted(files) {
 		t.Fatal("a start began while a settler held the lock")
 	}
 	unfence(held)
 
-	proc, err := startCallbackProcess(r, files, b.CallbackLive(ctx, id))
+	proc, err := startCallbackProcess(r, files, b.Dispatch.CallbackLive(ctx, id))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = stopGroup(proc.Pgid, time.Second); proc.Wait() })
 	_ = os.Remove(files.Attempt()) // as if the marker were not there: the lock alone must stop the beat
-	if b.TendCallback(ctx, r) {
+	if b.Dispatch.TendCallback(ctx, r) {
 		t.Fatal("the beat settled a callback whose command holds the lock")
 	}
-	if now, _, _ := b.Record(ctx, id); now.State.Terminal() {
+	if now, _, _ := b.Ledger.Record(ctx, id); now.State.Terminal() {
 		t.Fatalf("settled as %s while running", now.State)
 	}
 }
@@ -611,15 +611,15 @@ func TestAFinishedCallbacksFilesAreReclaimedAfterAWeek(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.testProcesses().OnUses = func(context.Context, string) string { return "absent" }
 	id := "c0000000-0000-4000-8000-000000000013"
-	if _, err := b.StartCallback(ctx, callbackRequest(t, id, "sh", "-c", "echo out")); err != nil {
+	if _, err := b.Dispatch.StartCallback(ctx, callbackRequest(t, id, "sh", "-c", "echo out")); err != nil {
 		t.Fatal(err)
 	}
 	r := settledWithin(t, b, ctx, id, 10*time.Second)
 	files := callbackFiles{Dir: r.Dir}
-	if d := b.ReclaimCallback(ctx, r, r.FinishedAt.Add(24*time.Hour), false); d.Outcome != "" {
+	if d := b.Dispatch.ReclaimCallback(ctx, r, r.FinishedAt.Add(24*time.Hour), false); d.Outcome != "" {
 		t.Fatalf("a day-old callback was %+v", d)
 	}
-	d := b.ReclaimCallback(ctx, r, r.FinishedAt.Add(brokerstate.CallbackRetentionDays*24*time.Hour), false)
+	d := b.Dispatch.ReclaimCallback(ctx, r, r.FinishedAt.Add(brokerstate.CallbackRetentionDays*24*time.Hour), false)
 	if d.Outcome != resourcesvc.ReclaimRemoved || d.Reason != resourcesvc.WhyCallbackFiles {
 		t.Fatalf("%+v", d)
 	}

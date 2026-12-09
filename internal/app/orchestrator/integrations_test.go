@@ -27,14 +27,14 @@ func TestBrokerUsesMachineIntegrationsForChildrenAndOpenedSessions(t *testing.T)
 			t.Fatalf("child %s missed machine integration: calls=%d %s", assistant, calls, line)
 		}
 		launcher := &recordingLauncher{pane: "%93"}
-		b.Launcher = launcher
-		if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-integration-test", assistant, "", "", nil); err != nil || calls != 2 || !strings.Contains(launcher.line(), "MACHINE-INTEGRATION") {
+		b.Host.Launcher = launcher
+		if _, err := b.Coordination.OpenSession(ctx, t.TempDir(), "clawdline-integration-test", assistant, "", "", nil); err != nil || calls != 2 || !strings.Contains(launcher.line(), "MACHINE-INTEGRATION") {
 			t.Fatalf("opened %s missed opt-in: calls=%d err=%v %s", assistant, calls, err, launcher.line())
 		}
 		launchIO(b).OnIntegrationInstructions = func(context.Context, string) (string, error) {
 			return "", errors.New("unreadable opt-in")
 		}
-		if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-integration-refused", assistant, "", "", nil); err == nil {
+		if _, err := b.Coordination.OpenSession(ctx, t.TempDir(), "clawdline-integration-refused", assistant, "", "", nil); err == nil {
 			t.Fatal("opened despite unreadable opt-in")
 		}
 	}
@@ -48,20 +48,20 @@ func TestChildInheritsTheParentsWorkflowInsteadOfTheMachineChoice(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		parent, err := testSQLite(b.Store).Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
+		parent, err := testSQLite(b.Ledger.Store).Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := testSQLite(b.Store).Work.Workflow.RecordWorkflowTerminal(ctx, parent.ID, "%1"); err != nil {
+		if err := testSQLite(b.Ledger.Store).Work.Workflow.RecordWorkflowTerminal(ctx, parent.ID, "%1"); err != nil {
 			t.Fatal(err)
 		}
-		if err := testSQLite(b.Store).Work.Workflow.BindWorkflowConversation(ctx, parent.ID, "%1", rootConversation); err != nil {
+		if err := testSQLite(b.Ledger.Store).Work.Workflow.BindWorkflowConversation(ctx, parent.ID, "%1", rootConversation); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := nextconfig.Open(dir).Set(map[string]any{"workflow_profile": "poteto", "codegraph_enabled": true}); err != nil {
 			t.Fatal(err)
 		}
-		service := workflowlaunch.Service{Store: testSQLite(b.Store), Dir: dir, Resolve: skills.ResolveWorkflow}
+		service := workflowlaunch.Service{Store: testSQLite(b.Ledger.Store), Dir: dir, Resolve: skills.ResolveWorkflow}
 		launchIO(b).OnPrepareWorkflow = service.Prepare
 		launchIO(b).OnIntegrationInstructions = func(context.Context, string) (string, error) {
 			t.Fatal("child consulted mutable legacy settings")
@@ -75,7 +75,7 @@ func TestChildInheritsTheParentsWorkflowInsteadOfTheMachineChoice(t *testing.T) 
 		if len(matches) != 2 {
 			t.Fatalf("no durable launch identity: %s", line)
 		}
-		launch, found, err := testSQLite(b.Store).Work.Workflow.WorkflowLaunchByID(ctx, matches[1])
+		launch, found, err := testSQLite(b.Ledger.Store).Work.Workflow.WorkflowLaunchByID(ctx, matches[1])
 		if err != nil || !found || launch.SnapshotID != snap.Digest || launch.TerminalID != record.ChildTerminalID {
 			t.Fatalf("child snapshot/terminal receipt mismatch: %+v %v", launch, err)
 		}
@@ -90,17 +90,17 @@ func TestChildInheritsBeforeTheInventoryObserverBindsItsParent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		parent, err := testSQLite(b.Store).Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
+		parent, err := testSQLite(b.Ledger.Store).Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := testSQLite(b.Store).Work.Workflow.RecordWorkflowTerminal(ctx, parent.ID, "%1"); err != nil {
+		if err := testSQLite(b.Ledger.Store).Work.Workflow.RecordWorkflowTerminal(ctx, parent.ID, "%1"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := nextconfig.Open(dir).Set(map[string]any{"workflow_profile": "poteto", "codegraph_enabled": true}); err != nil {
 			t.Fatal(err)
 		}
-		service := workflowlaunch.Service{Store: testSQLite(b.Store), Dir: dir, Resolve: skills.ResolveWorkflow}
+		service := workflowlaunch.Service{Store: testSQLite(b.Ledger.Store), Dir: dir, Resolve: skills.ResolveWorkflow}
 		launchIO(b).OnPrepareWorkflow = service.Prepare
 		launchIO(b).OnIntegrationInstructions = func(context.Context, string) (string, error) {
 			t.Fatal("child consulted mutable legacy settings")
@@ -114,7 +114,7 @@ func TestChildInheritsBeforeTheInventoryObserverBindsItsParent(t *testing.T) {
 		if len(matches) != 2 {
 			t.Fatalf("no durable launch identity: %s", line)
 		}
-		launch, found, err := testSQLite(b.Store).Work.Workflow.WorkflowLaunchByID(ctx, matches[1])
+		launch, found, err := testSQLite(b.Ledger.Store).Work.Workflow.WorkflowLaunchByID(ctx, matches[1])
 		if err != nil || !found || launch.SnapshotID != snap.Digest || launch.TerminalID != record.ChildTerminalID {
 			t.Fatalf("child snapshot/terminal receipt mismatch: %+v %v", launch, err)
 		}
@@ -125,7 +125,7 @@ func TestChildrenReceiveImageReviewOnlyWhenTheirNewLaunchOptsIn(t *testing.T) {
 	for _, assistant := range []string{"claude", "codex"} {
 		b, _ := newTestBroker(t)
 		dir := t.TempDir()
-		launchIO(b).OnPrepareWorkflow = (workflowlaunch.Service{Store: testSQLite(b.Store), Dir: dir, Resolve: skills.ResolveWorkflow}).Prepare
+		launchIO(b).OnPrepareWorkflow = (workflowlaunch.Service{Store: testSQLite(b.Ledger.Store), Dir: dir, Resolve: skills.ResolveWorkflow}).Prepare
 		for i, on := range []bool{false, true, false} {
 			if _, err := nextconfig.Open(dir).Set(map[string]any{"space_saving_images": on}); err != nil {
 				t.Fatal(err)
@@ -143,7 +143,7 @@ func TestChildrenAreToldAboutTheBrowserOnlyWhenTheirNewLaunchHasItOn(t *testing.
 	for _, assistant := range []string{"claude", "codex"} {
 		b, _ := newTestBroker(t)
 		dir := t.TempDir()
-		launchIO(b).OnPrepareWorkflow = (workflowlaunch.Service{Store: testSQLite(b.Store), Dir: dir, Resolve: skills.ResolveWorkflow}).Prepare
+		launchIO(b).OnPrepareWorkflow = (workflowlaunch.Service{Store: testSQLite(b.Ledger.Store), Dir: dir, Resolve: skills.ResolveWorkflow}).Prepare
 		for i, on := range []bool{false, true, false} {
 			if _, err := nextconfig.Open(dir).Set(map[string]any{"browser_enabled": on}); err != nil {
 				t.Fatal(err)
@@ -161,10 +161,10 @@ func TestDispatchedChildrenOmitInteractiveToolSuggestionsAndNoteInstructions(t *
 	for _, assistant := range []string{"claude", "codex"} {
 		b, _ := newTestBroker(t)
 		dir := t.TempDir()
-		svc := workflowlaunch.Service{Store: testSQLite(b.Store), Dir: dir, Resolve: skills.ResolveWorkflow}
+		svc := workflowlaunch.Service{Store: testSQLite(b.Ledger.Store), Dir: dir, Resolve: skills.ResolveWorkflow}
 		launchIO(b).OnPrepareWorkflow = svc.Prepare
 		launchIO(b).OnPrepareWorkflowForAudience = svc.PrepareForAudience
-		b.Language = "zh-Hant-TW"
+		b.Host.Language = "zh-Hant-TW"
 		launchIO(b).OnMemory = func(string) string { return "Synthetic project memory" }
 		if _, err := nextconfig.Open(dir).Set(map[string]any{
 			"tool_library_suggestions_enabled": true,
@@ -194,7 +194,7 @@ func TestDispatchedChildrenOmitInteractiveToolSuggestionsAndNoteInstructions(t *
 func TestBrokerPrepareWorkflowDefaultsToRootAudienceForHandoffs(t *testing.T) {
 	b, _ := newTestBroker(t)
 	dir := t.TempDir()
-	svc := workflowlaunch.Service{Store: testSQLite(b.Store), Dir: dir, Resolve: skills.ResolveWorkflow}
+	svc := workflowlaunch.Service{Store: testSQLite(b.Ledger.Store), Dir: dir, Resolve: skills.ResolveWorkflow}
 	launchIO(b).OnPrepareWorkflow = svc.Prepare
 	launchIO(b).OnPrepareWorkflowForAudience = svc.PrepareForAudience
 	if _, err := nextconfig.Open(dir).Set(map[string]any{
@@ -202,7 +202,7 @@ func TestBrokerPrepareWorkflowDefaultsToRootAudienceForHandoffs(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := b.PrepareWorkflow(context.Background(), t.TempDir(), "")
+	prepared, err := b.Dispatch.PrepareWorkflow(context.Background(), t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

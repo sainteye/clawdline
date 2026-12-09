@@ -226,7 +226,7 @@ func (s *workCore) detectItemLandings(ctx context.Context, id string) (app.Finis
 	if err != nil || len(facts.Pending) == 0 {
 		return facts, nil, err
 	}
-	found := s.runtime.Broker.DetectLandingsFor(ctx, facts.Pending)
+	found := s.runtime.Broker.Maintenance.DetectLandingsFor(ctx, facts.Pending)
 	for _, d := range found {
 		if d.Landed {
 			facts, err = s.workV2().FinishFacts(ctx, id)

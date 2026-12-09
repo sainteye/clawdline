@@ -18,13 +18,13 @@ func TestADraftTitleNamesTheResultRatherThanTheObservation(t *testing.T) {
 	}
 	for _, title := range bad {
 		writeBrief(t, b, id, project, map[string]any{"title": title})
-		_, err := b.ReadDraft(id)
+		_, err := b.Dispatch.ReadDraft(id)
 		if refusalCode(err) != "bad_task" || !strings.Contains(refusalMessage(err), "title") {
 			t.Errorf("%q: %v", title, err)
 		}
 	}
 	writeBrief(t, b, id, project, map[string]any{"title": "Session 列會顯示最後活動時間"})
-	if _, err := b.ReadDraft(id); err != nil {
+	if _, err := b.Dispatch.ReadDraft(id); err != nil {
 		t.Fatalf("outcome title: %v", err)
 	}
 }

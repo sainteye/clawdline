@@ -22,7 +22,7 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	broker := s.broker()
-	service := broker.Resources.Managed
+	service := broker.Ledger.Resources.Managed
 	if service == nil {
 		httptransport.WriteRefusal(w, 503, "resource_service_unavailable", "Managed resource service is unavailable.")
 		return

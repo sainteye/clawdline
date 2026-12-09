@@ -137,7 +137,7 @@ func (s *workCore) addUnacknowledgedCompletions(ctx context.Context, answer map[
 		answer["unacknowledged_completions_unknown"] = true
 		return
 	}
-	rows, err := s.runtime.Broker.RootCompletions(ctx, conversation)
+	rows, err := s.runtime.Broker.Beat.RootCompletions(ctx, conversation)
 	if err != nil {
 		answer["unacknowledged_completions"] = list
 		answer["unacknowledged_completions_unknown"] = true
@@ -147,7 +147,7 @@ func (s *workCore) addUnacknowledgedCompletions(ctx context.Context, answer map[
 		list = append(list, daemonports.UnacknowledgedCompletionWire{
 			TaskID: c.Record.ID, Title: c.Record.Title, State: string(c.Record.State),
 			Kind:       beatsvc.NoticeKind(c.Record),
-			ResultPath: s.runtime.Broker.ResultPath(c.Record.ID), NoticeID: c.Notice.ID,
+			ResultPath: s.runtime.Broker.Beat.ResultPath(c.Record.ID), NoticeID: c.Notice.ID,
 			NoticeState: string(c.Notice.State), LastError: c.Notice.LastError,
 			AckPath: "/v1/orchestrator/tasks/" + c.Record.ID + "/completion/ack",
 		})

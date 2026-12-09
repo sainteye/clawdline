@@ -478,7 +478,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 	if h.request(t, "GET", paViewURL(f.key, ax.Conversation.ID, pa.ReadViewSnapshot, "", "", 0, 100), nil, &view) != 200 {
 		t.Fatal("HTTP view")
 	}
-	records, bad, err := f.s.Broker.Records(context.Background())
+	records, bad, err := f.s.Broker.Ledger.Records(context.Background())
 	if err != nil || len(records) != 0 || len(bad) != 0 {
 		t.Fatal("unexpected broker launch", records, bad, err)
 	}

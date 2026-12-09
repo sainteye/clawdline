@@ -24,7 +24,7 @@ func batchTask(r brokerstate.Record) outboxsvc.BatchTask {
 }
 
 func (b *Broker) BatchFinishedEffects(tx ports.BrokerTaskTx, finished brokerstate.Record) ([]ledger.Effect, error) {
-	return outboxsvc.BatchFinishedEffects(tx, batchTask(finished), b.NotificationLanguage, func(raw json.RawMessage) (outboxsvc.BatchTask, error) {
+	return outboxsvc.BatchFinishedEffects(tx, batchTask(finished), b.Host.NotificationLanguage, func(raw json.RawMessage) (outboxsvc.BatchTask, error) {
 		r, err := brokerstate.Decode(raw)
 		return batchTask(r), err
 	})
@@ -52,15 +52,15 @@ func (b *Broker) DispatchPairingAgent(ctx context.Context, run outboxsvc.Pairing
 			"A pairing hand-off names the machine and carries the offer.")
 	}
 	brief := outboxsvc.PairingBrief(run, brokerstate.Protocol)
-	if err := b.WriteBriefOnce(run.TaskID, brief); err != nil {
+	if err := b.Dispatch.WriteBriefOnce(run.TaskID, brief); err != nil {
 		return dispatchsvc.Dispatched{}, model.Refuse(http.StatusInternalServerError, "internal",
 			"Could not write the pairing task file.")
 	}
 	req := dispatchsvc.DispatchRequest{TaskID: run.TaskID, Secret: brokerstate.NewSecret(), Detached: true}
-	if inv, err := b.ReadInventory(ctx, run.ProjectDir, nil); err == nil {
+	if inv, err := b.Maintenance.ReadInventory(ctx, run.ProjectDir, nil); err == nil {
 		req.Generation, req.Offered = inv.Generation, true
 	}
-	return b.Dispatch(ctx, req)
+	return b.Dispatch.Dispatch(ctx, req)
 }
 
 func PairingAgentProgressOf(r brokerstate.Record) outboxsvc.PairingAgentProgress {
@@ -75,15 +75,15 @@ func PairingAgentProgressOf(r brokerstate.Record) outboxsvc.PairingAgentProgress
 // task. An uncertain opening is never retried under that claim.
 func (b *Broker) OpenRemoteTask(ctx context.Context, taskID, projectDir string,
 	body agenthandoff.TaskBody) (terminalID string, err error) {
-	return outboxsvc.OpenRemoteTask(ctx, b.Dir, taskID, projectDir, body, outboxsvc.RemoteTaskHost{
+	return outboxsvc.OpenRemoteTask(ctx, b.Ledger.Dir, taskID, projectDir, body, outboxsvc.RemoteTaskHost{
 		WriteBrief: brokerstate.WriteFileSync,
 		Open: func(ctx context.Context, projectDir, taskID, assistant, readDir string) (string, error) {
-			opened, err := b.OpenSession(ctx, projectDir, dispatchsvc.SessionName("remote", taskID), assistant, "", "", []string{readDir})
+			opened, err := b.Coordination.OpenSession(ctx, projectDir, dispatchsvc.SessionName("remote", taskID), assistant, "", "", []string{readDir})
 			return opened.TerminalID, err
 		},
 		Wait: func(ctx context.Context, terminalID, assistant string) error {
-			return b.WaitComposerOrDialog(ctx, terminalID, assistant, dispatchsvc.ComposerWait)
+			return b.Coordination.WaitComposerOrDialog(ctx, terminalID, assistant, dispatchsvc.ComposerWait)
 		},
-		Type: b.TypeLine,
+		Type: b.Host.TypeLine,
 	})
 }

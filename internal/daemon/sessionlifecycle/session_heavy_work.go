@@ -21,7 +21,7 @@ func (s *Service) RunningHeavyCallback(ctx context.Context) (string, *contract.S
 	if s.runtime.Broker == nil {
 		return "", nil, nil
 	}
-	leases, err := s.runtime.Broker.Leases(ctx)
+	leases, err := s.runtime.Broker.Coordination.Leases(ctx)
 	if err != nil {
 		return "", nil, nil
 	}
@@ -34,7 +34,7 @@ func (s *Service) RunningHeavyCallback(ctx context.Context) (string, *contract.S
 		if holder == nil || holder.CallbackTaskID == "" || holder.Session == "" {
 			return "", nil, places
 		}
-		record, _, err := s.runtime.Broker.Record(ctx, holder.CallbackTaskID)
+		record, _, err := s.runtime.Broker.Ledger.Record(ctx, holder.CallbackTaskID)
 		if err != nil {
 			return "", nil, places
 		}

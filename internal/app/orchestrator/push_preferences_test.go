@@ -29,13 +29,13 @@ func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 		run  func(context.Context, *Broker, ledger.Effect) effectResult
 	}{
 		{"waiting", outboxsvc.EffectWaitingPush, outboxsvc.WaitingPush{Key: "stop", Title: "answer", Body: "question"}, func(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
-			return b.Outbox.RunWaitingPush(ctx, e)
+			return b.Ledger.Outbox.RunWaitingPush(ctx, e)
 		}},
 		{"board done", outboxsvc.EffectWorkItemCompletedPush, outboxsvc.WorkItemCompletedPush{WorkID: "item", Title: "done", Body: "finished"}, func(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
-			return b.Outbox.RunWorkItemCompletedPush(ctx, e)
+			return b.Ledger.Outbox.RunWorkItemCompletedPush(ctx, e)
 		}},
 		{"capacity", outboxsvc.EffectCapacityPush, outboxsvc.CapacityPush{Name: "queue", Title: "full", Body: "limit"}, func(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
-			return b.Outbox.RunCapacityPush(ctx, e)
+			return b.Ledger.Outbox.RunCapacityPush(ctx, e)
 		}},
 	}
 	for _, row := range rows {

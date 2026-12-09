@@ -142,14 +142,14 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 		Title: "Export pages", Phase: work.PhaseDeploying, Condition: work.ConditionWaitingUser, DecisionID: decision,
 		DeploymentPolicy: work.DeployRequired, OwnerSession: rootConversation, CreatedBy: "person",
 		CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
-	if err := testSQLite(b.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
+	if err := testSQLite(b.Ledger.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		return tx.PutDecision(work.Decision{ID: decision, Session: rootConversation, WorkID: itemID, Project: project,
 			Question: "Deploy the export pages?", Options: []work.Option{{ID: "done", Label: "Deployed"}, {ID: "later", Label: "Later"}},
 			Default: "later", Blocking: true, State: work.DecisionOpen, Push: work.PushNone, CreatedAt: now, DueAt: now.Add(time.Hour)}, nil, 0)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	if err := testSQLite(b.Ledger.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 			return err
 		}
@@ -172,15 +172,15 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 		{Protocol: brokerstate.Protocol, ID: notified, Assistant: "claude", Title: "Docs", State: model.StateBriefed, Root: root,
 			CreatedAt: now, Claims: []string{}, ProjectDir: project, TimeoutMinutes: 240},
 	} {
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := b.Settle(ctx, notified, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, notified, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 
-	o := b.GatherMilestoneObligations(ctx, rootConversation, []string{itemID})
+	o := b.Beat.GatherMilestoneObligations(ctx, rootConversation, []string{itemID})
 	text := renderMilestoneObligations(rootConversation, o)
 	for _, want := range []string{itemID, decision, running, owed, notified, "deploying"} {
 		if !strings.Contains(text, want) {
@@ -201,23 +201,23 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 	h := brokerstate.Handoff{ID: id, State: brokerstate.HandoffDelivered, ProjectDir: project, FromSession: rootConversation,
 		Assistant: "claude", BoardItems: []string{itemID}, Milestone: true, Carried: o.Carried(),
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.CreateOpened(ctx, ledger.TableHandoffs, id, brokerstate.HandoffDelivered, h, "handoff.delivered", now); err != nil {
+	if err := b.Coordination.CreateOpened(ctx, ledger.TableHandoffs, id, brokerstate.HandoffDelivered, h, "handoff.delivered", now); err != nil {
 		t.Fatal(err)
 	}
 	to := "3a100000-0000-4000-8000-000000000030"
 	read := reading{Sessions: map[string]session.Session{"%2": {ID: "%2", Assistant: session.AssistantClaude,
 		ConversationID: to, State: session.StateIdle, Activity: session.Activity{At: now}}}}
-	if n := b.TendHandoffBoards(ctx, read); n != 1 {
+	if n := b.Coordination.TendHandoffBoards(ctx, read); n != 1 {
 		t.Fatalf("moved %d handoffs", n)
 	}
-	got, err := testSQLite(b.Store).Work.Items.WorkV2Item(ctx, itemID)
+	got, err := testSQLite(b.Ledger.Store).Work.Items.WorkV2Item(ctx, itemID)
 	if err != nil || got.OwnerSession != to || got.DecisionID != decision || got.Phase != work.PhaseDeploying {
 		t.Fatalf("item after handoff: owner=%s decision=%s phase=%s err=%v", got.OwnerSession, got.DecisionID, got.Phase, err)
 	}
 	// The person's question goes with the work: still open, now the
 	// receiver's, so the answer reaches the Session that continues it.
 	var asked work.Decision
-	if err := testSQLite(b.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
+	if err := testSQLite(b.Ledger.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		var err error
 		asked, err = tx.Decision(decision)
 		return err
@@ -227,17 +227,17 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 	if asked.State != work.DecisionOpen || asked.Session != to {
 		t.Fatalf("decision after handoff: state=%s session=%s, want open and %s", asked.State, asked.Session, to)
 	}
-	stored, err := b.HandoffByID(ctx, id)
+	stored, err := b.Coordination.HandoffByID(ctx, id)
 	if err != nil || stored.Receiver != to {
 		t.Fatalf("receiver = %q (%v), want %s", stored.Receiver, err, to)
 	}
 	for _, task := range []string{running, owed, notified} {
-		r, _, err := b.Record(ctx, task)
+		r, _, err := b.Ledger.Record(ctx, task)
 		if err != nil || r.Root == nil || r.Root.SessionID != rootConversation {
 			t.Fatalf("task %s left its sender: %+v %v", task, r.Root, err)
 		}
 	}
-	unacked, err := b.RootCompletions(ctx, rootConversation)
+	unacked, err := b.Beat.RootCompletions(ctx, rootConversation)
 	if err != nil || len(unacked) != 1 || unacked[0].Record.ID != notified {
 		t.Fatalf("the sender's unacknowledged notices = %d (%v), want %s", len(unacked), err, notified)
 	}
@@ -257,7 +257,7 @@ func TestAMilestoneHandoffWithNoItemsStillNamesItsReceiver(t *testing.T) {
 	} {
 		h := brokerstate.Handoff{ID: tc.id, State: brokerstate.HandoffDelivered, FromSession: rootConversation, Assistant: "claude",
 			Milestone: tc.milestone, Opened: &openedSession{TerminalID: tc.terminal}}
-		if err := b.CreateOpened(ctx, ledger.TableHandoffs, tc.id, brokerstate.HandoffDelivered, h, "handoff.delivered", now); err != nil {
+		if err := b.Coordination.CreateOpened(ctx, ledger.TableHandoffs, tc.id, brokerstate.HandoffDelivered, h, "handoff.delivered", now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -267,9 +267,9 @@ func TestAMilestoneHandoffWithNoItemsStillNamesItsReceiver(t *testing.T) {
 		"%4": {ID: "%4", Assistant: session.AssistantClaude, ConversationID: "3a100000-0000-4000-8000-000000000051",
 			State: session.StateIdle, Activity: session.Activity{At: now}},
 	}}
-	b.TendHandoffBoards(ctx, read)
-	milestone, _ := b.HandoffByID(ctx, "3a100000-0000-4000-8000-000000000040")
-	plain, _ := b.HandoffByID(ctx, "3a100000-0000-4000-8000-000000000041")
+	b.Coordination.TendHandoffBoards(ctx, read)
+	milestone, _ := b.Coordination.HandoffByID(ctx, "3a100000-0000-4000-8000-000000000040")
+	plain, _ := b.Coordination.HandoffByID(ctx, "3a100000-0000-4000-8000-000000000041")
 	if milestone.Receiver != "3a100000-0000-4000-8000-000000000050" || plain.Receiver != "" {
 		t.Fatalf("receivers: milestone=%q plain=%q", milestone.Receiver, plain.Receiver)
 	}

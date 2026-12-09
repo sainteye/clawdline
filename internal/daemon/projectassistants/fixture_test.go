@@ -196,7 +196,7 @@ func paneService(t *testing.T, p *pane) *testService {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Store.Close() })
-	s.Broker.Live = func(context.Context) []session.Session {
+	s.Broker.Host.Live = func(context.Context) []session.Session {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return []session.Session{p.s}

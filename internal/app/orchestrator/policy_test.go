@@ -97,7 +97,7 @@ func TestAChildBriefingCarriesThePersonsRulesAndPointsAtTheBase(t *testing.T) {
 	r := brokerstate.Record{ID: "a7000000-0000-4000-8000-000000000009", Title: "slim", Kind: "custom",
 		TimeoutMinutes: 30, ProjectDir: "/p", Assistant: "claude",
 		Root: &model.RootRef{SessionID: "conv", Assistant: "claude"}}
-	brief := b.ChildBrief(r, "/p")
+	brief := b.Dispatch.ChildBrief(r, "/p")
 	if !strings.Contains(brief, "Never touch the billing module.") {
 		t.Error("the person's own rule is not in the briefing")
 	}
@@ -117,11 +117,11 @@ func TestAChildBriefingCarriesThePersonsRulesAndPointsAtTheBase(t *testing.T) {
 	// With no local file the pointer is still there; with no policy at all
 	// the section is absent.
 	b.testSettings().OnPolicy = func() (string, string) { return string(dispatchsvc.ShippedPolicy()), "" }
-	if brief := b.ChildBrief(r, "/p"); !strings.Contains(brief, dispatchsvc.PolicyBaseFile) || strings.Contains(brief, "House rules the person wrote") {
+	if brief := b.Dispatch.ChildBrief(r, "/p"); !strings.Contains(brief, dispatchsvc.PolicyBaseFile) || strings.Contains(brief, "House rules the person wrote") {
 		t.Error("a machine with only the base does not point at it, or claims rules the person did not write")
 	}
 	b.testSettings().OnPolicy = nil
-	if strings.Contains(b.ChildBrief(r, "/p"), "## What this machine says") {
+	if strings.Contains(b.Dispatch.ChildBrief(r, "/p"), "## What this machine says") {
 		t.Error("a broker with no policy still writes the section")
 	}
 }

@@ -338,12 +338,12 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 func submitRoundReport(t *testing.T, broker *orchestrator.Broker, taskID, summary string, round int) {
 	t.Helper()
 	ctx := context.Background()
-	dir := broker.Resources.Tasks.Path(taskID)
+	dir := broker.Ledger.Resources.Tasks.Path(taskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := broker.Accept(ctx, taskID, secret); err != nil {
+	if _, err := broker.Ledger.Accept(ctx, taskID, secret); err != nil {
 		t.Fatal(err)
 	}
 	draft, err := json.Marshal(map[string]any{
@@ -407,7 +407,7 @@ func TestWorkBridgeAutoCloseFalseCrossProjectSyncStatusAndReminder(t *testing.T)
 	waitBridgeSpawn(t, f.broker, link.TaskID)
 
 	// Negative security check: mismatched AutoClose value must still be denied as work_snapshot.
-	r, _, err := f.broker.Record(ctx, link.TaskID)
+	r, _, err := f.broker.Ledger.Record(ctx, link.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,14 +419,14 @@ func TestWorkBridgeAutoCloseFalseCrossProjectSyncStatusAndReminder(t *testing.T)
 	}
 
 	// Worker reminder on executing auto_close=false task must succeed, not fail work_snapshot.
-	_, secret, err := taskdir.LoadCredential(f.broker.Resources.Tasks.Path(link.TaskID))
+	_, secret, err := taskdir.LoadCredential(f.broker.Ledger.Resources.Tasks.Path(link.TaskID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.broker.Accept(ctx, link.TaskID, secret); err != nil {
+	if _, err := f.broker.Ledger.Accept(ctx, link.TaskID, secret); err != nil {
 		t.Fatal(err)
 	}
-	r, _, err = f.broker.Record(ctx, link.TaskID)
+	r, _, err = f.broker.Ledger.Record(ctx, link.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,7 +512,7 @@ func TestWorkNotPersistedMidDispatchReconcilesScopeSnapshotAndExactOnceReview(t 
 	awaitTurn(t, &runtimeFixture{store: f.repo.runtimeStore, key: f.request.Command.Key}, review.Turn.ID, pa.TurnSucceeded)
 
 	// Replaying the completion delivery must be strictly idempotent: no second review turn or duplicate report message.
-	r, _, err := f.broker.Record(ctx, wantID)
+	r, _, err := f.broker.Ledger.Record(ctx, wantID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,17 +599,17 @@ func TestWorkNotPersistedMidDispatchReconcilesBeforeWorkerReminder(t *testing.T)
 	}
 	waitBridgeSpawn(t, f.broker, wantID)
 
-	_, secret, err := taskdir.LoadCredential(f.broker.Resources.Tasks.Path(wantID))
+	_, secret, err := taskdir.LoadCredential(f.broker.Ledger.Resources.Tasks.Path(wantID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.broker.Accept(ctx, wantID, secret); err != nil {
+	if _, err := f.broker.Ledger.Accept(ctx, wantID, secret); err != nil {
 		t.Fatal(err)
 	}
 	f.repo.setFailProjection(false)
 	f.finishOriginTurn(t)
 
-	r, _, err := f.broker.Record(ctx, wantID)
+	r, _, err := f.broker.Ledger.Record(ctx, wantID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -871,7 +871,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := proposalstore.NewHandover(f.broker.Store.Events.(*store.Store).DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
+	if err := proposalstore.NewHandover(f.broker.Ledger.Store.Events.(*store.Store).DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
 		ID: rootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawRoot,
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -882,7 +882,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 		"summary":      "Later ordinary report B body",
 		"at":           deliveredAt + 60,
 	})
-	if _, err := f.broker.Store.Events.AppendWithEffects(ctx, ledger.Event{
+	if _, err := f.broker.Ledger.Store.Events.AppendWithEffects(ctx, ledger.Event{
 		Kind: "session.delivered", Subject: termID, Payload: laterEvent,
 	}); err != nil {
 		t.Fatal(err)
@@ -923,7 +923,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 			"delivery_id":  "rep-legacy",
 		},
 	})
-	if err := proposalstore.NewHandover(f.broker.Store.Events.(*store.Store).DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
+	if err := proposalstore.NewHandover(f.broker.Ledger.Store.Events.(*store.Store).DB()).CreateOpened(ctx, ledger.TableRootAssignments, ledger.Opened{
 		ID: legacyRootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawLegacy,
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -934,7 +934,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 		"summary":      "Reused terminal foreign summary",
 		"at":           deliveredAt,
 	})
-	if _, err := f.broker.Store.Events.AppendWithEffects(ctx, ledger.Event{
+	if _, err := f.broker.Ledger.Store.Events.AppendWithEffects(ctx, ledger.Event{
 		Kind: "session.delivered", Subject: "%99", Payload: reusedEvent,
 	}); err != nil {
 		t.Fatal(err)

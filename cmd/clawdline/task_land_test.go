@@ -133,7 +133,7 @@ func TestEveryCommandACompletionNoticeNamesRuns(t *testing.T) {
 	b := orchestrator.New(orchestrator.Config{})
 	lands := 0
 	for name, r := range records {
-		line := b.FinishedLine(r, "n-1")
+		line := b.Beat.FinishedLine(r, "n-1")
 		if r.Landing.Settlement == brokerstate.SettlementCarried {
 			line += "; " + beatsvc.CarriedByHand(id)
 		}

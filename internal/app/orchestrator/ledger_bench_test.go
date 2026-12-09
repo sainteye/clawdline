@@ -56,7 +56,7 @@ func historyBroker(tb testing.TB, finished, live int) (*Broker, context.Context)
 			Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
 		n := &ledger.BrokerNotice{ID: "n-" + id, TaskID: id, State: "acknowledged",
 			CreatedAt: at, AcknowledgedAt: at.Add(2 * time.Minute)}
-		if err := b.SaveWith(ctx, r, brokerstate.HashSecret("s"), "task.success", n); err != nil {
+		if err := b.Ledger.SaveWith(ctx, r, brokerstate.HashSecret("s"), "task.success", n); err != nil {
 			tb.Fatal(err)
 		}
 	}
@@ -66,7 +66,7 @@ func historyBroker(tb testing.TB, finished, live int) (*Broker, context.Context)
 			State: model.StateBriefed, CreatedAt: time.Now().Add(-time.Duration(i) * time.Minute), Claims: []string{},
 			ProjectDir: "/repo", Repository: "/repo",
 			Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			tb.Fatal(err)
 		}
 	}
@@ -77,24 +77,24 @@ func historyBroker(tb testing.TB, finished, live int) (*Broker, context.Context)
 // live ones, warm: the decoded cache already holds every row.
 func BenchmarkBeatWithHistory(bm *testing.B) {
 	b, ctx := historyBroker(bm, 3000, 3)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	bm.ReportAllocs()
 	bm.ResetTimer()
 	for i := 0; i < bm.N; i++ {
-		b.Pass(ctx)
+		b.Beat.Pass(ctx)
 	}
 }
 
 // BenchmarkLedgerWithHistory is the whole-history read the task list makes.
 func BenchmarkLedgerWithHistory(bm *testing.B) {
 	b, ctx := historyBroker(bm, 3000, 3)
-	if _, _, err := b.Records(ctx); err != nil {
+	if _, _, err := b.Ledger.Records(ctx); err != nil {
 		bm.Fatal(err)
 	}
 	bm.ReportAllocs()
 	bm.ResetTimer()
 	for i := 0; i < bm.N; i++ {
-		if _, _, err := b.Records(ctx); err != nil {
+		if _, _, err := b.Ledger.Records(ctx); err != nil {
 			bm.Fatal(err)
 		}
 	}

@@ -39,12 +39,12 @@ func TestAScheduledClaudeRunIsOpenedInATrustedFolder(t *testing.T) {
 	for _, c := range cases {
 		b, ctx := newTestBroker(t)
 		termIO(b).OnType = (&typedKeys{}).Type
-		b.Launcher = &openingLauncher{pane: "%63"}
+		b.Host.Launcher = &openingLauncher{pane: "%63"}
 		which := session.AssistantClaude
 		if c.assistant == "codex" {
 			which = session.AssistantCodex
 		}
-		b.Live = func(context.Context) []session.Session {
+		b.Host.Live = func(context.Context) []session.Session {
 			return []session.Session{{ID: "%63", Assistant: which}}
 		}
 		var trusted []string
@@ -58,7 +58,7 @@ func TestAScheduledClaudeRunIsOpenedInATrustedFolder(t *testing.T) {
 			Worktree:       c.worktree,
 			RecordSchedule: brokerstate.RecordSchedule{ScheduleID: c.schedule},
 		}
-		got := b.Spawn(ctx, r, project, "s", func() {})
+		got := b.Dispatch.Spawn(ctx, r, project, "s", func() {})
 		if got.State == model.StateSpawnFailed {
 			t.Fatalf("%s: the tab did not open: %s", c.name, got.SpawnError)
 		}
@@ -84,13 +84,13 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			launcher := &recordingLauncher{pane: "%63"}
-			b.Launcher = launcher
+			b.Host.Launcher = launcher
 			termIO(b).OnType = (&typedKeys{}).Type
-			b.Live = func(context.Context) []session.Session {
+			b.Host.Live = func(context.Context) []session.Session {
 				return []session.Session{{ID: "%63", Assistant: session.AssistantClaude}}
 			}
 			b.testSettings().OnClaudeSetsLanguage = func() bool { return false }
-			if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"language": "zh-TW"}); err != nil {
+			if _, err := nextconfig.Open(b.Ledger.Dir).Set(map[string]any{"language": "zh-TW"}); err != nil {
 				t.Fatal(err)
 			}
 			launchIO(b).OnTrustClaudeProject = func(dir string) error {
@@ -99,23 +99,23 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 			}
 			switch {
 			case c.redirect:
-				if err := os.Symlink(t.TempDir(), taskRoot(b.Resources.Tasks)); err != nil {
+				if err := os.Symlink(t.TempDir(), taskRoot(b.Ledger.Resources.Tasks)); err != nil {
 					t.Skipf("directory symlink unavailable: %v", err)
 				}
 			case c.external:
-				b.Resources.Tasks = taskdir.Root{Dir: t.TempDir()}
+				b.Ledger.Resources.Tasks = taskdir.Root{Dir: t.TempDir()}
 			default:
-				if err := os.Mkdir(taskRoot(b.Resources.Tasks), 0o700); err != nil {
+				if err := os.Mkdir(taskRoot(b.Ledger.Resources.Tasks), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
 			project := t.TempDir()
 			r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: "7ab00040-0000-4000-8000-000000000040", Assistant: "claude",
 				Title: "Bot work", PermissionMode: "auto", Worktree: &brokerstate.Worktree{Path: project}}
-			if err := os.MkdirAll(b.Resources.Tasks.Path(r.ID), 0o700); err != nil {
+			if err := os.MkdirAll(b.Ledger.Resources.Tasks.Path(r.ID), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if got := b.Spawn(ctx, r, project, "s", func() {}); got.State == model.StateSpawnFailed {
+			if got := b.Dispatch.Spawn(ctx, r, project, "s", func() {}); got.State == model.StateSpawnFailed {
 				t.Fatalf("the tab did not open: %s", got.SpawnError)
 			}
 			line := launcher.line()
@@ -123,12 +123,12 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 				t.Fatalf("launch lost its mode or combined settings: %s", line)
 			}
 			if c.redirect || c.external {
-				if strings.Contains(line, "additionalDirectories") || !strings.Contains(line, "--add-dir "+projects.ShellQuoted(b.Resources.Tasks.Path(r.ID))) {
+				if strings.Contains(line, "additionalDirectories") || !strings.Contains(line, "--add-dir "+projects.ShellQuoted(b.Ledger.Resources.Tasks.Path(r.ID))) {
 					t.Fatalf("the directory must go through Claude Code's own trust dialog: %s", line)
 				}
 				return
 			}
-			real, err := filepath.EvalSymlinks(b.Resources.Tasks.Path(r.ID))
+			real, err := filepath.EvalSymlinks(b.Ledger.Resources.Tasks.Path(r.ID))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -51,12 +51,12 @@ func (l *recordingLauncher) line() string {
 // The whole path, with the child's screen answering as the captured one does.
 func TestACodexChildIsLaunchedPastTheTrustDialogAndBriefed(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Clock = steppingClock(time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC), 10*time.Second)
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC), 10*time.Second)
 	launcher := &recordingLauncher{pane: "%80"}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
@@ -66,8 +66,8 @@ func TestACodexChildIsLaunchedPastTheTrustDialogAndBriefed(t *testing.T) {
 		return screen(t, "codex-composer"), id == "%80"
 	}
 	id := "c9000001-0000-4000-8000-000000000001"
-	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex", "permission_mode": "full"})
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": "codex", "permission_mode": "full"})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestACodexChildIsLaunchedPastTheTrustDialogAndBriefed(t *testing.T) {
 	for _, want := range []string{
 		"codex ",
 		`--ask-for-approval on-request -c 'approvals_reviewer="auto_review"' --sandbox workspace-write -c sandbox_workspace_write.network_access=true`,
-		`-c 'projects={"` + b.Dir + `"={trust_level="trusted"}}'`,
+		`-c 'projects={"` + b.Ledger.Dir + `"={trust_level="trusted"}}'`,
 	} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the launch line does not carry %q:\n%s", want, line)
@@ -95,11 +95,11 @@ func TestACodexChildIsLaunchedPastTheTrustDialogAndBriefed(t *testing.T) {
 // record says what was on the screen rather than that nothing was.
 func TestACodexChildHoldingTheTrustDialogIsNeverTypedInto(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Clock = steppingClock(time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC), 50*time.Second)
-	b.Launcher = &recordingLauncher{pane: "%81"}
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC), 50*time.Second)
+	b.Host.Launcher = &recordingLauncher{pane: "%81"}
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%81", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
@@ -109,8 +109,8 @@ func TestACodexChildHoldingTheTrustDialogIsNeverTypedInto(t *testing.T) {
 		return screen(t, "codex-trust"), id == "%81"
 	}
 	id := "c9000002-0000-4000-8000-000000000002"
-	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex", "permission_mode": "full"})
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": "codex", "permission_mode": "full"})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,10 +132,10 @@ func TestACodexChildHoldingTheTrustDialogIsNeverTypedInto(t *testing.T) {
 // looked for.
 func TestAChildThatDrewNoInputLineSaysSo(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Clock = steppingClock(time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC), 50*time.Second)
-	b.Launcher = &recordingLauncher{pane: "%82"}
+	b.Ledger.Clock = steppingClock(time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC), 50*time.Second)
+	b.Host.Launcher = &recordingLauncher{pane: "%82"}
 	termIO(b).OnType = (&typedKeys{}).Type
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%82", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
@@ -143,8 +143,8 @@ func TestAChildThatDrewNoInputLineSaysSo(t *testing.T) {
 	}
 	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return "Loading…", id == "%82" }
 	id := "c9000003-0000-4000-8000-000000000003"
-	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex"})
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+	writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": "codex"})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}

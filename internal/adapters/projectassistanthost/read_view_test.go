@@ -184,17 +184,17 @@ func TestHostReadViewBorrowsReaderAndRebuildExpiresEpoch(t *testing.T) {
 	f.o.Broker = orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     newTestBrokerRepos(f.st),
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: old.Resources.Tasks, Git: old.Resources.Git},
-			Dir:       old.Dir,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: old.Ledger.Resources.Tasks, Git: old.Ledger.Resources.Git},
+			Dir:       old.Ledger.Dir,
 		},
 		Host: brokerstate.SessionHost{
-			Launcher:   old.Launcher,
-			Settings:   old.Settings,
-			Live:       old.Live,
-			TerminalIO: old.TerminalIO,
+			Launcher:   old.Host.Launcher,
+			Settings:   old.Host.Settings,
+			Live:       old.Host.Live,
+			TerminalIO: old.Host.TerminalIO,
 		},
 		Dispatch: dispatchsvc.LaunchOptions{
-			ScreenReadEvery: old.ScreenReadEvery,
+			ScreenReadEvery: old.Dispatch.ScreenReadEvery,
 		},
 	})
 	f.start(t)

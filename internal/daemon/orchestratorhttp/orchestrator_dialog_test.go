@@ -42,12 +42,12 @@ func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T)
 	const screen = "Bash command\nclawdline task accept\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\nEnter to confirm · Esc to cancel\n"
 	pane := session.Session{ID: "%71", Backend: session.BackendTmux, Assistant: session.AssistantClaude, State: session.StateWorking}
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
-	broker.Clock = func() time.Time { return now }
-	broker.Reading = func(context.Context) session.Inventory {
+	broker.Ledger.Clock = func() time.Time { return now }
+	broker.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sources: map[string]bool{"tmux": true}, Sessions: []session.Session{pane}}
 	}
 	typed := 0
-	broker.TerminalIO = &brokerstate.TerminalPortFuncs{
+	broker.Host.TerminalIO = &brokerstate.TerminalPortFuncs{
 		OnScreen: func(context.Context, string) (string, bool) { return screen, true },
 		OnType:   func(context.Context, string, string) error { typed++; return nil },
 	}
@@ -74,7 +74,7 @@ func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T)
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	now = now.Add(5 * time.Minute)
-	broker.Pass(context.Background())
+	broker.Beat.Pass(context.Background())
 	check := func(want string) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/v1/orchestrator/tasks/"+id, nil)

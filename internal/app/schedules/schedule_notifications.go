@@ -21,6 +21,11 @@ type scheduleLanguage interface {
 }
 
 func (b *ScheduleBook) notificationLanguage() string {
+	if b.ProductLanguage != nil {
+		if language := b.ProductLanguage(); language != "" {
+			return language
+		}
+	}
 	if source, ok := b.Broker.(scheduleLanguage); ok {
 		if language := source.ProductLanguage(); language != "" {
 			return language

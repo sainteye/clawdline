@@ -146,7 +146,7 @@ func (a *workAssembly) runtime() daemonports.WorkRuntime {
 			ExternalViewerRefusal:      a.externalViewerRefusal,
 			Git: func() daemonports.WorkCloseGit {
 				if broker := a.host.brokerHandle(); broker != nil {
-					return broker.Resources.Git
+					return broker.Ledger.Resources.Git
 				}
 				return nil
 			},

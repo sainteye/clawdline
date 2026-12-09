@@ -14,8 +14,8 @@ import (
 
 func TestSessionRunReadsOnlyTheRunOfTheNamedSession(t *testing.T) {
 	broker := moduleBroker(t)
-	runs := &app.Runs{Store: broker.Store.Events.(*store.Store)}
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Store: broker.Store.Events.(*store.Store), Runs: runs}))
+	runs := &app.Runs{Store: broker.Ledger.Store.Events.(*store.Store)}
+	handler, local, machine := moduleRouter(t, broker.Ledger.Dir, New(Runtime{Store: broker.Ledger.Store.Events.(*store.Store), Runs: runs}))
 	const path = "/v1/orchestrator/sessions/conversation/run"
 	if rec := serve(t, handler, http.MethodGet, path, local, "", false); rec.Code != http.StatusForbidden {
 		t.Fatalf("local request: %d %s", rec.Code, rec.Body)

@@ -48,7 +48,7 @@ func TestATakeoverOfAnInFlightItemNeedsNothingFromTheOldOwner(t *testing.T) {
 	if ra == "" {
 		t.Fatalf("no Root Assignment was opened (%v): %+v", assignErr, after.Assignments)
 	}
-	opened, err := s.broker.RootAssignmentByID(ctx, ra)
+	opened, err := s.broker.Coordination.RootAssignmentByID(ctx, ra)
 	if err != nil {
 		t.Fatalf("root assignment %q: %v", ra, err)
 	}
@@ -79,7 +79,7 @@ func TestAFirstAssignmentHasNoHandoffPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opened, err := s.broker.RootAssignmentByID(ctx, after.Assignments[0].RootAssignment)
+	opened, err := s.broker.Coordination.RootAssignmentByID(ctx, after.Assignments[0].RootAssignment)
 	if err != nil {
 		t.Fatal(err)
 	}

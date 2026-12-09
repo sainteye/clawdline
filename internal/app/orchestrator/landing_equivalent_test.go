@@ -22,7 +22,7 @@ func TestASpawnFailedTaskWhoseTabNeverOpenedHasNothingToLand(t *testing.T) {
 	repo := gitRepo(t)
 	id := "d4000001-0000-4000-8000-000000000001"
 	checkedOutTask(t, b, ctx, repo, id) // declares a.go
-	settled, err := b.Settle(ctx, id, model.StateSpawnFailed, "The daemon that admitted this task stopped before it opened the tab.", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSpawnFailed, "The daemon that admitted this task stopped before it opened the tab.", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,13 +38,13 @@ func TestASpawnFailedTaskWhoseTabOpenedStillOwesItsLanding(t *testing.T) {
 	id := "d4000002-0000-4000-8000-000000000002"
 	r := checkedOutTask(t, b, ctx, repo, id)
 	r.ChildTerminalID = "%7"
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, id, model.StateSpawnFailed, "held a dialog", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSpawnFailed, "held a dialog", nil); err != nil {
 		t.Fatal(err)
 	}
-	if n := b.DetectLandings(ctx); n != 0 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 0 {
 		t.Fatalf("detectLandings recorded %d", n)
 	}
 	if l := landingOf(t, b, ctx, id); l.State != model.LandingPending {
@@ -64,13 +64,13 @@ func TestTheBeatSettlesANeverOpenedTaskOnceItsCheckoutIsClean(t *testing.T) {
 	if err := os.WriteFile(stray, []byte("package a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, id, model.StateSpawnFailed, "stopped before the tab", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSpawnFailed, "stopped before the tab", nil); err != nil {
 		t.Fatal(err)
 	}
 	if l := landingOf(t, b, ctx, id); l.State != model.LandingPending {
 		t.Fatalf("landing with a change in the checkout = %+v, want pending", l)
 	}
-	b.DetectLandings(ctx)
+	b.Maintenance.DetectLandings(ctx)
 	if l := landingOf(t, b, ctx, id); l.State != model.LandingPending {
 		t.Fatalf("beat over a dirty checkout: landing = %+v, want pending", l)
 	}
@@ -78,7 +78,7 @@ func TestTheBeatSettlesANeverOpenedTaskOnceItsCheckoutIsClean(t *testing.T) {
 	if err := os.Remove(stray); err != nil {
 		t.Fatal(err)
 	}
-	b.DetectLandings(ctx)
+	b.Maintenance.DetectLandings(ctx)
 	if l := landingOf(t, b, ctx, id); l.State != model.LandingNothingToLand || l.Note != landingUnopenedNote {
 		t.Fatalf("beat over a clean checkout: landing = %+v, want nothing_to_land", l)
 	}
@@ -99,7 +99,7 @@ func TestACherryPickedDeliveryIsRecordedIncorporated(t *testing.T) {
 	picked := gitIn(t, repo, "rev-parse", "HEAD")
 	head := gitIn(t, repo, "rev-parse", r.Worktree.Branch)
 
-	if n := b.DetectLandings(ctx); n != 1 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 1 {
 		t.Fatalf("detectLandings recorded %d, want 1", n)
 	}
 	l := landingOf(t, b, ctx, id)
@@ -113,8 +113,8 @@ func TestACherryPickedDeliveryIsRecordedIncorporated(t *testing.T) {
 	if !strings.Contains(l.Note, shortCommit(picked)) {
 		t.Errorf("note = %q, want it to name %s", l.Note, shortCommit(picked))
 	}
-	if said := b.LandingDetect.Said; said != 0 {
-		t.Errorf("the detector logged %d line(s): %v", said, b.LandingDetect.Logged)
+	if said := b.Maintenance.LandingDetect.Said; said != 0 {
+		t.Errorf("the detector logged %d line(s): %v", said, b.Maintenance.LandingDetect.Logged)
 	}
 }
 
@@ -129,15 +129,15 @@ func TestACherryPickedThenRevertedDeliveryStaysPending(t *testing.T) {
 	gitIn(t, repo, "cherry-pick", r.Worktree.Branch)
 	gitIn(t, repo, "revert", "--no-edit", "HEAD")
 
-	if n := b.DetectLandings(ctx); n != 0 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 0 {
 		t.Fatalf("detectLandings recorded %d, want 0 for a reverted pick", n)
 	}
 	if l := landingOf(t, b, ctx, id); l.State != model.LandingPending {
 		t.Fatalf("landing = %+v, want pending", l)
 	}
-	if said := b.LandingDetect.Said; said != 0 {
+	if said := b.Maintenance.LandingDetect.Said; said != 0 {
 		t.Errorf("the detector logged %d line(s) about a delivery it should simply leave: %v",
-			said, b.LandingDetect.Logged)
+			said, b.Maintenance.LandingDetect.Logged)
 	}
 }
 
@@ -154,7 +154,7 @@ func TestAPartlyRevertedPickStaysPending(t *testing.T) {
 	commitFile(t, r.Worktree.Path, "two.go", "package two\n")
 	gitIn(t, r.Worktree.Path, "add", "one.go")
 	gitIn(t, r.Worktree.Path, "commit", "-q", "--amend", "--no-edit")
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	commitFile(t, repo, "between.go", "package a\n")
@@ -162,7 +162,7 @@ func TestAPartlyRevertedPickStaysPending(t *testing.T) {
 	gitIn(t, repo, "rm", "-q", "one.go")
 	gitIn(t, repo, "commit", "-q", "-m", "take one.go back out")
 
-	if n := b.DetectLandings(ctx); n != 0 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 0 {
 		t.Fatalf("detectLandings recorded %d, want 0", n)
 	}
 	if l := landingOf(t, b, ctx, id); l.State != model.LandingPending {
@@ -178,7 +178,7 @@ func TestANeverOpenedTaskWhoseCheckoutIsGoneHasNothingToLand(t *testing.T) {
 	unopened := checkedOutTask(t, b, ctx, repo, "d4000007-0000-4000-8000-000000000007")
 	opened := checkedOutTask(t, b, ctx, repo, "d4000008-0000-4000-8000-000000000008")
 	opened.ChildTerminalID = "%8"
-	if err := b.Save(ctx, opened, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
+	if err := b.Ledger.Save(ctx, opened, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range []brokerstate.Record{unopened, opened} {
@@ -186,12 +186,12 @@ func TestANeverOpenedTaskWhoseCheckoutIsGoneHasNothingToLand(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(r.Worktree.Path, "stray.go"), []byte("package a\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.Settle(ctx, r.ID, model.StateSpawnFailed, "failed", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, r.ID, model.StateSpawnFailed, "failed", nil); err != nil {
 			t.Fatal(err)
 		}
 		gitIn(t, repo, "worktree", "remove", "--force", r.Worktree.Path)
 	}
-	b.DetectLandings(ctx)
+	b.Maintenance.DetectLandings(ctx)
 	if l := landingOf(t, b, ctx, unopened.ID); l.State != model.LandingNothingToLand {
 		t.Errorf("never opened, checkout gone: landing = %+v, want nothing_to_land", l)
 	}

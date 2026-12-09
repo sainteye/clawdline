@@ -181,7 +181,7 @@ func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 	close(prov.release)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		rec, _, err := f.s.Broker.Record(context.Background(), taskID)
+		rec, _, err := f.s.Broker.Ledger.Record(context.Background(), taskID)
 		if err == nil && rec.State.Terminal() {
 			if rec.State != model.StateSuccess {
 				t.Fatalf("Bot callback settled as %s: %s", rec.State, rec.Verdict)

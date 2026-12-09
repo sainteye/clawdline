@@ -41,7 +41,7 @@ func settledScheduledCodexRun(t *testing.T, b *Broker, ctx context.Context, id s
 		Assistant:           "codex",
 		Title:               "hourly",
 		State:               model.StateBriefed,
-		CreatedAt:           b.Now(),
+		CreatedAt:           b.Ledger.Now(),
 		Claims:              []string{},
 		ChildTerminalID:     "%41",
 		ChildBackend:        "tmux",
@@ -52,10 +52,10 @@ func settledScheduledCodexRun(t *testing.T, b *Broker, ctx context.Context, id s
 			ScheduleArchiveConversation: archive,
 		},
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -83,19 +83,19 @@ func TestAScheduledCodexRunIsArchivedAfterItsTabCloses(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	// The outbox stamps an effect with the wall clock, so this one starts there.
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	launcher := &fakeLauncher{}
-	b.Launcher = launcher
+	b.Host.Launcher = launcher
 	calls := &archiveCalls{}
-	b.Outbox.ArchiveConversation = calls.archive
+	b.Ledger.Outbox.ArchiveConversation = calls.archive
 	id := "c6900001-0000-4000-8000-000000000001"
 	settledScheduledCodexRun(t, b, ctx, id, true)
 
 	// A broker that has been watching for a while, so the close is made now
 	// and the effect's wall-clock stamp is this test's now.
-	b.LingerStarted = now.Add(-time.Hour)
-	b.Reading = machineReading(true)
-	if n := b.CloseLingers(ctx, idleCodexTab()); n != 1 || len(launcher.closed) != 1 {
+	b.Beat.LingerStarted = now.Add(-time.Hour)
+	b.Beat.Reading = machineReading(true)
+	if n := b.Beat.CloseLingers(ctx, idleCodexTab()); n != 1 || len(launcher.closed) != 1 {
 		t.Fatalf("closed %d, launcher %v", n, launcher.closed)
 	}
 	if calls.count() != 0 {
@@ -111,7 +111,7 @@ func TestAScheduledCodexRunIsArchivedAfterItsTabCloses(t *testing.T) {
 	if calls.count() != 1 || calls.ids[0] != "codex:"+archivedConversation {
 		t.Fatalf("archive calls: %v", calls.ids)
 	}
-	r, _, err := b.Record(ctx, id)
+	r, _, err := b.Ledger.Record(ctx, id)
 	if err != nil || r.ChildConversationArchivedAt.IsZero() {
 		t.Fatalf("the record does not say it was archived: %+v %v", r.ChildConversationArchivedAt, err)
 	}
@@ -128,15 +128,15 @@ func TestOnlyAnAskingRunIsArchivedAndAGoneTabCounts(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	// The outbox stamps an effect with the wall clock, so this one starts there.
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
-	b.Launcher = &fakeLauncher{}
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Host.Launcher = &fakeLauncher{}
 	calls := &archiveCalls{}
-	b.Outbox.ArchiveConversation = calls.archive
-	b.Reading = machineReading(true)
+	b.Ledger.Outbox.ArchiveConversation = calls.archive
+	b.Beat.Reading = machineReading(true)
 	settledScheduledCodexRun(t, b, ctx, "c6900002-0000-4000-8000-000000000002", false)
-	b.CloseLingers(ctx, idleCodexTab())
+	b.Beat.CloseLingers(ctx, idleCodexTab())
 	now = now.Add(21 * time.Second)
-	b.CloseLingers(ctx, idleCodexTab())
+	b.Beat.CloseLingers(ctx, idleCodexTab())
 	now = now.Add(time.Minute)
 	b.RecoverEffects(ctx)
 	if calls.count() != 0 {
@@ -146,9 +146,9 @@ func TestOnlyAnAskingRunIsArchivedAndAGoneTabCounts(t *testing.T) {
 	settledScheduledCodexRun(t, b, ctx, "c6900003-0000-4000-8000-000000000003", true)
 	gone := reading{Sessions: map[string]session.Session{"%99": {ID: "%99", Assistant: session.AssistantClaude}},
 		Sources: map[string]bool{"tmux": true}, Complete: true}
-	b.CloseLingers(ctx, gone)
+	b.Beat.CloseLingers(ctx, gone)
 	now = now.Add(21 * time.Second)
-	b.CloseLingers(ctx, gone)
+	b.Beat.CloseLingers(ctx, gone)
 	now = now.Add(time.Minute)
 	b.RecoverEffects(ctx)
 	if calls.count() != 1 {
@@ -161,15 +161,15 @@ func TestOnlyAnAskingRunIsArchivedAndAGoneTabCounts(t *testing.T) {
 func TestAConversationWhoseTabIsStillOpenIsNotArchived(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
-	b.Launcher = &fakeLauncher{}
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Host.Launcher = &fakeLauncher{}
 	calls := &archiveCalls{}
-	b.Outbox.ArchiveConversation = calls.archive
+	b.Ledger.Outbox.ArchiveConversation = calls.archive
 	id := "c6900004-0000-4000-8000-000000000004"
 	settledScheduledCodexRun(t, b, ctx, id, true)
-	b.LingerStarted = now.Add(-time.Hour)
-	b.CloseLingers(ctx, idleCodexTab())
-	b.Reading = machineReading(true, idleCodexTab().Sessions["%41"])
+	b.Beat.LingerStarted = now.Add(-time.Hour)
+	b.Beat.CloseLingers(ctx, idleCodexTab())
+	b.Beat.Reading = machineReading(true, idleCodexTab().Sessions["%41"])
 	now = now.Add(time.Minute)
 	b.RecoverEffects(ctx)
 	if calls.count() != 0 {
@@ -186,14 +186,14 @@ func archiveRefusalAfterClose(t *testing.T, id string, rd func(context.Context) 
 	t.Helper()
 	b, ctx := newTestBroker(t)
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
-	b.Launcher = &fakeLauncher{}
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Host.Launcher = &fakeLauncher{}
 	calls := &archiveCalls{}
-	b.Outbox.ArchiveConversation = calls.archive
+	b.Ledger.Outbox.ArchiveConversation = calls.archive
 	settledScheduledCodexRun(t, b, ctx, id, true)
-	b.LingerStarted = now.Add(-time.Hour)
-	b.CloseLingers(ctx, idleCodexTab())
-	b.Reading = rd
+	b.Beat.LingerStarted = now.Add(-time.Hour)
+	b.Beat.CloseLingers(ctx, idleCodexTab())
+	b.Beat.Reading = rd
 	now = now.Add(time.Minute)
 	b.RecoverEffects(ctx)
 	body, _ := latestEvent(t, b, ctx, "task.child.conversation.archive_failed", id)

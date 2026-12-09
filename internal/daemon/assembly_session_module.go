@@ -187,9 +187,9 @@ func (a *sessionAssembly) mediaRuntime() daemonports.SessionMediaRuntime {
 	}
 	if broker := a.host.brokerHandle(); broker != nil {
 		rt.WhoAmI = broker.WhoAmI
-		rt.TaskRecord = broker.Record
-		rt.LiveTasks = broker.LiveTasks
-		rt.TaskPath = broker.Resources.Tasks.Path
+		rt.TaskRecord = broker.Ledger.Record
+		rt.LiveTasks = broker.Ledger.LiveTasks
+		rt.TaskPath = broker.Ledger.Resources.Tasks.Path
 	}
 	if icons := a.projects.icons(); icons != nil {
 		rt.ProjectScope = icons.MatchSpelled

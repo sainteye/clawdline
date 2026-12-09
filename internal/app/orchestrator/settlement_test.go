@@ -32,7 +32,7 @@ import (
 // checkout beside it: a branch cut from the repository's head, standing at it.
 func checkedOutTask(t *testing.T, b *Broker, ctx context.Context, repo, id string) brokerstate.Record {
 	t.Helper()
-	base, err := b.Resources.Git.ResolveCommit(ctx, repo, "HEAD")
+	base, err := b.Ledger.Resources.Git.ResolveCommit(ctx, repo, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func checkedOutTask(t *testing.T, b *Broker, ctx context.Context, repo, id strin
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, id)
-	if err := b.Resources.Git.AddWorktree(ctx, repo, path, resourcesvc.BranchName(id), base); err != nil {
+	if err := b.Ledger.Resources.Git.AddWorktree(ctx, repo, path, resourcesvc.BranchName(id), base); err != nil {
 		t.Fatal(err)
 	}
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "isolated", State: model.StateBriefed,
@@ -49,7 +49,7 @@ func checkedOutTask(t *testing.T, b *Broker, ctx context.Context, repo, id strin
 		Isolation: brokerstate.IsolationWorktree, ProjectDir: repo, Repository: repo, TimeoutMinutes: 240,
 		Root:     &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 		Worktree: &brokerstate.Worktree{Repository: repo, Path: path, Branch: resourcesvc.BranchName(id), Base: base, Head: base}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -68,7 +68,7 @@ func TestAnEmptyDeliveryBranchIsRecordedAndSaidWhileItCanStillBeFixed(t *testing
 	id := "f0000000-0000-4000-8000-000000000001"
 	r := checkedOutTask(t, b, ctx, repo, id)
 
-	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestAnEmptyDeliveryBranchIsRecordedAndSaidWhileItCanStillBeFixed(t *testing
 		t.Errorf("the landing note says %q, which does not say what the branch held", settled.Landing.Note)
 	}
 
-	line := b.FinishedLine(settled, "n1")
+	line := b.Beat.FinishedLine(settled, "n1")
 	for _, want := range []string{"nothing is committed", r.Worktree.Branch, r.Worktree.Path, "abandoned"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the completion line does not say %q:\n%s", want, line)
@@ -99,7 +99,7 @@ func TestAnEmptyDeliveryBranchIsRecordedAndSaidWhileItCanStillBeFixed(t *testing
 	if err := os.RemoveAll(r.Worktree.Path); err != nil {
 		t.Fatal(err)
 	}
-	after, _, err := b.Record(ctx, id)
+	after, _, err := b.Ledger.Record(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,14 +117,14 @@ func TestACommittedDeliveryIsNotCalledEmpty(t *testing.T) {
 	r := checkedOutTask(t, b, ctx, repo, id)
 	gitIn(t, r.Worktree.Path, "commit", "-q", "--allow-empty", "-m", "the delivery")
 
-	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if settled.Landing.Settlement != brokerstate.SettlementCarried {
 		t.Fatalf("settlement = %q, want %q", settled.Landing.Settlement, brokerstate.SettlementCarried)
 	}
-	line := b.FinishedLine(settled, "n1")
+	line := b.Beat.FinishedLine(settled, "n1")
 	if !strings.Contains(line, "committed on branch "+r.Worktree.Branch) {
 		t.Errorf("the completion line does not name the branch to merge:\n%s", line)
 	}
@@ -148,14 +148,14 @@ func TestABranchThatCouldNotBeCountedIsNotCalledEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if settled.Landing.Settlement != brokerstate.SettlementUnreadable {
 		t.Fatalf("settlement = %q, want %q", settled.Landing.Settlement, brokerstate.SettlementUnreadable)
 	}
-	if line := b.FinishedLine(settled, "n1"); !strings.Contains(line, "could not be read") ||
+	if line := b.Beat.FinishedLine(settled, "n1"); !strings.Contains(line, "could not be read") ||
 		!strings.Contains(line, r.Worktree.Branch) {
 		t.Errorf("the completion line does not say the branch could not be read:\n%s", line)
 	}
@@ -170,17 +170,17 @@ func TestASharedCheckoutDeliveryIsToldWhatToRecord(t *testing.T) {
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "shared", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"}, LeaseScope: brokerstate.LeaseShared,
 		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if settled.Landing.Settlement != "" {
 		t.Fatalf("a task with no branch answered %q; nobody asked it anything", settled.Landing.Settlement)
 	}
-	line := b.FinishedLine(settled, "n1")
+	line := b.Beat.FinishedLine(settled, "n1")
 	if strings.Contains(line, "mark landing pending") {
 		t.Errorf("the completion line still asks for an action already done:\n%s", line)
 	}
@@ -197,7 +197,7 @@ func TestALandingWriteKeepsWhatTheBranchHeld(t *testing.T) {
 	repo := gitRepo(t)
 	id := "f0000000-0000-4000-8000-000000000005"
 	checkedOutTask(t, b, ctx, repo, id)
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	after, err := b.Land(ctx, id, brokerstate.LandingRequest{State: string(model.LandingPending),
@@ -283,7 +283,7 @@ func TestTheAdviceNamesTheFactThatIsActuallyUnknown(t *testing.T) {
 func TestTheCompletionNoticeCountsTheRootsOtherRunningTasks(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	other := "5b0c7e1e-0000-4000-8000-000000000009"
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%2", Assistant: session.AssistantClaude, ConversationID: other},
@@ -294,7 +294,7 @@ func TestTheCompletionNoticeCountsTheRootsOtherRunningTasks(t *testing.T) {
 		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "live", State: model.StateBriefed,
 			CreatedAt: time.Now(), Claims: []string{},
 			Root: &model.RootRef{SessionID: root, Assistant: "claude"}}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -304,11 +304,11 @@ func TestTheCompletionNoticeCountsTheRootsOtherRunningTasks(t *testing.T) {
 
 	finishing := "f1000000-0000-4000-8000-000000000004"
 	live(finishing, rootConversation)
-	settled, err := b.Settle(ctx, finishing, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, finishing, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wire, err := b.NoticeWire(ctx, settled)
+	wire, err := b.Beat.NoticeWire(ctx, settled)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestAnUnlandedRowSaysWhichFactIsMissing(t *testing.T) {
 	repo := gitRepo(t)
 	id := "f2000000-0000-4000-8000-000000000001"
 	r := checkedOutTask(t, b, ctx, repo, id)
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	// The sweep has taken the checkout and recorded nothing about it, which
@@ -342,7 +342,7 @@ func TestAnUnlandedRowSaysWhichFactIsMissing(t *testing.T) {
 	if err := os.RemoveAll(r.Worktree.Path); err != nil {
 		t.Fatal(err)
 	}
-	inv, err := b.ReadInventory(ctx, repo, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,8 +368,8 @@ func TestAnUnlandedRowSaysWhichFactIsMissing(t *testing.T) {
 func TestASuccessfulPlanReviewOnAnItemRecordsADocumentEffect(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	var handed []string
-	b.Outbox.RecordPlanReview = func(ctx context.Context, taskID string) error {
-		row, err := testSQLite(b.Store).Tasks.Broker.BrokerTask(ctx, taskID)
+	b.Ledger.Outbox.RecordPlanReview = func(ctx context.Context, taskID string) error {
+		row, err := testSQLite(b.Ledger.Store).Tasks.Broker.BrokerTask(ctx, taskID)
 		if err != nil || row.State != string(model.StateSuccess) {
 			t.Errorf("handed on before the settlement committed: %+v %v", row.State, err)
 		}
@@ -380,7 +380,7 @@ func TestASuccessfulPlanReviewOnAnItemRecordsADocumentEffect(t *testing.T) {
 		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "review", Kind: kind, WorkID: workID,
 			State: model.StateBriefed, CreatedAt: time.Now(), ProjectDir: "/p", TimeoutMinutes: 30,
 			Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -389,10 +389,10 @@ func TestASuccessfulPlanReviewOnAnItemRecordsADocumentEffect(t *testing.T) {
 	task("f0000000-0000-4000-8000-0000000007a2", "plan_review", "item-a")
 	task("f0000000-0000-4000-8000-0000000007a3", "plan_review", "")
 	task("f0000000-0000-4000-8000-0000000007a4", "custom", "item-a")
-	if _, err := b.Settle(ctx, reviewed, model.StateSuccess, "", &taskdirResultForTest); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, reviewed, model.StateSuccess, "", &taskdirResultForTest); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, reviewed, model.StateSuccess, "", &taskdirResultForTest); err == nil {
+	if _, err := b.Dispatch.Settle(ctx, reviewed, model.StateSuccess, "", &taskdirResultForTest); err == nil {
 		t.Fatal("a second settlement was accepted")
 	}
 	for _, other := range []struct {
@@ -400,7 +400,7 @@ func TestASuccessfulPlanReviewOnAnItemRecordsADocumentEffect(t *testing.T) {
 		state model.State
 	}{{"f0000000-0000-4000-8000-0000000007a2", model.StateFailure}, {"f0000000-0000-4000-8000-0000000007a3", model.StateSuccess},
 		{"f0000000-0000-4000-8000-0000000007a4", model.StateSuccess}} {
-		if _, err := b.Settle(ctx, other.id, other.state, "done", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, other.id, other.state, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -418,16 +418,16 @@ func TestAReviewDocumentEffectSurvivesTheGapAfterSettlement(t *testing.T) {
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "review", Kind: "plan_review", WorkID: "item-a",
 		State: model.StateBriefed, CreatedAt: time.Now(), ProjectDir: "/p", TimeoutMinutes: 30,
 		Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	called := 0
-	b.Outbox.RecordPlanReview = func(context.Context, string) error { called++; return nil }
-	_, ids, err := b.SettleResult(ctx, id, model.StateSuccess, "", &taskdirResultForTest)
+	b.Ledger.Outbox.RecordPlanReview = func(context.Context, string) error { called++; return nil }
+	_, ids, err := b.Dispatch.SettleResult(ctx, id, model.StateSuccess, "", &taskdirResultForTest)
 	if err != nil || len(ids) != 1 || called != 0 {
 		t.Fatalf("settlement must durably owe one effect before executing it: ids=%v called=%d err=%v", ids, called, err)
 	}
-	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, brokerstate.EffectPlanReviewDocument, id)
+	effects, err := testSQLite(b.Ledger.Store).Tasks.Outbox.Effects(ctx, brokerstate.EffectPlanReviewDocument, id)
 	if err != nil || len(effects) != 1 || effects[0].State != ledger.EffectPending {
 		t.Fatalf("effect was not persisted with settlement: %+v %v", effects, err)
 	}

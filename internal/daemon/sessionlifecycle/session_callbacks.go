@@ -66,7 +66,7 @@ func (s *Service) SessionCallbackOutput(w http.ResponseWriter, r *http.Request, 
 		daemonports.WriteActionRefusal(w, err)
 		return
 	}
-	record, out, err := s.runtime.Broker.ReadCallbackOutput(r.Context(), strings.TrimPrefix(shellID, CallbackShellPrefix), item.ConversationID)
+	record, out, err := s.runtime.Broker.Dispatch.ReadCallbackOutput(r.Context(), strings.TrimPrefix(shellID, CallbackShellPrefix), item.ConversationID)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return

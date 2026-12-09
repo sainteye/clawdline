@@ -23,12 +23,12 @@ import (
 func TestBotWorkerContinuesPastLegacyDeadlineWhileMakingProgress(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	r, _, worker := startAssistantReview(t, b, ctx, q)
 	if r.TimeoutMinutes != 0 || !r.Deadline().IsZero() {
 		t.Fatalf("new dispatch carried a wall-clock deadline: %+v", r)
 	}
-	if _, err := b.Mutate(ctx, r.ID, "test.legacy", func(r *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.legacy", func(r *brokerstate.Record) error {
 		r.TimeoutMinutes = 60
 		return nil
 	}); err != nil {
@@ -36,8 +36,8 @@ func TestBotWorkerContinuesPastLegacyDeadlineWhileMakingProgress(t *testing.T) {
 	}
 	worker.State = session.StateWorking
 	worker.Activity = session.Activity{At: now, Evidence: session.EvidenceTranscript}
-	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-	b.Pass(ctx)
+	b.Host.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+	b.Beat.Pass(ctx)
 	for _, signal := range []string{"transcript", "transcript", "file", "same file", "commit", "transcript"} {
 		now = now.Add(40 * time.Minute)
 		switch signal {
@@ -52,8 +52,8 @@ func TestBotWorkerContinuesPastLegacyDeadlineWhileMakingProgress(t *testing.T) {
 		case "commit":
 			packGit(t, r.Worktree.Path, "commit", "--allow-empty", "-m", "Finish an intermediate step")
 		}
-		b.Pass(ctx)
-		current, _, err := b.Record(ctx, r.ID)
+		b.Beat.Pass(ctx)
+		current, _, err := b.Ledger.Record(ctx, r.ID)
 		if err != nil || current.State != model.StateBriefed || current.Stalled() {
 			t.Fatalf("worker ended despite %s progress after %v: state=%s, err=%v", signal, now.Sub(r.CreatedAt), current.State, err)
 		}
@@ -63,37 +63,37 @@ func TestBotWorkerContinuesPastLegacyDeadlineWhileMakingProgress(t *testing.T) {
 func TestBotWorkerStallsAfterObservedInactivity(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	r, _, worker := startAssistantReview(t, b, ctx, q)
 	worker.State = session.StateWorking
 	worker.Activity = session.Activity{At: now, Evidence: session.EvidenceTranscript}
-	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+	b.Host.Live = func(context.Context) []session.Session { return []session.Session{worker} }
 	dirty := "recovery from a stalled worker\n"
 	writeWorkerFile(t, r, "a.go", dirty)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	idle := time.Duration(capacity.MaximumBotWorkerIdleSeconds) * time.Second
 
 	// A known waiting screen and an incomplete reading each interrupt the
 	// observed quiet interval. Neither can count as a stall.
 	now = now.Add(idle)
 	worker.State = session.StateWaiting
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	worker.State = session.StateWorking
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	now = now.Add(idle)
 	worker.Observation.Freshness = session.FreshnessUnverified
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	worker.Observation.Freshness = session.FreshnessCurrent
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	now = now.Add(idle - time.Second)
-	if p := b.Pass(ctx); p.Stalled != 0 || p.TimedOut != 0 {
+	if p := b.Beat.Pass(ctx); p.Stalled != 0 || p.TimedOut != 0 {
 		t.Fatalf("stall before an entire observed idle window: %+v", p)
 	}
 	now = now.Add(time.Second)
-	if p := b.Pass(ctx); p.Stalled != 1 || p.TimedOut != 0 {
+	if p := b.Beat.Pass(ctx); p.Stalled != 1 || p.TimedOut != 0 {
 		t.Fatalf("quiet worker did not stall with a distinct outcome: %+v", p)
 	}
-	current, _, err := b.Record(ctx, r.ID)
+	current, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil || current.State != model.StateFailure || !current.Stalled() ||
 		current.AssistantReview.EndReason != assistantWorkStalled || beatsvc.NoticeKind(current) != "task_stalled" {
 		t.Fatalf("wrong settlement for inactivity: %+v %v", current, err)
@@ -104,25 +104,25 @@ func TestBotWorkerStallsAfterObservedInactivity(t *testing.T) {
 func TestBotWorkerCanWaitOnItsCallbackPastTheIdleWindow(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	r, _, worker := startAssistantReview(t, b, ctx, q)
 	worker.State = session.StateIdle
 	worker.Activity = session.Activity{At: now, Evidence: session.EvidenceTranscript}
-	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-	b.Pass(ctx)
+	b.Host.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+	b.Beat.Pass(ctx)
 	id := "5a110006-0000-4000-8000-000000000006"
 	callback := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, State: model.StateBriefed, Kind: dispatchsvc.TaskKindCallback,
 		Dir: t.TempDir(), CreatedAt: now, TimeoutMinutes: 240,
 		Root:     &model.RootRef{SessionID: worker.ConversationID},
 		Callback: &model.Callback{CallingSessionID: worker.ID},
 	}
-	if err := b.Save(ctx, callback, "", "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, callback, "", "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	b.Bots.RememberCallback(id, 0)
 	now = now.Add(2 * time.Duration(capacity.MaximumBotWorkerIdleSeconds) * time.Second)
-	b.Pass(ctx)
-	current, _, err := b.Record(ctx, r.ID)
+	b.Beat.Pass(ctx)
+	current, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil || current.State != model.StateBriefed || current.Stalled() {
 		t.Fatalf("live callback did not suspend the worker's idle window: %+v %v", current, err)
 	}
@@ -177,7 +177,7 @@ func newStallRigWithHash(t *testing.T, id, hash string) *stallRig {
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "stalled child", State: model.StateSpawning,
 		CreatedAt: x.now, Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: x.pane, ChildBackend: "tmux",
 		SpawnedAt: x.now, Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, hash, "task.spawned"); err != nil {
+	if err := b.Ledger.Save(ctx, r, hash, "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
 	return x
@@ -186,13 +186,13 @@ func newStallRigWithHash(t *testing.T, id, hash string) *stallRig {
 // wire points a broker — the first, or one standing in for a daemon that
 // restarted — at the rig's clock, screen, keys and machine.
 func (x *stallRig) wire(b *Broker) {
-	b.Clock = func() time.Time {
+	b.Ledger.Clock = func() time.Time {
 		x.mu.Lock()
 		defer x.mu.Unlock()
 		return x.now
 	}
 	termIO(b).OnType = x.keys.Type
-	b.Launcher = &fakeLauncher{}
+	b.Host.Launcher = &fakeLauncher{}
 	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) {
 		x.mu.Lock()
 		defer x.mu.Unlock()
@@ -201,7 +201,7 @@ func (x *stallRig) wire(b *Broker) {
 		}
 		return x.screen, true
 	}
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sources: map[string]bool{"tmux": true},
 			Sessions: []session.Session{
 				{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -222,13 +222,13 @@ func (x *stallRig) run(d time.Duration) {
 		x.mu.Lock()
 		x.now = x.now.Add(30 * time.Second)
 		x.mu.Unlock()
-		x.b.Pass(x.ctx)
+		x.b.Beat.Pass(x.ctx)
 	}
 }
 
 func (x *stallRig) record() brokerstate.Record {
 	x.t.Helper()
-	r, _, err := x.b.Record(x.ctx, x.id)
+	r, _, err := x.b.Ledger.Record(x.ctx, x.id)
 	if err != nil {
 		x.t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func (x *stallRig) nudges() []string {
 
 func (x *stallRig) events(kind string) int {
 	x.t.Helper()
-	n, err := testSQLite(x.b.Store).EventCount(x.ctx, kind)
+	n, err := testSQLite(x.b.Ledger.Store).EventCount(x.ctx, kind)
 	if err != nil {
 		x.t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestAChildIdleAfterItsBriefingIsNudgedOnceThenReportedStalled(t *testing.T)
 	if len(got) != 1 {
 		t.Fatalf("a child idle past its interval was typed %d lines, want one nudge: %q", len(got), got)
 	}
-	childMD := filepath.Join(x.b.Resources.Tasks.Path(x.id), "CHILD.md")
+	childMD := filepath.Join(x.b.Ledger.Resources.Tasks.Path(x.id), "CHILD.md")
 	if !strings.Contains(got[0], childMD) {
 		t.Errorf("the nudge %q does not name %s", got[0], childMD)
 	}
@@ -286,7 +286,7 @@ func TestAChildIdleAfterItsBriefingIsNudgedOnceThenReportedStalled(t *testing.T)
 	if r.Notice == nil {
 		t.Fatal("the root was not given a notice")
 	}
-	wire, err := x.b.NoticeWire(x.ctx, r)
+	wire, err := x.b.Beat.NoticeWire(x.ctx, r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,12 +347,12 @@ func TestAChildShowingAMenuIsNotTypedAt(t *testing.T) {
 	r := brokerstate.Record{ID: x.id, Assistant: "claude", ChildTerminalID: x.pane}
 	for _, name := range []string{"claude-trust", "claude-composer"} {
 		x.show(screen(t, name))
-		if x.b.ChildIdle(x.ctx, rd, r) {
+		if x.b.Beat.ChildIdle(x.ctx, rd, r) {
 			t.Errorf("%s reads as an idle child", name)
 		}
 	}
 	x.show(stalledScreen)
-	if !x.b.ChildIdle(x.ctx, rd, r) {
+	if !x.b.Beat.ChildIdle(x.ctx, rd, r) {
 		t.Error("the stalled child's screen does not read as idle")
 	}
 }
@@ -364,7 +364,7 @@ func TestAChildThatSignsAfterTheNudgeIsNotReported(t *testing.T) {
 	if got := x.nudges(); len(got) != 1 {
 		t.Fatalf("typed %d lines, want the nudge", len(got))
 	}
-	if _, err := x.b.Accept(x.ctx, x.id, "s"); err != nil {
+	if _, err := x.b.Ledger.Accept(x.ctx, x.id, "s"); err != nil {
 		t.Fatal(err)
 	}
 	// Signed, and then idle at its prompt between two steps of its own.
@@ -388,12 +388,12 @@ func TestANudgeIsNeverRepeatedAcrossARestart(t *testing.T) {
 	}
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     x.b.Store,
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
-			Dir:       x.b.Dir,
+			Store:     x.b.Ledger.Store,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Ledger.Resources.Tasks, Git: x.b.Ledger.Resources.Git},
+			Dir:       x.b.Ledger.Dir,
 		},
 		Host: brokerstate.SessionHost{
-			Live: x.b.Live,
+			Live: x.b.Host.Live,
 		},
 	})
 	x.wire(restarted)

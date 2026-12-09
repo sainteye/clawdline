@@ -89,11 +89,11 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		fresh := orchestrator.New(orchestrator.Config{
 			Ledger: &brokerstate.TaskLedger{
 				Store:     daemonports.NewBrokerStoreRepos(st),
-				Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: broker.Resources.Tasks},
-				Dir:       broker.Dir,
+				Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: broker.Ledger.Resources.Tasks},
+				Dir:       broker.Ledger.Dir,
 			},
 		})
-		records, unreadable, err := fresh.Records(ctx)
+		records, unreadable, err := fresh.Ledger.Records(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 	// Writes after the first read: a live task finishes, a new one starts,
 	// and an old one is rewritten by a writer whose clock is behind — which
 	// the heads written since the last read cannot show, and the tally does.
-	live, _, err := broker.Record(ctx, "b0000000-0000-4000-8000-000000000002")
+	live, _, err := broker.Ledger.Record(ctx, "b0000000-0000-4000-8000-000000000002")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Errorf("after incremental writes the page is %+v, want 401 finished and 5 unfinished", mid.Page)
 	}
 
-	old, _, err := broker.Record(ctx, "a0000000-0000-4000-8000-000000000399")
+	old, _, err := broker.Ledger.Record(ctx, "a0000000-0000-4000-8000-000000000399")
 	if err != nil {
 		t.Fatal(err)
 	}

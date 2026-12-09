@@ -38,12 +38,12 @@ func (s *Service) handoffsRoute(w http.ResponseWriter, r *http.Request) {
 	id := strings.Trim(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/orchestrator/handoffs"), "/")
 	switch {
 	case id == "" && r.Method == http.MethodGet:
-		list, err := s.broker().Handoffs(r.Context())
+		list, err := s.broker().Coordination.Handoffs(r.Context())
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		out := contract.BrokerHandoffList{Handoffs: []contract.BrokerHandoff{}, PackageRoot: s.broker().HandoffRoot(),
+		out := contract.BrokerHandoffList{Handoffs: []contract.BrokerHandoff{}, PackageRoot: s.broker().Coordination.HandoffRoot(),
 			At: time.Now().Unix()}
 		for _, h := range list {
 			out.Handoffs = append(out.Handoffs, wireHandoff(h))
@@ -59,7 +59,7 @@ func (s *Service) handoffsRoute(w http.ResponseWriter, r *http.Request) {
 		// caller; a handoff stopped halfway is a tab nobody recorded.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 4*time.Minute)
 		defer cancel()
-		h, replayed, err := s.broker().OpenHandoff(ctx, body)
+		h, replayed, err := s.broker().Coordination.OpenHandoff(ctx, body)
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
@@ -71,7 +71,7 @@ func (s *Service) handoffsRoute(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case id != "" && r.Method == http.MethodGet:
-		h, err := s.broker().HandoffByID(r.Context(), httptransport.DecodeSegment(id))
+		h, err := s.broker().Coordination.HandoffByID(r.Context(), httptransport.DecodeSegment(id))
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
@@ -90,12 +90,12 @@ func (s *Service) rootAssignmentsRoute(w http.ResponseWriter, r *http.Request) {
 	id := strings.Trim(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/orchestrator/root-assignments"), "/")
 	switch {
 	case id == "" && r.Method == http.MethodGet:
-		list, err := s.broker().RootAssignments(r.Context())
+		list, err := s.broker().Coordination.RootAssignments(r.Context())
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		s.broker().ProjectRootCleanup(r.Context(), list)
+		s.broker().Beat.ProjectRootCleanup(r.Context(), list)
 		out := contract.BrokerRootAssignmentList{RootAssignments: []contract.BrokerRootAssignment{}, At: time.Now().Unix()}
 		for _, a := range list {
 			out.RootAssignments = append(out.RootAssignments, wireAssignment(a))
@@ -108,20 +108,20 @@ func (s *Service) rootAssignmentsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 4*time.Minute)
 		defer cancel()
-		a, replayed, err := s.broker().OpenRootAssignment(ctx, r.Header.Get("Idempotency-Key"), body)
+		a, replayed, err := s.broker().Coordination.OpenRootAssignment(ctx, r.Header.Get("Idempotency-Key"), body)
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.BrokerRootAssignmentResult{OK: true, Replayed: replayed, RootAssignment: wireAssignment(a)})
 	case id != "" && r.Method == http.MethodGet:
-		a, err := s.broker().RootAssignmentByID(r.Context(), httptransport.DecodeSegment(id))
+		a, err := s.broker().Coordination.RootAssignmentByID(r.Context(), httptransport.DecodeSegment(id))
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		projected := []model.RootAssignment{a}
-		s.broker().ProjectRootCleanup(r.Context(), projected)
+		s.broker().Beat.ProjectRootCleanup(r.Context(), projected)
 		a = projected[0]
 		httptransport.WriteJSON(w, contract.BrokerRootAssignmentEnvelope{RootAssignment: wireAssignment(a)})
 	default:
@@ -140,7 +140,7 @@ func (s *Service) graphsRoute(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Graphs are read with GET.")
 		return
 	}
-	graphs, err := s.broker().Graphs(r.Context())
+	graphs, err := s.broker().Ledger.Graphs(r.Context())
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -164,14 +164,14 @@ func (s *Service) reclaimRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := s.broker().Reclaims(r.Context())
+		rows, err := s.broker().Maintenance.Reclaims(r.Context())
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		out := contract.BrokerReclaimState{Decisions: []contract.BrokerReclaimStanding{},
-			WorktreeRoot: s.broker().WorktreeRoot(), ReclaimedRoot: s.broker().ReclaimedDir(), At: time.Now().Unix()}
-		if last := s.broker().LastReclaim(); last != nil {
+			WorktreeRoot: s.broker().Ledger.WorktreeRoot(), ReclaimedRoot: s.broker().Maintenance.ReclaimedDir(), At: time.Now().Unix()}
+		if last := s.broker().Maintenance.LastReclaim(); last != nil {
 			rep := wireReclaim(*last)
 			out.Last = &rep
 		}
@@ -195,7 +195,7 @@ func (s *Service) reclaimRoute(w http.ResponseWriter, r *http.Request) {
 		dry := body.DryRun == nil || *body.DryRun
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Minute)
 		defer cancel()
-		rep, err := s.broker().Reclaim(ctx, dry)
+		rep, err := s.broker().Maintenance.Reclaim(ctx, dry)
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return

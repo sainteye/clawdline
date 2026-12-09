@@ -9,7 +9,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
-	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -34,9 +33,20 @@ func TestBoardAssignmentDeliversDesignGuidanceToANewRoot(t *testing.T) {
 	for _, kind := range []work.Kind{work.KindFeature, work.KindEpic} {
 		t.Run(string(kind), func(t *testing.T) {
 			s, p, v := newAssignedRouteFixture(t, session.StateIdle)
-			broker := &briefBroker{WorkBroker: s.broker}
-			s.runtime.Broker = broker
-			broker.terminalID = p.s.ID
+			var opened brokerstate.RootAssignmentRequest
+			s.openRootAssignment = func(_ context.Context, _ string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error) {
+				opened = req
+				raw, err := json.Marshal(map[string]any{
+					"id":       "10000000-0000-4000-8000-000000000021",
+					"state":    model.AssignmentAwaitingDialog,
+					"executor": map[string]string{"terminal_id": p.s.ID},
+				})
+				if err != nil {
+					return model.RootAssignment{}, false, err
+				}
+				var a model.RootAssignment
+				return a, false, json.Unmarshal(raw, &a)
+			}
 			ctx := context.Background()
 			item, err := s.workV2().Create(ctx, app.NewWorkV2{
 				ProjectID: v.Item.ProjectID, ProjectPath: v.Item.ProjectPath, Kind: kind,
@@ -53,32 +63,11 @@ func TestBoardAssignmentDeliversDesignGuidanceToANewRoot(t *testing.T) {
 			if len(assigned.Assignments) != 1 || assigned.Assignments[0].RootAssignment == "" {
 				t.Fatalf("no Root Assignment was opened: %+v", assigned.Assignments)
 			}
-			brief := broker.opened.Assignment
+			brief := opened.Assignment
 			if !strings.Contains(brief.Constraints, "Design and delivery guidance") ||
 				!strings.Contains(brief.Constraints, "normal operation that must still succeed") {
 				t.Fatalf("new Root lacks design and delivery guidance: %q", brief.Constraints)
 			}
 		})
 	}
-}
-
-type briefBroker struct {
-	daemonports.WorkBroker
-	terminalID string
-	opened     brokerstate.RootAssignmentRequest
-}
-
-func (b *briefBroker) OpenRootAssignment(_ context.Context, _ string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error) {
-	b.opened = req
-	raw, err := json.Marshal(map[string]any{
-		"id":       "10000000-0000-4000-8000-000000000021",
-		"state":    model.AssignmentAwaitingDialog,
-		"executor": map[string]string{"terminal_id": b.terminalID},
-	})
-	if err != nil {
-		return model.RootAssignment{}, false, err
-	}
-	var out model.RootAssignment
-	err = json.Unmarshal(raw, &out)
-	return out, false, err
 }

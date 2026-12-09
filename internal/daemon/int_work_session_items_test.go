@@ -40,7 +40,7 @@ func intWorkSessionItemServer(t *testing.T) (*intWorkFixture, *intWorkPane, stri
 	p := &intWorkPane{s: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		CWD: canonical, ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle}}
 	s := intWorkPaneServer(t, p)
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
 	for _, place := range listProjectPlaces(s.Server, liveDirectories(s.Server, context.Background()), 40) {
 		if got, _ := projects.CanonicalProjectKey(place.Path); got == canonical {
 			return s, p, place.ID
@@ -271,7 +271,7 @@ func intWorkRegisteredMachineItemServer(t *testing.T) (*intWorkFixture, *intWork
 	machine.s.PID = os.Getpid()
 	hosts := []ports.TerminalHost{machine, projectPane}
 	s.ConfigureInventory(app.Inventory{Terminals: hosts, Screen: machine})
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{machine.s, projectPane.s} }
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{machine.s, projectPane.s} }
 	c := machineCoordinator(s.Server)
 	started := c.ProcessStart(machine.s.PID)
 	if started.IsZero() {
@@ -386,7 +386,7 @@ func TestMachineItemReceiptFailureKeepsTheCreatedItemForReplay(t *testing.T) {
 
 func TestMachineItemNewSessionDialogIsAwaitingUserNotAssigned(t *testing.T) {
 	s, machine, projectPane, project := intWorkRegisteredMachineItemServer(t)
-	dir := s.broker.Dir
+	dir := s.broker.Ledger.Dir
 	*s.broker = *orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     daemonports.NewBrokerStoreRepos(s.store),

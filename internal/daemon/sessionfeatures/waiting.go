@@ -29,7 +29,7 @@ func (s *Service) newWaitingWatcher() *app.Waiting {
 // waitingRole is the task whose tab a terminal is, the newest when a terminal
 // was more than one child's. Asked only when a stop is due.
 func (s *Service) waitingRole(ctx context.Context, terminal string) (app.WaitingRole, bool) {
-	records, _, err := s.runtime.Broker.Records(ctx)
+	records, _, err := s.runtime.Broker.Ledger.Records(ctx)
 	if err != nil || terminal == "" {
 		return app.WaitingRole{}, false
 	}

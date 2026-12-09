@@ -339,11 +339,11 @@ func (f *hostFixture) broker(t *testing.T, dir string) *orchestrator.Broker {
 }
 
 func (f *hostFixture) setBrokerType(fn func(context.Context, string, string) error) {
-	if tp, ok := f.o.Broker.TerminalIO.(*brokerstate.TerminalPortFuncs); ok && tp != nil {
+	if tp, ok := f.o.Broker.Host.TerminalIO.(*brokerstate.TerminalPortFuncs); ok && tp != nil {
 		tp.OnType = fn
 		return
 	}
-	f.o.Broker.TerminalIO = &brokerstate.TerminalPortFuncs{OnType: fn}
+	f.o.Broker.Host.TerminalIO = &brokerstate.TerminalPortFuncs{OnType: fn}
 }
 func (f *hostFixture) start(t *testing.T) {
 	t.Helper()
@@ -425,7 +425,7 @@ func fixtureEventually(t *testing.T, check func() bool) {
 func waitFixtureOpenings(b *orchestrator.Broker) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		rows, _, err := b.Records(context.Background())
+		rows, _, err := b.Ledger.Records(context.Background())
 		if err != nil {
 			return
 		}
@@ -448,7 +448,7 @@ func waitHostChildOpening(t *testing.T, b *orchestrator.Broker, id string) broke
 	var row brokerstate.Record
 	fixtureEventually(t, func() bool {
 		var err error
-		row, _, err = b.Record(t.Context(), id)
+		row, _, err = b.Ledger.Record(t.Context(), id)
 		return err == nil && row.State != model.StateQueued
 	})
 	return row
@@ -457,7 +457,7 @@ func waitHostChildOpening(t *testing.T, b *orchestrator.Broker, id string) broke
 func waitHostRootBrief(t *testing.T, b *orchestrator.Broker, id string) {
 	t.Helper()
 	fixtureEventually(t, func() bool {
-		a, err := b.RootAssignmentByID(t.Context(), id)
+		a, err := b.Coordination.RootAssignmentByID(t.Context(), id)
 		return err == nil && a.State == model.AssignmentBriefed
 	})
 }
@@ -902,17 +902,17 @@ func TestHostForgetUsesOneStoreAndFreshBindingWithoutForeignContext(t *testing.T
 	f.o.Broker = orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     newTestBrokerRepos(f.st),
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: oldBroker.Resources.Tasks, Git: oldBroker.Resources.Git},
-			Dir:       oldBroker.Dir,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: oldBroker.Ledger.Resources.Tasks, Git: oldBroker.Ledger.Resources.Git},
+			Dir:       oldBroker.Ledger.Dir,
 		},
 		Host: brokerstate.SessionHost{
-			Launcher:   oldBroker.Launcher,
-			Settings:   oldBroker.Settings,
-			Live:       oldBroker.Live,
-			TerminalIO: oldBroker.TerminalIO,
+			Launcher:   oldBroker.Host.Launcher,
+			Settings:   oldBroker.Host.Settings,
+			Live:       oldBroker.Host.Live,
+			TerminalIO: oldBroker.Host.TerminalIO,
 		},
 		Dispatch: dispatchsvc.LaunchOptions{
-			ScreenReadEvery: oldBroker.ScreenReadEvery,
+			ScreenReadEvery: oldBroker.Dispatch.ScreenReadEvery,
 		},
 	})
 	f.start(t)
@@ -1077,7 +1077,7 @@ func TestHostColdStartRetiresExpiredLegacyPermissionWithoutResending(t *testing.
 		t.Fatal(err)
 	}
 	// The old process did not get to run its shutdown handler.
-	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 	f.o.DeferBackgroundStart = false
 	f.start(t)
 	f.enable(t)
@@ -1310,7 +1310,7 @@ func TestHostRestartResumesTheTurnItCutOff(t *testing.T) {
 		t.Fatal(e)
 	}
 	// A new process has a new broker, as the daemon builds one per start.
-	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 	f.start(t)
 	f.enable(t)
 	resumed := fixtureReceive(t, f.p.sent)
@@ -1611,7 +1611,7 @@ func TestRestartDoesNotResendAnUnconfirmedSteer(t *testing.T) {
 	if err = f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 	f.start(t)
 	f.enable(t)
 	if err = f.h.Recover(ctx, b.Key); err != nil {

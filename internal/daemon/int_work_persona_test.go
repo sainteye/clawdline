@@ -58,7 +58,7 @@ func TestThePersonsNewSessionAssignmentCarriesAPersona(t *testing.T) {
 		t.Fatalf("assignment wire: %+v", wire.Assignments)
 	}
 	ra := after.Assignments[0].RootAssignment
-	if opened, err := s.broker.RootAssignmentByID(context.Background(), ra); err != nil || opened.Persona != "architect" {
+	if opened, err := s.broker.Coordination.RootAssignmentByID(context.Background(), ra); err != nil || opened.Persona != "architect" {
 		t.Fatalf("root assignment %q: %+v %v", ra, opened, err)
 	}
 

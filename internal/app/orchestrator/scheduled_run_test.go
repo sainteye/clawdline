@@ -17,8 +17,8 @@ import (
 func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
-	b.Launcher = &fakeLauncher{}
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Host.Launcher = &fakeLauncher{}
 	briefed := func(id, pane, schedule string) {
 		r := brokerstate.Record{
 			Protocol:        brokerstate.Protocol,
@@ -37,12 +37,12 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 				ScheduleCloseTab: closeTabOnSuccess,
 			},
 		}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	record := func(id string) brokerstate.Record {
-		r, _, err := b.Record(ctx, id)
+		r, _, err := b.Ledger.Record(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,9 +66,9 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 		pane("%3", session.StateIdle, ""),
 		pane("%4", session.StateWorking, "c4444444-4444-4444-8444-444444444444"),
 	}}
-	b.Reading = func(context.Context) session.Inventory { return inv }
+	b.Beat.Reading = func(context.Context) session.Inventory { return inv }
 
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	if got := record(working).State; got != model.StateBriefed {
 		t.Errorf("a scheduled run at work past its timeout is %q, want still briefed", got)
 	}
@@ -90,7 +90,7 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 
 	// The child's tab is gone: the clock ends the run as before.
 	inv.Sessions = inv.Sessions[1:]
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	if got := record(working).State; got != model.StateTimeout {
 		t.Errorf("a scheduled run whose tab has gone is %q, want timeout", got)
 	}
@@ -111,7 +111,7 @@ func TestAScheduledBriefingSaysTheClockIsNotADeadline(t *testing.T) {
 			ScheduleTitle: "Research queue",
 		},
 	}
-	brief := b.ChildBrief(r, "/tmp/project")
+	brief := b.Dispatch.ChildBrief(r, "/tmp/project")
 	if strings.Contains(brief, "minutes on the wall clock from dispatch") {
 		t.Errorf("a scheduled briefing still gives the clock as a deadline:\n%s", brief)
 	}
@@ -119,7 +119,7 @@ func TestAScheduledBriefingSaysTheClockIsNotADeadline(t *testing.T) {
 		t.Errorf("a scheduled briefing does not say its time is not a deadline:\n%s", brief)
 	}
 	r.ScheduleID = ""
-	if brief := b.ChildBrief(r, "/tmp/project"); !strings.Contains(brief, "You have 30 minutes on the wall clock from dispatch") {
+	if brief := b.Dispatch.ChildBrief(r, "/tmp/project"); !strings.Contains(brief, "You have 30 minutes on the wall clock from dispatch") {
 		t.Errorf("a dispatched briefing lost its deadline:\n%s", brief)
 	}
 }

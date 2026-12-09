@@ -70,7 +70,7 @@ func (s *Service) RecordSessionDelivery(w http.ResponseWriter, r *http.Request, 
 
 func (s *Service) WorkCloseAmendment(w http.ResponseWriter, r *http.Request, id string) {
 	secret := daemonports.TaskSecret(r)
-	record, _, err := s.runtime.Broker.Authenticate(r.Context(), id, secret)
+	record, _, err := s.runtime.Broker.Ledger.Authenticate(r.Context(), id, secret)
 	if err != nil {
 		daemonports.WriteWorkCommunicationRefusal(w, err, "credential")
 		return

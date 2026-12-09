@@ -110,8 +110,8 @@ func (s *botHTTP) sessionBotMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	label := sender.Label
-	if s.Broker.Sessions != nil {
-		if title := s.Broker.Sessions.MessageSourceLabel(sender); title != "" {
+	if s.Broker.Host.Sessions != nil {
+		if title := s.Broker.Host.Sessions.MessageSourceLabel(sender); title != "" {
 			label = title
 		}
 	}

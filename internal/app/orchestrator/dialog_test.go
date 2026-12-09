@@ -46,7 +46,7 @@ func TestApprovalAfterBriefingSurvivesTheSpawnClock(t *testing.T) {
 	// Only the child's signed acceptance advances it; no approval is answered
 	// and the briefing is never replayed by the broker.
 	x.show(readingScreen)
-	if _, err := x.b.Accept(x.ctx, x.id, "s"); err != nil {
+	if _, err := x.b.Ledger.Accept(x.ctx, x.id, "s"); err != nil {
 		t.Fatal(err)
 	}
 	x.run(time.Minute)
@@ -59,7 +59,7 @@ func TestAnUnsignedApprovalStillHasItsTaskDeadline(t *testing.T) {
 	x := newStallRig(t, "d1a10007-0000-4000-8000-000000000007")
 	x.show(bypassScreen)
 	x.now = x.now.Add(241 * time.Minute)
-	x.b.Pass(x.ctx)
+	x.b.Beat.Pass(x.ctx)
 	if r := x.record(); r.State != model.StateTimeout {
 		t.Fatalf("unanswered approval became %s, want the task deadline", r.State)
 	}
@@ -76,16 +76,16 @@ func newDialogRig(t *testing.T, id string) *stallRig {
 	x := newStallRigWithHash(t, id, localCredentialPrefix+hash)
 	brief := x.record().Brief()
 	brief.CredentialSHA256 = hash
-	if _, err := x.b.Resources.Tasks.Write(brief, ""); err != nil {
+	if _, err := x.b.Ledger.Resources.Tasks.Write(brief, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := x.b.Resources.Tasks.WriteCredential(id, dialogSecret); err != nil {
+	if err := x.b.Ledger.Resources.Tasks.WriteCredential(id, dialogSecret); err != nil {
 		t.Fatal(err)
 	}
 	x.show(bypassScreen)
-	if _, err := x.b.Mutate(x.ctx, id, "task.spawned", func(r *brokerstate.Record) error {
+	if _, err := x.b.Ledger.Mutate(x.ctx, id, "task.spawned", func(r *brokerstate.Record) error {
 		r.AwaitingDialogSince = x.now
-		r.Dir = x.b.Resources.Tasks.Path(id)
+		r.Dir = x.b.Ledger.Resources.Tasks.Path(id)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -99,8 +99,8 @@ func TestABriefingLeavesADialogForAPerson(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
-	b.Launcher = &openingLauncher{pane: "%71"}
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Launcher = &openingLauncher{pane: "%71"}
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%71", Assistant: session.AssistantClaude}}
 	}
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return bypassScreen, true }
@@ -114,7 +114,7 @@ func TestABriefingLeavesADialogForAPerson(t *testing.T) {
 	}
 
 	started := time.Now()
-	got := b.Spawn(ctx, r, t.TempDir(), dialogSecret, func() {})
+	got := b.Dispatch.Spawn(ctx, r, t.TempDir(), dialogSecret, func() {})
 	if took := time.Since(started); took > 30*time.Second {
 		t.Fatalf("the briefing waited %v on a dialog before leaving it", took)
 	}
@@ -142,7 +142,7 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 		t.Fatalf("typed %q at a dialog", got)
 	}
 
-	reopened, err := store.Open(x.b.Dir)
+	reopened, err := store.Open(x.b.Ledger.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,8 +150,8 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     newTestStoreRepos(reopened),
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
-			Dir:       x.b.Dir,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Ledger.Resources.Tasks, Git: x.b.Ledger.Resources.Git},
+			Dir:       x.b.Ledger.Dir,
 		},
 	})
 	x.wire(restarted)
@@ -165,7 +165,7 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 	if r := x.record(); r.State != model.StateSpawning || !r.AwaitingDialogSince.IsZero() {
 		t.Fatalf("after the briefing: %q, since %v; want spawning and no longer waiting", r.State, r.AwaitingDialogSince)
 	}
-	if _, err := x.b.Accept(x.ctx, x.id, dialogSecret); err != nil {
+	if _, err := x.b.Ledger.Accept(x.ctx, x.id, dialogSecret); err != nil {
 		t.Fatal(err)
 	}
 	if r := x.record(); r.State != model.StateBriefed {
@@ -180,7 +180,7 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 // saying so, with nothing typed.
 func TestADialogAnsweredByLeavingEndsTheTask(t *testing.T) {
 	x := newDialogRig(t, "d1a10003-0000-4000-8000-000000000003")
-	x.b.Reading = func(context.Context) session.Inventory {
+	x.b.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sources: map[string]bool{"tmux": true},
 			Sessions: []session.Session{
 				{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -200,7 +200,7 @@ func TestADialogAnsweredByLeavingEndsTheTask(t *testing.T) {
 // A revoked credential prevents a delayed send.
 func TestADialogOutlivingItsSecretEndsTheTask(t *testing.T) {
 	x := newDialogRig(t, "d1a10004-0000-4000-8000-000000000004")
-	if err := os.Remove(filepath.Join(x.b.Resources.Tasks.Path(x.id), "credential")); err != nil {
+	if err := os.Remove(filepath.Join(x.b.Ledger.Resources.Tasks.Path(x.id), "credential")); err != nil {
 		t.Fatal(err)
 	}
 	x.show(stalledScreen)
@@ -234,8 +234,8 @@ func TestDialogRetriesOnlyConfirmedUnsentInput(t *testing.T) {
 				}
 				return errors.New("synthetic uncertain write")
 			}
-			x.b.Pass(x.ctx)
-			x.b.Pass(x.ctx)
+			x.b.Beat.Pass(x.ctx)
+			x.b.Beat.Pass(x.ctx)
 			want := 1
 			if confirmed {
 				want++

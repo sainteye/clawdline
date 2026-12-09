@@ -34,10 +34,10 @@ func archivedInventory(t *testing.T, count int) (*Broker, context.Context, strin
 	base := gitIn(t, repo, "rev-parse", "HEAD")
 	for i := 0; i < count; i++ {
 		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: fmt.Sprintf("a9000000-0000-4000-8000-%012d", i), Assistant: "claude", Title: "Archived task", State: model.StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
-			Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Dir, "removed", fmt.Sprint(i)), Branch: "main", Base: base, Head: base},
+			Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Ledger.Dir, "removed", fmt.Sprint(i)), Branch: "main", Base: base, Head: base},
 			Landing:  &brokerstate.Landing{State: model.LandingLanded, Target: "main"},
 		}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -48,7 +48,7 @@ func TestArchivedInventoryDoesNotRecheckGit(t *testing.T) {
 	b, ctx, repo := archivedInventory(t, 32)
 	trace := filepath.Join(t.TempDir(), "git-trace.jsonl")
 	t.Setenv("GIT_TRACE2_EVENT", trace)
-	inv, err := b.ReadInventory(ctx, repo, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestArchivedInventoryTiming(t *testing.T) {
 	b, ctx, repo := archivedInventory(t, 128)
 	for i := 0; i < 3; i++ {
 		start := time.Now()
-		inv, err := b.ReadInventory(ctx, repo, nil)
+		inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +116,7 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, ctx, _ := archivedInventory(t, 1)
-			records, _, err := b.Records(ctx)
+			records, _, err := b.Ledger.Records(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,10 +128,10 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 			}
 			r.ChildTerminalID = "%77"
 			r.ChildBackend = "tmux"
-			b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
+			b.Maintenance.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
 			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 			if tc.receipt != "" {
-				if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: tc.receipt, LastAt: time.Now()}, nil); err != nil {
+				if _, err := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: tc.receipt, LastAt: time.Now()}, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -145,9 +145,9 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 				}
 			}
 			if tc.brokenGit {
-				b.Resources.Git.(*git.Git).Binary = filepath.Join(t.TempDir(), "missing-git")
+				b.Ledger.Resources.Git.(*git.Git).Binary = filepath.Join(t.TempDir(), "missing-git")
 			}
-			row := b.Row(ctx, r, time.Now(), b.OccupancySnapshot(ctx))
+			row := b.Maintenance.Row(ctx, r, time.Now(), b.Maintenance.OccupancySnapshot(ctx))
 			if row.Section != tc.want || (row.Do == beatsvc.DoDispose) != tc.disposable {
 				t.Fatalf("section=%s do=%s, want %s disposal=%v", row.Section, row.Do, tc.want, tc.disposable)
 			}
@@ -160,21 +160,21 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 
 func TestInventoryReadsProcessOccupancyOncePerRequest(t *testing.T) {
 	b, ctx, repo := archivedInventory(t, 3)
-	records, _, err := b.Records(ctx)
+	records, _, err := b.Ledger.Records(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range records {
 		r.ChildTerminalID = "%77"
 		r.ChildBackend = "tmux"
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
+	b.Maintenance.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
 	calls := 0
 	var failure error
 	var cwds []string
@@ -182,7 +182,7 @@ func TestInventoryReadsProcessOccupancyOncePerRequest(t *testing.T) {
 	read := func(want int) {
 		t.Helper()
 		calls = 0
-		inv, err := b.ReadInventory(ctx, repo, nil)
+		inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +260,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 		t.Helper()
 		var timing beatsvc.InventoryTiming
 		started := time.Now()
-		if _, err := b.ReadInventory(beatsvc.WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
+		if _, err := b.Maintenance.ReadInventory(beatsvc.WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
 			t.Fatal(err)
 		}
 		elapsed := time.Since(started)
@@ -285,11 +285,11 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			Worktree: &brokerstate.Worktree{Repository: repo, Path: wt, Branch: "task/direct-timing", Base: base, Head: base},
 			Landing:  &brokerstate.Landing{State: model.LandingLanded, Target: "main"},
 		}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
-		b.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.08", false)}
+		b.Maintenance.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
+		b.Ledger.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.08", false)}
 		b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 			time.Sleep(80 * time.Millisecond)
 			return nil, errors.New("proc scan unavailable")
@@ -314,17 +314,17 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			r := brokerstate.Record{
 				Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "Reclaimed clean task",
 				State: model.StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
-				Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
+				Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Ledger.Dir, "gone", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
 				Landing:  &brokerstate.Landing{State: model.LandingLanded, Target: "main"},
 			}
-			if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
+			if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
-		b.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "0.08", "", false)}
+		b.Ledger.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "0.08", "", false)}
 		timing := readTiming(t, b, ctx, repo)
 		if timing.Branches < 60*time.Millisecond {
 			t.Fatalf("expected batch branch read in Branches (>=60ms), got %s (%s)", timing.Branches, timing.Summary())
@@ -342,17 +342,17 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			r := brokerstate.Record{
 				Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "Reclaimed fallback task",
 				State: model.StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
-				Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone-fb", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
+				Worktree: &brokerstate.Worktree{Repository: repo, Path: filepath.Join(b.Ledger.Dir, "gone-fb", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
 				Landing:  &brokerstate.Landing{State: model.LandingLanded, Target: "main"},
 			}
-			if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
+			if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: id, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
-		b.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.06", true)}
+		b.Ledger.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.06", true)}
 		timing := readTiming(t, b, ctx, repo)
 		if timing.Branches < 200*time.Millisecond {
 			t.Fatalf("expected cumulative fallback BranchExists in Branches (>=200ms), got %s (%s)", timing.Branches, timing.Summary())

@@ -472,7 +472,7 @@ func TestHostRealStoreBrokerProjectsOneWorkResultAndRecoversDisabledHistory(t *t
 	if original.State != pa.EffectUnknown {
 		t.Fatal("original dispatch receipt changed", original)
 	}
-	r, _, e := f.o.Broker.Record(ctx, link.TaskID)
+	r, _, e := f.o.Broker.Ledger.Record(ctx, link.TaskID)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -483,14 +483,14 @@ func TestHostRealStoreBrokerProjectsOneWorkResultAndRecoversDisabledHistory(t *t
 	fixtureGit(t, r.Worktree.Path, "add", "a.go")
 	fixtureGit(t, r.Worktree.Path, "commit", "-q", "-m", "Scoped fixture delivery")
 	commit := fixtureGit(t, r.Worktree.Path, "rev-parse", "HEAD")
-	if _, e = f.o.Broker.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One visible work result."}); e != nil {
+	if _, e = f.o.Broker.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One visible work result."}); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = n.tools.Status(ctx, r.ID); e != nil {
 		t.Fatal(e)
 	}
 	boardID := "a1111111-1111-4111-8111-111111111111"
-	if e = f.o.Broker.BindWork(ctx, r.ID, boardID, "fixture"); e != nil {
+	if e = f.o.Broker.Beat.BindWork(ctx, r.ID, boardID, "fixture"); e != nil {
 		t.Fatal(e)
 	}
 	fixtureGit(t, r.Repository, "merge", "--ff-only", r.Worktree.Branch)

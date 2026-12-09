@@ -103,7 +103,7 @@ func (s *Service) brokerGateEvidence(w http.ResponseWriter, r *http.Request, id 
 		Sha256:     strings.TrimSpace(r.Header.Get("X-Clawdline-Content-SHA256")),
 		ByteCount:  byteCount,
 	}
-	receipt, err := s.broker().SubmitGateEvidence(r.Context(), id, daemonports.TaskSecret(r),
+	receipt, err := s.broker().Coordination.SubmitGateEvidence(r.Context(), id, daemonports.TaskSecret(r),
 		strings.TrimSpace(r.Header.Get("Idempotency-Key")), meta, r.Body)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
@@ -118,7 +118,7 @@ func (s *Service) brokerGateResult(w http.ResponseWriter, r *http.Request, id st
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_gate_result", "The gate result body could not be read.")
 		return
 	}
-	receipt, err := s.broker().SubmitGateResult(r.Context(), id, daemonports.TaskSecret(r),
+	receipt, err := s.broker().Coordination.SubmitGateResult(r.Context(), id, daemonports.TaskSecret(r),
 		strings.TrimSpace(r.Header.Get("Idempotency-Key")), body)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
@@ -149,7 +149,7 @@ func (s *Service) brokerInventory(w http.ResponseWriter, r *http.Request) {
 			log.Printf("slow-stages: route=%q total_ms=%d %s", "GET /v1/orchestrator/inventory", elapsed.Milliseconds(), summary)
 		}
 	}()
-	inv, err := s.broker().ReadInventory(beatsvc.WithInventoryTiming(r.Context(), &timing), project, beatsvc.ParseClaims(q.Get("claims")))
+	inv, err := s.broker().Maintenance.ReadInventory(beatsvc.WithInventoryTiming(r.Context(), &timing), project, beatsvc.ParseClaims(q.Get("claims")))
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -195,7 +195,7 @@ func (s *Service) brokerDispatch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 	defer cancel()
 
-	out, err := s.broker().Dispatch(ctx, req)
+	out, err := s.broker().Dispatch.Dispatch(ctx, req)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -209,7 +209,7 @@ func (s *Service) brokerDispatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) brokerTaskDetail(w http.ResponseWriter, r *http.Request, id string) {
-	record, _, err := s.broker().Record(r.Context(), id)
+	record, _, err := s.broker().Ledger.Record(r.Context(), id)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -225,7 +225,7 @@ func (s *Service) brokerTaskDetail(w http.ResponseWriter, r *http.Request, id st
 }
 
 func (s *Service) childTaskRecord(w http.ResponseWriter, r *http.Request, id string) {
-	task, _, err := s.broker().Record(r.Context(), id)
+	task, _, err := s.broker().Ledger.Record(r.Context(), id)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -249,7 +249,7 @@ func (s *Service) brokerProgress(w http.ResponseWriter, r *http.Request, id stri
 		Note string `json:"note"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	record, err := s.broker().Progress(r.Context(), id, daemonports.TaskSecret(r), body.Note)
+	record, err := s.broker().Ledger.Progress(r.Context(), id, daemonports.TaskSecret(r), body.Note)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -261,7 +261,7 @@ func (s *Service) brokerProgress(w http.ResponseWriter, r *http.Request, id stri
 // is a new route, and the Swift app's body-secret fallback exists for routes
 // older children already call that way.
 func (s *Service) brokerAccepted(w http.ResponseWriter, r *http.Request, id string) {
-	record, err := s.broker().Accept(r.Context(), id, daemonports.TaskSecret(r))
+	record, err := s.broker().Ledger.Accept(r.Context(), id, daemonports.TaskSecret(r))
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -319,7 +319,7 @@ func (s *Service) brokerAck(w http.ResponseWriter, r *http.Request, id string) {
 			"The closed ACK schema requires only notice_id.")
 		return
 	}
-	changed, err := s.broker().Acknowledge(r.Context(), id, noticeID)
+	changed, err := s.broker().Beat.Acknowledge(r.Context(), id, noticeID)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -364,7 +364,7 @@ func (s *Service) brokerRespawn(w http.ResponseWriter, r *http.Request, id strin
 	// Opening a tab outlives the caller's patience, as a dispatch does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 	defer cancel()
-	out, err := s.broker().Respawn(ctx, id, body.Secret)
+	out, err := s.broker().Dispatch.Respawn(ctx, id, body.Secret)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -410,7 +410,7 @@ func (s *Service) brokerCancel(w http.ResponseWriter, r *http.Request, id string
 		}
 		caller.Person, caller.Principal = true, httptransport.PersonPrincipal(r)
 	}
-	out, err := s.broker().CancelTask(r.Context(), id, body.Reason, r.Header.Get("Idempotency-Key"), caller)
+	out, err := s.broker().Dispatch.CancelTask(r.Context(), id, body.Reason, r.Header.Get("Idempotency-Key"), caller)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return
@@ -469,7 +469,7 @@ func (s *Service) inflightPayload(r *http.Request, repo string, rows []beatsvc.I
 			})
 			continue
 		}
-		record, _, err := s.broker().Record(r.Context(), row.Task)
+		record, _, err := s.broker().Ledger.Record(r.Context(), row.Task)
 		if err != nil {
 			// Read a moment ago and unreadable now: still not absent.
 			out.Inflight = append(out.Inflight, contract.BrokerInflightRow{
@@ -501,7 +501,7 @@ func (s *Service) inflightPayload(r *http.Request, repo string, rows []beatsvc.I
 			item.Worktree = brokerWorktree(record)
 		}
 		if record.Landing != nil {
-			item.Landing = brokerLanding(record.Landing, s.broker().Obligation(record))
+			item.Landing = brokerLanding(record.Landing, s.broker().Maintenance.Obligation(record))
 		}
 		out.Inflight = append(out.Inflight, item)
 	}
@@ -675,7 +675,7 @@ func (s *Service) TaskRow(ctx context.Context, r brokerstate.Record) contract.Br
 	row.AutoCompactRequested = r.AutoCompactRequested
 	// What the beat last saw of the child's session: live, from memory, and
 	// never from the store (observe.go).
-	if e, ok := broker.ExecutorOf(r.ID); ok && !r.State.Terminal() {
+	if e, ok := broker.Beat.ExecutorOf(r.ID); ok && !r.State.Terminal() {
 		row.Executor = brokerExecutor("", e)
 	}
 	if !r.SpawnedAt.IsZero() {
@@ -693,7 +693,7 @@ func (s *Service) TaskRow(ctx context.Context, r brokerstate.Record) contract.Br
 	// What this task's end does to its child's tab, so that "is this tab still
 	// being open normal or not" is answered here rather than only inside the
 	// child's own CHILD.md (linger.go).
-	row.Tab = brokerTab(broker.TabPolicy(ctx, r))
+	row.Tab = brokerTab(broker.Beat.TabPolicy(ctx, r))
 	if r.Root != nil {
 		row.Root = &contract.BrokerRoot{
 			SessionID:  r.Root.SessionID,
@@ -707,7 +707,7 @@ func (s *Service) TaskRow(ctx context.Context, r brokerstate.Record) contract.Br
 		row.Worktree = brokerWorktree(r)
 	}
 	if r.Landing != nil {
-		row.Landing = brokerLanding(r.Landing, broker.Obligation(r))
+		row.Landing = brokerLanding(r.Landing, broker.Maintenance.Obligation(r))
 	}
 	if r.Notice != nil {
 		row.CompletionDelivery = brokerNotice(r.Notice)
@@ -741,7 +741,7 @@ func (s *Service) TaskRow(ctx context.Context, r brokerstate.Record) contract.Br
 		// sentence is shown as that, under `verdict`, and never as a result.
 		row.Summary = r.Verdict
 	}
-	if notes, err := broker.Notes(ctx, r.ID); err == nil && len(notes) > 0 {
+	if notes, err := broker.Ledger.Notes(ctx, r.ID); err == nil && len(notes) > 0 {
 		for _, n := range notes {
 			row.Progress = append(row.Progress, contract.BrokerProgressNote{Note: n.Note, At: n.At.Unix()})
 		}

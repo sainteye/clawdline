@@ -37,7 +37,7 @@ func TestEveryFinishedNoticeIsReadBackAsANotice(t *testing.T) {
 	for name, result := range cases {
 		r := base
 		r.Result = result
-		wire, err := b.NoticeWire(context.Background(), r)
+		wire, err := b.Beat.NoticeWire(context.Background(), r)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -93,7 +93,7 @@ func (m *brokerMachine) relay(op machineOp, slot int) {
 		m.code(err, "request_in_progress")
 		// The store stamps outbox rows with UTC wall time, while the test
 		// advances the broker clock for each operation.
-		effects, err := m.broker.Store.Outbox.Effects(m.ctx, outboxsvc.EffectMessage, w2Target)
+		effects, err := m.broker.Ledger.Store.Outbox.Effects(m.ctx, outboxsvc.EffectMessage, w2Target)
 		m.must(err)
 		for _, e := range effects {
 			if e.Receipt == nil || e.Receipt.Key != key {
@@ -300,7 +300,7 @@ func (m *brokerMachine) pump() {
 		}
 		s.due = m.now.Add(brokerstate.AckWaitDelay(s.deliveries))
 	}
-	got := m.broker.PumpNotices(m.ctx)
+	got := m.broker.Beat.PumpNotices(m.ctx)
 	m.pushes.wait(m.t, deadLetters)
 	m.deadLetters += deadLetters
 	if got != want {
@@ -318,7 +318,7 @@ func (m *brokerMachine) ack(slot int, wrong bool) {
 	if wrong {
 		noticeID = machineID('f', slot)
 	}
-	changed, err := m.broker.Acknowledge(m.ctx, machineID('c', slot), noticeID)
+	changed, err := m.broker.Beat.Acknowledge(m.ctx, machineID('c', slot), noticeID)
 	if wrong {
 		m.code(err, "completion_notice_mismatch")
 		return

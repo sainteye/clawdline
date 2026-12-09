@@ -34,7 +34,7 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 	r := brokerstate.Record{ID: id, Title: "Completed task", Assistant: "claude",
 		State: model.StateSuccess, CreatedAt: end.Add(-time.Minute), FinishedAt: end,
 		ChildTerminalID: "%1", ChildBackend: "tmux", Result: &taskdir.Result{Summary: "Retained after closing"}}
-	_, err := s.broker.Store.Events.(*store.Store).Tasks.Broker.CreateBrokerTaskTx(ctx, ledger.BrokerRow{ID: id, State: string(r.State),
+	_, err := s.broker.Ledger.Store.Events.(*store.Store).Tasks.Broker.CreateBrokerTaskTx(ctx, ledger.BrokerRow{ID: id, State: string(r.State),
 		Assistant: r.Assistant, CreatedAt: r.CreatedAt, Record: r.Encode()}, nil, nil, func(tx *taskstore.Tx) error {
 		return tx.PutLinger(ledger.Linger{Task: id, Pane: r.ChildTerminalID, Backend: r.ChildBackend,
 			Deadline: deadline, CreatedAt: end})
@@ -43,7 +43,7 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Changing the setting applies to other tasks, not to a close already owed.
-	s.broker.Settings = brokerstate.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return -time.Second }}
+	s.broker.Host.Settings = brokerstate.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return -time.Second }}
 	readDetail := func(want int64) {
 		t.Helper()
 		path := "/v1/orchestrator/tasks/" + id
@@ -94,7 +94,7 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 	}
 	readDetail(deadline.Unix())
 	readRow(deadline.Unix())
-	if _, err := proposalstore.NewHandover(s.broker.Store.Events.(*store.Store).DB()).TakeLinger(ctx, id, nil, nil); err != nil {
+	if _, err := proposalstore.NewHandover(s.broker.Ledger.Store.Events.(*store.Store).DB()).TakeLinger(ctx, id, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	readDetail(0)

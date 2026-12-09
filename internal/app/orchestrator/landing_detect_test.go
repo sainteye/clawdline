@@ -23,7 +23,7 @@ func deliveredTask(t *testing.T, b *Broker, ctx context.Context, repo, id string
 	t.Helper()
 	r := checkedOutTask(t, b, ctx, repo, id)
 	commitFile(t, r.Worktree.Path, "delivery-"+id[len(id)-2:]+".go", "package a\n")
-	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func deliveredTask(t *testing.T, b *Broker, ctx context.Context, repo, id string
 
 func landingOf(t *testing.T, b *Broker, ctx context.Context, id string) brokerstate.Landing {
 	t.Helper()
-	r, _, err := b.Record(ctx, id)
+	r, _, err := b.Ledger.Record(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestAMergedDeliveryIsRecordedLandedByTheBeat(t *testing.T) {
 	tip := gitIn(t, repo, "rev-parse", "main")
 	head := gitIn(t, repo, "rev-parse", r.Worktree.Branch)
 
-	if n := b.DetectLandings(ctx); n != 1 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 1 {
 		t.Fatalf("detectLandings recorded %d, want 1", n)
 	}
 	l := landingOf(t, b, ctx, id)
@@ -71,7 +71,7 @@ func TestAMergedDeliveryIsRecordedLandedByTheBeat(t *testing.T) {
 		t.Errorf("note = %q, want the broker to say it recorded this", l.Note)
 	}
 	// The broker noticing a merge is not the root reading the delivery.
-	after, _, _ := b.Record(ctx, id)
+	after, _, _ := b.Ledger.Record(ctx, id)
 	if after.Notice != nil && after.Notice.State == model.NoticeAcknowledged {
 		t.Errorf("the detector acknowledged the root's completion notice")
 	}
@@ -89,11 +89,11 @@ func TestADetectedLandingUsesTheTargetTheRootNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitIn(t, repo, "merge", "-q", "--ff-only", r.Worktree.Branch) // main
-	if n := b.DetectLandings(ctx); n != 0 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 0 {
 		t.Fatalf("recorded %d landings while the named target does not hold the delivery", n)
 	}
 	gitIn(t, repo, "branch", "-f", "release", "main")
-	if n := b.DetectLandings(ctx); n != 1 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 1 {
 		t.Fatalf("recorded %d, want 1 once release holds it", n)
 	}
 	if l := landingOf(t, b, ctx, id); l.Target != "release" {
@@ -108,7 +108,7 @@ func TestADeliveryThatIsNotOnItsTargetStaysPending(t *testing.T) {
 	repo := gitRepo(t)
 	unmerged := deliveredTask(t, b, ctx, repo, "d0000000-0000-4000-8000-000000000003")
 	empty := checkedOutTask(t, b, ctx, repo, "d0000000-0000-4000-8000-000000000005")
-	if _, err := b.Settle(ctx, empty.ID, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, empty.ID, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	commitFile(t, repo, "between.go", "package a\n")
@@ -117,7 +117,7 @@ func TestADeliveryThatIsNotOnItsTargetStaysPending(t *testing.T) {
 	for _, id := range []string{unmerged.ID, empty.ID} {
 		before[id] = landingOf(t, b, ctx, id)
 	}
-	if n := b.DetectLandings(ctx); n != 0 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 0 {
 		t.Fatalf("recorded %d landings; none of these is on its target", n)
 	}
 	for id, was := range before {
@@ -126,9 +126,9 @@ func TestADeliveryThatIsNotOnItsTargetStaysPending(t *testing.T) {
 		}
 	}
 	// None of these is a failure: each is a root's decision, not a log line.
-	if said := b.LandingDetect.Said; said != 0 {
+	if said := b.Maintenance.LandingDetect.Said; said != 0 {
 		t.Errorf("the detector logged %d line(s) about deliveries it should simply leave: %v",
-			said, b.LandingDetect.Logged)
+			said, b.Maintenance.LandingDetect.Logged)
 	}
 }
 
@@ -147,17 +147,17 @@ func TestTheBrokerNamesATargetOnlyWhenThereIsOne(t *testing.T) {
 	integration := filepath.Join(scratch, "integrate")
 	gitIn(t, repo, "worktree", "add", "-q", "-b", "integrate", integration, "main")
 	gitIn(t, integration, "merge", "-q", "--no-ff", "-m", "integrate", r.Worktree.Branch)
-	if n := b.DetectLandings(ctx); n != 0 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 0 {
 		t.Fatalf("recorded %d; the only branch holding it is an integration in progress", n)
 	}
 
 	gitIn(t, repo, "branch", "other", "integrate")
 	gitIn(t, repo, "merge", "-q", "--ff-only", "integrate") // main
-	if n := b.DetectLandings(ctx); n != 0 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 0 {
 		t.Fatalf("recorded %d; main and other both hold it", n)
 	}
 	gitIn(t, repo, "branch", "-D", "other")
-	if n := b.DetectLandings(ctx); n != 1 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 1 {
 		t.Fatalf("recorded %d, want 1 once main is the only candidate", n)
 	}
 	if l := landingOf(t, b, ctx, id); l.Target != "main" {
@@ -183,12 +183,12 @@ func TestAParkedIntegrationBranchIsNotNamedTheTarget(t *testing.T) {
 	gitIn(t, repo, "worktree", "add", "-q", park, "parked")
 	gitIn(t, park, "merge", "-q", "--no-ff", "-m", "park", r.Worktree.Branch)
 	gitIn(t, repo, "worktree", "remove", park)
-	if n := b.DetectLandings(ctx); n != 0 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 0 {
 		t.Fatalf("recorded %d; the only holder is a parked branch, not main", n)
 	}
 	gitIn(t, repo, "merge", "-q", "--ff-only", "parked") // main
 	gitIn(t, repo, "branch", "-D", "parked")
-	if n := b.DetectLandings(ctx); n != 1 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 1 {
 		t.Fatalf("recorded %d, want 1 once main holds it", n)
 	}
 }
@@ -207,7 +207,7 @@ func TestAnUnreadableRepositoryDoesNotStopTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n := b.DetectLandings(ctx); n != 1 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 1 {
 		t.Fatalf("recorded %d, want the readable repository's one", n)
 	}
 	if l := landingOf(t, b, ctx, ok.ID); l.State != model.LandingLanded {
@@ -216,19 +216,19 @@ func TestAnUnreadableRepositoryDoesNotStopTheOthers(t *testing.T) {
 	if l := landingOf(t, b, ctx, bad.ID); l.State != model.LandingPending {
 		t.Fatalf("the unreadable task is %s, want pending", l.State)
 	}
-	b.LandingDetect.Mu.Lock()
-	said := b.LandingDetect.Logged[bad.ID]
-	b.LandingDetect.Mu.Unlock()
+	b.Maintenance.LandingDetect.Mu.Lock()
+	said := b.Maintenance.LandingDetect.Logged[bad.ID]
+	b.Maintenance.LandingDetect.Mu.Unlock()
 	if said == "" {
 		t.Fatalf("the unreadable repository was not said")
 	}
 	// Said once: the same failure on the next looks is not a new line.
 	for i := 0; i < 3; i++ {
-		b.DetectLandings(ctx)
+		b.Maintenance.DetectLandings(ctx)
 	}
-	b.LandingDetect.Mu.Lock()
-	lines := b.LandingDetect.Said
-	b.LandingDetect.Mu.Unlock()
+	b.Maintenance.LandingDetect.Mu.Lock()
+	lines := b.Maintenance.LandingDetect.Said
+	b.Maintenance.LandingDetect.Mu.Unlock()
 	if lines != 1 {
 		t.Fatalf("the same failure was said %d times over four looks, want 1", lines)
 	}
@@ -241,20 +241,20 @@ func TestASecondLookChangesNothing(t *testing.T) {
 	id := "d0000000-0000-4000-8000-000000000009"
 	r := deliveredTask(t, b, ctx, repo, id)
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", r.Worktree.Branch)
-	if n := b.DetectLandings(ctx); n != 1 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 1 {
 		t.Fatalf("first look recorded %d, want 1", n)
 	}
 	first := landingOf(t, b, ctx, id)
-	row, err := testSQLite(b.Store).Tasks.Broker.BrokerTask(ctx, id)
+	row, err := testSQLite(b.Ledger.Store).Tasks.Broker.BrokerTask(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The target moves on; the landing already stands on its proof.
 	commitFile(t, repo, "later.go", "package a\n")
-	if n := b.DetectLandings(ctx); n != 0 {
+	if n := b.Maintenance.DetectLandings(ctx); n != 0 {
 		t.Fatalf("second look recorded %d, want 0", n)
 	}
-	again, err := testSQLite(b.Store).Tasks.Broker.BrokerTask(ctx, id)
+	again, err := testSQLite(b.Ledger.Store).Tasks.Broker.BrokerTask(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,10 +278,10 @@ func TestALookIsBoundedAndTheNextOneCarriesOn(t *testing.T) {
 		r := deliveredTask(t, b, ctx, repo, ids[i])
 		gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge "+ids[i], r.Worktree.Branch)
 	}
-	if n := b.DetectLandings(ctx); n != landingDetectLimit {
+	if n := b.Maintenance.DetectLandings(ctx); n != landingDetectLimit {
 		t.Fatalf("first look recorded %d, want the limit %d", n, landingDetectLimit)
 	}
-	if n := b.DetectLandings(ctx); n != total-landingDetectLimit {
+	if n := b.Maintenance.DetectLandings(ctx); n != total-landingDetectLimit {
 		t.Fatalf("second look recorded %d, want the remaining %d", n, total-landingDetectLimit)
 	}
 	for _, id := range ids {
@@ -298,10 +298,10 @@ func TestTheBeatLooksForMergedDeliveries(t *testing.T) {
 	id := "d0000000-0000-4000-8000-000000000010"
 	r := deliveredTask(t, b, ctx, repo, id)
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", r.Worktree.Branch)
-	if n := b.DetectLandingsDue(ctx, 2); n != 0 {
+	if n := b.Maintenance.DetectLandingsDue(ctx, 2); n != 0 {
 		t.Fatalf("a pass that is not due recorded %d", n)
 	}
-	p := b.Pass(ctx)
+	p := b.Beat.Pass(ctx)
 	if p.Landed != 1 {
 		t.Fatalf("the first pass recorded %d landings, want 1", p.Landed)
 	}
@@ -322,7 +322,7 @@ func TestDetectLandingsForLooksNowAtTheNamedTasksOnly(t *testing.T) {
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", merged.Worktree.Branch)
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", elsewhere.Worktree.Branch)
 
-	found := b.DetectLandingsFor(ctx, []string{merged.ID, unmerged.ID})
+	found := b.Maintenance.DetectLandingsFor(ctx, []string{merged.ID, unmerged.ID})
 	if len(found) != 2 || !found[0].Landed || found[1].Landed || found[1].Reason == "" {
 		t.Fatalf("found = %+v", found)
 	}
@@ -332,21 +332,21 @@ func TestDetectLandingsForLooksNowAtTheNamedTasksOnly(t *testing.T) {
 	if l := landingOf(t, b, ctx, elsewhere.ID); l.State != model.LandingPending {
 		t.Fatalf("a task nobody named was settled: %+v", l)
 	}
-	if after, _, _ := b.Record(ctx, merged.ID); after.Notice != nil && after.Notice.State == model.NoticeAcknowledged {
+	if after, _, _ := b.Ledger.Record(ctx, merged.ID); after.Notice != nil && after.Notice.State == model.NoticeAcknowledged {
 		t.Errorf("an immediate detection acknowledged the root's completion notice")
 	}
 	// Landed already: not detectable, nothing asked.
-	if again := b.DetectLandingsFor(ctx, []string{merged.ID}); len(again) != 0 {
+	if again := b.Maintenance.DetectLandingsFor(ctx, []string{merged.ID}); len(again) != 0 {
 		t.Fatalf("a landed task was looked at again: %+v", again)
 	}
 	many := make([]string, 0, landingDetectLimit+4)
 	for n := 0; n < landingDetectLimit+4; n++ {
 		many = append(many, unmerged.ID)
 	}
-	if got := b.DetectLandingsFor(ctx, many); len(got) != landingDetectLimit {
+	if got := b.Maintenance.DetectLandingsFor(ctx, many); len(got) != landingDetectLimit {
 		t.Fatalf("looked at %d, want at most %d", len(got), landingDetectLimit)
 	}
-	if (New(Config{})).DetectLandingsFor(ctx, []string{merged.ID}) != nil {
+	if (New(Config{})).Maintenance.DetectLandingsFor(ctx, []string{merged.ID}) != nil {
 		t.Fatal("a broker without git looked")
 	}
 }
@@ -360,7 +360,7 @@ func TestDetectLandingsForStopsAtItsBudget(t *testing.T) {
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", merged.Worktree.Branch)
 	expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
 	defer cancel()
-	found := b.DetectLandingsFor(expired, []string{merged.ID})
+	found := b.Maintenance.DetectLandingsFor(expired, []string{merged.ID})
 	if len(found) != 1 || found[0].Landed || found[0].Reason == "" {
 		t.Fatalf("found = %+v", found)
 	}

@@ -82,7 +82,7 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	otherSession := p.s
 	otherSession.ID = "pane-other"
 	otherSession.ConversationID = "10000000-0000-4000-8000-000000000098"
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s, otherSession} }
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{p.s, otherSession} }
 	otherRun, err := runs(s.Server).Issue(context.Background(), otherSession, "local", "Revise acceptance of this Issue")
 	if err != nil {
 		t.Fatal(err)

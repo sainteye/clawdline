@@ -289,7 +289,7 @@ func (s *workCore) workV2AgentLanguage() string {
 	if s.runtime.Broker == nil {
 		return "en"
 	}
-	return s.runtime.Broker.DisplayLanguage()
+	return s.runtime.Broker.Host.DisplayLanguage()
 }
 
 func workV2LanguageInstruction(language []string) string {

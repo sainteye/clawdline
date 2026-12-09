@@ -26,7 +26,7 @@ func TestALandedCarrierIncorporatesTheDeliveriesItCarried(t *testing.T) {
 	partialFirst := onBranch(t, repo, resourcesvc.BranchName(partialID), "partial-one.go")
 	onBranch(t, repo, resourcesvc.BranchName(partialID), "partial-two.go")
 	for _, id := range []string{pickedID, partialID} {
-		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -40,7 +40,7 @@ func TestALandedCarrierIncorporatesTheDeliveriesItCarried(t *testing.T) {
 	gitIn(t, repo, "cherry-pick", picked)
 	gitIn(t, repo, "cherry-pick", partialFirst) // only one of the two commits
 	gitIn(t, repo, "checkout", "-q", "main")
-	if _, err := b.Settle(ctx, carrierID, model.StateSuccess, "integrated", &taskdir.Result{
+	if _, err := b.Dispatch.Settle(ctx, carrierID, model.StateSuccess, "integrated", &taskdir.Result{
 		Protocol: 1, TaskID: carrierID, Status: "success", Summary: "integrated",
 		Carries: []string{pickedID, partialID},
 	}); err != nil {
@@ -52,7 +52,7 @@ func TestALandedCarrierIncorporatesTheDeliveriesItCarried(t *testing.T) {
 		t.Fatalf("carrier landing: %v", err)
 	}
 
-	got, _, err := b.Record(ctx, pickedID)
+	got, _, err := b.Ledger.Record(ctx, pickedID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,11 +60,11 @@ func TestALandedCarrierIncorporatesTheDeliveriesItCarried(t *testing.T) {
 		l.Target != "main" || l.DeliveryHead != picked || !strings.Contains(l.Note, "patch-equivalent") {
 		t.Fatalf("carried delivery landing = %+v", got.Landing)
 	}
-	if n := eventCount(t, b.Dir, pickedID, "landing.incorporated"); n != 1 {
+	if n := eventCount(t, b.Ledger.Dir, pickedID, "landing.incorporated"); n != 1 {
 		t.Fatalf("landing.incorporated events = %d, want 1", n)
 	}
 
-	got, _, err = b.Record(ctx, partialID)
+	got, _, err = b.Ledger.Record(ctx, partialID)
 	if err != nil {
 		t.Fatal(err)
 	}

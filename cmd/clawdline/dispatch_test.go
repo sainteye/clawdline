@@ -335,7 +335,7 @@ func TestCLIBriefPassesDaemonProjectAdmission(t *testing.T) {
 					Resources: resourcesvc.Service{Tasks: taskdir.Root{Dir: w.root}},
 				},
 			})
-			record, err := broker.ReadDraft(dispatchID)
+			record, err := broker.Dispatch.ReadDraft(dispatchID)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)

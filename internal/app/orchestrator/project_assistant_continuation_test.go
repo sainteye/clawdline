@@ -32,9 +32,9 @@ import (
 func TestBotReviewGetsItsFullWindowAfterLateReport(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
-	if _, err := b.Mutate(ctx, r.ID, "test.legacy", func(r *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.legacy", func(r *brokerstate.Record) error {
 		r.TimeoutMinutes = 60
 		return nil
 	}); err != nil {
@@ -44,13 +44,13 @@ func TestBotReviewGetsItsFullWindowAfterLateReport(t *testing.T) {
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
 	deadline := now.Add(pa.WorkDispatcherWaitLimit)
 	now = deadline.Add(-time.Second)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	link, err := b.AssistantStatus(ctx, q.Actor, r.ID)
 	if err != nil || link.Link.State != pa.WorkAwaitingDispatcher || !link.Link.ReviewDeadline.Equal(deadline) {
 		t.Fatalf("late report did not receive its full review window: %+v %v", link, err)
 	}
 	now = deadline
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	link, err = b.AssistantStatus(ctx, q.Actor, r.ID)
 	if err != nil || link.Link.State != pa.WorkCompleted || link.Link.ReviewEndReason != assistantReviewTimeout {
 		t.Fatalf("review did not expire at its own deadline: %+v %v", link, err)
@@ -60,7 +60,7 @@ func TestBotReviewGetsItsFullWindowAfterLateReport(t *testing.T) {
 func TestBotReviewExpiryDoesNotFollowTheWorkerIntoANewRound(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
 	now = now.Add(pa.WorkDispatcherWaitLimit - time.Second)
@@ -69,7 +69,7 @@ func TestBotReviewExpiryDoesNotFollowTheWorkerIntoANewRound(t *testing.T) {
 		t.Fatalf("review could not continue before its deadline: %+v %v", receipt, err)
 	}
 	now = now.Add(2 * time.Second)
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	link, err := b.AssistantStatus(ctx, q.Actor, r.ID)
 	if err != nil || link.Link.State != pa.WorkExecuting || !link.Link.ReviewDeadline.IsZero() {
 		t.Fatalf("previous review deadline followed the resumed worker: %+v %v", link, err)
@@ -91,12 +91,12 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b, ctx, _, q, _ := assistantBrokerFixture(t)
 			if disabled {
-				if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": false}); err != nil {
+				if _, err := nextconfig.Open(b.Ledger.Dir).Set(map[string]any{"bot_work_continuation": false}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}
-			b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+			b.Host.Live = func(context.Context) []session.Session { return []session.Session{worker} }
 			var wakes []pa.WorkLink
 			testBridge(b).OnWorkCompleted = func(_ context.Context, snapshot botsvc.AssistantWorkSnapshot) error {
 				wakes = append(wakes, snapshot.Link)
@@ -107,18 +107,18 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := dispatched.Record.ID
-			_, secret, err := taskdir.LoadCredential(b.Resources.Tasks.Path(id))
+			_, secret, err := taskdir.LoadCredential(b.Ledger.Resources.Tasks.Path(id))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := b.Accept(ctx, id, secret); err != nil {
+			if _, err := b.Ledger.Accept(ctx, id, secret); err != nil {
 				t.Fatal(err)
 			}
-			r, _, err := b.Record(ctx, id)
+			r, _, err := b.Ledger.Record(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			brief, err := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(id), "CHILD.md"))
+			brief, err := os.ReadFile(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "CHILD.md"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,7 +129,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), body, 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(b.Ledger.Resources.Tasks.Path(id), "result.json"), body, 0600); err != nil {
 					t.Fatal(err)
 				}
 				if err := b.Complete(ctx, id, secret); err != nil {
@@ -164,11 +164,11 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 
 func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.WorkRequest) (brokerstate.Record, string, session.Session) {
 	t.Helper()
-	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": true}); err != nil {
+	if _, err := nextconfig.Open(b.Ledger.Dir).Set(map[string]any{"bot_work_continuation": true}); err != nil {
 		t.Fatal(err)
 	}
 	worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}
-	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+	b.Host.Live = func(context.Context) []session.Session { return []session.Session{worker} }
 	if testBridge(b).OnWorkCompleted == nil {
 		testBridge(b).OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error { return nil }
 	}
@@ -176,15 +176,15 @@ func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.Wor
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, secret, err := taskdir.LoadCredential(b.Resources.Tasks.Path(out.Record.ID))
+	_, secret, err := taskdir.LoadCredential(b.Ledger.Resources.Tasks.Path(out.Record.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := b.Accept(ctx, out.Record.ID, secret)
+	r, err := b.Ledger.Accept(ctx, out.Record.ID, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = b.NoteChildConversation(ctx, b.Read(ctx), r)
+	r = b.Dispatch.NoteChildConversation(ctx, b.Beat.Read(ctx), r)
 	if r.ChildConversationID != worker.ConversationID {
 		t.Fatalf("worker was not bound to its conversation: %+v", r)
 	}
@@ -193,7 +193,7 @@ func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.Wor
 
 func sendAssistantRoundReport(t *testing.T, b *Broker, ctx context.Context, r brokerstate.Record, secret string, round int) {
 	t.Helper()
-	dir := b.Resources.Tasks.Path(r.ID)
+	dir := b.Ledger.Resources.Tasks.Path(r.ID)
 	draft, err := json.Marshal(map[string]any{"clawdline_protocol": brokerstate.Protocol, "task_id": r.ID, "status": "success", "summary": "Worker result."})
 	if err != nil {
 		t.Fatal(err)
@@ -251,7 +251,7 @@ func TestBotWorkContinuesOnTheSameWorkerAndSettlesReviewOnce(t *testing.T) {
 		if replay, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Try the other approach.", key); err != nil || !replay.Replayed || len(typed) != round {
 			t.Fatalf("replayed continuation %d: %+v %v, typed %v", round, replay, err, typed)
 		}
-		current, _, err := b.Record(ctx, r.ID)
+		current, _, err := b.Ledger.Record(ctx, r.ID)
 		if err != nil || current.ChildTerminalID != worker.ID || current.Worktree.Path != r.Worktree.Path ||
 			current.Worktree.Branch != r.Worktree.Branch || current.AwaitingDispatcher() {
 			t.Fatalf("dispatch did not reuse its worker and branch: %+v %v", current, err)
@@ -273,14 +273,14 @@ func TestBotWorkContinuesOnTheSameWorkerAndSettlesReviewOnce(t *testing.T) {
 	if link, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, pa.MaxWorkContinuations+1); err != nil || link.State != pa.WorkCompleted {
 		t.Fatalf("settled close replay: %+v %v", link, err)
 	}
-	launcher := b.Launcher.(*recordingLauncher)
+	launcher := b.Host.Launcher.(*recordingLauncher)
 	if len(wakes) != pa.MaxWorkContinuations+1 || len(launcher.closed) != 0 {
 		t.Fatalf("review turns %v, closes %v", wakes, launcher.closed)
 	}
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "After review", "settled"); err != nil {
 		t.Fatalf("message to retained Session: %v", err)
 	}
-	after, _, err := b.Record(ctx, r.ID)
+	after, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil || after.Landing == nil || after.Landing.State != model.LandingPending {
 		t.Fatalf("landing at close: %+v %v", after.Landing, err)
 	}
@@ -294,7 +294,7 @@ func TestBotWorkUnsentCorrectionKeepsTheReportOpen(t *testing.T) {
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue.", "correction"); refusalCode(err) != "work_message_unsent" {
 		t.Fatalf("definite refusal: %v", err)
 	}
-	current, _, err := b.Record(ctx, r.ID)
+	current, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil || !current.AwaitingDispatcher() || current.AssistantReview.Pending != "" || current.ExpectedReportRound() != 1 {
 		t.Fatalf("unsent correction advanced the report: %+v %v", current.AssistantReview, err)
 	}
@@ -326,7 +326,7 @@ func TestBotWorkAnUnknownCorrectionCanBeConfirmedByTheNextReport(t *testing.T) {
 		t.Fatalf("status while delivery is unknown must expose DeliveryUnknown: %+v %v", uncertainStatus.Link, err)
 	}
 	sendAssistantRoundReport(t, b, ctx, r, secret, 2)
-	after, _, err := b.Record(ctx, r.ID)
+	after, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil || calls != 1 || !after.AwaitingDispatcher() || after.AssistantReview.Round != 2 ||
 		after.AssistantReview.Pending != "" || after.AssistantReview.DeliveryUnknown {
 		t.Fatalf("signed round did not confirm the correction: %+v, sends=%d, %v", after.AssistantReview, calls, err)
@@ -347,7 +347,7 @@ func TestBotWorkCloseRequestSettlesWithoutStoppingUnlandedWorker(t *testing.T) {
 			t.Fatalf("review settlement: %+v %v", link, err)
 		}
 	}
-	if closed := b.Launcher.(*recordingLauncher).closed; len(closed) != 0 {
+	if closed := b.Host.Launcher.(*recordingLauncher).closed; len(closed) != 0 {
 		t.Fatalf("settling review stopped an unlanded worker: %v", closed)
 	}
 }
@@ -362,10 +362,10 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := testSQLite(b.Store).Close(); err != nil {
+	if err := testSQLite(b.Ledger.Store).Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := store.Open(b.Dir)
+	reopened, err := store.Open(b.Ledger.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,11 +374,11 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     newTestStoreRepos(reopened),
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
-			Dir:       b.Dir,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Ledger.Resources.Tasks, Git: b.Ledger.Resources.Git},
+			Dir:       b.Ledger.Dir,
 		},
 		Host: brokerstate.SessionHost{
-			Live: b.Live,
+			Live: b.Host.Live,
 		},
 		Bots: &botsvc.Service[brokerstate.Record]{AssistantBridge: &botsvc.AssistantBridgeFuncs{
 			OnWorkCompleted: testBridge(b).OnWorkCompleted,
@@ -388,7 +388,7 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 			},
 		}},
 	})
-	restarted.Pass(ctx)
+	restarted.Beat.Pass(ctx)
 	if latest.State != pa.WorkCompleted || latest.ReviewEndReason != assistantReviewClosed || wakes != 1 {
 		t.Fatalf("terminal update recovery: %+v; review turns %d", latest, wakes)
 	}
@@ -401,10 +401,10 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	}
 	r, secret, worker := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
-	if err := testSQLite(b.Store).Close(); err != nil {
+	if err := testSQLite(b.Ledger.Store).Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := store.Open(b.Dir)
+	reopened, err := store.Open(b.Ledger.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,12 +413,12 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     newTestStoreRepos(reopened),
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
-			Dir:       b.Dir,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Ledger.Resources.Tasks, Git: b.Ledger.Resources.Git},
+			Dir:       b.Ledger.Dir,
 		},
 		Host: brokerstate.SessionHost{
-			Launcher: b.Launcher,
-			Live:     b.Live,
+			Launcher: b.Host.Launcher,
+			Live:     b.Host.Live,
 		},
 		Bots: &botsvc.Service[brokerstate.Record]{AssistantAuthority: b.Bots.AssistantAuthority,
 			AssistantBridge: &botsvc.AssistantBridgeFuncs{
@@ -432,26 +432,26 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 				},
 			}},
 	})
-	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": false}); err != nil {
+	if _, err := nextconfig.Open(b.Ledger.Dir).Set(map[string]any{"bot_work_continuation": false}); err != nil {
 		t.Fatal(err)
 	}
-	restarted.Pass(ctx)
-	restarted.Pass(ctx)
+	restarted.Beat.Pass(ctx)
+	restarted.Beat.Pass(ctx)
 	s, err := restarted.AssistantStatus(ctx, q.Actor, r.ID)
 	if err != nil || s.Link.State != pa.WorkAwaitingDispatcher || reviews != 1 {
 		t.Fatalf("restarted with %+v, reviews = %d, err = %v", s, reviews, err)
 	}
-	restarted.Reading = func(context.Context) session.Inventory {
+	restarted.Beat.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Sources: map[string]bool{"tmux": true}}
 	}
-	restarted.Live = func(context.Context) []session.Session { return nil }
-	restarted.Pass(ctx)
+	restarted.Host.Live = func(context.Context) []session.Session { return nil }
+	restarted.Beat.Pass(ctx)
 	s, err = restarted.AssistantStatus(ctx, q.Actor, r.ID)
 	if err != nil || s.Link.State != pa.WorkCompleted || s.Link.ReviewEndReason != assistantReviewSessionEnded ||
 		s.Link.WorkerSession != worker.ConversationID || s.Link.ReportRound != 1 || reviews != 1 {
 		t.Fatalf("closed worker: %+v, reviews = %d, err = %v", s, reviews, err)
 	}
-	if len(b.Launcher.(*recordingLauncher).closed) != 0 {
+	if len(b.Host.Launcher.(*recordingLauncher).closed) != 0 {
 		t.Fatal("attempted to close a gone terminal")
 	}
 }
@@ -464,7 +464,7 @@ func TestBotWorkReviewDeadlineLeavesTheUnlandedWorkerAndBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
-	inv, err := b.ReadInventory(ctx, r.ProjectDir, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, r.ProjectDir, nil)
 	if err != nil || len(inv.Live) != 1 || inv.Live[0].Branch != r.Worktree.Branch || len(inv.Droppable) != 0 {
 		t.Fatalf("worktree audit while awaiting: %+v %v", inv, err)
 	}
@@ -472,12 +472,12 @@ func TestBotWorkReviewDeadlineLeavesTheUnlandedWorkerAndBranch(t *testing.T) {
 	if err != nil || s.Link.ReviewDeadline.IsZero() {
 		t.Fatalf("report deadline: %+v %v", s, err)
 	}
-	b.Clock = func() time.Time { return s.Link.ReviewDeadline }
-	if p := b.Pass(ctx); p.TimedOut != 1 {
+	b.Ledger.Clock = func() time.Time { return s.Link.ReviewDeadline }
+	if p := b.Beat.Pass(ctx); p.TimedOut != 1 {
 		t.Fatalf("timeout pass: %+v", p)
 	}
-	r, _, err = b.Record(ctx, r.ID)
-	closed := b.Launcher.(*recordingLauncher).closed
+	r, _, err = b.Ledger.Record(ctx, r.ID)
+	closed := b.Host.Launcher.(*recordingLauncher).closed
 	if err != nil || r.State != model.StateSuccess || r.AssistantReview.EndReason != assistantReviewTimeout ||
 		r.Landing == nil || r.Landing.State != model.LandingPending ||
 		len(closed) != 0 {
@@ -486,13 +486,13 @@ func TestBotWorkReviewDeadlineLeavesTheUnlandedWorkerAndBranch(t *testing.T) {
 	if _, err := os.Stat(pending); err != nil {
 		t.Fatal("unlanded worktree was lost:", err)
 	}
-	if exists, known := b.Resources.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
+	if exists, known := b.Ledger.Resources.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
 		t.Fatal("unlanded branch was lost")
 	}
 	if owner, err := b.ResourceService().Owner(ctx, "task", r.ID); err != nil || !owner.Complete || !owner.OutputsSaved {
 		t.Fatalf("cleanup cannot see the saved round report: %+v %v", owner, err)
 	}
-	inv, err = b.ReadInventory(ctx, r.ProjectDir, nil)
+	inv, err = b.Maintenance.ReadInventory(ctx, r.ProjectDir, nil)
 	if err != nil || len(inv.Live) != 0 || len(inv.Unlanded) != 1 || inv.Unlanded[0].Branch != r.Worktree.Branch || len(inv.Droppable) != 0 {
 		t.Fatalf("worktree audit after timeout: %+v %v", inv, err)
 	}
@@ -524,7 +524,7 @@ func TestFinishedBotWorkAcceptsLateCloseDecision(t *testing.T) {
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	dir := b.Resources.Tasks.Path(r.ID)
+	dir := b.Ledger.Resources.Tasks.Path(r.ID)
 	draft, err := json.Marshal(map[string]any{
 		"clawdline_protocol": brokerstate.Protocol, "task_id": r.ID, "status": "success",
 		"summary": "Nothing else to do.", "close": session.ReportClose{Decision: "ready"},
@@ -543,7 +543,7 @@ func TestFinishedBotWorkAcceptsLateCloseDecision(t *testing.T) {
 	}
 	check := func(want string) {
 		t.Helper()
-		got, _, err := b.Record(ctx, r.ID)
+		got, _, err := b.Ledger.Record(ctx, r.ID)
 		if err != nil || got.State != model.StateSuccess || got.Result.ReportRound != 1 ||
 			got.Result.Summary != "Worker result." || got.Result.CloseDecision().Decision != want {
 			t.Fatalf("late close decision did not preserve the settled result: %+v %v", got.Result, err)
@@ -575,7 +575,7 @@ func TestDelayedCloseReportCannotCoverNewBotInput(t *testing.T) {
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	dir := b.Resources.Tasks.Path(r.ID)
+	dir := b.Ledger.Resources.Tasks.Path(r.ID)
 	body := fmt.Sprintf(`{"clawdline_protocol":1,"task_id":%q,"status":"success","summary":"Old ready","close":{"decision":"ready"}}`, r.ID)
 	if err := os.WriteFile(filepath.Join(dir, "report-2.json.tmp"), []byte(body), 0600); err != nil {
 		t.Fatal(err)
@@ -600,7 +600,7 @@ func TestDelayedCloseReportCannotCoverNewBotInput(t *testing.T) {
 	if err := b.AmendWorkerClose(ctx, r.ID, secret, session.ReportClose{Decision: "ready"}, priorRevision); err == nil {
 		t.Fatal("delayed direct report was accepted after new input")
 	}
-	got, _, err := b.Record(ctx, r.ID)
+	got, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil || got.CloseAmendmentRound != 0 || got.WorkInputRevision != 1 ||
 		got.ReportedInputRevision != 0 || got.Result.CloseDecision().Decision == "ready" {
 		t.Fatalf("old receipt changed close eligibility: %+v %v", got.Result, err)

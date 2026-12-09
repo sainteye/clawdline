@@ -39,7 +39,7 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 	sourcePane, receiverPane := "%"+"801", "ttys008"
 	now := time.Now()
 	itemID := dispatchsvc.NewUUID()
-	if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	if err := testSQLite(b.Ledger.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		if err := tx.Items().CreateItem(work.ItemV2{ID: itemID, ProjectID: "rotation-fixture", ProjectPath: project,
 			Kind: work.KindFeature, Title: "換手測試", Phase: work.PhaseImplementing, DeploymentPolicy: work.DeployAgentDecides,
 			OwnerSession: source, CreatedBy: "person", CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}, "person", "{}"); err != nil {
@@ -50,18 +50,18 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	b.Launcher = &openingLauncher{pane: receiverPane}
+	b.Host.Launcher = &openingLauncher{pane: receiverPane}
 	readPackage := false
 	live := []session.Session{{ID: sourcePane, Assistant: session.AssistantCodex, ConversationID: source, State: session.StateIdle},
 		{ID: receiverPane, Assistant: session.AssistantCodex, State: session.StateIdle}}
-	b.Live = func(context.Context) []session.Session { return live }
+	b.Host.Live = func(context.Context) []session.Session { return live }
 	summary := "## Goal\nContinue the rotation fixture.\n## Verified decisions\nKeep provider files and the source Session.\n## Blockers\nNone.\n## Evidence\n" + itemID + "\n## Next step\nRead the transferred item and continue from its current phase.\n"
 	id := dispatchsvc.NewUUID()
 	termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 		if terminal != receiverPane {
 			return nil
 		}
-		packagePath := filepath.Join(b.HandoffRoot(), id, "handoff.md")
+		packagePath := filepath.Join(b.Coordination.HandoffRoot(), id, "handoff.md")
 		if !strings.Contains(text, packagePath) {
 			return fmt.Errorf("receiver was not pointed at its package")
 		}
@@ -96,7 +96,7 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 			return
 		}
 		yes := true
-		h, _, err := b.OpenHandoff(r.Context(), dispatchsvc.HandoffRequest{ID: id, ProjectDir: project, FromSession: source, Assistant: "codex", Plain: &yes, Milestone: &yes, Summary: &summary})
+		h, _, err := b.Coordination.OpenHandoff(r.Context(), dispatchsvc.HandoffRequest{ID: id, ProjectDir: project, FromSession: source, Assistant: "codex", Plain: &yes, Milestone: &yes, Summary: &summary})
 		if err != nil || h.State != brokerstate.HandoffDelivered || !readPackage {
 			fail(fmt.Errorf("handoff not delivered: %+v %v", h, err))
 			return
@@ -105,16 +105,16 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 		for _, s := range live {
 			sessions[s.ID] = s
 		}
-		if b.TendHandoffBoards(ctx, reading{Sessions: sessions}) != 1 {
+		if b.Coordination.TendHandoffBoards(ctx, reading{Sessions: sessions}) != 1 {
 			fail(fmt.Errorf("receiver did not acquire its work"))
 			return
 		}
-		moved, err := testSQLite(b.Store).Work.Items.WorkV2Item(ctx, itemID)
+		moved, err := testSQLite(b.Ledger.Store).Work.Items.WorkV2Item(ctx, itemID)
 		if err != nil || moved.OwnerSession != receiver {
 			fail(fmt.Errorf("wrong Board owner: %v", err))
 			return
 		}
-		h, err = b.HandoffByID(ctx, id)
+		h, err = b.Coordination.HandoffByID(ctx, id)
 		if err != nil || h.Receiver != receiver {
 			fail(fmt.Errorf("receiver binding missing: %v", err))
 			return

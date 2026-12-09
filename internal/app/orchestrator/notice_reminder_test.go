@@ -96,14 +96,14 @@ func (y *typings) all(t *testing.T) []typed {
 // and the full sentence a person reads.
 func whole(b *Broker, r brokerstate.Record, x typed) bool {
 	return x.kind == beatsvc.NoticeKind(r) && x.task == r.ID && x.notice == r.Notice.ID &&
-		x.body == b.FinishedLine(r, r.Notice.ID)
+		x.body == b.Beat.FinishedLine(r, r.Notice.ID)
 }
 
 // reminder answers whether a typed line is a short reminder for r: its ids and
 // the one command, and none of the first notice's sentence.
 func reminder(b *Broker, r brokerstate.Record, x typed) bool {
 	return x.kind == model.ReminderKind && x.task == r.ID && x.notice == r.Notice.ID &&
-		!strings.Contains(x.raw, b.FinishedLine(r, r.Notice.ID)) &&
+		!strings.Contains(x.raw, b.Beat.FinishedLine(r, r.Notice.ID)) &&
 		strings.Contains(x.body, outboxsvc.ShowCommand(r.ID, r.Notice.ID))
 }
 
@@ -121,7 +121,7 @@ func notMissed(t *testing.T, b *Broker, r brokerstate.Record, lines []typed) {
 
 func pumpAt(b *Broker, ctx context.Context, now *time.Time, at time.Time) {
 	*now = at
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 }
 
 // (a) Nothing could be typed for a while — a terminal that refused the bytes.
@@ -130,7 +130,7 @@ func pumpAt(b *Broker, ctx context.Context, now *time.Time, at time.Time) {
 func TestANoticeThatCouldNotBeTypedArrivesWholeWhenItFinallyCan(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	y := &typings{}
 	refusals := 2
 	y.fail = func(string) error {
@@ -150,7 +150,7 @@ func TestANoticeThatCouldNotBeTypedArrivesWholeWhenItFinallyCan(t *testing.T) {
 	if len(lines) != 1 || !whole(b, r, lines[0]) {
 		t.Fatalf("after two refusals the first line on the root's screen is %+v, want the whole notice", lines)
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDelivered || after.Notice.Attempts != 3 || !after.Notice.ObservedAt.IsZero() {
 		t.Fatalf("after the delivery: %+v", after.Notice)
 	}
@@ -164,12 +164,12 @@ func TestADeliveredNoticeIsRemindedNotRetyped(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	start := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
 	now := start
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	y := &typings{}
 	termIO(b).OnType = y.typer()
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000002")
 
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay))
 	lines := y.all(t)
 	if len(lines) != 2 {
@@ -185,7 +185,7 @@ func TestADeliveredNoticeIsRemindedNotRetyped(t *testing.T) {
 		t.Errorf("the reminder is %d characters against the notice's %d", len(lines[1].raw), len(lines[0].raw))
 	}
 	// Typing a reminder is a delivery, not an observation.
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDelivered || !after.Notice.ObservedAt.IsZero() || !after.Notice.AcknowledgedAt.IsZero() ||
 		after.Notice.Attempts != 2 || after.Notice.NextRetryAt.Sub(now) != brokerstate.AckWaitDelay(2) {
 		t.Fatalf("after the reminder: %+v", after.Notice)
@@ -203,15 +203,15 @@ func TestALostAckLeavesTheNoticeOnItsLadder(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	start := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
 	now := start
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	y := &typings{}
 	termIO(b).OnType = y.typer()
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000003")
 
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	// The ACK that would have ended it never reaches the broker; one that names
 	// another notice is refused and changes nothing.
-	if _, err := b.Acknowledge(ctx, r.ID, "ae000000-0000-4000-8000-0000000000ff"); err == nil {
+	if _, err := b.Beat.Acknowledge(ctx, r.ID, "ae000000-0000-4000-8000-0000000000ff"); err == nil {
 		t.Fatal("an ACK for another notice was accepted")
 	}
 	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay))
@@ -223,7 +223,7 @@ func TestALostAckLeavesTheNoticeOnItsLadder(t *testing.T) {
 	if len(lines[1].raw) >= len(lines[0].raw) {
 		t.Errorf("the reminder after a lost ACK is %d characters against the notice's %d", len(lines[1].raw), len(lines[0].raw))
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDelivered || !after.Notice.ObservedAt.IsZero() || after.Notice.Attempts != 3 {
 		t.Fatalf("after a lost ACK: %+v", after.Notice)
 	}
@@ -257,7 +257,7 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 	start := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
 	now := start
 	b, st := open()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	before := &typings{}
 	termIO(b).OnType = before.typer()
 	sent := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000004")
@@ -269,14 +269,14 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 		}
 		return nil
 	}
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
 
 	b, st = open()
 	t.Cleanup(func() { _ = st.Close() })
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	after := &typings{}
 	termIO(b).OnType = after.typer()
 	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay))
@@ -307,11 +307,11 @@ func TestEveryNewNoticeIsTypedWhole(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	start := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
 	now := start
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	y := &typings{}
 	termIO(b).OnType = y.typer()
 	first := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000006")
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	second := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000007")
 	pumpAt(b, ctx, &now, start.Add(time.Second))
 
@@ -332,13 +332,13 @@ func TestRemindersSpendTheSameBudgetAndEndInDeadLetter(t *testing.T) {
 	pushes := watchDeadLetterPushes(b)
 	t.Cleanup(func() { pushes.wait(t, 1) })
 	now := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	y := &typings{}
 	termIO(b).OnType = y.typer()
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000008")
 
 	for i := 0; i < brokerstate.AttemptLimit+4; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(maxAckWait + time.Second)
 	}
 	lines := y.all(t)
@@ -353,7 +353,7 @@ func TestRemindersSpendTheSameBudgetAndEndInDeadLetter(t *testing.T) {
 			t.Fatalf("line %d is not a reminder: %s", i+2, x.raw)
 		}
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDeadLetter || after.Notice.Attempts != brokerstate.AttemptLimit || !after.Notice.ObservedAt.IsZero() {
 		t.Fatalf("after the budget: %+v", after.Notice)
 	}
@@ -396,7 +396,7 @@ func TestTheFirstNoticeAndTheReminderAreShort(t *testing.T) {
 		{"timeout", brokerstate.Record{ID: id, Title: title, State: model.StateTimeout, Notice: n, Claims: []string{"a/"}}, 822, false},
 	}
 	for _, c := range cases {
-		wire, err := b.NoticeWire(context.Background(), c.r)
+		wire, err := b.Beat.NoticeWire(context.Background(), c.r)
 		if err != nil {
 			t.Fatal(err)
 		}

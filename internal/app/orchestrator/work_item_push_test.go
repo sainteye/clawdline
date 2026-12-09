@@ -81,16 +81,16 @@ func TestACompletedWorkItemPushRecordsThePushServiceAnswer(t *testing.T) {
 				}}},
 			},
 		})
-		got := b.Outbox.RunWorkItemCompletedPush(ctx, e)
+		got := b.Ledger.Outbox.RunWorkItemCompletedPush(ctx, e)
 		if got.State != c.state || got.Outcome != c.outcome || len(got.Events) != 1 ||
 			got.Events[0].Kind != "work.item.completed.pushed" {
 			t.Fatalf("sent %d failed %d: %+v", c.sent, c.failed, got)
 		}
 	}
-	if got := New(Config{}).Outbox.RunWorkItemCompletedPush(ctx, e); got.State != ledger.EffectFailed {
+	if got := New(Config{}).Ledger.Outbox.RunWorkItemCompletedPush(ctx, e); got.State != ledger.EffectFailed {
 		t.Fatalf("no push seam: %+v", got)
 	}
-	if got := New(Config{}).Outbox.RunWorkItemCompletedPush(ctx, ledger.Effect{Payload: []byte(`{}`)}); got.State != ledger.EffectFailed {
+	if got := New(Config{}).Ledger.Outbox.RunWorkItemCompletedPush(ctx, ledger.Effect{Payload: []byte(`{}`)}); got.State != ledger.EffectFailed {
 		t.Fatalf("empty effect: %+v", got)
 	}
 }

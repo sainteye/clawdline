@@ -39,7 +39,7 @@ Compare the eight baseline files against the candidate test run.
 // broker leaves it, with its summary in the package directory it chose.
 func storedMilestoneHandoff(t *testing.T, s *Service, broker *orchestrator.Broker, id, title string) brokerstate.Handoff {
 	t.Helper()
-	dir := filepath.Join(broker.HandoffRoot(), id)
+	dir := filepath.Join(broker.Coordination.HandoffRoot(), id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func storedMilestoneHandoff(t *testing.T, s *Service, broker *orchestrator.Broke
 		State: brokerstate.HandoffDelivered, Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}
-	h, err := broker.HandoffByID(t.Context(), id)
+	h, err := broker.Coordination.HandoffByID(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestAnUntitledMilestoneHandoffIsNamedFromItsGoal(t *testing.T) {
 
 	s.NameUntitledHandoff(h)
 
-	got, err := broker.HandoffByID(t.Context(), h.ID)
+	got, err := broker.Coordination.HandoffByID(t.Context(), h.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,10 +126,10 @@ func TestAHandoffTitleIsNeverReplacedAndNamingIsOptIn(t *testing.T) {
 	}
 	titled := storedMilestoneHandoff(t, s, broker, "handoff-titled", "Sender's title")
 	s.NameUntitledHandoff(titled)
-	if got, _ := broker.HandoffByID(t.Context(), titled.ID); got.Title != "Sender's title" || calls.Load() != 0 {
+	if got, _ := broker.Coordination.HandoffByID(t.Context(), titled.ID); got.Title != "Sender's title" || calls.Load() != 0 {
 		t.Fatalf("a sender's title became %q after %d model turns", got.Title, calls.Load())
 	}
-	if _, set, err := broker.NameHandoff(t.Context(), titled.ID, "Later"); err != nil || set {
+	if _, set, err := broker.Coordination.NameHandoff(t.Context(), titled.ID, "Later"); err != nil || set {
 		t.Fatalf("NameHandoff replaced a title: set=%v err=%v", set, err)
 	}
 
@@ -138,7 +138,7 @@ func TestAHandoffTitleIsNeverReplacedAndNamingIsOptIn(t *testing.T) {
 	}
 	untitled := storedMilestoneHandoff(t, s, broker, "handoff-off", "")
 	s.NameUntitledHandoff(untitled)
-	if got, _ := broker.HandoffByID(t.Context(), untitled.ID); got.Title != "" || calls.Load() != 0 {
+	if got, _ := broker.Coordination.HandoffByID(t.Context(), untitled.ID); got.Title != "" || calls.Load() != 0 {
 		t.Fatalf("automatic naming is off, yet the handoff was named %q after %d model turns", got.Title, calls.Load())
 	}
 }

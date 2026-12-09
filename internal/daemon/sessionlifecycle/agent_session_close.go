@@ -235,7 +235,7 @@ func (s *Service) childTaskCloseReasons(ctx context.Context, conversation string
 	if s.runtime.Broker == nil || s.runtime.Store == nil || conversation == "" {
 		return unreadable("child_tasks_unreadable")
 	}
-	records, bad, err := s.runtime.Broker.Records(ctx)
+	records, bad, err := s.runtime.Broker.Ledger.Records(ctx)
 	if err != nil || len(bad) > 0 {
 		return unreadable("child_tasks_unreadable")
 	}
@@ -262,7 +262,7 @@ func (s *Service) childTaskCloseReasons(ctx context.Context, conversation string
 		}
 	}
 	for _, repo := range repos {
-		inv, err := s.runtime.Broker.ReadInventory(ctx, repo, nil)
+		inv, err := s.runtime.Broker.Maintenance.ReadInventory(ctx, repo, nil)
 		if err != nil {
 			return append(out, unreadable("worktrees_unreadable")...)
 		}

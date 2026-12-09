@@ -48,7 +48,7 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 		}
 		row := ledger.BrokerRow{ID: r.ID, Project: r.ProjectDir, Repository: r.Repository, Assistant: r.Assistant,
 			State: string(r.State), CreatedAt: at, UpdatedAt: at, SecretHash: "h", Record: r.Encode()}
-		if err := broker.Store.Events.(*store.Store).Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, n, nil); err != nil {
+		if err := broker.Ledger.Store.Events.(*store.Store).Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, n, nil); err != nil {
 			bm.Fatal(err)
 		}
 	}

@@ -34,7 +34,7 @@ func TestBotNewSitePushOpensItsOwnChat(t *testing.T) {
 	bot := f.get(t, f.local)
 	f.s.executionMachineID = f.key.MachineID
 	destinations := make(chan outboxsvc.PushDestination, 1)
-	f.s.Broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
+	f.s.Broker.Ledger.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnSend: func(ctx context.Context, _, _, session, _ string, dest outboxsvc.PushDestination) (int, int, error) {
 			destinations <- dest
 			return 1, 0, nil

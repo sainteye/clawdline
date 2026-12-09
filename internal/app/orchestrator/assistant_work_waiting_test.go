@@ -43,11 +43,11 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 		SpawnedAt:       now,
 		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}},
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := b.Mutate(ctx, id, "task.spawned", func(r *brokerstate.Record) error {
+		if _, err := b.Ledger.Mutate(ctx, id, "task.spawned", func(r *brokerstate.Record) error {
 			r.AwaitingDialogSince = now
 			return nil
 		}); err != nil {
@@ -71,7 +71,7 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 	if got := wait(1); len(got) != 1 || got[0] != pa.WorkWaitingForPerson {
 		t.Fatalf("host deliveries %v, want one waiting", got)
 	}
-	if _, err := b.Settle(ctx, id, model.StateCancelled, "", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateCancelled, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := wait(2); len(got) != 2 || got[1] != pa.WorkFailed {
@@ -81,8 +81,8 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 
 func TestBotLandingRetriesProjectionWithoutAnotherReview(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	now := b.Now()
-	b.Clock = func() time.Time { return now }
+	now := b.Ledger.Now()
+	b.Ledger.Clock = func() time.Time { return now }
 	id := "b0a10001-0000-4000-8000-000000000002"
 	r := brokerstate.Record{
 		Protocol:        brokerstate.Protocol,
@@ -97,7 +97,7 @@ func TestBotLandingRetriesProjectionWithoutAnotherReview(t *testing.T) {
 		Landing:         &brokerstate.Landing{State: model.LandingPending},
 		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &model.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}},
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.finished"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.finished"); err != nil {
 		t.Fatal(err)
 	}
 	var deliveries, reviews atomic.Int32

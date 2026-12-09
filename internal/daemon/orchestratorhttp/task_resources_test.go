@@ -23,11 +23,11 @@ import (
 func resourceRouter(t *testing.T) (*orchestrator.Broker, http.Handler, string, string) {
 	t.Helper()
 	broker := moduleBroker(t)
-	if err := broker.ResourceService().Enable(broker.Dir); err != nil {
+	if err := broker.ResourceService().Enable(broker.Ledger.Dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = broker.ResourceService().Close() })
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.Events.(*store.Store)}))
+	handler, local, machine := moduleRouter(t, broker.Ledger.Dir, New(Runtime{Broker: broker, Store: broker.Ledger.Store.Events.(*store.Store)}))
 	return broker, handler, local, machine
 }
 
@@ -42,7 +42,7 @@ func TestManagedResourceHTTPRequiresMachineAuthorityAndReviewedPlan(t *testing.T
 	}
 	now := time.Now()
 	owner := taskresources.OwnerState{Owner: taskresource.Owner{Kind: "task", ID: uuid.NewString(), Project: filepath.Dir(output)}, OutputRoot: output, EvidenceDigest: "synthetic accepted completion", Presence: "absent", UsePresence: "absent"}
-	service := b.Resources.Managed
+	service := b.Ledger.Resources.Managed
 	service.Uses = func(context.Context, taskresource.Resource) string { return "absent" }
 	service.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) { return owner, nil }
 	service.FreeSpace = func() (int64, error) { return 1 << 40, nil }
@@ -133,7 +133,7 @@ func TestManagedResourceHTTPRequiresMachineAuthorityAndReviewedPlan(t *testing.T
 func TestResourceAdmissionClientTimeoutDoesNotEraseTheServerRefusal(t *testing.T) {
 	b, h, _, machine := resourceRouter(t)
 	entered, finished := make(chan struct{}), make(chan struct{})
-	b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+	b.Ledger.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 		close(entered)
 		<-c.Done()
 		return taskresource.Usage{}, c.Err()
@@ -165,7 +165,7 @@ func TestResourceAdmissionClientTimeoutDoesNotEraseTheServerRefusal(t *testing.T
 	case <-time.After(3 * time.Second):
 		t.Fatal("cancelled handler did not finish")
 	}
-	events, err := b.Store.Events.LatestEvents(context.Background(), "resource.admission_refused", []string{"resources.admit"})
+	events, err := b.Ledger.Store.Events.LatestEvents(context.Background(), "resource.admission_refused", []string{"resources.admit"})
 	if err != nil || len(events) != 1 {
 		t.Fatal("server decision was lost after client timeout", events, err)
 	}

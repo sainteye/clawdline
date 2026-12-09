@@ -34,17 +34,17 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 		r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 			CreatedAt: time.Now().Add(time.Duration(i) * time.Second), Claims: claims,
 			Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude", Label: "root"}}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	rd := beatsvc.LandingReading{Processes: true, Sessions: []beatsvc.LandingSession{
 		{TerminalID: "%1", Assistant: "claude", ConversationID: rootConversation, WorkState: "working"},
 	}}
-	rows, err := b.PendingLandings(ctx, rd)
+	rows, err := b.Maintenance.PendingLandings(ctx, rd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,15 +67,15 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 	// Control: the same list with one record nobody can decode is not a
 	// shorter list. Read by a broker that has not decoded it before — a
 	// restarted daemon — because this one keeps the rows it has decoded.
-	corrupt(t, b.Dir, newer)
+	corrupt(t, b.Ledger.Dir, newer)
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     b.Store,
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks},
-			Dir:       b.Dir,
+			Store:     b.Ledger.Store,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Ledger.Resources.Tasks},
+			Dir:       b.Ledger.Dir,
 		},
 	})
-	if _, err := restarted.PendingLandings(ctx, rd); refusalCode(err) != "landings_incomplete" {
+	if _, err := restarted.Maintenance.PendingLandings(ctx, rd); refusalCode(err) != "landings_incomplete" {
 		t.Fatalf("an unreadable record: %v, want landings_incomplete", err)
 	}
 }
@@ -136,14 +136,14 @@ func TestARootsNotificationSpendsTheSameHourlyAllowance(t *testing.T) {
 	if len(pushed) != 1 || pushed[0] != "Clawdline: landed|%4|agent-root" {
 		t.Fatalf("pushed %v", pushed)
 	}
-	perTask, perHour, err := testSQLite(b.Store).Tasks.Broker.NotificationCounts(ctx, machineNotifyTask)
+	perTask, perHour, err := testSQLite(b.Ledger.Store).Tasks.Broker.NotificationCounts(ctx, machineNotifyTask)
 	if err != nil || perTask != 1 || perHour != 1 {
 		t.Fatalf("recorded under no task: %d, this hour %d, %v", perTask, perHour, err)
 	}
 
 	// Twenty-nine more from children fill the hour; the root's next is refused.
 	for i := 0; i < notifyHourLimit-1; i++ {
-		if _, _, err := testSQLite(b.Store).Tasks.Broker.RecordNotification(ctx, "e8000009-0000-4000-8000-000000000009", "t", "b"); err != nil {
+		if _, _, err := testSQLite(b.Ledger.Store).Tasks.Broker.RecordNotification(ctx, "e8000009-0000-4000-8000-000000000009", "t", "b"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -159,7 +159,7 @@ func TestARootsNotificationSpendsTheSameHourlyAllowance(t *testing.T) {
 	id := "e800000a-0000-4000-8000-00000000000a"
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}, Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.AgentNotify(ctx, id, "s", "t", "b"); refusalCode(err) != "agent_notify_disabled" {

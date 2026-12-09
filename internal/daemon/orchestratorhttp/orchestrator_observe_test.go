@@ -72,7 +72,7 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		b.Run(ctx, 20*time.Millisecond, nil)
+		b.Beat.Run(ctx, 20*time.Millisecond, nil)
 	}()
 	defer func() {
 		cancel()

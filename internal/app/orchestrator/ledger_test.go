@@ -50,12 +50,12 @@ func TestAFutureUpdatedAtDoesNotKeepTheLedgerOnFullScans(t *testing.T) {
 			Store: repos,
 		},
 	})
-	if _, _, err := b.Records(ctx); err != nil {
+	if _, _, err := b.Ledger.Records(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"honest-1", "honest-2", "honest-3"} {
 		create(id, time.Now())
-		rows, unreadable, err := b.Records(ctx)
+		rows, unreadable, err := b.Ledger.Records(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}

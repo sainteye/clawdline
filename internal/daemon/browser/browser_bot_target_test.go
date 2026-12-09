@@ -125,7 +125,7 @@ func newBotTargetFixture(t *testing.T) *botTargetFixture {
 	}
 	var ids atomic.Int64
 	botHost, err := projectassistanthost.New(t.Context(), projectassistanthost.Options{
-		Database: broker.Store.Events.(*store.Store).ProjectAssistantDatabase(), Reader: broker.Store.Events.(*store.Store).ProjectAssistantReader(),
+		Database: broker.Ledger.Store.Events.(*store.Store).ProjectAssistantDatabase(), Reader: broker.Ledger.Store.Events.(*store.Store).ProjectAssistantReader(),
 		MachineID: f.key.MachineID, Broker: broker, Projects: projects, Clock: time.Now,
 		ID:        func() string { return "browser-fixture-" + strconv.FormatInt(ids.Add(1), 10) },
 		Authority: authority, Source: source, Limits: app.RuntimeLimits{MaxBots: 4, CleanupTimeout: time.Second},
@@ -525,7 +525,7 @@ func TestABotsNewSiteNoticeNamesTheBotNotASession(t *testing.T) {
 	}
 	type pushed struct{ title, body, terminal string }
 	got := make(chan pushed, 8)
-	f.s.broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
+	f.s.broker.Ledger.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPush: func(_ context.Context, title, body, terminal, _ string) (int, int, error) {
 			got <- pushed{title, body, terminal}
 			return 1, 0, nil

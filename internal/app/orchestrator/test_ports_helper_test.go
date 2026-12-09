@@ -63,51 +63,51 @@ func testProcessPort() *brokerstate.ProcessPortFuncs {
 }
 
 func (b *Broker) testSquad() *brokerstate.SquadPortFuncs {
-	if f, ok := b.Squad.(*brokerstate.SquadPortFuncs); ok && f != nil {
+	if f, ok := b.Dispatch.Squad.(*brokerstate.SquadPortFuncs); ok && f != nil {
 		return f
 	}
 	f := &brokerstate.SquadPortFuncs{SquadLaunchFiles: squadfiles.Publisher{}}
-	b.Squad = f
+	b.Dispatch.Squad = f
 	return f
 }
 
 func (b *Broker) testNotifications() *brokerstate.NotificationPortFuncs {
-	if f, ok := b.Outbox.Notifications.(*brokerstate.NotificationPortFuncs); ok && f != nil {
+	if f, ok := b.Ledger.Outbox.Notifications.(*brokerstate.NotificationPortFuncs); ok && f != nil {
 		return f
 	}
 	f := &brokerstate.NotificationPortFuncs{}
-	b.Outbox.Notifications = f
+	b.Ledger.Outbox.Notifications = f
 	return f
 }
 
 func (b *Broker) testSessions() *brokerstate.SessionObserverPortFuncs {
-	if f, ok := b.Sessions.(*brokerstate.SessionObserverPortFuncs); ok && f != nil {
+	if f, ok := b.Host.Sessions.(*brokerstate.SessionObserverPortFuncs); ok && f != nil {
 		return f
 	}
 	f := &brokerstate.SessionObserverPortFuncs{}
-	b.Sessions = f
+	b.Host.Sessions = f
 	return f
 }
 
 func (b *Broker) testSettings() *brokerstate.SettingsPolicyPortFuncs {
-	if f, ok := b.Settings.(*brokerstate.SettingsPolicyPortFuncs); ok && f != nil {
+	if f, ok := b.Host.Settings.(*brokerstate.SettingsPolicyPortFuncs); ok && f != nil {
 		return f
 	}
 	var f *brokerstate.SettingsPolicyPortFuncs
-	if b.Dir != "" {
-		f = testSettingsFromDir(b.Dir)
+	if b.Ledger.Dir != "" {
+		f = testSettingsFromDir(b.Ledger.Dir)
 	} else {
 		f = &brokerstate.SettingsPolicyPortFuncs{}
 	}
-	b.Settings = f
+	b.Host.Settings = f
 	return f
 }
 
 func (b *Broker) testProcesses() *brokerstate.ProcessPortFuncs {
-	if f, ok := b.Processes.(*brokerstate.ProcessPortFuncs); ok && f != nil {
+	if f, ok := b.Host.Processes.(*brokerstate.ProcessPortFuncs); ok && f != nil {
 		return f
 	}
 	f := testProcessPort()
-	b.Processes = f
+	b.Host.Processes = f
 	return f
 }

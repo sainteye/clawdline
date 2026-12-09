@@ -48,7 +48,7 @@ func waitFor(t *testing.T, limit time.Duration, what string, cond func() bool) {
 // whole time" in a different shape.
 func TestAPanickingBeatIsRecoveredCountedAndRecorded(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Fault = func(pass int64) {
+	b.Beat.Fault = func(pass int64) {
 		if pass == 2 {
 			panic("boom")
 		}
@@ -56,23 +56,23 @@ func TestAPanickingBeatIsRecoveredCountedAndRecorded(t *testing.T) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan struct{})
-	go func() { b.Run(ctx, 10*time.Millisecond, nil); close(done) }()
+	go func() { b.Beat.Run(ctx, 10*time.Millisecond, nil); close(done) }()
 	waitFor(t, 5*time.Second, "a restart and passes after it", func() bool {
-		r := b.Beat()
+		r := b.Beat.Beat()
 		return r.Restarts == 1 && r.Passes >= 5
 	})
-	report := b.Beat()
+	report := b.Beat.Beat()
 	if len(report.Panics) != 1 || report.Panics[0].Value != "boom" || report.Panics[0].Pass != 2 {
 		t.Fatalf("the panic was not kept as it happened: %+v", report.Panics)
 	}
 	if report.InPass && report.Overlaps > 0 {
 		t.Errorf("the abandoned pass was counted as an overlap: %+v", report)
 	}
-	n, err := testSQLite(b.Store).EventCount(ctx, "broker.beat.panicked")
+	n, err := testSQLite(b.Ledger.Store).EventCount(ctx, "broker.beat.panicked")
 	if err != nil || n != 1 {
 		t.Fatalf("broker.beat.panicked events = %d (err %v), want exactly 1", n, err)
 	}
-	if stalled, _ := b.Stalled(); stalled {
+	if stalled, _ := b.Beat.Stalled(); stalled {
 		t.Error("a beat that recovered is still reported stalled")
 	}
 	cancel()
@@ -85,7 +85,7 @@ func TestAStalledBeatIsReportedAndNotDoubled(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	b.Fault = func(pass int64) {
+	b.Beat.Fault = func(pass int64) {
 		if pass == 3 {
 			<-release
 		}
@@ -93,16 +93,16 @@ func TestAStalledBeatIsReportedAndNotDoubled(t *testing.T) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	tick := 50 * time.Millisecond
-	go b.Run(ctx, tick, nil)
-	waitFor(t, 2*time.Second, "the third pass to begin", func() bool { return b.Beat().Passes >= 3 })
-	if stalled, _ := b.Stalled(); stalled {
+	go b.Beat.Run(ctx, tick, nil)
+	waitFor(t, 2*time.Second, "the third pass to begin", func() bool { return b.Beat.Beat().Passes >= 3 })
+	if stalled, _ := b.Beat.Stalled(); stalled {
 		t.Fatal("stalled the moment the pass began; the alarm has no grace")
 	}
 	waitFor(t, 2*time.Second, "the stall to be reported", func() bool {
-		stalled, _ := b.Stalled()
+		stalled, _ := b.Beat.Stalled()
 		return stalled
 	})
-	report := b.Beat()
+	report := b.Beat.Beat()
 	if report.Restarts != 0 || report.Passes != 3 || !report.InPass {
 		t.Fatalf("a hung pass was restarted or doubled: %+v", report)
 	}
@@ -115,25 +115,25 @@ func TestAStalledBeatIsReportedAndNotDoubled(t *testing.T) {
 func TestABeatThatExitsIsRestarted(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	var once sync.Once
-	b.Fault = func(pass int64) {
+	b.Beat.Fault = func(pass int64) {
 		once.Do(func() { exitGoroutine() })
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	// The beat must have stopped writing before TempDir removes its store.
 	done := make(chan struct{})
 	defer func() { cancel(); <-done }()
-	go func() { b.Run(ctx, 10*time.Millisecond, nil); close(done) }()
+	go func() { b.Beat.Run(ctx, 10*time.Millisecond, nil); close(done) }()
 	waitFor(t, 5*time.Second, "a restart after the exit", func() bool {
-		r := b.Beat()
+		r := b.Beat.Beat()
 		return r.Restarts == 1 && r.Passes >= 3
 	})
-	if n, _ := testSQLite(b.Store).EventCount(ctx, "broker.beat.exited"); n != 1 {
+	if n, _ := testSQLite(b.Ledger.Store).EventCount(ctx, "broker.beat.exited"); n != 1 {
 		t.Errorf("broker.beat.exited events = %d, want 1", n)
 	}
-	if n, _ := testSQLite(b.Store).EventCount(ctx, "broker.beat.panicked"); n != 0 {
+	if n, _ := testSQLite(b.Ledger.Store).EventCount(ctx, "broker.beat.panicked"); n != 0 {
 		t.Errorf("an exit was recorded as %d panic(s)", n)
 	}
-	if len(b.Beat().Panics) != 0 {
+	if len(b.Beat.Beat().Panics) != 0 {
 		t.Error("an exit is listed among the panics")
 	}
 }
@@ -151,11 +151,11 @@ func fiveBriefed(t *testing.T, b *Broker, ctx context.Context) []brokerstate.Rec
 	} {
 		r := brokerstate.Record{
 			Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
-			CreatedAt: b.Now(), Claims: []string{}, TimeoutMinutes: 240,
+			CreatedAt: b.Ledger.Now(), Claims: []string{}, TimeoutMinutes: 240,
 			ChildTerminalID: "%" + string(rune('a'+i)),
 			Root:            &model.RootRef{SessionID: rootConversation, Assistant: "claude"},
 		}
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, r)
@@ -171,10 +171,10 @@ func fiveBriefed(t *testing.T, b *Broker, ctx context.Context) []brokerstate.Rec
 func TestObservationsAreNotWritten(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	tasks := fiveBriefed(t, b, ctx)
 	flip := false
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		inv := session.Inventory{Complete: true, Sessions: []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 		}}
@@ -189,7 +189,7 @@ func TestObservationsAreNotWritten(t *testing.T) {
 		}
 		return inv
 	}
-	dir := b.Resources.Tasks.Path(tasks[0].ID)
+	dir := b.Ledger.Resources.Tasks.Path(tasks[0].ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -198,31 +198,31 @@ func TestObservationsAreNotWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first := b.Pass(ctx)
+	first := b.Beat.Pass(ctx)
 	if first.Notes != 1 {
 		t.Fatalf("the first pass took %d notes, want the one progress.json", first.Notes)
 	}
-	writes := testSQLite(b.Store).Stats().Writes
-	changes := testSQLite(b.Store).Health(ctx).Changes
-	events, _ := testSQLite(b.Store).EventCount(ctx, "")
-	generation := b.Observed().Generation
+	writes := testSQLite(b.Ledger.Store).Stats().Writes
+	changes := testSQLite(b.Ledger.Store).Health(ctx).Changes
+	events, _ := testSQLite(b.Ledger.Store).EventCount(ctx, "")
+	generation := b.Beat.Observed().Generation
 
 	for i := 0; i < 100; i++ {
 		flip = !flip
 		now = now.Add(5 * time.Second)
-		b.Pass(ctx)
+		b.Beat.Pass(ctx)
 	}
 
-	if got := testSQLite(b.Store).Stats().Writes; got != writes {
+	if got := testSQLite(b.Ledger.Store).Stats().Writes; got != writes {
 		t.Errorf("observation-only passes committed %d write(s)", got-writes)
 	}
-	if got := testSQLite(b.Store).Health(ctx).Changes; got != changes {
+	if got := testSQLite(b.Ledger.Store).Health(ctx).Changes; got != changes {
 		t.Errorf("observation-only passes changed %d row(s)", got-changes)
 	}
-	if got, _ := testSQLite(b.Store).EventCount(ctx, ""); got != events {
+	if got, _ := testSQLite(b.Ledger.Store).EventCount(ctx, ""); got != events {
 		t.Errorf("observation-only passes appended %d event(s)", got-events)
 	}
-	seen := b.Observed()
+	seen := b.Beat.Observed()
 	if seen.Generation != generation+100 {
 		t.Errorf("generation moved %d, want 100: the passes did not observe", seen.Generation-generation)
 	}
@@ -241,10 +241,10 @@ func TestObservationsAreNotWritten(t *testing.T) {
 func TestAMissingExecutorIsOneEventAndNoRecordWrite(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	tasks := fiveBriefed(t, b, ctx)
 	present, complete := true, true
-	b.Reading = func(context.Context) session.Inventory {
+	b.Beat.Reading = func(context.Context) session.Inventory {
 		inv := session.Inventory{Complete: complete, Sessions: []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 		}}
@@ -256,36 +256,36 @@ func TestAMissingExecutorIsOneEventAndNoRecordWrite(t *testing.T) {
 		}
 		return inv
 	}
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 	present = false
 	complete = false
 	now = now.Add(2 * time.Minute)
-	b.Pass(ctx)
-	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != beatsvc.ExecutorObserved {
+	b.Beat.Pass(ctx)
+	if e, _ := b.Beat.ExecutorOf(tasks[0].ID); e.Status != beatsvc.ExecutorObserved {
 		t.Fatalf("an incomplete reading decided %q", e.Status)
 	}
 	complete = true
-	b.Pass(ctx)
-	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != beatsvc.ExecutorNotSeen {
+	b.Beat.Pass(ctx)
+	if e, _ := b.Beat.ExecutorOf(tasks[0].ID); e.Status != beatsvc.ExecutorNotSeen {
 		t.Fatalf("one complete reading without it gave %q, want not_seen", e.Status)
 	}
-	writes := testSQLite(b.Store).Stats().Writes
+	writes := testSQLite(b.Ledger.Store).Stats().Writes
 	now = now.Add(61 * time.Second)
-	b.Pass(ctx)
-	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != beatsvc.ExecutorMissing {
+	b.Beat.Pass(ctx)
+	if e, _ := b.Beat.ExecutorOf(tasks[0].ID); e.Status != beatsvc.ExecutorMissing {
 		t.Fatalf("two complete readings a minute apart gave %q", e.Status)
 	}
 	for i := 0; i < 10; i++ {
 		now = now.Add(5 * time.Second)
-		b.Pass(ctx)
+		b.Beat.Pass(ctx)
 	}
-	if n, _ := testSQLite(b.Store).EventCount(ctx, "task.executor."+beatsvc.ExecutorMissing); n != 1 {
+	if n, _ := testSQLite(b.Ledger.Store).EventCount(ctx, "task.executor."+beatsvc.ExecutorMissing); n != 1 {
 		t.Errorf("executor_missing events = %d, want 1", n)
 	}
-	if got := testSQLite(b.Store).Stats().Writes - writes; got != 1 {
+	if got := testSQLite(b.Ledger.Store).Stats().Writes - writes; got != 1 {
 		t.Errorf("reaching and holding executor_missing cost %d writes, want the one event", got)
 	}
-	after, _, _ := b.Record(ctx, tasks[0].ID)
+	after, _, _ := b.Ledger.Record(ctx, tasks[0].ID)
 	if after.State != model.StateBriefed {
 		t.Errorf("an observation settled the task: %q", after.State)
 	}
@@ -328,23 +328,23 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	id := "b1111111-1111-4111-8111-111111111111"
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: now, Claims: []string{}, Root: &model.RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.Save(context.Background(), r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(context.Background(), r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
 	rootHere = false
-	settled, err := b.Settle(ctx, id, model.StateSuccess, "done", nil)
+	settled, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil)
 	if err != nil || settled.Notice == nil {
 		t.Fatalf("settle: %v %+v", err, settled.Notice)
 	}
 	for i := 0; i < 3; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(time.Minute)
 	}
 	if len(typed) != 0 {
 		t.Fatalf("typed %v while the root was gone", typed)
 	}
-	mid, _, _ := b.Record(ctx, id)
+	mid, _, _ := b.Ledger.Record(ctx, id)
 	if mid.Notice.Attempts != 3 || mid.Notice.LastError == nil || mid.Notice.LastError.Code != "root_missing" {
 		t.Fatalf("a missing root was not recorded as three root_missing attempts: %+v", mid.Notice)
 	}
@@ -372,25 +372,25 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	rootHere, rootTab = true, "%7"
 	now = now.Add(5 * time.Minute)
 	for i := 0; i < 4; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(time.Second)
 	}
 	if typed["%7"] != 1 || len(typed) != 1 {
 		t.Fatalf("typed %v after the root came back, want exactly once into %%7", typed)
 	}
-	delivered, _, _ := b.Record(ctx, id)
+	delivered, _, _ := b.Ledger.Record(ctx, id)
 	if delivered.Notice.State != model.NoticeDelivered || delivered.Notice.Recipient != "%7" ||
 		delivered.Notice.ID != settled.Notice.ID {
 		t.Fatalf("after delivery the notice is %+v", delivered.Notice)
 	}
-	if changed, err := b.Acknowledge(ctx, id, settled.Notice.ID); err != nil || !changed {
+	if changed, err := b.Beat.Acknowledge(ctx, id, settled.Notice.ID); err != nil || !changed {
 		t.Fatalf("ack: changed=%v err=%v", changed, err)
 	}
-	if changed, err := b.Acknowledge(ctx, id, settled.Notice.ID); err != nil || changed {
+	if changed, err := b.Beat.Acknowledge(ctx, id, settled.Notice.ID); err != nil || changed {
 		t.Fatalf("a second ack changed something: changed=%v err=%v", changed, err)
 	}
 	now = now.Add(time.Hour)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if typed["%7"] != 1 {
 		t.Fatalf("typed %d times in all; an acknowledged notice was sent again", typed["%7"])
 	}
@@ -409,14 +409,14 @@ func TestTheLastFailedAttemptDeadLetters(t *testing.T) {
 	t.Cleanup(func() { pushes.wait(t, 1) })
 
 	now := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
-	b.Clock = func() time.Time { return now }
-	b.Live = func(context.Context) []session.Session { return nil }
+	b.Ledger.Clock = func() time.Time { return now }
+	b.Host.Live = func(context.Context) []session.Session { return nil }
 	r := finished(t, b, ctx, "c1111111-1111-4111-8111-111111111111")
 	for i := 0; i < brokerstate.AttemptLimit; i++ {
-		b.PumpNotices(ctx)
+		b.Beat.PumpNotices(ctx)
 		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticeDeadLetter || after.Notice.Attempts != brokerstate.AttemptLimit {
 		t.Fatalf("after %d failures the notice is %+v", brokerstate.AttemptLimit, after.Notice)
 	}
@@ -428,14 +428,14 @@ func TestTheLastFailedAttemptDeadLetters(t *testing.T) {
 func TestARecordRewriteCannotMoveANotice(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	r := finished(t, b, ctx, "d1111111-1111-4111-8111-111111111111")
-	_, err := b.Mutate(ctx, r.ID, "task.test", func(now *brokerstate.Record) error {
+	_, err := b.Ledger.Mutate(ctx, r.ID, "task.test", func(now *brokerstate.Record) error {
 		now.Notice.State = model.NoticeAcknowledged
 		return nil
 	})
 	if !errors.Is(err, errNoticeOutsideLedger) {
 		t.Fatalf("a rewrite that moved a notice was accepted (err=%v)", err)
 	}
-	after, _, _ := b.Record(ctx, r.ID)
+	after, _, _ := b.Ledger.Record(ctx, r.ID)
 	if after.Notice.State != model.NoticePending {
 		t.Errorf("notice is %q", after.Notice.State)
 	}
@@ -483,7 +483,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 		},
 	})
 	ctx := context.Background()
-	r, _, err := b.Record(ctx, id)
+	r, _, err := b.Ledger.Record(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +497,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 	if _, still := fields["notice"]; still {
 		t.Error("the notice is still inside the record")
 	}
-	if changed, err := b.Acknowledge(ctx, id, "0a1b2c3d-0000-4000-a000-000000000001"); err != nil || !changed {
+	if changed, err := b.Beat.Acknowledge(ctx, id, "0a1b2c3d-0000-4000-a000-000000000001"); err != nil || !changed {
 		t.Fatalf("the ACK for a migrated notice: changed=%v err=%v", changed, err)
 	}
 }
@@ -509,15 +509,15 @@ func TestAnAcceptedNoteReachesTheStream(t *testing.T) {
 	id := "f1111111-1111-4111-8111-111111111111"
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	notes, cancel := b.SubscribeProgress()
+	notes, cancel := b.Beat.SubscribeProgress()
 	defer cancel()
-	if _, err := b.Progress(ctx, id, "s", "halfway"); err != nil {
+	if _, err := b.Ledger.Progress(ctx, id, "s", "halfway"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Progress(ctx, id, "s", "halfway"); err != nil {
+	if _, err := b.Ledger.Progress(ctx, id, "s", "halfway"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -533,7 +533,7 @@ func TestAnAcceptedNoteReachesTheStream(t *testing.T) {
 		t.Fatalf("a repeated sentence was streamed again: %+v", n)
 	default:
 	}
-	recent, err := b.RecentProgress(ctx)
+	recent, err := b.Beat.RecentProgress(ctx)
 	if err != nil || len(recent) != 1 {
 		t.Fatalf("recent = %v (err %v)", recent, err)
 	}

@@ -55,7 +55,7 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 			},
 		}
 		f.o.Projects = resolver
-		f.o.Broker.Live = func(context.Context) []session.Session {
+		f.o.Broker.Host.Live = func(context.Context) []session.Session {
 			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conv"}}
 		}
 	})
@@ -125,11 +125,11 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 	})
 
 	waitHostChildOpening(t, n.f.o.Broker, link2.TaskID)
-	_, secret, err := taskdir.LoadCredential(n.f.o.Broker.Resources.Tasks.Path(link2.TaskID))
+	_, secret, err := taskdir.LoadCredential(n.f.o.Broker.Ledger.Resources.Tasks.Path(link2.TaskID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.f.o.Broker.Accept(t.Context(), link2.TaskID, secret); err != nil {
+	if _, err := n.f.o.Broker.Ledger.Accept(t.Context(), link2.TaskID, secret); err != nil {
 		t.Fatal(err)
 	}
 	reportBotWorkRound(t, n.f.o.Broker, link2.TaskID, "All checks passed.", 1)

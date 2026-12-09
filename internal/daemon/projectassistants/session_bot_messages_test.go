@@ -73,7 +73,7 @@ func TestSessionBotMessagesUseTheBotsChatAndReceipt(t *testing.T) {
 	}
 	fixture := core.Inventory{Process: fixedInventory{session.Inventory{Sessions: []session.Session{sender}, Complete: true, Provenance: "ps"}}}
 	f.s.FreshReading = fixture.Read
-	f.s.Broker.Sessions = brokerstate.SessionObserverPortFuncs{
+	f.s.Broker.Host.Sessions = brokerstate.SessionObserverPortFuncs{
 		OnMessageSourceLabel: func(row session.Session) string {
 			if row.ConversationID == sender.ConversationID {
 				return sender.Label

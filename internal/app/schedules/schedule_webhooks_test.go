@@ -102,7 +102,7 @@ func TestInvestigationEvidenceIsDurableBeforeAcceptanceAndReportSurvivesReceiptR
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, _, err := f.b.Record(ctx, row.TaskID)
+	record, _, err := f.b.Ledger.Record(ctx, row.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +127,8 @@ func TestInvestigationEvidenceIsDurableBeforeAcceptanceAndReportSurvivesReceiptR
 	if err := os.WriteFile(resultPath, wrong, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.b.Pass(ctx)
-	held, _, _ := f.b.Record(ctx, row.TaskID)
+	f.b.Beat.Pass(ctx)
+	held, _, _ := f.b.Ledger.Record(ctx, row.TaskID)
 	if held.Result != nil {
 		t.Fatal("accepted another investigation's report")
 	}
@@ -136,16 +136,16 @@ func TestInvestigationEvidenceIsDurableBeforeAcceptanceAndReportSurvivesReceiptR
 	result["task_secret"] = strings.Repeat("0", 64)
 	wrong, _ = json.Marshal(result)
 	_ = os.WriteFile(resultPath, wrong, 0o600)
-	f.b.Pass(ctx)
-	held, _, _ = f.b.Record(ctx, row.TaskID)
+	f.b.Beat.Pass(ctx)
+	held, _, _ = f.b.Ledger.Record(ctx, row.TaskID)
 	if held.Result != nil {
 		t.Fatal("accepted wrong secret")
 	}
 	result["task_secret"] = secret
 	correct, _ := json.Marshal(result)
 	_ = os.WriteFile(resultPath, correct, 0o600)
-	f.b.Pass(ctx)
-	held, _, err = f.b.Record(ctx, row.TaskID)
+	f.b.Beat.Pass(ctx)
+	held, _, err = f.b.Ledger.Record(ctx, row.TaskID)
 	if err != nil || held.Result == nil || len(held.Result.InvestigationReport) == 0 {
 		t.Fatal("authenticated report was not collected")
 	}
@@ -324,10 +324,10 @@ func TestInvestigationLeaseExpiryAndEvidenceDiskFailureNeverLaunch(t *testing.T)
 						if err != nil {
 							t.Fatal(err)
 						}
-						if err := os.MkdirAll(filepath.Dir(f.b.Resources.Tasks.Path(row.TaskID)), 0o700); err != nil {
+						if err := os.MkdirAll(filepath.Dir(f.b.Ledger.Resources.Tasks.Path(row.TaskID)), 0o700); err != nil {
 							t.Fatal(err)
 						}
-						if err := os.WriteFile(f.b.Resources.Tasks.Path(row.TaskID), []byte("injected filesystem obstruction"), 0o600); err != nil {
+						if err := os.WriteFile(f.b.Ledger.Resources.Tasks.Path(row.TaskID), []byte("injected filesystem obstruction"), 0o600); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -459,7 +459,7 @@ func webhookFixture(t *testing.T, when map[string]any, enabled bool) (*w4Fixture
 	if err := schedulestore.New(f.st.DB()).BindScheduleWebhook(context.Background(), hook, id, "", f.at()); err != nil {
 		t.Fatal(err)
 	}
-	counting := &countingBroker{inner: f.b}
+	counting := &countingBroker{inner: f.b.Dispatch}
 	f.book.Broker = counting
 	identity := schedulewebhook.Identity{AccountID: "acct_test", MachineID: "mac_test"}
 	cloud := &webhookCloudFake{}

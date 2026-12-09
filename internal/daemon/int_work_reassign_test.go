@@ -45,7 +45,7 @@ func intWorkReassignServer(t *testing.T) (*intWorkFixture, *intWorkTwoPanes, app
 	two := &intWorkTwoPanes{intWorkPane: p, other: session.Session{ID: "%5", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		CWD: p.s.CWD, ConversationID: "10000000-0000-4000-8000-000000000005", State: session.StateIdle}}
 	hosts := []ports.TerminalHost{two}
-	dir := s.broker.Dir
+	dir := s.broker.Ledger.Dir
 	s.ConfigureInventory(app.Inventory{Terminals: hosts, Screen: two})
 	*s.broker = *orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{

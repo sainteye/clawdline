@@ -19,8 +19,8 @@ func TestHostWorkerReminderWakesBotAndWorkStatusObservesLiveSession(t *testing.T
 	now := time.Date(2026, 12, 2, 11, 5, 0, 0, time.UTC)
 	n := startNative(t, func(f *hostFixture) {
 		b := f.o.Broker
-		b.Clock = func() time.Time { return now }
-		b.Reading = func(context.Context) session.Inventory {
+		b.Ledger.Clock = func() time.Time { return now }
+		b.Beat.Reading = func(context.Context) session.Inventory {
 			return session.Inventory{
 				Complete:   true,
 				Provenance: "tmux",
@@ -35,23 +35,23 @@ func TestHostWorkerReminderWakesBotAndWorkStatusObservesLiveSession(t *testing.T
 				}},
 			}
 		}
-		b.Sessions = brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string {
+		b.Host.Sessions = brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string {
 			return "Finished edits but did not run task finish."
 		}}
 	})
 	ctx, b := t.Context(), n.f.o.Broker
 	link := dispatchUnrequested(t, n, "worker-reminder-dispatch")
-	dir := b.Resources.Tasks.Path(link.TaskID)
+	dir := b.Ledger.Resources.Tasks.Path(link.TaskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Accept(ctx, link.TaskID, secret); err != nil {
+	if _, err := b.Ledger.Accept(ctx, link.TaskID, secret); err != nil {
 		t.Fatal(err)
 	}
-	b.Pass(ctx)
+	b.Beat.Pass(ctx)
 
-	r, _, err := b.Record(ctx, link.TaskID)
+	r, _, err := b.Ledger.Record(ctx, link.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}

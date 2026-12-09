@@ -23,22 +23,22 @@ import (
 // count is not part of any returned row or inventory receipt.
 func TestInventoryDoesNotCountHiddenSettledCommits(t *testing.T) {
 	b, ctx, repo := archivedInventory(t, 8)
-	records, _, err := b.Records(ctx)
+	records, _, err := b.Ledger.Records(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range records {
 		r.Worktree.Branch = "removed-delivery"
-		if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	trace := filepath.Join(t.TempDir(), "trace.jsonl")
 	t.Setenv("GIT_TRACE2_EVENT", trace)
-	inv, err := b.ReadInventory(ctx, repo, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestInventoryRetainsCommitBasedAdvice(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, ctx, repo := archivedInventory(t, 1)
-			records, _, err := b.Records(ctx)
+			records, _, err := b.Ledger.Records(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,12 +89,12 @@ func TestInventoryRetainsCommitBasedAdvice(t *testing.T) {
 			}
 			r.ChildTerminalID = "%77"
 			r.ChildBackend = "tmux"
-			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(testSQLite(b.Ledger.Store).DB()).MarkReclaim(ctx, ledger.Reclaim{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Outcome: resourcesvc.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
-			b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})
+			b.Maintenance.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})
 			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
-			row := b.Row(ctx, r, time.Now(), b.OccupancySnapshot(ctx))
+			row := b.Maintenance.Row(ctx, r, time.Now(), b.Maintenance.OccupancySnapshot(ctx))
 			if row.Do != tc.wantDo || row.Why != tc.wantWhy {
 				t.Fatalf("do=%s why=%q want %s %q repo=%s", row.Do, row.Why, tc.wantDo, tc.wantWhy, repo)
 			}

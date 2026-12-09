@@ -16,7 +16,7 @@ func TestBrowserReminderIsDurableIdempotentAndDoesNotEnableUse(t *testing.T) {
 	s := newTestBrowser(t)
 	live := session.Session{ID: "pane-target", Backend: session.BackendTmux, Assistant: session.AssistantClaude, ConversationID: conversation, State: session.StateWorking}
 	broker := browserTestBroker(t, s.cfg.Dir, live)
-	s.BindRuntime(Runtime{Broker: broker, Store: broker.Store.Events.(*store.Store)})
+	s.BindRuntime(Runtime{Broker: broker, Store: broker.Ledger.Store.Events.(*store.Store)})
 	f := newBrowserFixture(t, s)
 	path := "/v1/browser/reminder"
 	body := `{"conversation":"` + conversation + `"}`

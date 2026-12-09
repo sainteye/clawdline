@@ -165,7 +165,7 @@ func newComputerFixture(t *testing.T) *computerFixture {
 	}
 	p := &pane{s: live}
 	s := paneService(t, p)
-	s.Broker.Live = func(context.Context) []session.Session {
+	s.Broker.Host.Live = func(context.Context) []session.Session {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return []session.Session{p.s}

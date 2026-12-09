@@ -240,14 +240,14 @@ func (c *WorkGateCoordinator) dispatch(ctx context.Context, in dispatchsvc.GateD
 	if c.Dispatch != nil {
 		return c.Dispatch(ctx, in)
 	}
-	return c.Broker.DispatchGate(ctx, in)
+	return c.Broker.Coordination.DispatchGate(ctx, in)
 }
 
 func (c *WorkGateCoordinator) record(ctx context.Context, id string) (brokerstate.Record, error) {
 	if c.Record != nil {
 		return c.Record(ctx, id)
 	}
-	r, _, err := c.Broker.Record(ctx, id)
+	r, _, err := c.Broker.Ledger.Record(ctx, id)
 	return r, err
 }
 
@@ -255,14 +255,14 @@ func (c *WorkGateCoordinator) respawn(ctx context.Context, id string) (dispatchs
 	if c.Respawn != nil {
 		return c.Respawn(ctx, id)
 	}
-	return c.Broker.Respawn(ctx, id, "")
+	return c.Broker.Dispatch.Respawn(ctx, id, "")
 }
 
 func (c *WorkGateCoordinator) findRespawn(ctx context.Context, id string) (brokerstate.Record, bool, error) {
 	if c.FindRespawn != nil {
 		return c.FindRespawn(ctx, id)
 	}
-	return c.Broker.FindGateRespawn(ctx, id)
+	return c.Broker.Coordination.FindGateRespawn(ctx, id)
 }
 
 // Pass processes at most the registered twenty attempts and twenty feedback
@@ -328,7 +328,7 @@ func (c *WorkGateCoordinator) Pass(ctx context.Context) (WorkGatePass, error) {
 	for _, taskID := range cleanup {
 		purge := c.PurgeEvidence
 		if purge == nil && c.Broker != nil {
-			purge = c.Broker.PurgeGateSubmissions
+			purge = c.Broker.Coordination.PurgeGateSubmissions
 		}
 		if purge == nil || purge(taskID) != nil {
 			continue

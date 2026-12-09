@@ -9,30 +9,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
-
-// SessionFeatureBroker is the broker surface used for naming, waits, pauses and rotation.
-type SessionFeatureBroker interface {
-	Record(context.Context, string) (brokerstate.Record, string, error)
-	Records(context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
-	RunRecorded(context.Context, []int64) []outboxsvc.Result
-	RootAssignmentByID(context.Context, string) (model.RootAssignment, error)
-	MilestoneHandoffForLine(context.Context, string) (brokerstate.Handoff, bool)
-	NameHandoff(context.Context, string, string) (brokerstate.Handoff, bool, error)
-	Handoffs(context.Context) ([]brokerstate.Handoff, error)
-	LiveRootSession(context.Context, string) (session.Session, error)
-	RequestPause(context.Context, beatsvc.PauseRequest) (ledger.PauseRow, error)
-	PauseReceipt(context.Context, string, string, string) (ledger.PauseRow, error)
-	WakePause(context.Context, string, string) (ledger.PauseRow, error)
-	RetryPauseDelivery(context.Context, string) (ledger.PauseRow, error)
-}
 
 // SessionNamingHost reads the provider-owned conversation and persists native titles.
 type SessionNamingHost interface {
@@ -63,7 +43,7 @@ type SessionFeatureList struct {
 // optional Session features. All callbacks are bound before serving requests.
 type SessionFeaturesRuntime struct {
 	Store               *store.Store
-	Broker              SessionFeatureBroker
+	Broker              *orchestrator.Broker
 	OwnedHost           func(session.Assistant) SessionNamingHost
 	RecordPath          func(session.Session) string
 	OwnOverlay          func(context.Context, []ownrecords.Live) (ownrecords.Own, error)

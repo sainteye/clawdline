@@ -404,7 +404,7 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case httptransport.MachineAuthed(r):
 		if s.runtime.Broker != nil && req.Leftover != "" && req.Session != "" && model.IsTaskID(req.TaskID) {
-			if rec, _, err := s.runtime.Broker.Record(r.Context(), req.TaskID); err == nil &&
+			if rec, _, err := s.runtime.Broker.Ledger.Record(r.Context(), req.TaskID); err == nil &&
 				rec.Root != nil && rec.Root.SessionID == req.Session {
 				seenTask = req.TaskID
 			}
@@ -414,7 +414,7 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 			httptransport.WriteRefusal(w, http.StatusUnauthorized, "unauthorized", "A child proposes with its task_id and its task secret.")
 			return
 		}
-		rec, _, err := s.runtime.Broker.Authenticate(r.Context(), req.TaskID, daemonports.TaskSecret(r))
+		rec, _, err := s.runtime.Broker.Ledger.Authenticate(r.Context(), req.TaskID, daemonports.TaskSecret(r))
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
@@ -446,7 +446,7 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 			return file(proposalAnswerOf(v, true))
 		})
 		if err == nil && seenTask != "" {
-			s.runtime.Broker.NoticeSeen(r.Context(), seenTask, beatsvc.SeenByProposal)
+			s.runtime.Broker.Beat.NoticeSeen(r.Context(), seenTask, beatsvc.SeenByProposal)
 		}
 		return err
 	})

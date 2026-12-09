@@ -135,7 +135,7 @@ func TestOpenSessionAntigravityDefaultsAndOpenedAt(t *testing.T) {
 		},
 	})
 
-	opened, err := b.OpenSession(ctx, t.TempDir(), "test-name", "antigravity", "", "frontend", []string{"/extra/dir"})
+	opened, err := b.Coordination.OpenSession(ctx, t.TempDir(), "test-name", "antigravity", "", "frontend", []string{"/extra/dir"})
 	if err != nil {
 		t.Fatalf("openSession failed: %v", err)
 	}
@@ -192,21 +192,21 @@ func TestComposerReadyOwnedSessionStates(t *testing.T) {
 	})
 
 	// 1. Idle -> ready
-	ready, err := b.ComposerReady(ctx, current.ID, "antigravity")
+	ready, err := b.Dispatch.ComposerReady(ctx, current.ID, "antigravity")
 	if !ready || err != nil {
 		t.Fatalf("expected ready on idle, got ready=%v, err=%v", ready, err)
 	}
 
 	// 2. Waiting -> errShowingDialog
 	current.State = session.StateWaiting
-	ready, err = b.ComposerReady(ctx, current.ID, "antigravity")
+	ready, err = b.Dispatch.ComposerReady(ctx, current.ID, "antigravity")
 	if ready || err != errShowingDialog {
 		t.Fatalf("expected errShowingDialog on waiting, got ready=%v, err=%v", ready, err)
 	}
 
 	// 3. Working -> busy error
 	current.State = session.StateWorking
-	ready, err = b.ComposerReady(ctx, current.ID, "antigravity")
+	ready, err = b.Dispatch.ComposerReady(ctx, current.ID, "antigravity")
 	if ready || err == nil || !strings.Contains(err.Error(), "busy working") {
 		t.Fatalf("expected busy error on working, got ready=%v, err=%v", ready, err)
 	}

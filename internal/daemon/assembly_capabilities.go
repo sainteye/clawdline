@@ -15,7 +15,7 @@ import (
 func (a *configCloudAssembly) platformCapabilities(ctx context.Context) ports.Capabilities {
 	var all ports.Capabilities
 	if broker := a.host.brokerHandle(); broker != nil {
-		all = append(all, broker.ChildCapabilities(ctx)...)
+		all = append(all, broker.Dispatch.ChildCapabilities(ctx)...)
 	}
 	all = append(all, a.desktopCapabilities(ctx)...)
 	all = append(all, terminal.OwnedTerminalCapability(ctx))

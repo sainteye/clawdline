@@ -364,7 +364,7 @@ func (c *Coordinator) Bearings(ctx context.Context, st State) Bearings {
 		out.Unknown = append(out.Unknown, "tasks", "landings", "waits", "leases")
 		return out
 	}
-	records, _, err := c.Broker.Records(ctx)
+	records, _, err := c.Broker.Ledger.Records(ctx)
 	if err != nil {
 		out.TasksFresh, out.LandingsFresh = "missing", "missing"
 		out.Unknown = append(out.Unknown, "tasks", "landings")
@@ -375,7 +375,7 @@ func (c *Coordinator) Bearings(ctx context.Context, st State) Bearings {
 			}
 			if r.Landing != nil && r.Landing.State == model.LandingPending {
 				out.PendingLandings = append(out.PendingLandings, BearingsLanding{
-					Task: r.ID, Title: r.Title, Obligation: string(c.Broker.Obligation(r)),
+					Task: r.ID, Title: r.Title, Obligation: string(c.Broker.Maintenance.Obligation(r)),
 					Age: now.Sub(r.FinishedAt),
 				})
 				if beatsvc.Unverifiable(r.Landing) {
@@ -387,7 +387,7 @@ func (c *Coordinator) Bearings(ctx context.Context, st State) Bearings {
 			}
 		}
 	}
-	if waits, err := c.Broker.Waits(ctx); err != nil {
+	if waits, err := c.Broker.Coordination.Waits(ctx); err != nil {
 		out.WaitsFresh = "missing"
 		out.Unknown = append(out.Unknown, "waits")
 	} else {
@@ -396,7 +396,7 @@ func (c *Coordinator) Bearings(ctx context.Context, st State) Bearings {
 	if out.LandingsFresh == "current" && out.UnverifiedLandings > 0 {
 		out.LandingsFresh = "unverified"
 	}
-	if leases, err := c.Broker.Leases(ctx); err != nil {
+	if leases, err := c.Broker.Coordination.Leases(ctx); err != nil {
 		out.Unknown = append(out.Unknown, "leases")
 	} else {
 		for _, l := range leases {

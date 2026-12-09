@@ -270,7 +270,7 @@ func (s *Service) cloudPairingAgentTaskRoute(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		read = func(ctx context.Context, id string) (brokerstate.Record, error) {
-			rec, _, err := s.runtime.Broker.Record(ctx, id)
+			rec, _, err := s.runtime.Broker.Ledger.Record(ctx, id)
 			return rec, err
 		}
 	}

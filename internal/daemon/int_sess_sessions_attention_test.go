@@ -128,7 +128,7 @@ func intSessHumanInterventionServer(t *testing.T) (*Server, string, string) {
 		ConversationID: "10000000-0000-4000-8000-000000000002", State: session.StateWorking, Label: "Delivery"}
 	p := &intSessPane{s: target}
 	s := intSessPaneServer(t, p)
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{source, target} }
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{source, target} }
 	s.intSessConfigureInventory(app.Inventory{Terminals: []ports.TerminalHost{p}, Process: intSessFixedInventory{inv: session.Inventory{Complete: true, Sessions: []session.Session{source, target}}}})
 	return s, source.ConversationID, target.ConversationID
 }

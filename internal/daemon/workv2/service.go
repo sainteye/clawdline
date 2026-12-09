@@ -11,6 +11,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -35,6 +37,7 @@ type workCore struct {
 	system                       *app.WorkSystemV2
 	serveHumanInterventions      func(http.ResponseWriter, *http.Request, []string)
 	serveAgentHumanInterventions func(http.ResponseWriter, *http.Request, []string)
+	openRootAssignment           func(context.Context, string, brokerstate.RootAssignmentRequest) (orchmodel.RootAssignment, bool, error)
 }
 
 type automaticClose struct {
@@ -70,7 +73,7 @@ func (s *Service) BindRuntime(rt Runtime) {
 	p.DecisionLimit = httptransport.CapacityLimit(capacity.DecisionsOpen)
 	p.DigestLimit = httptransport.CapacityLimit(capacity.WorkDigests)
 	if rt.Broker != nil {
-		p.Bind = rt.Broker.BindWork
+		p.Bind = rt.Broker.Beat.BindWork
 	}
 	s.participation = p
 }

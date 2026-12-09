@@ -24,12 +24,12 @@ type deadLetterPushStore struct {
 
 func watchDeadLetterPushes(b *Broker) *deadLetterPushStore {
 	s := &deadLetterPushStore{
-		BrokerCoordinationRepository: b.Store.Coord,
-		BrokerOutboxRepository:       b.Store.Outbox,
+		BrokerCoordinationRepository: b.Ledger.Store.Coord,
+		BrokerOutboxRepository:       b.Ledger.Store.Outbox,
 		pending:                      make(map[int64]chan error),
 	}
-	b.Store.Coord = s
-	b.Store.Outbox = s
+	b.Ledger.Store.Coord = s
+	b.Ledger.Store.Outbox = s
 	return s
 }
 

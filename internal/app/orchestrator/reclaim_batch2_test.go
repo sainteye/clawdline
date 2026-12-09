@@ -26,34 +26,34 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 		Isolation: brokerstate.IsolationNone,
 		Claims:    []string{}, // explicitly empty declared writes
 	}
-	if got := b.ReclaimGraceFor(reviewOK); got != time.Duration(taskresource.ReviewScratchRetentionSecondsLimit)*time.Second {
+	if got := b.Ledger.ReclaimGraceFor(reviewOK); got != time.Duration(taskresource.ReviewScratchRetentionSecondsLimit)*time.Second {
 		t.Fatalf("succeeded read-only review grace = %v, want %ds", got, taskresource.ReviewScratchRetentionSecondsLimit)
 	}
 
 	// Nil Claims (unknown declared writes) must stay on 24h default.
 	nilClaims := reviewOK
 	nilClaims.Claims = nil
-	if got := b.ReclaimGraceFor(nilClaims); got != resourcesvc.ReclaimGraceDefault {
+	if got := b.Ledger.ReclaimGraceFor(nilClaims); got != resourcesvc.ReclaimGraceDefault {
 		t.Fatalf("nil-claims review grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
 	// Callback tasks must stay on 24h default even with empty Claims.
 	cbTask := reviewOK
 	cbTask.Callback = &model.Callback{}
-	if got := b.ReclaimGraceFor(cbTask); got != resourcesvc.ReclaimGraceDefault {
+	if got := b.Ledger.ReclaimGraceFor(cbTask); got != resourcesvc.ReclaimGraceDefault {
 		t.Fatalf("callback task grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
 	// Non-read-only kind (e.g. implement) must stay on 24h default even with empty Claims.
 	implEmpty := reviewOK
 	implEmpty.Kind = "implement"
-	if got := b.ReclaimGraceFor(implEmpty); got != resourcesvc.ReclaimGraceDefault {
+	if got := b.Ledger.ReclaimGraceFor(implEmpty); got != resourcesvc.ReclaimGraceDefault {
 		t.Fatalf("implement task grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
 	reviewFailed := reviewOK
 	reviewFailed.State = model.StateFailure
-	if got := b.ReclaimGraceFor(reviewFailed); got != resourcesvc.ReclaimGraceDefault {
+	if got := b.Ledger.ReclaimGraceFor(reviewFailed); got != resourcesvc.ReclaimGraceDefault {
 		t.Fatalf("failed review grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
@@ -64,7 +64,7 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 		Isolation: brokerstate.IsolationNone,
 		Claims:    []string{"internal/a.go"},
 	}
-	if got := b.ReclaimGraceFor(writeTask); got != resourcesvc.ReclaimGraceDefault {
+	if got := b.Ledger.ReclaimGraceFor(writeTask); got != resourcesvc.ReclaimGraceDefault {
 		t.Fatalf("task with write claims grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
@@ -76,12 +76,12 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 		Claims:    []string{},
 		Worktree:  &brokerstate.Worktree{Path: "/nonexistent/wt"},
 	}
-	if got := b.ReclaimGraceFor(wtTask); got != resourcesvc.ReclaimGraceDefault {
+	if got := b.Ledger.ReclaimGraceFor(wtTask); got != resourcesvc.ReclaimGraceDefault {
 		t.Fatalf("worktree task grace = %v, want %v", got, resourcesvc.ReclaimGraceDefault)
 	}
 
-	b.Resources.ReclaimGrace = 42 * time.Second
-	if got := b.ReclaimGraceFor(reviewOK); got != 42*time.Second {
+	b.Ledger.Resources.ReclaimGrace = 42 * time.Second
+	if got := b.Ledger.ReclaimGraceFor(reviewOK); got != 42*time.Second {
 		t.Fatalf("explicit broker ReclaimGrace override = %v, want 42s", got)
 	}
 }

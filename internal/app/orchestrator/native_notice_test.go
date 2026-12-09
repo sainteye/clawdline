@@ -14,17 +14,17 @@ import (
 
 func nativeFinished(t *testing.T, b *Broker, ctx context.Context, row *session.Session) brokerstate.Record {
 	t.Helper()
-	b.Live = func(context.Context) []session.Session { return []session.Session{*row} }
+	b.Host.Live = func(context.Context) []session.Session { return []session.Session{*row} }
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) {
 		t.Fatal("native notice read a terminal screen")
 		return "", false
 	}
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: "c6f30000-0000-4000-8000-000000000099", Assistant: "antigravity", Title: "Synthetic native result", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}, Root: &model.RootRef{SessionID: row.ConversationID, Assistant: "antigravity"}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	r, err := b.Settle(ctx, r.ID, model.StateSuccess, "done", nil)
+	r, err := b.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,27 +34,27 @@ func nativeFinished(t *testing.T, b *Broker, ctx context.Context, row *session.S
 func TestNativeNoticeHoldsBusyAndStopsAfterObservedTurn(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
-	row := ownedFixture(b.Dir).Row
+	b.Ledger.Clock = func() time.Time { return now }
+	row := ownedFixture(b.Ledger.Dir).Row
 	row.State = session.StateWorking
 	r := nativeFinished(t, b, ctx, &row)
 	sends := 0
 	termIO(b).OnType = func(context.Context, string, string) error { sends++; return nil }
-	b.PumpNotices(ctx)
-	held, _, _ := b.Record(ctx, r.ID)
+	b.Beat.PumpNotices(ctx)
+	held, _, _ := b.Ledger.Record(ctx, r.ID)
 	if sends != 0 || held.Notice.Attempts != 0 {
 		t.Fatal("busy native root was prompted")
 	}
 	row.State = session.StateIdle
 	row.Menu = &session.Menu{}
 	now = now.Add(noticeHoldStep + time.Second)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if sends != 0 {
 		t.Fatal("permission menu received a model input")
 	}
 	row.Menu = nil
 	now = now.Add(noticeHoldStep + time.Second)
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 	if sends != 1 {
 		t.Fatal("idle native root was not prompted once")
 	}
@@ -65,8 +65,8 @@ func TestNativeNoticeHoldsBusyAndStopsAfterObservedTurn(t *testing.T) {
 		return true, nil
 	}
 	now = now.Add(time.Hour)
-	b.PumpNotices(ctx)
-	observed, _, _ := b.Record(ctx, r.ID)
+	b.Beat.PumpNotices(ctx)
+	observed, _, _ := b.Ledger.Record(ctx, r.ID)
 	if sends != 1 || observed.Notice.ObservedAt.IsZero() {
 		t.Fatal("observed native turn prompted again")
 	}
@@ -78,8 +78,8 @@ func TestNativeNoticeUncertainWriteNeverAutomaticallyRetries(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			pushes := watchDeadLetterPushes(b)
 			now := time.Now()
-			b.Clock = func() time.Time { return now }
-			row := ownedFixture(b.Dir).Row
+			b.Ledger.Clock = func() time.Time { return now }
+			row := ownedFixture(b.Ledger.Dir).Row
 			r := nativeFinished(t, b, ctx, &row)
 			sends := 0
 			termIO(b).OnType = func(context.Context, string, string) error {
@@ -89,20 +89,20 @@ func TestNativeNoticeUncertainWriteNeverAutomaticallyRetries(t *testing.T) {
 				}
 				return errors.New("lost native response")
 			}
-			b.PumpNotices(ctx)
+			b.Beat.PumpNotices(ctx)
 			if !unsent {
 				// The dead-letter effect outlives the pump. Let it record its
 				// outcome before advancing the clock or closing the test store.
 				pushes.wait(t, 1)
 			}
-			first, _, _ := b.Record(ctx, r.ID)
+			first, _, _ := b.Ledger.Record(ctx, r.ID)
 			if unsent {
 				if first.Notice.State == model.NoticeDeadLetter {
 					t.Fatal("known unsent lost retry")
 				}
 				now = first.Notice.NextRetryAt.Add(time.Second)
 				termIO(b).OnType = func(context.Context, string, string) error { sends++; return nil }
-				b.PumpNotices(ctx)
+				b.Beat.PumpNotices(ctx)
 				if sends != 2 {
 					t.Fatal("known-unsent notice did not keep its retry")
 				}
@@ -112,8 +112,8 @@ func TestNativeNoticeUncertainWriteNeverAutomaticallyRetries(t *testing.T) {
 				t.Fatalf("uncertain=%+v", first.Notice)
 			}
 			now = now.Add(24 * time.Hour)
-			b.PumpNotices(ctx)
-			b.RetypeIfIdle(ctx, first, []session.Session{row}, now)
+			b.Beat.PumpNotices(ctx)
+			b.Beat.RetypeIfIdle(ctx, first, []session.Session{row}, now)
 			if sends != 1 {
 				t.Fatalf("uncertain prompt sent %d times", sends)
 			}

@@ -42,7 +42,7 @@ func TestObserveWaitingPushesModelCapacityWithIndependentPreference(t *testing.T
 		t.Fatal(err)
 	}
 	calls := 0
-	broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
+	broker.Ledger.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPushEnabled: s.runtime.NotificationEnabled,
 		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 			calls++

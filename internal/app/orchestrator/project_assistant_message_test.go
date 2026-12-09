@@ -25,14 +25,14 @@ func dispatchedWork(t *testing.T) (*Broker, context.Context, pa.WorkRequest, bro
 	b, ctx, current, q, _ := assistantBrokerFixture(t)
 	current.BotAgent = "claude"
 	testBridge(b).OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error { return nil }
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}}
 	}
 	out, err := b.DispatchAssistant(ctx, q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := b.Mutate(ctx, out.Record.ID, "task.accepted", func(r *brokerstate.Record) error {
+	r, err := b.Ledger.Mutate(ctx, out.Record.ID, "task.accepted", func(r *brokerstate.Record) error {
 		r.State = model.StateBriefed
 		r.AssistantOwner.BotName = "Atlas"
 		return nil
@@ -60,7 +60,7 @@ func TestABotMessageReachesTheWorkSessionItDispatched(t *testing.T) {
 	if got.Stage != outboxsvc.StageDelivered || got.AcceptedAt.IsZero() || got.At.IsZero() || got.Replayed {
 		t.Fatalf("answer %+v; want delivered with both moments", got)
 	}
-	bound, _, err := b.Record(ctx, r.ID)
+	bound, _, err := b.Ledger.Record(ctx, r.ID)
 	if err != nil || bound.ChildConversationID != "worker-conversation" {
 		t.Fatalf("worker conversation was not bound before delivery: %q, %v", bound.ChildConversationID, err)
 	}
@@ -96,7 +96,7 @@ func TestABotCannotMessageWorkItDoesNotOwnOrThatIsNotRunning(t *testing.T) {
 		t.Fatalf("oversize answered %v", err)
 	}
 
-	if _, err := b.Mutate(ctx, r.ID, "test.owner", func(r *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.owner", func(r *brokerstate.Record) error {
 		r.AssistantOwner.Fence.Project.ProjectID = "another-project"
 		return nil
 	}); err != nil {
@@ -105,7 +105,7 @@ func TestABotCannotMessageWorkItDoesNotOwnOrThatIsNotRunning(t *testing.T) {
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "hi", "foreign"); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("another Project's task answered %v", err)
 	}
-	if _, err := b.Mutate(ctx, r.ID, "test.owner", func(r *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.owner", func(r *brokerstate.Record) error {
 		r.AssistantOwner.Fence.Project = q.Actor.Fence.Project
 		r.State = model.StateQueued
 		return nil
@@ -115,10 +115,10 @@ func TestABotCannotMessageWorkItDoesNotOwnOrThatIsNotRunning(t *testing.T) {
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "hi", "early"); pa.Code(err) != pa.Offline {
 		t.Fatalf("an unbriefed task answered %v", err)
 	}
-	if _, err := b.Mutate(ctx, r.ID, "task.accepted", func(r *brokerstate.Record) error { r.State = model.StateBriefed; return nil }); err != nil {
+	if _, err := b.Ledger.Mutate(ctx, r.ID, "task.accepted", func(r *brokerstate.Record) error { r.State = model.StateBriefed; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Settle(ctx, r.ID, model.StateCancelled, "cancelled", (*taskdir.Result)(nil)); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, r.ID, model.StateCancelled, "cancelled", (*taskdir.Result)(nil)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "hi", "late"); pa.Code(err) != pa.Expired {
@@ -141,7 +141,7 @@ func TestEveryBotOfTheProjectMessagesItsDispatchedWork(t *testing.T) {
 		func(r *brokerstate.Record) { r.AssistantOwner.Fence.ConversationID = "another-chat" },
 		func(r *brokerstate.Record) { r.AssistantOwner.Fence.Key.BotID = "atlas" },
 	} {
-		if _, err := b.Mutate(ctx, r.ID, "test.owner", func(r *brokerstate.Record) error { alter(r); return nil }); err != nil {
+		if _, err := b.Ledger.Mutate(ctx, r.ID, "test.owner", func(r *brokerstate.Record) error { alter(r); return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "hi", fmt.Sprintf("peer-%d", i)); err != nil {
@@ -160,25 +160,25 @@ func TestABotMessageResumesAFinishedTaskWhoseSessionIsStillOpen(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}
 	live := []session.Session{worker}
-	b.Live = func(context.Context) []session.Session { return live }
+	b.Host.Live = func(context.Context) []session.Session { return live }
 	out, err := b.DispatchAssistant(ctx, q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, secret, err := taskdir.LoadCredential(b.Resources.Tasks.Path(out.Record.ID))
+	_, secret, err := taskdir.LoadCredential(b.Ledger.Resources.Tasks.Path(out.Record.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := b.Accept(ctx, out.Record.ID, secret)
+	r, err := b.Ledger.Accept(ctx, out.Record.ID, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r = b.NoteChildConversation(ctx, b.Read(ctx), r); r.ChildConversationID != worker.ConversationID {
+	if r = b.Dispatch.NoteChildConversation(ctx, b.Beat.Read(ctx), r); r.ChildConversationID != worker.ConversationID {
 		t.Fatalf("worker was not bound to its conversation: %+v", r)
 	}
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
-	if _, err = b.Mutate(ctx, r.ID, "test.finished", func(r *brokerstate.Record) error { r.State = model.StateSuccess; return nil }); err != nil {
+	if _, err = b.Ledger.Mutate(ctx, r.ID, "test.finished", func(r *brokerstate.Record) error { r.State = model.StateSuccess; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "One more thing.", "resume")
@@ -220,7 +220,7 @@ func TestAResolvedWorkOwnerReachesOnlyThatOwnersWork(t *testing.T) {
 	} {
 		owner := q.Actor.Fence
 		c.alter(&owner)
-		r, err := b.Mutate(ctx, out.Record.ID, "task.accepted", func(r *brokerstate.Record) error {
+		r, err := b.Ledger.Mutate(ctx, out.Record.ID, "task.accepted", func(r *brokerstate.Record) error {
 			r.State = model.StateBriefed
 			r.AssistantOwner.Fence = owner
 			return nil
@@ -251,7 +251,7 @@ func TestWorkReadsAndMessagesDoNotNeedDispatchAbility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.Mutate(ctx, out.Record.ID, "task.accepted", func(r *brokerstate.Record) error { r.State = model.StateBriefed; return nil }); err != nil {
+	if _, err = b.Ledger.Mutate(ctx, out.Record.ID, "task.accepted", func(r *brokerstate.Record) error { r.State = model.StateBriefed; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	termIO(b).OnType = func(context.Context, string, string) error { return nil }

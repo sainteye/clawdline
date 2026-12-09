@@ -52,7 +52,7 @@ func TestABotDecisionPushesOnceAndNotAgainAfterARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sent []sentPush
-	if err = botsvc.BotDecisionIntent(ctx, decisionBroker(t, s, dir, &sent).Store.Outbox, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
+	if err = botsvc.BotDecisionIntent(ctx, decisionBroker(t, s, dir, &sent).Ledger.Store.Outbox, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -105,7 +105,7 @@ func TestMemoryProposalNeverPushesThePerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err = botsvc.BotDecisionIntent(ctx, b.Store.Outbox, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
+	if err = botsvc.BotDecisionIntent(ctx, b.Ledger.Store.Outbox, tx, bot, "chat", offer, MaxBotDecisionPushRunes); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -175,7 +175,7 @@ func TestBotDecisionPushUsesTheBotReplyLanguage(t *testing.T) {
 	}
 	var sent []sentPush
 	b := decisionBroker(t, nil, t.TempDir(), &sent)
-	if b.ProductLanguage() != "en" {
+	if b.Host.ProductLanguage() != "en" {
 		t.Fatal("fixture must start with an English product language")
 	}
 	b.testNotifications().OnBotReplyLanguage = func() string { return "zh-Hant" }

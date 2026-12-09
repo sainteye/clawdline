@@ -30,7 +30,7 @@ func plannedItem(t *testing.T, b *Broker, ctx context.Context, id, project strin
 		Place: work.PlaceBacklog, State: work.ItemPlanned, PlacedAt: at}
 	c := work.Change{From: work.PlaceNone, To: work.PlaceBacklog, State: work.ItemPlanned,
 		Trigger: "created", Actor: "user", Evidence: map[string]any{"op": "create"}}
-	err := testSQLite(b.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := testSQLite(b.Ledger.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		return tx.Create(it, ledger.MoveOf(id, c, at), 0)
 	})
 	if err != nil {
@@ -59,11 +59,11 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 			dir = t.TempDir()
 		}
 		writeBrief(t, b, c.task, dir, map[string]any{"work_id": c.workID})
-		_, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: c.task, Secret: w1Secret})
+		_, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: c.task, Secret: w1Secret})
 		if refusalCode(err) != c.code {
 			t.Fatalf("%s answered %v", c.name, err)
 		}
-		if _, _, err := b.Record(ctx, c.task); !isNotFound(err) {
+		if _, _, err := b.Ledger.Record(ctx, c.task); !isNotFound(err) {
 			t.Fatalf("%s: the task was recorded anyway", c.name)
 		}
 	}
@@ -72,14 +72,14 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	// the move that says which root committed to it.
 	id := "d15a0000-0000-4000-8000-000000000010"
 	writeBrief(t, b, id, project, map[string]any{"work_id": item})
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("a dispatch naming a planned item: %v", err)
 	}
 	if out.Record.WorkID != item || out.Record.WorkFrom != work.WorkNamed {
 		t.Fatalf("the task's line: %s/%s", out.Record.WorkID, out.Record.WorkFrom)
 	}
-	it, err := testSQLite(b.Store).Work.Board.WorkItem(ctx, item)
+	it, err := testSQLite(b.Ledger.Store).Work.Board.WorkItem(ctx, item)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 		it.Owner != rootConversation {
 		t.Fatalf("the item the dispatch named: %+v", it)
 	}
-	rows, err := testSQLite(b.Store).Work.Board.WorkMoves(ctx, item, 0, 10)
+	rows, err := testSQLite(b.Ledger.Store).Work.Board.WorkMoves(ctx, item, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,16 +101,16 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	// committed, and the facts of both tasks are its own.
 	again := "d15a0000-0000-4000-8000-000000000011"
 	writeBrief(t, b, again, project, map[string]any{"work_id": item})
-	if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: again, Secret: w1Secret}); err != nil {
+	if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: again, Secret: w1Secret}); err != nil {
 		t.Fatalf("a second dispatch naming the same item: %v", err)
 	}
-	if n, err := testSQLite(b.Store).Work.Board.WorkMoves(ctx, item, 0, 10); err != nil || len(n) != len(rows) {
+	if n, err := testSQLite(b.Ledger.Store).Work.Board.WorkMoves(ctx, item, 0, 10); err != nil || len(n) != len(rows) {
 		t.Fatalf("a second dispatch wrote another move: %d then %d (%v)", len(rows), len(n), err)
 	}
 
 	// And the item that is finished refuses the next dispatch by name rather
 	// than quietly reopening: a closed item is not a line to send work to.
-	err = testSQLite(b.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err = testSQLite(b.Ledger.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		cur, err := tx.Item(item)
 		if err != nil {
 			return err
@@ -125,7 +125,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	}
 	shut := "d15a0000-0000-4000-8000-000000000012"
 	writeBrief(t, b, shut, project, map[string]any{"work_id": item})
-	if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: shut, Secret: w1Secret}); refusalCode(err) != work.RefusedWorkClosed {
+	if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: shut, Secret: w1Secret}); refusalCode(err) != work.RefusedWorkClosed {
 		t.Fatalf("naming a closed item answered %v", err)
 	}
 
@@ -133,14 +133,14 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	// on a line of its own, and puts nothing on anybody's board.
 	plain := "d15a0000-0000-4000-8000-000000000020"
 	writeBrief(t, b, plain, project, nil)
-	out, err = b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: plain, Secret: w1Secret})
+	out, err = b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: plain, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("a dispatch naming no item: %v", err)
 	}
 	if out.Record.WorkID != plain || out.Record.WorkFrom != work.WorkDispatch {
 		t.Fatalf("a dispatch naming no item is on %s/%s", out.Record.WorkID, out.Record.WorkFrom)
 	}
-	if _, err := testSQLite(b.Store).Work.Board.WorkItem(ctx, plain); err == nil {
+	if _, err := testSQLite(b.Ledger.Store).Work.Board.WorkItem(ctx, plain); err == nil {
 		t.Fatal("a dispatch naming no item made a work item")
 	}
 }
@@ -158,7 +158,7 @@ func TestADispatchMayNameABoardItem(t *testing.T) {
 		it := work.ItemV2{ID: id, ProjectID: "p", ProjectPath: path, Kind: work.KindEpic, Title: "Epic",
 			Description: "Large.", Phase: phase, DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "local",
 			CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
-		if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Items().CreateItem(it, "local", "{}") }); err != nil {
+		if err := testSQLite(b.Ledger.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Items().CreateItem(it, "local", "{}") }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -172,13 +172,13 @@ func TestADispatchMayNameABoardItem(t *testing.T) {
 		{"a closed item", "d15a0000-0000-4000-8000-000000000202", closed, work.RefusedWorkClosed},
 	} {
 		writeBrief(t, b, c.task, project, map[string]any{"work_id": c.workID, "kind": "plan_review"})
-		if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: c.task, Secret: w1Secret}); refusalCode(err) != c.code {
+		if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: c.task, Secret: w1Secret}); refusalCode(err) != c.code {
 			t.Fatalf("%s answered %v", c.name, err)
 		}
 	}
 	id := "d15a0000-0000-4000-8000-000000000210"
 	writeBrief(t, b, id, project, map[string]any{"work_id": open, "kind": "plan_review"})
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("a dispatch naming a Board item: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestADispatchMayNameABoardItem(t *testing.T) {
 			t.Fatalf("a Board item was treated as a missing v1 item: %v", w)
 		}
 	}
-	if _, err := testSQLite(b.Store).Work.Board.WorkItem(ctx, open); err == nil {
+	if _, err := testSQLite(b.Ledger.Store).Work.Board.WorkItem(ctx, open); err == nil {
 		t.Fatal("the dispatch wrote a v1 item for a Board item")
 	}
 }
@@ -208,7 +208,7 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 		it := work.ItemV2{ID: id, ProjectID: "p", ProjectPath: path, Kind: work.KindIssue, Title: "Issue",
 			Description: "Small.", Phase: phase, DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "local",
 			CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
-		if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Items().CreateItem(it, "local", "{}") }); err != nil {
+		if err := testSQLite(b.Ledger.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Items().CreateItem(it, "local", "{}") }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -242,13 +242,13 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 	} {
 		task := "d15a0000-0000-4000-8000-00000000030" + string(rune('0'+i))
 		writeBrief(t, b, task, project, map[string]any{"work_id": c.work, "also_work_ids": c.also})
-		if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: task, Secret: w1Secret}); refusalCode(err) != c.code {
+		if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: task, Secret: w1Secret}); refusalCode(err) != c.code {
 			t.Fatalf("%s answered %v", c.name, err)
 		}
 	}
 	id := "d15a0000-0000-4000-8000-000000000310"
 	writeBrief(t, b, id, project, map[string]any{"work_id": first, "also_work_ids": []string{second, third}})
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret})
 	if err != nil {
 		t.Fatalf("a dispatch carrying three items: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 	}
 	for _, item := range []string{first, second, third} {
 		var bound []ledger.BrokerRow
-		if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := testSQLite(b.Ledger.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 			var err error
 			bound, err = tx.Items().Tasks(item)
 			return err
@@ -285,11 +285,11 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 		rec := brokerstate.Record{ID: review, Kind: "plan_review", WorkID: item, State: model.StateSuccess, CreatedAt: now, ProjectDir: project,
 			Result: &taskdir.Result{Status: "success", Summary: "Reviewed", Review: json.RawMessage(receipt)}}
 		body, _ := json.Marshal(rec)
-		if _, err := testSQLite(b.Store).Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: review, Project: project, Assistant: "claude",
+		if _, err := testSQLite(b.Ledger.Store).Tasks.Broker.CreateBrokerTask(ctx, ledger.BrokerRow{ID: review, Project: project, Assistant: "claude",
 			State: string(model.StateSuccess), CreatedAt: now, SecretHash: "h", Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := testSQLite(b.Ledger.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 			if err := tx.Items().CreateItem(it, "local", "{}"); err != nil {
 				return err
 			}
@@ -325,7 +325,7 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 
 	task := "d15a0000-0000-4000-8000-000000000501"
 	writeBrief(t, b, task, project, map[string]any{"work_id": blocked, "kind": "custom"})
-	_, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: task, Secret: w1Secret})
+	_, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: task, Secret: w1Secret})
 	if refusalCode(err) != "epic_plan_review_blocking" || !strings.Contains(err.Error(), "No rollback for the migration") {
 		t.Fatalf("a dispatch past a blocking review answered %v", err)
 	}
@@ -336,7 +336,7 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 	} {
 		task := "d15a0000-0000-4000-8000-00000000051" + string(rune('0'+n))
 		writeBrief(t, b, task, project, map[string]any{"work_id": c.item, "kind": c.kind})
-		if _, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: task, Secret: w1Secret}); err != nil {
+		if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: task, Secret: w1Secret}); err != nil {
 			t.Fatalf("%s was refused: %v", c.name, err)
 		}
 	}

@@ -55,11 +55,11 @@ func botRootFor(t *testing.T, s *closeFixture, terminal, id string) model.RootAs
 	record["executor"] = map[string]any{"terminal_id": terminal, "backend": string(s.row.Backend), "opened_at": start.Unix() - 5}
 	raw, _ = json.Marshal(record)
 	now := time.Now()
-	if err := proposalstore.NewHandover(s.broker.Store.Events.(*store.Store).DB()).CreateOpened(t.Context(), ledger.TableRootAssignments,
+	if err := proposalstore.NewHandover(s.broker.Ledger.Store.Events.(*store.Store).DB()).CreateOpened(t.Context(), ledger.TableRootAssignments,
 		ledger.Opened{ID: id, State: a.State, Record: raw, CreatedAt: now, UpdatedAt: now}, nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.broker.RootAssignmentByID(t.Context(), id)
+	got, err := s.broker.Coordination.RootAssignmentByID(t.Context(), id)
 	if err != nil || got.Executor == nil {
 		t.Fatalf("stored Root = %+v %v", got, err)
 	}
@@ -148,8 +148,8 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, model.Roo
 	f.row.CWD = t.TempDir()
 	closeGit(t, f.row.CWD, "init", "-b", "main")
 	closeGit(t, f.row.CWD, "commit", "--allow-empty", "-m", "Base")
-	f.broker.Resources.Git = git.New()
-	f.broker.Processes = brokerstate.ProcessPortFuncs{OnStart: ownrecords.ProcessStart}
+	f.broker.Ledger.Resources.Git = git.New()
+	f.broker.Host.Processes = brokerstate.ProcessPortFuncs{OnStart: ownrecords.ProcessStart}
 	f.runtime.CloseActions = func(string) daemonports.SessionLifecycleCloseActions {
 		return app.Actions{
 			Reading:   app.NewInventoryReading(f.runtime.FreshReading, 0),
@@ -159,16 +159,16 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, model.Roo
 	}
 	a := botRootFor(t, f, f.row.ID, "40000000-0000-4000-8000-000000000001")
 	f.evidence.RootAssignment = a.ID
-	f.broker.Sessions = brokerstate.SessionObserverPortFuncs{
+	f.broker.Host.Sessions = brokerstate.SessionObserverPortFuncs{
 		OnMatchRootWorkProcess: func(root model.RootAssignment, row session.Session) bool {
 			return root.ID == a.ID && row.ConversationID == f.row.ConversationID && row.PID == f.row.PID
 		},
 	}
 	f.runtime.RecordAuditedRootClosure = func(ctx context.Context, audit daemonports.WorkCloseAudit, row session.Session, method string) error {
 		f.closeMethod = method
-		return f.broker.RecordRootClosure(ctx, audit.RootAssignment, row, method, false)
+		return f.broker.Beat.RecordRootClosure(ctx, audit.RootAssignment, row, method, false)
 	}
-	work := workv2.New(f.broker.Dir)
+	work := workv2.New(f.broker.Ledger.Dir)
 	work.BindRuntime(daemonports.WorkRuntime{
 		Store: f.store, Broker: f.broker, Reading: f.runtime.Reading,
 		Close: daemonports.WorkCloseRuntime{
@@ -179,7 +179,7 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, model.Roo
 			RecordAuditedRootClosure: f.runtime.RecordAuditedRootClosure, RecordCloseEvent: f.RecordCloseEvent,
 			ExternalViewerRefusal:      func(context.Context, session.Session, time.Duration) string { return "" },
 			RefreshWorkAutoCloseViewer: func(context.Context, session.Session, time.Duration) {},
-			Git:                        func() daemonports.WorkCloseGit { return f.broker.Resources.Git },
+			Git:                        func() daemonports.WorkCloseGit { return f.broker.Ledger.Resources.Git },
 		},
 	})
 	f.runtime.RootCloseReport = work.RootCloseReport
@@ -223,7 +223,7 @@ func TestABotClosesItsRootOnlyWhenTheAuditSaysSafe(t *testing.T) {
 		code, field := botRootRefusal(err)
 		t.Fatalf("safe Bot close: %v (%s %s)", err, code, field)
 	}
-	stored, err := f.broker.RootAssignmentByID(t.Context(), a.ID)
+	stored, err := f.broker.Coordination.RootAssignmentByID(t.Context(), a.ID)
 	if err != nil || stored.Closure == nil || stored.Closure.Forced || stored.Closure.TerminalID != f.row.ID ||
 		len(f.closed) != 1 || f.closeMethod != "close" {
 		t.Fatalf("closure receipt: %+v %v, closed %+v", stored.Closure, err, f.closed)
@@ -286,7 +286,7 @@ func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 				tc.change(t, f, a)
 			}
 			work.SweepAutoClose(t.Context(), time.Now(), false)
-			stored, err := f.broker.RootAssignmentByID(t.Context(), a.ID)
+			stored, err := f.broker.Coordination.RootAssignmentByID(t.Context(), a.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -305,7 +305,7 @@ func continueBotCloseRoot(t *testing.T, f *closeFixture, a model.RootAssignment)
 	t.Helper()
 	actor := explicitCloseActor(t, f, f.row.CWD, a.BotOwner.Fence)
 	wrote := false
-	f.broker.TerminalIO = &brokerstate.TerminalPortFuncs{
+	f.broker.Host.TerminalIO = &brokerstate.TerminalPortFuncs{
 		OnType: func(context.Context, string, string) error {
 			t.Fatal("Bot input used an unbound write")
 			return nil
@@ -314,7 +314,7 @@ func continueBotCloseRoot(t *testing.T, f *closeFixture, a model.RootAssignment)
 			if err := before(ctx, row); err != nil {
 				return err
 			}
-			current, err := f.broker.RootAssignmentByID(ctx, a.ID)
+			current, err := f.broker.Coordination.RootAssignmentByID(ctx, a.ID)
 			if err != nil || current.BotOwner.WorkInputRevision != 1 {
 				t.Fatalf("input was not durable before typing: %+v %v", current.BotOwner, err)
 			}

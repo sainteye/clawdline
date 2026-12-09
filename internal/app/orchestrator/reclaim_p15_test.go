@@ -140,7 +140,7 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 		},
 	})
 	rep := resourcesvc.ReclaimReport{At: now}
-	b.ReclaimMergedBranches(ctx, records, &rep, false)
+	b.Maintenance.ReclaimMergedBranches(ctx, records, &rep, false)
 
 	if _, err := g.RefCommit(ctx, repo, "refs/heads/clawdline/task/"+idEligible); err == nil {
 		t.Fatalf("eligible merged task branch should have been deleted")
@@ -229,7 +229,7 @@ func TestReclaimMergedTaskBranchesPreservesBranchWhenTargetRewindsBeforeDelete(t
 		},
 	})
 	rep := resourcesvc.ReclaimReport{At: now}
-	b.ReclaimMergedBranches(ctx, records, &rep, false)
+	b.Maintenance.ReclaimMergedBranches(ctx, records, &rep, false)
 
 	gotSHA, err := g.RefCommit(ctx, repo, "refs/heads/"+branch)
 	if err != nil || gotSHA != taskSHA {

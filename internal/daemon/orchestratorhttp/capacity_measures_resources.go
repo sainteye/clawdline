@@ -107,10 +107,10 @@ func (s *Service) ResourcesCapacityMeasures() map[string]func() capacity.Reading
 // read. Until a registered resource has a measured sweep, its usage stays unknown.
 func (s *Service) resourceUsageReading(kind string) capacity.Reading {
 	b := s.broker()
-	if b == nil || b.Resources.Managed == nil {
+	if b == nil || b.Ledger.Resources.Managed == nil {
 		return capacity.Unmeasured("resource service unavailable")
 	}
-	u := b.Resources.Managed.Usage()
+	u := b.Ledger.Resources.Managed.Usage()
 	if !u.Known {
 		return capacity.Unmeasured("registered resource usage awaits a verified sweep")
 	}

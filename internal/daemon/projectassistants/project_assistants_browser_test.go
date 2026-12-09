@@ -42,7 +42,7 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 	live := session.Session{ID: "pane-root", Backend: session.BackendTmux, Assistant: session.AssistantClaude, ConversationID: terminal, State: session.StateWorking}
 	s := paneService(t, &pane{s: live})
 	s.cfg.Dir = t.TempDir()
-	s.Broker.Live = func(context.Context) []session.Session { return []session.Session{live} }
+	s.Broker.Host.Live = func(context.Context) []session.Session { return []session.Session{live} }
 	s.mountBrowser()
 	if _, err := s.settingsFile().Set(map[string]any{"browser_policy": json.RawMessage(`{"order":["isolated","native","user_chrome"],"automatic":{"native":false,"isolated":true,"user_chrome":false}}`)}); err != nil {
 		t.Fatal(err)

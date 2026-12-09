@@ -75,7 +75,7 @@ func (s *Service) heavyCallbackReason(ctx context.Context, id string) string {
 	if s.runtime.Broker == nil {
 		return ""
 	}
-	record, _, err := s.runtime.Broker.Record(ctx, id)
+	record, _, err := s.runtime.Broker.Ledger.Record(ctx, id)
 	if err != nil || record.Callback == nil {
 		return ""
 	}

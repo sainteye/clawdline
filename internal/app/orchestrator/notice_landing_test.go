@@ -24,7 +24,7 @@ import (
 // it declared, explicitly, that it writes nothing.
 func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string, root bool) brokerstate.Record {
 	t.Helper()
-	base, err := b.Resources.Git.ResolveCommit(ctx, repo, "HEAD")
+	base, err := b.Ledger.Resources.Git.ResolveCommit(ctx, repo, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string,
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, id)
-	if err := b.Resources.Git.AddWorktree(ctx, repo, path, resourcesvc.BranchName(id), base); err != nil {
+	if err := b.Ledger.Resources.Git.AddWorktree(ctx, repo, path, resourcesvc.BranchName(id), base); err != nil {
 		t.Fatal(err)
 	}
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "read-only", State: model.StateBriefed,
@@ -43,7 +43,7 @@ func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string,
 	if root {
 		r.Root = &model.RootRef{SessionID: rootConversation, Assistant: "claude"}
 	}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -68,10 +68,10 @@ func TestAChildThatWroteNothingIsRecordedNothingToLandBeforeItsNoticeIsTyped(t *
 	id := "e8520000-0000-4000-8000-000000000001"
 	readOnlyTask(t, b, ctx, repo, id, true)
 	lines := noticeLines(b)
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
-	b.PumpNotices(ctx)
+	b.Beat.PumpNotices(ctx)
 
 	l := landingOf(t, b, ctx, id)
 	if l.State != model.LandingNothingToLand || l.Note != landingEmptyNote {
@@ -90,7 +90,7 @@ func TestAChildThatWroteNothingIsRecordedNothingToLandBeforeItsNoticeIsTyped(t *
 		}
 	}
 	// Recording the landing is not the root reading the notice: it still ACKs.
-	after, _, _ := b.Record(ctx, id)
+	after, _, _ := b.Ledger.Record(ctx, id)
 	if after.Notice == nil || after.Notice.State == model.NoticeAcknowledged {
 		t.Errorf("the broker's own nothing_to_land closed the root's notice: %+v", after.Notice)
 	}
@@ -102,18 +102,18 @@ func TestSettlementRecordsNothingToLandForAChildWithNoRoot(t *testing.T) {
 	repo := gitRepo(t)
 	id := "e8520000-0000-4000-8000-000000000002"
 	readOnlyTask(t, b, ctx, repo, id, false)
-	if _, err := b.Settle(ctx, id, model.StateFailure, "could not", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateFailure, "could not", nil); err != nil {
 		t.Fatal(err)
 	}
 	if l := landingOf(t, b, ctx, id); l.State != model.LandingNothingToLand {
 		t.Fatalf("at settlement: %s, want nothing_to_land", l.State)
 	}
-	b.DetectLandings(ctx)
+	b.Maintenance.DetectLandings(ctx)
 	if l := landingOf(t, b, ctx, id); l.State != model.LandingNothingToLand {
 		t.Fatalf("after the redundant look: %s, want nothing_to_land", l.State)
 	}
-	if said := b.LandingDetect.Said; said != 0 {
-		t.Errorf("the detector logged %d line(s): %v", said, b.LandingDetect.Logged)
+	if said := b.Maintenance.LandingDetect.Said; said != 0 {
+		t.Errorf("the detector logged %d line(s): %v", said, b.Maintenance.LandingDetect.Logged)
 	}
 }
 
@@ -135,26 +135,26 @@ func TestOnlyAChildThatDeclaredAndWroteNothingIsSettledByTheBroker(t *testing.T)
 	timedOut := readOnlyTask(t, b, ctx, repo, "e8520000-0000-4000-8000-000000000006", true)
 
 	for _, r := range []brokerstate.Record{dirty, committed, declared} {
-		if _, err := b.Settle(ctx, r.ID, model.StateSuccess, "done", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := b.Settle(ctx, timedOut.ID, model.StateTimeout, "timed out", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, timedOut.ID, model.StateTimeout, "timed out", nil); err != nil {
 		t.Fatal(err)
 	}
-	b.PumpNotices(ctx)
-	b.DetectLandings(ctx)
+	b.Beat.PumpNotices(ctx)
+	b.Maintenance.DetectLandings(ctx)
 	for _, r := range []brokerstate.Record{dirty, committed, declared, timedOut} {
 		if l := landingOf(t, b, ctx, r.ID); l.State != model.LandingPending {
 			t.Errorf("task %s: landing %s, want it left pending for a root", r.ID, l.State)
 		}
 	}
-	if said := b.LandingDetect.Said; said != 0 {
-		t.Errorf("leaving a root's decision to the root was logged %d time(s): %v", said, b.LandingDetect.Logged)
+	if said := b.Maintenance.LandingDetect.Said; said != 0 {
+		t.Errorf("leaving a root's decision to the root was logged %d time(s): %v", said, b.Maintenance.LandingDetect.Logged)
 	}
 	// The one with a change in its checkout is told to commit it, by path.
-	settled, _, _ := b.Record(ctx, dirty.ID)
-	if line := b.FinishedLine(settled, "n1"); !strings.Contains(line, "commit in "+dirty.Worktree.Path) {
+	settled, _, _ := b.Ledger.Record(ctx, dirty.ID)
+	if line := b.Beat.FinishedLine(settled, "n1"); !strings.Contains(line, "commit in "+dirty.Worktree.Path) {
 		t.Errorf("a child with an uncommitted change is not told where to commit it:\n%s", line)
 	}
 }
@@ -171,7 +171,7 @@ func TestEveryLandingANoticeNamesIsOneTheGateAccepts(t *testing.T) {
 	repo := gitRepo(t)
 
 	carried := deliveredTask(t, b, ctx, repo, "e8520000-0000-4000-8000-000000000007")
-	line := b.FinishedLine(carried, "n1")
+	line := b.Beat.FinishedLine(carried, "n1")
 	if !strings.Contains(line, "a merge records its landing by itself") {
 		t.Errorf("a committed delivery is not told the merge records itself:\n%s", line)
 	}
@@ -184,7 +184,7 @@ func TestEveryLandingANoticeNamesIsOneTheGateAccepts(t *testing.T) {
 	merged := gitIn(t, repo, "rev-parse", "main")
 
 	empty := checkedOutTask(t, b, ctx, repo, "e8520000-0000-4000-8000-000000000008")
-	emptySettled, err := b.Settle(ctx, empty.ID, model.StateSuccess, "done", nil)
+	emptySettled, err := b.Dispatch.Settle(ctx, empty.ID, model.StateSuccess, "done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestEveryLandingANoticeNamesIsOneTheGateAccepts(t *testing.T) {
 		t.Errorf("a committed delivery's notice still spells out the cherry-pick:\n%s", line)
 	}
 	for _, c := range cases {
-		said := b.FinishedLine(c.r, "n1")
+		said := b.Beat.FinishedLine(c.r, "n1")
 		if c.r.ID == carried.ID {
 			said = beatsvc.CarriedByHand(c.r.ID)
 		}

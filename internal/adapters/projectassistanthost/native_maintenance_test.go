@@ -316,7 +316,7 @@ func TestHostNativeMaintenanceLostAckReadsCommittedTerminalWithoutResend(t *test
 	if err := c.f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	c.f.o.Broker = c.f.broker(t, c.f.o.Broker.Dir)
+	c.f.o.Broker = c.f.broker(t, c.f.o.Broker.Ledger.Dir)
 	c.f.start(t)
 	c.f.enable(t)
 	_, c.journal = qualificationJournal(t, c.path)
@@ -520,7 +520,7 @@ func TestHostNativeMaintenanceHistoryBlocksNativeLoadAcrossRestart(t *testing.T)
 				}
 			}
 
-			f.o.Broker = f.broker(t, f.o.Broker.Dir)
+			f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 			f.o.NativeHistory = journalstore.NewNativeMaintenanceHistoryReader(state)
 			f.start(t)
 			f.enable(t)
@@ -638,7 +638,7 @@ func TestHostNativeMaintenanceHistoryKeepsInterruptedChatUnacknowledged(t *testi
 	}
 	checked := make(chan error, 1)
 	f.o.NativeHistory = historyReaderObservation{journalstore.NewNativeMaintenanceHistoryReader(state), checked}
-	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
 	f.start(t)
 	f.enable(t)
 	if err := fixtureReceive(t, checked); pa.Code(err) != pa.ExecutionEffectUnknown {

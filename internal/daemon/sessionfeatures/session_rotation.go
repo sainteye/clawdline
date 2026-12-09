@@ -24,7 +24,7 @@ func (s *Service) RotationInfo(ctx context.Context, item session.Session) *contr
 		(item.Assistant != session.AssistantCodex && item.Assistant != session.AssistantClaude) || s.runtime.Broker == nil {
 		return nil
 	}
-	handoffs, err := s.runtime.Broker.Handoffs(ctx)
+	handoffs, err := s.runtime.Broker.Coordination.Handoffs(ctx)
 	if err != nil {
 		return nil
 	}

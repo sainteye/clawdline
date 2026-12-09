@@ -96,12 +96,12 @@ func intSessAutoCloseFixture(t *testing.T) (*Server, *intSessPane, string, strin
 	dir := t.TempDir()
 	intSessAutoCloseGit(t, dir, "init", "-b", "main")
 	intSessAutoCloseGit(t, dir, "commit", "--allow-empty", "-m", "Base")
-	repo, err := s.broker.Resources.Git.Toplevel(t.Context(), dir)
+	repo, err := s.broker.Ledger.Resources.Git.Toplevel(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	base := intSessAutoCloseGit(t, repo, "rev-parse", "HEAD")
-	w := filepath.Join(s.broker.WorktreeRoot(), resourcesvc.RepoSlug(repo), intSessAutoCloseTaskID)
+	w := filepath.Join(s.broker.Ledger.WorktreeRoot(), resourcesvc.RepoSlug(repo), intSessAutoCloseTaskID)
 	if err := os.MkdirAll(filepath.Dir(w), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +116,9 @@ func intSessAutoCloseFixture(t *testing.T) (*Server, *intSessPane, string, strin
 }
 
 func intSessAutoCloseBind(s *Server, p intSessAutoClosePane) {
-	s.cfg.Dir = s.broker.Dir
-	s.broker.Resources.Git = git.New()
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
+	s.cfg.Dir = s.broker.Ledger.Dir
+	s.broker.Ledger.Resources.Git = git.New()
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
 	intSessSetWorkSweep(s, func(context.Context, pa.WorkLink, bool) bool { return true })
 	s.Inventory().Terminals = []ports.TerminalHost{p}
 	s.Inventory().Identity = p
@@ -284,7 +284,7 @@ func TestIntSessWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 			if reason := intSessAutoCloseReason(t, s, kind, p.s.ID); reason != tc.want || p.closeCalls != calls {
 				t.Fatalf("reason %q, close calls %d; want %q, %d", reason, p.closeCalls, tc.want, calls)
 			}
-			record, _, err := s.broker.Record(t.Context(), intSessAutoCloseTaskID)
+			record, _, err := s.broker.Ledger.Record(t.Context(), intSessAutoCloseTaskID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -300,7 +300,7 @@ func TestIntSessWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 				}
 			default:
 				if calls == 0 {
-					s.broker.Clock = func() time.Time { return time.Now().Add(time.Minute) }
+					s.broker.Ledger.Clock = func() time.Time { return time.Now().Add(time.Minute) }
 					s.broker.RecoverEffects(t.Context())
 					s.intSessSweeps().SweepAutoClose(t.Context(), time.Now().Add(intSessWorkAutoCloseIdleLimit), false)
 					s.broker.RecoverEffects(t.Context())
@@ -417,7 +417,7 @@ func TestIntSessWorkAutoCloseRootNeedsCurrentReportAndLanding(t *testing.T) {
 	}
 	intSessAutoCloseGit(t, repo, "merge", "--ff-only", intSessAutoCloseBranch)
 	s.intSessSweeps().SweepAutoClose(t.Context(), now, false)
-	stored, err := s.broker.RootAssignmentByID(t.Context(), a.ID)
+	stored, err := s.broker.Coordination.RootAssignmentByID(t.Context(), a.ID)
 	if err != nil || stored.Closure == nil || !stored.Closure.Safe || stored.Closure.Forced || p.closeCalls != 1 {
 		t.Fatalf("Root receipt %+v, closes %d, err %v", stored.Closure, p.closeCalls, err)
 	}
@@ -450,7 +450,7 @@ func TestIntSessWorkAutoCloseKeepsReportedReasonAcrossRestart(t *testing.T) {
 			}
 			s = intSessNewAt(t, s.cfg.Dir)
 			intSessAutoCloseBind(s, intSessAutoClosePane{intSessPane: p})
-			record, _, err := s.broker.Record(t.Context(), c.id)
+			record, _, err := s.broker.Ledger.Record(t.Context(), c.id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -643,7 +643,7 @@ func TestIntSessWorkAutoCloseReadOnlyChildSettlesAndClosesWithoutCommits(t *test
 			}
 			now := time.Now().Add(intSessWorkAutoCloseIdleLimit)
 			s.intSessSweeps().SweepAutoClose(t.Context(), now, false)
-			r, _, err := s.broker.Record(t.Context(), c.id)
+			r, _, err := s.broker.Ledger.Record(t.Context(), c.id)
 			if err != nil || r.State != tc.wantState {
 				t.Fatalf("after review settle: state=%v (want %v), landing=%+v, err=%v", r.State, tc.wantState, r.Landing, err)
 			}
@@ -679,7 +679,7 @@ func TestIntSessWorkAutoCloseReadOnlyChildWaitsForReviewThenClosesWithoutBlocker
 		r.Result.ReportRound = 1
 		r.Result.Close = &session.ReportClose{Decision: "ready"}
 	})
-	rec, _, err := s.broker.Record(t.Context(), c.id)
+	rec, _, err := s.broker.Ledger.Record(t.Context(), c.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -700,7 +700,7 @@ func TestIntSessWorkAutoCloseReadOnlyChildWaitsForReviewThenClosesWithoutBlocker
 	// closes the clean read-only Session immediately.
 	reviewDone = true
 	s.intSessSweeps().SweepAutoClose(t.Context(), now.Add(time.Second), false)
-	rec, _, err = s.broker.Record(t.Context(), c.id)
+	rec, _, err = s.broker.Ledger.Record(t.Context(), c.id)
 	if err != nil || rec.State != model.StateSuccess || rec.Landing == nil || rec.Landing.State != model.LandingNothingToLand {
 		t.Fatalf("after review finished: state=%v landing=%+v err=%v", rec.State, rec.Landing, err)
 	}
@@ -950,7 +950,7 @@ func TestIntSessWorkAutoCloseClosesCleanedUpLandedAndReadOnlyChildren(t *testing
 		intSessAutoCloseGit(t, repo, "branch", "-d", intSessAutoCloseBranch)
 		now := time.Now().Add(intSessWorkAutoCloseIdleLimit)
 		s.intSessSweeps().SweepAutoClose(t.Context(), now, false)
-		r, _, err := s.broker.Record(t.Context(), c.id)
+		r, _, err := s.broker.Ledger.Record(t.Context(), c.id)
 		if err != nil || r.State != model.StateSuccess || r.Landing == nil || r.Landing.State != model.LandingLanded {
 			t.Fatalf("after review settle: state=%v landing=%+v err=%v", r.State, r.Landing, err)
 		}
@@ -974,7 +974,7 @@ func TestIntSessWorkAutoCloseClosesCleanedUpLandedAndReadOnlyChildren(t *testing
 		intSessAutoCloseGit(t, repo, "worktree", "remove", w)
 		intSessAutoCloseGit(t, repo, "branch", "-D", intSessAutoCloseBranch)
 		s.intSessSweeps().SweepAutoClose(t.Context(), time.Now().Add(intSessWorkAutoCloseIdleLimit), false)
-		r, _, err := s.broker.Record(t.Context(), c.id)
+		r, _, err := s.broker.Ledger.Record(t.Context(), c.id)
 		if err != nil || r.State != model.StateBriefed {
 			t.Fatalf("unmerged deleted-branch child changed state: state=%v err=%v", r.State, err)
 		}
@@ -1027,7 +1027,7 @@ func TestIntSessWorkAutoCloseClosesCleanedUpLandedAndReadOnlyChildren(t *testing
 		if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1); err != nil {
 			t.Fatalf("AssistantCloseWork: %v", err)
 		}
-		r, _, err := s.broker.Record(t.Context(), c.id)
+		r, _, err := s.broker.Ledger.Record(t.Context(), c.id)
 		if err != nil || r.Landing == nil || r.Landing.State != model.LandingLanded {
 			t.Fatalf("after bot close: landing=%+v err=%v", r.Landing, err)
 		}
@@ -1077,7 +1077,7 @@ func TestIntSessAmendedLandedChildCanCloseAfterItsReply(t *testing.T) {
 	p.s.State, p.screen = session.StateIdle, ""
 	s.freshReading(t.Context())
 	s.intSessSweeps().SweepAutoClose(t.Context(), time.Now(), false)
-	record, _, err := s.broker.Record(t.Context(), c.id)
+	record, _, err := s.broker.Ledger.Record(t.Context(), c.id)
 	if err != nil || record.ChildCloseScheduled() || p.closeCalls != 1 {
 		t.Fatalf("queued child close did not complete: pending %t, closes %d, err %v (last refusal %q)", record.ChildCloseScheduled(), p.closeCalls, err, intSessAutoCloseReason(t, s, "session.auto_close_refused", p.s.ID))
 	}

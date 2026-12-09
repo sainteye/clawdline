@@ -26,7 +26,7 @@ func intSessReportServer(t *testing.T) (*Server, session.Session) {
 	p := &intSessPane{s: session.Session{ID: "pane-9", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000009", State: session.StateIdle}}
 	s := intSessPaneServer(t, p)
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
 	return s, p.s
 }
 
@@ -134,7 +134,7 @@ func TestIntSessReportedTurnSaysWhichBoardItemAwaitsAcceptance(t *testing.T) {
 	p := &intSessPane{s: session.Session{ID: "pane-9", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000009", State: session.StateIdle, PID: os.Getpid()}}
 	s := intSessPaneServer(t, p)
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
 	sess := p.s
 	ctx := context.Background()
 	acceptance := func() *contract.SessionAcceptance {
@@ -210,7 +210,7 @@ func TestIntSessNewMessageSupersedesOnlyTheEarlierSessionReceipt(t *testing.T) {
 	p := &intSessPane{s: session.Session{ID: "pane-9", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000009", State: session.StateIdle, PID: os.Getpid()}}
 	s := intSessPaneServer(t, p)
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
+	s.broker.Host.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
 	ctx := context.Background()
 	state := func() (contract.WorkState, *contract.WorkDisposition) {
 		t.Helper()

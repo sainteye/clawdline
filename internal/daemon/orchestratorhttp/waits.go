@@ -28,7 +28,7 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	switch {
 	case p == "/v1/orchestrator/waits" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
-		rows, err := s.broker().Waits(ctx)
+		rows, err := s.broker().Coordination.Waits(ctx)
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
@@ -47,7 +47,7 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 		if !daemonports.DecodeClosed(w, r, &body, "repository", "paths", "owner_session_id", "waiter_session_id", "reason", "release_condition") {
 			return
 		}
-		out, err := s.broker().RegisterWait(ctx, dispatchsvc.WaitRequest{
+		out, err := s.broker().Coordination.RegisterWait(ctx, dispatchsvc.WaitRequest{
 			Repository: body.Repository, Paths: body.Paths, Owner: strings.TrimSpace(body.OwnerSessionID),
 			Waiter: strings.TrimSpace(body.WaiterSessionID), Reason: body.Reason, ReleaseCondition: body.ReleaseCondition,
 		})
@@ -78,7 +78,7 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 			if !daemonports.DecodeClosed(w, r, &body, "owner_session_id", "commit", "note") {
 				return
 			}
-			n, err := s.broker().ReleaseWait(ctx, id, strings.TrimSpace(body.OwnerSessionID), body.Commit, body.Note)
+			n, err := s.broker().Coordination.ReleaseWait(ctx, id, strings.TrimSpace(body.OwnerSessionID), body.Commit, body.Note)
 			if err != nil {
 				daemonports.WriteBrokerError(w, err)
 				return
@@ -89,7 +89,7 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 			if !daemonports.DecodeClosed(w, r, &body, "waiter_session_id") {
 				return
 			}
-			if err := s.broker().CancelWait(ctx, id, strings.TrimSpace(body.WaiterSessionID)); err != nil {
+			if err := s.broker().Coordination.CancelWait(ctx, id, strings.TrimSpace(body.WaiterSessionID)); err != nil {
 				daemonports.WriteBrokerError(w, err)
 				return
 			}
@@ -146,7 +146,7 @@ func (s *Service) completionsRoute(w http.ResponseWriter, r *http.Request) {
 				Message: "pending is true, false, 1 or 0."})
 			return
 		}
-		rows, err := s.broker().Completions(ctx, !pending)
+		rows, err := s.broker().Ledger.Completions(ctx, !pending)
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
@@ -167,7 +167,7 @@ func (s *Service) completionsRoute(w http.ResponseWriter, r *http.Request) {
 		if !daemonports.DecodeClosed(w, r, &body, "task_id", "include_dead_letter") {
 			return
 		}
-		rearmed, limited, err := s.broker().Rearm(ctx, strings.TrimSpace(body.TaskID), body.IncludeDeadLetter)
+		rearmed, limited, err := s.broker().Beat.Rearm(ctx, strings.TrimSpace(body.TaskID), body.IncludeDeadLetter)
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
@@ -232,7 +232,7 @@ func (s *Service) brokerDetached(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 	defer cancel()
-	out, err := s.broker().Dispatch(ctx, req)
+	out, err := s.broker().Dispatch.Dispatch(ctx, req)
 	if err != nil {
 		daemonports.WriteBrokerError(w, err)
 		return

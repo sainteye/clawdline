@@ -152,52 +152,52 @@ func TestLaunchPortFuncsWorkflowPrecedenceAndNilDefaults(t *testing.T) {
 func TestBrokerNilPortsFailClosed(t *testing.T) {
 	ctx := context.Background()
 	b := New(Config{})
-	if b.CanType() || b.CanTypeBoundWork() || b.CanSubmitHeld() || b.CanTypePrepared() || b.CanReadScreen() {
+	if b.Host.CanType() || b.Host.CanTypeBoundWork() || b.Host.CanSubmitHeld() || b.Host.CanTypePrepared() || b.Host.CanReadScreen() {
 		t.Fatal("nil TerminalIO reported supported op")
 	}
-	if b.IsChoosing(ctx, "t1") || b.StashRebound() {
+	if b.Host.IsChoosing(ctx, "t1") || b.Host.StashRebound() {
 		t.Fatal("nil TerminalIO reported choosing/rebound")
 	}
-	if s, ok := b.CaptureScreen(ctx, "t1"); ok || s != "" {
+	if s, ok := b.Host.CaptureScreen(ctx, "t1"); ok || s != "" {
 		t.Fatalf("nil TerminalIO captureScreen = (%q, %v)", s, ok)
 	}
-	if b.CanOpenOwnedChild() || b.CanOpenOwnedSession() || b.CanOpenOwnedSessionFor() || b.CanCloseOwnedChild() {
+	if b.Host.CanOpenOwnedChild() || b.Host.CanOpenOwnedSession() || b.Host.CanOpenOwnedSessionFor() || b.Host.CanCloseOwnedChild() {
 		t.Fatal("nil OwnedChildren reported supported op")
 	}
-	if b.SupportsWorkflow() {
+	if b.Host.SupportsWorkflow() {
 		t.Fatal("nil Launch reported supportsWorkflow")
 	}
-	if err := b.TrustClaudeProject("/tmp"); err != nil {
+	if err := b.Dispatch.TrustClaudeProject("/tmp"); err != nil {
 		t.Fatalf("nil Launch trustClaudeProject = %v", err)
 	}
-	if got := b.MemoryFor("/tmp"); got != "" {
+	if got := b.Coordination.MemoryFor("/tmp"); got != "" {
 		t.Fatalf("nil Launch memoryFor = %q", got)
 	}
 }
 
 func termIO(b *Broker) *brokerstate.TerminalPortFuncs {
-	if f, ok := b.TerminalIO.(*brokerstate.TerminalPortFuncs); ok && f != nil {
+	if f, ok := b.Host.TerminalIO.(*brokerstate.TerminalPortFuncs); ok && f != nil {
 		return f
 	}
 	f := &brokerstate.TerminalPortFuncs{OnHoldsTyped: terminal.HoldsTyped}
-	b.TerminalIO = f
+	b.Host.TerminalIO = f
 	return f
 }
 
 func ownedIO(b *Broker) *brokerstate.OwnedChildPortFuncs {
-	if f, ok := b.OwnedChildren.(*brokerstate.OwnedChildPortFuncs); ok && f != nil {
+	if f, ok := b.Host.OwnedChildren.(*brokerstate.OwnedChildPortFuncs); ok && f != nil {
 		return f
 	}
 	f := &brokerstate.OwnedChildPortFuncs{}
-	b.OwnedChildren = f
+	b.Host.OwnedChildren = f
 	return f
 }
 
 func launchIO(b *Broker) *brokerstate.LaunchPortFuncs {
-	if f, ok := b.Launch.(*brokerstate.LaunchPortFuncs); ok && f != nil {
+	if f, ok := b.Host.Launch.(*brokerstate.LaunchPortFuncs); ok && f != nil {
 		return f
 	}
 	f := &brokerstate.LaunchPortFuncs{}
-	b.Launch = f
+	b.Host.Launch = f
 	return f
 }

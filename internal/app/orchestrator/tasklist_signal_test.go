@@ -19,12 +19,12 @@ import (
 func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	told := 0
-	b.Outbox.TaskListChanged = func() { told++ }
+	b.Ledger.Outbox.TaskListChanged = func() { told++ }
 
 	id := "a1111111-1111-4111-8111-111111111111"
 	r := brokerstate.Record{Protocol: brokerstate.Protocol, ID: id, Assistant: "claude", Title: "t", State: model.StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	if told != 1 {
@@ -32,7 +32,7 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 	}
 
 	// A change that commits.
-	if _, err := b.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
+	if _, err := b.Ledger.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
 		r.Title = "the title a viewer reads"
 		return nil
 	}); err != nil {
@@ -44,7 +44,7 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 
 	// The beat's call: the change it asked for is already true, so nothing is
 	// committed and nothing is told.
-	if _, err := b.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error { return errUnchanged }); err != nil {
+	if _, err := b.Ledger.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error { return errUnchanged }); err != nil {
 		t.Fatal(err)
 	}
 	if told != 2 {
@@ -52,7 +52,7 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 	}
 
 	// A refused change writes nothing either.
-	if _, err := b.Mutate(ctx, "b2222222-2222-4222-8222-222222222222", "task.test",
+	if _, err := b.Ledger.Mutate(ctx, "b2222222-2222-4222-8222-222222222222", "task.test",
 		func(r *brokerstate.Record) error { return nil }); err == nil {
 		t.Fatal("a change to a task that is not stored was accepted")
 	}
@@ -61,14 +61,14 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 	}
 
 	// A daemon with no Cloud link tells nobody, and writes as it always did.
-	b.Outbox.TaskListChanged = nil
-	if _, err := b.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
+	b.Ledger.Outbox.TaskListChanged = nil
+	if _, err := b.Ledger.Mutate(ctx, id, "task.test", func(r *brokerstate.Record) error {
 		r.Title = "written with nobody listening"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, err := b.Record(ctx, id); err != nil || got.Title != "written with nobody listening" {
+	if got, _, err := b.Ledger.Record(ctx, id); err != nil || got.Title != "written with nobody listening" {
 		t.Fatalf("the write did not land without a listener: %v %v", got.Title, err)
 	}
 }

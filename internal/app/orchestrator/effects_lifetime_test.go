@@ -35,7 +35,7 @@ func cancelAt(t *testing.T, dir, point string) (*Broker, context.Context) {
 	b, _ := w2Broker(t, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	b.Outbox.EffectFault = func(p string, _ ledger.Effect) {
+	b.Ledger.Outbox.EffectFault = func(p string, _ ledger.Effect) {
 		if p == point {
 			cancel()
 		}
@@ -110,18 +110,18 @@ func TestAnEffectItsRequestAbandonedIsSettledByTheBeat(t *testing.T) {
 	b, _ := w2Broker(t, dir)
 	ctx := context.Background()
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	msg := relayMessage()
 
 	receipt := domainreceipt.Key{Scope: outboxsvc.ScopeMessages, Actor: "machine", Key: "stuck"}
 	sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.To + "\x00" + msg.Text))
-	claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), domainreceipt.Policy{}, now)
+	claim, err := testSQLite(b.Ledger.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), domainreceipt.Policy{}, now)
 	if err != nil || claim.Outcome != domainreceipt.New {
 		t.Fatalf("claiming the receipt: %v %v", claim.Outcome, err)
 	}
 	payload, _ := json.Marshal(messageEffect{Target: w2Target, Source: w2Source, Accepted: now.Unix(),
 		Wire: "<clawdline-message>abandoned</clawdline-message>"})
-	if _, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil,
+	if _, err := testSQLite(b.Ledger.Store).Tasks.Outbox.RecordIntent(ctx, nil,
 		[]ledger.Effect{{Kind: outboxsvc.EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}}); err != nil {
 		t.Fatal(err)
 	}
@@ -165,24 +165,24 @@ func TestAnAbandonedAttemptIsCalledUnknownAndNotRepeated(t *testing.T) {
 	b, _ := w2Broker(t, dir)
 	ctx := context.Background()
 	now := time.Now()
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	msg := relayMessage()
 
 	receipt := domainreceipt.Key{Scope: outboxsvc.ScopeMessages, Actor: "machine", Key: "half"}
 	sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.To + "\x00" + msg.Text))
-	if claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), domainreceipt.Policy{}, now); err != nil ||
+	if claim, err := testSQLite(b.Ledger.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), domainreceipt.Policy{}, now); err != nil ||
 		claim.Outcome != domainreceipt.New {
 		t.Fatalf("claiming the receipt: %v %v", claim.Outcome, err)
 	}
 	payload, _ := json.Marshal(messageEffect{Target: w2Target, Source: w2Source, Accepted: now.Unix(),
 		Wire: "<clawdline-message>half typed</clawdline-message>"})
-	ids, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil,
+	ids, err := testSQLite(b.Ledger.Store).Tasks.Outbox.RecordIntent(ctx, nil,
 		[]ledger.Effect{{Kind: outboxsvc.EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}})
 	if err != nil || len(ids) != 1 {
 		t.Fatal(err)
 	}
 	// The attempt began and its outcome was never written.
-	if _, err := testSQLite(b.Store).Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
+	if _, err := testSQLite(b.Ledger.Store).Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(unattendedStarted + time.Second)
@@ -206,7 +206,7 @@ func TestTheAnswerSaysWhichRungItReached(t *testing.T) {
 	// Whole seconds: a receipt keeps Unix seconds, and this test is about
 	// which fact each field holds, not about the clock's resolution.
 	now := time.Now().Truncate(time.Second)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	sent, err := b.Relay(ctx, relayMessage(), "k")
 	if err != nil {
 		t.Fatal(err)

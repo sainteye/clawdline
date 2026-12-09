@@ -32,7 +32,7 @@ func TestModelCapacityOutboxRechecksItsOwnSwitch(t *testing.T) {
 			},
 		})
 		payload, _ := json.Marshal(outboxsvc.WaitingPush{Key: "A|c|model_capacity", Terminal: "A", Title: "Model at capacity: A", Reason: session.ProviderBlockModelCapacity})
-		result := b.Outbox.RunWaitingPush(context.Background(), ledger.Effect{Payload: payload})
+		result := b.Ledger.Outbox.RunWaitingPush(context.Background(), ledger.Effect{Payload: payload})
 		if result.State != ledger.EffectDone || (calls == 1) != enabled {
 			t.Fatalf("enabled %v: calls %d, result %+v", enabled, calls, result)
 		}
@@ -127,16 +127,16 @@ func TestAWaitingPushSaysWhatThePushServicesAnswered(t *testing.T) {
 				}}},
 			},
 		})
-		got := b.Outbox.RunWaitingPush(ctx, e)
+		got := b.Ledger.Outbox.RunWaitingPush(ctx, e)
 		if got.State != c.state || got.Outcome != c.outcome || len(got.Events) != 1 ||
 			got.Events[0].Kind != "session.waiting.pushed" {
 			t.Fatalf("sent %d failed %d: %+v", c.sent, c.failed, got)
 		}
 	}
-	if got := New(Config{}).Outbox.RunWaitingPush(ctx, e); got.State != ledger.EffectFailed {
+	if got := New(Config{}).Ledger.Outbox.RunWaitingPush(ctx, e); got.State != ledger.EffectFailed {
 		t.Fatalf("a daemon that cannot push: %+v", got)
 	}
-	if got := New(Config{}).Outbox.RunWaitingPush(ctx, ledger.Effect{Payload: []byte(`{}`)}); got.State != ledger.EffectFailed {
+	if got := New(Config{}).Ledger.Outbox.RunWaitingPush(ctx, ledger.Effect{Payload: []byte(`{}`)}); got.State != ledger.EffectFailed {
 		t.Fatalf("an effect with no stop: %+v", got)
 	}
 }
@@ -158,10 +158,10 @@ func TestCustomWaitingPushWorksWhenStandardWaitingIsOff(t *testing.T) {
 		body, _ := json.Marshal(outboxsvc.WaitingPush{Key: "session-a|conv", Terminal: "session-a", Title: "Waiting", Custom: custom})
 		return ledger.Effect{Payload: body}
 	}
-	if got := b.Outbox.RunWaitingPush(context.Background(), effect(false)); got.Outcome != "disabled_by_user" {
+	if got := b.Ledger.Outbox.RunWaitingPush(context.Background(), effect(false)); got.Outcome != "disabled_by_user" {
 		t.Fatalf("standard: %+v", got)
 	}
-	if got := b.Outbox.RunWaitingPush(context.Background(), effect(true)); got.Outcome != "pushed" || sent != 1 {
+	if got := b.Ledger.Outbox.RunWaitingPush(context.Background(), effect(true)); got.Outcome != "pushed" || sent != 1 {
 		t.Fatalf("custom: %+v, sent=%d", got, sent)
 	}
 }

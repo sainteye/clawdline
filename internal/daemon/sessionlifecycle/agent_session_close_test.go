@@ -150,7 +150,7 @@ func TestAnAgentCloseWaitsForItsChildrenAndTheirNotices(t *testing.T) {
 		t.Fatalf("a close past a running child: %d %s", status, code)
 	}
 
-	done, err := s.broker.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: "done"})
+	done, err := s.broker.Dispatch.Settle(ctx, id, model.StateSuccess, "done", &taskdir.Result{Status: "success", Summary: "done"})
 	if err != nil || done.Notice == nil {
 		t.Fatalf("settle: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestAnAgentCloseWaitsForItsChildrenAndTheirNotices(t *testing.T) {
 		audit.State == string(contract.CloseabilityStateSafe) {
 		t.Fatalf("an unacknowledged completion does not block: %+v", audit)
 	}
-	if _, err := s.broker.Acknowledge(ctx, id, done.Notice.ID); err != nil {
+	if _, err := s.broker.Beat.Acknowledge(ctx, id, done.Notice.ID); err != nil {
 		t.Fatal(err)
 	}
 	if audit = ownCloseAudit(t, s); hasCloseReason(audit, "completion_unacknowledged", id) {

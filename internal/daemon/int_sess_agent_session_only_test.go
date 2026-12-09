@@ -277,7 +277,7 @@ func TestAnAgentSessionIsStillTypedThroughTheWholeHandler(t *testing.T) {
 func TestIntSessABriefingStillReachesAPaneThatIsNotYetClaude(t *testing.T) {
 	p := intSessShellPane("")
 	s, _, _, _ := intSessWholeServer(t, p, p)
-	if err := s.broker.TerminalIO.Type(context.Background(), "%0", "read CHILD.md"); err != nil {
+	if err := s.broker.Host.TerminalIO.Type(context.Background(), "%0", "read CHILD.md"); err != nil {
 		t.Fatalf("the briefing was refused: %v", err)
 	}
 	if got := p.intSessDone(); len(got) != 1 || got[0] != "send:read CHILD.md" {

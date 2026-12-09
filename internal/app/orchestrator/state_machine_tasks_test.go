@@ -51,7 +51,7 @@ func (m *brokerMachine) dispatch(slot int, fail bool) {
 	req := dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}
 	if want.state != "" {
 		// An admitted key still replays after its inventory receipt gets stale.
-		res, err := m.broker.Dispatch(m.ctx, req)
+		res, err := m.broker.Dispatch.Dispatch(m.ctx, req)
 		m.must(err)
 		if !res.Replayed || res.Record.ID != id || res.Record.State != want.state || launcher.opens.Load() != before {
 			m.t.Fatalf("dispatch replay for %s returned %+v or opened a second tab", id, res)
@@ -61,7 +61,7 @@ func (m *brokerMachine) dispatch(slot int, fail bool) {
 	req = m.freshDispatchRequest(slot)
 	for i, other := range m.tasks {
 		if other.state != "" && !other.state.Terminal() && machineOverlaps[slot]&(1<<i) != 0 {
-			_, err := m.broker.Dispatch(m.ctx, req)
+			_, err := m.broker.Dispatch.Dispatch(m.ctx, req)
 			m.code(err, "workspace_busy")
 			if launcher.opens.Load() != before {
 				m.t.Fatal("a refused dispatch opened a tab")
@@ -69,7 +69,7 @@ func (m *brokerMachine) dispatch(slot int, fail bool) {
 			return
 		}
 	}
-	got, err := m.broker.Dispatch(m.ctx, req)
+	got, err := m.broker.Dispatch.Dispatch(m.ctx, req)
 	m.must(err)
 	want.state = model.StateSpawning
 	if fail {
@@ -98,7 +98,7 @@ func (m *brokerMachine) prepareDispatchRequest(slot, root int, isolation string,
 		brief["graph"] = graphs[0]
 	}
 	writeBrief(m.t, m.broker, id, m.project, brief)
-	inv, err := m.broker.ReadInventory(m.ctx, m.project, nil)
+	inv, err := m.broker.Maintenance.ReadInventory(m.ctx, m.project, nil)
 	// The inventory route currently recognizes slash-rooted repositories.
 	// Dispatch permits a missing receipt when that route cannot read the project.
 	if filepath.Separator == '/' {
@@ -116,7 +116,7 @@ func (m *brokerMachine) moveTask(op machineOp, slot int) {
 	id := machineID('c', slot)
 	switch op {
 	case opAccept:
-		got, err := m.broker.Accept(m.ctx, id, w1Secret)
+		got, err := m.broker.Ledger.Accept(m.ctx, id, w1Secret)
 		if want.state.Terminal() {
 			m.code(err, "not_live")
 			return
@@ -130,7 +130,7 @@ func (m *brokerMachine) moveTask(op machineOp, slot int) {
 			m.t.Fatalf("acceptance receipt changed: got %v want %v", got.AcceptedAt, want.accepted)
 		}
 	case opCancel:
-		got, err := m.broker.CancelTask(m.ctx, id, "cancelled by test", id, dispatchsvc.CancelCaller{Person: true, Principal: "test"})
+		got, err := m.broker.Dispatch.CancelTask(m.ctx, id, "cancelled by test", id, dispatchsvc.CancelCaller{Person: true, Principal: "test"})
 		if want.state.Terminal() && want.state != model.StateCancelled {
 			m.code(err, "task_already_terminal")
 			return
@@ -159,9 +159,9 @@ func (m *brokerMachine) completeTask(want *machineTask, id string, op machineOp)
 	result := task.Result{Protocol: brokerstate.Protocol, TaskID: id, Secret: w1Secret, Status: string(want.state), Summary: "fixture result"}
 	body, err := json.Marshal(result)
 	m.must(err)
-	m.must(os.WriteFile(filepath.Join(m.broker.Resources.Tasks.Path(id), "result.json"), body, 0o600))
+	m.must(os.WriteFile(filepath.Join(m.broker.Ledger.Resources.Tasks.Path(id), "result.json"), body, 0o600))
 	m.must(m.broker.Complete(m.ctx, id, w1Secret))
-	r, _, err := m.broker.Record(m.ctx, id)
+	r, _, err := m.broker.Ledger.Record(m.ctx, id)
 	m.must(err)
 	m.rememberNotice(want, r)
 }
@@ -184,7 +184,7 @@ func (m *brokerMachine) checkTasks() {
 			want[machineID('c', i)] = i
 		}
 	}
-	records, bad, err := m.broker.Ledger(m.ctx)
+	records, bad, err := m.broker.Ledger.Ledger(m.ctx)
 	m.must(err)
 	if len(bad) != 0 || len(records) != len(want)+m.checkoutCount() {
 		m.t.Fatalf("durable task count = %d (unreadable %d), want %d", len(records), len(bad), len(want)+m.checkoutCount())
@@ -325,16 +325,16 @@ func concurrentAdmissions[R any](m *brokerMachine, firstID string, first, second
 	t := m.t
 	t.Helper()
 	barrier := &machineAdmissionBarrier{
-		BrokerTaskRepository:   m.broker.Store.Tasks,
-		BrokerOutboxRepository: m.broker.Store.Outbox,
+		BrokerTaskRepository:   m.broker.Ledger.Store.Tasks,
+		BrokerOutboxRepository: m.broker.Ledger.Store.Outbox,
 		firstID:                firstID,
 		atWrite:                make(chan struct{}), resume: make(chan struct{}), planned: make(chan struct{}),
 	}
-	m.broker.Store.Tasks = barrier
-	m.broker.Store.Outbox = barrier
+	m.broker.Ledger.Store.Tasks = barrier
+	m.broker.Ledger.Store.Outbox = barrier
 	defer func() {
-		m.broker.Store.Tasks = barrier.BrokerTaskRepository
-		m.broker.Store.Outbox = barrier.BrokerOutboxRepository
+		m.broker.Ledger.Store.Tasks = barrier.BrokerTaskRepository
+		m.broker.Ledger.Store.Outbox = barrier.BrokerOutboxRepository
 	}()
 
 	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
@@ -402,7 +402,7 @@ func concurrentAdmissions[R any](m *brokerMachine, firstID string, first, second
 func TestConcurrentSharedClaimsHaveOneAdmission(t *testing.T) {
 	m := newBrokerMachine(t)
 	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
-	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, nil), "workspace_busy")
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch.Dispatch, 0, nil), "workspace_busy")
 	m.tasks[0].state = model.StateSpawning
 	m.check()
 	m.moveTask(opCancel, 0)
@@ -413,7 +413,7 @@ func TestConcurrentSharedClaimsHaveOneAdmission(t *testing.T) {
 func TestDispatchDeadlineWhileAdmissionIsHeld(t *testing.T) {
 	m := newBrokerMachine(t)
 	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
-	if err := concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 100*time.Millisecond, nil); !errors.Is(err, context.DeadlineExceeded) {
+	if err := concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch.Dispatch, 100*time.Millisecond, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("waiting dispatch returned %v, want its own deadline", err)
 	}
 	m.tasks[0].state = model.StateSpawning
@@ -422,11 +422,11 @@ func TestDispatchDeadlineWhileAdmissionIsHeld(t *testing.T) {
 
 func TestConcurrentIsolatedCapacityHasOneAdmission(t *testing.T) {
 	m := newBrokerMachine(t)
-	m.broker.MaxChildren = 1
+	m.broker.Dispatch.MaxChildren = 1
 	first := m.prepareDispatchRequest(0, 0, brokerstate.IsolationWorktree)
 	second := m.prepareDispatchRequest(1, 0, brokerstate.IsolationWorktree)
-	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, nil), "over_capacity")
-	rows, err := m.broker.LiveTasks(m.ctx)
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch.Dispatch, 0, nil), "over_capacity")
+	rows, err := m.broker.Ledger.LiveTasks(m.ctx)
 	m.must(err)
 	if len(rows) != 1 || rows[0].ID != first.TaskID || rows[0].State != model.StateSpawning || rows[0].Isolation != brokerstate.IsolationWorktree {
 		t.Fatalf("want one launched isolated task, got %+v", rows)
@@ -438,10 +438,10 @@ func TestConcurrentIsolatedCapacityHasOneAdmission(t *testing.T) {
 
 func TestConcurrentDispatchWaitLeavesTerminalLaneAvailable(t *testing.T) {
 	m := newBrokerMachine(t)
-	m.broker.Lanes = lane.New(2)
+	m.broker.Dispatch.Lanes = lane.New(2)
 	first, second := m.freshDispatchRequest(0), m.freshDispatchRequest(1)
-	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, func() {
-		release, err := m.broker.Lanes.Acquire(m.ctx, w2Target)
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch.Dispatch, 0, func() {
+		release, err := m.broker.Dispatch.Lanes.Acquire(m.ctx, w2Target)
 		m.must(err)
 		release()
 	}), "workspace_busy")
@@ -449,13 +449,13 @@ func TestConcurrentDispatchWaitLeavesTerminalLaneAvailable(t *testing.T) {
 	// With every terminal slot occupied, a task that cannot use the
 	// workspace must still receive the workspace refusal.
 	for _, terminal := range []string{w2Source, w2Target} {
-		release, err := m.broker.Lanes.Acquire(m.ctx, terminal)
+		release, err := m.broker.Dispatch.Lanes.Acquire(m.ctx, terminal)
 		m.must(err)
 		defer release()
 	}
 	// Refresh the receipt after the first dispatch changed the inventory.
 	second = m.freshDispatchRequest(1)
-	_, err := m.broker.Dispatch(m.ctx, second)
+	_, err := m.broker.Dispatch.Dispatch(m.ctx, second)
 	m.code(err, "workspace_busy")
 }
 
@@ -463,8 +463,8 @@ func TestConcurrentGraphWorktreesAdmitOneTaskPerNode(t *testing.T) {
 	m := newBrokerMachine(t)
 	first := m.prepareDispatchRequest(0, 0, brokerstate.IsolationWorktree, w6Graph("a"))
 	second := m.prepareDispatchRequest(1, 1, brokerstate.IsolationWorktree, w6Graph("a"))
-	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch, 0, nil), "graph_node_active")
-	rows, err := m.broker.LiveTasks(m.ctx)
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch.Dispatch, 0, nil), "graph_node_active")
+	rows, err := m.broker.Ledger.LiveTasks(m.ctx)
 	m.must(err)
 	if len(rows) != 1 || rows[0].ID != first.TaskID || rows[0].Worktree == nil {
 		t.Fatalf("want one admitted worktree task for this graph node, got %+v", rows)
@@ -480,7 +480,7 @@ func TestConcurrentCallbackCapacityAdmitsOnlyOneContender(t *testing.T) {
 	m.ctx = context.WithValue(m.ctx, machineRelayFault{}, opBeforeStart)
 	root := model.RootRef{SessionID: rootConversation, Assistant: "claude"}
 	for i := 0; i < brokerstate.MaxCallbacksPerRoot-1; i++ {
-		m.must(m.broker.Save(m.ctx, brokerstate.Record{
+		m.must(m.broker.Ledger.Save(m.ctx, brokerstate.Record{
 			Protocol: brokerstate.Protocol, ID: machineID('d', i), Assistant: "claude",
 			Kind: dispatchsvc.TaskKindCallback, Title: "A running callback", State: model.StateBriefed, CreatedAt: m.now,
 			Root: &root, Callback: &model.Callback{Dir: m.project},
@@ -489,8 +489,8 @@ func TestConcurrentCallbackCapacityAdmitsOnlyOneContender(t *testing.T) {
 	first := dispatchsvc.CallbackRequest{TaskID: machineID('d', brokerstate.MaxCallbacksPerRoot-1), Title: "Run the first callback", Argv: []string{"true"}, Dir: m.project, Root: root}
 	second := first
 	second.TaskID = machineID('d', brokerstate.MaxCallbacksPerRoot)
-	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.StartCallback, 0, nil), "callback_capacity")
-	rows, err := m.broker.LiveTasks(m.ctx)
+	m.code(concurrentAdmissions(m, first.TaskID, first, second, m.broker.Dispatch.StartCallback, 0, nil), "callback_capacity")
+	rows, err := m.broker.Ledger.LiveTasks(m.ctx)
 	m.must(err)
 	if len(rows) != brokerstate.MaxCallbacksPerRoot {
 		t.Fatalf("want %d active callbacks, got %d", brokerstate.MaxCallbacksPerRoot, len(rows))

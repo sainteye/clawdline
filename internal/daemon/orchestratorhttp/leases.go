@@ -29,7 +29,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 			httptransport.WriteNoSuchRoute(w, r)
 			return
 		}
-		views, err := s.broker().Leases(ctx)
+		views, err := s.broker().Coordination.Leases(ctx)
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
@@ -66,7 +66,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 		if body.ProcessStart > 0 {
 			req.ProcessStart = time.Unix(body.ProcessStart, 0)
 		}
-		answer, err = s.broker().Acquire(ctx, req)
+		answer, err = s.broker().Coordination.Acquire(ctx, req)
 	case "/v1/orchestrator/leases/renew", "/v1/orchestrator/leases/release", "/v1/orchestrator/leases/cancel":
 		var body contract.LeaseOwnerRequest
 		if !daemonports.DecodeClosed(w, r, &body, "request_id", "resource", "checkout", "phase") {
@@ -76,11 +76,11 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 			RequestID: strings.TrimSpace(body.RequestID), Phase: body.Phase}
 		switch p {
 		case "/v1/orchestrator/leases/renew":
-			answer, err = s.broker().Renew(ctx, o)
+			answer, err = s.broker().Coordination.Renew(ctx, o)
 		case "/v1/orchestrator/leases/release":
-			answer, err = s.broker().Release(ctx, o)
+			answer, err = s.broker().Coordination.Release(ctx, o)
 		default:
-			answer, err = s.broker().Cancel(ctx, o)
+			answer, err = s.broker().Coordination.Cancel(ctx, o)
 		}
 	default:
 		httptransport.WriteNoSuchRoute(w, r)

@@ -23,12 +23,12 @@ import (
 func submitHostRoundReport(t *testing.T, broker *orchestrator.Broker, taskID, summary string, round int) {
 	t.Helper()
 	ctx := context.Background()
-	dir := broker.Resources.Tasks.Path(taskID)
+	dir := broker.Ledger.Resources.Tasks.Path(taskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := broker.Accept(ctx, taskID, secret); err != nil {
+	if _, err := broker.Ledger.Accept(ctx, taskID, secret); err != nil {
 		t.Fatal(err)
 	}
 	draft, err := json.Marshal(map[string]any{
@@ -65,9 +65,9 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 		ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
 		ConversationID: "peer-supp-worker-conv", State: session.StateIdle,
 	}
-	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
-	f.o.Broker.Sessions = brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }}
-	f.o.Broker.TerminalIO.(*brokerstate.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
+	f.o.Broker.Host.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
+	f.o.Broker.Host.Sessions = brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }}
+	f.o.Broker.Host.TerminalIO.(*brokerstate.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
 	f.start(t)
 	f.enable(t)
 
@@ -235,9 +235,9 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 		ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
 		ConversationID: "reconcile-worker-conv", State: session.StateIdle,
 	}
-	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
-	f.o.Broker.Sessions = brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }}
-	f.o.Broker.TerminalIO.(*brokerstate.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
+	f.o.Broker.Host.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
+	f.o.Broker.Host.Sessions = brokerstate.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }}
+	f.o.Broker.Host.TerminalIO.(*brokerstate.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
 	f.start(t)
 	f.enable(t)
 
@@ -352,7 +352,7 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	// missing AND whose round-1 outbox was marked work_report_superseded:
 	// first test missing-result-message repair (with review receipt intact -> no
 	// duplicate review turn), then test superseded terminal review delivery once.
-	if _, err := f.o.Broker.Settle(ctx, linkA.TaskID, model.StateTimeout, "Review window elapsed.", nil); err != nil {
+	if _, err := f.o.Broker.Dispatch.Settle(ctx, linkA.TaskID, model.StateTimeout, "Review window elapsed.", nil); err != nil {
 		t.Fatal(err)
 	}
 	termSnap := orchestrator.AssistantWorkSnapshotOf(mustBrokerRecord(t, f.o.Broker, linkA.TaskID))
@@ -455,10 +455,10 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 		return &pa.Failure{Code: pa.Revoked, Field: "binding"}
 	}
 	f.o.Broker.Bots.SetAssistantBridge(over)
-	if _, err := f.o.Broker.Settle(ctx, revokedLink.TaskID, model.StateSuccess, "Finished earlier.", nil); err != nil {
+	if _, err := f.o.Broker.Dispatch.Settle(ctx, revokedLink.TaskID, model.StateSuccess, "Finished earlier.", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.o.Broker.Settle(ctx, forgottenLink.TaskID, model.StateSuccess, "Finished before forget.", nil); err != nil {
+	if _, err := f.o.Broker.Dispatch.Settle(ctx, forgottenLink.TaskID, model.StateSuccess, "Finished before forget.", nil); err != nil {
 		t.Fatal(err)
 	}
 	sess.reply <- app.PromptResult{FinalText: "Dispatched."}
@@ -543,7 +543,7 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 
 func mustBrokerRecord(t *testing.T, b *orchestrator.Broker, id string) brokerstate.Record {
 	t.Helper()
-	r, _, err := b.Record(context.Background(), id)
+	r, _, err := b.Ledger.Record(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}

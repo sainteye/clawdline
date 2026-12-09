@@ -71,7 +71,7 @@ func (m *brokerMachine) moveCheckout(op machineOp, slot int) {
 	default:
 		return
 	}
-	_, err := m.broker.Mutate(m.ctx, c.id, "fixture.checkout_changed", func(r *brokerstate.Record) error {
+	_, err := m.broker.Ledger.Mutate(m.ctx, c.id, "fixture.checkout_changed", func(r *brokerstate.Record) error {
 		switch op {
 		case opSettleCheckout:
 			r.State, r.FinishedAt = model.StateSuccess, m.now
@@ -87,14 +87,14 @@ func (m *brokerMachine) moveCheckout(op machineOp, slot int) {
 func (m *brokerMachine) openCheckout(c *machineCheckout, slot int) {
 	m.t.Helper()
 	c.id = machineID('f', slot)
-	c.path = m.broker.WorktreePath(m.git.repo, c.id)
+	c.path = m.broker.Ledger.WorktreePath(m.git.repo, c.id)
 	m.makeDir(c.path)
 	git := &machineGitCheckout{
 		repo: m.git.repo, branch: resourcesvc.BranchName(c.id), head: fmt.Sprintf("%040x", slot+1),
 	}
 	m.git.checkouts[c.path] = git
 	m.must(os.WriteFile(filepath.Join(c.path, "delivery.txt"), []byte(c.id), 0o600))
-	m.must(m.broker.Save(m.ctx, brokerstate.Record{
+	m.must(m.broker.Ledger.Save(m.ctx, brokerstate.Record{
 		Protocol:        brokerstate.Protocol,
 		ID:              c.id,
 		State:           model.StateBriefed,
@@ -114,7 +114,7 @@ func (m *brokerMachine) openCheckout(c *machineCheckout, slot int) {
 
 func (m *brokerMachine) reclaim(dry bool) {
 	m.t.Helper()
-	rep, err := m.broker.Reclaim(m.ctx, dry)
+	rep, err := m.broker.Maintenance.Reclaim(m.ctx, dry)
 	m.must(err)
 	decisions := map[string]resourcesvc.ReclaimDecision{}
 	for _, d := range rep.Decisions {
@@ -167,7 +167,7 @@ func (m *brokerMachine) checkCheckouts() {
 	if m.checkoutCount() == 0 {
 		return
 	}
-	rows, err := m.broker.Reclaims(m.ctx)
+	rows, err := m.broker.Maintenance.Reclaims(m.ctx)
 	m.must(err)
 	removed := map[string]bool{}
 	for _, row := range rows {
@@ -198,7 +198,7 @@ func (m *brokerMachine) checkCheckouts() {
 
 func (m *brokerMachine) checkCheckout(c machineCheckout, receipt bool) {
 	m.t.Helper()
-	r, _, err := m.broker.Record(m.ctx, c.id)
+	r, _, err := m.broker.Ledger.Record(m.ctx, c.id)
 	m.must(err)
 	if r.State.Terminal() != !c.finished.IsZero() || !r.FinishedAt.Equal(c.finished) ||
 		(r.Landing != nil && r.Landing.State == model.LandingLanded && r.Landing.At.Equal(c.landedAt)) != !c.landedAt.IsZero() {

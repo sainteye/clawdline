@@ -28,7 +28,7 @@ func (b *Broker) CompleteReport(ctx context.Context, id, secret string, round in
 }
 
 func (b *Broker) complete(ctx context.Context, id, secret string, round int) error {
-	r, _, err := b.Authenticate(ctx, id, secret)
+	r, _, err := b.Ledger.Authenticate(ctx, id, secret)
 	if err != nil {
 		return err
 	}
@@ -52,10 +52,10 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 	if r.AwaitingDispatcher() && r.AssistantReview.Pending == "" {
 		return nil
 	}
-	settled, err := b.Collect(ctx, r)
+	settled, err := b.Beat.Collect(ctx, r)
 	switch {
 	case round > 0 && errors.Is(err, brokerstate.ErrAlreadyTerminal):
-		current, _, readErr := b.Record(ctx, id)
+		current, _, readErr := b.Ledger.Record(ctx, id)
 		if readErr != nil {
 			return readErr
 		}
@@ -91,9 +91,9 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 
 // Land settles the obligation a delivery leaves behind.
 func (b *Broker) Land(ctx context.Context, id string, req brokerstate.LandingRequest) (brokerstate.Record, error) {
-	record, err := b.ApplyLanding(ctx, id, req)
+	record, err := b.Maintenance.ApplyLanding(ctx, id, req)
 	if err == nil && req.Machine {
-		b.NoticeSeen(ctx, id, beatsvc.SeenByLanding)
+		b.Beat.NoticeSeen(ctx, id, beatsvc.SeenByLanding)
 	}
 	return record, err
 }
@@ -106,15 +106,15 @@ type NotifyResult struct {
 
 // AgentNotify wakes the person, at most five times per task.
 func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string) (NotifyResult, error) {
-	r, _, err := b.Authenticate(ctx, id, secret)
+	r, _, err := b.Ledger.Authenticate(ctx, id, secret)
 	if err != nil {
 		return NotifyResult{}, err
 	}
-	if err := notifyAllowed(b.NotifyEnabled()); err != nil {
+	if err := notifyAllowed(b.Ledger.NotifyEnabled()); err != nil {
 		return NotifyResult{}, err
 	}
 	if r.State.Terminal() {
-		if r.FinishedAt.IsZero() || b.Now().Sub(r.FinishedAt) > brokerstate.NotifyGrace {
+		if r.FinishedAt.IsZero() || b.Ledger.Now().Sub(r.FinishedAt) > brokerstate.NotifyGrace {
 			return NotifyResult{}, model.Refuse(http.StatusConflict, "notify_expired",
 				"That task's notification window has expired.")
 		}
@@ -122,14 +122,14 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 	if err := notifyFields(title, body); err != nil {
 		return NotifyResult{}, err
 	}
-	if !b.CanPush() {
+	if !b.Ledger.CanPush() {
 		return NotifyResult{}, model.Refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	if b.Store == nil || b.Store.Tasks == nil {
+	if b.Ledger.Store == nil || b.Ledger.Store.Tasks == nil {
 		return NotifyResult{}, model.StoreError(outboxsvc.ErrOutboxStoreUnavailable)
 	}
-	perTask, perHour, err := b.Store.Tasks.NotificationCounts(ctx, id)
+	perTask, perHour, err := b.Ledger.Store.Tasks.NotificationCounts(ctx, id)
 	if err != nil {
 		return NotifyResult{}, err
 	}
@@ -156,20 +156,20 @@ func (b *Broker) MachineNotify(ctx context.Context, title, body, session string)
 }
 
 func (b *Broker) machineNotify(ctx context.Context, title, body, session string, dest outboxsvc.PushDestination) (NotifyResult, error) {
-	if err := notifyAllowed(b.NotifyEnabled()); err != nil {
+	if err := notifyAllowed(b.Ledger.NotifyEnabled()); err != nil {
 		return NotifyResult{}, err
 	}
 	if err := notifyFields(title, body); err != nil {
 		return NotifyResult{}, err
 	}
-	if !b.CanPush() {
+	if !b.Ledger.CanPush() {
 		return NotifyResult{}, model.Refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	if b.Store == nil || b.Store.Tasks == nil {
+	if b.Ledger.Store == nil || b.Ledger.Store.Tasks == nil {
 		return NotifyResult{}, model.StoreError(outboxsvc.ErrOutboxStoreUnavailable)
 	}
-	_, perHour, err := b.Store.Tasks.NotificationCounts(ctx, machineNotifyTask)
+	_, perHour, err := b.Ledger.Store.Tasks.NotificationCounts(ctx, machineNotifyTask)
 	if err != nil {
 		return NotifyResult{}, err
 	}
@@ -219,7 +219,7 @@ func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, t
 	if err := outboxsvc.Outside(); err != nil {
 		return NotifyResult{}, err
 	}
-	sent, failed, err := b.SendPush(ctx, displayed, body, terminal, tag, dest)
+	sent, failed, err := b.Ledger.SendPush(ctx, displayed, body, terminal, tag, dest)
 	if err != nil {
 		return NotifyResult{}, model.Refuse(http.StatusBadGateway, "push_failed",
 			"One or more push services did not accept the notification.")
@@ -228,10 +228,10 @@ func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, t
 		return NotifyResult{}, model.Refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	if b.Store == nil || b.Store.Tasks == nil {
+	if b.Ledger.Store == nil || b.Ledger.Store.Tasks == nil {
 		return NotifyResult{}, model.StoreError(outboxsvc.ErrOutboxStoreUnavailable)
 	}
-	if _, _, err := b.Store.Tasks.RecordNotification(ctx, task, title, body); err != nil {
+	if _, _, err := b.Ledger.Store.Tasks.RecordNotification(ctx, task, title, body); err != nil {
 		return NotifyResult{}, err
 	}
 	if failed > 0 {
@@ -244,7 +244,7 @@ func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, t
 
 // Inflight is every line of work outstanding in one repository.
 func (b *Broker) Inflight(ctx context.Context, repo, exclude string) ([]beatsvc.InventoryRow, error) {
-	rows, err := b.RowsMatching(ctx, repo, func(r brokerstate.Record) bool {
+	rows, err := b.Maintenance.RowsMatching(ctx, repo, func(r brokerstate.Record) bool {
 		if r.ID == exclude {
 			return false
 		}
@@ -277,7 +277,7 @@ func (b *Broker) Inflight(ctx context.Context, repo, exclude string) ([]beatsvc.
 
 // ReadInflight resolves a project before projecting its outstanding work.
 func (b *Broker) ReadInflight(ctx context.Context, project string) (string, []beatsvc.InventoryRow, error) {
-	repo, err := b.RepositoryOf(ctx, project)
+	repo, err := b.Maintenance.RepositoryOf(ctx, project)
 	if err != nil {
 		return "", nil, err
 	}
@@ -288,13 +288,13 @@ func (b *Broker) ReadInflight(ctx context.Context, project string) (string, []be
 // InflightFor is the per-task form: the repository comes from the task, so a
 // child cannot ask about a repository it was not sent to.
 func (b *Broker) InflightFor(ctx context.Context, id, secret string) (string, []beatsvc.InventoryRow, error) {
-	r, _, err := b.Authenticate(ctx, id, secret)
+	r, _, err := b.Ledger.Authenticate(ctx, id, secret)
 	if err != nil {
 		return "", nil, err
 	}
 	repo := r.Repository
 	if repo == "" {
-		resolved, err := b.Resources.Git.Toplevel(ctx, r.ProjectDir)
+		resolved, err := b.Ledger.Resources.Git.Toplevel(ctx, r.ProjectDir)
 		if err != nil {
 			return "", nil, model.Refuse(http.StatusConflict, "not_a_repository",
 				"This task's directory is not inside a Git repository.")

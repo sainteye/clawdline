@@ -71,7 +71,7 @@ func TestCompletingAnAssignedItemRecordsAndSendsItsNotification(t *testing.T) {
 		TargetCommit: strings.Repeat("b", 40), Remote: "origin", RemoteCommit: strings.Repeat("c", 40)}, "")
 
 	var pushed outboxsvc.WorkItemCompletedPush
-	s.broker.Outbox.Notifications = brokerstate.NotificationPortFuncs{
+	s.broker.Ledger.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 			pushed = outboxsvc.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal, Title: title, Body: body, Tag: tag}
 			return 1, 0, nil
@@ -111,7 +111,7 @@ func intWorkAssignmentServer(t *testing.T, state session.State) (*intWorkFixture
 		CWD: project, ConversationID: "10000000-0000-4000-8000-000000000004", State: state}}
 	s := intWorkPaneServer(t, p)
 	// Assignment fixtures use explicit English rather than this machine's locale.
-	if _, err := nextconfig.Open(s.broker.Dir).Set(map[string]any{"language": "en"}); err != nil {
+	if _, err := nextconfig.Open(s.broker.Ledger.Dir).Set(map[string]any{"language": "en"}); err != nil {
 		t.Fatal(err)
 	}
 	// This helper predates the planning gate and exercises assignment mechanics.

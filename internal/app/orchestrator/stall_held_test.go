@@ -88,7 +88,7 @@ func TestABriefingHeldInTheComposerIsPressedAndTheChildSigns(t *testing.T) {
 	if r.Briefing == nil || r.Briefing.HeldSince.IsZero() || r.Briefing.Enters != 1 || r.Briefing.LastEnterAt.IsZero() {
 		t.Fatalf("the held briefing and its press are not on the record: %+v", r.Briefing)
 	}
-	if _, err := x.b.Accept(x.ctx, x.id, "s"); err != nil {
+	if _, err := x.b.Ledger.Accept(x.ctx, x.id, "s"); err != nil {
 		t.Fatal(err)
 	}
 	x.run(3 * stallIdleLimit)
@@ -120,7 +120,7 @@ func TestABriefingThatNeverLeavesTheComposerEndsSpawnFailed(t *testing.T) {
 	if r.Notice == nil {
 		t.Fatal("the root was not given a notice")
 	}
-	wire, err := x.b.NoticeWire(x.ctx, r)
+	wire, err := x.b.Beat.NoticeWire(x.ctx, r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestABriefingHeldBehindADialogIsStillPressedWhenTheDialogGoes(t *testing.T)
 	if r := x.record(); r.State != model.StateSpawning {
 		t.Fatalf("the briefing uncovered after a dialog ended %q (%q); want it pressed and left spawning", r.State, r.Verdict)
 	}
-	if _, err := x.b.Accept(x.ctx, x.id, "s"); err != nil {
+	if _, err := x.b.Ledger.Accept(x.ctx, x.id, "s"); err != nil {
 		t.Fatal(err)
 	}
 	if r := x.record(); r.State != model.StateBriefed {
@@ -246,12 +246,12 @@ func TestABriefingHeldAcrossADaemonRestartIsPressedAfterIt(t *testing.T) {
 	x.mu.Unlock()
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     x.b.Store,
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
-			Dir:       x.b.Dir,
+			Store:     x.b.Ledger.Store,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Ledger.Resources.Tasks, Git: x.b.Ledger.Resources.Git},
+			Dir:       x.b.Ledger.Dir,
 		},
 		Host: brokerstate.SessionHost{
-			Live:       x.b.Live,
+			Live:       x.b.Host.Live,
 			TerminalIO: &brokerstate.TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: presses.press},
 		},
 	})
@@ -308,12 +308,12 @@ func TestTheHeldVerdictSaysWhatHappened(t *testing.T) {
 	x.mu.Unlock()
 	restarted := New(Config{
 		Ledger: &brokerstate.TaskLedger{
-			Store:     x.b.Store,
-			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
-			Dir:       x.b.Dir,
+			Store:     x.b.Ledger.Store,
+			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Ledger.Resources.Tasks, Git: x.b.Ledger.Resources.Git},
+			Dir:       x.b.Ledger.Dir,
 		},
 		Host: brokerstate.SessionHost{
-			Live:       x.b.Live,
+			Live:       x.b.Host.Live,
 			TerminalIO: &brokerstate.TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: termIO(x.b).OnSubmitHeld},
 		},
 	})
@@ -339,10 +339,10 @@ func TestTheHeldVerdictSaysWhatHappened(t *testing.T) {
 // no failure reason left behind.
 func TestAHeldSendIsNotASpawnError(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.Clock = steppingClock(time.Date(2026, 11, 24, 4, 0, 0, 0, time.UTC), 50*time.Second)
-	b.Launcher = &openingLauncher{pane: "%75"}
+	b.Ledger.Clock = steppingClock(time.Date(2026, 11, 24, 4, 0, 0, 0, time.UTC), 50*time.Second)
+	b.Host.Launcher = &openingLauncher{pane: "%75"}
 	termIO(b).OnType = func(context.Context, string, string) error { return termadapter.HeldAfterEnter{Enters: 4} }
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%75", Backend: session.BackendTmux, Assistant: session.AssistantClaude},
@@ -358,10 +358,10 @@ func TestAHeldSendIsNotASpawnError(t *testing.T) {
 	if out.Record.SpawnError != "" {
 		t.Errorf("a held send was recorded as a spawn error: %q", out.Record.SpawnError)
 	}
-	if _, err := b.Accept(ctx, out.Record.ID, w1Secret); err != nil {
+	if _, err := b.Ledger.Accept(ctx, out.Record.ID, w1Secret); err != nil {
 		t.Fatal(err)
 	}
-	r, _, err := b.Record(ctx, out.Record.ID)
+	r, _, err := b.Ledger.Record(ctx, out.Record.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

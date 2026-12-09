@@ -23,7 +23,7 @@ func TestABriefMayNameAPersona(t *testing.T) {
 	project := t.TempDir()
 	id := "b8100000-0000-4000-8000-000000000001"
 	writeBrief(t, b, id, project, map[string]any{"assistant": "claude", "persona": "code-reviewer"})
-	r, err := b.ReadDraft(id)
+	r, err := b.Dispatch.ReadDraft(id)
 	if err != nil || r.Persona != "code-reviewer" {
 		t.Fatalf("admitted %q (%v)", r.Persona, err)
 	}
@@ -32,7 +32,7 @@ func TestABriefMayNameAPersona(t *testing.T) {
 		{"assistant": "codex", "persona": nil},
 	} {
 		writeBrief(t, b, id, project, brief)
-		if r, err := b.ReadDraft(id); err != nil || r.Persona != "" {
+		if r, err := b.Dispatch.ReadDraft(id); err != nil || r.Persona != "" {
 			t.Fatalf("%v became %q (%v)", brief, r.Persona, err)
 		}
 	}
@@ -43,7 +43,7 @@ func TestABriefMayNameAPersona(t *testing.T) {
 		7:           "persona must be a string",
 	} {
 		writeBrief(t, b, id, project, map[string]any{"assistant": "claude", "persona": value})
-		_, err := b.ReadDraft(id)
+		_, err := b.Dispatch.ReadDraft(id)
 		if refusalCode(err) != "bad_task" || !strings.HasPrefix(refusalMessage(err), want) {
 			t.Errorf("%v refused as %q / %q", value, refusalCode(err), refusalMessage(err))
 		}
@@ -66,12 +66,12 @@ func TestAChildIsLaunchedAsItsPersona(t *testing.T) {
 		b, ctx := newTestBroker(t)
 		termIO(b).OnType = (&typedKeys{}).Type
 		launcher := &recordingLauncher{pane: "%64"}
-		b.Launcher = launcher
+		b.Host.Launcher = launcher
 		which := session.AssistantClaude
 		if c.assistant == "codex" {
 			which = session.AssistantCodex
 		}
-		b.Live = func(context.Context) []session.Session { return []session.Session{{ID: "%64", Assistant: which}} }
+		b.Host.Live = func(context.Context) []session.Session { return []session.Session{{ID: "%64", Assistant: which}} }
 		r := brokerstate.Record{
 			Protocol:            brokerstate.Protocol,
 			ID:                  "7ab00050-0000-4000-8000-000000000050",
@@ -80,13 +80,13 @@ func TestAChildIsLaunchedAsItsPersona(t *testing.T) {
 			Claims:              []string{},
 			RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "security"},
 		}
-		got := b.Spawn(ctx, r, t.TempDir(), "s", func() {})
+		got := b.Dispatch.Spawn(ctx, r, t.TempDir(), "s", func() {})
 		if got.State == model.StateSpawnFailed {
 			t.Fatalf("%s: the tab did not open: %s", c.assistant, got.SpawnError)
 		}
 		want := c.want
 		if strings.Contains(want, "%s") {
-			want = strings.Replace(want, "%s", filepath.Join(b.Dir, "personas", "security.md"), 1)
+			want = strings.Replace(want, "%s", filepath.Join(b.Ledger.Dir, "personas", "security.md"), 1)
 		}
 		if !strings.Contains(launcher.line(), want) {
 			t.Errorf("%s: the line does not carry the persona:\n%s", c.assistant, launcher.line())
@@ -100,24 +100,24 @@ func TestAChildIsLaunchedAsItsPersona(t *testing.T) {
 func TestARootAssignmentMayNameAPersona(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	// The English persona assertion must not inherit this machine's language.
-	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"language": "en"}); err != nil {
+	if _, err := nextconfig.Open(b.Ledger.Dir).Set(map[string]any{"language": "en"}); err != nil {
 		t.Fatal(err)
 	}
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
 	launcher := &recordingLauncher{pane: "%65"}
-	b.Launcher = launcher
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Launcher = launcher
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%65", Assistant: session.AssistantClaude}}
 	}
 	req := brokerstate.RootAssignmentRequest{RequestID: "c6500002-0000-4000-8000-000000000002", Assistant: "claude",
 		ProjectDir: t.TempDir(), Label: "Feature X", Persona: "architect", Assignment: model.Assignment{Objective: "o",
 			Scope: "s", Constraints: "c", RelevantReferences: "r", Acceptance: "a"}}
-	a, _, err := b.OpenRootAssignment(ctx, req.RequestID, req)
+	a, _, err := b.Coordination.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil || a.State != model.AssignmentBriefed || a.Persona != "architect" {
 		t.Fatalf("%+v %v", a, err)
 	}
-	file := filepath.Join(b.Dir, "personas", "architect.md")
+	file := filepath.Join(b.Ledger.Dir, "personas", "architect.md")
 	if !strings.Contains(launcher.line(), "--append-system-prompt-file '"+file+"'") {
 		t.Fatalf("the Feature Root was not launched as the architect:\n%s", launcher.line())
 	}
@@ -126,11 +126,11 @@ func TestARootAssignmentMayNameAPersona(t *testing.T) {
 		t.Fatalf("ASSIGNMENT.md has no PERSONA section:\n%s", brief)
 	}
 	req.Persona = "security"
-	if _, _, err := b.OpenRootAssignment(ctx, req.RequestID, req); refusalCode(err) != "request_conflict" {
+	if _, _, err := b.Coordination.OpenRootAssignment(ctx, req.RequestID, req); refusalCode(err) != "request_conflict" {
 		t.Fatalf("the same request id with another persona: %v", err)
 	}
 	req.RequestID, req.Persona = "c6500003-0000-4000-8000-000000000003", "wizard"
-	if _, _, err := b.OpenRootAssignment(ctx, req.RequestID, req); refusalCode(err) != "bad_root_assignment" ||
+	if _, _, err := b.Coordination.OpenRootAssignment(ctx, req.RequestID, req); refusalCode(err) != "bad_root_assignment" ||
 		!strings.Contains(refusalMessage(err), "persona must be one of") {
 		t.Fatalf("an unknown persona: %v", err)
 	}
@@ -149,8 +149,8 @@ func TestARootAssignmentMayNameAPersona(t *testing.T) {
 func TestAHandoffOpensWithoutAPersona(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	launcher := &recordingLauncher{pane: "%66"}
-	b.Launcher = launcher
-	if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-handoff-test", "claude", "", "", nil); err != nil {
+	b.Host.Launcher = launcher
+	if _, err := b.Coordination.OpenSession(ctx, t.TempDir(), "clawdline-handoff-test", "claude", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(launcher.line(), "--append-system-prompt-file") {

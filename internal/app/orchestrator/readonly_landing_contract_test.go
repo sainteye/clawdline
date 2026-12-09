@@ -15,16 +15,16 @@ import (
 func dispatchShared(t *testing.T, b *Broker, ctx context.Context, repo, id string, claims []string) dispatchsvc.Dispatched {
 	t.Helper()
 	writeBrief(t, b, id, repo, map[string]any{"claims": claims})
-	inv, err := b.ReadInventory(ctx, repo, nil)
+	inv, err := b.Maintenance.ReadInventory(ctx, repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := b.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
+	out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Generation: inv.Generation, Offered: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !out.Record.State.Terminal() {
-		if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,7 +67,7 @@ func TestOnlyADeclaredSharedWriteSetOpensALanding(t *testing.T) {
 		{"c0a10000-0000-4000-8000-000000000003", []string{"src/"}, true},
 	} {
 		dispatchShared(t, b, ctx, repo, c.id, c.claims)
-		r, _, err := b.Record(ctx, c.id)
+		r, _, err := b.Ledger.Record(ctx, c.id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +109,7 @@ func TestAReadOnlyWorktreeOpensNoLandingObligation(t *testing.T) {
 	repo := gitRepo(t)
 	id := "c0a10000-0000-4000-8000-000000000007"
 	readOnlyTask(t, b, ctx, repo, id, true)
-	if _, err := b.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, id, model.StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 	if l := landingOf(t, b, ctx, id); l.State != model.LandingNothingToLand || l.Note != landingEmptyNote {
@@ -147,7 +147,7 @@ func TestAReadOnlyWorktreeThatWroteKeepsItsEvidence(t *testing.T) {
 		{committed, "commit(s)"},
 		{dirty, "uncommitted changes"},
 	} {
-		if _, err := b.Settle(ctx, c.id, model.StateSuccess, "done", nil); err != nil {
+		if _, err := b.Dispatch.Settle(ctx, c.id, model.StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
 		l := landingOf(t, b, ctx, c.id)
@@ -162,7 +162,7 @@ func TestAReadOnlyWorktreeThatWroteKeepsItsEvidence(t *testing.T) {
 
 	cancelled := "c0a10000-0000-4000-8000-000000000008"
 	readOnlyTask(t, b, ctx, repo, cancelled, true)
-	if _, err := b.Settle(ctx, cancelled, model.StateCancelled, "stopped", nil); err != nil {
+	if _, err := b.Dispatch.Settle(ctx, cancelled, model.StateCancelled, "stopped", nil); err != nil {
 		t.Fatal(err)
 	}
 	if l := landingOf(t, b, ctx, cancelled); l.State != model.LandingPending {

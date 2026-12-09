@@ -15,10 +15,10 @@ func TestGrokCallbackReturnsToItsActualOwnedRoot(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	req := callbackRequest(t, "a1000000-0000-4000-8000-000000000001", "true")
 	req.Root.Assistant = "grok"
-	b.Live = func(context.Context) []session.Session {
+	b.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "owned:acp:synthetic-root", Assistant: session.AssistantGrok, Backend: session.BackendOwned, Binding: session.BindingProtocol, ConversationID: rootConversation, CWD: req.Dir}}
 	}
-	out, err := b.StartCallback(ctx, req)
+	out, err := b.Dispatch.StartCallback(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}

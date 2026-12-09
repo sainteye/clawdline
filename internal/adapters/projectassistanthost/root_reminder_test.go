@@ -59,7 +59,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 		t.Fatalf("Root dispatch = %+v, %v; opening turn = %+v", link, err, request.Turn)
 	}
 	waitHostRootBrief(t, b, link.ID)
-	a, err := b.RootAssignmentByID(ctx, link.ID)
+	a, err := b.Coordination.RootAssignmentByID(ctx, link.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 		// originating turn remains in the worker's dispatch receipt.
 		a.BotOwner.Fence.Key, a.BotOwner.Fence.ConversationID = opener.Key, opener.ConversationID
 		a.BotOwner.TurnID = app.PeerDispatchNoticePrefix + a.RequestID
-		if _, err = b.Store.Handovers.UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
+		if _, err = b.Ledger.Store.Handovers.UpdateOpened(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			o.Record, err = json.Marshal(a)
 			return &o, nil, err
 		}); err != nil {
@@ -89,11 +89,11 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 	}
 	peerReply.reply <- app.PromptResult{FinalText: "Acknowledged the dispatch."}
 	now := time.Now().UTC().Add(time.Second)
-	b.Clock = func() time.Time { return now }
+	b.Ledger.Clock = func() time.Time { return now }
 	row := session.Session{ID: a.Executor.TerminalID, Assistant: session.Assistant(a.Assistant),
 		Backend: session.Backend(a.Executor.Backend), ConversationID: "fixture-root-conversation", State: session.StateIdle,
 		Evidence: session.EvidenceRegistry, Observation: session.Observation{Freshness: session.FreshnessCurrent, ObservedAt: now}}
-	b.Live = func(context.Context) []session.Session { return []session.Session{row} }
+	b.Host.Live = func(context.Context) []session.Session { return []session.Session{row} }
 	d := botsvc.RootReminder{AssignmentID: a.ID, Conversation: row.ConversationID, Conditions: model.RootUnreportedLanded,
 		State: row.State, Commit: strings.Repeat("a", 40), Tail: "Tests ended.", Language: "zh-Hant", At: now}
 	over := cloneAssistantBridge(b.Bots.CurrentAssistantBridge())
@@ -111,7 +111,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 	}
 	b.Bots.SetAssistantBridge(over)
 	for range 2 {
-		if err := botsvc.RecordRootReminder(ctx, b.Store.Handovers, b.Now, d); err != nil {
+		if err := botsvc.RecordRootReminder(ctx, b.Ledger.Store.Handovers, b.Ledger.Now, d); err != nil {
 			t.Fatal(err)
 		}
 		now = now.Add(4 * time.Minute)
@@ -157,7 +157,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 	// A queued reminder becomes obsolete if the report arrives before the
 	// next outbox pass. The report still has its own completion turn.
 	d.Conditions = model.RootUnreportedIdle
-	if err = botsvc.RecordRootReminder(ctx, b.Store.Handovers, b.Now, d); err != nil {
+	if err = botsvc.RecordRootReminder(ctx, b.Ledger.Store.Handovers, b.Ledger.Now, d); err != nil {
 		t.Fatal(err)
 	}
 	close := session.ReportClose{Decision: "ready"}

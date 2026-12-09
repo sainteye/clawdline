@@ -30,7 +30,7 @@ func TestTheFinishedLineCarriesWhatIsLeftOver(t *testing.T) {
 			{Title: "the half-done feature"},
 		}}}
 
-	line := b.FinishedLine(r, "n1")
+	line := b.Beat.FinishedLine(r, "n1")
 	for _, want := range []string{"2 leftover(s)", "clawdline task show " + r.ID} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the line does not say %q:\n%s", want, line)
@@ -45,7 +45,7 @@ func TestTheFinishedLineCarriesWhatIsLeftOver(t *testing.T) {
 
 	// The envelope carries the count, and stays one physical line whatever
 	// the child wrote.
-	wire, err := b.NoticeWire(context.Background(), r)
+	wire, err := b.Beat.NoticeWire(context.Background(), r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,11 +66,11 @@ func TestTheFinishedLineCarriesWhatIsLeftOver(t *testing.T) {
 	// the broker's own verdict is not the child speaking.
 	quiet := r
 	quiet.Result = &taskdir.Result{Status: "success"}
-	if strings.Contains(b.FinishedLine(quiet, "n1"), "leftover") {
+	if strings.Contains(b.Beat.FinishedLine(quiet, "n1"), "leftover") {
 		t.Error("a delivery with no leftovers still said something")
 	}
 	timedOut := brokerstate.Record{ID: r.ID, Title: r.Title, State: model.StateTimeout, Verdict: "passed its timeout"}
-	if strings.Contains(b.FinishedLine(timedOut, ""), "leftover") {
+	if strings.Contains(b.Beat.FinishedLine(timedOut, ""), "leftover") {
 		t.Error("a task with no result named leftovers")
 	}
 }
@@ -87,7 +87,7 @@ func TestTheBriefingAsksForLeftoversWithoutRequiringThem(t *testing.T) {
 	r := brokerstate.Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", Kind: "custom",
 		TimeoutMinutes: 30, ProjectDir: "/p", Assistant: "claude",
 		Root: &model.RootRef{SessionID: "conv", Assistant: "claude"}}
-	brief := b.ChildBrief(r, "/p")
+	brief := b.Dispatch.ChildBrief(r, "/p")
 	for _, want := range []string{`"leftovers"`, "suggested_acceptance", "It is optional",
 		"not a new obligation", "Leave it out when you finished everything you were asked.",
 		"what will be different when it is done", "Do not use the person", "60 characters"} {
