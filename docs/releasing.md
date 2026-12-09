@@ -7,6 +7,14 @@ published, and how the signing key is kept. What a machine does with a release i
 
 ## What a release is
 
+The first release built from the PolyForm Noncommercial licensing change must
+announce it in its release notes. Link the [Clawdline license](../LICENSE) and
+[commercial licensing instructions](licenses/README.md), and say that earlier
+MIT releases retain their license. The daemon archive carries Clawdline's
+`LICENSE` at its root. The macOS app carries it in `Contents/Resources/LICENSE`
+and names the license in About. Keep bundled third-party licenses in their own
+locations.
+
 | Asset | Holds |
 | --- | --- |
 | `clawdline_<v>_<os>_<arch>.tar.gz` (linux amd64/arm64, darwin arm64/amd64) | `clawdline` (and, in a darwin archive, its copy `clawdline-daemon`), `dist/` (the local console, with `BUILD.json`), the pinned tmux as `libexec/tmux` with `libexec/tmux.json`, and `licenses/`, at the archive root — the layout `~/.local/share/clawdline-next/current` points at |

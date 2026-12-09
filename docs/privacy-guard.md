@@ -1,6 +1,6 @@
 # The privacy guard: what a public repository publishes is every moment it ever had
 
-This repository is open source. Nothing of the person's may appear in it: no names of their
+This repository is public. Nothing of the person's may appear in it: no names of their
 businesses, no tokens, no paths into their accounts, no content from their conversations.
 `tools/check-private.sh` is the thing that notices. `internal/domain/privacy` holds the rules;
 `tools/check-private/` finds the bytes to run them over.

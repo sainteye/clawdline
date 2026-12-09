@@ -50,6 +50,7 @@ build_args=(-ldflags "-X main.releaseCommit=$commit")
 if [ "$dev" = yes ]; then build_args=(-ldflags "-X main.releaseVersion=v0.0.0-dev.${commit:0:7} -X main.releaseCommit=$commit"); fi
 CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build ${build_args[@]+"${build_args[@]}"} -buildvcs=true -o "$stage/clawdline" ./cmd/clawdline
 ( cd web && npm ci --ignore-scripts && { [ "$dev" = yes ] || npm run check; } && npm run build )
+cp LICENSE "$stage/LICENSE"
 cp -R web/console/dist "$stage/dist"
 # The tmux a release carries (docs/design-decisions.md D72), when one was
 # built for this machine with tools/release/tmux/build.sh and named in

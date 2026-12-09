@@ -6,13 +6,13 @@
 
 ### Manage all your AI agents with ease
 
-Your Claude Code and Codex Sessions, and the Bots that stay with your Projects, in one console.<br />See who is working and who is waiting for you. Free, MIT, and it runs on your own machine.
+Your Claude Code and Codex Sessions, and the Bots that stay with your Projects, in one console.<br />See who is working and who is waiting for you. Free for noncommercial use, with source available, and it runs on your own machine.
 
 [Website](https://clawdline.com/) · [Download](https://clawdline.com/docs/install/#mac-dmg) · [Docs](https://clawdline.com/docs/) · [Security](https://clawdline.com/security/) · [Voice copilot](https://clawdline.com/voice-copilot/) · [Bots](https://clawdline.com/bots/)
 
 [繁體中文](README.zh-TW.md)
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Go](https://img.shields.io/badge/Go-1.25-00ADD8.svg)](go.mod)
+[![License](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-blue.svg)](LICENSE) [![Go](https://img.shields.io/badge/Go-1.25-00ADD8.svg)](go.mod)
 
 </div>
 
@@ -186,4 +186,8 @@ See the [reuse and architecture reference](docs/project-assistants-reuse.md), [a
 
 ## License
 
-[MIT](LICENSE)
+Clawdline is available under the [PolyForm Noncommercial License 1.0.0](LICENSE) starting with the commit that introduced that license and the first release built with it. Earlier releases remain available under MIT. Third-party components retain their own licenses and notices. See [the licensing record](docs/licenses/README.md).
+
+**Commercial use.** For commercial use beyond the public license's permissions, obtain a separate commercial license from the copyright holder. Start a [commercial licensing inquiry](https://github.com/sainteye/clawdline/issues/new) and ask for a private contact channel if needed.
+
+**Trademarks.** The software license does not grant permission to use the Clawdline name or logo to brand another product or service.
