@@ -18,9 +18,11 @@ import (
 	network "github.com/sainteye/clawdline/internal/app/botnetwork"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/app/projectassistant/teampolicy"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 type DispatchPolicy struct {
@@ -70,6 +72,22 @@ type NetOptions struct {
 	RoutineWebhookURL func(ctx context.Context, id, key string, wait bool) string
 }
 
+// HostBrokerBots attaches the Bot host authority, bridge, and permission reader.
+type HostBrokerBots interface {
+	AttachBotPermission(fn func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error))
+	CurrentAssistantAuthority() *botsvc.AssistantAuthority
+	CurrentAssistantBridge() botsvc.AssistantBridge
+	AttachAssistantHost(authority *botsvc.AssistantAuthority, bridge botsvc.AssistantBridge, discovery func(context.Context, work.DiscoveryHandoff) (string, error)) error
+}
+
+// BrokerPort scopes projectassistanthost to the exact broker surfaces it uses.
+type BrokerPort struct {
+	Work     *app.WorkBrokerPort
+	Bots     HostBrokerBots
+	Outbox   func() brokerstate.BrokerOutboxRepository
+	HasStore func() bool
+}
+
 type Options struct {
 	Discovery *board.DiscoveryService
 	// A composing server can finish publishing its admission state before
@@ -93,7 +111,7 @@ type Options struct {
 	ReadViewByteLimit int
 	MachineID         string
 	Projects          app.ProjectResolver
-	Broker            *orchestrator.Broker
+	Broker            *BrokerPort
 	Clock             func() time.Time
 	ID                func() string
 	Limits            app.RuntimeLimits
@@ -162,7 +180,7 @@ func failure(code pa.ErrorCode, field string) error { return &pa.Failure{Code: c
 // exposing its read service. A fresh default-off source still creates no
 // feature tables, runtime, provider, actor authority or broker subscription.
 func New(ctx context.Context, o Options) (*Host, error) {
-	if o.Database == nil || o.MachineID == "" || o.Projects == nil || o.Broker == nil || o.Clock == nil || o.ID == nil || o.Authority == nil || o.Source == nil || o.Limits.MaxBots < 1 || o.Limits.PromptTimeout < 0 || o.Limits.CleanupTimeout <= 0 {
+	if o.Database == nil || o.MachineID == "" || o.Projects == nil || o.Broker == nil || o.Broker.Work == nil || o.Broker.Bots == nil || o.Clock == nil || o.ID == nil || o.Authority == nil || o.Source == nil || o.Limits.MaxBots < 1 || o.Limits.PromptTimeout < 0 || o.Limits.CleanupTimeout <= 0 {
 		return nil, failure(pa.Invalid, "host_options")
 	}
 	h := &Host{o: o, configurationSlots: make(chan struct{}, pa.MaxConfigurationProbes)}
@@ -252,12 +270,20 @@ func (h *Host) makeService(ctx context.Context) error {
 		return nil
 	}
 	st := featurestore.New(h.o.Database).WithReader(h.o.Reader)
-	if h.o.Broker.Ledger.Store != nil && h.o.Broker.Ledger.Store.Outbox != nil {
+	if h.o.Broker.Outbox != nil && h.o.Broker.Outbox() != nil {
 		st.PersonIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, msg pa.Message, reply bool) error {
-			return botsvc.BotPersonMessageIntent(ctx, h.o.Broker.Ledger.Store.Outbox, tx, bot, msg, reply, orchestrator.MaxBotDecisionPushRunes)
+			outbox := h.o.Broker.Outbox()
+			if outbox == nil {
+				return errors.New("bot notification outbox unavailable")
+			}
+			return botsvc.BotPersonMessageIntent(ctx, outbox, tx, bot, msg, reply, orchestrator.MaxBotDecisionPushRunes)
 		}
 		st.DecisionIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, conversation string, offer pa.PermissionOffer) error {
-			return botsvc.BotDecisionIntent(ctx, h.o.Broker.Ledger.Store.Outbox, tx, bot, conversation, offer, orchestrator.MaxBotDecisionPushRunes)
+			outbox := h.o.Broker.Outbox()
+			if outbox == nil {
+				return errors.New("bot notification outbox unavailable")
+			}
+			return botsvc.BotDecisionIntent(ctx, outbox, tx, bot, conversation, offer, orchestrator.MaxBotDecisionPushRunes)
 		}
 	}
 	views := h.o.ReadViews
@@ -322,7 +348,7 @@ func (h *Host) makeService(ctx context.Context) error {
 		}
 		return nil
 	}
-	if h.o.Broker.Ledger.Store != nil {
+	if h.o.Broker.HasStore != nil && h.o.Broker.HasStore() {
 		h.o.Broker.Bots.AttachBotPermission(st.Permission)
 	}
 	h.store, h.groups, h.rooms, h.team, h.profiles, h.service, h.SecretHandoff = st, groups, rooms, team, profiles, s, sh

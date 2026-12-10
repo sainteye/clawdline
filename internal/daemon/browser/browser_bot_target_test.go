@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/auth"
@@ -126,7 +127,30 @@ func newBotTargetFixture(t *testing.T) *botTargetFixture {
 	var ids atomic.Int64
 	botHost, err := projectassistanthost.New(t.Context(), projectassistanthost.Options{
 		Database: broker.Ledger.Store.Events.(*store.Store).ProjectAssistantDatabase(), Reader: broker.Ledger.Store.Events.(*store.Store).ProjectAssistantReader(),
-		MachineID: f.key.MachineID, Broker: broker, Projects: projects, Clock: time.Now,
+		MachineID: f.key.MachineID, Broker: &projectassistanthost.BrokerPort{
+			Work: &app.WorkBrokerPort{
+				Ledger:       broker.Ledger,
+				Coordination: broker.Coordination,
+				Bots:         broker.Bots,
+				Actions:      broker,
+				Events: func() brokerstate.BrokerEventRepository {
+					if broker.Ledger == nil || broker.Ledger.Store == nil {
+						return nil
+					}
+					return broker.Ledger.Store.Events
+				},
+			},
+			Bots: broker.Bots,
+			Outbox: func() brokerstate.BrokerOutboxRepository {
+				if broker.Ledger == nil || broker.Ledger.Store == nil {
+					return nil
+				}
+				return broker.Ledger.Store.Outbox
+			},
+			HasStore: func() bool {
+				return broker.Ledger != nil && broker.Ledger.Store != nil
+			},
+		}, Projects: projects, Clock: time.Now,
 		ID:        func() string { return "browser-fixture-" + strconv.FormatInt(ids.Add(1), 10) },
 		Authority: authority, Source: source, Limits: app.RuntimeLimits{MaxBots: 4, CleanupTimeout: time.Second},
 		DeferBackgroundStart: true,
@@ -525,7 +549,7 @@ func TestABotsNewSiteNoticeNamesTheBotNotASession(t *testing.T) {
 	}
 	type pushed struct{ title, body, terminal string }
 	got := make(chan pushed, 8)
-	f.s.broker.Ledger.Outbox.Notifications = brokerstate.NotificationPortFuncs{
+	f.s.broker.(*orchestrator.Broker).Ledger.Outbox.Notifications = brokerstate.NotificationPortFuncs{
 		OnPush: func(_ context.Context, title, body, terminal, _ string) (int, int, error) {
 			got <- pushed{title, body, terminal}
 			return 1, 0, nil

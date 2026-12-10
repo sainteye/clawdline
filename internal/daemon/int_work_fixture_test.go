@@ -43,6 +43,7 @@ type (
 type intWorkFixture struct {
 	*Server
 	intWorkService                   *workv2.Service
+	intWorkFeatures                  *sessionfeatures.Service
 	intWorkSessions                  *sessions.Service
 	intWorkProjects                  *projectsops.Service
 	intWorkHTTP                      http.Handler
@@ -121,7 +122,7 @@ func intWorkNewFixture(t *testing.T, dir string, pane *intWorkPane) *intWorkFixt
 		t.Fatal(err)
 	}
 	fixture := &intWorkFixture{
-		Server: srv, intWorkService: work, intWorkSessions: sess, intWorkProjects: prj,
+		Server: srv, intWorkService: work, intWorkFeatures: features, intWorkSessions: sess, intWorkProjects: prj,
 		intWorkLocalToken: local, intWorkMachineToken: machine,
 		intWorkPersonID: personID, intWorkPersonToken: personToken,
 		intWorkReplaceMachineItemReceipt: Store(srv).Tasks.Receipts.ReplaceReceipt,
@@ -246,4 +247,17 @@ func intWorkNewProject(t *testing.T) string {
 	}
 	intWorkSetFixtureProjectPlaces(t, project)
 	return project
+}
+
+func (s *intWorkFixture) replaceBroker(next *orchestrator.Broker) {
+	*s.broker = *next
+	if s.intWorkFeatures != nil {
+		s.intWorkFeatures.BindRuntime(SessionFeaturesRuntimeFor(s.Server))
+	}
+	rt := WorkRuntime(s.Server)
+	rt.Thumbnails = s.intWorkSessions.ArtifactThumbnails()
+	rt.ReplaceMachineItemReceipt = func(ctx context.Context, key receipt.Key, answer receipt.Answer) error {
+		return s.intWorkReplaceMachineItemReceipt(ctx, key, answer)
+	}
+	s.intWorkService.BindRuntime(rt)
 }

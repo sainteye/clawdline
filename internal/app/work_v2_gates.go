@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
@@ -19,12 +18,36 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
+// WorkGateLedger reads task records for verification gate passes.
+type WorkGateLedger interface {
+	Record(ctx context.Context, id string) (brokerstate.Record, string, error)
+}
+
+// WorkGateDispatch respawns verification tasks.
+type WorkGateDispatch interface {
+	Respawn(ctx context.Context, id, note string) (dispatchsvc.Respawned, error)
+}
+
+// WorkGateCoordination dispatches, finds, and purges gate verification tasks.
+type WorkGateCoordination interface {
+	DispatchGate(ctx context.Context, in dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error)
+	FindGateRespawn(ctx context.Context, id string) (brokerstate.Record, bool, error)
+	PurgeGateSubmissions(taskID string) error
+}
+
+// WorkGateBroker scopes WorkGateCoordinator to the exact broker sub-services it uses.
+type WorkGateBroker struct {
+	Ledger       WorkGateLedger
+	Dispatch     WorkGateDispatch
+	Coordination WorkGateCoordination
+}
+
 // WorkGateCoordinator is the bounded durable loop between Board verification
 // rounds and immutable broker checker tasks. Its function seams are explicit
 // so failure tests can stop at every persistence/effect boundary.
 type WorkGateCoordinator struct {
 	Store         WorkGateRepository
-	Broker        *orchestrator.Broker
+	Broker        *WorkGateBroker
 	Now           func() time.Time
 	Dispatch      func(context.Context, dispatchsvc.GateDispatch) (dispatchsvc.Dispatched, error)
 	Record        func(context.Context, string) (brokerstate.Record, error)
@@ -327,7 +350,7 @@ func (c *WorkGateCoordinator) Pass(ctx context.Context) (WorkGatePass, error) {
 	}
 	for _, taskID := range cleanup {
 		purge := c.PurgeEvidence
-		if purge == nil && c.Broker != nil {
+		if purge == nil && c.Broker != nil && c.Broker.Coordination != nil {
 			purge = c.Broker.Coordination.PurgeGateSubmissions
 		}
 		if purge == nil || purge(taskID) != nil {

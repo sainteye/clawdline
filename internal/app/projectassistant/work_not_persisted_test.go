@@ -256,7 +256,7 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 	var engine *Engine
 	bridge, err := NewWorkBridge(WorkBridgeOptions{
 		Repository: repo,
-		Broker:     broker,
+		Broker:     testWorkBrokerPort(broker),
 		Clock:      time.Now,
 		LockProjection: func(k pa.BotKey) func() {
 			if engine == nil {

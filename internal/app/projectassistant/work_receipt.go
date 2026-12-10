@@ -64,7 +64,7 @@ func (b *BrokerWorkBridge) Receipt(ctx context.Context, actor pa.AssistantExecut
 	b.mu.Lock()
 	_, preparing := b.preparing[id]
 	b.mu.Unlock()
-	snapshot, root, err := b.o.Broker.AssistantDispatchReceipt(ctx, actor, id)
+	snapshot, root, err := b.o.Broker.Actions.AssistantDispatchReceipt(ctx, actor, id)
 	switch {
 	case err == nil:
 		owner := snapshot.Owner.Command

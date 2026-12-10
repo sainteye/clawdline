@@ -178,10 +178,10 @@ func TestHostReadViewBorrowsReaderAndRebuildExpiresEpoch(t *testing.T) {
 	if f.st, err = hoststore.Open(filepath.Dir(dbPath)); err != nil {
 		t.Fatal(err)
 	}
-	old := f.o.Broker
+	old := f.rawBroker
 	f.o.Database = f.st.ProjectAssistantDatabase()
 	f.o.Reader = f.st.ProjectAssistantReader()
-	f.o.Broker = orchestrator.New(orchestrator.Config{
+	f.setBroker(orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     newTestBrokerRepos(f.st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: old.Ledger.Resources.Tasks, Git: old.Ledger.Resources.Git},
@@ -196,7 +196,7 @@ func TestHostReadViewBorrowsReaderAndRebuildExpiresEpoch(t *testing.T) {
 		Dispatch: dispatchsvc.LaunchOptions{
 			ScreenReadEvery: old.Dispatch.ScreenReadEvery,
 		},
-	})
+	}))
 	f.start(t)
 	s, err = f.h.Service()
 	if err != nil {

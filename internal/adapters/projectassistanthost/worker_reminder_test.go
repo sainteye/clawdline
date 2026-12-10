@@ -18,7 +18,7 @@ import (
 func TestHostWorkerReminderWakesBotAndWorkStatusObservesLiveSession(t *testing.T) {
 	now := time.Date(2026, 12, 2, 11, 5, 0, 0, time.UTC)
 	n := startNative(t, func(f *hostFixture) {
-		b := f.o.Broker
+		b := f.rawBroker
 		b.Ledger.Clock = func() time.Time { return now }
 		b.Beat.Reading = func(context.Context) session.Inventory {
 			return session.Inventory{
@@ -39,7 +39,7 @@ func TestHostWorkerReminderWakesBotAndWorkStatusObservesLiveSession(t *testing.T
 			return "Finished edits but did not run task finish."
 		}}
 	})
-	ctx, b := t.Context(), n.f.o.Broker
+	ctx, b := t.Context(), n.f.rawBroker
 	link := dispatchUnrequested(t, n, "worker-reminder-dispatch")
 	dir := b.Ledger.Resources.Tasks.Path(link.TaskID)
 	_, secret, err := taskdir.LoadCredential(dir)

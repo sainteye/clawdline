@@ -208,7 +208,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 		},
 	})
 	repository := &bridgeRepository{data: Export{Bot: pa.Bot{Key: key, Project: scope, ConversationID: "chat", Version: 1}, Conversation: pa.Conversation{Key: key, ID: "chat", BindingID: "binding", Generation: 1, ActiveTurnID: "turn"}}, receipts: map[string]pa.Receipt{}}
-	bridge, err := NewWorkBridge(WorkBridgeOptions{Repository: repository, Broker: broker, Clock: time.Now})
+	bridge, err := NewWorkBridge(WorkBridgeOptions{Repository: repository, Broker: testWorkBrokerPort(broker), Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestWorkBridgeRecoversAcceptedTaskAfterProjectionFailureAndRestart(t *testi
 		t.Fatal("failed transaction left a link")
 	}
 	repo.setFailProjection(false)
-	restarted, err := NewWorkBridge(WorkBridgeOptions{Repository: repo, Broker: broker, Clock: time.Now})
+	restarted, err := NewWorkBridge(WorkBridgeOptions{Repository: repo, Broker: testWorkBrokerPort(broker), Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +381,7 @@ func TestWorkBridgeRejectsUnauthenticatedInputBeforeAnyReceipt(t *testing.T) {
 		t.Fatal("forged actor wrote a receipt or launched")
 	}
 	broker.Bots.AssistantAuthority = nil
-	if _, err := NewWorkBridge(WorkBridgeOptions{Repository: repo, Broker: broker, Clock: time.Now}); err == nil {
+	if _, err := NewWorkBridge(WorkBridgeOptions{Repository: repo, Broker: testWorkBrokerPort(broker), Clock: time.Now}); err == nil {
 		t.Fatal("nil verifier passed constructor")
 	}
 }
@@ -520,5 +520,23 @@ func newTestBrokerRepos(st *store.Store) *brokerstate.StoreRepos {
 		Outbox: bs.Outbox, Receipts: bs.Receipts, Handovers: bs.Handovers, Resources: bs.Resources,
 		SessionBoards: bs.SessionBoards, SessionPauses: bs.Sessions, Launches: bs.Launches,
 		WorkBoard: bs.WorkBoard, WorkItems: bs.WorkItems, Todos: bs.Workflow, Workflow: bs.Workflow,
+	}
+}
+
+func testWorkBrokerPort(b *orchestrator.Broker) *WorkBrokerPort {
+	if b == nil {
+		return nil
+	}
+	return &WorkBrokerPort{
+		Ledger:       b.Ledger,
+		Coordination: b.Coordination,
+		Bots:         b.Bots,
+		Actions:      b,
+		Events: func() brokerstate.BrokerEventRepository {
+			if b.Ledger == nil || b.Ledger.Store == nil {
+				return nil
+			}
+			return b.Ledger.Store.Events
+		},
 	}
 }

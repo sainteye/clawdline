@@ -51,7 +51,7 @@ func TestHostServerCleanRestartStopsAndRestartsTheRealSourceProcess(t *testing.T
 	if u := f.h.serverRegistry.Usage(); !u.Known || u.Processes != 0 {
 		t.Fatal("old tree retained occupancy", u)
 	}
-	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
+	f.setBroker(f.broker(t, f.rawBroker.Ledger.Dir))
 	f.start(t)
 	f.enable(t)
 	fixtureEventually(t, func() bool { return starts() == 2 })

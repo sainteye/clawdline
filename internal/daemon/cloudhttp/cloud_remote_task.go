@@ -39,7 +39,7 @@ func (s *Service) PeerTaskStartOpen(ctx context.Context, start agenthandoff.Task
 	if err := st.acceptRemoteTask(ctx, start, raw); err != nil {
 		return "", "", err
 	}
-	terminalID, err := s.runtime.Broker.OpenRemoteTask(ctx, start.TaskID, projectDir, body)
+	terminalID, err := s.runtime.Broker.Actions.OpenRemoteTask(ctx, start.TaskID, projectDir, body)
 	if err != nil {
 		return "", "", err
 	}
@@ -83,7 +83,7 @@ func (s *Service) PeerTaskNotice(ctx context.Context, start agenthandoff.TaskSta
 	if err != nil {
 		return err
 	}
-	_, err = s.runtime.Broker.RemoteTaskNotice(ctx, start.Source.SessionID,
+	_, err = s.runtime.Broker.Actions.RemoteTaskNotice(ctx, start.Source.SessionID,
 		string(body), "remote-task-finish-"+start.TaskID)
 	return err
 }
@@ -100,6 +100,6 @@ func (s *Service) PeerTaskMessageNotice(ctx context.Context, event agenthandoff.
 	if err != nil {
 		return err
 	}
-	_, err = s.runtime.Broker.RemoteTaskNotice(ctx, event.Recipient.SessionID, string(body), "remote-task-message-"+event.Start.TaskID+"-"+event.RequestID)
+	_, err = s.runtime.Broker.Actions.RemoteTaskNotice(ctx, event.Recipient.SessionID, string(body), "remote-task-message-"+event.Start.TaskID+"-"+event.RequestID)
 	return err
 }

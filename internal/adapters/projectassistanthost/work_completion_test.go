@@ -28,7 +28,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 	if err = f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
+	f.setBroker(f.broker(t, f.rawBroker.Ledger.Dir))
 	f.o.NativeWork = nil // The first boot’s registration capture has no reader after restart.
 	f.start(t)
 	f.enable(t)
@@ -42,7 +42,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 		t.Fatalf("the recovery turn could not read its own work: %+v %v", read, err)
 	}
 
-	broker := f.o.Broker
+	broker := f.rawBroker
 	settled, err := broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Synthetic result retained."})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 		wakes, results := workTurns(t, n)
 		return wakes == 1 && results == 1 && f.h.Usage().ActiveActors == 0
 	})
-	waitHostChildOpening(t, f.o.Broker, link.TaskID)
+	waitHostChildOpening(t, f.rawBroker, link.TaskID)
 	if f.launcher.calls.Load() != 1 || f.p.opens.Load() != 3 {
 		t.Fatalf("recovered dispatch duplicated work: workers=%d model turns=%d", f.launcher.calls.Load(), f.p.opens.Load())
 	}
@@ -95,7 +95,7 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	task := waitHostChildOpening(t, f.o.Broker, link.TaskID)
+	task := waitHostChildOpening(t, f.rawBroker, link.TaskID)
 	if task.AssistantOwner == nil || !task.AssistantOwner.ContinueOnCompletion || len(task.Claims) != 0 {
 		t.Fatalf("read-only callback was not recorded: %+v %v", task.AssistantOwner, err)
 	}
@@ -119,7 +119,7 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 		t.Fatal("opened another model before worker completion")
 	}
 
-	broker := f.o.Broker
+	broker := f.rawBroker
 	origBridge := broker.Bots.CurrentAssistantBridge()
 	over := cloneAssistantBridge(origBridge)
 	over.OnWorkCompleted = func(context.Context, botsvc.AssistantWorkSnapshot) error {
@@ -189,7 +189,7 @@ func TestCompletedWorkRespectsForgottenOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitHostChildOpening(t, f.o.Broker, link.TaskID)
+	waitHostChildOpening(t, f.rawBroker, link.TaskID)
 	session.reply <- app.PromptResult{FinalText: "Waiting for the worker."}
 	fixtureEventually(t, func() bool {
 		turn, err := f.h.store.Turn(ctx, n.bot.Key, n.prompt.Turn.ID)
@@ -213,7 +213,7 @@ func TestCompletedWorkRespectsForgottenOrigin(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Worker result belongs to earlier context."}); err != nil {
+	if _, err = f.rawBroker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Worker result belongs to earlier context."}); err != nil {
 		t.Fatal(err)
 	}
 	x, err := f.h.store.Export(ctx, n.bot.Key)

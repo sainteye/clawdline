@@ -13,7 +13,7 @@ import (
 // broker owns ownership, state, receipt and delivery; this only translates its
 // answer into the assistant contract, keeping accepted apart from delivered.
 func (b *BrokerWorkBridge) Message(ctx context.Context, actor pa.AssistantExecutionActor, taskID, text, key string) (pa.WorkMessageReceipt, error) {
-	relayed, err := b.o.Broker.AssistantMessageWork(ctx, actor, taskID, text, key)
+	relayed, err := b.o.Broker.Actions.AssistantMessageWork(ctx, actor, taskID, text, key)
 	if err != nil {
 		return pa.WorkMessageReceipt{}, workMessageFailure(err)
 	}
@@ -25,11 +25,11 @@ func (b *BrokerWorkBridge) Message(ctx context.Context, actor pa.AssistantExecut
 }
 
 func (b *BrokerWorkBridge) CloseWork(ctx context.Context, actor pa.AssistantExecutionActor, taskID string, reportRound int) (pa.WorkLink, error) {
-	return b.o.Broker.AssistantCloseWork(ctx, actor, taskID, reportRound)
+	return b.o.Broker.Actions.AssistantCloseWork(ctx, actor, taskID, reportRound)
 }
 
 func (b *BrokerWorkBridge) CancelWork(ctx context.Context, actor pa.AssistantExecutionActor, taskID, reason, key string) (pa.WorkLink, error) {
-	return b.o.Broker.AssistantCancelWork(ctx, actor, taskID, reason, key)
+	return b.o.Broker.Actions.AssistantCancelWork(ctx, actor, taskID, reason, key)
 }
 
 // workMessageFailure maps the relay route's typed refusals to stable

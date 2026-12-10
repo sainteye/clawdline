@@ -25,7 +25,7 @@ func TestPeerRootReportsAndRemindersReachOnlyItsOpeningThread(t *testing.T) {
 func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 	ctx := t.Context()
 	f := newHostFixture(t)
-	b := f.o.Broker
+	b := f.rawBroker
 	f.setBrokerType(func(context.Context, string, string) error { return nil })
 	f.start(t)
 	f.enable(t)

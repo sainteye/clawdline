@@ -282,7 +282,7 @@ func (b *ScheduleBook) runsBySchedule(ctx context.Context) (map[string][]schedul
 
 // ScheduleBroker is what a schedule needs of the broker: to hand it one
 // occurrence to run. It is an interface only so that the book can be read
-// apart from a whole broker; the daemon's is *orchestrator.Broker.
+// apart from a whole broker; the daemon's is *dispatchsvc.Service.
 type ScheduleBroker interface {
 	DispatchScheduled(ctx context.Context, run dispatchsvc.ScheduledRun) (dispatchsvc.ScheduledDispatch, error)
 }

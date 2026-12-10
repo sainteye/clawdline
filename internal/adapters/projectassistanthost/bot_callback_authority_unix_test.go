@@ -23,7 +23,7 @@ import (
 )
 
 func bindHostBotAgent(f *hostFixture) {
-	f.o.Broker.Bots.BotHost = &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{
+	f.rawBroker.Bots.BotHost = &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{
 		OnBotAgent: func(_ context.Context, conversationID string) (botsvc.BotCaller, bool) {
 			bot, ok := f.h.AgentCaller(conversationID)
 			if !ok {
@@ -96,13 +96,13 @@ func TestHostBotCallbackAllowedWhenPersonStartedAndGranted(t *testing.T) {
 
 	// Cross-Project directory is refused before creating any task.
 	otherDir := t.TempDir()
-	if _, err := startBotCallback(t.Context(), f.o.Broker, firstID, otherDir, "true"); brokerRefusalCode(err) != "bot_callback_cross_project_refused" {
+	if _, err := startBotCallback(t.Context(), f.rawBroker, firstID, otherDir, "true"); brokerRefusalCode(err) != "bot_callback_cross_project_refused" {
 		t.Fatalf("cross-project callback got %v, want bot_callback_cross_project_refused", err)
 	}
 
 	// Same-Project callback succeeds and wakes the Bot with a review turn.
 	release := filepath.Join(f.repo, "deploy-done")
-	started, err := startBotCallback(t.Context(), f.o.Broker, firstID, f.repo,
+	started, err := startBotCallback(t.Context(), f.rawBroker, firstID, f.repo,
 		"sh", "-c", "while [ ! -f '"+release+"' ]; do sleep 0.05; done")
 	if err != nil {
 		t.Fatalf("person-started granted Bot callback refused: %v", err)
@@ -113,7 +113,7 @@ func TestHostBotCallbackAllowedWhenPersonStartedAndGranted(t *testing.T) {
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	settled := waitCallbackSettled(t, f.o.Broker, started.Record.ID)
+	settled := waitCallbackSettled(t, f.rawBroker, started.Record.ID)
 	if settled.State != model.StateSuccess {
 		t.Fatalf("callback settled as %s: %s", settled.State, settled.Verdict)
 	}
@@ -127,11 +127,11 @@ func TestHostBotCallbackAllowedWhenPersonStartedAndGranted(t *testing.T) {
 	}
 	reviewSession := fixtureReceive(t, f.p.sessions)
 	reviewID := fixtureReceive(t, ids)
-	followUp, err := startBotCallback(t.Context(), f.o.Broker, reviewID, f.repo, "true")
+	followUp, err := startBotCallback(t.Context(), f.rawBroker, reviewID, f.repo, "true")
 	if err != nil {
 		t.Fatalf("follow-up callback in person-chained review turn refused: %v", err)
 	}
-	if r := waitCallbackSettled(t, f.o.Broker, followUp.Record.ID); r.State != model.StateSuccess {
+	if r := waitCallbackSettled(t, f.rawBroker, followUp.Record.ID); r.State != model.StateSuccess {
 		t.Fatalf("follow-up callback settled as %s: %s", r.State, r.Verdict)
 	}
 	reviewSession.reply <- app.PromptResult{FinalText: "Deploy complete"}
@@ -177,7 +177,7 @@ func TestHostBotCallbackRefusedInPeerBotRequestTurn(t *testing.T) {
 	}
 	peerSession := fixtureReceive(t, f.p.sessions)
 	peerID := fixtureReceive(t, ids)
-	if _, err := startBotCallback(t.Context(), f.o.Broker, peerID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_peer_request_refused" {
+	if _, err := startBotCallback(t.Context(), f.rawBroker, peerID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_peer_request_refused" {
 		t.Fatalf("peer Bot request callback got %v, want bot_callback_peer_request_refused", err)
 	}
 
@@ -222,7 +222,7 @@ func TestHostBotCallbackRefusedWithoutGrantAndInRoutines(t *testing.T) {
 		fixtureReceive(t, f.p.sent)
 		sess := fixtureReceive(t, f.p.sessions)
 		sessID := fixtureReceive(t, ids)
-		if _, err := startBotCallback(t.Context(), f.o.Broker, sessID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_not_granted" {
+		if _, err := startBotCallback(t.Context(), f.rawBroker, sessID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_not_granted" {
 			t.Fatalf("read-only Bot callback got %v, want bot_callback_not_granted", err)
 		}
 		sess.reply <- app.PromptResult{FinalText: "Refused"}
@@ -252,7 +252,7 @@ func TestHostBotCallbackRefusedWithoutGrantAndInRoutines(t *testing.T) {
 		fixtureReceive(t, f.p.sent)
 		sess := fixtureReceive(t, f.p.sessions)
 		sessID := fixtureReceive(t, ids)
-		if _, err := startBotCallback(t.Context(), f.o.Broker, sessID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_not_granted" {
+		if _, err := startBotCallback(t.Context(), f.rawBroker, sessID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_not_granted" {
 			t.Fatalf("auto_read Bot callback got %v, want bot_callback_not_granted", err)
 		}
 		sess.reply <- app.PromptResult{FinalText: "Refused"}
@@ -276,7 +276,7 @@ func TestHostBotCallbackRefusedWithoutGrantAndInRoutines(t *testing.T) {
 		fixtureReceive(t, f.p.sent)
 		sess := fixtureReceive(t, f.p.sessions)
 		sessID := fixtureReceive(t, ids)
-		if _, err := startBotCallback(t.Context(), f.o.Broker, sessID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_not_granted" {
+		if _, err := startBotCallback(t.Context(), f.rawBroker, sessID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_not_granted" {
 			t.Fatalf("ungranted Bot callback got %v, want bot_callback_not_granted", err)
 		}
 		sess.reply <- app.PromptResult{FinalText: "Refused"}
@@ -329,7 +329,7 @@ func TestHostBotCallbackRefusedWithoutGrantAndInRoutines(t *testing.T) {
 		}
 		routineSession := fixtureReceive(t, f.p.sessions)
 		routineID := fixtureReceive(t, ids)
-		if _, err := startBotCallback(t.Context(), f.o.Broker, routineID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_routine_refused" {
+		if _, err := startBotCallback(t.Context(), f.rawBroker, routineID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_routine_refused" {
 			t.Fatalf("routine callback got %v, want bot_callback_routine_refused", err)
 		}
 		routineSession.reply <- app.PromptResult{FinalText: "Routine done"}
@@ -392,7 +392,7 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 			"XDG_DATA_HOME":               "/custom/xdg-data",
 		}
 	}
-	f.o.Broker = b1
+	f.setBroker(b1)
 	ids := installUUIDProvider(f)
 	f.start(t)
 	f.enable(t)
@@ -460,7 +460,7 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	f.st = st2
 	f.o.Database = st2.ProjectAssistantDatabase()
 	restartedBroker := f.broker(t, taskDir)
-	f.o.Broker = restartedBroker
+	f.setBroker(restartedBroker)
 	f.start(t)
 	f.enable(t)
 	bindHostBotAgent(f)
@@ -473,7 +473,7 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	resumedSession := fixtureReceive(t, f.p.sessions)
 	resumedID := fixtureReceive(t, ids)
 	// A restart-recovery turn runs read-only and refuses starting new callbacks.
-	if _, err := startBotCallback(t.Context(), f.o.Broker, resumedID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_restart_recovery_refused" {
+	if _, err := startBotCallback(t.Context(), f.rawBroker, resumedID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_restart_recovery_refused" {
 		t.Fatalf("restart-recovery turn callback got %v, want bot_callback_restart_recovery_refused", err)
 	}
 	resumedSession.reply <- app.PromptResult{FinalText: "Resumed after restart, waiting for callback"}

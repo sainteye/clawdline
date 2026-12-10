@@ -66,7 +66,7 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 	var mu sync.Mutex
 	shown := intWorkOrchestratorScreen(t, "codex-update")
 	dir := s.broker.Ledger.Dir
-	*s.broker = *orchestrator.New(orchestrator.Config{
+	s.replaceBroker(orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     daemonports.NewBrokerStoreRepos(s.store),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
@@ -92,7 +92,7 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 		Dispatch: dispatchsvc.LaunchOptions{
 			ScreenReadEvery: 10 * time.Millisecond,
 		},
-	})
+	}))
 	s.broker.Ledger.Outbox.RootAssignmentSettled = func(ctx context.Context, _ model.RootAssignment) {
 		settleAwaitedAssignments(s.Server, ctx)
 	}

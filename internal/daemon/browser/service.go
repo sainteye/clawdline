@@ -12,13 +12,21 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+// BrokerPort is the narrow Session lookup and notification surface browser routes use.
+type BrokerPort interface {
+	LiveSession(ctx context.Context, conversationID string) (session.Session, error)
+	MachineNotify(ctx context.Context, title, body, sessionID string) (orchestrator.NotifyResult, error)
+	MachineNotifyBot(ctx context.Context, title, body, botID, conversationID string) (orchestrator.NotifyResult, error)
+}
 
 // Runtime supplies the Session and Bot authorities used by browser requests.
 type Runtime struct {
 	Store     *store.Store
-	Broker    *orchestrator.Broker
+	Broker    BrokerPort
 	BotTarget func(context.Context, string, string, bool) (projectassistanthost.BrowserTarget, error)
 	OwnerBot  func(context.Context, string) (projectassistanthost.BrowserOwnerBot, bool, error)
 }
@@ -28,7 +36,7 @@ type Service struct {
 	store     *store.Store
 	cfg       config.Config
 	settings  *nextconfig.File
-	broker    *orchestrator.Broker
+	broker    BrokerPort
 	botTarget func(context.Context, string, string, bool) (projectassistanthost.BrowserTarget, error)
 	ownerBot  func(context.Context, string) (projectassistanthost.BrowserOwnerBot, bool, error)
 

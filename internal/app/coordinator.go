@@ -9,15 +9,39 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
+
+// CoordinatorLedger reads task records for machine bearings.
+type CoordinatorLedger interface {
+	Records(ctx context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
+}
+
+// CoordinatorMaintenance derives landing obligations for pending records.
+type CoordinatorMaintenance interface {
+	Obligation(r brokerstate.Record) model.Obligation
+}
+
+// CoordinatorCoordination reads active waits and leases for machine bearings.
+type CoordinatorCoordination interface {
+	Waits(ctx context.Context) ([]ledger.WaitRow, error)
+	Leases(ctx context.Context) ([]brokerstate.LeaseView, error)
+}
+
+// CoordinatorBroker scopes Coordinator.Bearings to the exact broker sub-services it reads.
+type CoordinatorBroker struct {
+	Ledger       CoordinatorLedger
+	Maintenance  CoordinatorMaintenance
+	Coordination CoordinatorCoordination
+}
 
 // Coordinator is the machine role on this daemon (Clawdfather): registering
 // it, moving it after its session is gone, reading where the machine's work
@@ -41,7 +65,7 @@ type Coordinator struct {
 	// ProcessStart is when a process started, from the kernel.
 	ProcessStart func(pid int) time.Time
 	// Broker answers the bearings' task, landing, wait and lease counts.
-	Broker *orchestrator.Broker
+	Broker *CoordinatorBroker
 	Clock  func() time.Time
 	NewID  func() string
 }
@@ -364,8 +388,10 @@ func (c *Coordinator) Bearings(ctx context.Context, st State) Bearings {
 		out.Unknown = append(out.Unknown, "tasks", "landings", "waits", "leases")
 		return out
 	}
-	records, _, err := c.Broker.Ledger.Records(ctx)
-	if err != nil {
+	if c.Broker.Ledger == nil {
+		out.TasksFresh, out.LandingsFresh = "missing", "missing"
+		out.Unknown = append(out.Unknown, "tasks", "landings")
+	} else if records, _, err := c.Broker.Ledger.Records(ctx); err != nil {
 		out.TasksFresh, out.LandingsFresh = "missing", "missing"
 		out.Unknown = append(out.Unknown, "tasks", "landings")
 	} else {
@@ -374,8 +400,12 @@ func (c *Coordinator) Bearings(ctx context.Context, st State) Bearings {
 				out.ActiveTasks++
 			}
 			if r.Landing != nil && r.Landing.State == model.LandingPending {
+				obligation := ""
+				if c.Broker.Maintenance != nil {
+					obligation = string(c.Broker.Maintenance.Obligation(r))
+				}
 				out.PendingLandings = append(out.PendingLandings, BearingsLanding{
-					Task: r.ID, Title: r.Title, Obligation: string(c.Broker.Maintenance.Obligation(r)),
+					Task: r.ID, Title: r.Title, Obligation: obligation,
 					Age: now.Sub(r.FinishedAt),
 				})
 				if beatsvc.Unverifiable(r.Landing) {
@@ -387,23 +417,31 @@ func (c *Coordinator) Bearings(ctx context.Context, st State) Bearings {
 			}
 		}
 	}
-	if waits, err := c.Broker.Coordination.Waits(ctx); err != nil {
+	if c.Broker.Coordination == nil {
 		out.WaitsFresh = "missing"
-		out.Unknown = append(out.Unknown, "waits")
+		out.Unknown = append(out.Unknown, "waits", "leases")
 	} else {
-		out.OpenWaits = len(waits)
+		if waits, err := c.Broker.Coordination.Waits(ctx); err != nil {
+			out.WaitsFresh = "missing"
+			out.Unknown = append(out.Unknown, "waits")
+		} else {
+			out.OpenWaits = len(waits)
+		}
+		if out.LandingsFresh == "current" && out.UnverifiedLandings > 0 {
+			out.LandingsFresh = "unverified"
+		}
+		if leases, err := c.Broker.Coordination.Leases(ctx); err != nil {
+			out.Unknown = append(out.Unknown, "leases")
+		} else {
+			for _, l := range leases {
+				if l.Holder != nil {
+					out.HeldLeases++
+				}
+			}
+		}
 	}
 	if out.LandingsFresh == "current" && out.UnverifiedLandings > 0 {
 		out.LandingsFresh = "unverified"
-	}
-	if leases, err := c.Broker.Coordination.Leases(ctx); err != nil {
-		out.Unknown = append(out.Unknown, "leases")
-	} else {
-		for _, l := range leases {
-			if l.Holder != nil {
-				out.HeldLeases++
-			}
-		}
 	}
 	return out
 }

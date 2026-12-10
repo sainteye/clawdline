@@ -9,7 +9,6 @@ import (
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	peerapp "github.com/sainteye/clawdline/internal/app/agenthandoff"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
@@ -63,10 +62,28 @@ type Options struct {
 	StateDir string
 }
 
+// BrokerLedger is the narrow task-record lookup Cloud pairing routes use.
+type BrokerLedger interface {
+	Record(ctx context.Context, id string) (brokerstate.Record, string, error)
+}
+
+// BrokerActions is the narrow remote-task and pairing-dispatch surface Cloud routes use.
+type BrokerActions interface {
+	RemoteTaskNotice(ctx context.Context, sessionID, text, key string) (outboxsvc.Relayed, error)
+	DispatchPairingAgent(ctx context.Context, run outboxsvc.PairingAgentRun) (dispatchsvc.Dispatched, error)
+	OpenRemoteTask(ctx context.Context, taskID, projectDir string, body agenthandoff.TaskBody) (string, error)
+}
+
+// BrokerPort scopes cloudhttp to the exact broker methods it uses.
+type BrokerPort struct {
+	Ledger  BrokerLedger
+	Actions BrokerActions
+}
+
 // Runtime connects Cloud routes and ingress to shared daemon services.
 type Runtime struct {
 	Store                *store.Store
-	Broker               *orchestrator.Broker
+	Broker               *BrokerPort
 	DispatchPairingAgent func(context.Context, outboxsvc.PairingAgentRun) (dispatchsvc.Dispatched, error)
 	ReadPairingTask      func(context.Context, string) (brokerstate.Record, error)
 	AssistantInstalled   func(string, time.Time) bool

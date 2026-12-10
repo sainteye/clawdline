@@ -16,7 +16,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/antigravity"
@@ -189,7 +188,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 	projectOps.BindRuntime(srv.projects.runtime())
 	sess.BindRuntime(srv.sessions.runtime())
 	bots.BindRuntime(projectassistants.Runtime{
-		Store: srv.store, Broker: broker, Icons: projectOps.Icons(), Thumbs: sess.ArtifactThumbnails(),
+		Store: srv.store, Broker: newProjectAssistantsBroker(broker), Icons: projectOps.Icons(), Thumbs: sess.ArtifactThumbnails(),
 		Memory: srv.projects.memoryStore(), Quotas: srv.integrations.quotaReader(),
 		Browser: srv.ext.browser, Computer: srv.ext.computer, TurnReports: reports,
 		FreshReading:    srv.freshReading,
@@ -231,9 +230,13 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		ProjectPaths:       srv.projects.paths,
 		GitHubConnection:   projectOps.GitHubConnection,
 	})
+	var browserBroker browserhttp.BrokerPort
+	if broker != nil {
+		browserBroker = broker
+	}
 	browser.BindRuntime(browserhttp.Runtime{
 		Store:     srv.store,
-		Broker:    broker,
+		Broker:    browserBroker,
 		BotTarget: bots.ResolveBrowserBotTarget,
 		OwnerBot:  bots.BrowserOwnerBot,
 	})
@@ -246,13 +249,35 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		OpenRoot:      srv.orchestrator.openRootAssignment,
 		UpdateChecker: srv.ext.updateCheckerFactory,
 		Store:         func() *store.Store { return srv.store },
-		Broker:        func() *orchestrator.Broker { return srv.broker },
-		BotShell:      srv.integrations.botShellState,
-		GeminiQuota:   srv.integrations.antigravityAccountQuota,
+		Broker: func() *observability.BrokerPort {
+			if srv.broker == nil {
+				return nil
+			}
+			port := &observability.BrokerPort{Runner: srv.broker}
+			if srv.broker.Ledger != nil {
+				port.Ledger = srv.broker.Ledger
+			}
+			if srv.broker.Coordination != nil {
+				port.Coordination = srv.broker.Coordination
+			}
+			if srv.broker.Maintenance != nil {
+				port.Maintenance = srv.broker.Maintenance
+			}
+			return port
+		},
+		BotShell:    srv.integrations.botShellState,
+		GeminiQuota: srv.integrations.antigravityAccountQuota,
 	})
+	var cloudBroker *cloudhttp.BrokerPort
+	if broker != nil {
+		cloudBroker = &cloudhttp.BrokerPort{Actions: broker}
+		if broker.Ledger != nil {
+			cloudBroker.Ledger = broker.Ledger
+		}
+	}
 	cloud.BindRuntime(cloudhttp.Runtime{
 		Store:              srv.store,
-		Broker:             broker,
+		Broker:             cloudBroker,
 		AssistantInstalled: srv.configCloud.cloudAssistantInstalled,
 		Version:            srv.Version,
 		ProjectDir:         sess.ProjectDir,

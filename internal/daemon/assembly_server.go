@@ -12,15 +12,19 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/process"
+	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	apppa "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/daemon/projectassistants"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -343,4 +347,57 @@ func (s *Server) Serve(ln net.Listener) error {
 		defer func() { cancel(); <-done }()
 	}
 	return s.Server.Serve(ln)
+}
+
+func newProjectAssistantsBroker(b *orchestrator.Broker) *projectassistants.BrokerPort {
+	if b == nil {
+		return nil
+	}
+	workPort := &apppa.WorkBrokerPort{
+		Actions: b,
+		Events: func() brokerstate.BrokerEventRepository {
+			if b.Ledger == nil || b.Ledger.Store == nil {
+				return nil
+			}
+			return b.Ledger.Store.Events
+		},
+	}
+	if b.Ledger != nil {
+		workPort.Ledger = b.Ledger
+	}
+	if b.Coordination != nil {
+		workPort.Coordination = b.Coordination
+	}
+	if b.Bots != nil {
+		workPort.Bots = b.Bots
+	}
+	hostPort := &projectassistanthost.BrokerPort{
+		Work: workPort,
+		Outbox: func() brokerstate.BrokerOutboxRepository {
+			if b.Ledger == nil || b.Ledger.Store == nil {
+				return nil
+			}
+			return b.Ledger.Store.Outbox
+		},
+		HasStore: func() bool {
+			return b.Ledger != nil && b.Ledger.Store != nil
+		},
+	}
+	if b.Bots != nil {
+		hostPort.Bots = b.Bots
+	}
+	port := &projectassistants.BrokerPort{
+		Host: hostPort,
+		MessageSourceLabel: func(sender session.Session) string {
+			if b.Host == nil || b.Host.Sessions == nil {
+				return ""
+			}
+			return b.Host.Sessions.MessageSourceLabel(sender)
+		},
+		RunRecorded: b.RunRecorded,
+	}
+	if b.Bots != nil {
+		port.ReportViewing = b.Bots.ReportViewing
+	}
+	return port
 }

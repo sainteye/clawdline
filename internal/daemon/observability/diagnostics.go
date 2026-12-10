@@ -112,8 +112,8 @@ func (s *capacityState) capacity() *capacityBeat {
 			b.latest = func(ctx context.Context) ([]ledger.Effect, error) {
 				return usagestore.NewResource(st.DB()).LatestEffects(ctx, outboxsvc.EffectCapacityPush)
 			}
-			if broker := s.owner.broker(); broker != nil {
-				b.intent, b.run = st.Tasks.Outbox.RecordIntent, func(ctx context.Context, ids []int64) { broker.RunRecorded(ctx, ids) }
+			if broker := s.owner.broker(); broker != nil && broker.Runner != nil {
+				b.intent, b.run = st.Tasks.Outbox.RecordIntent, func(ctx context.Context, ids []int64) { broker.Runner.RunRecorded(ctx, ids) }
 			}
 		}
 		s.capacityBeat = b

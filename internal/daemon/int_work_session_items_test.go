@@ -387,7 +387,7 @@ func TestMachineItemReceiptFailureKeepsTheCreatedItemForReplay(t *testing.T) {
 func TestMachineItemNewSessionDialogIsAwaitingUserNotAssigned(t *testing.T) {
 	s, machine, projectPane, project := intWorkRegisteredMachineItemServer(t)
 	dir := s.broker.Ledger.Dir
-	*s.broker = *orchestrator.New(orchestrator.Config{
+	s.replaceBroker(orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     daemonports.NewBrokerStoreRepos(s.store),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
@@ -406,7 +406,7 @@ func TestMachineItemNewSessionDialogIsAwaitingUserNotAssigned(t *testing.T) {
 				OnType: func(context.Context, string, string) error { return nil },
 			},
 		},
-	})
+	}))
 	run := intWorkIssueTestRun(t, s, machine, "Create a Board item and delegate it to a new Session")
 	var request map[string]any
 	_ = json.Unmarshal([]byte(intWorkSessionItemBody(t, machine.s.ConversationID, run, project, "feature")), &request)

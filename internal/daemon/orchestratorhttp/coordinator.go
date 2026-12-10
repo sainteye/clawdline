@@ -35,9 +35,22 @@ import (
 
 func (s *Service) coordinator(read func(context.Context) session.Inventory) *app.Coordinator {
 	rt := s.snapshot()
+	var broker *app.CoordinatorBroker
+	if rt.Broker != nil {
+		broker = &app.CoordinatorBroker{}
+		if rt.Broker.Ledger != nil {
+			broker.Ledger = rt.Broker.Ledger
+		}
+		if rt.Broker.Maintenance != nil {
+			broker.Maintenance = rt.Broker.Maintenance
+		}
+		if rt.Broker.Coordination != nil {
+			broker.Coordination = rt.Broker.Coordination
+		}
+	}
 	return &app.Coordinator{
 		Store: rt.Store, MachineStateDir: rt.StateDir, Read: read,
-		ProcessStart: ownrecords.ProcessStart, Broker: rt.Broker,
+		ProcessStart: ownrecords.ProcessStart, Broker: broker,
 	}
 }
 

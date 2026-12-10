@@ -14,9 +14,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -30,6 +31,34 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
+// BrokerLedger reads task records for usage auto-compact windows.
+type BrokerLedger interface {
+	Record(ctx context.Context, id string) (brokerstate.Record, string, error)
+}
+
+// BrokerCoordination reads root assignments for usage auto-compact windows.
+type BrokerCoordination interface {
+	RootAssignmentByID(ctx context.Context, id string) (model.RootAssignment, error)
+}
+
+// BrokerRunner executes recorded capacity-push outbox effects.
+type BrokerRunner interface {
+	RunRecorded(ctx context.Context, ids []int64) []outboxsvc.Result
+}
+
+// BrokerMaintenance reads the last reclaim sweep summary for machine storage.
+type BrokerMaintenance interface {
+	LastReclaim() *resourcesvc.ReclaimReport
+}
+
+// BrokerPort scopes observability to the exact broker surfaces it uses.
+type BrokerPort struct {
+	Ledger       BrokerLedger
+	Coordination BrokerCoordination
+	Maintenance  BrokerMaintenance
+	Runner       BrokerRunner
+}
+
 // Runtime supplies what the observability routes read from the daemon's
 // shared state: the route statistics recorders, the build version, the
 // Session inventory, the Project catalog and the broker.
@@ -42,7 +71,7 @@ type Runtime struct {
 	OpenRoot      func(context.Context, string, brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error)
 	UpdateChecker daemonports.UpdateCheckerFactory
 	Store         func() *store.Store
-	Broker        func() *orchestrator.Broker
+	Broker        func() *BrokerPort
 	DiskSummary   func() contract.MachineDiskSummary
 	BotShell      func() ports.BotShellState
 	GeminiQuota   func() func(context.Context) (*contract.SessionLimits, error)
