@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,6 +22,7 @@ import (
 // POST /v1/orchestrator/callbacks (brokerCallback, orchestrator.StartCallback).
 type gateCallbackProvider struct {
 	sessionID string
+	bindingID string
 	started   chan struct{}
 	release   chan struct{}
 }
@@ -33,7 +33,8 @@ func (p *gateCallbackProvider) Capabilities(_ context.Context, b pa.Bot) (pa.Cap
 	return caps, nil
 }
 
-func (p *gateCallbackProvider) Open(_ context.Context, _ app.OpenRequest, _ func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
+func (p *gateCallbackProvider) Open(_ context.Context, q app.OpenRequest, _ func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
+	p.bindingID = q.Binding.Fence.BindingID
 	return &gateCallbackSession{p: p}, nil
 }
 
@@ -74,12 +75,6 @@ func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	f.s.coreHandler()
 	f.s.setBroker(f.s.coreBroker)
-	// Make f.project a git repository so the Bot has a repository Project grant.
-	cmd := exec.Command("git", "init", "-q")
-	cmd.Dir = f.project
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v (%s)", err, out)
-	}
 	const nativeSessionID = "20000000-0000-4000-8000-000000000077"
 	prov := &gateCallbackProvider{
 		sessionID: nativeSessionID,
@@ -115,34 +110,6 @@ func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 		t.Fatal("Bot turn did not start")
 	}
 
-	postCallback := func(taskID, dir string) *httptest.ResponseRecorder {
-		payload, err := json.Marshal(map[string]any{
-			"task_id": taskID,
-			"title":   "Hosted console serves abcdef1",
-			"argv":    []string{"true"},
-			"dir":     dir,
-			"root":    map[string]string{"session_id": nativeSessionID, "assistant": "claude"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest(http.MethodPost, "/v1/orchestrator/callbacks", strings.NewReader(string(payload)))
-		req.Host = "127.0.0.1"
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(machineHeader, f.machine)
-		rec := httptest.NewRecorder()
-		f.s.Handler().ServeHTTP(rec, req)
-		return rec
-	}
-
-	// Cross-Project directory is refused even with a valid machine token and
-	// person-started turn.
-	otherDir := t.TempDir()
-	cross := postCallback("c5000000-0000-4000-8000-000000000078", otherDir)
-	if cross.Code != http.StatusForbidden || codeOf(t, cross) != "bot_callback_cross_project_refused" {
-		t.Fatalf("cross-project callback: %d %s", cross.Code, cross.Body)
-	}
-
 	// Verify the accepting daemon preserves non-default target config (state dir,
 	// install root, XDG dirs, port) on the spawned callback process.
 	customRoot := filepath.Join(t.TempDir(), "custom-install-root")
@@ -151,15 +118,16 @@ func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", customXDG)
 	t.Setenv("CLAWDLINE_NEXT_PORT", "17728")
 
-	// Same-Project directory succeeds through the real gate without gate_proof.
+	// An unregistered directory succeeds through the real gate without gate_proof.
 	const taskID = "c5000000-0000-4000-8000-000000000079"
-	envOut := filepath.Join(f.project, "callback-target-env.txt")
+	dir := t.TempDir()
+	envOut := filepath.Join(dir, "callback-target-env.txt")
 	payload, err := json.Marshal(map[string]any{
-		"task_id": taskID,
-		"title":   "Hosted console serves abcdef1",
-		"argv":    []string{"sh", "-c", `printf '%s|%s|%s|%s' "$CLAWDLINE_NEXT_DIR" "$CLAWDLINE_NEXT_INSTALL_ROOT" "$XDG_DATA_HOME" "$CLAWDLINE_NEXT_PORT" > '` + envOut + `'`},
-		"dir":     f.project,
-		"root":    map[string]string{"session_id": nativeSessionID, "assistant": "claude"},
+		"task_id":        taskID,
+		"title":          "Hosted console serves abcdef1",
+		"argv":           []string{"sh", "-c", `printf '%s|%s|%s|%s' "$CLAWDLINE_NEXT_DIR" "$CLAWDLINE_NEXT_INSTALL_ROOT" "$XDG_DATA_HOME" "$CLAWDLINE_NEXT_PORT" > '` + envOut + `'`},
+		"dir":            dir,
+		"bot_binding_id": prov.bindingID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +139,7 @@ func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 	okRec := httptest.NewRecorder()
 	f.s.Handler().ServeHTTP(okRec, req)
 	if okRec.Code != http.StatusOK {
-		t.Fatalf("same-project Bot callback failed: %d %s", okRec.Code, okRec.Body)
+		t.Fatalf("Bot callback in unregistered directory failed: %d %s", okRec.Code, okRec.Body)
 	}
 	var started contract.BrokerDispatchResult
 	if err := json.Unmarshal(okRec.Body.Bytes(), &started); err != nil || started.Task.ID != taskID {

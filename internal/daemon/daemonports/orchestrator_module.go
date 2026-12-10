@@ -72,12 +72,12 @@ func workCommunicationRemedy(operation, code string) (field, next string) {
 		return "session", "Report the current task round with clawdline task finish. / 請用 clawdline task finish 回報目前的任務輪次。"
 	case "session_unbound", "session_not_found":
 		return "session", "Run from the original open Session after its conversation is identified. / 請等 daemon 辨識對話後，回到原本開著的工作階段執行。"
-	case "bot_turn_ended", "bot_callback_origin_refused", "bot_callback_peer_request_refused", "bot_callback_restart_recovery_refused", "bot_callback_routine_refused":
-		return "root.session_id", "Start the callback from an active turn with the required permission. / 請從具備權限且進行中的回合啟動 callback。"
-	case "bot_callback_not_granted", "bot_dispatch_unavailable":
-		return "callback_permission", "Check that the Bot belongs to an enabled repository Project and can execute commands. / 請確認 Bot 所屬的儲存庫專案已啟用，且 Bot 可執行指令。"
-	case "bot_callback_cross_project_refused", "callback_dir_unavailable":
-		return "dir", "Use an available directory in the Bot's own repository or linked worktree. / 請使用 Bot 自己的儲存庫或連結工作樹中的可用目錄。"
+	case "bot_turn_ended":
+		return "bot_binding_id", "Start the callback from the Bot's current turn. / 請從 Bot 目前進行中的回合啟動 callback。"
+	case "bot_dispatch_unavailable":
+		return "callback", "Check that the Bot host is running so the callback can return its result. / 請確認 Bot 服務正在執行，讓 callback 能送回結果。"
+	case "callback_dir_unavailable":
+		return "dir", "Check that the daemon can create its callback task directory. / 請確認 daemon 能建立 callback 的任務目錄。"
 	case "callback_capacity":
 		return "callback_capacity", "Wait for a callback to finish before retrying. / 請等一個 callback 完成後再重試。"
 	case "callback_conflict", "intent_conflict", "task_exists":

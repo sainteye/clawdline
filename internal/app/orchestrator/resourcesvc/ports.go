@@ -100,5 +100,4 @@ type ProjectsPort interface {
 	Admit(project.LaunchRequest) (project.Launch, error)
 	CanonicalProjectKey(dir string) (string, bool)
 	ResolveScope(dir string) (project.Scope, bool)
-	VerifyProjectWorkspace(ctx context.Context, root, workspace string) error
 }

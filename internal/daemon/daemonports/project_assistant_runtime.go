@@ -26,6 +26,7 @@ type ProjectAssistantRuntime interface {
 	BotShellObservation() ports.BotShellObservation
 	BotReplyLanguage() string
 	BrokerBotAgent(context.Context, string) (botsvc.BotCaller, bool)
+	BrokerBotCallbackAgent(string) (botsvc.BotCaller, bool)
 	BotImageOutputs(string) (app.OutputTools, bool)
 	LookupDispatchBot(context.Context, pa.BotKey) (pa.Bot, error)
 	DecisionAuthority(context.Context, string, string, time.Duration) (pa.DecisionAuthority, error)

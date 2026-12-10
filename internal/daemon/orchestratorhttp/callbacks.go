@@ -29,6 +29,7 @@ func (s *Service) brokerCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		BotBindingID   string            `json:"bot_binding_id"`
 		TaskID         string            `json:"task_id"`
 		Intent         string            `json:"intent"`
 		Title          string            `json:"title"`
@@ -47,13 +48,13 @@ func (s *Service) brokerCallback(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil {
 		httptransport.WriteRawRefusal(w, http.StatusBadRequest, "bad_request",
-			"The body is {task_id, intent?, title, argv, dir, env?, timeout_minutes?, work_id?, root: {session_id, assistant}}: "+err.Error())
+			"The body is {task_id, intent?, title, argv, dir, env?, timeout_minutes?, work_id?, bot_binding_id?, root?: {session_id, assistant}}: "+err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 	defer cancel()
 	out, err := s.broker().Dispatch.StartCallback(ctx, dispatchsvc.CallbackRequest{
-		TaskID: body.TaskID, Intent: body.Intent, Title: body.Title, Argv: body.Argv, Dir: body.Dir, Env: body.Env,
+		TaskID: body.TaskID, BotBindingID: body.BotBindingID, Intent: body.Intent, Title: body.Title, Argv: body.Argv, Dir: body.Dir, Env: body.Env,
 		TimeoutMinutes: body.TimeoutMinutes, WorkID: body.WorkID,
 		Root: model.RootRef{SessionID: body.Root.SessionID, Assistant: body.Root.Assistant, Label: body.Root.Label},
 	})

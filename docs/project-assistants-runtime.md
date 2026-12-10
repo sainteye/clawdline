@@ -372,8 +372,10 @@ provider's explicit refusal to load that ID starts a fresh filtered session
 under the same turn. The prompt tells the Bot to inspect durable evidence and
 report verified progress or what remains open. Restart recovery uses the
 restricted native mode, retains read-only Bot tools and refuses new native
-permission offers, steers and explicit publications. The final answer still
-goes through the usual terminal transaction for the original turn or exchange.
+permission offers, steers and explicit publications. The CLI can register
+daemon-owned callbacks with the recovery attempt's active execution binding.
+The final answer still goes through the usual terminal transaction for the
+original turn or exchange.
 
 Admission, execution, delivery and later acknowledgement retain separate
 receipts. The recovery admission persists the old attempt's unknown effect.

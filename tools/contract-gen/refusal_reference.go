@@ -118,6 +118,17 @@ func renderRefusalReference(codes map[string][]string, traditionalChinese bool) 
 	}
 	if traditionalChinese {
 		b.WriteString(`
+## Bot 背景指令（callback）
+
+Bot 在任何進行中的回合，都可以在本機任何已存在的資料夾啟動 callback。
+
+| 代碼 | 處置 |
+| --- | --- |
+| bot_turn_ended | 該回合的身分已失效。請從 Bot 目前進行中的回合啟動。 |
+| bad_task | 核對指令參數，並確認工作目錄為本機已存在的資料夾。 |
+| callback_conflict、intent_conflict、task_exists | 同一請求使用原 ID 和原參數。新指令使用新 ID。 |
+| callback_capacity | 等目前的 callback 完成後再試。 |
+
 ## Bot 傳訊（message_bot）
 
 同機器的 Bot 請求與對應回覆回合，都可以聯絡 list_bots 列出的對象。原有專案、機器、身分及交換配對規則繼續適用。依回傳的 code 與 field 處置。
@@ -131,6 +142,17 @@ func renderRefusalReference(codes map[string][]string, traditionalChinese bool) 
 `)
 	} else {
 		b.WriteString(`
+## Bot background commands (callback)
+
+A Bot can start a callback on any active turn in any existing local directory.
+
+| Code | What to do |
+| --- | --- |
+| bot_turn_ended | The turn's identity expired. Start the callback from the Bot's current turn. |
+| bad_task | Check the command arguments and confirm the working directory exists on this machine. |
+| callback_conflict, intent_conflict, task_exists | Replay the same request with its original ID and arguments. Use a new ID for a new command. |
+| callback_capacity | Wait for an existing callback to finish before retrying. |
+
 ## Bot messaging (message_bot)
 
 Same-machine Bot request and correlated reply turns can contact eligible Bots from list_bots. Existing Project, machine, identity and exchange pairing rules still apply. Use the tool result's code and field to choose what to do.

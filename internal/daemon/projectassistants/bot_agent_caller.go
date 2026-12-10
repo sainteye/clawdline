@@ -30,6 +30,18 @@ func (s *hostRuntime) botAgentCaller(conversationID string) (projectassistanthos
 
 func (s *runtimeState) BrokerBotAgent(_ context.Context, conversationID string) (botsvc.BotCaller, bool) {
 	bot, ok := s.hostRuntime().botAgentCaller(conversationID)
+	return brokerBotCaller(bot, ok)
+}
+
+func (s *runtimeState) BrokerBotCallbackAgent(bindingID string) (botsvc.BotCaller, bool) {
+	s.projectAssistants.mu.RLock()
+	host := s.projectAssistants.host
+	s.projectAssistants.mu.RUnlock()
+	bot, ok := host.CallbackAgent(bindingID)
+	return brokerBotCaller(bot, ok)
+}
+
+func brokerBotCaller(bot projectassistanthost.AgentCaller, ok bool) (botsvc.BotCaller, bool) {
 	if !ok {
 		return botsvc.BotCaller{}, false
 	}

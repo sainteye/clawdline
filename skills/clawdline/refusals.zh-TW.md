@@ -389,6 +389,17 @@
 | `worktree_remove_failed` | `internal/daemon/projectsops/projects.go` |
 | `write_failed` | `internal/daemon/daemonports/configops_dependencies.go`, `internal/daemon/sessions/snippets.go` |
 
+## Bot 背景指令（callback）
+
+Bot 在任何進行中的回合，都可以在本機任何已存在的資料夾啟動 callback。
+
+| 代碼 | 處置 |
+| --- | --- |
+| bot_turn_ended | 該回合的身分已失效。請從 Bot 目前進行中的回合啟動。 |
+| bad_task | 核對指令參數，並確認工作目錄為本機已存在的資料夾。 |
+| callback_conflict、intent_conflict、task_exists | 同一請求使用原 ID 和原參數。新指令使用新 ID。 |
+| callback_capacity | 等目前的 callback 完成後再試。 |
+
 ## Bot 傳訊（message_bot）
 
 同機器的 Bot 請求與對應回覆回合，都可以聯絡 list_bots 列出的對象。原有專案、機器、身分及交換配對規則繼續適用。依回傳的 code 與 field 處置。

@@ -605,7 +605,9 @@ A root that deployed used to keep its turn open while the deploy ran, or end it 
 turns; each poll reread its whole context. `POST /v1/orchestrator/callbacks`
 (`clawdline callback --title "…" -- <command…>`, `internal/app/orchestrator/dispatchsvc/callback.go`) hands the
 command to the daemon instead. The command's exit settles a task and opens the same notice a
-finished child does, so the root ends its turn and is woken.
+finished child does, so the root ends its turn and is woken. A Bot can start a
+callback on any active turn in any existing local directory. The command can
+outlive the turn and its result wakes the originating Bot.
 
 The caller declares `--intent wait` (the default) or `--intent heavy` when it starts the callback.
 The task record, task views and `task show` carry that intent for agents and people. An automatic

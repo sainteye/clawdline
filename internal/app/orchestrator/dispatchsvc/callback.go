@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -60,6 +61,7 @@ func CallbackEnvNames() []string {
 
 // CallbackRequest is POST /v1/orchestrator/callbacks.
 type CallbackRequest struct {
+	BotBindingID   string
 	TaskID         string
 	Intent         string
 	Title          string
@@ -123,8 +125,12 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 	if !filepath.IsAbs(req.Dir) {
 		return bad("dir must be an absolute path.")
 	}
-	if st, err := os.Stat(req.Dir); err != nil || !st.IsDir() {
-		return badRaw("dir is not a directory on this machine: " + req.Dir)
+	dir, err := filepath.EvalSymlinks(req.Dir)
+	if err != nil {
+		return Dispatched{}, callbackDirInvalid(req.Dir)
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return Dispatched{}, callbackDirInvalid(req.Dir)
 	}
 	env := map[string]string{}
 	for k, v := range req.Env {
@@ -143,19 +149,21 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 	if timeout < 1 || timeout > 240 {
 		return bad("timeout_minutes must be 1 to 240.")
 	}
-	if req.Root.SessionID == "" {
-		return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "root_session_required",
-			"A callback wakes the session that asked for it; root.session_id names that conversation.")
-	}
-	if req.Root.Assistant != "claude" && req.Root.Assistant != "codex" && req.Root.Assistant != "antigravity" && req.Root.Assistant != "grok" {
-		return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "root_assistant_required",
-			"root.assistant must be claude, codex, antigravity or grok.")
+	if req.BotBindingID == "" {
+		if req.Root.SessionID == "" {
+			return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "root_session_required",
+				"A callback wakes the session that asked for it; root.session_id names that conversation.")
+		}
+		if req.Root.Assistant != "claude" && req.Root.Assistant != "codex" && req.Root.Assistant != "antigravity" && req.Root.Assistant != "grok" {
+			return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "root_assistant_required",
+				"root.assistant must be claude, codex, antigravity or grok.")
+		}
 	}
 	if req.WorkID != "" && !model.IsTaskID(req.WorkID) {
 		return bad("work_id must be a lowercase UUID naming a work item, or left out.")
 	}
 	root := &model.RootRef{SessionID: req.Root.SessionID, Assistant: req.Root.Assistant,
-		ProjectDir: filepath.Clean(req.Dir), Label: req.Root.Label}
+		ProjectDir: dir, Label: req.Root.Label}
 	record := brokerstate.Record{
 		Protocol:       brokerstate.Protocol,
 		ID:             req.TaskID,
@@ -164,13 +172,13 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 		Claims:         []string{},
 		Isolation:      brokerstate.IsolationNone,
 		LeaseScope:     brokerstate.LeaseShared,
-		ProjectDir:     filepath.Clean(req.Dir),
+		ProjectDir:     dir,
 		Title:          title,
 		Instructions:   shellWords(req.Argv),
 		TimeoutMinutes: timeout,
 		Root:           root,
 		WorkID:         req.WorkID,
-		Callback:       &model.Callback{Intent: intent, Argv: append([]string(nil), req.Argv...), Dir: filepath.Clean(req.Dir), Env: env, DaemonEnv: b.bots.DaemonEnvironment()},
+		Callback:       &model.Callback{Intent: intent, Argv: append([]string(nil), req.Argv...), Dir: dir, Env: env, DaemonEnv: b.bots.DaemonEnvironment()},
 	}
 	if err := b.tasks.BindLine(ctx, &record); err != nil {
 		return Dispatched{}, err
@@ -196,6 +204,7 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 		return Dispatched{}, err
 	}
 	b.tasks.PublishTaskCreated(record)
+	b.runtime.PublishAssistantWork(botsvc.HostContext(ctx), record)
 	warnings := []Warning{}
 	if err := b.tasks.CommitNamedWork(ctx, record); err != nil {
 		warnings = append(warnings, Warning{Code: "work_not_placed", Task: record.ID,
@@ -254,21 +263,31 @@ func (b *Service) createCallback(ctx context.Context, record *brokerstate.Record
 	return b.tasks.CommitTaskCreation(ctx, *record, "", ledger.Effect{Kind: EffectCallbackStart, Subject: record.ID})
 }
 
+func callbackDirInvalid(dir string) error {
+	return model.RefuseRaw(http.StatusUnprocessableEntity, "bad_task", "dir is not a directory on this machine: "+dir)
+}
+
 // bindCallbackCaller records who the callback wakes: the caller's terminal,
 // or, for a running Bot agent, the Bot itself. A Bot's callback types into
 // no terminal; its end is a work-completion wake in the Bot's chat.
 func (b *Service) bindCallbackCaller(ctx context.Context, record *brokerstate.Record, req CallbackRequest) error {
-	if bot, ok := b.botRoot(ctx, record.Root); ok {
-		owner, verifiedDir, err := b.bots.CallbackOwner(ctx, bot, botsvc.CallbackCommand{
-			TaskID: req.TaskID, Title: req.Title, Argv: req.Argv, Dir: req.Dir,
-		}, b.tasks.Resources.Projects)
+	if req.BotBindingID != "" {
+		bot, ok := b.bots.BotCallbackAgent(req.BotBindingID)
+		if !ok || bot.Fence.BindingID != req.BotBindingID {
+			return botsvc.StaleCallbackTurn()
+		}
+		owner, err := b.bots.CallbackOwner(ctx, bot, botsvc.CallbackCommand{
+			TaskID: req.TaskID, Title: req.Title, Argv: req.Argv, Dir: record.Callback.Dir,
+		})
 		if err != nil {
 			return err
 		}
-		record.ProjectDir = verifiedDir
-		record.Callback.Dir = verifiedDir
 		record.Root, record.AssistantOwner = nil, owner
+		record.Assistant = bot.Assistant
 		return nil
+	}
+	if _, ok := b.bots.BotAgent(ctx, req.Root.SessionID); ok {
+		return botsvc.StaleCallbackTurn()
 	}
 	root, err := b.resolveRootSession(ctx, record.Root)
 	if err != nil {
@@ -807,27 +826,49 @@ func (b *Service) replayCallback(ctx context.Context, held brokerstate.Record, i
 // caller and describes the same callback command before answering Replayed.
 func (b *Service) checkCallbackReplay(ctx context.Context, held brokerstate.Record, req CallbackRequest) error {
 	workConflict := (req.WorkID != "" || held.WorkFrom == work.WorkNamed) && held.WorkID != req.WorkID
+	timeout := req.TimeoutMinutes
+	if timeout == 0 {
+		timeout = 30
+	}
 	if held.Title != strings.TrimSpace(req.Title) ||
+		held.TimeoutMinutes != timeout ||
+		!maps.Equal(held.Callback.Env, req.Env) ||
 		!slices.Equal(held.Callback.Argv, req.Argv) ||
-		!botsvc.SameCallbackReplayDir(held.Callback.Dir, req.Dir) ||
+		!sameCallbackReplayDir(held.Callback.Dir, req.Dir) ||
 		workConflict {
 		return model.RefuseWith(http.StatusConflict, "callback_conflict",
 			"This callback id already exists with different arguments; use a new task_id for a different command.",
 			map[string]any{"task": held.ID})
 	}
 	if held.AssistantOwner != nil {
-		bot, ok := b.botRoot(ctx, &req.Root)
-		if !ok || bot.Key != held.AssistantOwner.Fence.Key {
+		bot, ok := b.bots.BotCallbackAgent(req.BotBindingID)
+		if !ok || bot.Fence.BindingID != req.BotBindingID || (bot.TurnAlive != nil && !bot.TurnAlive()) {
+			return botsvc.StaleCallbackTurn()
+		}
+		if bot.Key != held.AssistantOwner.Fence.Key {
 			return model.RefuseWith(http.StatusConflict, "callback_conflict",
 				"This callback id belongs to a different Bot caller; nothing was started.",
 				map[string]any{"task": held.ID})
 		}
 		return nil
 	}
-	if held.Root != nil && (req.Root.SessionID != held.Root.SessionID || req.Root.Assistant != held.Root.Assistant) {
+	if _, ok := b.bots.BotAgent(ctx, req.Root.SessionID); ok {
+		return botsvc.StaleCallbackTurn()
+	}
+	if req.BotBindingID != "" ||
+		(held.Root != nil && (req.Root.SessionID != held.Root.SessionID || req.Root.Assistant != held.Root.Assistant)) {
 		return model.RefuseWith(http.StatusConflict, "callback_conflict",
 			"This callback id belongs to a different Session caller; nothing was started.",
 			map[string]any{"task": held.ID})
 	}
 	return nil
+}
+
+func sameCallbackReplayDir(recorded, requested string) bool {
+	if recorded == requested {
+		return true
+	}
+	a, errA := filepath.EvalSymlinks(recorded)
+	b, errB := filepath.EvalSymlinks(requested)
+	return errA == nil && errB == nil && a == b
 }

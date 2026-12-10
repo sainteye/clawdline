@@ -224,22 +224,14 @@ release, or a whole feature handed off end to end).
   through `HostContext` so the route's machine token verdict is never read by
   `projectAssistantSource` as a missing human `gate_proof`), with
   `continue_on_completion`, so no notice is typed and its end wakes the Bot's
-  chat. Before admitting a Bot callback, the broker verifies the caller is
-  still bound to the live turn's `TurnID`, `Fence`, and execution lifetime
-  (`bot_turn_ended` otherwise) and checks three source-owned facts: a verified
-  chain to the person (a direct user turn, a person-steered turn including a
-  person-steered Bot reply, a verified room person turn, or a same-Bot
-  work-completion review turn tracing back to one; refusing peer-Bot requests
-  as `bot_callback_peer_request_refused`, routines without a grant as
-  `bot_callback_routine_refused`, restart-recovery turns as
-  `bot_callback_restart_recovery_refused`, and other origins as
-  `bot_callback_origin_refused`), an execution grant on a repository Project
-  with a non-read-only permission mode (`bot_callback_not_granted`), and a
-  canonical working directory verified through `projects.VerifyProjectWorkspace`
-  inside the Bot's own Project or one of its registered linked worktrees
-  (`bot_callback_cross_project_refused`), recording and executing that verified
-  canonical path. Replaying a `task_id` checks matching caller, intent, and
-  arguments (`callback_conflict` otherwise). `clawdline dev install` invoked
+  chat. Every active Bot turn can start a callback in any existing local
+  directory. The provider process exports the current execution's binding ID
+  to the CLI, which sends `bot_binding_id`. The broker checks it against the
+  live turn's fence and execution lifetime (`bot_turn_ended` otherwise). A
+  native conversation ID can survive a turn and cannot substitute for the
+  active execution's binding. It records and uses the resolved
+  working directory. Replaying a `task_id` checks matching caller, intent, and
+  arguments, environment and timeout (`callback_conflict` otherwise). `clawdline dev install` invoked
   inside a Bot native shell (`CLAWDLINE_BOT_NATIVE_PROCESS=1`) hands off
   through this same callback path with `--intent heavy` (supporting `--task-id`
   and carrying the accepting daemon's fixed target env) so the build and daemon

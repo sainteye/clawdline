@@ -389,6 +389,17 @@ Generated from typed refusal calls in the current Go source. It lists directly d
 | `worktree_remove_failed` | `internal/daemon/projectsops/projects.go` |
 | `write_failed` | `internal/daemon/daemonports/configops_dependencies.go`, `internal/daemon/sessions/snippets.go` |
 
+## Bot background commands (callback)
+
+A Bot can start a callback on any active turn in any existing local directory.
+
+| Code | What to do |
+| --- | --- |
+| bot_turn_ended | The turn's identity expired. Start the callback from the Bot's current turn. |
+| bad_task | Check the command arguments and confirm the working directory exists on this machine. |
+| callback_conflict, intent_conflict, task_exists | Replay the same request with its original ID and arguments. Use a new ID for a new command. |
+| callback_capacity | Wait for an existing callback to finish before retrying. |
+
 ## Bot messaging (message_bot)
 
 Same-machine Bot request and correlated reply turns can contact eligible Bots from list_bots. Existing Project, machine, identity and exchange pairing rules still apply. Use the tool result's code and field to choose what to do.

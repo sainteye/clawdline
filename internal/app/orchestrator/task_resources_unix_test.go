@@ -49,8 +49,12 @@ func TestManagedCallbackUsesRegisteredPathsAndKeepsItsResults(t *testing.T) {
 	if err != nil || len(rows) != 2 {
 		t.Fatal(rows, err)
 	}
+	canonicalDir, err := filepath.EvalSymlinks(req.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, res := range rows {
-		if res.Owner.ID != id || res.Owner.Project != req.Dir {
+		if res.Owner.ID != id || res.Owner.Project != canonicalDir {
 			t.Fatal(res)
 		}
 		if _, err := b.Ledger.Resources.Managed.Seal(ctx, resourcesvc.ResourceOwnerScope(), res.ID); err != nil {

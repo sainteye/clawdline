@@ -130,7 +130,7 @@ func (s *testService) coreHandler() http.Handler {
 		)
 
 		s.coreBroker = coordination.NewBroker(s.Store, s.cfg.Dir, s.cfg.Port, func(b *orchestrator.Broker) {
-			b.Bots.BotHost = botsvc.BotLifecycleHostFuncs[brokerstate.Record]{OnBotAgent: s.BrokerBotAgent}
+			b.Bots.BotHost = botsvc.BotLifecycleHostFuncs[brokerstate.Record]{OnBotAgent: s.BrokerBotAgent, OnBotCallbackAgent: s.BrokerBotCallbackAgent}
 			b.Bots.CallbackDaemonEnv = func() map[string]string { return daemonports.CallbackDaemonEnv(s.cfg) }
 		})
 		s.t.Cleanup(func() { _ = s.coreBroker.ResourceService().Close() })

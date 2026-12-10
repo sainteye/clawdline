@@ -60,15 +60,6 @@ type AssistantCurrent struct {
 	// entry that assigned this member turn.
 	RoomTurn            bool
 	RoomPersonAuthority bool
-	// CallbackAllowed reports whether the Bot's Project, dispatch policy, and
-	// permission mode grant starting daemon-owned callbacks in its Project.
-	CallbackAllowed      bool
-	CallbackGrantRefusal string
-	// CallbackPersonChain reports whether the active turn has a verified
-	// provenance chain to the person and is not a peer-Bot request, routine,
-	// or restart-recovery turn.
-	CallbackPersonChain   bool
-	CallbackOriginRefusal string
 }
 
 type AssistantAuthorityOptions struct {

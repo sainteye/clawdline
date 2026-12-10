@@ -153,7 +153,8 @@ func (p *Provider) Open(ctx context.Context, q app.OpenRequest, sink func(contex
 			}
 		}
 	}
-	c.Environment = append(slices.Clip(c.Environment), config.BotNativeProcessEnv+"=1")
+	c.Environment = append(slices.Clip(c.Environment),
+		config.BotNativeProcessEnv+"=1", config.BotCallbackBindingEnv+"="+q.Binding.Fence.BindingID)
 	if q.ScratchDir != "" {
 		c.Environment = append(c.Environment, "CLAWDLINE_BOT_SCRATCH="+q.ScratchDir)
 	}

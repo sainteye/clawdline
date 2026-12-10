@@ -36,7 +36,7 @@ Clawdline restores the previous installation.
   --task-id <uuid> reuse a callback id when retrying an uncertain Bot handoff
 
 Run it inside a clawdline checkout, on a release or Linux source installation.
-From an authorized Bot turn in this Project, dev install hands off to a
+From any active Bot turn, dev install hands off to a
 daemon-owned callback so the restart outlives the Bot's native shell.
 docs/updates.md says more.`
 
@@ -275,7 +275,7 @@ func devCodesign(dir string) (p12, password string, ok bool) {
 // handoffBotDevInstall moves a Bot native shell's dev install onto a
 // daemon-owned callback before creating any worktree or restarting the daemon.
 // The callback runs in its own process group without CLAWDLINE_BOT_NATIVE_PROCESS
-// and enforces the daemon's person-chain, grant, and same-Project checks.
+// and uses the active execution binding to return the result to the Bot.
 func handoffBotDevInstall(stdout, stderr io.Writer, top, commit string, port int, taskID string, getenv func(string) string, connect func(int) (*broker, error)) int {
 	fail := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "clawdline dev install: "+format+"\n", a...)
@@ -285,12 +285,8 @@ func handoffBotDevInstall(stdout, stderr io.Writer, top, commit string, port int
 		return fail(cliCopy("misc", "callback.task_id_invalid", "--task-id %q is not a lowercase UUID"), taskID)
 	}
 	fallbackCopy := cliCopy("ops", "dev.bot_requires_callback",
-		"A Bot native shell ends on daemon restart, so dev install must hand off to a daemon callback from a person-started, granted Bot turn in this Project (or run in a Clawdline Session).")
-	conv, _, convErr := conversationFromEnv(getenv)
-	if convErr != nil {
-		return fail("bot_dev_install_requires_callback: %s (%v)", fallbackCopy, convErr)
-	}
-	if conv == "" {
+		"A Bot native shell ends on daemon restart. Start dev install from an active Bot execution connected to its daemon, or from a Clawdline Session.")
+	if getenv(config.BotCallbackBindingEnv) == "" {
 		return fail("bot_dev_install_requires_callback: %s", fallbackCopy)
 	}
 	b, err := connect(port)

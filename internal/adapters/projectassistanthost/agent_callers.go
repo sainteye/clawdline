@@ -112,3 +112,20 @@ func (h *Host) AgentCaller(conversationID string) (AgentCaller, bool) {
 	}
 	return e.caller, true
 }
+
+// CallbackAgent resolves the execution id that was inherited by the launching shell.
+func (h *Host) CallbackAgent(bindingID string) (AgentCaller, bool) {
+	if h == nil || bindingID == "" {
+		return AgentCaller{}, false
+	}
+	c := &h.agents
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pruneLocked()
+	for _, entry := range c.entries {
+		if entry.caller.Fence.BindingID == bindingID && entry.caller.TurnAlive() {
+			return entry.caller, true
+		}
+	}
+	return AgentCaller{}, false
+}

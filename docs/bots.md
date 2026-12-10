@@ -1131,10 +1131,10 @@ Bots are turned on. The borrowed read pool remains query-only.
 
 ## Bot callbacks, dev installs and deploys
 
-An authorized Project Bot can run long-lived Project commands — including
-`clawdline dev install --rev <commit>` and the hosted-console deploy callback in
-[docs/hosted-console.md](hosted-console.md) — directly from its own shell without
-opening a separate Root Session.
+A Bot can start a callback from any active turn, including a direct chat, Bot
+request or reply, routine, work review, or restart recovery. The callback can
+run in any existing local directory, including one outside the Bot's Project
+or one that has never been registered as a Project.
 
 - **Supported path.** Run long-running or restart-bearing commands through
   `clawdline callback --title "…" -- <command…>`, then end the Bot's turn so the
@@ -1148,31 +1148,11 @@ opening a separate Root Session.
   `CLAWDLINE_NEXT_BIN_DIR`, `CLAWDLINE_NEXT_PORT`, `CLAWDLINE_NEXT_HOST`, and
   `XDG_*`) onto the callback so non-default installations target the same
   daemon.
-- **Required authority.** The daemon admits a Bot callback only when all four
-  source-owned checks pass:
-  1. **Active turn binding.** The Bot native session still matches the live
-     turn's `TurnID`, `Fence`, and active execution lifetime (`bot_turn_ended`
-     otherwise).
-  2. **Verified chain to the person.** The active turn is a direct user turn, a
-     person-steered turn (including a Bot reply taken over by the person with
-     Send now), a verified room person turn, or a same-Bot work-completion
-     review turn whose originating turn chain leads back to the person without
-     crossing a peer request, network request, or routine.
-  3. **Project and execution grant.** The Bot belongs to an enabled repository
-     Project and its permission setting is not read-only or plan-only (`plan`,
-     `read-only`, or `auto_read`).
-  4. **Same-Project scope.** The callback's working directory resolves through
-     `projects.VerifyProjectWorkspace` inside the Bot's canonical Project
-     directory or a registered linked git worktree (rejecting nested foreign
-     repositories and unregistered worktrees), and the verified canonical path
-     is recorded and executed.
-- **What stays refused.** Turns handling another Bot's request
-  (`bot_callback_peer_request_refused`), routines without an explicit callback
-  grant (`bot_callback_routine_refused`), read-only restart-recovery turns
-  (`bot_callback_restart_recovery_refused`), other non-person origins
-  (`bot_callback_origin_refused`), Bots without execution grant or in
-  read-only/plan mode (`bot_callback_not_granted`), and directories outside the
-  Bot's Project (`bot_callback_cross_project_refused`).
+- **Admission.** The daemon checks the command arguments, working directory,
+  task ID, and callback capacity. A request bound to an ended turn returns
+  `bot_turn_ended` so an expired Bot identity cannot start work or borrow the
+  next turn's identity. Once accepted, a callback can finish after its turn
+  ends and return the result to the Bot that started it.
 - **Restart safety.** Because the callback runs in its own detached process
   group without `CLAWDLINE_BOT_NATIVE_PROCESS` and writes output to its task log
   file, a `dev install` daemon restart does not kill the install. Ending the Bot

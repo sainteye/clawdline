@@ -1,4 +1,5 @@
 {
+  "callback.bot_binding_required": "Start the callback from the Bot's current execution. This shell has no active callback identity.",
   "callback.check_clawdline_task_show_s_before.17b564c8": "Check `clawdline task show %s` before starting it again with --task-id %s.\n",
   "callback.clawdline_callback.0e6befe9": "clawdline callback:",
   "callback.clawdline_callback_s_nothing_was_st.12e9f2cd": "clawdline callback: %s Nothing was started.\n",

@@ -1071,10 +1071,10 @@ types a `<clawdline-notice>` whose body reads
 prints how it ended — its exit status and the last lines of its output — and closes the notice,
 exactly as for a child.
 
-Run by a Bot's own agent during its turn, the callback is the Bot's work instead: nothing is
-typed into a terminal, the callback shows in the Bot's chat strip, and when the command exits its
-result lands in the Bot's chat and wakes the Bot for one review turn. A turn that has ended
-answers `bot_turn_ended`.
+A Bot can start a callback on any active turn in any existing local directory.
+The callback appears in the Bot's chat strip and can outlive the turn. After the command exits,
+the result lands in the same Bot's chat and wakes it for a review turn. A request bound to an
+ended turn returns `bot_turn_ended` because that identity has expired.
 
 Keep the callback id from the registration response. On the notice, read that id with `task show`
 once and act on the settled record: success permits the next integration or release step; failure
@@ -1095,7 +1095,7 @@ command. Use the same `--task-id` only to resolve an uncertain registration resp
   outcome unknown, and is **not** run again. Start it again yourself if that is safe.
 - An uncertain start — the CLI could not reach the daemon — is retried with
   `--task-id <the id it printed>`: the same id is never started twice.
-- A callback does not take a child slot. At most 8 run per Session and 16 per machine; one more is
+- A callback does not take a child slot. At most 8 run per Session or Bot and 16 per machine; one more is
   refused `429 callback_capacity` with a `retry_after`. A dispatch cannot call itself
   `kind callback` (`bad_task`). Windows refuses `501 no_callback_capability`.
 
