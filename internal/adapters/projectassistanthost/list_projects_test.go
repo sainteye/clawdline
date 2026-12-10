@@ -55,7 +55,7 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 			},
 		}
 		f.o.Projects = resolver
-		f.o.Broker.Host.Live = func(context.Context) []session.Session {
+		f.rawBroker.Host.Live = func(context.Context) []session.Session {
 			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conv"}}
 		}
 	})
@@ -102,7 +102,7 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 	if link.Agent == "" {
 		t.Fatalf("dispatched link missing resolved agent: %+v", link)
 	}
-	waitHostChildOpening(t, n.f.o.Broker, link.TaskID)
+	waitHostChildOpening(t, n.f.rawBroker, link.TaskID)
 	cancelledLink, err := n.tools.CancelWork(t.Context(), link.TaskID, "Stop now via host", "host-cancel-1")
 	if err != nil {
 		t.Fatalf("host CancelWork: %v", err)
@@ -124,15 +124,15 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
 
-	waitHostChildOpening(t, n.f.o.Broker, link2.TaskID)
-	_, secret, err := taskdir.LoadCredential(n.f.o.Broker.Ledger.Resources.Tasks.Path(link2.TaskID))
+	waitHostChildOpening(t, n.f.rawBroker, link2.TaskID)
+	_, secret, err := taskdir.LoadCredential(n.f.rawBroker.Ledger.Resources.Tasks.Path(link2.TaskID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.f.o.Broker.Ledger.Accept(t.Context(), link2.TaskID, secret); err != nil {
+	if _, err := n.f.rawBroker.Ledger.Accept(t.Context(), link2.TaskID, secret); err != nil {
 		t.Fatal(err)
 	}
-	reportBotWorkRound(t, n.f.o.Broker, link2.TaskID, "All checks passed.", 1)
+	reportBotWorkRound(t, n.f.rawBroker, link2.TaskID, "All checks passed.", 1)
 	reviewTools := fixtureReceive(t, n.openedTools)
 	reviewSession := fixtureReceive(t, n.f.p.sessions)
 	reviewPrompt := fixtureReceive(t, n.f.p.sent)

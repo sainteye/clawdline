@@ -279,7 +279,7 @@ func TestProjectAssistantTargetsDefaultOff(t *testing.T) {
 	if err := f.s.Store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&tables); err != nil || tables != 0 {
 		t.Fatalf("default-off catalog installed feature tables: %d %v", tables, err)
 	}
-	if f.s.projectAssistants.host != nil || f.s.Broker.Bots.CurrentAssistantAuthority() != nil {
+	if f.s.projectAssistants.host != nil || f.s.rawBroker.Bots.CurrentAssistantAuthority() != nil {
 		t.Fatal("default-off catalog enabled runtime")
 	}
 }

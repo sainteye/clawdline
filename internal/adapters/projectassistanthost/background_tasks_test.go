@@ -256,7 +256,7 @@ func TestHostRestartResumesTheThreadAndDeliversItsReplyOnce(t *testing.T) {
 		t.Fatalf("shutdown changed the exchange or its progress note: %+v, %v", stopped, err)
 	}
 
-	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
+	f.setBroker(f.broker(t, f.rawBroker.Ledger.Dir))
 	f.start(t)
 	f.enable(t)
 	continued := fixtureReceive(t, f.p.sent)
@@ -291,7 +291,7 @@ func TestHostRestartResumesTheThreadAndDeliversItsReplyOnce(t *testing.T) {
 	if err := f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
+	f.setBroker(f.broker(t, f.rawBroker.Ledger.Dir))
 	f.start(t)
 	f.enable(t)
 	f.h.tickBackgroundTasks(ctx)

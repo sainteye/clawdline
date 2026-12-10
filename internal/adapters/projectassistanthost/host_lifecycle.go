@@ -100,7 +100,7 @@ func (h *Host) reconcileSettledWork(parent context.Context) {
 			return
 		}
 		for _, id := range ids {
-			record, _, err := h.o.Broker.Ledger.Record(ctx, id)
+			record, _, err := h.o.Broker.Work.Ledger.Record(ctx, id)
 			if err == nil {
 				err = syncWork(ctx, h, orchestrator.AssistantWorkSnapshotOf(record))
 			}

@@ -332,7 +332,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 		return collaborationProvider{Provider: p, t: t}, e
 	}
 	makeHost := func(s *testService) (*host.Host, error) {
-		return host.New(context.Background(), host.Options{Database: s.Store.ProjectAssistantDatabase(), Reader: s.Store.ProjectAssistantReader(), MachineID: f.key.MachineID, Projects: resolver, Broker: s.Broker, Clock: time.Now, ID: projectAssistantID, Limits: app.RuntimeLimits{MaxBots: maxActors, PromptTimeout: 20 * time.Second, CleanupTimeout: 2 * time.Second}, Authority: s.projectAssistantAuthority, Source: s.projectAssistantSource, Provider: provider, ReadViewByteLimit: 1 << 20})
+		return host.New(context.Background(), host.Options{Database: s.Store.ProjectAssistantDatabase(), Reader: s.Store.ProjectAssistantReader(), MachineID: f.key.MachineID, Projects: resolver, Broker: s.hostBrokerPort(), Clock: time.Now, ID: projectAssistantID, Limits: app.RuntimeLimits{MaxBots: maxActors, PromptTimeout: 20 * time.Second, CleanupTimeout: 2 * time.Second}, Authority: s.projectAssistantAuthority, Source: s.projectAssistantSource, Provider: provider, ReadViewByteLimit: 1 << 20})
 	}
 	hosted, err := makeHost(f.s)
 	if err != nil {
@@ -478,7 +478,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 	if h.request(t, "GET", paViewURL(f.key, ax.Conversation.ID, pa.ReadViewSnapshot, "", "", 0, 100), nil, &view) != 200 {
 		t.Fatal("HTTP view")
 	}
-	records, bad, err := f.s.Broker.Ledger.Records(context.Background())
+	records, bad, err := f.s.rawBroker.Ledger.Records(context.Background())
 	if err != nil || len(records) != 0 || len(bad) != 0 {
 		t.Fatal("unexpected broker launch", records, bad, err)
 	}

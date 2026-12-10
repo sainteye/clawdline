@@ -119,7 +119,7 @@ func TestNonLeadProjectDispatchAsksThePersonInsteadOfRefusing(t *testing.T) {
 	// The same key reads the same card and result; no second card, no new task.
 	again, err := n.tools.DispatchToProject(context.Background(), "cross-project", "Keep draft messages after reconnecting", "Change only a.go in the isolated worktree.", []string{"a.go"}, "fixture-repository")
 	// As for any dispatch, a resent key recovers its accepted task.
-	waitHostChildOpening(t, n.f.o.Broker, out.link.TaskID)
+	waitHostChildOpening(t, n.f.rawBroker, out.link.TaskID)
 	if err != nil || again.TaskID != out.link.TaskID || len(dispatchCards(t, n)) != 1 || n.f.launcher.calls.Load() != 1 {
 		t.Fatalf("resend: %+v %v cards=%d", again, err, len(dispatchCards(t, n)))
 	}
@@ -179,7 +179,7 @@ func TestAlwaysAllowSavesAVisibleRevocableBotToProjectRule(t *testing.T) {
 	if first.err != nil {
 		t.Fatalf("always: %+v", first)
 	}
-	waitHostChildOpening(t, n.f.o.Broker, first.link.TaskID)
+	waitHostChildOpening(t, n.f.rawBroker, first.link.TaskID)
 	s, err := n.f.h.Service()
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestAlwaysAllowSavesAVisibleRevocableBotToProjectRule(t *testing.T) {
 	if second.err != nil || len(dispatchCards(t, n)) != 1 {
 		t.Fatalf("saved rule asked again: %+v cards=%d", second, len(dispatchCards(t, n)))
 	}
-	waitHostChildOpening(t, n.f.o.Broker, second.link.TaskID)
+	waitHostChildOpening(t, n.f.rawBroker, second.link.TaskID)
 	if err = s.RemoveRule(ctx, pa.Command{Key: n.bot.Key, Operation: pa.RuleRemoveOperation, IdempotencyKey: "remove-dispatch-rule"}, saved[0]); err != nil {
 		t.Fatal(err)
 	}

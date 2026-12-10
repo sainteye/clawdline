@@ -16,16 +16,60 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
+// WorkBrokerLedger reads task records for work bridge sync and reminders.
+type WorkBrokerLedger interface {
+	Record(ctx context.Context, id string) (brokerstate.Record, string, error)
+}
+
+// WorkBrokerCoordination reads root assignments for work bridge projections.
+type WorkBrokerCoordination interface {
+	RootAssignmentByID(ctx context.Context, id string) (model.RootAssignment, error)
+}
+
+// WorkBrokerBots checks the currently attached assistant authority.
+type WorkBrokerBots interface {
+	CurrentAssistantAuthority() *botsvc.AssistantAuthority
+}
+
+// WorkBrokerActions is the narrow assistant work-dispatch and control surface on Broker.
+type WorkBrokerActions interface {
+	ValidateAssistantWork(ctx context.Context, q pa.WorkRequest) error
+	AssistantDispatchReceipt(ctx context.Context, actor pa.AssistantExecutionActor, id string) (botsvc.AssistantWorkSnapshot, model.RootAssignment, error)
+	AcceptAssistantRoot(ctx context.Context, q pa.WorkRequest) (model.RootAssignment, bool, error)
+	AcceptAssistant(ctx context.Context, q pa.WorkRequest) (dispatchsvc.Dispatched, error)
+	ResolveRootOpener(ctx context.Context, a model.RootAssignment) (model.RootAssignment, error)
+	RootConversationMatches(ctx context.Context, a model.RootAssignment, conversationID string) bool
+	AssistantStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (botsvc.AssistantWorkSnapshot, error)
+	AssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (model.RootAssignment, error)
+	ObserveAssistantWorkSession(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (*pa.WorkSessionObservation, error)
+	ReadAssistantWorkReportFile(ctx context.Context, actor pa.AssistantExecutionActor, taskID, name string) (pa.WorkReportFileContent, error)
+	AssistantMessageWork(ctx context.Context, actor pa.AssistantExecutionActor, taskID, text, key string) (outboxsvc.Relayed, error)
+	AssistantCloseWork(ctx context.Context, actor pa.AssistantExecutionActor, id string, round int) (pa.WorkLink, error)
+	AssistantCancelWork(ctx context.Context, actor pa.AssistantExecutionActor, id, reason, key string) (pa.WorkLink, error)
+}
+
+// WorkBrokerPort scopes BrokerWorkBridge to the exact broker surfaces it uses.
+type WorkBrokerPort struct {
+	Ledger       WorkBrokerLedger
+	Coordination WorkBrokerCoordination
+	Bots         WorkBrokerBots
+	Actions      WorkBrokerActions
+	Events       func() brokerstate.BrokerEventRepository
+}
+
 type WorkBridgeOptions struct {
 	Repository Repository
-	Broker     *orchestrator.Broker
+	Broker     *WorkBrokerPort
 	// Authority may be supplied when the caller builds the bridge before
 	// atomically attaching authority and bridge to Broker.
 	Authority *botsvc.AssistantAuthority
@@ -127,7 +171,7 @@ func (b *BrokerWorkBridge) commit(ctx context.Context, bot pa.Bot, m Mutation) (
 }
 
 func (b *BrokerWorkBridge) Dispatch(ctx context.Context, q pa.WorkRequest) (pa.WorkLink, error) {
-	if err := b.o.Broker.ValidateAssistantWork(ctx, q); err != nil {
+	if err := b.o.Broker.Actions.ValidateAssistantWork(ctx, q); err != nil {
 		return pa.WorkLink{}, bridgeBrokerFailure(err)
 	}
 	id := botsvc.AssistantTaskID(q.Command)
@@ -150,7 +194,7 @@ func (b *BrokerWorkBridge) Dispatch(ctx context.Context, q pa.WorkRequest) (pa.W
 		b.mu.Unlock()
 	}()
 	// Recover prior acceptances before considering a new launch, across both modes.
-	snapshot, root, err := b.o.Broker.AssistantDispatchReceipt(ctx, q.Actor, id)
+	snapshot, root, err := b.o.Broker.Actions.AssistantDispatchReceipt(ctx, q.Actor, id)
 	switch {
 	case err == nil && root.BotOwner != nil:
 		if root.BotOwner.Command != q.Command || root.BotOwner.RequestHash != hash {
@@ -174,14 +218,14 @@ func (b *BrokerWorkBridge) Dispatch(ctx context.Context, q pa.WorkRequest) (pa.W
 	}
 
 	if q.Choice.Mode == pa.DispatchModeRoot {
-		root, _, err := b.o.Broker.AcceptAssistantRoot(ctx, q)
+		root, _, err := b.o.Broker.Actions.AcceptAssistantRoot(ctx, q)
 		if err != nil {
 			return pa.WorkLink{}, b.recordDispatchFailure(ctx, q, failed, id, err)
 		}
 		link, err := b.syncRootOpening(ctx, root.ID)
 		return dispatchProjectionResult(botsvc.AssistantRootLink(root), link, err)
 	}
-	accepted, err := b.o.Broker.AcceptAssistant(ctx, q)
+	accepted, err := b.o.Broker.Actions.AcceptAssistant(ctx, q)
 	if err != nil {
 		return pa.WorkLink{}, b.recordDispatchFailure(ctx, q, failed, id, err)
 	}
@@ -263,7 +307,7 @@ func (b *BrokerWorkBridge) syncRootOpening(ctx context.Context, id string) (pa.W
 	if a.BotOwner == nil {
 		return pa.WorkLink{}, bridgeFailure(pa.ScopeDenied, "work_snapshot")
 	}
-	a, err = b.o.Broker.ResolveRootOpener(ctx, a)
+	a, err = b.o.Broker.Actions.ResolveRootOpener(ctx, a)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -595,10 +639,14 @@ func (b *BrokerWorkBridge) settleNonOwnerRootLink(ctx context.Context, holder pa
 }
 
 func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a model.RootAssignment) (string, time.Time) {
-	if b.o.Broker == nil || b.o.Broker.Ledger.Store == nil || b.o.Broker.Ledger.Store.Events == nil || a.Executor == nil || a.Executor.TerminalID == "" {
+	if b.o.Broker == nil || b.o.Broker.Events == nil || a.Executor == nil || a.Executor.TerminalID == "" {
 		return "", time.Time{}
 	}
-	events, err := b.o.Broker.Ledger.Store.Events.LatestEvents(ctx, "session.delivered", []string{a.Executor.TerminalID})
+	eventStore := b.o.Broker.Events()
+	if eventStore == nil {
+		return "", time.Time{}
+	}
+	events, err := eventStore.LatestEvents(ctx, "session.delivered", []string{a.Executor.TerminalID})
 	if err != nil {
 		return "", time.Time{}
 	}
@@ -624,7 +672,7 @@ func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a model.Root
 	if a.BotOwner != nil && a.BotOwner.DeliveredAt > 0 && receipt.At > a.BotOwner.DeliveredAt {
 		return "", time.Time{}
 	}
-	if !b.o.Broker.RootConversationMatches(ctx, a, receipt.Conversation) {
+	if !b.o.Broker.Actions.RootConversationMatches(ctx, a, receipt.Conversation) {
 		return "", time.Time{}
 	}
 	summary := strings.TrimSpace(receipt.Summary)
@@ -659,9 +707,9 @@ func (b *BrokerWorkBridge) rootDeliverySummary(ctx context.Context, a model.Root
 }
 
 func (b *BrokerWorkBridge) Status(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (pa.WorkLink, error) {
-	snapshot, err := b.o.Broker.AssistantStatus(ctx, actor, taskID)
+	snapshot, err := b.o.Broker.Actions.AssistantStatus(ctx, actor, taskID)
 	if bridgeTaskMissing(err) {
-		root, rootErr := b.o.Broker.AssistantRootStatus(ctx, actor, taskID)
+		root, rootErr := b.o.Broker.Actions.AssistantRootStatus(ctx, actor, taskID)
 		if rootErr != nil {
 			return pa.WorkLink{}, rootErr
 		}
@@ -690,9 +738,9 @@ func (b *BrokerWorkBridge) Status(ctx context.Context, actor pa.AssistantExecuti
 // reconciliation so a persistent projection failure never hides broker facts
 // from one lookup while showing them on the other.
 func (b *BrokerWorkBridge) StatusWithSession(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (WorkStatusView, error) {
-	snapshot, err := b.o.Broker.AssistantStatus(ctx, actor, taskID)
+	snapshot, err := b.o.Broker.Actions.AssistantStatus(ctx, actor, taskID)
 	if bridgeTaskMissing(err) {
-		root, rootErr := b.o.Broker.AssistantRootStatus(ctx, actor, taskID)
+		root, rootErr := b.o.Broker.Actions.AssistantRootStatus(ctx, actor, taskID)
 		if rootErr != nil {
 			return WorkStatusView{}, rootErr
 		}
@@ -714,7 +762,7 @@ func (b *BrokerWorkBridge) readChildStatusView(ctx context.Context, actor pa.Ass
 		projectionPending = true
 	}
 	view := WorkStatusView{WorkLink: link, Report: report, ProjectionPending: projectionPending}
-	if obs, obsErr := b.o.Broker.ObserveAssistantWorkSession(ctx, actor, link.TaskID); obsErr == nil {
+	if obs, obsErr := b.o.Broker.Actions.ObserveAssistantWorkSession(ctx, actor, link.TaskID); obsErr == nil {
 		view.Session = obs
 	}
 	return view
@@ -734,7 +782,7 @@ func (b *BrokerWorkBridge) readRootStatusView(ctx context.Context, actor pa.Assi
 		Report:            b.rootDeliverySummary(ctx, root, link),
 		ProjectionPending: projectionPending,
 	}
-	if obs, obsErr := b.o.Broker.ObserveAssistantWorkSession(ctx, actor, link.TaskID); obsErr == nil {
+	if obs, obsErr := b.o.Broker.Actions.ObserveAssistantWorkSession(ctx, actor, link.TaskID); obsErr == nil {
 		view.Session = obs
 	}
 	return view
@@ -743,7 +791,7 @@ func (b *BrokerWorkBridge) readRootStatusView(ctx context.Context, actor pa.Assi
 // ReadReportFile returns one UTF-8 report file explicitly attached by the
 // worker to taskID from daemon storage.
 func (b *BrokerWorkBridge) ReadReportFile(ctx context.Context, actor pa.AssistantExecutionActor, taskID, name string) (pa.WorkReportFileContent, error) {
-	return b.o.Broker.ReadAssistantWorkReportFile(ctx, actor, taskID, name)
+	return b.o.Broker.Actions.ReadAssistantWorkReportFile(ctx, actor, taskID, name)
 }
 
 // Sync is the host-only Broker.AssistantWorkChanged callback, never a client

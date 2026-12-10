@@ -197,6 +197,7 @@ func (s *fixtureSession) Usage() app.SessionUsage { return app.SessionUsage{} }
 
 type readerContextKey struct{}
 type hostFixture struct {
+	rawBroker               *orchestrator.Broker
 	h                       *Host
 	st                      *hoststore.Store
 	o                       Options
@@ -255,7 +256,8 @@ func newHostFixture(t *testing.T) *hostFixture {
 	t.Cleanup(func() { waitFixtureOpenings(broker) })
 	// Functional SQLite cleanup uses the product budget; deadline faults opt in
 	// to a short limit in their own test instead of imposing it on every stop.
-	f.o = Options{Database: f.st.ProjectAssistantDatabase(), MachineID: "source", Projects: fixtureResolver{f}, Broker: broker, Clock: time.Now, ID: func() string { return fmt.Sprintf("host-%d", f.seq.Add(1)) }, Limits: app.RuntimeLimits{MaxBots: 4, PromptTimeout: 5 * time.Second, CleanupTimeout: time.Duration(capacity.MaximumBotCleanupMilliseconds) * time.Millisecond},
+	f.rawBroker = broker
+	f.o = Options{Database: f.st.ProjectAssistantDatabase(), MachineID: "source", Projects: fixtureResolver{f}, Broker: testHostBrokerPort(broker), Clock: time.Now, ID: func() string { return fmt.Sprintf("host-%d", f.seq.Add(1)) }, Limits: app.RuntimeLimits{MaxBots: 4, PromptTimeout: 5 * time.Second, CleanupTimeout: time.Duration(capacity.MaximumBotCleanupMilliseconds) * time.Millisecond},
 		Source: func(context.Context, pa.BotKey, bool) (pa.SourceStatus, error) {
 			s := pa.SourceStatus{MachineID: "source", State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive}
 			if f.revoked.Load() {
@@ -381,11 +383,11 @@ func (f *hostFixture) broker(t *testing.T, dir string) *orchestrator.Broker {
 }
 
 func (f *hostFixture) setBrokerType(fn func(context.Context, string, string) error) {
-	if tp, ok := f.o.Broker.Host.TerminalIO.(*brokerstate.TerminalPortFuncs); ok && tp != nil {
+	if tp, ok := f.rawBroker.Host.TerminalIO.(*brokerstate.TerminalPortFuncs); ok && tp != nil {
 		tp.OnType = fn
 		return
 	}
-	f.o.Broker.Host.TerminalIO = &brokerstate.TerminalPortFuncs{OnType: fn}
+	f.rawBroker.Host.TerminalIO = &brokerstate.TerminalPortFuncs{OnType: fn}
 }
 func (f *hostFixture) start(t *testing.T) {
 	t.Helper()
@@ -515,7 +517,7 @@ func TestHostDefaultOffAndMetadataNeverInitializeProvider(t *testing.T) {
 	if e = f.o.Database.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&n); e != nil || n != 0 {
 		t.Fatal(n, e)
 	}
-	if f.factories.Load() != 0 || f.h.engine != nil || f.o.Broker.Bots.CurrentAssistantAuthority() != nil || f.o.Broker.Bots.CurrentAssistantBridge() != nil {
+	if f.factories.Load() != 0 || f.h.engine != nil || f.rawBroker.Bots.CurrentAssistantAuthority() != nil || f.rawBroker.Bots.CurrentAssistantBridge() != nil {
 		t.Fatal("default off initialized feature")
 	}
 	f.enable(t)
@@ -706,7 +708,7 @@ func TestHostDisabledV1HistoryMigratesBeforeReadService(t *testing.T) {
 	if _, err = f.o.Database.Exec(`UPDATE project_assistant_schema SET version=1`); err != nil {
 		t.Fatal(err)
 	}
-	f.o.Broker = f.broker(t, t.TempDir())
+	f.setBroker(f.broker(t, t.TempDir()))
 	f.start(t)
 	var version int
 	if err = f.o.Database.QueryRow(`SELECT version FROM project_assistant_schema WHERE id=1`).Scan(&version); err != nil || version != pa.SchemaVersion {
@@ -727,7 +729,7 @@ func TestHostDisabledV1HistoryMigratesBeforeReadService(t *testing.T) {
 	if _, err = f.send(t, b, "disabled-after-migration"); pa.Code(err) != pa.Disabled {
 		t.Fatal(err)
 	}
-	if f.factories.Load() != 0 || f.p.opens.Load() != 0 || f.h.engine != nil || f.o.Broker.Bots.CurrentAssistantAuthority() != nil || f.o.Broker.Bots.CurrentAssistantBridge() != nil {
+	if f.factories.Load() != 0 || f.p.opens.Load() != 0 || f.h.engine != nil || f.rawBroker.Bots.CurrentAssistantAuthority() != nil || f.rawBroker.Bots.CurrentAssistantBridge() != nil {
 		t.Fatal("disabled migration initialized execution")
 	}
 	// Only construction may accept legacy metadata. Later drift stays strict.
@@ -815,12 +817,12 @@ func TestHostRefusesForeignBrokerOwner(t *testing.T) {
 	foreign := &botsvc.AssistantBridgeFuncs{
 		OnWorkChanged: func(context.Context, botsvc.AssistantWorkSnapshot) error { return nil },
 	}
-	f.o.Broker.Bots.SetAssistantBridge(foreign)
+	f.rawBroker.Bots.SetAssistantBridge(foreign)
 	f.start(t)
 	if e := f.h.Enable(context.Background()); pa.Code(e) != pa.ScopeDenied {
 		t.Fatal(e)
 	}
-	if f.o.Broker.Bots.CurrentAssistantAuthority() != nil || f.o.Broker.Bots.CurrentAssistantBridge() != foreign {
+	if f.rawBroker.Bots.CurrentAssistantAuthority() != nil || f.rawBroker.Bots.CurrentAssistantBridge() != foreign {
 		t.Fatal("foreign owner overwritten")
 	}
 }
@@ -939,9 +941,9 @@ func TestHostForgetUsesOneStoreAndFreshBindingWithoutForeignContext(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldBroker := f.o.Broker
+	oldBroker := f.rawBroker
 	f.o.Database = f.st.ProjectAssistantDatabase()
-	f.o.Broker = orchestrator.New(orchestrator.Config{
+	f.setBroker(orchestrator.New(orchestrator.Config{
 		Ledger: &brokerstate.TaskLedger{
 			Store:     newTestBrokerRepos(f.st),
 			Resources: resourcesvc.Service{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: oldBroker.Ledger.Resources.Tasks, Git: oldBroker.Ledger.Resources.Git},
@@ -956,7 +958,7 @@ func TestHostForgetUsesOneStoreAndFreshBindingWithoutForeignContext(t *testing.T
 		Dispatch: dispatchsvc.LaunchOptions{
 			ScreenReadEvery: oldBroker.Dispatch.ScreenReadEvery,
 		},
-	})
+	}))
 	f.start(t)
 	f.enable(t)
 	s, err = f.h.Service()
@@ -1080,7 +1082,7 @@ func TestHostReopenedDisableQuiescesMoreThanOneHistoryPage(t *testing.T) {
 	}
 	// Simulate a process restart before any queue recovery: a new Broker/Host,
 	// the same real retained database, and no old live execution owner.
-	f.o.Broker = orchestrator.New(orchestrator.Config{})
+	f.setBroker(orchestrator.New(orchestrator.Config{}))
 	f.start(t)
 	if e := f.h.Disable(context.Background()); e != nil {
 		t.Fatal(e)
@@ -1119,7 +1121,7 @@ func TestHostColdStartRetiresExpiredLegacyPermissionWithoutResending(t *testing.
 		t.Fatal(err)
 	}
 	// The old process did not get to run its shutdown handler.
-	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
+	f.setBroker(f.broker(t, f.rawBroker.Ledger.Dir))
 	f.o.DeferBackgroundStart = false
 	f.start(t)
 	f.enable(t)
@@ -1352,7 +1354,7 @@ func TestHostRestartResumesTheTurnItCutOff(t *testing.T) {
 		t.Fatal(e)
 	}
 	// A new process has a new broker, as the daemon builds one per start.
-	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
+	f.setBroker(f.broker(t, f.rawBroker.Ledger.Dir))
 	f.start(t)
 	f.enable(t)
 	resumed := fixtureReceive(t, f.p.sent)
@@ -1653,7 +1655,7 @@ func TestRestartDoesNotResendAnUnconfirmedSteer(t *testing.T) {
 	if err = f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.o.Broker = f.broker(t, f.o.Broker.Ledger.Dir)
+	f.setBroker(f.broker(t, f.rawBroker.Ledger.Dir))
 	f.start(t)
 	f.enable(t)
 	if err = f.h.Recover(ctx, b.Key); err != nil {
@@ -1898,4 +1900,39 @@ func TestHostQueueEditRetainsOrderAndPausesUntilSaved(t *testing.T) {
 	if replay, err := s.EditQueue(ctx, save); err != nil || replay.ResourceID != held.ResourceID {
 		t.Fatalf("save replay: %+v %v", replay, err)
 	}
+}
+
+func testHostBrokerPort(b *orchestrator.Broker) *BrokerPort {
+	if b == nil {
+		return nil
+	}
+	return &BrokerPort{
+		Work: &app.WorkBrokerPort{
+			Ledger:       b.Ledger,
+			Coordination: b.Coordination,
+			Bots:         b.Bots,
+			Actions:      b,
+			Events: func() brokerstate.BrokerEventRepository {
+				if b.Ledger == nil || b.Ledger.Store == nil {
+					return nil
+				}
+				return b.Ledger.Store.Events
+			},
+		},
+		Bots: b.Bots,
+		Outbox: func() brokerstate.BrokerOutboxRepository {
+			if b.Ledger == nil || b.Ledger.Store == nil {
+				return nil
+			}
+			return b.Ledger.Store.Outbox
+		},
+		HasStore: func() bool {
+			return b.Ledger != nil && b.Ledger.Store != nil
+		},
+	}
+}
+
+func (f *hostFixture) setBroker(b *orchestrator.Broker) {
+	f.rawBroker = b
+	f.o.Broker = testHostBrokerPort(b)
 }

@@ -474,7 +474,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 	} else if entries, err := shared.List(memoryKey); err != nil || len(entries) != 2 {
 		t.Fatalf("a Project Bot changed the shared memory: %+v, %v", entries, err)
 	}
-	waitHostChildOpening(t, f.o.Broker, link.TaskID)
+	waitHostChildOpening(t, f.rawBroker, link.TaskID)
 	if f.launcher.calls.Load() != 1 {
 		t.Fatal("native work replayed", f.launcher.calls.Load())
 	}
@@ -482,7 +482,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 		t.Fatalf("dispatch cards answered = %d, lead = %v", asked, lead)
 	}
 	ctx := context.Background()
-	r, _, err := f.o.Broker.Ledger.Record(ctx, link.TaskID)
+	r, _, err := f.rawBroker.Ledger.Record(ctx, link.TaskID)
 	if err != nil || r.Worktree == nil || r.Worktree.Path == f.repo {
 		t.Fatal("isolated broker work missing", r, err)
 	}
@@ -510,7 +510,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 		fixtureGit(t, r.Worktree.Path, "add", "a.go")
 		fixtureGit(t, r.Worktree.Path, "commit", "-q", "-m", "Deliver one isolated MCP fixture change")
 	}
-	if _, err = f.o.Broker.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One durable MCP work result."}); err != nil {
+	if _, err = f.rawBroker.Dispatch.Settle(ctx, r.ID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "One durable MCP work result."}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = f.h.RecoverWork(ctx, b.Key, r.ID, time.Now().Add(time.Minute)); err != nil {

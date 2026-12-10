@@ -37,7 +37,7 @@ func (h *Host) ReconcileAffectedWork(parent context.Context) {
 		}
 		for _, id := range ids {
 			after = id
-			record, _, err := h.o.Broker.Ledger.Record(ctx, id)
+			record, _, err := h.o.Broker.Work.Ledger.Record(ctx, id)
 			if err != nil || record.AssistantOwner == nil {
 				continue
 			}

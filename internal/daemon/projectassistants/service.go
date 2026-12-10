@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"sync/atomic"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
@@ -19,7 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	work "github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/config"
@@ -33,10 +34,18 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
+// BrokerPort scopes the projectassistants daemon module to the exact broker surfaces it uses.
+type BrokerPort struct {
+	Host               *projectassistanthost.BrokerPort
+	MessageSourceLabel func(session.Session) string
+	ReportViewing      func(bot, conversation string, viewing bool, at time.Time)
+	RunRecorded        func(ctx context.Context, ids []int64) []outboxsvc.Result
+}
+
 // Runtime supplies the shared daemon authorities the Bot feature consumes.
 type Runtime struct {
 	Store           *store.Store
-	Broker          *orchestrator.Broker
+	Broker          *BrokerPort
 	Icons           *icon.Registry
 	Thumbs          *artifacts.ThumbnailCache
 	Memory          *memory.Store
@@ -141,6 +150,12 @@ func (s *runtimeState) settingsFile() *nextconfig.File             { return daem
 func (s *runtimeState) gate() *httptransport.GateHandle            { return daemonports.GateForConfig(s.cfg) }
 func (s *runtimeState) browserService() daemonports.BrowserService { return s.Browser }
 func (s *runtimeState) memoryStore() *memory.Store                 { return s.Memory }
+func (s *runtimeState) hostBrokerPort() *projectassistanthost.BrokerPort {
+	if s.Broker == nil {
+		return nil
+	}
+	return s.Broker.Host
+}
 func (s *runtimeState) projectRegistry() *projects.PlaceRegistry {
 	if s.ProjectRegistry != nil {
 		return s.ProjectRegistry()

@@ -68,7 +68,7 @@ func reopenContinuationHost(t *testing.T, f *hostFixture) {
 		t.Fatal(err)
 	}
 	f.o.Database = f.st.ProjectAssistantDatabase()
-	f.o.Broker = f.broker(t, t.TempDir())
+	f.setBroker(f.broker(t, t.TempDir()))
 	f.start(t)
 	f.enable(t)
 }

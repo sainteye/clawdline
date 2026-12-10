@@ -113,7 +113,7 @@ func TestWorkReceiptRefusesKeysThisDispatcherDoesNotOwn(t *testing.T) {
 	moved := q.Actor.Fence
 	moved.ConversationID = "another-chat"
 	current.Fence = moved
-	other, err := bridge.o.Broker.Bots.AssistantAuthority.Issue(ctx, moved, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
+	other, err := bridge.o.Broker.Bots.CurrentAssistantAuthority().Issue(ctx, moved, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestWorkReceiptRefusesKeysThisDispatcherDoesNotOwn(t *testing.T) {
 	elsewhere := q.Actor.Fence
 	elsewhere.Project.ProjectID = "another-project"
 	current.Fence, current.Project.Scope = elsewhere, elsewhere.Project
-	foreignActor, err := bridge.o.Broker.Bots.AssistantAuthority.Issue(ctx, elsewhere, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
+	foreignActor, err := bridge.o.Broker.Bots.CurrentAssistantAuthority().Issue(ctx, elsewhere, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

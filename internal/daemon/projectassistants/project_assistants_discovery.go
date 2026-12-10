@@ -124,7 +124,7 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 		paWriteHTTPFailure(w, discoveryJudgmentFailure(err))
 		return
 	}
-	if effect != 0 && s.Broker != nil {
+	if effect != 0 && s.Broker != nil && s.Broker.RunRecorded != nil {
 		s.Broker.RunRecorded(r.Context(), []int64{effect})
 	}
 

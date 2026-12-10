@@ -188,7 +188,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 	projectOps.BindRuntime(srv.projects.runtime())
 	sess.BindRuntime(srv.sessions.runtime())
 	bots.BindRuntime(projectassistants.Runtime{
-		Store: srv.store, Broker: broker, Icons: projectOps.Icons(), Thumbs: sess.ArtifactThumbnails(),
+		Store: srv.store, Broker: newProjectAssistantsBroker(broker), Icons: projectOps.Icons(), Thumbs: sess.ArtifactThumbnails(),
 		Memory: srv.projects.memoryStore(), Quotas: srv.integrations.quotaReader(),
 		Browser: srv.ext.browser, Computer: srv.ext.computer, TurnReports: reports,
 		FreshReading:    srv.freshReading,

@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/memory"
+	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	projectadapter "github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
@@ -21,6 +22,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	apppa "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/browser"
@@ -49,6 +51,7 @@ type testService struct {
 	botHTTP
 	charterHTTP
 	capacityHTTP
+	rawBroker     *orchestrator.Broker
 	coreBroker    *orchestrator.Broker
 	startCapacity func(context.Context)
 	*Service
@@ -77,11 +80,11 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 		},
 	})
 	s.BindRuntime(Runtime{
-		Store: st, Broker: broker, Icons: icons, Memory: memory.New(cfg.Dir),
+		Store: st, Broker: testProjectAssistantsBroker(broker), Icons: icons, Memory: memory.New(cfg.Dir),
 		Thumbs: artifacts.NewThumbnailCache(int(httptransport.CapacityLimit(capacity.CacheImageThumbs))),
 	})
 	state := s.runtimeState
-	return &testService{Service: s, runtimeState: state, hostRuntime: hostRuntime{state}, networkHTTP: networkHTTP{state}, botHTTP: botHTTP{state}, charterHTTP: charterHTTP{state}, capacityHTTP: capacityHTTP{state}, t: t}, nil
+	return &testService{rawBroker: broker, Service: s, runtimeState: state, hostRuntime: hostRuntime{state}, networkHTTP: networkHTTP{state}, botHTTP: botHTTP{state}, charterHTTP: charterHTTP{state}, capacityHTTP: capacityHTTP{state}, t: t}, nil
 }
 
 func (s *testService) router(modules ...httptransport.RouteModule) http.Handler {
@@ -155,7 +158,7 @@ func (s *testService) CloudCredentials() (local, machine string, err error) {
 
 func (s *testService) mountBrowser() {
 	b := browser.New(s.cfg)
-	b.BindRuntime(browser.Runtime{Broker: s.Broker, Store: s.Store, BotTarget: s.ResolveBrowserBotTarget, OwnerBot: s.BrowserOwnerBot})
+	b.BindRuntime(browser.Runtime{Broker: s.rawBroker, Store: s.Store, BotTarget: s.ResolveBrowserBotTarget, OwnerBot: s.BrowserOwnerBot})
 	s.Browser = b
 	s.modules = append(s.modules, b)
 }
@@ -196,7 +199,7 @@ func paneService(t *testing.T, p *pane) *testService {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Store.Close() })
-	s.Broker.Host.Live = func(context.Context) []session.Session {
+	s.rawBroker.Host.Live = func(context.Context) []session.Session {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return []session.Session{p.s}
@@ -233,4 +236,51 @@ func codeOf(t *testing.T, rec *httptest.ResponseRecorder) string {
 		return code
 	}
 	return ""
+}
+
+func (s *testService) setBroker(b *orchestrator.Broker) {
+	s.rawBroker = b
+	s.Broker = testProjectAssistantsBroker(b)
+}
+
+func testProjectAssistantsBroker(b *orchestrator.Broker) *BrokerPort {
+	if b == nil {
+		return nil
+	}
+	workPort := &apppa.WorkBrokerPort{
+		Ledger:       b.Ledger,
+		Coordination: b.Coordination,
+		Bots:         b.Bots,
+		Actions:      b,
+		Events: func() brokerstate.BrokerEventRepository {
+			if b.Ledger == nil || b.Ledger.Store == nil {
+				return nil
+			}
+			return b.Ledger.Store.Events
+		},
+	}
+	hostPort := &projectassistanthost.BrokerPort{
+		Work: workPort,
+		Bots: b.Bots,
+		Outbox: func() brokerstate.BrokerOutboxRepository {
+			if b.Ledger == nil || b.Ledger.Store == nil {
+				return nil
+			}
+			return b.Ledger.Store.Outbox
+		},
+		HasStore: func() bool {
+			return b.Ledger != nil && b.Ledger.Store != nil
+		},
+	}
+	return &BrokerPort{
+		Host: hostPort,
+		MessageSourceLabel: func(sender session.Session) string {
+			if b.Host == nil || b.Host.Sessions == nil {
+				return ""
+			}
+			return b.Host.Sessions.MessageSourceLabel(sender)
+		},
+		ReportViewing: b.Bots.ReportViewing,
+		RunRecorded:   b.RunRecorded,
+	}
 }

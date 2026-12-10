@@ -30,7 +30,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
 	f.o.Limits.MaxBots = 4
-	f.o.Broker.Host.Live = func(context.Context) []session.Session {
+	f.rawBroker.Host.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}}
 	}
 	var mu sync.Mutex
@@ -72,8 +72,8 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitHostChildOpening(t, f.o.Broker, link.TaskID)
-	_, secret, err := taskdir.LoadCredential(f.o.Broker.Ledger.Resources.Tasks.Path(link.TaskID))
+	waitHostChildOpening(t, f.rawBroker, link.TaskID)
+	_, secret, err := taskdir.LoadCredential(f.rawBroker.Ledger.Resources.Tasks.Path(link.TaskID))
 	if err != nil || secret == "" {
 		t.Fatal("the worker cannot load its credential", err)
 	}
@@ -91,7 +91,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 		}
 		return false
 	})
-	if _, err = f.o.Broker.Ledger.Accept(ctx, link.TaskID, secret); err != nil {
+	if _, err = f.rawBroker.Ledger.Accept(ctx, link.TaskID, secret); err != nil {
 		t.Fatal(err)
 	}
 	main.reply <- app.PromptResult{FinalText: "Dispatched."}
@@ -118,7 +118,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	if err != nil || x.RequestWorkerID == "" {
 		t.Fatalf("request was not assigned to Atlas's thread worker: %+v, %v", x, err)
 	}
-	waitHostChildOpening(t, f.o.Broker, foreign.TaskID)
+	waitHostChildOpening(t, f.rawBroker, foreign.TaskID)
 	asker.reply <- app.PromptResult{FinalText: "Asked Atlas."}
 	fixtureEventually(t, func() bool {
 		turn, err := f.h.store.Turn(ctx, lens.Key, x.SourceTurnID)
@@ -216,8 +216,8 @@ func TestPeerRequestTurnDispatchesAndUsesItsOwnBrowser(t *testing.T) {
 	if receipt, err := worker.q.Tools.(app.WorkReceiptTools).WorkReceipt(ctx, "peer-root"); err != nil || receipt.State != app.WorkReceiptAccepted || receipt.TaskID != root.TaskID {
 		t.Fatalf("request worker's Root receipt: %+v %v", receipt, err)
 	}
-	waitHostChildOpening(t, f.o.Broker, link.TaskID)
-	waitHostRootBrief(t, f.o.Broker, root.TaskID)
+	waitHostChildOpening(t, f.rawBroker, link.TaskID)
+	waitHostRootBrief(t, f.rawBroker, root.TaskID)
 
 	tools := browserToolsOf(t, worker)
 	if r := chrome.run(t, tools, "open", `{"url":"http://127.0.0.1:9/page"}`); r.err != nil {
@@ -391,7 +391,7 @@ func TestPeerDispatchedWorkLandsInTheMainChat(t *testing.T) {
 		return err == nil && x.Conversation.ActiveTurnID == ""
 	})
 
-	if _, err := f.o.Broker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Header fixed."}); err != nil {
+	if _, err := f.rawBroker.Dispatch.Settle(ctx, link.TaskID, model.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Header fixed."}); err != nil {
 		t.Fatal(err)
 	}
 	wake := fixtureReceive(t, f.p.sent)
