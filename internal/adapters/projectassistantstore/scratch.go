@@ -18,7 +18,7 @@ func (s Outputs) Scratch(key pa.BotKey) (string, error) {
 	if s.ScratchDir == "" {
 		return "", nil
 	}
-	parent, err := s.openScratchParent(true)
+	parent, parentPath, err := s.openScratchParent(true)
 	if err != nil {
 		return "", err
 	}
@@ -32,33 +32,37 @@ func (s Outputs) Scratch(key pa.BotKey) (string, error) {
 		return "", err
 	}
 	defer root.Close()
-	return root.Name(), nil
+	return filepath.Join(parentPath, name), nil
 }
 
-func (s Outputs) openScratchParent(create bool) (*os.Root, error) {
-	path := filepath.Clean(s.ScratchDir)
+func (s Outputs) openScratchParent(create bool) (*os.Root, string, error) {
+	path, err := filepath.Abs(s.ScratchDir)
+	if err != nil {
+		return nil, "", err
+	}
 	base := filepath.Dir(path)
 	if create {
 		if err := os.MkdirAll(base, 0700); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
-	base, err := filepath.EvalSymlinks(base)
+	base, err = filepath.EvalSymlinks(base)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	parent, err := os.OpenRoot(base)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer parent.Close()
 	name := filepath.Base(path)
 	if create {
 		if err = mkdirPrivate(parent, name); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
-	return openPrivate(parent, name)
+	root, err := openPrivate(parent, name)
+	return root, filepath.Join(base, name), err
 }
 
 func mkdirPrivate(root *os.Root, name string) error {

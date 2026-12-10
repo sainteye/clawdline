@@ -150,7 +150,7 @@ func submitManualResume(ctx context.Context, runtime Runtime, a Authority, c pa.
 
 func (sc *submissionCoordinator) admitManualResume(ctx context.Context, a *runtimeActor, pending []pa.Turn, sourceID string) error {
 	t, ok := restartSource(pending)
-	if !ok || t.ID != sourceID || a.working || a.sessionState.handle() != nil || a.sessionState.isOpening() {
+	if !ok || t.ID != sourceID || a.turnID != "" || a.sessionState.handle() != nil || a.sessionState.isOpening() {
 		return runtimeFailure(pa.ResumeUnsupported, "restart_source")
 	}
 	if !restartOrigin(t) || !pa.DirectUserTurn(t) || t.StartedAt == nil ||

@@ -167,7 +167,7 @@ func (s Outputs) openSourceRoot(key pa.BotKey, directory, path string) (*os.Root
 		return nil, "", denied
 	}
 	if scratch != "" && source == scratch {
-		parent, err := s.openScratchParent(false)
+		parent, _, err := s.openScratchParent(false)
 		if err != nil {
 			return nil, "", failure(pa.NotFound, "output_root")
 		}

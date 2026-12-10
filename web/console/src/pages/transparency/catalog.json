@@ -5753,7 +5753,7 @@
     "internal/adapters/projectassistantstore/memory.go": "dbd07ebe5e70b108f30d931f6c7e921a9adbd7b36cd2dd3e83a612b25f4e40f6",
     "internal/adapters/projectassistantstore/memory_index.go": "31feb0124584dd8190e485c342e4e03fa0bed2405eb436add5116355add40d81",
     "internal/adapters/projectassistantstore/memory_view.go": "9c3609b48757b0f07f8ca62321707eb918ce860e68f0ac1f6bf743e39644b4bd",
-    "internal/adapters/projectassistantstore/outputs.go": "75edea277cb0d5c863cd0d5afe9dd8d8a2f6f798707361363f11bc2efca08489",
+    "internal/adapters/projectassistantstore/outputs.go": "f5b32b63f13ad57d6fd94e149efd15c5cfdc95bfbdcb9786aad4f305022bbe9d",
     "internal/adapters/projectassistantstore/read_view_query.go": "2fffeae8a7aff09238775e3748c4fbf5b9d79c9ca3469a59856135ff70cb77cf",
     "internal/adapters/projectassistantstore/roster.go": "de550d0c59672fc7252ae81fa83204117ebca16e65f2f0e2af6fd1f7c326f63e",
     "internal/adapters/projectassistantstore/routines.go": "ae5dbcff5596092960a7e8928ff539da9d13941c4c8aad975e978e3658f08b5b",
@@ -5828,7 +5828,7 @@
     "internal/app/projectassistant/network_settings.go": "f43ea45f2e9e6ccef8c7ee3fb4e6c31e8cb2bf419a890af5424864d3d682564a",
     "internal/app/projectassistant/provider_failure.go": "b2c71c30b967a0276611f11b190eeab65852626248e415a4bb7f642f298f2c52",
     "internal/app/projectassistant/queue_edit.go": "1ab326223d402990d51a39bd414276a0667c8b4d4c20008b4bec571622f84f88",
-    "internal/app/projectassistant/restart.go": "072012fac6952ce11f70b6d1433e80baa350491056de167d5675c30e7ff8ae3a",
+    "internal/app/projectassistant/restart.go": "20471708006bbc08ebb1d1678ec8bfd4abe0fbd4d031e132d3b843a23cd20012",
     "internal/app/projectassistant/routines.go": "6379c1054dc2e67881deea95212f9ba972a096561f650eaa9a8d496c9a57f67a",
     "internal/app/projectassistant/routines_human.go": "f7ee6610de899f5e826fcea8a24d472ad6192ddc3aa40fdbfece8ab0ac3752f7",
     "internal/app/projectassistant/runtime.go": "f59388033993f1cabc5de0e625efed95b204e5372e0622e7a383533600dfe33c",
@@ -6012,5 +6012,5 @@
     "en": "2859b8344bb22146bac9341c71cca154155b17243b289fff1a68c51253a7f81d",
     "zh-Hant": "8c050237fc23fa9173643c6c9d8ea28a03949a7c69943672fc351109b2b29b8f"
   },
-  "reviewedCommit": "b0a8a914034b314c90d3e125326f2a4694e8e7f8"
+  "reviewedCommit": "6e878de4d5f83a27e022979f7c32b03fc34b030d"
 }

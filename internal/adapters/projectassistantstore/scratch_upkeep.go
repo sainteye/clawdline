@@ -36,7 +36,7 @@ func (s Outputs) maintainScratch(ctx context.Context, expireBefore time.Time, by
 	if s.ScratchDir == "" {
 		return usage, nil
 	}
-	parent, err := s.openScratchParent(false)
+	parent, _, err := s.openScratchParent(false)
 	if errors.Is(err, os.ErrNotExist) {
 		return usage, nil
 	}
@@ -138,7 +138,9 @@ func scanBotScratch(ctx context.Context, dir *os.Root) ([]scratchFile, ScratchUs
 		if !entry.Type().IsRegular() {
 			return ctx.Err()
 		}
-		info, err := entry.Info()
+		// Anchor metadata reads to the open root, including on Go versions
+		// whose directory entries use a relative child name.
+		info, err := dir.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -158,7 +160,7 @@ func (s Outputs) RemoveScratch(key pa.BotKey) error {
 	if s.ScratchDir == "" {
 		return nil
 	}
-	parent, err := s.openScratchParent(false)
+	parent, _, err := s.openScratchParent(false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
