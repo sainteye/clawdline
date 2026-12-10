@@ -184,7 +184,7 @@ func (s *Service) startPairingAgent(w http.ResponseWriter, r *http.Request, raw 
 	trust, trustReason := pairAgentTrust(run.Assistant, projectDir)
 	dispatch := s.runtime.DispatchPairingAgent
 	if dispatch == nil {
-		if s.runtime.Broker == nil {
+		if s.runtime.Broker == nil || s.runtime.Broker.Actions == nil {
 			httptransport.WriteAuthRefusal(w, http.StatusServiceUnavailable, "broker_unavailable",
 				"This daemon cannot start an assistant task.")
 			return
@@ -264,7 +264,7 @@ func (s *Service) cloudPairingAgentTaskRoute(w http.ResponseWriter, r *http.Requ
 	}
 	read := s.runtime.ReadPairingTask
 	if read == nil {
-		if s.runtime.Broker == nil {
+		if s.runtime.Broker == nil || s.runtime.Broker.Ledger == nil {
 			httptransport.WriteAuthRefusal(w, http.StatusServiceUnavailable, "broker_unavailable",
 				"This daemon has no assistant tasks to read.")
 			return

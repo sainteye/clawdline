@@ -93,7 +93,16 @@ func (a *orchestratorAssembly) openRootAssignment(ctx context.Context, key strin
 func (a *orchestratorAssembly) machineCoordinator() *app.Coordinator {
 	var broker *app.CoordinatorBroker
 	if b := a.host.brokerHandle(); b != nil {
-		broker = &app.CoordinatorBroker{Ledger: b.Ledger, Maintenance: b.Maintenance, Coordination: b.Coordination}
+		broker = &app.CoordinatorBroker{}
+		if b.Ledger != nil {
+			broker.Ledger = b.Ledger
+		}
+		if b.Maintenance != nil {
+			broker.Maintenance = b.Maintenance
+		}
+		if b.Coordination != nil {
+			broker.Coordination = b.Coordination
+		}
 	}
 	return &app.Coordinator{
 		Store:           a.host.storeHandle(),

@@ -401,8 +401,10 @@ func (s *Service) usageWindows(ctx context.Context) windowOf {
 				return w
 			}
 			var w *int64
-			if r, _, err := broker.Ledger.Record(ctx, taskID); err == nil {
-				w = r.AutoCompactWindow
+			if broker.Ledger != nil {
+				if r, _, err := broker.Ledger.Record(ctx, taskID); err == nil {
+					w = r.AutoCompactWindow
+				}
 			}
 			tasks[taskID] = w
 			return w
@@ -411,8 +413,10 @@ func (s *Service) usageWindows(ctx context.Context) windowOf {
 				return w
 			}
 			var w *int64
-			if a, err := broker.Coordination.RootAssignmentByID(ctx, assignment); err == nil && a.Executor != nil {
-				w = a.Executor.AutoCompactWindow
+			if broker.Coordination != nil {
+				if a, err := broker.Coordination.RootAssignmentByID(ctx, assignment); err == nil && a.Executor != nil {
+					w = a.Executor.AutoCompactWindow
+				}
 			}
 			assignments[assignment] = w
 			return w

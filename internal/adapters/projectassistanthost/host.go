@@ -180,7 +180,7 @@ func failure(code pa.ErrorCode, field string) error { return &pa.Failure{Code: c
 // exposing its read service. A fresh default-off source still creates no
 // feature tables, runtime, provider, actor authority or broker subscription.
 func New(ctx context.Context, o Options) (*Host, error) {
-	if o.Database == nil || o.MachineID == "" || o.Projects == nil || o.Broker == nil || o.Clock == nil || o.ID == nil || o.Authority == nil || o.Source == nil || o.Limits.MaxBots < 1 || o.Limits.PromptTimeout < 0 || o.Limits.CleanupTimeout <= 0 {
+	if o.Database == nil || o.MachineID == "" || o.Projects == nil || o.Broker == nil || o.Broker.Work == nil || o.Broker.Bots == nil || o.Clock == nil || o.ID == nil || o.Authority == nil || o.Source == nil || o.Limits.MaxBots < 1 || o.Limits.PromptTimeout < 0 || o.Limits.CleanupTimeout <= 0 {
 		return nil, failure(pa.Invalid, "host_options")
 	}
 	h := &Host{o: o, configurationSlots: make(chan struct{}, pa.MaxConfigurationProbes)}
@@ -270,14 +270,20 @@ func (h *Host) makeService(ctx context.Context) error {
 		return nil
 	}
 	st := featurestore.New(h.o.Database).WithReader(h.o.Reader)
-	if h.o.Broker.Outbox != nil {
-		if outbox := h.o.Broker.Outbox(); outbox != nil {
-			st.PersonIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, msg pa.Message, reply bool) error {
-				return botsvc.BotPersonMessageIntent(ctx, outbox, tx, bot, msg, reply, orchestrator.MaxBotDecisionPushRunes)
+	if h.o.Broker.Outbox != nil && h.o.Broker.Outbox() != nil {
+		st.PersonIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, msg pa.Message, reply bool) error {
+			outbox := h.o.Broker.Outbox()
+			if outbox == nil {
+				return errors.New("bot notification outbox unavailable")
 			}
-			st.DecisionIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, conversation string, offer pa.PermissionOffer) error {
-				return botsvc.BotDecisionIntent(ctx, outbox, tx, bot, conversation, offer, orchestrator.MaxBotDecisionPushRunes)
+			return botsvc.BotPersonMessageIntent(ctx, outbox, tx, bot, msg, reply, orchestrator.MaxBotDecisionPushRunes)
+		}
+		st.DecisionIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, conversation string, offer pa.PermissionOffer) error {
+			outbox := h.o.Broker.Outbox()
+			if outbox == nil {
+				return errors.New("bot notification outbox unavailable")
 			}
+			return botsvc.BotDecisionIntent(ctx, outbox, tx, bot, conversation, offer, orchestrator.MaxBotDecisionPushRunes)
 		}
 	}
 	views := h.o.ReadViews

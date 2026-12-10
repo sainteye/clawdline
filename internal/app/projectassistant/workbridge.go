@@ -127,7 +127,8 @@ func bridgeFailure(code pa.ErrorCode, field string) error {
 }
 
 func NewWorkBridge(o WorkBridgeOptions) (*BrokerWorkBridge, error) {
-	if o.Repository == nil || o.Broker == nil || (o.Authority == nil && o.Broker.Bots.CurrentAssistantAuthority() == nil) || o.Clock == nil {
+	if o.Repository == nil || o.Broker == nil || o.Broker.Ledger == nil || o.Broker.Coordination == nil || o.Broker.Actions == nil ||
+		(o.Authority == nil && (o.Broker.Bots == nil || o.Broker.Bots.CurrentAssistantAuthority() == nil)) || o.Clock == nil {
 		return nil, bridgeFailure(pa.Invalid, "work_bridge")
 	}
 	return &BrokerWorkBridge{o: o, preparing: make(map[string]string), projections: make(map[pa.BotKey]*workProjectionLock)}, nil

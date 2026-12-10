@@ -18,9 +18,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// WorkGateCoordinator is the bounded durable loop between Board verification
-// rounds and immutable broker checker tasks. Its function seams are explicit
-// so failure tests can stop at every persistence/effect boundary.
 // WorkGateLedger reads task records for verification gate passes.
 type WorkGateLedger interface {
 	Record(ctx context.Context, id string) (brokerstate.Record, string, error)
@@ -45,6 +42,9 @@ type WorkGateBroker struct {
 	Coordination WorkGateCoordination
 }
 
+// WorkGateCoordinator is the bounded durable loop between Board verification
+// rounds and immutable broker checker tasks. Its function seams are explicit
+// so failure tests can stop at every persistence/effect boundary.
 type WorkGateCoordinator struct {
 	Store         WorkGateRepository
 	Broker        *WorkGateBroker
@@ -350,7 +350,7 @@ func (c *WorkGateCoordinator) Pass(ctx context.Context) (WorkGatePass, error) {
 	}
 	for _, taskID := range cleanup {
 		purge := c.PurgeEvidence
-		if purge == nil && c.Broker != nil {
+		if purge == nil && c.Broker != nil && c.Broker.Coordination != nil {
 			purge = c.Broker.Coordination.PurgeGateSubmissions
 		}
 		if purge == nil || purge(taskID) != nil {

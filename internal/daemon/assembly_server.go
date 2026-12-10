@@ -354,10 +354,7 @@ func newProjectAssistantsBroker(b *orchestrator.Broker) *projectassistants.Broke
 		return nil
 	}
 	workPort := &apppa.WorkBrokerPort{
-		Ledger:       b.Ledger,
-		Coordination: b.Coordination,
-		Bots:         b.Bots,
-		Actions:      b,
+		Actions: b,
 		Events: func() brokerstate.BrokerEventRepository {
 			if b.Ledger == nil || b.Ledger.Store == nil {
 				return nil
@@ -365,9 +362,17 @@ func newProjectAssistantsBroker(b *orchestrator.Broker) *projectassistants.Broke
 			return b.Ledger.Store.Events
 		},
 	}
+	if b.Ledger != nil {
+		workPort.Ledger = b.Ledger
+	}
+	if b.Coordination != nil {
+		workPort.Coordination = b.Coordination
+	}
+	if b.Bots != nil {
+		workPort.Bots = b.Bots
+	}
 	hostPort := &projectassistanthost.BrokerPort{
 		Work: workPort,
-		Bots: b.Bots,
 		Outbox: func() brokerstate.BrokerOutboxRepository {
 			if b.Ledger == nil || b.Ledger.Store == nil {
 				return nil
@@ -378,7 +383,10 @@ func newProjectAssistantsBroker(b *orchestrator.Broker) *projectassistants.Broke
 			return b.Ledger != nil && b.Ledger.Store != nil
 		},
 	}
-	return &projectassistants.BrokerPort{
+	if b.Bots != nil {
+		hostPort.Bots = b.Bots
+	}
+	port := &projectassistants.BrokerPort{
 		Host: hostPort,
 		MessageSourceLabel: func(sender session.Session) string {
 			if b.Host == nil || b.Host.Sessions == nil {
@@ -386,7 +394,10 @@ func newProjectAssistantsBroker(b *orchestrator.Broker) *projectassistants.Broke
 			}
 			return b.Host.Sessions.MessageSourceLabel(sender)
 		},
-		ReportViewing: b.Bots.ReportViewing,
-		RunRecorded:   b.RunRecorded,
+		RunRecorded: b.RunRecorded,
 	}
+	if b.Bots != nil {
+		port.ReportViewing = b.Bots.ReportViewing
+	}
+	return port
 }

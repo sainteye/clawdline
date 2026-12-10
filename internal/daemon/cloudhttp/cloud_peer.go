@@ -73,7 +73,7 @@ func (s *Service) PeerExecute(ctx context.Context, request peercontract.Request,
 	if err := st.putMessage(ctx, request, body); err != nil {
 		return err
 	}
-	if s.runtime.Broker == nil {
+	if s.runtime.Broker == nil || s.runtime.Broker.Actions == nil {
 		return errors.New("peer_session_delivery_unavailable")
 	}
 	// The broker's durable idempotency receipt prevents an uncertain send from

@@ -256,7 +256,17 @@ func (s *Service) StartWorkGateCoordinator(ctx context.Context) {
 	if rt.Broker == nil {
 		return
 	}
-	coordinator := &app.WorkGateCoordinator{Store: daemonports.NewWorkV2Repository(rt.Store), Broker: &app.WorkGateBroker{Ledger: rt.Broker.Ledger, Dispatch: rt.Broker.Dispatch, Coordination: rt.Broker.Coordination},
+	gateBroker := &app.WorkGateBroker{}
+	if rt.Broker.Ledger != nil {
+		gateBroker.Ledger = rt.Broker.Ledger
+	}
+	if rt.Broker.Dispatch != nil {
+		gateBroker.Dispatch = rt.Broker.Dispatch
+	}
+	if rt.Broker.Coordination != nil {
+		gateBroker.Coordination = rt.Broker.Coordination
+	}
+	coordinator := &app.WorkGateCoordinator{Store: daemonports.NewWorkV2Repository(rt.Store), Broker: gateBroker,
 		SendFeedback: rt.SendGateFeedback,
 		OwnerLive:    rt.GateOwnerLive,
 		NotifyUser: func(ctx context.Context, title, body string) error {

@@ -230,9 +230,13 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		ProjectPaths:       srv.projects.paths,
 		GitHubConnection:   projectOps.GitHubConnection,
 	})
+	var browserBroker browserhttp.BrokerPort
+	if broker != nil {
+		browserBroker = broker
+	}
 	browser.BindRuntime(browserhttp.Runtime{
 		Store:     srv.store,
-		Broker:    broker,
+		Broker:    browserBroker,
 		BotTarget: bots.ResolveBrowserBotTarget,
 		OwnerBot:  bots.BrowserOwnerBot,
 	})
@@ -249,14 +253,27 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 			if srv.broker == nil {
 				return nil
 			}
-			return &observability.BrokerPort{Ledger: srv.broker.Ledger, Coordination: srv.broker.Coordination, Maintenance: srv.broker.Maintenance, Runner: srv.broker}
+			port := &observability.BrokerPort{Runner: srv.broker}
+			if srv.broker.Ledger != nil {
+				port.Ledger = srv.broker.Ledger
+			}
+			if srv.broker.Coordination != nil {
+				port.Coordination = srv.broker.Coordination
+			}
+			if srv.broker.Maintenance != nil {
+				port.Maintenance = srv.broker.Maintenance
+			}
+			return port
 		},
 		BotShell:    srv.integrations.botShellState,
 		GeminiQuota: srv.integrations.antigravityAccountQuota,
 	})
 	var cloudBroker *cloudhttp.BrokerPort
 	if broker != nil {
-		cloudBroker = &cloudhttp.BrokerPort{Ledger: broker.Ledger, Actions: broker}
+		cloudBroker = &cloudhttp.BrokerPort{Actions: broker}
+		if broker.Ledger != nil {
+			cloudBroker.Ledger = broker.Ledger
+		}
 	}
 	cloud.BindRuntime(cloudhttp.Runtime{
 		Store:              srv.store,
