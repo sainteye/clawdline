@@ -2106,6 +2106,8 @@ clawdline item assign <child id> (--terminal <terminal id> | --new [--assistant 
   - `frontend`——console 或手機版面的 Feature；
   - `minimal-change`——Issue：站得住的最小修正；
   - `code-reviewer`——審查與 `plan_review` 類的 child；
+  - `refactor-engineer` — 重構程式碼並縮小依賴範圍，維持既有行為.
+  - `architecture-auditor` — 審查架構及依賴邊界.
   - `reality-checker`——驗證：先有證據才說「會動」；
   - `security`——動到權限、配對或 Cloud 的工作；
   - `technical-writer`——文件與 guide；

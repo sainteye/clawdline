@@ -6,6 +6,7 @@
 // tabs never rearrange the person's own windows, and answers each command
 // with one result. It holds no secret and opens no network connection.
 
+import { ensureControlGroup, isSharedWith, leaveControlGroup, watchControlGroups } from "./tab-groups.js"
 import { forgetUploadFrames, uploadFiles } from "./upload.js"
 import { readPage, locate, editableRects, focusedEditableKind, focusedField, selectFocusedField, pageAction, pageLabels } from "./page.js"
 
@@ -31,7 +32,8 @@ function setState(next) {
 // registered worker after the folder's manifest changes (2026-11-15), so the
 // hello reports the code's version, not the manifest's. A test keeps it equal
 // to manifest.json.
-const WORKER_VERSION = "0.5.5"
+const WORKER_VERSION = "0.6.0"
+const replayGroups = watchControlGroups(event => port?.postMessage({ results: [event] }), detachTab)
 
 let loadedFolderKind = "revision"
 
@@ -57,7 +59,7 @@ function connect() {
   // releases at Chrome's next start, an older one-off folder needs a one-time
   // move. The folder is read once, before the first connection (a second,
   // later hello never reached the daemon on 2026-11-15).
-  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", editing: "1", upload_paths: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
+  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", editing: "1", upload_paths: "1", tab_groups: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
   port.onMessage.addListener(onHostMessage)
   port.onDisconnect.addListener(() => {
     const error = chrome.runtime.lastError ? chrome.runtime.lastError.message : ""
@@ -79,6 +81,7 @@ function setDaemonState(next) {
 
 async function onHostMessage(msg) {
   if (msg.daemon) {
+    if (msg.daemon === "connected" && state.daemon !== "connected") replayGroups()
     setDaemonState({ daemon: msg.daemon, extensionOutdated: msg.extension_outdated })
     return
   }
@@ -119,12 +122,16 @@ async function answerCommand(c, scopeKey) {
   }
   try {
     if (conflict) throw new Error("browser_session_busy")
+    if (c.group_anchor && !await isSharedWith(c.tab, c.group_anchor)) throw new Error("browser_tab_other_session")
     const out = await run(c, scopeKey)
+    if (c.group_anchor && c.op !== "release" && !await isSharedWith(c.tab, c.group_anchor)) {
+      throw new Error("browser_tab_other_session")
+    }
     result = { id: c.id, ok: true, ...out }
   } catch (e) {
     const tab = c.tab || 0
     let url = ""
-    if (tab) url = (await chrome.tabs.get(tab).catch(() => ({}))).url || ""
+    if (tab && !c.group_anchor) url = (await chrome.tabs.get(tab).catch(() => ({}))).url || ""
     result = { id: c.id, ok: false, error: String(e && e.message || e).slice(0, 500), tab, url }
   } finally {
     if (active) {
@@ -322,6 +329,11 @@ function forgetTab(tabId) {
   forgetUploadFrames(tabId)
 }
 
+async function detachTab(tab) {
+  if (attached.has(tab)) await chrome.debugger.detach({ tabId: tab }).catch(() => {})
+  forgetTab(tab)
+}
+
 chrome.debugger.onDetach.addListener(source => forgetTab(source.tabId))
 chrome.tabs.onRemoved.addListener(forgetTab)
 
@@ -460,11 +472,20 @@ async function run(c, scopeKey) {
   }
   if (c.op === "open" || c.op === "open_scoped") {
     const tab = await openTab(a.url, a.viewport, scopeKey)
+    if (c.create_group) await ensureControlGroup(tab).catch(() => {})
     const url = await tabURL(tab)
     const t = await chrome.tabs.get(tab)
     let picture
     try { await ensureAttached(tab); picture = await thumb(tab) } catch {}
     return { tab, url, thumb: picture, value: { tab, url, title: t.title } }
+  }
+  if (c.op === "owned_tabs") {
+    const tabs = await Promise.all(Object.entries(a).map(async ([id, anchor]) => {
+      const tab = Number(id)
+      const info = await chrome.tabs.get(tab).catch(() => null)
+      if (info && (!anchor || await isSharedWith(tab, anchor))) return { tab, url: info.url, title: info.title }
+    }))
+    return { value: { tabs: tabs.filter(Boolean) } }
   }
   if (c.op === "tabs") {
     const w = await agentWindow()
@@ -475,6 +496,7 @@ async function run(c, scopeKey) {
   if (!tab) throw new Error("no tab")
   await chrome.tabs.get(tab).catch(() => { throw new Error("the tab was closed") })
   if (c.op === "close") {
+    if (c.group_anchor) throw new Error("browser_shared_tab_close")
     await ensureAttached(tab)
     const url = await tabURL(tab)
     await chrome.tabs.remove(tab)
@@ -482,10 +504,11 @@ async function run(c, scopeKey) {
     return { tab, url, value: { tab, closed: true } }
   }
   if (c.op === "release") {
-    if (attached.has(tab)) await chrome.debugger.detach({ tabId: tab }).catch(() => {})
-    forgetTab(tab)
+    await leaveControlGroup(tab)
+    await detachTab(tab)
     return { tab, url: await tabURL(tab), value: { tab } }
   }
+  if (c.create_group) await ensureControlGroup(tab).catch(() => {})
   await ensureAttached(tab)
   switch (c.op) {
     case "navigate": {

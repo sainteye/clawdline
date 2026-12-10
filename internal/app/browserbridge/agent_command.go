@@ -24,7 +24,7 @@ func (b *Bridge) DoWithAdmission(ctx context.Context, conversation, op string, a
 }
 
 // DoOwnedWithAdmission is DoWithAdmission for an owner that may act only on
-// tabs it opened itself, in this profile: no foreign or unowned tab, no full
+// tabs it opened or was given, in this profile: no foreign or unowned tab, no full
 // tab listing, and a cancelled caller's queued command is never handed out.
 func (b *Bridge) DoOwnedWithAdmission(ctx context.Context, owner, op string, args json.RawMessage, release func()) (json.RawMessage, error) {
 	return b.doOwnedWithAdmission(ctx, owner, op, args, nil, release)
@@ -84,7 +84,7 @@ func (b *Bridge) checkCommandLifetimeLocked(ctx, lifetime context.Context, op st
 }
 
 func (b *Bridge) prepareCommandLocked(conversation, op string, tab int, args json.RawMessage, lifetime context.Context) (Command, error) {
-	c := Command{ID: newID(), Op: op, Tab: tab, Args: args, conversation: conversation, lifetime: lifetime}
+	c := Command{ID: newID(), Op: op, Tab: tab, Args: args, GroupAnchor: b.sharedTabs[tab], conversation: conversation, lifetime: lifetime}
 	if lifetime != nil && op == "open" {
 		c.Op, c.Tab = scopedOpenOp, 0
 	}
@@ -137,6 +137,68 @@ func (b *Bridge) agentCommandTabLocked(conversation, op string, tab int, strict 
 		if b.person[tab] {
 			return tab, PersonControlling
 		}
+		if b.sharedTabs[tab] != 0 && op == "close" {
+			return tab, SharedTabClose
+		}
 	}
 	return tab, nil
+}
+
+func (b *Bridge) checkAgentResultLocked(op string, c Command, scope commandTabState, res Result) Result {
+	tab := c.Tab
+	// A late answer cannot cross a stop or control handoff, even if control
+	// was handed back before the extension answered. Discard frames and text.
+	settledClose := op == "close" && res.OK && res.Tab == tab
+	settledRelease := op == "release" && c.GroupAnchor != 0 && res.OK && res.Tab == tab && b.owner[tab] == ""
+	if b.disabled || b.permissionEpoch != scope.permissionEpoch {
+		res = Result{ID: c.ID, Tab: tab, Error: string(Disabled)}
+	} else if b.stopped || b.stopEpoch != scope.stopEpoch {
+		res = Result{ID: c.ID, Tab: tab, Error: string(Stopped)}
+	} else if tab != 0 && scope.owner != "" && b.owner[tab] != scope.owner && !settledClose && !settledRelease {
+		res = Result{ID: c.ID, Tab: tab, Error: string(NoTab)}
+	} else if tab != 0 && (b.person[tab] || b.controlEpoch[tab] != scope.controlEpoch) && !settledClose && !settledRelease {
+		res = Result{ID: c.ID, Tab: tab, Error: string(PersonControlling)}
+	}
+	if res.OK && c.lifetime != nil && c.lifetime.Err() != nil {
+		res = Result{ID: c.ID, Tab: tab, Error: string(TimedOut)}
+	}
+	return res
+}
+
+func (b *Bridge) applyAgentTabResultLocked(conversation, op string, c Command, res Result, person bool, currentAtStart int) Result {
+	if res.OK && res.Tab != 0 && c.Op != scopedOpenOp && c.Op != scopedCloseOp {
+		if op == "open" {
+			b.owner[res.Tab] = conversation
+			if person {
+				b.person[res.Tab] = true
+				b.controlEpoch[res.Tab]++
+			}
+		}
+		if op == "release" && c.GroupAnchor != 0 {
+			b.forgetLocked(res.Tab)
+		} else if op == "release" || op == "close" {
+			delete(b.owner, res.Tab)
+			if op == "close" {
+				delete(b.uploadSent, res.Tab)
+				delete(b.person, res.Tab)
+				delete(b.controlEpoch, res.Tab)
+			}
+			if b.current[conversation] == res.Tab {
+				delete(b.current, conversation)
+				if op == "close" {
+					for other, owner := range b.owner {
+						if owner == conversation && other > b.current[conversation] {
+							b.current[conversation] = other
+						}
+					}
+				}
+			}
+		} else if op != "tabs" && !b.followedPopup(conversation, c, currentAtStart) {
+			b.current[conversation] = res.Tab
+		}
+		if b.saveTabs() != nil {
+			res = Result{ID: c.ID, Tab: res.Tab, Error: string(StateWriteFailed)}
+		}
+	}
+	return res
 }

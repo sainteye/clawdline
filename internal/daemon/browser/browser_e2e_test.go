@@ -21,6 +21,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/domain/browserpolicy"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -83,6 +84,7 @@ func testBrowserBridgeEndToEnd(t *testing.T, mode string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write([]byte(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Form</title><body style="font:16px system-ui;margin:40px">
 <h1>Sign in to the test site</h1>
+<a href="/check-in" target="_blank" rel="noopener">Open check-in in a new tab</a>
 <label>Name <input id=name aria-label="Name"></label><br><br>
 <label>Password <input id=pw type=password aria-label="Password"></label><br><br>
 <button id=go onclick="document.getElementById('out').textContent='Hello, '+document.getElementById('name').value">Continue</button>
@@ -110,6 +112,11 @@ function update() {document.getElementById("form-state").textContent=delivery.va
 delivery.onchange=update; updates.onchange=update;
 attachment.onchange=async()=>{ const file=attachment.files[0]; document.getElementById("file-state").textContent=file.name+" / "+await file.text() };
 </script>`))
+	})
+
+	pages.HandleFunc("/check-in", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte("<!doctype html><title>Check-in</title><h1>Continue check-in here</h1>"))
 	})
 
 	registerUploadFixture(pages)
@@ -329,6 +336,39 @@ attachment.onchange=async()=>{ const file=attachment.files[0]; document.getEleme
 	if keep := os.Getenv("CLAWDLINE_BROWSER_E2E_SHOT"); keep != "" {
 		data, _ := os.ReadFile(shot)
 		os.WriteFile(keep, data, 0o644)
+	}
+
+	out, errOut, code = run("browser", "click", "Open check-in in a new tab")
+	mustJSON("open check-in from the website", out, errOut, code, nil)
+	var checkInTab int
+	waitForChromeGroupTest(t, "the conversation could not see the website's new tab", func() bool {
+		for _, tab := range selectedBridge.Status().Tabs {
+			if tab.Tab != opened.Value.Tab && tab.Conversation == conversation && tab.Current {
+				checkInTab = tab.Tab
+				return true
+			}
+		}
+		return false
+	})
+	policy, err := s.Policy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tabArgs, _ := json.Marshal(map[string]int{"tab": checkInTab})
+	out, errOut, code = run("browser", "read")
+	mustJSON("continue in the website's new current tab", out, errOut, code, &page)
+	if !strings.Contains(page.Value.Text, "Continue check-in here") {
+		t.Fatalf("default read stayed in the original tab: %s", out)
+	}
+	rawCheckIn, err := s.Profiles().DoOwned(t.Context(), conversation, "read", tabArgs, policy, "")
+	if err != nil || !bytes.Contains(rawCheckIn, []byte("Continue check-in here")) {
+		t.Fatalf("read check-in with Bot ownership rules: %s %v", rawCheckIn, err)
+	}
+	out, errOut, code = run("browser", "release", "--tab", strconv.Itoa(checkInTab))
+	mustJSON("release check-in", out, errOut, code, nil)
+
+	if mode == "user_chrome" {
+		testExistingChromeTabShare(t, s.Profiles(), selectedBridge, policy, conversation, opened.Value.Tab, formURL, "http://"+pageListener.Addr().String()+"/check-in")
 	}
 
 	// The live panel's own view: the page's CSS size comes with the picture,
@@ -620,4 +660,105 @@ func testConcurrentNativeProfiles(t *testing.T, s *Service, bin, chromium, exten
 		t.Fatal("native profile close left owned tabs")
 	}
 	t.Log("Both real temporary Chrome profiles connected concurrently; explicit CLI choices kept global settings and closed their own tabs")
+}
+
+func waitForChromeGroupTest(t *testing.T, failure string, predicate func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
+		if predicate() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal(failure)
+}
+
+func testExistingChromeTabShare(t *testing.T, profiles *browserbridge.Profiles, bridge *browserbridge.Bridge, policy browserpolicy.Policy, owner string, root int, rootURL, address string) {
+	t.Helper()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Log("existing-tab Chrome fixture needs Node with WebSocket support")
+		return
+	}
+	eval := func(expression string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		const script = `
+const targets = await (await fetch("http://127.0.0.1:9357/json/list")).json();
+const worker = targets.find(target => target.type === "service_worker" && target.url.endsWith("/worker.js"));
+const socket = new WebSocket(worker.webSocketDebuggerUrl);
+try {
+  await new Promise((resolve, reject) => {
+    socket.onopen = () => socket.send(JSON.stringify({
+      id: 1, method: "Runtime.evaluate",
+      params: { expression: process.argv[1], awaitPromise: true, returnByValue: true },
+    }));
+    socket.onerror = reject;
+    socket.onmessage = ({data}) => {
+      const message = JSON.parse(data);
+      if (message.id !== 1) return;
+      if (message.error || message.result.exceptionDetails) reject(new Error(data));
+      else { console.log(JSON.stringify(message.result.result.value)); resolve(); }
+    };
+  });
+} finally { socket.close(); }`
+		raw, err := exec.CommandContext(ctx, "node", "--input-type=module", "-e", script, expression).CombinedOutput()
+		if err != nil {
+			t.Fatalf("Chrome group fixture: %v %s", err, raw)
+		}
+		return strings.TrimSpace(string(raw))
+	}
+
+	var fixture struct {
+		Tab, Group   int
+		Title, Color string
+	}
+	// Chrome starts with a separate, unrelated window. Move an existing tab
+	// into the agent window first to prove co-location does not grant access.
+	expression := `(async () => {
+		const source = await chrome.tabs.get(` + strconv.Itoa(root) + `);
+		const group = await chrome.tabGroups.get(source.groupId);
+		const original = (await chrome.tabs.query({url:"about:blank"}))[0];
+		const other = await chrome.tabs.create({windowId:original.windowId,url:` + strconv.Quote(address) + `});
+		await chrome.tabs.move(other.id, {windowId:source.windowId,index:-1});
+		return {tab:other.id,group:group.id,title:group.title,color:group.color};
+	})()`
+	if err := json.Unmarshal([]byte(eval(expression)), &fixture); err != nil || fixture.Tab <= 0 ||
+		fixture.Title != "Clawdline · "+strconv.Itoa(root) || fixture.Color != "blue" {
+		t.Fatalf("expected Chrome's labeled blue group and an unrelated tab: %+v %v", fixture, err)
+	}
+	args, _ := json.Marshal(map[string]int{"tab": fixture.Tab})
+	read := func(conversation string) (json.RawMessage, error) {
+		return profiles.DoOwned(t.Context(), conversation, "read", args, policy, "")
+	}
+	if _, err := read(owner); err != browserbridge.OtherSessionsTab {
+		t.Fatalf("the existing tab was exposed before sharing: %v", err)
+	}
+	eval("chrome.tabs.group({tabIds:" + strconv.Itoa(fixture.Tab) + ",groupId:" + strconv.Itoa(fixture.Group) + "})")
+	waitForChromeGroupTest(t, "Chrome did not share the existing tab", func() bool {
+		return bridge.OwnerOf(fixture.Tab) == owner
+	})
+	waitForChromeGroupTest(t, "the owner could not read the shared page", func() bool {
+		raw, err := read(owner)
+		return err == nil && bytes.Contains(raw, []byte("Continue check-in here"))
+	})
+	if _, err := read("bot-another-conversation"); err != browserbridge.OtherSessionsTab {
+		t.Fatalf("another Bot could access the shared tab: %v", err)
+	}
+	if _, err := profiles.DoOwned(t.Context(), owner, "close", args, policy, ""); err != browserbridge.SharedTabClose {
+		t.Fatalf("the Bot could close the person's shared tab: %v", err)
+	}
+	eval("chrome.tabs.ungroup(" + strconv.Itoa(fixture.Tab) + ").then(() => true)")
+	waitForChromeGroupTest(t, "Chrome did not withdraw the tab share", func() bool {
+		return bridge.OwnerOf(fixture.Tab) == ""
+	})
+	if _, err := read(owner); err != browserbridge.OtherSessionsTab {
+		t.Fatalf("the Bot retained access after ungrouping: %v", err)
+	}
+	if got := eval("chrome.tabs.get(" + strconv.Itoa(fixture.Tab) + ").then(tab => tab.url)"); got != strconv.Quote(address) {
+		t.Fatalf("ungrouping changed or closed the existing tab: %s", got)
+	}
+	if got := eval("chrome.tabs.get(" + strconv.Itoa(root) + ").then(tab => tab.url)"); got != strconv.Quote(rootURL) {
+		t.Fatalf("sharing changed the original tab: %s", got)
+	}
 }

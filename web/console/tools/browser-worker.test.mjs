@@ -13,6 +13,17 @@ import { runInNewContext } from "node:vm"
 const workerSource = await readFile(new URL("../../../extension/chrome/worker.js", import.meta.url), "utf8")
 const page = await import("../../../extension/chrome/page.js")
 
+const groupSource = await readFile(new URL("../../../extension/chrome/tab-groups.js", import.meta.url), "utf8")
+const vmWorkerSource = groupSource.replace(/^export /gm, "") + "\n" + workerSource.replace(/^import .*$/gm, "")
+
+function runWorkerVM(source, context) {
+  const event = { addListener() {} }
+  context.chrome.tabs.onUpdated = event
+  context.chrome.tabs.onAttached = event
+  context.chrome.webNavigation = { onCreatedNavigationTarget: event }
+  return runInNewContext(source, context)
+}
+
 test("every successful type result is private even when focus classification is stale", async (t) => {
   for (const secret of [false, true]) for (const person of [false, true]) {
     await t.test(`secret=${secret}, person=${person}`, async () => {
@@ -38,7 +49,7 @@ test("every successful type result is private even when focus classification is 
             return {}
           } },
       }
-      runInNewContext(workerSource.replace(/^import .*$/gm, ""),
+      runWorkerVM(vmWorkerSource,
         {...page, chrome, navigator:{userAgent:"test"}, setTimeout, clearTimeout})
       // The worker connects after reading its folder marker (no fetch here).
       for (let i = 0; i < 50 && !receive; i++) await new Promise(resolve => setTimeout(resolve, 5))
@@ -77,7 +88,7 @@ test("a first scoped tab closes if saving the agent window and tab fails", async
       return { id: 9, tabs: [{ id: 47 }] }
     } },
   }
-  const openTab = runInNewContext(workerSource.replace(/^import .*$/gm, "") + "\nopenTab", {
+  const openTab = runWorkerVM(vmWorkerSource + "\nopenTab", {
     chrome, navigator: { userAgent: "test" }, setTimeout: () => {}, clearTimeout,
   })
   await assert.rejects(openTab("https://example.test/", "desktop", "scoped-tab-fixture"), /storage unavailable/)
@@ -111,8 +122,8 @@ test("a replacement worker closes the staged tab after its create reply is lost"
     },
     windows: {get: async id => ({id})},
   }
-  const fromWorker = name => runInNewContext(
-    workerSource.replace(/^import .*$/gm, "").replace(/loadedFolder\(\)\.then\(.*\)\.finally\(connect\)/, "") + "\n" + name,
+  const fromWorker = name => runWorkerVM(
+    vmWorkerSource.replace(/loadedFolder\(\)\.then\(.*\)\.finally\(connect\)/, "") + "\n" + name,
     {chrome, navigator: {userAgent: "test"}, setTimeout, clearTimeout},
   )
   const key = "scoped-tab-crash-fixture"

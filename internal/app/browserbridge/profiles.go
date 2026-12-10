@@ -252,7 +252,7 @@ func (h *Profiles) DoSession(ctx context.Context, conversation, op string, args 
 // DoOwned runs one command for a Host-derived owner that is not a terminal
 // Session (a Bot). It obeys the same policy, saved choice, stop, person
 // control, queue and audit as DoSession, but never takes an explicit choice
-// from its caller, acts only on tabs this owner opened in the chosen profile,
+// from its caller, acts only on tabs this owner opened or was given in the chosen profile,
 // and never hands a host the command of a caller cancelled first.
 func (h *Profiles) DoOwned(ctx context.Context, owner, op string, args json.RawMessage, policy browserpolicy.Policy, requested string) (json.RawMessage, error) {
 	return h.doSession(ctx, owner, op, args, policy, requested, false, true, nil, uploadSource{})

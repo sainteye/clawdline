@@ -47,7 +47,7 @@ for an action, and `--explicit` with it honours the person's explicit request fo
 (`cmd/clawdline/browser.go`, `browserUsage`).
 
 - `open` creates the Session's tab in the agent window; later commands go to the Session's
-  current tab unless `--tab` names another of its own tabs.
+  current tab unless `--tab` names another tab in the conversation.
 - `read` returns the page text (up to 200 KiB) and up to 300 visible elements with their labels;
   `click` takes one of those labels. Both bounds are enforced in the extension's worker
   (`TEXT_LIMIT`, `ELEMENT_LIMIT` in `extension/chrome/worker.js`), not in the capacity register.
@@ -81,6 +81,28 @@ for an action, and `--explicit` with it honours the person's explicit request fo
 - The Chrome extension advertises `editing: "1"` starting in 0.5.4. Update older connected
   profiles before using these operations. The viewer's Tools menu exposes selection, clearing,
   undo and redo while the person controls a compatible tab.
+
+## Tabs opened by a website or shared by the person
+
+On Chrome extension 0.6.0 or newer, the conversation's open tab gets a blue
+Chrome group named **Clawdline · <tab number>**. If a site opens an HTTP or
+HTTPS tab into that group, Clawdline gives the conversation access to it and
+follows it when it came from the current tab. This includes links using
+`target="_blank" rel="noopener"`. The Chrome panel follows the current tab,
+and a Bot can also find it with `browser_status`. Terminal Sessions use
+`clawdline browser tabs` and `--tab N`.
+
+To share a tab that is already open, drag it into the conversation's blue
+group in that same Chrome profile. Its existing page and form state stay in
+place. To withdraw access, remove the tab from the group. Sharing and
+withdrawal enter the browser audit. A Session's `release --tab N` withdraws
+access and leaves the page open, and `close` refuses tabs shared through the
+group. When the original tab leaves the group, its members lose their share.
+The extension checks the Chrome group independently before any shared-tab
+command. Other conversations cannot list or operate on those tabs.
+
+Group sharing applies to ordinary conversations. Execution-owned routine and
+work-review tabs continue to use their existing automatic cleanup.
 
 ## What the bridge enforces
 

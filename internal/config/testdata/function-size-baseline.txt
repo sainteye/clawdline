@@ -28,7 +28,6 @@ internal/adapters/projects/launch.go	Admit	93	42
 internal/adapters/squadfiles/launch.go	PublishFor	105	32
 internal/adapters/store/events_retention.go	Store.pruneEvents	110	27
 internal/adapters/subagents/reader.go	Reader.readClaude	104	35
-internal/app/browserbridge/bridge.go	Bridge.run	129	42
 internal/app/orchestrator/beatsvc/landing_receipt.go	Maintenance.ApplyLanding	137	52
 internal/app/orchestrator/dispatchsvc/dispatch.go	Service.Dispatch	116	39
 internal/app/orchestrator/dispatchsvc/draft.go	Service.admitOwned	109	42

@@ -20,7 +20,7 @@ export const en = {
   duplicateNotice: "This destination already has a Playbook with the same template or title. Importing again creates another copy, or use Customize in editor to rename it.",
   machineUnavailable: "Cannot identify which machine to save this Global Playbook to. Register or choose a Project on the target machine first.",
   focusedCardTitle: "Focused Single-Card Delivery (Design-First + Dual Review)",
-  focusedCardSummary: "Sketch <=30 lines before editing, run a read-only design review, pair provider and caller checks, then finish with dual-model diff review.",
+  focusedCardSummary: "Sketch at most 30 lines before editing, run a read-only design review, pair provider and caller checks, then finish with dual-model diff review.",
   focusedCardBody: `Run a focused single-card workflow for a high-risk feature or refactor (for refactors, starting a new Session with \`--persona refactor-engineer\` is recommended):
 
 1. Scope and paired acceptance
@@ -28,7 +28,7 @@ export const en = {
 - When splitting or narrowing dependencies, pair provider criteria (the extracted unit) with caller criteria (external files still holding the concrete type).
 
 2. 5-minute pre-edit design review
-- Write a <=30-line interface and boundary sketch (state ownership, narrow contracts, caller narrowing targets, dynamic lifecycles, non-goals). Save it as the item's \`plan\` document when working on a Board item.
+- Write an interface and boundary sketch of at most 30 lines (state ownership, narrow contracts, caller narrowing targets, dynamic lifecycles, non-goals). Save it as the item's \`plan\` document when working on a Board item.
 - Load the \`clawdline\` skill and dispatch one read-only cross-model reviewer (include \`--work-id ITEM_ID\` when working on a Board item):
   \`clawdline dispatch --kind plan_review --claims "" --persona architecture-auditor --permission-mode ask --title "Design review"\`
 - Target metric-gaming patterns (forwarding shells, aliases, standalone helpers taking the giant handle, embedding, reach-through calls, shared service-bags) and lifecycle traps. Record \`plan_review --reference TASK_ID\` and resolve findings before editing.
@@ -100,7 +100,7 @@ export const zhHant: Record<keyof typeof en, string> = {
 - 凡涉及拆解或收窄依賴，驗收必須同時鎖定「提供端（被拆物件）」與「消費端（外部檔案持有具體型別數）」。
 
 2. 寫碼前 5 分鐘輕量設計審查
-- 先寫一份 <=30 行的介面與邊界草圖（狀態歸屬、窄介面、呼叫方收窄目標、生命週期與不做清單）；若有看板卡則存成 \`plan\` 文件。
+- 先寫一份 30 行以內的介面與邊界草圖（狀態歸屬、窄介面、呼叫方收窄目標、生命週期與不做清單）；若有看板卡則存成 \`plan\` 文件。
 - 載入 \`clawdline\` skill，派 1 位異模型唯讀審查 Child 審這份草圖（若有看板卡一併加上 \`--work-id ITEM_ID\`）：
   \`clawdline dispatch --kind plan_review --claims "" --persona architecture-auditor --permission-mode ask --title "Design review"\`
 - 專抓假瘦身（轉發殼、別名、獨立函式偷渡、嵌入、穿透呼叫、共用大袋子）與生命週期風險；有看板卡時將結果存成 \`plan_review --reference TASK_ID\`，先解決設計疑點再動工。

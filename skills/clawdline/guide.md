@@ -2473,6 +2473,8 @@ clawdline item assign <child id> (--terminal <terminal id> | --new [--assistant 
   - `frontend` — a console or phone-layout feature;
   - `minimal-change` — an issue: the smallest fix that holds;
   - `code-reviewer` — review and `plan_review` children;
+  - `refactor-engineer` — refactor code and narrow dependencies while preserving behavior.
+  - `architecture-auditor` — review architecture and dependency boundaries.
   - `reality-checker` — verifying: evidence before "it works";
   - `security` — work touching permissions, pairing or Cloud;
   - `technical-writer` — docs and guides;

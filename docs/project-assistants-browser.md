@@ -78,10 +78,12 @@ per-profile limit.
 `Profiles.DoOwned` uses the same policy, saved choice, stop, person control,
 queue, epochs and audit as `DoSession`, plus:
 
-- every non-open operation needs a tab this owner opened in the selected
+- every non-open operation needs a tab this owner opened or received in the selected
   profile (`browser_tab_other_session` otherwise, including unowned isolated
   tabs the Session path still allows);
-- `tabs` is refused; `browser_status` lists the owner's tabs instead;
+- `browser_status` lists the owner's tabs, including website-opened tabs and
+  existing tabs the person moved into the conversation's blue group. See
+  [Chrome group sharing](browser.md#tabs-opened-by-a-website-or-shared-by-the-person).
 - a caller cancelled before admission enqueues nothing, and `Poll` never hands
   out a command whose caller was already cancelled (`browser_cancelled`);
 - once a host took a command, cancellation answers `browser_timeout`: the effect

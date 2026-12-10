@@ -567,8 +567,9 @@ func updateBrowserHostInfo(mu *sync.Mutex, info, hello map[string]string) {
 	defer mu.Unlock()
 
 	delete(info, "upload_paths")
+	delete(info, "tab_groups")
 	for k, v := range hello {
-		if k == "version" || k == "browser" || ((k == "scoped_tabs" || k == "editing" || k == "upload_paths") && v == "1") || (k == "folder" && (v == "stable" || v == "revision")) {
+		if k == "version" || k == "browser" || ((k == "scoped_tabs" || k == "editing" || k == "upload_paths" || k == "tab_groups") && v == "1") || (k == "folder" && (v == "stable" || v == "revision")) {
 			info[k] = v
 		}
 	}

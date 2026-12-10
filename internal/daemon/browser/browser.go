@@ -331,6 +331,8 @@ func writeBrowserError(w http.ResponseWriter, err error) {
 			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The selected text is too large. Select a smaller portion.")
 		case browserbridge.EditRejected:
 			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The page did not apply the edit. Check the field before trying again.")
+		case browserbridge.SharedTabClose:
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "Use release to return this shared tab to the person without closing it.")
 		case browserbridge.NoTab:
 			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "This Session has no tab yet. Open one first.")
 		default:

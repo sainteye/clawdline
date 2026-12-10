@@ -20,6 +20,7 @@ type tabsState struct {
 	Mode      string               `json:"mode,omitempty"`
 	Closing   map[int]string       `json:"closing,omitempty"`
 	Uploading map[int]string       `json:"uploading,omitempty"`
+	Shared    map[int]int          `json:"shared,omitempty"`
 	Scoped    map[string]scopedTab `json:"scoped,omitempty"`
 	Stopped   bool                 `json:"stopped"`
 	Owner     map[string]string    `json:"owner"`
@@ -35,7 +36,7 @@ func (b *Bridge) saveTabs() (err error) {
 	if b.tabsPath == "" {
 		return nil
 	}
-	st := tabsState{Mode: b.mode, Closing: b.closing, Uploading: b.uploadSent, Scoped: b.scopedTabs, Stopped: b.stopped, Owner: map[string]string{}, Current: b.current, Person: []int{}, Muted: []string{}}
+	st := tabsState{Mode: b.mode, Closing: b.closing, Uploading: b.uploadSent, Scoped: b.scopedTabs, Shared: b.sharedTabs, Stopped: b.stopped, Owner: map[string]string{}, Current: b.current, Person: []int{}, Muted: []string{}}
 	for t, c := range b.owner {
 		st.Owner[strconv.Itoa(t)] = c
 	}
@@ -110,8 +111,14 @@ func (b *Bridge) loadTabs(path string) (err error) {
 			b.owner[t] = c
 		}
 	}
+	for tab, anchor := range st.Shared {
+		if tab <= 0 || anchor <= 0 || anchor == tab || b.owner[tab] == "" {
+			return StateWriteFailed
+		}
+		b.sharedTabs[tab] = anchor
+	}
 	for tab, id := range st.Uploading {
-		if tab <= 0 || !validUploadDirectory(id) || b.owner[tab] == "" {
+		if tab <= 0 || !validUploadDirectory(id) {
 			return StateWriteFailed
 		}
 		b.uploadSent[tab] = id
@@ -144,12 +151,16 @@ func (b *Bridge) forgetLocked(tab int) {
 	b.cancelUploadPreparations(tab)
 	delete(b.uploadSent, tab)
 	delete(b.closing, tab)
-	c := b.owner[tab]
+	c, anchor := b.owner[tab], b.sharedTabs[tab]
 	delete(b.owner, tab)
+	delete(b.sharedTabs, tab)
 	delete(b.person, tab)
 	delete(b.controlEpoch, tab)
 	if c != "" && b.current[c] == tab {
 		delete(b.current, c)
+		if anchor != 0 && b.owner[anchor] == c {
+			b.current[c] = anchor
+		}
 	}
 }
 
