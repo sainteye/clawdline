@@ -3,6 +3,7 @@ import { MEMORY_SAVE, MEMORY_SKIP } from "./chat-items"
 import { useEffect, useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
 import {quietFleetStream} from "../client"
+import {ActionProgress} from "../ui/ActionProgress"
 import {errorCode,errorField,provablyNotSent,sendBlockedByInterruptedTurn} from "./client"
 import {permissionState,samePermission} from "./view-state"
 import type { Words } from "./words"
@@ -162,6 +163,7 @@ export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,ask
     return()=>clearTimeout(timer)
   })
   const draftBytes=own?utf8Bytes(draft.trim()):0,tooLong=draftBytes>DECISION_ANSWER_BYTES
+  const sendingOwnReply=choice?.option===null&&busy
   // The roster can focus the summary before the detail has arrived.
   if(isMemoryProposal(summary,offer))return <MemoryCard summary={summary} offer={offer} memory={memory}
     state={state} selected={selected} choice={choice} enabled={enabled} busy={busy} checking={checking} error={error}
@@ -201,9 +203,8 @@ export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,ask
       {own&&<form className="pa-decision-form" onSubmit={e=>{e.preventDefault();const text=draft.trim();if(text)void send(null,text)}}>
         <textarea value={draft} autoFocus rows={2} disabled={!enabled||locked} aria-invalid={tooLong||undefined} aria-label={w.decisionOwnPlaceholder.replace("{name}",askerName)} placeholder={w.decisionOwnPlaceholder.replace("{name}",askerName)} onChange={e=>{setDraft(e.target.value);if(error?.kind==="tooLong")setError(null)}}/>
         {tooLong&&<small className="pa-decision-too-long" role="status">{w.decisionFailTooLong.replace("{n}",String(draftBytes)).replace("{limit}",String(DECISION_ANSWER_BYTES))}</small>}
-        <button type="submit" className="pa-pill" data-choice={optionState(null)} disabled={!enabled||locked||!draft.trim()||tooLong}>
-          {choice?.option===null&&busy&&<span className="pa-decision-spinner" aria-hidden="true"/>}
-          {choice?.option===null&&busy?w.decisionSending:w.decisionSend}
+        <button type="submit" className="pa-pill" data-choice={optionState(null)} aria-busy={sendingOwnReply||undefined} disabled={!enabled||locked||!draft.trim()||tooLong}>
+          <ActionProgress busy={sendingOwnReply} label={w.decisionSending}>{w.decisionSend}</ActionProgress>
         </button>
       </form>}
     </>}

@@ -28,7 +28,7 @@
 .pa-exchange-error, .pa-exchange-entry[data-failed] strong { color:var(--bad,#ef9b9c); }
 .pa-exchange-card {
   display:grid; grid-template-columns:minmax(0,1fr); width:fit-content; max-width:90%;
-  border-radius:18px; background:#242426;
+  border-radius:18px; background:#242426; overflow:hidden;
 }
 .pa-exchange-attribution > .pa-decision { margin-top:8px; }
 .project-assistants .pa-exchange-entry {
@@ -38,6 +38,7 @@
   transition:background 140ms ease,color 140ms ease;
 }
 .pa-exchange-card > .pa-exchange-entry:only-child { border-radius:inherit; }
+.project-assistants .pa-exchange-card button:focus-visible { outline-offset:-3px; }
 .pa-exchange-entry > * { flex:none; }
 /* On a narrow row the request title gives way first, then the Bot's name; the state never shrinks. */
 .pa-exchange-entry strong { flex:none; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--pa-ink,#eee); }

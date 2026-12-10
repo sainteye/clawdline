@@ -34,6 +34,8 @@ import React, { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { ChatRows } from "./project-assistants/ChatRows"
 import { DecisionCard } from "./project-assistants/DecisionCard"
+import { WorkResultCard } from "./project-assistants/WorkResultCard"
+import "./project-assistants/chat-presentation.css"
 import { words } from "./project-assistants/words"
 import "./project-assistants/styles.css"
 
@@ -103,8 +105,8 @@ async function check(out) {
     await until(() => host.textContent.includes(w.decisionAnswered.replace("{text}", options[1].label)), "answered")
     root.unmount(); host.remove()
   })
-  await step("writing an own reply sends that text, not an option", async () => {
-    log.length = 0; const { host, root } = mount(<Beacon/>)
+  await step("a custom reply centers its sending indicator until the answer lands", async () => {
+    log.length = 0; const { host, root } = mount(<div className="project-assistants"><Beacon hold/></div>)
     await until(() => host.querySelector(".pa-decision"), "card")
     press(host, w.decisionOwn)
     await until(() => host.querySelector(".pa-decision textarea"), "textarea")
@@ -113,9 +115,19 @@ async function check(out) {
     setter.call(area, "  Ship after the smoke test  "); area.dispatchEvent(new Event("input", { bubbles: true }))
     await until(() => !host.querySelector(".pa-decision-form button[type=submit]").disabled, "send enabled")
     press(host, w.decisionSend)
-    await until(() => log.length === 1, "answer")
+    const button = host.querySelector(".pa-decision-form button[type=submit]")
+    await until(() => button.disabled && button.textContent === w.decisionSending, "sending")
+    const indicator = button.querySelector("[aria-hidden=true]")
+    const spinner = indicator.getBoundingClientRect()
+    const label = document.createRange()
+    label.selectNode(indicator.nextSibling)
+    const text = label.getBoundingClientRect()
+    const center = box => box.top + box.height / 2
+    const indicatorEdge = spinner.left + (spinner.width + indicator.offsetWidth) / 2
+    if (Math.abs(center(spinner) - center(text)) > 1 || text.left - indicatorEdge < 4) throw new Error("spinner is out of line with the sending label")
     if (JSON.stringify(log) !== JSON.stringify([{ answer: null, text: "Ship after the smoke test" }])) throw new Error(JSON.stringify(log))
-    await until(() => host.textContent.includes("Ship after the smoke test"), "answered text")
+    window.__decision.release()
+    await until(() => host.textContent.includes(w.decisionAnswered.replace("{text}", "Ship after the smoke test")), "answered text")
     root.unmount(); host.remove()
   })
   await step("an answered card shows the Bot working, then finished, and claims neither without a turn", async () => {
@@ -138,6 +150,28 @@ async function check(out) {
     const card = host.querySelector("#pa-decision-d1"); card.focus()
     if (document.activeElement !== card) throw new Error("card cannot take focus")
     if (getComputedStyle(card).animationName !== "pa-decision-focus" && !matchMedia("(prefers-reduced-motion: reduce)").matches) throw new Error("no highlight animation")
+    root.unmount(); host.remove()
+  })
+  await step("the outgoing exchange button stays within the rounded card", async () => {
+    const { host, root } = mount(<div className="project-assistants"><Atlas/></div>)
+    await until(() => host.querySelector(".pa-exchange-card"), "exchange card")
+    const button = host.querySelector(".pa-exchange-entry")
+    button.scrollIntoView({block: "center"})
+    const box = button.getBoundingClientRect()
+    if (!button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) throw new Error("center of exchange button is unreachable")
+    if (button.contains(document.elementFromPoint(box.x + 1, box.bottom - 1))) throw new Error("exchange button reaches the square corner outside the card")
+    root.unmount(); host.remove()
+  })
+  await step("a work card's evidence control stays within the rounded bottom edge", async () => {
+    const work = { id: "work-1", task_id: "sample-task", state: "completed", title: "Sample task" }
+    const { host, root } = mount(<div className="project-assistants"><div className="pa-chat-surface"><WorkResultCard work={work} w={w}/></div></div>)
+    await until(() => host.querySelector("summary"), "work evidence")
+    const summary = host.querySelector("summary")
+    summary.scrollIntoView({block: "center"})
+    const box = summary.getBoundingClientRect()
+    if (summary.contains(document.elementFromPoint(box.x + 1, box.bottom - 1))) throw new Error("work evidence reaches the square corner outside the card")
+    summary.click()
+    if (!summary.parentElement.open) throw new Error("work evidence cannot open")
     root.unmount(); host.remove()
   })
   await step("the asking Bot shows it is waiting for the person, and the shortcut opens the asked Bot", async () => {

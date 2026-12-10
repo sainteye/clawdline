@@ -80,6 +80,7 @@
 /* A request this Bot sent: an outlined event row, state drawn by its icon. */
 .project-assistants .pa-exchange-card[data-direction="out"] { border:1px solid var(--pa-line); border-radius:12px; background:transparent; }
 .project-assistants .pa-exchange-card[data-direction="out"] .pa-exchange-entry { border-radius:11px 11px 0 0; }
+.pa-exchange-card[data-direction="out"] > .pa-exchange-entry:only-child { border-radius:11px; }
 .project-assistants .pa-exchange-card[data-direction="out"] .pa-exchange-state {
   display:inline-flex; align-items:center; gap:4px; padding:0; background:none; color:var(--pa-dim);
 }

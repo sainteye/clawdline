@@ -116,7 +116,7 @@
 .project-assistants .pa-chat-surface .pa-work-task {
   --pa-work-tone:var(--pa-dim);
   width:min(100%,340px);margin:8px 0 12px;border:1px solid var(--pa-line);
-  border-radius:12px;background:#151518;overflow-wrap:anywhere;
+  border-radius:12px;background:#151518;overflow:hidden;overflow-wrap:anywhere;
 }
 .project-assistants .pa-chat-surface .pa-work-task[data-state="executing"] { --pa-work-tone:#a6bcfd; }
 .project-assistants .pa-chat-surface .pa-work-task:is([data-state="completed"],[data-state="landed"]) { --pa-work-tone:#9ad5b0; }
@@ -149,6 +149,7 @@
   min-height:36px;padding:7px 12px;display:flex;align-items:center;justify-content:space-between;
   border-top:1px solid var(--pa-line);list-style:none;cursor:pointer;font-size:12px;
 }
+.project-assistants .pa-work-task-details:last-child:not([open]) summary { border-radius:0 0 11px 11px; }
 .project-assistants .pa-work-task-details summary::-webkit-details-marker { display:none; }
 .project-assistants .pa-work-task-details[open] summary>.control-chevron { transform:rotate(90deg); }
 .project-assistants .pa-work-task-reference {
