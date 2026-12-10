@@ -135,6 +135,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
   const [place, setPlace] = useState<ProjectPlace | null>(null)
   const [globalView, setGlobalView] = useState(false)
   const [rows, setRows] = useState<Snippet[]>([])
+  const [machineRows, setMachineRows] = useState<Snippet[]>([])
   const [skills, setSkills] = useState<ProjectFile[]>([])
   const [skillsUnavailable, setSkillsUnavailable] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -201,7 +202,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
     if (!skillOpen) return
     return bindModalKeys(skillDialog.current, "button:not(:disabled)", closeSkill, skillReturnFocus)
   }, [skillOpen])
-  useEffect(() => { closeSkill() }, [place?.id, shown])
+  useEffect(() => { closeSkill(); setOfficialOpen(false) }, [place?.id, shown])
 
   const showSource = async (source: PlaybookSource) => {
     sourceReturnFocus.current = document.activeElement as HTMLElement | null
@@ -316,6 +317,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
         readReusableTextForMachine(selected ? machineOf(selected) : ""),
         selected ? listProjectFiles(selected.id).then((files) => ({ files: files.files, unavailable: false })).catch(() => ({ files: [] as ProjectFile[], unavailable: true })) : Promise.resolve({ files: [] as ProjectFile[], unavailable: false }),
       ])
+      setMachineRows(answer.snippets ?? [])
       setRows(visibleRows(answer.snippets ?? [], selected, global))
       setSkills(visibleSkills(files.files, global))
       setSkillsUnavailable(files.unavailable)
@@ -330,11 +332,13 @@ function PlaybookPage({ shown }: { shown: boolean }) {
     let live = true
     setLoading(true)
     setRows([])
+    setMachineRows([])
     setSkills([])
     setSkillsUnavailable(false)
     Promise.all([readReusableTextForMachine(place ? machineOf(place) : ""), place ? listProjectFiles(place.id).then((files) => ({ files: files.files, unavailable: false })).catch(() => ({ files: [] as ProjectFile[], unavailable: true })) : Promise.resolve({ files: [] as ProjectFile[], unavailable: false })])
       .then(([answer, files]) => {
         if (!live) return
+        setMachineRows(answer.snippets ?? [])
         setRows(visibleRows(answer.snippets ?? [], place, globalView))
         setSkills(visibleSkills(files.files, globalView))
         setSkillsUnavailable(files.unavailable)
@@ -455,12 +459,13 @@ function PlaybookPage({ shown }: { shown: boolean }) {
           {draft.id && <button className="playbook-delete" type="button" disabled={busy} aria-busy={busy && pendingAction === "delete"} onClick={() => void remove()}><ActionProgress busy={busy && pendingAction === "delete"} label={catalogWord("literal", "a5df1fce3ed1")}>{W("delete")}</ActionProgress></button>}</div>
       </form>
     </div>}
-    {officialOpen && <OfficialPlaybooksDialog
-      places={places} currentPlace={place} globalView={globalView} onClose={() => setOfficialOpen(false)}
+    {shown && officialOpen && <OfficialPlaybooksDialog
+      places={places} currentPlace={place} globalView={globalView} existingRows={machineRows} onClose={() => setOfficialOpen(false)}
       onImported={async (targetGlobal, targetPlace) => {
-        if (!targetGlobal && targetPlace) setPlace(targetPlace)
-        setGlobalView(targetGlobal)
-        await refresh(targetGlobal ? place : targetPlace, targetGlobal)
+        const sameScope = targetGlobal === globalView && (targetGlobal || targetPlace?.id === place?.id)
+        if (!targetGlobal && targetPlace && targetPlace.id !== place?.id) setPlace(targetPlace)
+        if (targetGlobal !== globalView) setGlobalView(targetGlobal)
+        if (sameScope) await refresh(targetGlobal ? place : targetPlace, targetGlobal)
       }}
       onCustomize={(next) => {
         if (!next.global && next.place) setPlace(next.place)

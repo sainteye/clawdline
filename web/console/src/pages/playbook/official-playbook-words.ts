@@ -15,7 +15,10 @@ export const en = {
   customizeDraft: "Customize in editor",
   importNow: "Import Playbook",
   importing: "Importing…",
-  importHint: "Imports an editable copy without adding extra starters to every machine's Global list.",
+  importHint: "Imports an editable copy into the chosen scope without changing other machines' Global defaults.",
+  alreadySaved: "Saved",
+  duplicateNotice: "This destination already has a Playbook with the same template or title. Importing again creates another copy, or use Customize in editor to rename it.",
+  machineUnavailable: "Cannot identify which machine to save this Global Playbook to. Register or choose a Project on the target machine first.",
   focusedCardTitle: "Focused Single-Card Delivery (Design-First + Dual Review)",
   focusedCardSummary: "Sketch <=30 lines before editing, run a read-only design review, pair provider and caller checks, then finish with dual-model diff review.",
   focusedCardBody: `Run a focused single-card workflow for a high-risk feature or refactor (for refactors, starting a new Session with \`--persona refactor-engineer\` is recommended):
@@ -26,8 +29,8 @@ export const en = {
 
 2. 5-minute pre-edit design review
 - Write a <=30-line interface and boundary sketch (state ownership, narrow contracts, caller narrowing targets, dynamic lifecycles, non-goals). Save it as the item's \`plan\` document when working on a Board item.
-- Load the \`clawdline\` skill and dispatch one read-only cross-model reviewer:
-  \`clawdline dispatch --kind review --claims "" --persona architecture-auditor --permission-mode ask --title "Design review"\`
+- Load the \`clawdline\` skill and dispatch one read-only cross-model reviewer (include \`--work-id ITEM_ID\` when working on a Board item):
+  \`clawdline dispatch --kind plan_review --claims "" --persona architecture-auditor --permission-mode ask --title "Design review"\`
 - Target metric-gaming patterns (forwarding shells, aliases, standalone helpers taking the giant handle, embedding, reach-through calls, shared service-bags) and lifecycle traps. Record \`plan_review --reference TASK_ID\` and resolve findings before editing.
 
 3. Isolated implementation and local verification
@@ -84,7 +87,10 @@ export const zhHant: Record<keyof typeof en, string> = {
   customizeDraft: "帶入草稿編輯",
   importNow: "一鍵匯入",
   importing: "匯入中…",
-  importHint: "匯入後會建立一份可自由編輯的複本，不會更動其他機器的全域預設清單。",
+  importHint: "匯入後會在所選範圍建立一份可自由編輯的複本，不會更動其他機器的全域預設清單。",
+  alreadySaved: "已儲存",
+  duplicateNotice: "此目標範圍已有相同範本或同名的 Playbook；再次匯入會建立另一份複本，也可改點「帶入草稿編輯」重新命名。",
+  machineUnavailable: "無法確認要將這份全域 Playbook 寫入哪一台機器，請先在目標機器註冊或選擇一個 Project。",
   focusedCardTitle: "聚焦單卡開發（Design-First + 雙模型審查）",
   focusedCardSummary: "動手前先寫 30 行內設計草圖送異模型設計審，兼顧提供端與消費端驗收，收尾加跑雙模型 diff 審查。",
   focusedCardBody: `以單一聚焦卡片節奏完成高風險功能或重構（重構卡建議開新 Session 帶入 \`--persona refactor-engineer\`）：
@@ -95,8 +101,8 @@ export const zhHant: Record<keyof typeof en, string> = {
 
 2. 寫碼前 5 分鐘輕量設計審查
 - 先寫一份 <=30 行的介面與邊界草圖（狀態歸屬、窄介面、呼叫方收窄目標、生命週期與不做清單）；若有看板卡則存成 \`plan\` 文件。
-- 載入 \`clawdline\` skill，派 1 位異模型唯讀審查 Child 審這份草圖：
-  \`clawdline dispatch --kind review --claims "" --persona architecture-auditor --permission-mode ask --title "Design review"\`
+- 載入 \`clawdline\` skill，派 1 位異模型唯讀審查 Child 審這份草圖（若有看板卡一併加上 \`--work-id ITEM_ID\`）：
+  \`clawdline dispatch --kind plan_review --claims "" --persona architecture-auditor --permission-mode ask --title "Design review"\`
 - 專抓假瘦身（轉發殼、別名、獨立函式偷渡、嵌入、穿透呼叫、共用大袋子）與生命週期風險；有看板卡時將結果存成 \`plan_review --reference TASK_ID\`，先解決設計疑點再動工。
 
 3. 隔離實作與本機驗證

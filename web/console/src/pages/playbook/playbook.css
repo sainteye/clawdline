@@ -137,4 +137,5 @@
 .playbook-official-scope input { width: auto; min-width: auto; margin: 0; accent-color: var(--accent); }
 .playbook-official-scope-disabled { opacity: .55; cursor: default; }
 .playbook-official-project { margin: 0 0 .85rem; font-size: .88rem; color: var(--dim); }
+.playbook-official-duplicate { margin: 0 0 .85rem; padding: .6rem .75rem; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: .5rem; color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--card)); font-size: .85rem; line-height: 1.5; }
 .playbook-official-dialog > footer { flex-wrap: wrap; }

@@ -1,5 +1,7 @@
 import { catalogWord } from "../../catalog.ts"
 import { playbookWord } from "../../playbook-words.ts"
+import type { Snippet } from "../../session/snippets-data.ts"
+import type { ProjectPlace } from "../work/api.js"
 import { officialPlaybookWord } from "./official-playbook-words.ts"
 
 export interface OfficialPlaybook {
@@ -70,4 +72,56 @@ export function officialPersonaLabel(personaID: string): string {
   const localized = catalogWord("builtinPersona", key)
   if (!localized || localized === `builtinPersona.${key}`) return personaID
   return localized
+}
+
+export const machineOfPlace = (place: ProjectPlace | null | undefined): string =>
+  ((place as (ProjectPlace & { machine?: string }) | null | undefined)?.machine ?? "").trim()
+
+export type OfficialImportTarget =
+  | { ok: true; machine: string; projectPath: string; targetPlace: ProjectPlace | null }
+  | { ok: false; reason: "project_unavailable" | "machine_unavailable" }
+
+/** Resolves the target machine and project path for an official Playbook import, rejecting unaddressed Cloud writes. */
+export function resolveOfficialImportTarget(options: {
+  isCloud: boolean
+  targetGlobal: boolean
+  currentPlace: ProjectPlace | null
+  targetPlace: ProjectPlace | null
+}): OfficialImportTarget {
+  if (!options.targetGlobal) {
+    if (!options.targetPlace) return { ok: false, reason: "project_unavailable" }
+    const machine = machineOfPlace(options.targetPlace)
+    if (options.isCloud && !machine) return { ok: false, reason: "machine_unavailable" }
+    return { ok: true, machine, projectPath: options.targetPlace.path, targetPlace: options.targetPlace }
+  }
+  const machine = machineOfPlace(options.currentPlace) || machineOfPlace(options.targetPlace)
+  if (options.isCloud && !machine) return { ok: false, reason: "machine_unavailable" }
+  return { ok: true, machine, projectPath: "", targetPlace: options.currentPlace }
+}
+
+/** Reports whether the chosen scope already has a Playbook matching this official template or title. */
+export function findExistingOfficialPlaybook(
+  rows: readonly Snippet[],
+  item: Pick<OfficialPlaybook, "id" | "title">,
+  targetGlobal: boolean,
+  targetProjectPath: string,
+): Snippet | null {
+  const wantedTitle = item.title.trim()
+  for (const row of rows) {
+    if (row.scope !== "playbook") continue
+    const inScope = targetGlobal ? !row.project : row.project === targetProjectPath
+    if (!inScope) continue
+    if (row.builtin === item.id || row.title.trim() === wantedTitle) return row
+  }
+  return null
+}
+
+/** Reuses the same Idempotency-Key across retries of an identical import payload. */
+export function nextOfficialImportKey(
+  current: { signature: string; key: string } | null,
+  signature: string,
+  mint: () => string,
+): { signature: string; key: string } {
+  if (current && current.signature === signature) return current
+  return { signature, key: mint() }
 }

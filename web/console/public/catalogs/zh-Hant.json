@@ -15900,14 +15900,17 @@
   "officialPlaybooks.customizeDraft": "帶入草稿編輯",
   "officialPlaybooks.importNow": "一鍵匯入",
   "officialPlaybooks.importing": "匯入中…",
-  "officialPlaybooks.importHint": "匯入後會建立一份可自由編輯的複本，不會更動其他機器的全域預設清單。",
+  "officialPlaybooks.importHint": "匯入後會在所選範圍建立一份可自由編輯的複本，不會更動其他機器的全域預設清單。",
   "officialPlaybooks.focusedCardTitle": "聚焦單卡開發（Design-First + 雙模型審查）",
   "officialPlaybooks.focusedCardSummary": "動手前先寫 30 行內設計草圖送異模型設計審，兼顧提供端與消費端驗收，收尾加跑雙模型 diff 審查。",
-  "officialPlaybooks.focusedCardBody": "以單一聚焦卡片節奏完成高風險功能或重構（重構卡建議開新 Session 帶入 `--persona refactor-engineer`）：\n\n1. 定界與雙面驗收\n- 明確寫出單卡目標與「不做清單」。\n- 凡涉及拆解或收窄依賴，驗收必須同時鎖定「提供端（被拆物件）」與「消費端（外部檔案持有具體型別數）」。\n\n2. 寫碼前 5 分鐘輕量設計審查\n- 先寫一份 <=30 行的介面與邊界草圖（狀態歸屬、窄介面、呼叫方收窄目標、生命週期與不做清單）；若有看板卡則存成 `plan` 文件。\n- 載入 `clawdline` skill，派 1 位異模型唯讀審查 Child 審這份草圖：\n  `clawdline dispatch --kind review --claims \"\" --persona architecture-auditor --permission-mode ask --title \"Design review\"`\n- 專抓假瘦身（轉發殼、別名、獨立函式偷渡、嵌入、穿透呼叫、共用大袋子）與生命週期風險；有看板卡時將結果存成 `plan_review --reference TASK_ID`，先解決設計疑點再動工。\n\n3. 隔離實作與本機驗證\n- 在隔離 worktree 實作，嚴守卡片範圍，重構時不夾帶額外行為變更或無關整理。\n- 跑完本專案規定的本地檢查、相關測試（含併發／競態測試）與架構守衛，並實測前後數據。\n\n4. 雙模型實作審查\n- 提交至分支後，並發派 Claude Code 與 Codex 兩位唯讀 Child（搭配 `--persona code-reviewer` 或 `--persona architecture-auditor`）審查精準 diff（`BASE..HEAD`）。\n- 逐一檢核並吸收實質發現，補齊回歸測試並重跑驗證。\n\n5. 合併、本機實測與確認推送\n- 合併至本機主分支、清理已落地 worktree，若本專案有本機 Dev 安裝流程則重裝實測。\n- 最後建立一張 `answer` 便條，附上前後實測數據、驗證結果與 worktree 清理回報，待我確認後再推送遠端與結案看板卡。",
+  "officialPlaybooks.focusedCardBody": "以單一聚焦卡片節奏完成高風險功能或重構（重構卡建議開新 Session 帶入 `--persona refactor-engineer`）：\n\n1. 定界與雙面驗收\n- 明確寫出單卡目標與「不做清單」。\n- 凡涉及拆解或收窄依賴，驗收必須同時鎖定「提供端（被拆物件）」與「消費端（外部檔案持有具體型別數）」。\n\n2. 寫碼前 5 分鐘輕量設計審查\n- 先寫一份 <=30 行的介面與邊界草圖（狀態歸屬、窄介面、呼叫方收窄目標、生命週期與不做清單）；若有看板卡則存成 `plan` 文件。\n- 載入 `clawdline` skill，派 1 位異模型唯讀審查 Child 審這份草圖（若有看板卡一併加上 `--work-id ITEM_ID`）：\n  `clawdline dispatch --kind plan_review --claims \"\" --persona architecture-auditor --permission-mode ask --title \"Design review\"`\n- 專抓假瘦身（轉發殼、別名、獨立函式偷渡、嵌入、穿透呼叫、共用大袋子）與生命週期風險；有看板卡時將結果存成 `plan_review --reference TASK_ID`，先解決設計疑點再動工。\n\n3. 隔離實作與本機驗證\n- 在隔離 worktree 實作，嚴守卡片範圍，重構時不夾帶額外行為變更或無關整理。\n- 跑完本專案規定的本地檢查、相關測試（含併發／競態測試）與架構守衛，並實測前後數據。\n\n4. 雙模型實作審查\n- 提交至分支後，並發派 Claude Code 與 Codex 兩位唯讀 Child（搭配 `--persona code-reviewer` 或 `--persona architecture-auditor`）審查精準 diff（`BASE..HEAD`）。\n- 逐一檢核並吸收實質發現，補齊回歸測試並重跑驗證。\n\n5. 合併、本機實測與確認推送\n- 合併至本機主分支、清理已落地 worktree，若本專案有本機 Dev 安裝流程則重裝實測。\n- 最後建立一張 `answer` 便條，附上前後實測數據、驗證結果與 worktree 清理回報，待我確認後再推送遠端與結案看板卡。",
   "officialPlaybooks.auditTitle": "里程碑唯讀架構健檢",
   "officialPlaybooks.auditSummary": "嚴格唯讀量測真實展開後的耦合、外部消費端與假瘦身，清楚列出最多 1–2 項值得開刀與該停手的項目。",
   "officialPlaybooks.auditBody": "對目前專案執行一次「嚴格唯讀」的真實耦合與架構健康度健檢（禁止修改檔案、基線或自行開卡）。\n\n1. 以官方架構健檢角色啟動\n- 若本 Session 未帶 `architecture-auditor` 角色，請載入 `clawdline` skill 並派送 1 位唯讀 Child 執行盤點：\n  `clawdline dispatch --kind review --claims \"\" --persona architecture-auditor --permission-mode ask --title \"Milestone architecture audit\"`\n- 若本 Session 已以 `--persona architecture-auditor` 開啟，直接於本 Session 執行。\n\n2. 確認健檢模式與真實量測\n- 先確認是「指定區間 diff 健檢（`BASE..HEAD`）」還是「當前主分支單點盤點」；單點盤點無可比對前版時，變化量一律標註為無法量測。\n- 以唯讀指令實測真實耦合（不採信帳面分數）：\n  - 核心型別展開後的可觸達方法與欄位數（含繼承、委託、嵌入）。\n  - 吃同一個核心物件的獨立輔助函式數、轉發殼與 re-export 別名數。\n  - 外部檔案仍持有具體巨型型別或穿透呼叫（`obj.Sub.Do(...)`）的數量。\n  - 跨層違規數，以及（若為區間）非測試碼淨行數變化。\n\n3. 輸出精簡健檢報告（必須包含五段）\n- 一段式總評：哪些是真簡化、哪些只是換形狀，現在是否還值得繼續做結構重構。\n- 實測數據表：列出指令／區間與 `file:line` 佐證。\n- 值得現在開單卡處理的項目（最多 1–2 項）：說明對穩定度或日常開發的實質收益，並同時寫出提供端與消費端驗收條件。\n- 不值得現在動／停手線：哪些純形狀債應留待未來產品功能順手機會式整理。\n- 建立一張 `answer` 便條，列出「開單一聚焦卡／僅補量尺守衛／正式收手切回產品功能」等完整選項供我決定。",
   "officialPlaybooks.crossReviewSummary": "評估變更面向並派送唯讀跨面向整合審查，揭露遺漏連接點而不替作者合理化。",
   "officialPlaybooks.zeroReviewSummary": "召集多角色唯讀審查者與共用事實包，從零重新檢驗既有流程並產出最精簡的目標設計。",
-  "officialPlaybooks.boardDriveSummary": "從最小可運行路徑出發，逐步推進並勾選 Session 擁有的看板項目直至完成。"
+  "officialPlaybooks.boardDriveSummary": "從最小可運行路徑出發，逐步推進並勾選 Session 擁有的看板項目直至完成。",
+  "officialPlaybooks.alreadySaved": "已儲存",
+  "officialPlaybooks.duplicateNotice": "此目標範圍已有相同範本或同名的 Playbook；再次匯入會建立另一份複本，也可改點「帶入草稿編輯」重新命名。",
+  "officialPlaybooks.machineUnavailable": "無法確認要將這份全域 Playbook 寫入哪一台機器，請先在目標機器註冊或選擇一個 Project。"
 }
