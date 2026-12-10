@@ -78,9 +78,10 @@ func fakeClawdlineCheckout(t *testing.T) (dir, commit string) {
 func TestDevInstallFromABotNativeProcessHandsOffToCallback(t *testing.T) {
 	repo, commit := fakeClawdlineCheckout(t)
 	t.Chdir(repo)
-	const botConv = "20000000-0000-4000-8000-000000000011"
+	const botBinding = "binding-1"
 
 	var received struct {
+		BotBindingID   string   `json:"bot_binding_id"`
 		TaskID         string   `json:"task_id"`
 		Intent         string   `json:"intent"`
 		Title          string   `json:"title"`
@@ -108,9 +109,9 @@ func TestDevInstallFromABotNativeProcessHandsOffToCallback(t *testing.T) {
 	defer srv.Close()
 
 	env := map[string]string{
-		config.BotNativeProcessEnv: "1",
-		"CLAUDE_CODE_SESSION_ID":   botConv,
-		"PATH":                     os.Getenv("PATH"),
+		config.BotNativeProcessEnv:   "1",
+		config.BotCallbackBindingEnv: botBinding,
+		"PATH":                       os.Getenv("PATH"),
 	}
 	getenv := func(k string) string { return env[k] }
 	connect := func(int) (*broker, error) {
@@ -126,7 +127,7 @@ func TestDevInstallFromABotNativeProcessHandsOffToCallback(t *testing.T) {
 	// When --port is omitted (as Linux source deploys require), argv must not
 	// inject --port; --task-id is preserved so uncertain POSTs can retry safely.
 	if received.TaskID != retryID || received.Intent != dispatchsvc.CallbackIntentHeavy || received.Dir != repo ||
-		received.Root.SessionID != botConv || received.Root.Assistant != "claude" ||
+		received.BotBindingID != botBinding || received.Root.SessionID != "" ||
 		len(received.Argv) != 5 || strings.Join(received.Argv[1:], " ") != "dev install --rev "+commit {
 		t.Fatalf("unexpected callback payload: %+v", received)
 	}
@@ -138,24 +139,24 @@ func TestDevInstallFromABotNativeProcessHandsOffToCallback(t *testing.T) {
 func TestDevInstallFromABotNativeProcessSurfacesDaemonRefusalWithoutCircularAdvice(t *testing.T) {
 	repo, _ := fakeClawdlineCheckout(t)
 	t.Chdir(repo)
-	const botConv = "20000000-0000-4000-8000-000000000012"
+	const botBinding = "binding-2"
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
+		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ok": false,
 			"error": map[string]any{
-				"code":    "bot_callback_peer_request_refused",
-				"message": "A Bot turn handling another Bot's request cannot start a callback; ask the person directly in this Bot's chat.",
+				"code":    "bot_turn_ended",
+				"message": "The Bot turn this agent ran under has ended, so it no longer acts as the Bot; nothing was started.",
 			},
 		})
 	}))
 	defer srv.Close()
 
 	env := map[string]string{
-		config.BotNativeProcessEnv: "1",
-		"CLAUDE_CODE_SESSION_ID":   botConv,
+		config.BotNativeProcessEnv:   "1",
+		config.BotCallbackBindingEnv: botBinding,
 	}
 	getenv := func(k string) string { return env[k] }
 	connect := func(int) (*broker, error) {
@@ -165,7 +166,7 @@ func TestDevInstallFromABotNativeProcessSurfacesDaemonRefusalWithoutCircularAdvi
 	var out, stderr bytes.Buffer
 	code := devInstallWith(&out, &stderr, "HEAD", 0, "", r, getenv, connect)
 	if code != 1 || len(r.calls) != 0 ||
-		!strings.Contains(stderr.String(), "bot_callback_peer_request_refused") ||
+		!strings.Contains(stderr.String(), "bot_turn_ended") ||
 		strings.Contains(stderr.String(), "bot_dev_install_requires_session") {
 		t.Fatalf("code=%d calls=%v stderr=%q", code, r.calls, stderr.String())
 	}

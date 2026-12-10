@@ -305,13 +305,10 @@ clawdline dev install [--rev <commit>]     # inside a clawdline checkout
   The callback runs in its own process group without `CLAWDLINE_BOT_NATIVE_PROCESS`, carries the
   accepting daemon's fixed target settings (`CLAWDLINE_NEXT_DIR`, `CLAWDLINE_NEXT_INSTALL_ROOT`,
   `CLAWDLINE_NEXT_BIN_DIR`, `CLAWDLINE_NEXT_PORT`, `CLAWDLINE_NEXT_HOST`, and `XDG_*`), survives
-  the daemon restart, and wakes the Bot's chat when it finishes. The daemon admits that handoff
-  only for a live turn matching its bound fence with a verified chain to the person,
-  an enabled repository Project with a non-read-only permission mode, and a canonical working
-  directory verified by `VerifyProjectWorkspace` inside that Bot's own Project (or a registered
-  linked worktree); peer-Bot requests, routines without a grant,
-  restart-recovery turns, read-only/plan Bots, and other Projects are refused with typed callback
-  refusal codes. If the Bot shell has no conversation id or cannot reach the local daemon, it
+  the daemon restart, and wakes the Bot's chat when it finishes. A Bot can
+  hand off the command from any active turn and any existing local directory
+  that passes the dev install command's own checkout checks. If the Bot shell
+  has no active execution binding or cannot reach the local daemon, it
   answers `bot_dev_install_requires_callback`.
   `BeginLocal` refuses a version that is not `-dev.` (`not_a_dev_build`).
 - **The way back.** `v1.0.7-dev.4c41b18` sorts before `v1.0.7`, and a dev build follows the stable

@@ -89,6 +89,9 @@ type customTypedNilBotHost struct{}
 func (*customTypedNilBotHost) BotAgent(context.Context, string) (botsvc.BotCaller, bool) {
 	return botsvc.BotCaller{}, true
 }
+func (*customTypedNilBotHost) BotCallbackAgent(string) (botsvc.BotCaller, bool) {
+	return botsvc.BotCaller{}, false
+}
 func (*customTypedNilBotHost) CloseBotRoot(context.Context, model.RootAssignment) error { return nil }
 func (*customTypedNilBotHost) CancelBotRoot(context.Context, model.RootAssignment, string) error {
 	return nil

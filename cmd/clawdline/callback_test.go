@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -37,6 +39,29 @@ func TestCallbackArgumentsNameACommandAndATitle(t *testing.T) {
 		if _, err := callbackArgs(args, "/w"); err == nil {
 			t.Errorf("%q was accepted", args)
 		}
+	}
+}
+
+func TestCallbackArgumentsPreserveParentSegmentsForDaemonResolution(t *testing.T) {
+	cwd := t.TempDir()
+	dir := "link" + string(filepath.Separator) + ".."
+	for _, input := range []string{dir, cwd + string(filepath.Separator) + dir} {
+		inv, err := callbackArgs([]string{"--title", "Run in the resolved directory", "--dir", input, "--", "true"}, cwd)
+		want := cwd + string(filepath.Separator) + dir
+		if err != nil || inv.dir != want {
+			t.Fatalf("working directory = %q, error = %v, want %q", inv.dir, err, want)
+		}
+	}
+}
+
+func TestBotCallbackCannotFallBackToANativeConversationWithoutAnExecutionBinding(t *testing.T) {
+	env := map[string]string{
+		config.BotNativeProcessEnv: "1",
+		"CODEX_THREAD_ID":          "20000000-0000-4000-8000-000000000077",
+	}
+	caller, err := callbackCaller(callbackInvocation{}, func(key string) string { return env[key] })
+	if err == nil || caller != nil {
+		t.Fatalf("Bot with a missing binding resolved as a terminal caller: %+v, %v", caller, err)
 	}
 }
 

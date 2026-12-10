@@ -121,6 +121,40 @@ func TestACallbackSettlesOnItsExitAndOwesItsRootANotice(t *testing.T) {
 	}
 }
 
+func TestTerminalCallbackRunsInResolvedWorkingDirectory(t *testing.T) {
+	b, ctx := newTestBroker(t)
+	dir, outside := t.TempDir(), t.TempDir()
+	nested := filepath.Join(outside, "nested")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(nested, link); err != nil {
+		t.Fatal(err)
+	}
+
+	req := callbackRequest(t, dispatchsvc.NewUUID(), "sh", "-c", "printf actual-cwd > result")
+	req.Dir = link + string(filepath.Separator) + ".."
+	if _, err := b.Dispatch.StartCallback(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if r := settledWithin(t, b, ctx, req.TaskID, 10*time.Second); r.State != model.StateSuccess {
+		t.Fatalf("callback settled as %s: %s", r.State, r.Verdict)
+	}
+	observed, err := os.ReadFile(filepath.Join(outside, "result"))
+	if err != nil || string(observed) != "actual-cwd" {
+		t.Fatalf("callback did not execute in the resolved directory: %q, %v", observed, err)
+	}
+	conflict := req
+	conflict.Dir = dir
+	if _, err := b.Dispatch.StartCallback(ctx, conflict); refusalCode(err) != "callback_conflict" {
+		t.Fatalf("the lexical parent replay got %v, want callback_conflict", err)
+	}
+	if replay, err := b.Dispatch.StartCallback(ctx, req); err != nil || !replay.Replayed {
+		t.Fatalf("same working directory did not replay: %+v, %v", replay, err)
+	}
+}
+
 func TestTheSameCallbackStartedTwiceRunsOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c0000000-0000-4000-8000-000000000002"

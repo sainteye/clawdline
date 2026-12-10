@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"context"
 	"path/filepath"
 
 	"github.com/sainteye/clawdline/internal/config"
@@ -17,8 +16,4 @@ func (BrokerProjects) Admit(req project.LaunchRequest) (project.Launch, error) {
 }
 func (BrokerProjects) CanonicalProjectKey(dir string) (string, bool) { return CanonicalProjectKey(dir) }
 func (BrokerProjects) ResolveScope(dir string) (project.Scope, bool) { return ResolveScope(dir) }
-func (BrokerProjects) VerifyProjectWorkspace(ctx context.Context, root, workspace string) error {
-	return VerifyProjectWorkspace(ctx, root, workspace)
-}
-
-func ClawdlinePathEnv() string { return project.PathEnv(filepath.Join(config.Dir(), "bin")) }
+func ClawdlinePathEnv() string                                       { return project.PathEnv(filepath.Join(config.Dir(), "bin")) }

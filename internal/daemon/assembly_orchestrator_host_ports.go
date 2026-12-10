@@ -167,6 +167,13 @@ func (h botLifecycleHost) BotAgent(ctx context.Context, conversationID string) (
 	return botsvc.BotCaller{}, false
 }
 
+func (h botLifecycleHost) BotCallbackAgent(bindingID string) (botsvc.BotCaller, bool) {
+	if h.a.ext != nil && h.a.ext.projectAssistants != nil {
+		return h.a.ext.projectAssistants.BrokerBotCallbackAgent(bindingID)
+	}
+	return botsvc.BotCaller{}, false
+}
+
 func (h botLifecycleHost) CloseBotRoot(ctx context.Context, a orchmodel.RootAssignment) error {
 	return h.a.lifecycle.closeBotRoot(ctx, a)
 }

@@ -14,6 +14,7 @@ import (
 )
 
 type dispatchBroker interface {
+	PublishAssistantWork(ctx context.Context, r brokerstate.Record)
 	BatchFinishedEffects(tx ports.BrokerTaskTx, finished brokerstate.Record) ([]ledger.Effect, error)
 	CallbackResourcePresence(r brokerstate.Record) string
 	CheckAssistantRequest(ctx context.Context, q projectassistant.WorkRequest) (botsvc.AssistantCurrent, error)

@@ -29,9 +29,6 @@ func TestRestartReadOnlyEnforcementCoversBothRecoveryPaths(t *testing.T) {
 		if !slices.Contains(tools.scope.actor.Operations, pa.ReadWork) {
 			t.Fatalf("restart recovery actor should keep ReadWork: %+v", tools.scope.actor.Operations)
 		}
-		if ok, reason := f.h.callbackTurnProvenance(t.Context(), turn, []pa.Turn{turn}, nil, false); ok || reason != "callback_restart_recovery" {
-			t.Fatalf("callbackTurnProvenance(%+v) = (%v, %q), want (false, callback_restart_recovery)", turn, ok, reason)
-		}
 		for _, visible := range []string{"work_status", "read_memory", "search_memory", "list_artifacts"} {
 			if !tools.ToolVisible(visible) {
 				t.Errorf("read-only tool %q should be visible in restartReadOnly mode", visible)

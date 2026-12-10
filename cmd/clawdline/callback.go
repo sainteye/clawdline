@@ -15,6 +15,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -87,8 +88,9 @@ func callbackArgs(args []string, cwd string) (callbackInvocation, error) {
 	if inv.dir == "" {
 		inv.dir = cwd
 	}
-	if abs, err := filepath.Abs(inv.dir); err == nil {
-		inv.dir = abs
+	if !filepath.IsAbs(inv.dir) && cwd != "" {
+		// The daemon resolves symlinks before interpreting any following parent segment.
+		inv.dir = cwd + string(filepath.Separator) + inv.dir
 	}
 	return inv, nil
 }
@@ -108,8 +110,13 @@ func callbackCommand(args []string) {
 	os.Exit(startCallback(os.Stdout, os.Stderr, b, inv, os.Getenv))
 }
 
-// startCallback is the command, answering its exit status.
-func startCallback(stdout, stderr io.Writer, b *broker, inv callbackInvocation, getenv func(string) string) int {
+func callbackCaller(inv callbackInvocation, getenv func(string) string) (map[string]any, error) {
+	if bindingID := getenv(config.BotCallbackBindingEnv); bindingID != "" {
+		return map[string]any{"bot_binding_id": bindingID}, nil
+	}
+	if getenv(config.BotNativeProcessEnv) == "1" {
+		return nil, errors.New(cliCopy("misc", "callback.bot_binding_required", "Start the callback from the Bot's current execution. This shell has no active callback identity."))
+	}
 	conversation, name := inv.conversation, ""
 	if conversation == "" {
 		var err error
@@ -117,20 +124,28 @@ func startCallback(stdout, stderr io.Writer, b *broker, inv callbackInvocation, 
 			if err == nil {
 				err = errors.New(cliCopy("misc", "callback.no_conversation", "no conversation id"))
 			}
-			fmt.Fprintf(stderr, cliCopy("misc", "callback.clawdline_callback_s_nothing_was_st.12e9f2cd", "clawdline callback: %s Nothing was started.\n"), conversationRefusal(err, "--conversation"))
-			return 2
+			return nil, errors.New(conversationRefusal(err, "--conversation"))
 		}
 	}
 	assistant, identityErr := conversationAssistantFromEnv(getenv, name, conversation)
 	if identityErr != nil {
-		fmt.Fprintln(stderr, identityErr)
-		return 2
+		return nil, identityErr
 	}
 	if assistant == "" {
 		assistant = "claude"
 		if getenv("CODEX_THREAD_ID") != "" {
 			assistant = "codex"
 		}
+	}
+	return map[string]any{"root": map[string]string{"session_id": conversation, "assistant": assistant}}, nil
+}
+
+// startCallback is the command, answering its exit status.
+func startCallback(stdout, stderr io.Writer, b *broker, inv callbackInvocation, getenv func(string) string) int {
+	caller, err := callbackCaller(inv, getenv)
+	if err != nil {
+		fmt.Fprintf(stderr, cliCopy("misc", "callback.clawdline_callback_s_nothing_was_st.12e9f2cd", "clawdline callback: %s Nothing was started.\n"), err)
+		return 2
 	}
 	id := inv.taskID
 	if id == "" {
@@ -145,7 +160,9 @@ func startCallback(stdout, stderr io.Writer, b *broker, inv callbackInvocation, 
 	body := map[string]any{
 		"task_id": id, "intent": inv.intent, "title": inv.title, "argv": inv.argv, "dir": inv.dir, "env": env,
 		"timeout_minutes": int(inv.timeout / time.Minute),
-		"root":            map[string]string{"session_id": conversation, "assistant": assistant},
+	}
+	for k, v := range caller {
+		body[k] = v
 	}
 	if inv.workID != "" {
 		body["work_id"] = inv.workID

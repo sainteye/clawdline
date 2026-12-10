@@ -141,6 +141,7 @@ func (f AssistantBridgeFuncs) IsPeerOriginTurn(ctx context.Context, bot pa.BotKe
 // refuses Bot-initiated Root/Child close or cancel (fail-closed).
 type BotLifecycleHost[R any] interface {
 	BotAgent(ctx context.Context, conversationID string) (BotCaller, bool)
+	BotCallbackAgent(bindingID string) (BotCaller, bool)
 	CloseBotRoot(ctx context.Context, a model.RootAssignment) error
 	CancelBotRoot(ctx context.Context, a model.RootAssignment, reason string) error
 	CloseBotChild(ctx context.Context, r R) error
@@ -150,10 +151,11 @@ type BotLifecycleHost[R any] interface {
 // Unset slots fail closed: BotAgent admits no caller, and close/cancel methods
 // return ErrBotHostUnavailable.
 type BotLifecycleHostFuncs[R any] struct {
-	OnBotAgent      func(context.Context, string) (BotCaller, bool)
-	OnCloseBotRoot  func(context.Context, model.RootAssignment) error
-	OnCancelBotRoot func(context.Context, model.RootAssignment, string) error
-	OnCloseBotChild func(context.Context, R) error
+	OnBotAgent         func(context.Context, string) (BotCaller, bool)
+	OnBotCallbackAgent func(string) (BotCaller, bool)
+	OnCloseBotRoot     func(context.Context, model.RootAssignment) error
+	OnCancelBotRoot    func(context.Context, model.RootAssignment, string) error
+	OnCloseBotChild    func(context.Context, R) error
 }
 
 func (f BotLifecycleHostFuncs[R]) BotAgent(ctx context.Context, conversationID string) (BotCaller, bool) {
@@ -161,6 +163,13 @@ func (f BotLifecycleHostFuncs[R]) BotAgent(ctx context.Context, conversationID s
 		return BotCaller{}, false
 	}
 	return f.OnBotAgent(ctx, conversationID)
+}
+
+func (f BotLifecycleHostFuncs[R]) BotCallbackAgent(bindingID string) (BotCaller, bool) {
+	if f.OnBotCallbackAgent == nil {
+		return BotCaller{}, false
+	}
+	return f.OnBotCallbackAgent(bindingID)
 }
 
 func (f BotLifecycleHostFuncs[R]) CloseBotRoot(ctx context.Context, a model.RootAssignment) error {
@@ -433,6 +442,14 @@ func (b *Service[R]) BotAgent(ctx context.Context, conversationID string) (BotCa
 		return BotCaller{}, false
 	}
 	return fn(ctx, conversationID)
+}
+
+func (b *Service[R]) BotCallbackAgent(bindingID string) (BotCaller, bool) {
+	host, slots, partial := b.botHostPartial()
+	if partial {
+		return slots.BotCallbackAgent(bindingID)
+	}
+	return host.BotCallbackAgent(bindingID)
 }
 
 func (b *Service[R]) CloseBotRootFn() func(context.Context, model.RootAssignment) error {

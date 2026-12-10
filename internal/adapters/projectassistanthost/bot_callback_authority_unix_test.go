@@ -4,7 +4,6 @@ package projectassistanthost
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,43 +23,27 @@ import (
 
 func bindHostBotAgent(f *hostFixture) {
 	f.rawBroker.Bots.BotHost = &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{
-		OnBotAgent: func(_ context.Context, conversationID string) (botsvc.BotCaller, bool) {
-			bot, ok := f.h.AgentCaller(conversationID)
+		OnBotCallbackAgent: func(bindingID string) (botsvc.BotCaller, bool) {
+			bot, ok := f.h.CallbackAgent(bindingID)
 			if !ok {
 				return botsvc.BotCaller{}, false
 			}
-			return botsvc.BotCaller{
-				Key:         bot.Key,
-				Name:        bot.Name,
-				Assistant:   bot.Assistant,
-				Directory:   bot.Directory,
-				PeerRequest: bot.PeerRequest,
-				Fence:       bot.Fence,
-				TurnID:      bot.TurnID,
-				TurnAlive:   bot.TurnAlive,
-				Dispatch:    bot.Dispatch,
-			}, true
+			return botsvc.BotCaller{Key: bot.Key, Assistant: bot.Assistant, Fence: bot.Fence,
+				TurnID: bot.TurnID, TurnAlive: bot.TurnAlive}, true
 		},
 	}
 }
 
-func brokerRefusalCode(err error) string {
-	var ref model.Refusal
-	if errors.As(err, &ref) {
-		return ref.Code
-	}
-	return ""
-}
-
-func startBotCallback(ctx context.Context, b *orchestrator.Broker, sessionID, dir string, argv ...string) (dispatchsvc.Dispatched, error) {
-	return b.Dispatch.StartCallback(ctx, dispatchsvc.CallbackRequest{
+func startBotCallback(ctx context.Context, f *hostFixture, sessionID, dir string, argv ...string) (dispatchsvc.Dispatched, error) {
+	caller, _ := f.h.AgentCaller(sessionID)
+	return f.rawBroker.Dispatch.StartCallback(ctx, dispatchsvc.CallbackRequest{
 		TaskID:         dispatchsvc.NewUUID(),
 		Title:          "Run Bot callback task",
 		Argv:           argv,
 		Dir:            dir,
 		Env:            map[string]string{"PATH": os.Getenv("PATH"), "HOME": os.Getenv("HOME")},
 		TimeoutMinutes: 5,
-		Root:           model.RootRef{SessionID: sessionID, Assistant: "codex"},
+		BotBindingID:   caller.Fence.BindingID,
 	})
 }
 
@@ -79,7 +62,7 @@ func waitCallbackSettled(t *testing.T, b *orchestrator.Broker, id string) broker
 	}
 }
 
-func TestHostBotCallbackAllowedWhenPersonStartedAndGranted(t *testing.T) {
+func TestHostBotCallbackOutlivesTurnInUnregisteredDirectory(t *testing.T) {
 	f := newHostFixture(t)
 	ids := installUUIDProvider(f)
 	f.start(t)
@@ -94,18 +77,13 @@ func TestHostBotCallbackAllowedWhenPersonStartedAndGranted(t *testing.T) {
 	first := fixtureReceive(t, f.p.sessions)
 	firstID := fixtureReceive(t, ids)
 
-	// Cross-Project directory is refused before creating any task.
 	otherDir := t.TempDir()
-	if _, err := startBotCallback(t.Context(), f.rawBroker, firstID, otherDir, "true"); brokerRefusalCode(err) != "bot_callback_cross_project_refused" {
-		t.Fatalf("cross-project callback got %v, want bot_callback_cross_project_refused", err)
-	}
-
-	// Same-Project callback succeeds and wakes the Bot with a review turn.
-	release := filepath.Join(f.repo, "deploy-done")
-	started, err := startBotCallback(t.Context(), f.rawBroker, firstID, f.repo,
-		"sh", "-c", "while [ ! -f '"+release+"' ]; do sleep 0.05; done")
+	release := filepath.Join(otherDir, "deploy-done")
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+	started, err := startBotCallback(t.Context(), f, firstID, otherDir,
+		"sh", "-c", "while [ ! -f deploy-done ]; do sleep 0.05; done")
 	if err != nil {
-		t.Fatalf("person-started granted Bot callback refused: %v", err)
+		t.Fatalf("Bot callback in an unregistered directory refused: %v", err)
 	}
 	first.reply <- app.PromptResult{FinalText: "Started deploy callback"}
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
@@ -118,58 +96,66 @@ func TestHostBotCallbackAllowedWhenPersonStartedAndGranted(t *testing.T) {
 		t.Fatalf("callback settled as %s: %s", settled.State, settled.Verdict)
 	}
 
-	// The Bot wakes for the work-completion review turn, and that review turn
-	// traces back to the person-started turn so a follow-up callback (e.g.
-	// deploy after dev install) is also allowed.
+	// A review turn woken by the callback can start the next command.
 	wakePrompt := fixtureReceive(t, f.p.sent)
 	if pa.WorkCompletionTask(wakePrompt.Turn) != started.Record.ID {
 		t.Fatalf("expected work completion wake for %s, got %+v", started.Record.ID, wakePrompt.Turn)
 	}
 	reviewSession := fixtureReceive(t, f.p.sessions)
 	reviewID := fixtureReceive(t, ids)
-	followUp, err := startBotCallback(t.Context(), f.rawBroker, reviewID, f.repo, "true")
+	followUp, err := startBotCallback(t.Context(), f, reviewID, f.repo, "true")
 	if err != nil {
-		t.Fatalf("follow-up callback in person-chained review turn refused: %v", err)
+		t.Fatalf("follow-up callback in work review turn refused: %v", err)
 	}
 	if r := waitCallbackSettled(t, f.rawBroker, followUp.Record.ID); r.State != model.StateSuccess {
 		t.Fatalf("follow-up callback settled as %s: %s", r.State, r.Verdict)
 	}
 	reviewSession.reply <- app.PromptResult{FinalText: "Deploy complete"}
-	// Drain the second callback's review wake cleanly.
-	secondWake := fixtureReceive(t, f.p.sent)
-	if pa.WorkCompletionTask(secondWake.Turn) == followUp.Record.ID {
-		fixtureReceive(t, f.p.sessions).reply <- app.PromptResult{FinalText: "Verified"}
-		fixtureReceive(t, ids)
-	}
+	finishCallbackReview(t, f, ids, b.Key, followUp.Record.ID)
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 }
 
-func TestHostBotCallbackRefusedInPeerBotRequestTurn(t *testing.T) {
+func finishCallbackReview(t *testing.T, f *hostFixture, ids <-chan string, key pa.BotKey, taskID string) {
+	t.Helper()
+	if settled := waitCallbackSettled(t, f.rawBroker, taskID); settled.State != model.StateSuccess {
+		t.Fatalf("callback %s settled as %s: %s", taskID, settled.State, settled.Verdict)
+	}
+	wake := fixtureReceive(t, f.p.sent)
+	if pa.WorkCompletionTask(wake.Turn) != taskID || wake.Turn.Fence.Key != key {
+		t.Fatalf("callback %s did not wake Bot %+v: %+v", taskID, key, wake.Turn)
+	}
+	fixtureReceive(t, f.p.sessions).reply <- app.PromptResult{FinalText: "Callback verified"}
+	fixtureReceive(t, ids)
+}
+
+func TestHostBotCallbackInPeerRequestAndCorrelatedReplyTurns(t *testing.T) {
 	f := newHostFixture(t)
 	ids := installUUIDProvider(f)
 	f.start(t)
 	f.enable(t)
 	bindHostBotAgent(f)
 
-	requester := f.create(t, "requester")
-	responder := f.create(t, "responder")
-	if _, err := f.send(t, requester, "Ask responder to install dev"); err != nil {
+	requester, responder := f.create(t, "requester"), f.create(t, "responder")
+	if _, err := f.send(t, requester, "Ask the other Bot to run a callback"); err != nil {
 		t.Fatal(err)
 	}
 	fixtureReceive(t, f.p.sent)
 	reqSession := fixtureReceive(t, f.p.sessions)
 	fixtureReceive(t, ids)
-	tools := reqSession.q.Tools.(NativeWork)
-
-	exchangeDone := make(chan error, 1)
-	go func() {
-		_, err := tools.MessageBot(context.Background(), pa.BotMessageRequest{
-			IdempotencyKey: "peer-callback-check",
-			TargetBotID:    responder.Key.BotID,
-			Text:           "Please run a callback for me",
-		})
-		exchangeDone <- err
-	}()
+	x, err := reqSession.q.Tools.(NativeWork).MessageBot(t.Context(), pa.BotMessageRequest{
+		IdempotencyKey: "peer-callback-check",
+		TargetBotID:    responder.Key.BotID,
+		Text:           "Please run a callback for me",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqSession.reply <- app.PromptResult{FinalText: "I asked the peer"}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(t.Context(), requester.Key, x.SourceTurnID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	f.h.tickBackgroundTasks(t.Context())
 
 	peerPrompt := fixtureReceive(t, f.p.sent)
 	if peerPrompt.Turn.Origin != pa.BotRequestOrigin {
@@ -177,189 +163,153 @@ func TestHostBotCallbackRefusedInPeerBotRequestTurn(t *testing.T) {
 	}
 	peerSession := fixtureReceive(t, f.p.sessions)
 	peerID := fixtureReceive(t, ids)
-	if _, err := startBotCallback(t.Context(), f.rawBroker, peerID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_peer_request_refused" {
-		t.Fatalf("peer Bot request callback got %v, want bot_callback_peer_request_refused", err)
+	peerDir := t.TempDir()
+	release := filepath.Join(peerDir, "release")
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+	peerCaller, _ := f.h.AgentCaller(peerID)
+	peerCallback, err := f.rawBroker.Dispatch.StartCallback(t.Context(), dispatchsvc.CallbackRequest{
+		TaskID: dispatchsvc.NewUUID(), Intent: dispatchsvc.CallbackIntentHeavy,
+		Title: "Run the peer callback", Dir: peerDir, BotBindingID: peerCaller.Fence.BindingID,
+		Argv: []string{"sh", "-c", "while [ ! -f release ]; do sleep 0.05; done"},
+	})
+	if err != nil {
+		t.Fatalf("peer request callback refused: %v", err)
 	}
+	peerSession.reply <- app.PromptResult{FinalText: "Started the callback"}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(t.Context(), responder.Key, peerPrompt.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if settled := waitCallbackSettled(t, f.rawBroker, peerCallback.Record.ID); settled.State != model.StateSuccess {
+		t.Fatalf("peer callback settled as %s: %s", settled.State, settled.Verdict)
+	}
+	review := fixtureReceive(t, f.p.sent)
+	if review.Turn.PeerWorkID != peerCallback.Record.ID || review.Turn.Fence.Key != responder.Key {
+		t.Fatalf("callback did not wake the responder's peer review: %+v", review.Turn)
+	}
+	fixtureReceive(t, f.p.sessions).reply <- app.PromptResult{FinalText: "Reviewed the callback"}
+	fixtureReceive(t, ids)
 
-	peerSession.reply <- app.PromptResult{FinalText: "Cannot run callbacks on a peer request"}
-	if err := <-exchangeDone; err != nil {
-		t.Fatalf("message_bot failed: %v", err)
+	replyPrompt := fixtureReceive(t, f.p.sent)
+	if replyPrompt.Turn.Origin != pa.BotReplyOrigin || replyPrompt.Turn.Fence.Key != requester.Key {
+		t.Fatalf("expected correlated reply to the requester, got %+v", replyPrompt.Turn)
 	}
-	reqSession.reply <- app.PromptResult{FinalText: "Understood"}
-	// Drain the requester's peer-reply turn if queued.
-	select {
-	case replyPrompt := <-f.p.sent:
-		if replyPrompt.Turn.Origin == pa.BotReplyOrigin {
-			fixtureReceive(t, f.p.sessions).reply <- app.PromptResult{FinalText: "Noted"}
-			fixtureReceive(t, ids)
-		}
-	case <-time.After(200 * time.Millisecond):
+	replySession := fixtureReceive(t, f.p.sessions)
+	replyID := fixtureReceive(t, ids)
+	replyCallback, err := startBotCallback(t.Context(), f, replyID, t.TempDir(), "true")
+	if err != nil {
+		t.Fatalf("correlated reply callback refused: %v", err)
 	}
+	replySession.reply <- app.PromptResult{FinalText: "Started the follow-up callback"}
+	finishCallbackReview(t, f, ids, requester.Key, replyCallback.Record.ID)
+
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 }
 
-func TestHostBotCallbackRefusedWithoutGrantAndInRoutines(t *testing.T) {
-	t.Run("read-only mode refused", func(t *testing.T) {
-		f := newHostFixture(t)
-		ids := installUUIDProvider(f)
-		f.start(t)
-		f.enable(t)
-		bindHostBotAgent(f)
+func TestHostBotCallbackIgnoresDispatchPolicyAndNativePermissionMode(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mode   string
+		policy pa.PermissionPolicy
+		allow  bool
+	}{
+		{name: "read-only", mode: "read-only", policy: pa.Ask, allow: true},
+		{name: "auto-read", policy: pa.AutoRead, allow: true},
+		{name: "dispatch disabled", policy: pa.Ask},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHostFixture(t)
+			ids := installUUIDProvider(f)
+			f.o.DispatchPolicy = func(context.Context, pa.BotKey) (DispatchPolicy, error) {
+				return DispatchPolicy{Allowed: tc.allow}, nil
+			}
+			f.start(t)
+			f.enable(t)
+			bindHostBotAgent(f)
 
-		b := f.create(t, "reader")
-		s, err := f.h.Service()
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _, err = s.Edit(t.Context(), pa.Command{Key: b.Key, Operation: pa.EditOperation, IdempotencyKey: "set-readonly"},
-			pa.EditBot{ExpectedVersion: b.Version, Name: b.Name, Appearance: b.Appearance, Instructions: b.Instructions.Text, PermissionPolicy: pa.Ask, Mode: "read-only"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.send(t, b, "Try a callback"); err != nil {
-			t.Fatal(err)
-		}
-		fixtureReceive(t, f.p.sent)
-		sess := fixtureReceive(t, f.p.sessions)
-		sessID := fixtureReceive(t, ids)
-		if _, err := startBotCallback(t.Context(), f.rawBroker, sessID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_not_granted" {
-			t.Fatalf("read-only Bot callback got %v, want bot_callback_not_granted", err)
-		}
-		sess.reply <- app.PromptResult{FinalText: "Refused"}
-		fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-	})
-
-	t.Run("auto_read policy refused", func(t *testing.T) {
-		f := newHostFixture(t)
-		ids := installUUIDProvider(f)
-		f.start(t)
-		f.enable(t)
-		bindHostBotAgent(f)
-
-		b := f.create(t, "autoread")
-		s, err := f.h.Service()
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _, err = s.Edit(t.Context(), pa.Command{Key: b.Key, Operation: pa.EditOperation, IdempotencyKey: "set-autoread"},
-			pa.EditBot{ExpectedVersion: b.Version, Name: b.Name, Appearance: b.Appearance, Instructions: b.Instructions.Text, PermissionPolicy: pa.AutoRead})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.send(t, b, "Try a callback"); err != nil {
-			t.Fatal(err)
-		}
-		fixtureReceive(t, f.p.sent)
-		sess := fixtureReceive(t, f.p.sessions)
-		sessID := fixtureReceive(t, ids)
-		if _, err := startBotCallback(t.Context(), f.rawBroker, sessID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_not_granted" {
-			t.Fatalf("auto_read Bot callback got %v, want bot_callback_not_granted", err)
-		}
-		sess.reply <- app.PromptResult{FinalText: "Refused"}
-		fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-	})
-
-	t.Run("dispatch policy disabled refused", func(t *testing.T) {
-		f := newHostFixture(t)
-		ids := installUUIDProvider(f)
-		f.o.DispatchPolicy = func(context.Context, pa.BotKey) (DispatchPolicy, error) {
-			return DispatchPolicy{Allowed: false}, nil
-		}
-		f.start(t)
-		f.enable(t)
-		bindHostBotAgent(f)
-
-		b := f.create(t, "ungranted")
-		if _, err := f.send(t, b, "Try a callback"); err != nil {
-			t.Fatal(err)
-		}
-		fixtureReceive(t, f.p.sent)
-		sess := fixtureReceive(t, f.p.sessions)
-		sessID := fixtureReceive(t, ids)
-		if _, err := startBotCallback(t.Context(), f.rawBroker, sessID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_not_granted" {
-			t.Fatalf("ungranted Bot callback got %v, want bot_callback_not_granted", err)
-		}
-		sess.reply <- app.PromptResult{FinalText: "Refused"}
-		fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-	})
-
-	t.Run("routine turn without grant refused", func(t *testing.T) {
-		f := newHostFixture(t)
-		ids := installUUIDProvider(f)
-		f.start(t)
-		f.enable(t)
-		bindHostBotAgent(f)
-
-		b := f.create(t, "scheduled")
-		if _, err := f.send(t, b, "Save a routine"); err != nil {
-			t.Fatal(err)
-		}
-		fixtureReceive(t, f.p.sent)
-		mainSession := fixtureReceive(t, f.p.sessions)
-		fixtureReceive(t, ids)
-		paused := false
-		saved, err := mainSession.q.Tools.(app.RoutineTools).Routines(t.Context(), app.RoutineRequest{
-			Action:          "save",
-			IdempotencyKey:  "save-routine",
-			Name:            "Nightly deploy check",
-			Instruction:     "Run a check",
-			IntervalSeconds: 3600,
-			TimeoutSeconds:  60,
-			Enabled:         &paused,
+			b := f.create(t, "reader")
+			s, err := f.h.Service()
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _, err = s.Edit(t.Context(), pa.Command{Key: b.Key, Operation: pa.EditOperation, IdempotencyKey: "set-mode"},
+				pa.EditBot{ExpectedVersion: b.Version, Name: b.Name, Appearance: b.Appearance, Instructions: b.Instructions.Text, PermissionPolicy: tc.policy, Mode: tc.mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.send(t, b, "Run a callback"); err != nil {
+				t.Fatal(err)
+			}
+			fixtureReceive(t, f.p.sent)
+			session := fixtureReceive(t, f.p.sessions)
+			sessionID := fixtureReceive(t, ids)
+			callback, err := startBotCallback(t.Context(), f, sessionID, t.TempDir(), "true")
+			if err != nil {
+				t.Fatalf("callback refused: %v", err)
+			}
+			session.reply <- app.PromptResult{FinalText: "Started the callback"}
+			finishCallbackReview(t, f, ids, b.Key, callback.Record.ID)
+			fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := mainSession.q.Tools.(app.RoutineTools).Routines(t.Context(), app.RoutineRequest{
-			Action:         "test",
-			IdempotencyKey: "run-routine",
-			ID:             saved.ID,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		mainSession.reply <- app.PromptResult{FinalText: "Saved"}
-		fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-
-		if err := f.h.engine.Routines.TickRoutines(t.Context(), b.Key); err != nil {
-			t.Fatal(err)
-		}
-		routinePrompt := fixtureReceive(t, f.p.sent)
-		if routinePrompt.Turn.RoutineRunID == "" {
-			t.Fatalf("expected routine turn, got %+v", routinePrompt.Turn)
-		}
-		routineSession := fixtureReceive(t, f.p.sessions)
-		routineID := fixtureReceive(t, ids)
-		if _, err := startBotCallback(t.Context(), f.rawBroker, routineID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_routine_refused" {
-			t.Fatalf("routine callback got %v, want bot_callback_routine_refused", err)
-		}
-		routineSession.reply <- app.PromptResult{FinalText: "Routine done"}
-		fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-	})
+	}
 }
 
-func TestHostBotCallbackSteeredPeerReplyAllowedWhileUnsteeredRefused(t *testing.T) {
+func TestHostBotCallbackInRoutineTurn(t *testing.T) {
 	f := newHostFixture(t)
-	h := &Host{}
-	key := pa.BotKey{MachineID: "source", BotID: "bot"}
-	fence := pa.Fence{Key: key, Project: f.scope, ConversationID: "chat-1", BindingID: "bind-1", Generation: 1}
-	replyTurn := pa.Turn{ID: "reply-turn", Fence: fence, Origin: pa.BotReplyOrigin, State: pa.TurnRunning}
+	ids := installUUIDProvider(f)
+	f.start(t)
+	f.enable(t)
+	bindHostBotAgent(f)
 
-	// Unsteered peer reply has no person message and stays refused.
-	if ok, reason := h.callbackTurnProvenance(t.Context(), replyTurn, []pa.Turn{replyTurn}, nil, false); ok || reason != "callback_peer_request" {
-		t.Fatalf("unsteered peer reply got ok=%v reason=%q, want false/callback_peer_request", ok, reason)
+	b := f.create(t, "scheduled")
+	if _, err := f.send(t, b, "Save a routine"); err != nil {
+		t.Fatal(err)
 	}
-	// Once the person steers into the reply turn with Send now, PersonMessageIDs
-	// upgrades that turn and allows starting a callback.
-	steered := pa.Turn{ID: "steer-turn", Fence: fence, Origin: pa.UserOrigin, MessageID: "msg-person", JoinedTurnID: replyTurn.ID, State: pa.TurnSucceeded}
-	if ok, reason := h.callbackTurnProvenance(t.Context(), replyTurn, []pa.Turn{replyTurn, steered}, nil, false); !ok || reason != "" {
-		t.Fatalf("steered peer reply got ok=%v reason=%q, want true/empty", ok, reason)
+	fixtureReceive(t, f.p.sent)
+	mainSession := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, ids)
+	paused := false
+	saved, err := mainSession.q.Tools.(app.RoutineTools).Routines(t.Context(), app.RoutineRequest{
+		Action:          "save",
+		IdempotencyKey:  "save-routine",
+		Name:            "Nightly deploy check",
+		Instruction:     "Run a check",
+		IntervalSeconds: 3600,
+		TimeoutSeconds:  60,
+		Enabled:         &paused,
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A pure peer-Bot request remains refused even if anything joins it.
-	peerReq := pa.Turn{ID: "peer-req", Fence: fence, Origin: pa.BotRequestOrigin, State: pa.TurnRunning}
-	peerSteer := pa.Turn{ID: "peer-steer", Fence: fence, Origin: pa.UserOrigin, MessageID: "msg-person-2", JoinedTurnID: peerReq.ID, State: pa.TurnSucceeded}
-	if ok, reason := h.callbackTurnProvenance(t.Context(), peerReq, []pa.Turn{peerReq, peerSteer}, nil, false); ok || reason != "callback_peer_request" {
-		t.Fatalf("peer request got ok=%v reason=%q, want false/callback_peer_request", ok, reason)
+	if _, err := mainSession.q.Tools.(app.RoutineTools).Routines(t.Context(), app.RoutineRequest{
+		Action:         "test",
+		IdempotencyKey: "run-routine",
+		ID:             saved.ID,
+	}); err != nil {
+		t.Fatal(err)
 	}
+	mainSession.reply <- app.PromptResult{FinalText: "Saved"}
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
+
+	if err := f.h.engine.Routines.TickRoutines(t.Context(), b.Key); err != nil {
+		t.Fatal(err)
+	}
+	routinePrompt := fixtureReceive(t, f.p.sent)
+	if routinePrompt.Turn.RoutineRunID == "" {
+		t.Fatalf("expected routine turn, got %+v", routinePrompt.Turn)
+	}
+	routineSession := fixtureReceive(t, f.p.sessions)
+	routineID := fixtureReceive(t, ids)
+	callback, err := startBotCallback(t.Context(), f, routineID, t.TempDir(), "true")
+	if err != nil {
+		t.Fatalf("routine callback refused: %v", err)
+	}
+	routineSession.reply <- app.PromptResult{FinalText: "Routine done"}
+	finishCallbackReview(t, f, ids, b.Key, callback.Record.ID)
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 }
 
 // Simulates a dev-install daemon restart using an actual heavy callback and
@@ -413,6 +363,7 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	script := `if [ -n "${` + config.BotNativeProcessEnv + `:-}" ]; then exit 99; fi; ` +
 		`printf '%s|%s|%s|%s\n' "${CLAWDLINE_NEXT_DIR:-}" "${CLAWDLINE_NEXT_INSTALL_ROOT:-}" "${CLAWDLINE_NEXT_PORT:-}" "${XDG_DATA_HOME:-}" > '` + startedFile + `'; ` +
 		`while [ ! -f '` + release + `' ]; do sleep 0.05; done; echo ok > '` + marker + `'`
+	firstCaller, _ := f.h.AgentCaller(firstID)
 	started, err := b1.Dispatch.StartCallback(t.Context(), dispatchsvc.CallbackRequest{
 		TaskID:         dispatchsvc.NewUUID(),
 		Intent:         dispatchsvc.CallbackIntentHeavy,
@@ -421,7 +372,7 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 		Dir:            f.repo,
 		Env:            map[string]string{"PATH": os.Getenv("PATH"), "HOME": os.Getenv("HOME")},
 		TimeoutMinutes: 30,
-		Root:           model.RootRef{SessionID: firstID, Assistant: "codex"},
+		BotBindingID:   firstCaller.Fence.BindingID,
 	})
 	if err != nil {
 		t.Fatalf("heavy dev-install callback refused: %v", err)
@@ -472,11 +423,12 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	}
 	resumedSession := fixtureReceive(t, f.p.sessions)
 	resumedID := fixtureReceive(t, ids)
-	// A restart-recovery turn runs read-only and refuses starting new callbacks.
-	if _, err := startBotCallback(t.Context(), f.rawBroker, resumedID, f.repo, "true"); brokerRefusalCode(err) != "bot_callback_restart_recovery_refused" {
-		t.Fatalf("restart-recovery turn callback got %v, want bot_callback_restart_recovery_refused", err)
+	recoveryCallback, err := startBotCallback(t.Context(), f, resumedID, t.TempDir(), "true")
+	if err != nil {
+		t.Fatalf("restart-recovery callback refused: %v", err)
 	}
 	resumedSession.reply <- app.PromptResult{FinalText: "Resumed after restart, waiting for callback"}
+	finishCallbackReview(t, f, ids, b.Key, recoveryCallback.Record.ID)
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 
 	x, err := f.h.store.Export(context.Background(), b.Key)

@@ -934,9 +934,9 @@ clawdline callback --title "CI is green on <sha>" --timeout 45m -- gh run watch 
 `callback <id 前 8 碼> finished: success (exit 0 after 6m) — run clawdline task show <id>`；`task show`
 印出它怎麼結束——exit status 與輸出的最後幾行——並關掉通知，跟 child 完全一樣。
 
-由 Bot 自己的 agent 在執行中的那一輪裡執行時，callback 改成 Bot 的工作：不會打字進任何 terminal，
-callback 顯示在 Bot 聊天室的工作列；指令結束時結果放進 Bot 的聊天室，並喚醒 Bot 跑一次審查回合。這一輪
-結束後再執行會回 `bot_turn_ended`。
+Bot 在任何進行中的回合，都可以在本機任何已存在的資料夾啟動 callback。callback 會顯示在 Bot 聊天室的工作列，
+回合結束後也會繼續執行。指令結束時，結果送回同一個 Bot 的聊天室，並喚醒它跑一次審查回合。
+如果請求綁定的回合已結束，會回傳 `bot_turn_ended`，因為該回合的身分已失效。
 
 保留登記回應中的 callback id。通知到達後，對該 id 執行一次 `task show`，依已結束的紀錄處理：成功才
 進行下一步整合或發佈；失敗先查 exit status 與輸出；逾時先確認停止前可能已執行的部分。結果不明的
@@ -953,7 +953,7 @@ callback 顯示在 Bot 聊天室的工作列；指令結束時結果放進 Bot �
   `failure`、結果不明，而且**不會**再跑一次。安全的話由你自己重新啟動。
 - 不確定有沒有啟動成功——CLI 連不到 daemon——就用 `--task-id <它印出的 id>` 重試：同一個 id 絕不會啟動
   兩次。
-- callback 不佔 child 名額。每個 Session 最多 8 個、每台機器 16 個；再多一個會被 `429 callback_capacity`
+- callback 不佔 child 名額。每個 Session 或 Bot 最多 8 個、每台機器 16 個；再多一個會被 `429 callback_capacity`
   拒絕並附 `retry_after`。派工不能自稱 `kind callback`（`bad_task`）。Windows 會回
   `501 no_callback_capability`。
 
