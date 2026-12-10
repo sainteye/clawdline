@@ -151,6 +151,7 @@ func (e *Error) Error() string { return e.Code + ": " + e.Detail }
 // The codes Error carries, besides release.Error's, which pass through.
 const (
 	CodeUpdateInProgress    = "update_in_progress"
+	CodeBotRestartBusy      = "bot_restart_busy"
 	CodeNotAReleaseInstall  = "not_a_release_install"
 	CodeNoService           = "not_installed_as_service"
 	CodeAlreadyCurrent      = "already_current"

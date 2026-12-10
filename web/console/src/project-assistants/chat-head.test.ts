@@ -41,3 +41,11 @@ test("other read modes still carry the turn's readings and background tasks", ()
   const result = nextChatHead(before, {mode: "history", head: head("t1")} as never)
   assert.deepEqual([result.context_usage, result.active_model, result.background_tasks], [usage, model, [{id: "x"}]])
 })
+
+test("a collection read keeps restart readiness only for the same Bot version and conversation fence", () => {
+  const before = head("", {resume_turn_id: "interrupted"})
+  assert.equal(nextChatHead(before, {mode: "permissions", head: head("")}).resume_turn_id, "interrupted")
+  assert.equal(nextChatHead(before, {mode: "permissions", head: head("", {bot_version: 2})}).resume_turn_id, undefined)
+  assert.equal(nextChatHead(before, {mode: "permissions", head: head("", {current_fence: {...fence, generation: 4}})}).resume_turn_id, undefined)
+  assert.equal(nextChatHead(before, {mode: "events", head: head("")}).resume_turn_id, undefined)
+})

@@ -25,8 +25,7 @@ type Request struct {
 	Version string
 	// Force installs Version even when it is not newer than the running one.
 	Force bool
-	// Auto is auto-apply's ask: it never installs a version that rolled
-	// back before.
+	// Auto defers if an active Bot turn cannot be resumed and skips prior rollbacks.
 	Auto bool
 }
 
@@ -36,6 +35,7 @@ type Plan struct {
 	From     string
 	Manifest release.Manifest
 	Service  install.ServiceFile
+	auto     bool
 	unlock   func()
 }
 
@@ -163,13 +163,13 @@ func (e Env) decide(ctx context.Context, from string, req Request) (*Plan, error
 	if _, err := m.Artifact(e.GOOS, e.GOARCH, release.KindDaemon); err != nil {
 		return nil, err
 	}
-	return &Plan{From: from, Manifest: m}, nil
+	return &Plan{From: from, Manifest: m, auto: req.Auto}, nil
 }
 
 // Execute downloads, checks, unpacks and smoke-runs the release, snapshots
 // the store, writes pending.json and starts the supervisor. Any failure
-// before pending.json is written leaves the running release untouched and
-// is recorded as failed. It releases the lock in every case.
+// before pending.json is written leaves the running release untouched.
+// Automatic deferrals return to idle. It releases the lock in every case.
 func (e Env) Execute(ctx context.Context, p *Plan) error {
 	defer p.Abandon()
 	m, from, to := p.Manifest, p.From, p.Manifest.Version
@@ -196,12 +196,23 @@ func (e Env) Execute(ctx context.Context, p *Plan) error {
 	if err != nil {
 		return failed(err, CodeDownloadFailed)
 	}
-	e.WaitForBotRestart(ctx)
+	deferForBot := func() error {
+		if err := e.record(contract.UpdateApplyStateIdle, from, to, nil, ""); err != nil {
+			return failed(err, CodeStateUnreadable)
+		}
+		return fail(CodeBotRestartBusy, "automatic update deferred until Bot work can finish or be resumed")
+	}
+	if ready := e.WaitForBotRestart(ctx); !ready && p.auto {
+		return deferForBot()
+	}
 	snapshot, err := e.Snapshot(from, to)
 	if err != nil {
 		return failed(err, CodeSnapshotFailed)
 	}
 	fromCommit, _ := buildOf(e.Layout, from)
+	if p.auto && !e.botRestartReady(ctx) {
+		return deferForBot()
+	}
 	pending := Pending{
 		From: from, To: to, FromCommit: fromCommit, ToCommit: m.Commit,
 		Deadline:    e.now().Add(PendingDeadlineSecondsLimit * time.Second),

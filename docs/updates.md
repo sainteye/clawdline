@@ -257,10 +257,13 @@ deploys also inspect running Bot turns immediately before the switch. The
 updater checks committed SQLite state and waits up to 15 seconds
 (`release.bot_restart_wait_seconds`) for those turns to finish or record a
 native session eligible for recovery. It names each running Bot and turn and
-whether its binding is saved for recovery or it may be interrupted. When the
-wait expires, the switch proceeds. This check is a snapshot. New work can be
-admitted until shutdown, and both daemon versions must support same-turn
-recovery for the planned switch to preserve an in-flight turn. The
+whether its binding is saved for recovery or it may be interrupted. An
+automatic release update waits for readiness before starting and checks again
+before handing off the restart. If readiness is still unconfirmed, it
+defers. An explicitly requested update can proceed after the bounded wait.
+These checks are snapshots. New work can be admitted until shutdown, and
+both daemon versions must support same-turn recovery for the planned switch
+to preserve an in-flight turn. The
 [Bot runtime](project-assistants-runtime.md#resuming-after-a-restart) describes
 how the next daemon handles a recorded or missing native session.
 

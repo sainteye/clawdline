@@ -55,7 +55,12 @@ func TestBotRestartWaitReadsTheCommittedBinding(t *testing.T) {
 			exec(`UPDATE project_assistant_bot_facts SET data=? WHERE collection='Bindings'`, encode(binding))
 		}
 	}}
-	env.WaitForBotRestart(ctx)
+	if env.botRestartReady(ctx) {
+		t.Fatal("a turn without a resumable binding should defer an automatic update")
+	}
+	if !env.WaitForBotRestart(ctx) || !env.botRestartReady(ctx) {
+		t.Fatal("the saved binding did not release the automatic update")
+	}
 	output := strings.Join(emitted, "\n")
 	if len(emitted) != 3 || !strings.Contains(output, "Waiting for running Bot turns") ||
 		!strings.Contains(output, key.BotID) || !strings.Contains(output, "native session saved for recovery") || strings.Contains(output, binding.NativeSessionID) {
@@ -67,9 +72,12 @@ func TestBotRestartWaitEndsAtItsDeadline(t *testing.T) {
 	var emitted []string
 	e := Env{BotRestartReport: func(line string) { emitted = append(emitted, line) }}
 	work := []projectassistantstore.RestartTurn{{BotID: "stalled", TurnID: "turn"}}
-	e.waitForBotRestart(t.Context(), func(ctx context.Context) ([]projectassistantstore.RestartTurn, error) {
+	ready := e.waitForBotRestart(t.Context(), func(ctx context.Context) ([]projectassistantstore.RestartTurn, error) {
 		return work, ctx.Err()
 	}, 10*time.Millisecond, time.Millisecond)
+	if ready {
+		t.Fatal("an expired wait should defer an automatic update")
+	}
 	if len(emitted) < 3 || !strings.Contains(emitted[len(emitted)-1], "may interrupt") || strings.Count(strings.Join(emitted, "\n"), "Waiting for running Bot turns") != 1 {
 		t.Fatalf("no bounded restart decision: %q", emitted)
 	}

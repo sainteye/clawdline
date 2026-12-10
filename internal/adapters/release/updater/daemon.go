@@ -225,6 +225,12 @@ func (d *Daemon) tryAutoApply(ctx context.Context, c Check, say bool) bool {
 		}
 		return true
 	}
+	if !d.Env.botRestartReady(ctx) {
+		if say {
+			d.logf("update %s is waiting: Bot restart readiness is unconfirmed", c.Latest.Version)
+		}
+		return true
+	}
 	if _, err := d.Start(ctx, Request{Version: c.Latest.Version, Auto: true}); err != nil {
 		d.logf("auto-update to %s not started: %v", c.Latest.Version, err)
 	}

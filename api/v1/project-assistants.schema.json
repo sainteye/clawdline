@@ -3122,6 +3122,10 @@
       "type": "object",
       "description": "One SQL snapshot. Only a successful snapshot-mode response may replace the replay cursor; other page heads never advance it.",
       "properties": {
+        "resume_turn_id": {
+          "type": "string",
+          "description": "Interrupted chat turn that passed the source's manual continuation preflight for this head."
+        },
         "engine_limit": {"$ref": "#/$defs/ProjectAssistantEngineLimit"},
         "active_model": {"$ref": "#/$defs/ProjectAssistantActiveModel"},
         "context_usage": {

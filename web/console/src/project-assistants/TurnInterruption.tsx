@@ -40,7 +40,22 @@ export function TurnInterruption({turn,w,onProgress}: {
   </div>
 }
 
-export function TurnResumeAction({w,canResume,onResume}: {
+export function RestartControls({w,queuedCount,queuePaused,resumeTurnID,showResume,canResume,onResume}: {
+  w: Words
+  queuedCount: number
+  queuePaused: boolean
+  resumeTurnID?: string
+  showResume: boolean
+  canResume: boolean
+  onResume: (turnID: string) => ReturnType<typeof resumeInterruptedTurn>
+}) {
+  if (showResume && resumeTurnID) {
+    return <TurnResumeAction key={resumeTurnID} w={w} canResume={canResume} onResume={()=>onResume(resumeTurnID)}/>
+  }
+  return queuePaused ? <p className="pa-turn pa-restart-state" role="status">{w.queuePausedUnknown.replace("{count}",String(queuedCount))}</p> : null
+}
+
+function TurnResumeAction({w,canResume,onResume}: {
   w: Words
   canResume: boolean
   onResume: () => ReturnType<typeof resumeInterruptedTurn>

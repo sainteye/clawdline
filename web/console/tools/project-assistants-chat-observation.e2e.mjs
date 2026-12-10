@@ -158,9 +158,15 @@ try{
     await evaluate(sessionId,'window.chatObservation.visibility("visible")')
     await evaluate(sessionId,"[...document.querySelectorAll('[data-bot-key]')].find(row=>row.innerText.includes('Synthetic Bot')).click()")
     const notice=".pa-turn-review",button=notice+" button"
-    await until(sessionId,`document.querySelector('${button}')?.innerText==='繼續上一輪'`)
-    assert.equal(await evaluate(sessionId,`document.querySelectorAll('${button}').length`),1)
-    assert.ok(await evaluate(sessionId,`document.querySelector('${button}').getBoundingClientRect().height>=44`))
+    await until(sessionId,"document.body.innerText.includes('工作在重啟時中斷')")
+    if(verified){
+      await until(sessionId,`document.querySelector('${button}')?.innerText==='繼續上一輪'`)
+      assert.equal(await evaluate(sessionId,`document.querySelectorAll('${button}').length`),1)
+      assert.ok(await evaluate(sessionId,`document.querySelector('${button}').getBoundingClientRect().height>=44`))
+    }else{
+      assert.equal(await evaluate(sessionId,`document.querySelectorAll('${button}').length`),0)
+      assert.ok(await evaluate(sessionId,"document.body.innerText.includes('已收到的 1 則訊息暫停處理')"))
+    }
     await evaluate(sessionId,"document.querySelector('.pa-composer textarea').focus()")
     await send("Input.insertText",{text:"Keep this draft"},sessionId)
     await capture(sessionId,"before-resume")
@@ -176,21 +182,20 @@ try{
       await until(sessionId,showsReplyTo("Check a synthetic fact."))
       await until(sessionId,`!document.querySelector('${notice}')`)
       assert.ok(await evaluate(sessionId,`[...document.querySelectorAll('.pa-message:not(.pa-mine) .pa-message-bubble')].findIndex(b=>b.innerText.includes('Continue from the verified conversation'))<[...document.querySelectorAll('.pa-message:not(.pa-mine) .pa-message-bubble')].findIndex(b=>b.innerText.includes('Check a synthetic fact.'))`))
-    }else{
-      await evaluate(sessionId,`document.querySelector('${button}').click()`)
-      await until(sessionId,`document.querySelector('${notice}')?.innerText.includes('目前無法接回原回合')`)
     }
     const writes=traffic.filter(p=>p.word==="project-assistants.send")
-    assert.equal(writes.length,1)
-    assert.equal(writes[0].resume,"original")
-    assert.equal(writes[0].text,undefined)
+    assert.equal(writes.length,verified?1:0)
+    if(verified){
+      assert.equal(writes[0].resume,"original")
+      assert.equal(writes[0].text,undefined)
+    }
     assert.equal(await evaluate(sessionId,"document.querySelector('.pa-composer textarea').value"),"Keep this draft")
     assert.equal(await evaluate(sessionId,"document.querySelectorAll('.pa-message.pa-mine').length"),1)
     await capture(sessionId,"after-resume")
     results.push({scenario,writes:writes.length,userMessages:1,draftPreserved:true})
   }else if(scenario==="restart-held-mobile"){
     await evaluate(sessionId,"[...document.querySelectorAll('[data-bot-key]')].find(row=>row.innerText.includes('Synthetic Bot')).click()")
-    await until(sessionId,"document.body.innerText.includes('上一輪已暫停')")
+    await until(sessionId,"document.body.innerText.includes('工作在重啟時中斷')")
     await evaluate(sessionId,"document.querySelector('.pa-composer textarea').focus()")
     const followup="Synthetic restart follow-up"
     await send("Input.insertText",{text:followup},sessionId)
@@ -211,7 +216,7 @@ try{
     await evaluate(sessionId,"[...document.querySelectorAll('[data-bot-key]')].find(row=>row.innerText.includes('Synthetic Bot')).click()")
     await until(sessionId,"!!document.querySelector('.pa-exchange-entry[data-failed]')")
     const chat=await capture(sessionId,"interrupted-exchange")
-    assert.match(chat.text,mobile?/上一輪已暫停/:/Previous turn paused/)
+    assert.match(chat.text,mobile?/工作在重啟時中斷/:/Work interrupted by restart/)
     assert.doesNotMatch(chat.text,/pa_execution_effect_unknown|Clawdline 重新啟動時|paused during a Clawdline restart/)
     assert.doesNotMatch(chat.text,/不確定有沒有成功/)
     await evaluate(sessionId,"document.querySelector('.pa-exchange-entry[data-failed]').click()")

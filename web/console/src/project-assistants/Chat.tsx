@@ -85,7 +85,7 @@ import { ChatJump, followAfterResize, useUnseen } from "./ChatJump"
 import { ThreadBrief } from "./ThreadBrief"
 import { ThreadLiveProgress } from "./ThreadProgress"
 import { botWorkspaceName, providerSetupFailure, readOnlyReason, settingsReadOnlyReason } from "./source-errors"
-import { TurnInterruption, TurnResumeAction } from "./TurnInterruption"
+import { RestartControls, TurnInterruption } from "./TurnInterruption"
 import { RuleList } from "./RuleList"
 import { BotManage } from "./BotManage"
 import { ProjectMark } from "./ProjectMark"
@@ -647,9 +647,10 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       {restartNotice&&!restartNotice.notice?.cause&&<p className="pa-turn pa-restart-state" role="status">
         {w.restartRestoring}{restartWaitingCount>0&&` · ${w.restartQueueKept.replace("{count}",String(restartWaitingCount))}`}
       </p>}
-      {!thread&&!restartNotice&&!reconnecting&&restartInterruption&&<TurnResumeAction key={restartInterruption.id} w={w}
+      <RestartControls w={w} queuedCount={queuedCount} queuePaused={queuePaused}
+        resumeTurnID={head?.resume_turn_id} showResume={!thread&&!restartNotice&&!reconnecting&&head?.resume_turn_id===restartInterruption?.id}
         canResume={enabled&&!activeTurn&&!call.active&&!editingHandoff&&!handoff.busy&&!handoff.error&&handoff.card?.state!=="draft"}
-        onResume={()=>resumeInterruptedTurn({source,botKey:key,mutate,valid,refresh},restartInterruption.id)}/>}
+        onResume={turnID=>resumeInterruptedTurn({source,botKey:key,mutate,valid,refresh},turnID)}/>
       {!heldSend&&unknown&&<p role="status">{w.unknown}</p>}
       {heldSend&&isBotCallSend(heldSend.intent.command.idempotency_key)&&<p role="status">{w.unknown} <button type="button" onClick={leaveUnreadable}>{w.writeNewMessage}</button></p>}
       {view.heldOutcomes.problem(draftKey)==="unreadable"&&<p role="alert">{w.heldUnreadable} <button type="button" onClick={leaveUnreadable}>{w.writeNewMessage}</button></p>}

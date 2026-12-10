@@ -151,6 +151,11 @@ function validateSnapshotTail(s:W.ProjectAssistantReadSnapshot,scope:ReadScope,h
   }
 }
 
+function validQueueHead(h: W.ProjectAssistantReadViewHead): boolean {
+  return (h.queued_turn_count===undefined||integer(h.queued_turn_count))&&
+    (h.resume_turn_id===undefined||text(h.resume_turn_id)&&h.unknown_turn_count===1&&!h.conversation.active_turn_id)
+}
+
 export function readView(answer:W.ProjectAssistantReadViewResponse,q:W.ProjectAssistantReadViewRequest,scope:ReadScope):W.ProjectAssistantReadViewResponse {
   readViewRequest(q)
   if(q.key.machine_id!==scope.key.machine_id||q.key.bot_id!==scope.key.bot_id||q.conversation_id!==scope.conversation_id)throw failure("pa_scope_denied")
@@ -168,7 +173,7 @@ export function readView(answer:W.ProjectAssistantReadViewResponse,q:W.ProjectAs
     (context.live?context.turn_id!==c.active_turn_id:!!c.active_turn_id)||!integer(context.used_tokens)||!integer(context.window_tokens,1)))throw failure("pa_invalid")
   const model=h.active_model
   if(model!==undefined&&(!object(model)||!c.active_turn_id||model.turn_id!==c.active_turn_id||!text(model.name)))throw failure("pa_invalid")
-  if(h.queued_turn_count!==undefined&&!integer(h.queued_turn_count))throw failure("pa_invalid")
+  if(!validQueueHead(h))throw failure("pa_invalid")
   if(h.background_tasks!==undefined){
     if(!Array.isArray(h.background_tasks)||h.background_tasks.length>100)throw failure("pa_invalid")
     const ids=new Set<string>()

@@ -167,9 +167,9 @@ export function queueAhead(messageID: string, turns: readonly QueueTurn[]): numb
   return index < 0 ? 0 : turns.slice(0,index).filter(t=>activeQueueState(t.state)).length
 }
 /** The waiting label of a queued message, with how much runs before it. */
-export function queuedLabel(messageID:string, turns:readonly QueueTurn[], paused:boolean, w:{queued:string;queuePaused:string;queuedAhead:string}):string {
+export function queuedLabel(messageID:string, turns:readonly QueueTurn[], w:{queued:string;queuedAhead:string}):string {
   const ahead=queueAhead(messageID,turns)
-  return (paused?w.queuePaused:w.queued)+(ahead>0?" · "+w.queuedAhead.replace("{count}",String(ahead)):"")
+  return w.queued+(ahead>0?" · "+w.queuedAhead.replace("{count}",String(ahead)):"")
 }
 export function queuedAttachments(message:W.ProjectAssistantMessage, pictureCount:string):string {
   const files=message.files?.map(file=>file.name).join(" · ")

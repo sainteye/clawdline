@@ -14,6 +14,7 @@ export function nextChatHead(before: W.ProjectAssistantReadViewHead | null | und
   const sameTurn = !!before && sameFence(head.current_fence, before.current_fence) && turn === before.conversation.active_turn_id
   if (page.mode !== "snapshot" && page.mode !== "events") {
     return {...head, background_tasks: before?.background_tasks,
+      resume_turn_id: sameTurn && head.bot_version === before?.bot_version ? before.resume_turn_id : undefined,
       context_usage: sameTurn ? before!.context_usage : undefined, active_model: sameTurn ? before!.active_model : undefined}
   }
   if (!sameTurn || !turn || head.context_usage || head.active_model) return head

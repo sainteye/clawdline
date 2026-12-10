@@ -165,6 +165,11 @@ func (ar *attemptRunner) finishWithContextLocked(ctx context.Context, a *runtime
 func (ar *attemptRunner) collectFinishMessages(a *runtimeActor, bot pa.Bot, export Export, t pa.Turn, state pa.TurnState, text string) ([]pa.Message, bool, error) {
 	var messages []pa.Message
 	silentRoutine := false
+	if t.Failure != nil && t.Failure.Field == pa.RoutineRestartInterrupted {
+		messages = append(messages, pa.Message{ID: "routine-interrupted-" + t.ID, Fence: t.Fence, TurnID: t.ID, Kind: pa.NoticeMessage, At: ar.o.Clock(),
+			Text:   "A restart interrupted the scheduled task. Its result could not be confirmed.",
+			Notice: &pa.NoticeRef{Key: pa.RoutineRestartInterrupted}})
+	}
 	if state == pa.TurnSucceeded && (t.Origin != pa.BotRequestOrigin || t.ExchangeSupplement) {
 		var explicit []string
 		for _, m := range export.Messages {
@@ -309,7 +314,13 @@ func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, 
 	} else if state == pa.TurnSucceeded && t.Origin != pa.CompactOrigin && bot.EngineLimit != nil && bot.EngineLimit.Agent == turnAgent(bot, export, t) {
 		bot.EngineLimit = nil
 	}
-	if t, err = t.Finish(state, ar.finishFailure(a, t, state, cause)); err != nil {
+	failure := ar.finishFailure(a, t, state, cause)
+	chatState := state
+	if failure != nil && failure.Field == pa.RoutineRestartInterrupted {
+		// The process is closed. The routine and its receipt still own the unknown effect.
+		chatState = pa.TurnFailed
+	}
+	if t, err = t.Finish(chatState, failure); err != nil {
 		return err
 	}
 	if c.ActiveTurnID == t.ID {
@@ -398,8 +409,13 @@ func (ar *attemptRunner) finishFailure(a *runtimeActor, t pa.Turn, state pa.Turn
 	if state == pa.TurnUnknown {
 		retained := ar.pool.actorRetained(a)
 		field = ar.pool.unknownField()
-		if field == RestartField && restartOrigin(t) && !retained && a.sessionState.handle() == nil && !a.sessionState.isOpening() && !wasSteering {
-			field = RestartConfirmedField
+		if field == RestartField && !retained && a.sessionState.handle() == nil && !a.sessionState.isOpening() && !wasSteering {
+			switch {
+			case t.RoutineRunID != "" && t.StartedAt != nil:
+				return &pa.Failure{Code: pa.ExecutionEffectUnknown, Field: pa.RoutineRestartInterrupted}
+			case restartOrigin(t):
+				field = RestartConfirmedField
+			}
 		}
 	}
 	// Preserve a planned restart's recovery marker. Other interruptions

@@ -352,6 +352,14 @@ type runtimeFacade struct{ h *Host }
 
 var _ app.SessionResetter = runtimeFacade{}
 
+func (f runtimeFacade) RestartResumeTurn(ctx context.Context, head app.ReadViewHead) string {
+	r, err := f.h.runtime()
+	if err != nil {
+		return ""
+	}
+	return r.RestartResumeTurn(ctx, head)
+}
+
 func (f runtimeFacade) Submit(ctx context.Context, q app.Submission) (pa.Receipt, error) {
 	r, e := f.h.runtime()
 	if e != nil {

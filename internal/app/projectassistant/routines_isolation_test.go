@@ -101,18 +101,23 @@ func newRoutineIsolationFixture(t *testing.T) *routineIsolationFixture {
 	if _, err = f.s.Commit(context.Background(), app.Mutation{Command: routineIsolationCommand(f.b.Key, pa.CreateOperation, "create"), Bot: &f.b, Conversation: &c, Receipt: pa.Receipt{ID: "create", State: pa.EffectDelivered}}); err != nil {
 		t.Fatal(err)
 	}
-	f.r, err = app.NewRuntime(app.RuntimeOptions{Repository: f.s, Memory: f.s, WorkBridge: routineIsolationBridge{}, ProjectResolver: routineIsolationResolver{f.b.Project}, Provider: f.p, Clock: func() time.Time { return f.now }, ID: func() string { return fmt.Sprintf("generated-%d", f.seq.Add(1)) }, Authorize: func(context.Context, pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
-		return pa.FeatureState{Enabled: true}, f.source(), nil
-	}, Limits: app.RuntimeLimits{MaxBots: 1, CleanupTimeout: time.Second}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.r = f.newRuntime(t)
 	t.Cleanup(func() {
 		if err := f.r.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
 	return f
+}
+func (f *routineIsolationFixture) newRuntime(t *testing.T) *app.Engine {
+	t.Helper()
+	r, err := app.NewRuntime(app.RuntimeOptions{Repository: f.s, Memory: f.s, WorkBridge: routineIsolationBridge{}, ProjectResolver: routineIsolationResolver{f.b.Project}, Provider: f.p, Clock: func() time.Time { return f.now }, ID: func() string { return fmt.Sprintf("generated-%d", f.seq.Add(1)) }, Authorize: func(context.Context, pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
+		return pa.FeatureState{Enabled: true}, f.source(), nil
+	}, Limits: app.RuntimeLimits{MaxBots: 1, CleanupTimeout: time.Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 func (f *routineIsolationFixture) source() pa.SourceStatus {
 	return pa.SourceStatus{MachineID: f.b.Key.MachineID, State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive}
@@ -196,6 +201,61 @@ func (f *routineIsolationFixture) main(t *testing.T) {
 	s.reply <- app.PromptResult{FinalText: "Main before"}
 	f.idle(t)
 }
+func TestAClosedRoutineDoesNotHoldAcceptedChatAfterRestart(t *testing.T) {
+	f := newRoutineIsolationFixture(t)
+	f.main(t)
+	f.schedule(t, "interrupted", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
+	f.tick(t)
+	routine := f.receive(t)
+	f.submit(t, "accepted-before-restart")
+	before := f.export(t)
+	queued := before.Messages[len(before.Messages)-1]
+	if queued.Kind != pa.UserMessage || queued.Text != "accepted-before-restart" {
+		t.Fatalf("the queued message was not admitted: %+v", queued)
+	}
+	if err := f.r.CloseForRestart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.r = f.newRuntime(t)
+	if err := f.r.Recover(t.Context(), f.b.Key); err != nil {
+		t.Fatal(err)
+	}
+	after := f.export(t)
+	if len(after.RoutineRuns) != 1 || after.RoutineRuns[0].State != pa.TurnUnknown || after.RoutineRuns[0].Published {
+		t.Fatalf("interrupted routine outcome was changed: %+v", after.RoutineRuns)
+	}
+	notices := 0
+	for _, message := range after.Messages {
+		if message.Kind == pa.NoticeMessage && message.TurnID == routine.prompt.Turn.ID &&
+			message.Notice != nil && message.Notice.Key == pa.RoutineRestartInterrupted {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("interrupted routine notices = %d, want one", notices)
+	}
+	select {
+	case resumed := <-f.p.sent:
+		if resumed.prompt.Turn.ID != queued.TurnID || resumed.open.Binding.SessionSlot != "" || !resumed.open.Resume {
+			t.Fatalf("restart replayed the routine or changed the admitted chat: %+v", resumed.prompt.Turn)
+		}
+		resumed.reply <- app.PromptResult{FinalText: "Answered the original queued message"}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the closed routine still blocked the original accepted message")
+	}
+	f.idle(t)
+	f.tick(t)
+	if len(f.p.sent) != 0 {
+		t.Fatal("the interrupted schedule was sent again")
+	}
+	var effect pa.EffectState
+	err := f.db.QueryRowContext(t.Context(), `SELECT json_extract(CAST(data AS TEXT), '$.state') FROM project_assistant_receipts
+		WHERE machine=? AND bot=? AND operation='send' AND command_key=?`, f.b.Key.MachineID, f.b.Key.BotID, "runtime-finish-"+routine.prompt.Turn.ID).Scan(&effect)
+	if err != nil || effect != pa.EffectUnknown {
+		t.Fatalf("interrupted routine receipt = %q, %v", effect, err)
+	}
+}
+
 func (f *routineIsolationFixture) exhausted(t *testing.T) pa.Routine {
 	t.Helper()
 	// This was valid at save time. After leap day 2096, the next leap day is

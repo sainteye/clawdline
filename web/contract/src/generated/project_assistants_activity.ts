@@ -683,6 +683,12 @@ export interface ProjectAssistantReadViewHead {
   queued_turn_count?: number
 
   /**
+   * Interrupted chat turn that passed the source's manual continuation preflight
+   * for this head.
+   */
+  resume_turn_id?: string
+
+  /**
    * Latest current-fence trace groups; full text is fetched by reference.
    */
   trace_category_count: number

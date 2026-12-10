@@ -56,7 +56,7 @@ func readViewAuthority(ctx context.Context, s *Service, key pa.BotKey) (Authorit
 }
 
 // View is additive: missing composition refuses only this new projection.
-// No Runtime, provider or aggregate Export is used for read initialization.
+// Only an interrupted, idle chat with write access probes continuation readiness.
 func (s *Service) View(ctx context.Context, q pa.ReadViewRequest) (ReadViewResult, error) {
 	if err := pa.CheckReadViewRequest(q); err != nil {
 		return ReadViewResult{}, err
@@ -107,6 +107,14 @@ func (s *Service) View(ctx context.Context, q pa.ReadViewRequest) (ReadViewResul
 	}
 	if view.Snapshot != nil && (view.Snapshot.Bot.Key != q.Key || view.Snapshot.Bot.Project != h.Project || view.Snapshot.Bot.ConversationID != q.ConversationID) {
 		return ReadViewResult{}, serviceFailure(pa.ScopeDenied, "view_snapshot_identity")
+	}
+	if a.Source.Writable && a.Feature.CheckWrite() == nil && h.UnknownTurnCount == 1 && h.Conversation.ActiveTurnID == "" &&
+		(q.Mode == pa.ReadViewSnapshot || q.Mode == pa.ReadViewEvents) {
+		if resume, ok := s.opts.Runtime.(interface {
+			RestartResumeTurn(context.Context, ReadViewHead) string
+		}); ok {
+			view.Head.ResumeTurnID = resume.RestartResumeTurn(ctx, h)
+		}
 	}
 	recheck := botreadtrace.Measure(ctx, "view_revalidate")
 	err = check(ctx)

@@ -17,18 +17,41 @@ import (
 // BotRestartWaitSecondsLimit bounds the wait at the point of replacement.
 const BotRestartWaitSecondsLimit = 15
 
-// WaitForBotRestart reads only durable Bot state and works across daemon
-// versions. It reports once while waiting and once at the restart decision.
-func (e Env) WaitForBotRestart(ctx context.Context) {
+func (e Env) openBotRestartDB() (*sql.DB, error) {
 	path := filepath.Join(e.StateDir, StoreFile)
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return // a first installation has no Bot state
+		return nil, nil // a first installation has no Bot state
+	} else if err != nil {
+		return nil, err
 	}
 	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro"}
-	db, err := sql.Open("sqlite", u.String())
+	return sql.Open("sqlite", u.String())
+}
+
+func restartReady(work []projectassistantstore.RestartTurn, err error) bool {
+	return err == nil && !slices.ContainsFunc(work, func(t projectassistantstore.RestartTurn) bool { return !t.CanResume })
+}
+
+func (e Env) botRestartReady(ctx context.Context) bool {
+	db, err := e.openBotRestartDB()
+	if err != nil || db == nil {
+		return err == nil
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(ctx, BotRestartWaitSecondsLimit*time.Second)
+	defer cancel()
+	return restartReady(projectassistantstore.New(db).ActiveRestartTurns(ctx))
+}
+
+// WaitForBotRestart reports whether an automatic update can proceed.
+// Manual updates still report the result of the bounded wait.
+func (e Env) WaitForBotRestart(ctx context.Context) bool {
+	db, err := e.openBotRestartDB()
 	if err != nil {
 		e.reportBotRestart(nil, false, err)
-		return
+	}
+	if db == nil || err != nil {
+		return err == nil
 	}
 	defer db.Close()
 	read := projectassistantstore.New(db).ActiveRestartTurns
@@ -36,10 +59,10 @@ func (e Env) WaitForBotRestart(ctx context.Context) {
 	if interval <= 0 {
 		interval = time.Second
 	}
-	e.waitForBotRestart(ctx, read, BotRestartWaitSecondsLimit*time.Second, interval)
+	return e.waitForBotRestart(ctx, read, BotRestartWaitSecondsLimit*time.Second, interval)
 }
 
-func (e Env) waitForBotRestart(ctx context.Context, read func(context.Context) ([]projectassistantstore.RestartTurn, error), wait, interval time.Duration) {
+func (e Env) waitForBotRestart(ctx context.Context, read func(context.Context) ([]projectassistantstore.RestartTurn, error), wait, interval time.Duration) bool {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	tick := time.NewTicker(interval)
@@ -49,11 +72,11 @@ func (e Env) waitForBotRestart(ctx context.Context, read func(context.Context) (
 	reported := false
 	for {
 		work, err := read(ctx)
-		if err == nil && !slices.ContainsFunc(work, func(t projectassistantstore.RestartTurn) bool { return !t.CanResume }) {
+		if restartReady(work, err) {
 			if reported || len(work) > 0 {
 				e.reportBotRestart(work, false, nil)
 			}
-			return
+			return true
 		}
 		if !reported {
 			e.reportBotRestart(work, true, err)
@@ -66,7 +89,7 @@ func (e Env) waitForBotRestart(ctx context.Context, read func(context.Context) (
 		select {
 		case <-ctx.Done():
 			e.reportBotRestart(last, false, lastErr)
-			return
+			return false
 		case <-tick.C:
 		}
 	}

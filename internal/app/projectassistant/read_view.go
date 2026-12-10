@@ -43,6 +43,7 @@ type ReadViewHead struct {
 	EngineLimit            *pa.EngineLimit
 	ContextUsage           *ReadContextUsage
 	ActiveModel            *ReadActiveModel
+	ResumeTurnID           string
 	BackgroundTasks        []pa.BackgroundTaskSummary
 	Key                    pa.BotKey
 	Project                pa.ProjectScope

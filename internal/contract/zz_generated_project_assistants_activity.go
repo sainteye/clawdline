@@ -544,6 +544,10 @@ type ProjectAssistantReadViewHead struct {
 	// prefix.
 	QueuedTurnCount int64 `json:"queued_turn_count,omitempty"`
 
+	// Interrupted chat turn that passed the source's manual continuation preflight for
+	// this head.
+	ResumeTurnID string `json:"resume_turn_id,omitempty"`
+
 	// Latest current-fence trace groups; full text is fetched by reference.
 	TraceCategoryCount int64 `json:"trace_category_count"`
 

@@ -4,6 +4,7 @@ import "strings"
 
 const RestartContinuationPrefix = "runtime-resume-"
 const RestartResumedField = "restart_resumed"
+const RoutineRestartInterrupted = "routine_restart_interrupted"
 const SteerUnknownField = "steer_unknown"
 
 // MaxTurnRestartAttempts bounds automatic recovery of one logical turn.

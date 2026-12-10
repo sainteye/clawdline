@@ -150,36 +150,81 @@ func submitManualResume(ctx context.Context, runtime Runtime, a Authority, c pa.
 
 func (sc *submissionCoordinator) admitManualResume(ctx context.Context, a *runtimeActor, pending []pa.Turn, sourceID string) error {
 	t, ok := restartSource(pending)
-	if !ok || t.ID != sourceID || a.turnID != "" || a.sessionState.handle() != nil || a.sessionState.isOpening() {
-		return runtimeFailure(pa.ResumeUnsupported, "restart_source")
-	}
-	if !restartOrigin(t) || !pa.DirectUserTurn(t) || t.StartedAt == nil ||
-		len(t.Attempts) > 0 && t.Attempts[len(t.Attempts)-1].AnswerObserved {
+	if !ok || t.ID != sourceID || !manualRestartIdle(a) || !manualRestartOrigin(t) {
 		return runtimeFailure(pa.ResumeUnsupported, "restart_source")
 	}
 	x, err := sc.o.Repository.Export(ctx, a.key)
 	if err != nil {
 		return err
 	}
+	return checkManualRestartHistory(ctx, sc.o, x, t)
+}
+
+func manualRestartIdle(a *runtimeActor) bool {
+	return a.turnID == "" && a.sessionState.handle() == nil && !a.sessionState.isOpening()
+}
+
+func manualRestartOrigin(t pa.Turn) bool {
+	return restartOrigin(t) && pa.DirectUserTurn(t) && t.StartedAt != nil &&
+		(len(t.Attempts) == 0 || !t.Attempts[len(t.Attempts)-1].AnswerObserved)
+}
+
+func checkManualRestartHistory(ctx context.Context, o *RuntimeOptions, x Export, t pa.Turn) error {
 	if interruptedPermission(t, x.Permissions) || openRestartTool(x, t) {
 		return runtimeFailure(pa.ResumeUnsupported, "restart_effect")
 	}
-	if card, err := handoffForTurn(ctx, sc.o.Handoffs, t); err != nil {
+	if card, err := handoffForTurn(ctx, o.Handoffs, t); err != nil {
 		return err
 	} else if card != nil {
 		return runtimeFailure(pa.ResumeUnsupported, "restart_source")
 	}
-	binding, err := sc.o.Repository.Binding(ctx, a.key, t.Fence.BindingID)
+	binding, err := o.Repository.Binding(ctx, t.Fence.Key, t.Fence.BindingID)
 	if err != nil {
 		if pa.Code(err) == pa.NotFound {
 			return runtimeFailure(pa.ResumeUnsupported, "restart_history")
 		}
 		return err
 	}
-	if !matchesRestartBinding(x, sourceID, binding) {
+	if !matchesRestartBinding(x, t.ID, binding) {
 		return runtimeFailure(pa.ResumeUnsupported, "restart_history")
 	}
-	return checkNativeHistory(ctx, sc.o.NativeHistory, binding)
+	return checkNativeHistory(ctx, o.NativeHistory, binding)
+}
+
+// RestartResumeTurn advertises manual recovery for the read view's exact head.
+// This read does not acquire a worker or start an agent. Admission checks again.
+func (r *Engine) RestartResumeTurn(ctx context.Context, h ReadViewHead) string {
+	r.mu.Lock()
+	a := r.actors[h.Key]
+	blocked := r.closed || r.disabled[pa.ProjectSelection{MachineID: h.Project.MachineID, ProjectID: h.Project.ProjectID}] ||
+		a != nil && (a.owner.isRetained() || a.owner.processOwned || a.maintenance)
+	r.mu.Unlock()
+	if blocked {
+		return ""
+	}
+	pending, err := r.o.Repository.PendingTurns(ctx, h.Key)
+	if err != nil {
+		return ""
+	}
+	t, ok := restartSource(pending)
+	if !ok || !manualRestartOrigin(t) {
+		return ""
+	}
+	for _, other := range pending {
+		if pa.RestartSourceTurn(other) == t.ID {
+			return ""
+		}
+	}
+	x, err := r.o.Repository.Export(ctx, h.Key)
+	if err != nil || x.Bot.Version != h.BotVersion || currentFence(x.Bot, x.Conversation) != h.CurrentFence ||
+		checkManualRestartHistory(ctx, &r.o, x, t) != nil {
+		return ""
+	}
+	caps, err := r.o.Provider.Capabilities(ctx, x.Bot)
+	if err != nil || !caps.Resume || pa.CheckExecutionCapabilities(caps, h.CurrentFence) != nil {
+		return ""
+	}
+	return t.ID
 }
 
 // ResumeInterrupted admits one continuation ahead of the queue. The old

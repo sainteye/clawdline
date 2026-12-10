@@ -181,8 +181,8 @@ export function ChatQueue({queued,turns,queue,actions,thread,source,view,steerin
     const editor=editable&&queueEditor&&queueEditor.turnID===queuedTurn.id&&queueEditor.editID===hold?queueEditor:null
     return <div className="pa-queued" role="listitem" data-editing={editor?true:undefined} data-steering={steering||undefined} key={message.id} aria-busy={pending||steering?true:undefined}>
       <div className="pa-queued-content">
-        <span className="pa-queued-preview"><span className="pa-queued-label">{queuedLabel(message.id,turns,paused,w)} · </span><QueuedText message={message} mentions={mentions} w={w}/></span>
-        <small className="pa-queued-reason" role={steering?"status":undefined}>{steering?q.steering:steerFallbackReason(steerFallback(queuedTurn),w)}</small>
+        <span className="pa-queued-preview"><span className="pa-queued-label">{queuedLabel(message.id,turns,w)} · </span><QueuedText message={message} mentions={mentions} w={w}/></span>
+        {(steering||!paused)&&<small className="pa-queued-reason" role={steering?"status":undefined}>{steering?q.steering:steerFallbackReason(steerFallback(queuedTurn),w)}</small>}
         {editor&&<textarea className="pa-queued-editor" ref={queue.input} rows={1} cols={1}
           aria-label={w.editQueued} aria-description={w.queueHeld} value={decodeBotMentions(editor.text).display} disabled={!enabled||editBusy}
           onChange={event=>setEditor({...editor,text:encodeBotMentions(event.target.value,decodeBotMentions(editor.text).picks)})}/>}

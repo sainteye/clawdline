@@ -81,8 +81,7 @@ type ServiceOptions struct {
 	ID        func() string
 }
 
-// Service has no startup side effects. Configuration, history, memory and
-// projection operations never call Runtime or initialize a provider process.
+// Service has no startup side effects. Reads never start a provider session.
 type Service struct {
 	opts     ServiceOptions
 	reader   ReaderRepository

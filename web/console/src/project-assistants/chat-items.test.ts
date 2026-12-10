@@ -149,9 +149,9 @@ test("a live event places the releasing message where the daemon runs it",()=>{
   assert.deepEqual(placeTurn(held,t("plain","user")).map(x=>x.id),["earlier","report","reply","plain"])
   const running={...t("report","host_notice"),state:"running"} as W.ProjectAssistantReadTurnSummary
   assert.deepEqual(placeTurn(held,running).map(x=>x.id),["earlier","report","reply"],"a known turn keeps its place")
-  const words={queued:"Waiting",queuePaused:"Paused",queuedAhead:"{count} ahead"}
-  assert.equal(queuedLabel("reply",held,false,words),"Waiting · 2 ahead")
-  assert.equal(queuedLabel("earlier",held,true,words),"Paused")
+  const words={queued:"Waiting",queuedAhead:"{count} ahead"}
+  assert.equal(queuedLabel("reply",held,words),"Waiting · 2 ahead")
+  assert.equal(queuedLabel("earlier",held,words),"Waiting")
 })
 
 test("a work review turn belongs to the card that absorbed its notice",()=>{
