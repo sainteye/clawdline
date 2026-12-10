@@ -82,6 +82,7 @@ export interface ProjectAssistantBot {
   conversation_id: string
   created_at: string
   created_by?: ProjectAssistantBotKey
+  engine_limit?: ProjectAssistantEngineLimit
   extensions?: ProjectAssistantExtensionSelection
 
   /**
@@ -577,6 +578,21 @@ export type ProjectAssistantEffectState =
 
 export const ProjectAssistantEffectStateValues: readonly ProjectAssistantEffectState[] = ["accepted", "executing", "unknown", "delivered", "observed", "read", "failed"] as const
 
+/**
+ * The Bot's last observed terminal engine quota or rate limit.
+ */
+export interface ProjectAssistantEngineLimit {
+  agent: ProjectAssistantAgent
+  code: ProjectAssistantEngineLimitCode
+  reset_at?: string
+}
+
+export type ProjectAssistantEngineLimitCode =
+    "engine_quota_exhausted"
+  | "engine_rate_limited"
+
+export const ProjectAssistantEngineLimitCodeValues: readonly ProjectAssistantEngineLimitCode[] = ["engine_quota_exhausted", "engine_rate_limited"] as const
+
 export type ProjectAssistantErrorCode =
     "pa_invalid"
   | "pa_disabled"
@@ -612,8 +628,10 @@ export type ProjectAssistantErrorCode =
   | "resume_forbidden_after_forget"
   | "resume_unsupported"
   | "execution_effect_unknown"
+  | "engine_quota_exhausted"
+  | "engine_rate_limited"
 
-export const ProjectAssistantErrorCodeValues: readonly ProjectAssistantErrorCode[] = ["pa_invalid", "pa_disabled", "pa_read_only", "pa_not_found", "pa_offline", "pa_unsupported", "pa_unpaired", "pa_revoked", "pa_stale_generation", "pa_stale_version", "pa_idempotency_conflict", "pa_capacity_full", "pa_outcome_unknown", "pa_expired", "pa_scope_denied", "pa_context_stale", "pa_work_still_executing", "pa_cursor_expired", "pa_declined", "cli_not_installed", "adapter_not_found", "adapter_inventory_unknown", "provider_version_unsupported", "auth_required", "auth_probe_unknown", "auth_rejected", "auth_unavailable_in_isolated_runtime", "sandbox_unavailable", "read_only_unverified", "scope_expansion_denied", "memory_isolation_unverified", "resume_forbidden_after_forget", "resume_unsupported", "execution_effect_unknown"] as const
+export const ProjectAssistantErrorCodeValues: readonly ProjectAssistantErrorCode[] = ["pa_invalid", "pa_disabled", "pa_read_only", "pa_not_found", "pa_offline", "pa_unsupported", "pa_unpaired", "pa_revoked", "pa_stale_generation", "pa_stale_version", "pa_idempotency_conflict", "pa_capacity_full", "pa_outcome_unknown", "pa_expired", "pa_scope_denied", "pa_context_stale", "pa_work_still_executing", "pa_cursor_expired", "pa_declined", "cli_not_installed", "adapter_not_found", "adapter_inventory_unknown", "provider_version_unsupported", "auth_required", "auth_probe_unknown", "auth_rejected", "auth_unavailable_in_isolated_runtime", "sandbox_unavailable", "read_only_unverified", "scope_expansion_denied", "memory_isolation_unverified", "resume_forbidden_after_forget", "resume_unsupported", "execution_effect_unknown", "engine_quota_exhausted", "engine_rate_limited"] as const
 
 export interface ProjectAssistantErrorResponse {
   contract_version: string

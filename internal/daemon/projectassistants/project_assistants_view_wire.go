@@ -15,7 +15,7 @@ func paWireReadTurn(v app.ReadTurnSummary) contract.ProjectAssistantReadTurnSumm
 }
 
 func paWireReadHead(v app.ReadViewHead) contract.ProjectAssistantReadViewHead {
-	out := contract.ProjectAssistantReadViewHead{BackgroundTasks: paWireBackgroundTasks(v.BackgroundTasks), Key: pahttp.WireBotKey(v.Key), Project: paWireProjectScope(v.Project),
+	out := contract.ProjectAssistantReadViewHead{EngineLimit: paWireEngineLimit(v.EngineLimit), BackgroundTasks: paWireBackgroundTasks(v.BackgroundTasks), Key: pahttp.WireBotKey(v.Key), Project: paWireProjectScope(v.Project),
 		Conversation: paWireConversation(v.Conversation), CurrentFence: paWireFence(v.CurrentFence),
 		BotVersion: v.BotVersion, MemoryRevision: v.MemoryRevision, EventFrontier: v.EventFrontier,
 		UnknownTurnCount: v.UnknownTurnCount, QueuedTurnCount: v.QueuedTurnCount, PendingPermissionCount: v.PendingPermissionCount, TraceCategoryCount: v.TraceCategoryCount}

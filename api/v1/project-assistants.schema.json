@@ -244,7 +244,9 @@
         "memory_isolation_unverified",
         "resume_forbidden_after_forget",
         "resume_unsupported",
-        "execution_effect_unknown"
+        "execution_effect_unknown",
+        "engine_quota_exhausted",
+        "engine_rate_limited"
       ],
       "description": ""
     },
@@ -433,11 +435,39 @@
         "project"
       ]
     },
+    "ProjectAssistantEngineLimitCode": {
+      "type": "string",
+      "enum": ["engine_quota_exhausted", "engine_rate_limited"]
+    },
+    "ProjectAssistantEngineLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Bot's last observed terminal engine quota or rate limit.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ProjectAssistantEngineLimitCode"
+        },
+        "agent": {
+          "$ref": "#/$defs/ProjectAssistantAgent"
+        },
+        "reset_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "agent"
+      ]
+    },
     "ProjectAssistantBot": {
       "type": "object",
       "additionalProperties": false,
       "description": "",
       "properties": {
+        "engine_limit": {
+          "$ref": "#/$defs/ProjectAssistantEngineLimit"
+        },
         "key": {
           "$ref": "#/$defs/ProjectAssistantBotKey"
         },
@@ -3092,6 +3122,7 @@
       "type": "object",
       "description": "One SQL snapshot. Only a successful snapshot-mode response may replace the replay cursor; other page heads never advance it.",
       "properties": {
+        "engine_limit": {"$ref": "#/$defs/ProjectAssistantEngineLimit"},
         "active_model": {"$ref": "#/$defs/ProjectAssistantActiveModel"},
         "context_usage": {
           "$ref": "#/$defs/ProjectAssistantContextUsage"

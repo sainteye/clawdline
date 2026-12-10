@@ -99,7 +99,8 @@ func viewHead(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, rawBytes *in
  SELECT version,valid,j,
  CASE WHEN ? THEN json_extract(j,'$.Bot') ELSE json_object(
  'key',json_extract(j,'$.Bot.key'),'project',json_extract(j,'$.Bot.project'),
- 'conversation_id',json_extract(j,'$.Bot.conversation_id'),'version',json_extract(j,'$.Bot.version')) END b,
+ 'conversation_id',json_extract(j,'$.Bot.conversation_id'),'version',json_extract(j,'$.Bot.version'),
+ 'engine_limit',json_extract(j,'$.Bot.engine_limit')) END b,
  json_extract(j,'$.Conversation') c,
  json_object('key',json_extract(j,'$.Memory.key'),'project',json_extract(j,'$.Memory.project'),
  'revision',json_extract(j,'$.Memory.revision')) m FROM a
@@ -163,7 +164,7 @@ SELECT version,valid AND json_type(j)='object'
 	if version < 1 || b.Version != version || c.Version < 1 || c.Generation < 0 || (c.Generation == 0) != (c.BindingID == "") || c.LastMessageSeq < 0 || m.Revision < 1 || c.MemoryRevision < 1 || c.MemoryRevision > m.Revision {
 		return h, b, failure(pa.Invalid, "read_view_metadata")
 	}
-	h.Key, h.Project, h.BotVersion, h.MemoryRevision = b.Key, b.Project, b.Version, m.Revision
+	h.Key, h.Project, h.BotVersion, h.MemoryRevision, h.EngineLimit = b.Key, b.Project, b.Version, m.Revision, b.EngineLimit
 	h.CurrentFence = pa.Fence{Key: b.Key, Project: b.Project, ConversationID: c.ID, BindingID: c.BindingID, Generation: c.Generation}
 	if c.BindingID != "" {
 		statement := viewAggregateSQL + `SELECT EXISTS(SELECT 1 FROM a,fact_bindings b

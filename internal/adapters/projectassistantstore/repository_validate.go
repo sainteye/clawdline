@@ -36,9 +36,13 @@ func applyMutation(a *aggregate, m app.Mutation) error {
 				}
 			}
 		}
+		if m.ExpectedVersion > 0 && (b.Agent != a.Bot.Agent || b.LoginProfile != a.Bot.LoginProfile) {
+			b.EngineLimit = nil
+		}
 		b.SettingsVersion = a.Bot.SettingsVersion
 		previous, proposed := a.Bot, b
 		previous.Version, proposed.Version = 0, 0
+		previous.EngineLimit, proposed.EngineLimit = nil, nil
 		previous.UpdatedAt, proposed.UpdatedAt = time.Time{}, time.Time{}
 		if m.ExpectedVersion > 0 && !reflect.DeepEqual(previous, proposed) {
 			b.SettingsVersion = max(1, a.Bot.SettingsVersion) + 1

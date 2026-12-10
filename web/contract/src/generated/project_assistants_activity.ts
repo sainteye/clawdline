@@ -2,7 +2,7 @@
 
 import type { SessionReportClose } from "./common.ts"
 import type { BrokerSpawnFailureReason } from "./orchestrator.ts"
-import type { ProjectAssistantActiveModel, ProjectAssistantAgent, ProjectAssistantAppearance, ProjectAssistantAttachment, ProjectAssistantBot, ProjectAssistantBotKey, ProjectAssistantBotSummary, ProjectAssistantCommand, ProjectAssistantContextUsage, ProjectAssistantConversation, ProjectAssistantEffectState, ProjectAssistantExchange, ProjectAssistantFailure, ProjectAssistantFence, ProjectAssistantHandoffRef, ProjectAssistantInputFile, ProjectAssistantInstructions, ProjectAssistantMemoryRevision, ProjectAssistantNoticeRef, ProjectAssistantPermissionOffer, ProjectAssistantPermissionState, ProjectAssistantProjectScope, ProjectAssistantSourceStatus } from "./project_assistants_core.ts"
+import type { ProjectAssistantActiveModel, ProjectAssistantAgent, ProjectAssistantAppearance, ProjectAssistantAttachment, ProjectAssistantBot, ProjectAssistantBotKey, ProjectAssistantBotSummary, ProjectAssistantCommand, ProjectAssistantContextUsage, ProjectAssistantConversation, ProjectAssistantEffectState, ProjectAssistantEngineLimit, ProjectAssistantExchange, ProjectAssistantFailure, ProjectAssistantFence, ProjectAssistantHandoffRef, ProjectAssistantInputFile, ProjectAssistantInstructions, ProjectAssistantMemoryRevision, ProjectAssistantNoticeRef, ProjectAssistantPermissionOffer, ProjectAssistantPermissionState, ProjectAssistantProjectScope, ProjectAssistantSourceStatus } from "./project_assistants_core.ts"
 
 export interface ProjectAssistantAttemptFact {
   agent: ProjectAssistantAgent
@@ -660,6 +660,7 @@ export interface ProjectAssistantReadViewHead {
   context_usage?: ProjectAssistantContextUsage
   conversation: ProjectAssistantConversation
   current_fence: ProjectAssistantFence
+  engine_limit?: ProjectAssistantEngineLimit
 
   /**
    * Machine log high-water mark from the same transaction, not a message sequence.

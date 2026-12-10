@@ -1,3 +1,5 @@
+import type { ProjectAssistantEngineLimit } from "@clawdline/contract"
+import { agentName } from "./fallback-settings.ts"
 /**
  * A machine whose daemon has no Bots (an older version answers unsupported)
  * or has them turned off is not a failure to read it: the roster leaves it
@@ -67,9 +69,26 @@ export function botFailureText(code: string, w: Record<string, string>): string 
   if (code === "pa_invalid") return w.failInvalid
   if (code === "pa_capacity_full") return w.failFull
   if (code === "pa_scope_denied" || code === "pa_not_found") return w.failProject
+  const limit = engineLimitLabel(code,w)
+  if (limit) return limit
   if (code === "pa_outcome_unknown" || code === "execution_effect_unknown") return w.failUnknown
   // refusal-ok: an unrecognised code still shows beside this sentence in small print.
   return w.failGeneric
+}
+
+export function engineLimitLabel(code:string,w:Record<string,string>):string|undefined {
+  if (code === "engine_quota_exhausted") return w.engineLimitQuota
+  if (code === "engine_rate_limited") return w.engineLimitRate
+}
+
+export function engineLimitText(limit:ProjectAssistantEngineLimit|undefined,w:Record<string,string>,language:string) {
+  if (!limit) return
+  const label=engineLimitLabel(limit.code,w)
+  if (!label) return
+  const title=w.engineLimitStatus.replace("{engine}",agentName(limit.agent)).replace("{status}",label)
+  const at=Date.parse(limit.reset_at??"")
+  const reset=Number.isFinite(at)?w.engineLimitReset.replace("{time}",new Intl.DateTimeFormat(language,{dateStyle:"medium",timeStyle:"short"}).format(at)):undefined
+  return {title,reset}
 }
 
 export function providerSetupFailure(field: string | undefined, w: Record<string,string>): string | undefined {
@@ -99,7 +118,10 @@ export function botTurnReason(field:string|undefined,w:Record<string,string>):st
 export function botTurnOutcome(turn:{state:string;failure_code:string;failure_field?:string},w:Record<string,string>):string {
   if(!turn.failure_code)return w[turn.state]??w.failed
   const reason=botTurnReason(turn.failure_field,w)
-  if(turn.state==="unknown")return [reason,w.turnUnknownNext].filter(Boolean).join(" ")
+  if(turn.state==="unknown"){
+    const limit=engineLimitLabel(turn.failure_code,w)
+    return limit?[limit,w.engineLimitPartial].join(" "):[reason,w.turnUnknownNext].filter(Boolean).join(" ")
+  }
   return reason||botFailureText(turn.failure_code,w)
 }
 

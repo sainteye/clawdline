@@ -26,6 +26,10 @@ type EffectHost struct {
 // EffectHandler returns the outbox handler for Bot-owned effect kinds.
 func (s *Service[R]) EffectHandler(kind string, host EffectHost) (outboxsvc.Handler, bool) {
 	switch kind {
+	case EffectBotEngineLimitPush:
+		return outboxsvc.Handler{Run: func(ctx context.Context, e ledger.Effect) outboxsvc.Result {
+			return runBotEngineLimitPush(ctx, host.Push, e)
+		}}, true
 	case EffectBotCompletedPush:
 		return outboxsvc.Handler{Run: func(ctx context.Context, e ledger.Effect) outboxsvc.Result {
 			return RunBotCompletedPush(ctx, host.Push, e)

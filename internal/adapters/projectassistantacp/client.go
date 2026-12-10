@@ -226,7 +226,7 @@ func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maint
 		return refusal(pa.ScopeDenied, "native_maintenance_open")
 	}
 	caps := map[string]any{"session": map[string]any{"compaction": map[string]any{}}}
-	c.caps.sessionFailures = !maintenance && q.Bot.Agent == pa.ClaudeCode
+	c.caps.sessionFailures = !maintenance && (q.Bot.Agent == pa.ClaudeCode || q.Bot.Agent == pa.Codex)
 	if c.caps.sessionFailures {
 		caps["_meta"] = map[string]any{"jetbrains": map[string]any{"air": map[string]any{
 			"version": 1, "capabilities": []string{"sessionFailure"},
@@ -600,6 +600,13 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 	}
 	b, err := p.rpc.waitResult(ctx)
 	if err != nil {
+		var failure *app.ProviderFailure
+		if errors.As(err, &failure) && failure.LimitCode() != "" {
+			p.rpc.c.mu.Lock()
+			noOutput := p.rpc.c.turn.partial == "" && !p.rpc.c.session.cancelled && p.rpc.c.session.failure == nil
+			p.rpc.c.mu.Unlock()
+			err = &app.PromptLimitFailure{Failure: failure, NoOutput: noOutput}
+		}
 		return app.PromptResult{}, err
 	}
 	var result struct {
@@ -610,6 +617,7 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 		return app.PromptResult{}, refusal(pa.ExecutionEffectUnknown, "prompt_result")
 	}
 	p.rpc.c.mu.Lock()
+	noOutput := p.rpc.c.turn.partial == "" && result.Text == ""
 	p.rpc.c.turn.closeSegment()
 	partial := strings.TrimSpace(p.rpc.c.turn.partial[p.rpc.c.turn.segmentStart:])
 	answer := strings.TrimSpace(p.rpc.c.turn.partial[p.rpc.c.turn.answerStart:])
@@ -626,11 +634,15 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 	if cancelled || result.StopReason == "cancelled" || result.StopReason == "refusal" {
 		return app.PromptResult{}, refusal(pa.ExecutionEffectUnknown, "prompt_stopped")
 	}
+	if p.rpc.c.agent == pa.Gemini && result.StopReason == "quota_exhausted" {
+		failure := &app.ProviderFailure{Reason: app.ProviderUsageExhausted, Cause: refusal(pa.Unsupported, "prompt_quota")}
+		return app.PromptResult{}, &app.PromptLimitFailure{Failure: failure, NoOutput: noOutput}
+	}
 	if (p.rpc.c.agent == pa.Grok && result.StopReason != "end_turn") || (p.rpc.c.agent == pa.Gemini && result.StopReason == "") {
 		return app.PromptResult{}, refusal(pa.ExecutionEffectUnknown, "prompt_result")
 	}
 	if p.rpc.c.caps.sessionFailures {
-		if err := claudePromptFailure(b, result.StopReason, result.Text); err != nil {
+		if err := airPromptFailure(p.rpc.c.agent, b, result.StopReason, !noOutput); err != nil {
 			return app.PromptResult{}, err
 		}
 	}

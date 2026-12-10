@@ -487,6 +487,11 @@ func applyExchangeOutcome(x *pa.Exchange, turn pa.Turn, text string, at time.Tim
 	}
 	if turn.Failure != nil {
 		x.Detail = string(turn.Failure.Code) + ":" + turn.Failure.Field
+		if pa.IsEngineLimit(turn.Failure.Code) {
+			x.Detail = string(turn.Failure.Code)
+			x.Reply = pa.CollaborationReply(text)
+			x.ReplyAt = at
+		}
 	}
 	return nil
 }
@@ -523,6 +528,7 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 		return x, err
 	}
 	t := *m.Turn
+	previousLimit := a.Bot.EngineLimit
 	prior := x.Revision
 	if x.FollowUpWorkerTurn(t) && a.BackgroundOwner != nil && *a.BackgroundOwner == x.Target.Key {
 		if err = finishPeerWorker(ctx, tx, a, m, text); err != nil {
@@ -532,7 +538,7 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 	}
 	x.Revision++
 	if t.Origin == pa.BotReplyOrigin {
-		if err = finishSourceExchangeReply(ctx, tx, a, m, &x); err != nil {
+		if err = finishSourceExchangeReply(ctx, tx, &a, m, &x); err != nil {
 			return x, err
 		}
 	} else {
@@ -549,81 +555,12 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 			}
 			return x, s.commitRoster(ctx, tx, x.Project.MachineID)
 		}
-		if err = applyExchangeOutcome(&x, t, text, at); err != nil {
+		if err = finishExchangeRequest(ctx, tx, &a, m, &x, text, at, s.Notifications); err != nil {
 			return x, err
 		}
-		if err = closePeerWork(ctx, tx, x); err != nil {
-			return x, err
-		}
-		// A question the recipient asked the person keeps the exchange open
-		// for the person instead of replying to the requester; any other
-		// ending withdraws it.
-		decisionOwner := a
-		if x.RequestWorkerID != "" {
-			if decisionOwner, err = load(ctx, tx, x.Target.Key); err != nil && pa.Code(err) != pa.NotFound {
-				return x, err
-			}
-		}
-		decision, asked := pendingDecision(decisionOwner, x.ID)
-		if asked && x.Outcome == pa.ExchangeCompleted {
-			x.Outcome = pa.ExchangeNeedsPerson
-			asked = false
-		} else if asked && x.RequestWorkerID == "" {
-			withdrawDecision(&m, decision, pa.PermissionCancelled, at)
-			asked = false
-		}
-		if err = queueExchangeResult(ctx, tx, &x, at); err != nil {
-			return x, err
-		}
-		// Completion is a structured notice (or worker reply), not an ordinary
-		// answer in the recipient's chat. Preserve pending permission closures.
-		m.Messages = nil
-		events := m.Events[:0]
-		for _, e := range m.Events {
-			if e.Kind != pa.MessageCreated {
-				events = append(events, e)
-			}
-		}
-		m.Events = events
-		var message *pa.Message
-		if x.RequestWorkerID == "" {
-			msg := exchangeNotice(a, x, x.ID+"-result-target", x.Request, "", at)
-			message = &msg
-		} else if x.Reply != "" {
-			message = &pa.Message{ID: x.ID + "-worker-reply", Fence: t.Fence, TurnID: t.ID, Kind: pa.AssistantMessage, Text: x.Reply, At: at}
-		}
-		if message != nil {
-			message.Seq = a.Conversation.LastMessageSeq + 1
-			m.Messages = []pa.Message{*message}
-			if m.Conversation != nil {
-				m.Conversation.LastMessageSeq = message.Seq
-			}
-			m.Events = append(m.Events, pa.Event{Version: pa.ContractVersion, ID: message.ID, At: at, Fence: message.Fence, Kind: pa.MessageCreated, Message: message})
-		}
-		previousBackgroundTurn := a.backgroundTurnState()
-		if err = exchangeApply(ctx, tx, &a, m); err != nil {
-			return x, err
-		}
-		if x.RequestWorkerID != "" {
-			owner, err := load(ctx, tx, x.Target.Key)
-			if err != nil {
-				return x, err
-			}
-			if owner.Bot.Project != x.DestinationProject() || owner.Conversation.ID != x.Target.ConversationID {
-				return x, failure(pa.ScopeDenied, "exchange_recipient")
-			}
-			msg := exchangeNotice(owner, x, x.ID+"-result-target", x.Request, "", at)
-			mo := exchangeMutation(owner, x.ID+"-finish-target", at, nil, []pa.Message{msg})
-			if asked {
-				withdrawDecision(&mo, decision, pa.PermissionCancelled, at)
-			}
-			if err = exchangeApply(ctx, tx, &owner, mo); err != nil {
-				return x, err
-			}
-			if err = projectBackgroundTurn(ctx, tx, a, m, previousBackgroundTurn); err != nil {
-				return x, err
-			}
-		}
+	}
+	if err = s.Notifications.tellEngineLimit(ctx, tx, a.Bot, previousLimit); err != nil {
+		return x, err
 	}
 	if err = exchangeWrite(ctx, tx, x, prior); err != nil {
 		return x, err
@@ -631,7 +568,7 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 	return x, s.commitRoster(ctx, tx, x.Project.MachineID)
 }
 
-func finishSourceExchangeReply(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation, x *pa.Exchange) error {
+func finishSourceExchangeReply(ctx context.Context, tx *sql.Tx, a *aggregate, m app.Mutation, x *pa.Exchange) error {
 	if x.Source.Key != a.Bot.Key || x.ReplyTurnID != m.Turn.ID || x.Delivery != "queued" {
 		return failure(pa.ScopeDenied, "reply_delivery")
 	}
@@ -640,11 +577,11 @@ func finishSourceExchangeReply(ctx context.Context, tx *sql.Tx, a aggregate, m a
 		x.Delivery = "dropped"
 	}
 	previous := a.backgroundTurnState()
-	if err := exchangeApply(ctx, tx, &a, m); err != nil {
+	if err := exchangeApply(ctx, tx, a, m); err != nil {
 		return err
 	}
 	if a.BackgroundOwner != nil {
-		return projectBackgroundTurn(ctx, tx, a, m, previous)
+		return projectBackgroundTurn(ctx, tx, *a, m, previous)
 	}
 	return nil
 }
@@ -939,7 +876,7 @@ func (s *Store) PostPeerNote(ctx context.Context, q app.PeerNote) (pa.Message, e
 		}
 	}
 	if dest.Bot.Key == owner.Bot.Key {
-		if err = s.tellPerson(ctx, tx, owner, owner.addressed); err != nil {
+		if err = s.Notifications.tellPerson(ctx, tx, owner, owner.addressed); err != nil {
 			return pa.Message{}, err
 		}
 	}

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -182,6 +184,23 @@ func TestLeadRosterMarksPerspectiveAndReportsUserUnreadAcrossLocalAndCloud(t *te
 	workerCreate.Command.Key.BotID, workerCreate.Command.IdempotencyKey = "worker", "create-worker"
 	workerCreate.Settings.Name = "Worker"
 	paServerOK(t, f.request(t, http.MethodPost, "/v1/project-assistants", f.local, workerCreate))
+
+	workerKey := pa.BotKey{MachineID: f.key.MachineID, BotID: "worker"}
+	reset := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+	setLimit := func() {
+		repo := projectassistantstore.New(f.s.Store.ProjectAssistantDatabase())
+		worker, err := repo.Bot(t.Context(), workerKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker.EngineLimit = &pa.EngineLimit{Code: pa.EngineRateLimited, Agent: worker.Agent, ResetAt: &reset}
+		cmd := pa.Command{Key: workerKey, Operation: pa.SendOperation, IdempotencyKey: "fixture-engine-limit", ContentHash: strings.Repeat("a", 64)}
+		_, err = repo.Commit(t.Context(), app.Mutation{Command: cmd, ExpectedVersion: worker.Version, Bot: &worker,
+			Receipt: pa.Receipt{ID: "fixture-engine-limit", State: pa.EffectFailed}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// Pair Cloud owner devices (desktop + mobile) and an invited guest, plus two local
 	// browsers opened through /v1/auth/devices/browser (the localhost:7727 / 127.0.0.1:7727 path).
@@ -423,6 +442,12 @@ func TestLeadRosterMarksPerspectiveAndReportsUserUnreadAcrossLocalAndCloud(t *te
 	}
 	if afterCloud.UserUnreadCount == nil || *afterCloud.UserUnreadCount != 0 || afterCloud.UserReadCursor == nil || afterCloud.UserReadCursor.MessageSeq != seq2 {
 		t.Fatalf("lead roster did not reflect cloud mobile read: %+v", afterCloud)
+	}
+
+	setLimit()
+	limited := findWorker(leadRoster(nil)).Bot.EngineLimit
+	if limited == nil || limited.Code != contract.ProjectAssistantEngineLimitCode(pa.EngineRateLimited) || limited.ResetAt != reset.Format(time.RFC3339) {
+		t.Fatalf("manage_bots roster lost engine limit: %+v", limited)
 	}
 
 	// Step 3: Paginated manage_bots GET roster preserves user perspective across pages.

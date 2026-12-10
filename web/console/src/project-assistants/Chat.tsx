@@ -1,4 +1,5 @@
 import {ChatToolEntries} from "./ChatToolEntry"
+import {BotEngineLimitStatus} from "./BotEngineLimitStatus"
 import { ContextMenu, type CompactBlock } from "./ContextMenu"
 import { BackChevron } from "./roster-icons"
 import { ContextActionStatusRow, useContextActionStatus } from "./NewSessionStatusRow"
@@ -551,6 +552,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       <ChatToolEntries entries={toolEntries} w={w}/>
     </header>}
     {find}
+    <BotEngineLimitStatus limit={bot.engine_limit} head={head} thread={!!thread} w={w} language={language}/>
     <ChatErrorLine error={error} errorField={errorField} pendingCleanup={hasPendingCleanup(pendingRows)} memoryError={memoryError} checkingUpdates={checkingUpdates}
       retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>
     {decisionHandled&&<div className="pa-decision-handled" role="status"><span>{w.decisionHandled}</span>

@@ -65,8 +65,9 @@ func TestACPProviderFailureClassification(t *testing.T) {
 
 type acpFailureRuntimeProvider struct {
 	app.WorkBridge
-	configuration Configuration
-	opens         atomic.Int32
+	configuration      Configuration
+	opens              atomic.Int32
+	geminiSettingsFile string
 }
 
 func (*acpFailureRuntimeProvider) Capabilities(_ context.Context, b pa.Bot) (pa.Capabilities, error) {
@@ -79,10 +80,15 @@ func (p *acpFailureRuntimeProvider) Open(ctx context.Context, q app.OpenRequest,
 	if err != nil {
 		return nil, err
 	}
-	c, err := NewClient(proc, testLimits(), q.Binding.Fence, sink, nil)
+	c, err := newClient(proc, testLimits(), q.Binding.Fence, sink, nil, q.Bot.Agent)
 	if err != nil {
 		_ = proc.Close(context.Background())
 		return nil, err
+	}
+	// The scripted peer exercises prompt transport; native sign-in has separate fixtures.
+	c.caps.geminiSettings = p.geminiSettingsFile
+	if q.Bot.Agent == pa.Grok || q.Bot.Agent == pa.Gemini {
+		q.Bot.Agent = ""
 	}
 	if err = c.initialize(ctx, q); err != nil {
 		return c, err
@@ -100,17 +106,37 @@ func (r acpFailureResolver) Resolve(context.Context, pa.ProjectSelection) (pa.Pr
 }
 
 // This crosses the real ACP client and runtime persistence boundary together:
-// a written prompt followed by quota/EOF remains unknown, including recovery.
+// terminal limits and lost replies settle differently and neither is replayed.
 func TestACPProviderFailureRuntimeDoesNotReplay(t *testing.T) {
 	if inventoryUnavailable() {
 		t.Skip("process inventory is unavailable; safe startup admission must refuse")
 	}
-	for _, mode := range []string{"provider-error", "provider-error-eof", "exit"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, payload string
+		agent               pa.Agent
+		want                pa.TurnState
+		code                pa.ErrorCode
+	}{
+		{"claude-quota", "provider-claude-rpc-error", `{"code":-32603,"message":"You've hit your session limit","data":{"errorKind":"rate_limit"}}`, pa.ClaudeCode, pa.TurnFailed, "engine_quota_exhausted"},
+		{"claude-429", "provider-claude-rpc-error", `{"code":-32603,"message":"429","data":{"errorKind":"rate_limit"}}`, pa.ClaudeCode, pa.TurnFailed, "engine_rate_limited"},
+		{"codex-quota", "provider-error", `{"code":-32603,"message":"You've hit your usage limit.","data":{"codexErrorInfo":"usageLimitExceeded"}}`, pa.Codex, pa.TurnFailed, "engine_quota_exhausted"},
+		{"codex-air-429", "provider-codex-terminal-limit", `{"stopReason":"end_turn","_meta":{"jetbrains":{"air":{"version":1,"sessionFailure":{"id":"turn:error","revision":1,"severity":"error","category":"limit","title":"Try again at Dec 11th, 2026 8:00 AM.","actions":["retry"]}}}}}`, pa.Codex, pa.TurnFailed, "engine_rate_limited"},
+		{"codex-429", "provider-error", `{"code":-32603,"message":"unexpected status 429","data":{"codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":429}}}}`, pa.Codex, pa.TurnFailed, "engine_rate_limited"},
+		{"antigravity-quota", "provider-error", `{"code":-32603,"message":"Internal error","data":{"errorKind":"quota_exhausted","reset_time":"2026-12-11T08:00:00Z"}}`, pa.Gemini, pa.TurnFailed, "engine_quota_exhausted"},
+		{"antigravity-429", "provider-error", `{"code":-32603,"message":"Internal error","data":{"details":"API error: 429 - Resource exhausted"}}`, pa.Gemini, pa.TurnFailed, "engine_rate_limited"},
+		{"grok-free-quota", "provider-error", `{"code":-32003,"message":"Rate limited","data":"subscription:free-usage-exhausted"}`, pa.Grok, pa.TurnFailed, "engine_quota_exhausted"},
+		{"grok-after-tool", "provider-error-after-tool", `{"code":-32003,"message":"Rate limited","data":"subscription:free-usage-exhausted"}`, pa.Grok, pa.TurnUnknown, "engine_quota_exhausted"},
+		{"grok-quota-in-detail", "provider-error", `{"code":-32603,"message":"Internal error","data":{"message":"subscription:free-usage-exhausted","http_status":429}}`, pa.Grok, pa.TurnFailed, "engine_quota_exhausted"},
+		{"grok-429", "provider-error", `{"code":-32003,"message":"Rate limited","data":"Resource exhausted: Too many requests"}`, pa.Grok, pa.TurnFailed, "engine_rate_limited"},
+		{"provider-error-eof", "provider-error-eof", `{"code":-32603,"message":"private diagnostic"}`, pa.Codex, pa.TurnUnknown, ""},
+		{"exit", "exit", "", pa.Codex, pa.TurnUnknown, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			path := filepath.Join(t.TempDir(), "prompts.jsonl")
 			t.Setenv("CLAWDLINE_ACP_PROMPT_LOG", path)
-			t.Setenv("CLAWDLINE_ACP_ERROR", `{"code":-32603,"message":"private diagnostic","data":{"errorKind":"usage_limit_exceeded"}}`)
+			t.Setenv("CLAWDLINE_ACP_PARAMS_FILE", filepath.Join(t.TempDir(), "params.json"))
+			t.Setenv("CLAWDLINE_ACP_ERROR", tc.payload)
 			db, err := projectassistanttest.Bootstrap(ctx, store.Installer{})
 			if err != nil {
 				t.Fatal(err)
@@ -118,13 +144,19 @@ func TestACPProviderFailureRuntimeDoesNotReplay(t *testing.T) {
 			defer db.Close()
 			repo := store.New(db)
 			fence := testFence()
-			bot := pa.Bot{Key: fence.Key, Project: fence.Project, ConversationID: fence.ConversationID, Name: "Scripted Bot", Appearance: pa.Appearance{Shape: pa.Blob, Color: "#e39567"}, Agent: pa.Codex, PermissionPolicy: pa.Ask, Instructions: pa.InstructionSnapshot{Revision: 1, Text: "fixed"}, Version: 1, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+			bot := pa.Bot{Key: fence.Key, Project: fence.Project, ConversationID: fence.ConversationID, Name: "Scripted Bot", Appearance: pa.Appearance{Shape: pa.Blob, Color: "#e39567"}, Agent: tc.agent, PermissionPolicy: pa.Ask, Instructions: pa.InstructionSnapshot{Revision: 1, Text: "fixed"}, Version: 1, CreatedAt: time.Now(), UpdatedAt: time.Now()}
 			conversation := pa.Conversation{Key: bot.Key, ID: bot.ConversationID, Version: 1, MemoryRevision: 1}
 			command := pa.Command{Key: bot.Key, Operation: pa.CreateOperation, IdempotencyKey: "create", ContentHash: strings.Repeat("a", 64)}
 			if _, err = repo.Commit(ctx, app.Mutation{Command: command, Bot: &bot, Conversation: &conversation, Receipt: pa.Receipt{ID: "created", State: pa.EffectDelivered, ResourceID: bot.Key.BotID}}); err != nil {
 				t.Fatal(err)
 			}
-			provider := &acpFailureRuntimeProvider{configuration: peerConfiguration(t, mode)}
+			provider := &acpFailureRuntimeProvider{configuration: peerConfiguration(t, tc.mode)}
+			if tc.agent == pa.Gemini {
+				provider.geminiSettingsFile = filepath.Join(t.TempDir(), "settings.json")
+				if err = os.WriteFile(provider.geminiSettingsFile, []byte(geminiSettings), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			source := pa.SourceStatus{MachineID: bot.Key.MachineID, State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive}
 			var sequence atomic.Int32
 			r, err := app.NewRuntime(app.RuntimeOptions{Repository: repo, Memory: repo, WorkBridge: provider, ProjectResolver: acpFailureResolver{scope: bot.Project, directory: t.TempDir()}, Provider: provider, Clock: time.Now, ID: func() string { return fmt.Sprintf("id-%d", sequence.Add(1)) }, Authorize: func(context.Context, pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
@@ -144,7 +176,10 @@ func TestACPProviderFailureRuntimeDoesNotReplay(t *testing.T) {
 			deadline := time.Now().Add(5 * time.Second)
 			for {
 				turn, e := repo.Turn(ctx, bot.Key, receipt.ResourceID)
-				if e == nil && turn.State == pa.TurnUnknown {
+				if e == nil && (turn.State == pa.TurnUnknown || turn.State == pa.TurnFailed) {
+					if turn.State != tc.want || tc.code != "" && (turn.Failure == nil || turn.Failure.Code != tc.code) {
+						t.Fatalf("state=%s failure=%v, want %s %s", turn.State, turn.Failure, tc.want, tc.code)
+					}
 					break
 				}
 				if time.Now().After(deadline) {

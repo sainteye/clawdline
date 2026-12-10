@@ -61,6 +61,19 @@ func paDomainRosterEdit(value *contract.ProjectAssistantRosterEdit) (*pa.RosterE
 	return edit, nil
 }
 
+func paWireEngineLimit(limit *pa.EngineLimit) *contract.ProjectAssistantEngineLimit {
+	if limit == nil {
+		return nil
+	}
+	out := &contract.ProjectAssistantEngineLimit{
+		Code: contract.ProjectAssistantEngineLimitCode(limit.Code), Agent: contract.ProjectAssistantAgent(limit.Agent),
+	}
+	if limit.ResetAt != nil {
+		out.ResetAt = limit.ResetAt.UTC().Format(time.RFC3339)
+	}
+	return out
+}
+
 func paWireBot(value pa.Bot) (contract.ProjectAssistantBot, error) {
 	var out contract.ProjectAssistantBot
 	out.Key = pahttp.WireBotKey(value.Key)
@@ -69,6 +82,7 @@ func paWireBot(value pa.Bot) (contract.ProjectAssistantBot, error) {
 	out.Name = value.Name
 	out.Appearance = pahttp.WireAppearance(value.Appearance)
 	out.Agent = contract.ProjectAssistantAgent(value.Agent)
+	out.EngineLimit = paWireEngineLimit(value.EngineLimit)
 	out.PermissionPolicy = contract.ProjectAssistantPermissionPolicy(value.PermissionPolicy)
 	for _, a := range value.FallbackAgents.Agents() {
 		out.FallbackAgents = append(out.FallbackAgents, contract.ProjectAssistantAgent(a))

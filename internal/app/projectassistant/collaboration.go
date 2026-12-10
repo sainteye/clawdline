@@ -503,7 +503,7 @@ func collaborationPrompt(t pa.Turn, input *pa.Message, earlier []pa.Exchange, om
 		if pa.ReplyTruncated(x.Reply) {
 			input.Text += "\nThe other Bot's reply exceeded Clawdline's reply limit and was truncated, as its last line says. Do not treat it as the complete answer or act on its conclusions yet: call message_bot to that Bot with reply_to_exchange_id " + x.ID + " and ask for the part after the kept text, so it sees its own earlier reply; do not paste the reply back yourself. Or tell the user the reply was cut."
 		}
-		if x.Outcome == pa.ExchangeUnknown || x.Outcome == pa.ExchangeCancelled {
+		if (x.Outcome == pa.ExchangeUnknown || x.Outcome == pa.ExchangeCancelled) && !pa.IsEngineLimit(pa.ErrorCode(x.Detail)) {
 			input.Text += "\nThe other Bot did not finish this request (interrupted, for example by a Clawdline restart, or stopped), and part of it may already have run. Tell the user plainly what happened. Do not resend the request on your own; ask the user whether to try again."
 		}
 	}

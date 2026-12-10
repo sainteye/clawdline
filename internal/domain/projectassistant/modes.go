@@ -2,6 +2,17 @@ package projectassistant
 
 import "strings"
 
+type Agent string
+
+func (a Agent) Valid() bool { return a == ClaudeCode || a == Codex || a == Grok || a == Gemini }
+
+const (
+	ClaudeCode Agent = "claude"
+	Codex      Agent = "codex"
+	Grok       Agent = "grok"
+	Gemini     Agent = "antigravity"
+)
+
 // AutoMode is Codync's id for an agent's Auto mode, whatever the agent calls
 // it (apps/desktop/src/shared/approvals.ts AUTO_MODE); new Bots start there.
 const AutoMode = "auto"

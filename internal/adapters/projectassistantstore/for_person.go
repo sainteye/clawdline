@@ -102,16 +102,49 @@ func syncMessageEvents(a aggregate, events []pa.Event) {
 	}
 }
 
+// NotificationIntents writes the outbox effects that belong to a Bot commit.
+type NotificationIntents struct {
+	Person      func(context.Context, *sql.Tx, pa.Bot, pa.Message, bool) error
+	Decision    func(context.Context, *sql.Tx, pa.Bot, string, pa.PermissionOffer) error
+	EngineLimit func(context.Context, *sql.Tx, pa.Bot) error
+}
+
 // tellPerson hands each message addressed to the person in this commit to
 // PersonIntent, inside the same transaction, so a replayed receipt cannot
 // tell the person twice.
-func (s *Store) tellPerson(ctx context.Context, tx *sql.Tx, a aggregate, addressed []addressedMessage) error {
-	if s.PersonIntent == nil {
+func (n NotificationIntents) tellPerson(ctx context.Context, tx *sql.Tx, a aggregate, addressed []addressedMessage) error {
+	if n.Person == nil {
 		return nil
 	}
 	for _, entry := range addressed {
-		if err := s.PersonIntent(ctx, tx, a.Bot, entry.message, entry.reply); err != nil {
+		if err := n.Person(ctx, tx, a.Bot, entry.message, entry.reply); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// The Bot aggregate and its first notification intent commit together.
+func (n NotificationIntents) tellEngineLimit(ctx context.Context, tx *sql.Tx, bot pa.Bot, previous *pa.EngineLimit) error {
+	if n.EngineLimit == nil || bot.Hidden || bot.Notify == "off" || bot.EngineLimit == nil ||
+		!bot.EngineLimit.NewPeriod(previous, bot.UpdatedAt) {
+		return nil
+	}
+	return n.EngineLimit(ctx, tx, bot)
+}
+
+func (n NotificationIntents) recordCommit(ctx context.Context, tx *sql.Tx, a aggregate, previousLimit *pa.EngineLimit, opened []pa.PermissionOffer) error {
+	if err := n.tellEngineLimit(ctx, tx, a.Bot, previousLimit); err != nil {
+		return err
+	}
+	if err := n.tellPerson(ctx, tx, a, a.addressed); err != nil {
+		return err
+	}
+	if n.Decision != nil {
+		for _, offer := range opened {
+			if err := n.Decision(ctx, tx, a.Bot, a.Conversation.ID, offer); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

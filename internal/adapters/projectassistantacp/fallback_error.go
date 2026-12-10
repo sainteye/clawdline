@@ -2,9 +2,12 @@ package projectassistantacp
 
 import (
 	"encoding/json"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -14,7 +17,7 @@ import (
 // providerFailure keeps ACP's code and allowlisted category without retaining
 // the native message. Like Codync's rpc_error/codex_kind, the first string field
 // wins before validation; an invalid errorKind cannot fall through to category.
-func providerFailure(r *rpcError) error {
+func providerFailure(agent pa.Agent, r *rpcError) *app.ProviderFailure {
 	var data struct {
 		ErrorKind      *string         `json:"errorKind"`
 		Category       *string         `json:"category"`
@@ -49,15 +52,109 @@ func providerFailure(r *rpcError) error {
 	if data.Details == "" {
 		_ = json.Unmarshal(r.Data, &data.Details)
 	}
-	return &app.ProviderFailure{Reason: providerReason(r.Code, kind, r.Message+" "+data.Details), RPCCode: r.Code,
-		Cause: refusal(pa.Unsupported, "rpc_"+strconv.Itoa(r.Code))}
+	reason := providerReason(r.Code, kind, r.Message+" "+data.Details)
+	if specific := providerLimitReason(agent, r, fields, kind, data.Details); specific != "" {
+		reason = specific
+	}
+	f := &app.ProviderFailure{Reason: reason, RPCCode: r.Code, Cause: refusal(pa.Unsupported, "rpc_"+strconv.Itoa(r.Code))}
+	if f.LimitCode() != "" {
+		f.ResetAt = limitResetAt(fields)
+		if agent == pa.Codex && f.ResetAt == nil {
+			var message string
+			_ = json.Unmarshal(fields["message"], &message)
+			f.ResetAt = codexResetTime(time.Now(), message)
+		}
+	}
+	return f
 }
 
-// claudePromptFailure reads the pinned adapter's negotiated AIR sessionFailure
-// response. Its quota policy uses limit/error with an empty action array;
-// context/budget limits advertise new_session and rate limits advertise retry.
-// An ordinary success or a chat message has no authority to report quota.
-func claudePromptFailure(raw json.RawMessage, stopReason, output string) error {
+func providerLimitReason(agent pa.Agent, r *rpcError, fields map[string]json.RawMessage, kind, details string) app.ProviderFailureReason {
+	if r.Code != -32603 && r.Code != -32003 && r.Code != 429 {
+		return ""
+	}
+	var message string
+	var status int
+	_ = json.Unmarshal(fields["message"], &message)
+	_ = json.Unmarshal(fields["http_status"], &status)
+	switch agent {
+	case pa.Grok:
+		// Grok forwards a flattened backend code, sometimes inside data.message.
+		if strings.Contains(details, "subscription:free-usage-exhausted") || strings.Contains(message, "subscription:free-usage-exhausted") {
+			return app.ProviderUsageExhausted
+		}
+		if r.Code == -32003 {
+			return app.ProviderRateLimited
+		}
+	case pa.Gemini:
+		if kind == "quota_exhausted" || strings.HasPrefix(r.Message, "QUOTA_EXHAUSTED:") || strings.HasPrefix(message, "QUOTA_EXHAUSTED:") || strings.HasPrefix(details, "QUOTA_EXHAUSTED:") {
+			return app.ProviderUsageExhausted
+		}
+		if status == 429 || r.Code == 429 || strings.HasPrefix(r.Message, "API error: 429") || strings.HasPrefix(details, "API error: 429") || strings.HasPrefix(message, "API error: 429") {
+			return app.ProviderRateLimited
+		}
+	case pa.Codex:
+		if kind == "http_connection_failed" || kind == "response_stream_connection_failed" || kind == "response_too_many_failed_attempts" {
+			return codexHTTPRateLimit(fields["codexErrorInfo"], status)
+		}
+	}
+	return ""
+}
+
+func codexHTTPRateLimit(raw json.RawMessage, status int) app.ProviderFailureReason {
+	var variants map[string]struct {
+		Status int `json:"httpStatusCode"`
+	}
+	_ = json.Unmarshal(raw, &variants)
+	for _, name := range []string{"httpConnectionFailed", "responseStreamConnectionFailed", "responseTooManyFailedAttempts"} {
+		if variants[name].Status == 429 || status == 429 {
+			return app.ProviderRateLimited
+		}
+	}
+	return ""
+}
+
+func limitResetAt(fields map[string]json.RawMessage) *time.Time {
+	var seconds int64
+	if json.Unmarshal(fields["resetsAt"], &seconds) == nil && seconds > 0 && seconds < time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC).Unix() {
+		at := time.Unix(seconds, 0).UTC()
+		return &at
+	}
+	var at time.Time
+	if json.Unmarshal(fields["reset_time"], &at) == nil && !at.IsZero() {
+		at = at.UTC()
+		return &at
+	}
+	return nil
+}
+
+var codexRetryDate = regexp.MustCompile(`^([A-Z][a-z]{2} [0-9]{1,2})(?:st|nd|rd|th)(, [0-9]{4} [0-9]{1,2}:[0-9]{2} [AP]M)$`)
+
+// Codex formats a same-day retry in the native process's local time zone.
+// The longer form includes an ordinal day and the year.
+func codexResetTime(now time.Time, title string) *time.Time {
+	lower := strings.ToLower(title)
+	offset := strings.LastIndex(lower, "try again at ")
+	if offset < 0 {
+		return nil
+	}
+	value := strings.TrimSuffix(strings.TrimSpace(title[offset+len("try again at "):]), ".")
+	layout := "Jan 2, 2006 3:04 PM"
+	if date := codexRetryDate.FindStringSubmatch(value); date != nil {
+		value = date[1] + date[2]
+	} else {
+		value = now.Format("Jan 2, 2006 ") + value
+	}
+	at, err := time.ParseInLocation(layout, value, now.Location())
+	if err != nil {
+		return nil
+	}
+	at = at.UTC()
+	return &at
+}
+
+// AIR describes terminal limit failures separately from ordinary model text.
+// Its actions distinguish account quota, temporary rate limits and context caps.
+func airPromptFailure(agent pa.Agent, raw json.RawMessage, stopReason string, output bool) error {
 	var response struct {
 		Usage struct {
 			OutputTokens *int64 `json:"outputTokens"`
@@ -82,6 +179,7 @@ func claudePromptFailure(raw json.RawMessage, stopReason, output string) error {
 		ID       string    `json:"id"`
 		Revision int64     `json:"revision"`
 		Category string    `json:"category"`
+		Title    string    `json:"title"`
 		Severity string    `json:"severity"`
 		Actions  *[]string `json:"actions"`
 	}
@@ -89,12 +187,29 @@ func claudePromptFailure(raw json.RawMessage, stopReason, output string) error {
 		failure.ID == "" || failure.Revision <= 0 || failure.Severity != "error" || failure.Actions == nil {
 		return refusal(pa.ExecutionEffectUnknown, "prompt_result")
 	}
-	if failure.Category != "limit" || len(*failure.Actions) != 0 {
+	if failure.Category != "limit" {
 		return refusal(pa.ExecutionEffectUnknown, "prompt_result")
 	}
-	quota := &app.ProviderFailure{Reason: app.ProviderUsageExhausted, Cause: refusal(pa.Unsupported, "prompt_quota")}
-	noOutput := stopReason == "end_turn" && output == "" && response.Usage.OutputTokens != nil && *response.Usage.OutputTokens == 0
-	return &app.TerminalQuotaFailure{Failure: quota, NoOutput: noOutput}
+	limit := &app.ProviderFailure{Reason: app.ProviderUsageExhausted, Cause: refusal(pa.Unsupported, "prompt_limit")}
+	noOutput := stopReason == "end_turn" && !output
+	if tokens := response.Usage.OutputTokens; tokens != nil && *tokens != 0 {
+		noOutput = false
+	}
+	if agent == pa.Codex {
+		limit.ResetAt = codexResetTime(time.Now(), failure.Title)
+	}
+	switch {
+	case len(*failure.Actions) == 0:
+		if agent == pa.ClaudeCode && response.Usage.OutputTokens != nil {
+			return &app.TerminalQuotaFailure{Failure: limit, NoOutput: noOutput}
+		}
+		return &app.PromptLimitFailure{Failure: limit, NoOutput: noOutput}
+	case slices.Equal(*failure.Actions, []string{"retry"}):
+		limit.Reason = app.ProviderRateLimited
+		return &app.PromptLimitFailure{Failure: limit, NoOutput: noOutput}
+	default:
+		return refusal(pa.ExecutionEffectUnknown, "prompt_result")
+	}
 }
 
 func validErrorKind(kind string) bool {

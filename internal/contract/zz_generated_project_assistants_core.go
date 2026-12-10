@@ -73,6 +73,7 @@ type ProjectAssistantBot struct {
 	ConversationID  string                              `json:"conversation_id"`
 	CreatedAt       string                              `json:"created_at"`
 	CreatedBy       *ProjectAssistantBotKey             `json:"created_by,omitempty"`
+	EngineLimit     *ProjectAssistantEngineLimit        `json:"engine_limit,omitempty"`
 	Extensions      *ProjectAssistantExtensionSelection `json:"extensions,omitempty"`
 
 	// Ordered unique default login identities. Omitted edits preserve saved settings;
@@ -488,6 +489,23 @@ const (
 // ProjectAssistantEffectStateValues is every value the contract allows, in contract order.
 var ProjectAssistantEffectStateValues = []ProjectAssistantEffectState{ProjectAssistantEffectStateAccepted, ProjectAssistantEffectStateExecuting, ProjectAssistantEffectStateUnknown, ProjectAssistantEffectStateDelivered, ProjectAssistantEffectStateObserved, ProjectAssistantEffectStateRead, ProjectAssistantEffectStateFailed}
 
+// The Bot's last observed terminal engine quota or rate limit.
+type ProjectAssistantEngineLimit struct {
+	Agent   ProjectAssistantAgent           `json:"agent"`
+	Code    ProjectAssistantEngineLimitCode `json:"code"`
+	ResetAt string                          `json:"reset_at,omitempty"`
+}
+
+type ProjectAssistantEngineLimitCode string
+
+const (
+	ProjectAssistantEngineLimitCodeEngineQuotaExhausted ProjectAssistantEngineLimitCode = "engine_quota_exhausted"
+	ProjectAssistantEngineLimitCodeEngineRateLimited    ProjectAssistantEngineLimitCode = "engine_rate_limited"
+)
+
+// ProjectAssistantEngineLimitCodeValues is every value the contract allows, in contract order.
+var ProjectAssistantEngineLimitCodeValues = []ProjectAssistantEngineLimitCode{ProjectAssistantEngineLimitCodeEngineQuotaExhausted, ProjectAssistantEngineLimitCodeEngineRateLimited}
+
 type ProjectAssistantErrorCode string
 
 const (
@@ -525,10 +543,12 @@ const (
 	ProjectAssistantErrorCodeResumeForbiddenAfterForget       ProjectAssistantErrorCode = "resume_forbidden_after_forget"
 	ProjectAssistantErrorCodeResumeUnsupported                ProjectAssistantErrorCode = "resume_unsupported"
 	ProjectAssistantErrorCodeExecutionEffectUnknown           ProjectAssistantErrorCode = "execution_effect_unknown"
+	ProjectAssistantErrorCodeEngineQuotaExhausted             ProjectAssistantErrorCode = "engine_quota_exhausted"
+	ProjectAssistantErrorCodeEngineRateLimited                ProjectAssistantErrorCode = "engine_rate_limited"
 )
 
 // ProjectAssistantErrorCodeValues is every value the contract allows, in contract order.
-var ProjectAssistantErrorCodeValues = []ProjectAssistantErrorCode{ProjectAssistantErrorCodePaInvalid, ProjectAssistantErrorCodePaDisabled, ProjectAssistantErrorCodePaReadOnly, ProjectAssistantErrorCodePaNotFound, ProjectAssistantErrorCodePaOffline, ProjectAssistantErrorCodePaUnsupported, ProjectAssistantErrorCodePaUnpaired, ProjectAssistantErrorCodePaRevoked, ProjectAssistantErrorCodePaStaleGeneration, ProjectAssistantErrorCodePaStaleVersion, ProjectAssistantErrorCodePaIdempotencyConflict, ProjectAssistantErrorCodePaCapacityFull, ProjectAssistantErrorCodePaOutcomeUnknown, ProjectAssistantErrorCodePaExpired, ProjectAssistantErrorCodePaScopeDenied, ProjectAssistantErrorCodePaContextStale, ProjectAssistantErrorCodePaWorkStillExecuting, ProjectAssistantErrorCodePaCursorExpired, ProjectAssistantErrorCodePaDeclined, ProjectAssistantErrorCodeCliNotInstalled, ProjectAssistantErrorCodeAdapterNotFound, ProjectAssistantErrorCodeAdapterInventoryUnknown, ProjectAssistantErrorCodeProviderVersionUnsupported, ProjectAssistantErrorCodeAuthRequired, ProjectAssistantErrorCodeAuthProbeUnknown, ProjectAssistantErrorCodeAuthRejected, ProjectAssistantErrorCodeAuthUnavailableInIsolatedRuntime, ProjectAssistantErrorCodeSandboxUnavailable, ProjectAssistantErrorCodeReadOnlyUnverified, ProjectAssistantErrorCodeScopeExpansionDenied, ProjectAssistantErrorCodeMemoryIsolationUnverified, ProjectAssistantErrorCodeResumeForbiddenAfterForget, ProjectAssistantErrorCodeResumeUnsupported, ProjectAssistantErrorCodeExecutionEffectUnknown}
+var ProjectAssistantErrorCodeValues = []ProjectAssistantErrorCode{ProjectAssistantErrorCodePaInvalid, ProjectAssistantErrorCodePaDisabled, ProjectAssistantErrorCodePaReadOnly, ProjectAssistantErrorCodePaNotFound, ProjectAssistantErrorCodePaOffline, ProjectAssistantErrorCodePaUnsupported, ProjectAssistantErrorCodePaUnpaired, ProjectAssistantErrorCodePaRevoked, ProjectAssistantErrorCodePaStaleGeneration, ProjectAssistantErrorCodePaStaleVersion, ProjectAssistantErrorCodePaIdempotencyConflict, ProjectAssistantErrorCodePaCapacityFull, ProjectAssistantErrorCodePaOutcomeUnknown, ProjectAssistantErrorCodePaExpired, ProjectAssistantErrorCodePaScopeDenied, ProjectAssistantErrorCodePaContextStale, ProjectAssistantErrorCodePaWorkStillExecuting, ProjectAssistantErrorCodePaCursorExpired, ProjectAssistantErrorCodePaDeclined, ProjectAssistantErrorCodeCliNotInstalled, ProjectAssistantErrorCodeAdapterNotFound, ProjectAssistantErrorCodeAdapterInventoryUnknown, ProjectAssistantErrorCodeProviderVersionUnsupported, ProjectAssistantErrorCodeAuthRequired, ProjectAssistantErrorCodeAuthProbeUnknown, ProjectAssistantErrorCodeAuthRejected, ProjectAssistantErrorCodeAuthUnavailableInIsolatedRuntime, ProjectAssistantErrorCodeSandboxUnavailable, ProjectAssistantErrorCodeReadOnlyUnverified, ProjectAssistantErrorCodeScopeExpansionDenied, ProjectAssistantErrorCodeMemoryIsolationUnverified, ProjectAssistantErrorCodeResumeForbiddenAfterForget, ProjectAssistantErrorCodeResumeUnsupported, ProjectAssistantErrorCodeExecutionEffectUnknown, ProjectAssistantErrorCodeEngineQuotaExhausted, ProjectAssistantErrorCodeEngineRateLimited}
 
 type ProjectAssistantErrorResponse struct {
 	ContractVersion string                  `json:"contract_version"`

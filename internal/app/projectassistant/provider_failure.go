@@ -3,6 +3,7 @@ package projectassistant
 import (
 	"context"
 	"errors"
+	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -90,6 +91,7 @@ const (
 type ProviderFailure struct {
 	Reason  ProviderFailureReason
 	RPCCode int
+	ResetAt *time.Time
 	Cause   error
 }
 
@@ -106,6 +108,40 @@ type TerminalQuotaFailure struct {
 
 func (f *TerminalQuotaFailure) Error() string { return f.Failure.Error() }
 func (f *TerminalQuotaFailure) Unwrap() error { return f.Failure }
+
+// PromptLimitFailure is a terminal provider refusal on the current prompt.
+// NoOutput describes adapter observations; the runtime checks host tool
+// activity, steering and cleanup before settling the execution.
+type PromptLimitFailure struct {
+	Failure  *ProviderFailure
+	NoOutput bool
+}
+
+func (f *PromptLimitFailure) Error() string { return f.Failure.Error() }
+func (f *PromptLimitFailure) Unwrap() error { return f.Failure }
+
+func (f *ProviderFailure) LimitCode() pa.ErrorCode {
+	switch f.Reason {
+	case ProviderUsageExhausted, ProviderOutOfCredits:
+		return pa.EngineQuotaExhausted
+	case ProviderRateLimited:
+		return pa.EngineRateLimited
+	default:
+		return ""
+	}
+}
+
+func promptLimit(cause error) (*ProviderFailure, bool) {
+	var terminal *PromptLimitFailure
+	if errors.As(cause, &terminal) {
+		return terminal.Failure, terminal.NoOutput
+	}
+	var quota *TerminalQuotaFailure
+	if errors.As(cause, &quota) {
+		return quota.Failure, quota.NoOutput
+	}
+	return nil, false
+}
 
 // PreSendRefusal is a provider's authoritative guarantee that Open refused
 // before any prompt or external action. It must return a cleanup handle too.
