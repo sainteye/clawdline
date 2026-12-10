@@ -2330,6 +2330,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.decision_log_token_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 128,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/daemon/projectassistants.maxSafeLogTokenBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.decision_offer_seconds",
     "Class": "cache",
     "Unit": "seconds",

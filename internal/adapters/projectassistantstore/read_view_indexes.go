@@ -73,10 +73,12 @@ func viewLastTurn(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h app.Re
 )
 ` + terminalTail
 
-	// Priority 1: newest message-anchored turn. Find the newest message with a
-	// qualifying turn first (single-table ORDER BY m.ord DESC LIMIT 1 stops on
-	// the newest matching row without sorting the whole history), then break ties
+	// Priority 1: newest standalone message-anchored turn. Steered-in turns
+	// (joined_turn_id != '') ran inside another turn and must not shadow the
+	// running or terminal turn they joined. Walk messages DESC to stop on the
+	// newest matching row without sorting the whole history, then break ties
 	// among any multiple turns on that single message by t.member DESC.
+	standaloneTurnSQL := `coalesce(` + safeJSONExtract("t.data", "$.joined_turn_id") + `,'')=''`
 	anchoredStmt := strings.TrimSuffix(viewAggregateSQL, " ") + `, anchor_msg AS MATERIALIZED (
  SELECT m.member id,m.ord anchor
  FROM a,project_assistant_bot_facts m
@@ -85,6 +87,7 @@ func viewLastTurn(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h app.Re
   SELECT 1 FROM project_assistant_bot_facts t
   WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
   AND CAST(` + safeJSONExtract("t.data", "$.message_id") + ` AS TEXT)=m.member
+  AND ` + standaloneTurnSQL + `
   AND ` + ownChatTurnSQL("t.member") + ` AND ` + viewBoundFenceSQL("CAST(t.data AS TEXT)") + `
  )
  ORDER BY m.ord DESC LIMIT 1
@@ -93,7 +96,7 @@ func viewLastTurn(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h app.Re
  FROM a,anchor_msg am
  CROSS JOIN project_assistant_bot_facts t ON t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
  AND CAST(` + safeJSONExtract("t.data", "$.message_id") + ` AS TEXT)=am.id
- WHERE ` + ownChatTurnSQL("t.member") + ` AND ` + viewBoundFenceSQL("CAST(t.data AS TEXT)") + `
+ WHERE ` + standaloneTurnSQL + ` AND ` + ownChatTurnSQL("t.member") + ` AND ` + viewBoundFenceSQL("CAST(t.data AS TEXT)") + `
  ORDER BY t.member COLLATE BINARY DESC LIMIT 1
 )
 ` + terminalTail
@@ -103,6 +106,7 @@ func viewLastTurn(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h app.Re
  SELECT ` + viewTurnProjection("CAST(t.data AS TEXT)") + ` j,t.member id
  FROM a,project_assistant_bot_facts t
  WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
+ AND ` + standaloneTurnSQL + `
  AND ` + ownChatTurnSQL("t.member") + ` AND ` + viewBoundFenceSQL("CAST(t.data AS TEXT)") + `
  AND NOT EXISTS(SELECT 1 FROM project_assistant_bot_facts m
   WHERE m.machine=?1 AND m.bot=?2 AND m.collection='Messages'

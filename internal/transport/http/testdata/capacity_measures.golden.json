@@ -570,6 +570,11 @@
     "Note": true
   },
   {
+    "Name": "bots.decision_log_token_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.decision_offer_seconds",
     "Known": true,
     "Note": true
@@ -1636,7 +1641,8 @@
   {
     "Name": "cache.pinned_read",
     "Known": true,
-    "Note": true
+    "Note": true,
+    "WindowSeconds": true
   },
   {
     "Name": "cache.provider_quota",
@@ -1680,12 +1686,12 @@
   {
     "Name": "cache.session_inventory",
     "Known": true,
-    "Note": true
+    "Note": true,
+    "WindowSeconds": true
   },
   {
     "Name": "cache.session_links",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "cache.session_project_keys",
@@ -1693,18 +1699,17 @@
   },
   {
     "Name": "cache.session_skills",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "cache.source_answer",
     "Known": true,
-    "Note": true
+    "Note": true,
+    "WindowSeconds": true
   },
   {
     "Name": "cache.terminal_screens",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "cache.transcript_delta_bytes",
@@ -3870,8 +3875,7 @@
   },
   {
     "Name": "icons.saved",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "icons.side",
@@ -4406,8 +4410,7 @@
   },
   {
     "Name": "projectsync.clones",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "projectsync.entry_bytes",
@@ -4426,8 +4429,7 @@
   },
   {
     "Name": "projectsync.mirrored",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "projectsync.path_bytes",
@@ -5021,8 +5023,7 @@
   },
   {
     "Name": "session.secret_handoff_pending",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "session.secret_handoff_seconds",
@@ -5103,8 +5104,7 @@
   },
   {
     "Name": "sessions.activity_reads",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "sessions.agent_rows",

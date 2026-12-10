@@ -476,6 +476,7 @@ func (s *capacityHTTP) measures() map[string]func() capacity.Reading {
 		capacity.BotsGroupReplies:               pure,
 		capacity.BotsGroupLateTurns:             pure,
 		capacity.BotsGroupMemberWaitSeconds:     pure,
+		"bots.decision_log_token_bytes":         pure,
 		"bots.decision_trace_bytes":             pure,
 		"bots.human_reactions":                  pure,
 		"bots.reaction_emoji_bytes":             pure,

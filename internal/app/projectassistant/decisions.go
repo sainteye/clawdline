@@ -186,7 +186,9 @@ func answerDecision(ctx context.Context, s *Service, c pa.Command, answer pa.Per
 		return pa.Receipt{}, serviceFailure(pa.StaleVersion, "decision_answered")
 	}
 	if err != nil {
-		return pa.Receipt{}, pa.NotSent(err, "decision_receipt")
+		// An unreadable receipt may belong to a reply that already committed,
+		// so keep the outcome uncertain instead of claiming NotSent.
+		return pa.Receipt{}, err
 	}
 	if prior != nil {
 		return *prior, nil

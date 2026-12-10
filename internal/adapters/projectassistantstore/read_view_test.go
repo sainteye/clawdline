@@ -1339,3 +1339,45 @@ func TestReadViewSnapshotExcludesRoomWorkAndSortsByTimestamp(t *testing.T) {
 		t.Fatalf("snapshot active_work_links = %v, want %v (room link excluded, UTC instant order)", got, want)
 	}
 }
+
+func TestReadViewLastTurnSkipsJoinedTurns(t *testing.T) {
+	e, _, current := viewFixture(t, 2, 0, false)
+	e.Turns = e.Turns[:1]
+	e.Messages = e.Messages[:1]
+	target := e.Turns[0]
+	target.ID, target.Fence, target.State = "turn-a", current, pa.TurnRunning
+	e.Messages[0].TurnID, e.Messages[0].Fence, e.Messages[0].ID, e.Messages[0].Seq = target.ID, current, "msg-a", 1
+	target.MessageID = "msg-a"
+	e.Turns[0] = target
+	joinedMsg := pa.Message{ID: "msg-b", Fence: current, TurnID: "turn-b", Seq: 2, Kind: pa.UserMessage, Text: "decision reply", At: e.Bot.CreatedAt}
+	joinedTurn := pa.Turn{ID: "turn-b", Fence: current, MessageID: "msg-b", State: pa.TurnSucceeded, JoinedTurnID: target.ID, IdempotencyKey: "decision-reply-key"}
+	e.Messages = append(e.Messages, joinedMsg)
+	e.Turns = append(e.Turns, joinedTurn)
+	e.Conversation.LastMessageSeq = 2
+	e.Conversation.ActiveTurnID = target.ID
+
+	_, _, views, _ := restoreViews(t, e)
+	runningView := readView(t, views, viewQuery(e.Bot))
+	if runningView.Snapshot.LastTurn != nil {
+		t.Fatalf("while target turn is running, joined turn shadowed LastTurn: %+v", runningView.Snapshot.LastTurn)
+	}
+
+	// Once target completes and the page rebuilds a snapshot without observing
+	// the completion event, LastTurn must be turn-a rather than turn-b.
+	e.Turns[0].State = pa.TurnSucceeded
+	e.Conversation.ActiveTurnID = ""
+	_, _, viewsDone, _ := restoreViews(t, e)
+	doneView := readView(t, viewsDone, viewQuery(e.Bot))
+	if doneView.Snapshot.LastTurn == nil || doneView.Snapshot.LastTurn.ID != target.ID || doneView.Snapshot.LastTurn.State != pa.TurnSucceeded {
+		t.Fatalf("snapshot LastTurn = %+v, want %s/succeeded", doneView.Snapshot.LastTurn, target.ID)
+	}
+	foundJoin := false
+	for _, item := range doneView.Items {
+		if item.Message != nil && item.Message.ID == "msg-b" && item.JoinedTurnID == target.ID {
+			foundJoin = true
+		}
+	}
+	if !foundJoin {
+		t.Fatalf("snapshot timeline lost joined_turn_id for %s", joinedMsg.ID)
+	}
+}

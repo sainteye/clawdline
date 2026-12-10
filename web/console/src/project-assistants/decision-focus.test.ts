@@ -71,8 +71,11 @@ test("after a reply the card follows the Bot's turn: working, then finished, nev
     message:{id:"m2",seq:2,at:"2026-12-10T00:00:00Z",kind:"user",text:"Ship it today",turn_id:"t2",quote_message_id:"",fence},
   }]
   assert.equal(decisionFollowUp("t2",[turn("t0","running"),turn("t2","succeeded")],"working",steeredTimeline),"working","a steered reply stays working while the joined turn runs")
-  assert.equal(decisionFollowUp("t2",[turn("t0","succeeded")],"working",steeredTimeline),"done","a steered reply finishes when the joined turn finishes")
+  assert.equal(decisionFollowUp("t2",[turn("t0","succeeded")],"working",steeredTimeline),"done","a snapshot rebuilt after the joined turn finished resolves from last_turn")
   assert.equal(decisionFollowUp("t2",[turn("t0","failed")],"working",steeredTimeline),undefined,"a steered reply clears when the joined turn fails")
+  assert.equal(decisionFollowUp("t2",[turn("t9","succeeded")],"working",steeredTimeline),undefined,"a steered reply whose joined turn left snapshot turns omits progress instead of spinning forever")
+  assert.equal(decisionFollowUp("t2",[turn("t9","succeeded")],"done",steeredTimeline),"done","once finished it stays finished after later turns")
+  assert.equal(decisionFollowUp("t2",[turn("t0","running")],"working",[]),"working","an older source omitting joined_turn_id keeps working while the running turn stays active")
 })
 
 test("an answered card shows the Bot working, then finished, in both languages",async()=>{

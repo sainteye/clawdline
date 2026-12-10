@@ -265,13 +265,14 @@ func (sc *steerCoordinator) SendNow(ctx context.Context, q SendNowRequest) (pa.R
 // takes it, its queued turn ends joined, and when the reply has just ended it
 // stays queued and runs in its own turn as before. A decision card asked in
 // this chat steers as the person's reply too; a decision answering another
-// Bot's exchange (DecisionExchangeID != "") still queues for its own turn so
-// forwardDecision carries the final reply back to the requester. Clawdline's
-// other notices, new Bot requests, rooms, compaction, handoffs and restart
-// continuations always queue.
+// Bot's exchange (DecisionExchangeID != "") and secret handoff replies still
+// queue for their own turn so forwardDecision and secret handoff keep their
+// standalone turn semantics. Clawdline's other notices, new Bot requests,
+// rooms, compaction, handoffs and restart continuations always queue.
 func (sc *steerCoordinator) trySteerFollowUpLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, m pa.Message, s Submission) {
+	nonSteeringDecision := s.Decision != nil && (s.Decision.Kind != pa.DecisionOfferKind || t.DecisionExchangeID != "")
 	if bot.ReplyInput.Effective() != pa.ReplyInputSteer || c.ActiveTurnID == "" || a.sessionState.handle() == nil ||
-		!personMessage(s) && !workReport(s) && !t.ExchangeSupplement || s.Message.Handoff != nil || t.DecisionExchangeID != "" || s.RestartSource != "" {
+		!personMessage(s) && !workReport(s) && !t.ExchangeSupplement || s.Message.Handoff != nil || nonSteeringDecision || s.RestartSource != "" {
 		return
 	}
 	// Admission is durable. Losing the caller no longer decides whether the

@@ -2,6 +2,8 @@ package projectassistants
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
@@ -94,6 +96,23 @@ func decisionTrace(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// maxSafeLogTokenBytes bounds raw identifier tokens logged on HTTP entry
+// before service validation (`bots.decision_log_token_bytes`). Oversized or
+// non-token values are replaced with a short SHA-256 digest so unvalidated
+// request fields can neither inject log lines nor persist arbitrary text.
+const maxSafeLogTokenBytes = 128
+
+func safeLogToken(s string) string {
+	if s == "" {
+		return ""
+	}
+	if len(s) <= maxSafeLogTokenBytes && traceToken(s) {
+		return s
+	}
+	sum := sha256.Sum256([]byte(s))
+	return "sha256:" + hex.EncodeToString(sum[:6])
+}
+
 // logDecisionAnswer records one answer request as the route saw it: once on
 // arrival, so a request the service never returns from still leaves a line,
 // and once on return with how long the service held it and what it said.
@@ -106,11 +125,11 @@ func logDecisionAnswer(stage, bot, offer, option, key string, typed bool, ms int
 		code = string(pa.Code(err))
 	}
 	log.Printf("bots answer %s: bot=%s offer=%s option=%s typed=%t key=%s ms=%d state=%s code=%s field=%s",
-		stage, bot, offer, option, typed, key, ms, state, code, field)
+		safeLogToken(stage), safeLogToken(bot), safeLogToken(offer), safeLogToken(option), typed, safeLogToken(key), ms, safeLogToken(state), safeLogToken(code), safeLogToken(field))
 }
 
 // logSendNow records one manual Send now press as the route saw it, using
-// identifiers, state and timing only, never message text.
+// validated/hashed identifiers, state and timing only, never arbitrary text.
 func logSendNow(stage, bot, turn, key string, ms int64, state string, err error) {
 	code, field := "", ""
 	var f *pa.Failure
@@ -120,5 +139,5 @@ func logSendNow(stage, bot, turn, key string, ms int64, state string, err error)
 		code = string(pa.Code(err))
 	}
 	log.Printf("bots send-now %s: bot=%s turn=%s key=%s ms=%d state=%s code=%s field=%s",
-		stage, bot, turn, key, ms, state, code, field)
+		safeLogToken(stage), safeLogToken(bot), safeLogToken(turn), safeLogToken(key), ms, safeLogToken(state), safeLogToken(code), safeLogToken(field))
 }

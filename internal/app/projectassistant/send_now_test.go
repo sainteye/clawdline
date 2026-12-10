@@ -864,6 +864,33 @@ func TestOwnChatDecisionReplySteersWhilePeerDecisionQueues(t *testing.T) {
 			t.Fatalf("peer decision after manual SendNow = %+v native=%d, want queued/scope", turn, native.Load())
 		}
 	})
+
+	t.Run("secret handoff reply stays queued", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		native := &atomic.Int32{}
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			return &steerSession{runtimeSession: s, native: native, outcome: SteerJoined}
+		}
+		if _, err := f.submit(t, "first", "first"); err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+		sub := personFollowUp(f, "secret-handoff-reply", "Secret delivered")
+		sub.Decision = &pa.PermissionOffer{
+			ID:    "secret-1",
+			Fence: f.fence(),
+			State: pa.PermissionResolved,
+			Kind:  pa.SecretHandoffOfferKind,
+		}
+		receipt, err := f.r.Submit(t.Context(), sub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := f.turn(t, receipt.ResourceID)
+		if native.Load() != 0 || turn.State != pa.TurnQueued || turn.JoinedTurnID != "" {
+			t.Fatalf("secret handoff reply steered unexpectedly: %+v native=%d", turn, native.Load())
+		}
+	})
 }
 
 // When a manual SendNow press cannot steer into the running turn, it persists
@@ -888,9 +915,22 @@ func TestManualSendNowRecordsFallbackReasonWhenStaysQueued(t *testing.T) {
 	emitted := slices.ContainsFunc(f.store.events[beforeEvents:], func(e pa.Event) bool {
 		return e.Kind == pa.TurnUpdated && e.Turn != nil && e.Turn.ID == queued && e.Turn.SteerFallback == pa.SteerFallbackTurnEnded
 	})
+	eventsAfterFirst := len(f.store.events)
 	f.store.mu.Unlock()
 	if !emitted {
 		t.Fatal("manual SendNow fallback emitted no TurnUpdated event with steer_fallback")
+	}
+	// Replaying the same manual SendNow key returns the original receipt
+	// without writing a duplicate turn update.
+	replayed, err := f.sendNow("now-1", f.fence(), queued)
+	if err != nil || replayed != receipt {
+		t.Fatalf("replayed manual SendNow = %+v want %+v err=%v", replayed, receipt, err)
+	}
+	f.store.mu.Lock()
+	eventsAfterReplay := len(f.store.events)
+	f.store.mu.Unlock()
+	if eventsAfterReplay != eventsAfterFirst {
+		t.Fatalf("replayed manual SendNow emitted %d extra events", eventsAfterReplay-eventsAfterFirst)
 	}
 	// A second manual press with a fresh command key still returns EffectAccepted.
 	second, err := f.sendNow("now-2", f.fence(), queued)
@@ -899,11 +939,26 @@ func TestManualSendNowRecordsFallbackReasonWhenStaysQueued(t *testing.T) {
 	}
 }
 
-// A request cancelled or failing an untyped read before Submit commits anything
-// (for example during the local Capabilities probe) is provably NotSent, not
-// pa_outcome_unknown.
+type failingReceiptRepository struct {
+	Repository
+	failReceipt atomic.Bool
+}
+
+func (r *failingReceiptRepository) Receipt(ctx context.Context, c pa.Command) (*pa.Receipt, error) {
+	if r.failReceipt.Load() {
+		return nil, errors.New("synthetic sqlite read error")
+	}
+	return r.Repository.Receipt(ctx, c)
+}
+
+// A request cancelled before Submit commits anything (after replayCommand
+// confirmed no prior receipt) is provably NotSent, not pa_outcome_unknown.
+// Unexpected store errors and unreadable receipt lookups keep their uncertain
+// outcome instead of being disguised as offline refusals.
 func TestSubmitPreCommitCancellationReturnsNotSentNotOutcomeUnknown(t *testing.T) {
 	f := newRuntimeFixture(t)
+	receiptRepo := &failingReceiptRepository{Repository: f.store}
+	f.r.o.Repository = receiptRepo
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	f.provider.onCapabilities = func() {
@@ -929,11 +984,27 @@ func TestSubmitPreCommitCancellationReturnsNotSentNotOutcomeUnknown(t *testing.T
 	if turns != 0 {
 		t.Fatalf("cancelled Submit wrote %d turns, want 0", turns)
 	}
-	// Retrying once capabilities succeed admits cleanly.
+	// Non-cancellation untyped errors during admission are not disguised as Offline.
 	f.provider.onCapabilities = nil
+	f.provider.capsErr = errors.New("unexpected local io failure")
+	if _, err := f.r.Submit(t.Context(), sub); pa.Code(err) != pa.OutcomeUnknown {
+		t.Fatalf("unexpected untyped admission error returned code=%s err=%v, want %s", pa.Code(err), err, pa.OutcomeUnknown)
+	}
+	// Retrying once capabilities succeed admits cleanly.
 	f.provider.capsErr = nil
 	receipt, err := f.r.Submit(t.Context(), sub)
 	if err != nil || receipt.State != pa.EffectAccepted {
 		t.Fatalf("retry after pre-commit cancellation failed: %+v %v", receipt, err)
+	}
+	// If a later replay cannot read receipts, keep pa_outcome_unknown (not NotSent),
+	// then replay the original receipt once storage recovers.
+	receiptRepo.failReceipt.Store(true)
+	if _, err := f.r.Submit(t.Context(), sub); pa.Code(err) != pa.OutcomeUnknown {
+		t.Fatalf("unreadable prior receipt returned code=%s err=%v, want %s", pa.Code(err), err, pa.OutcomeUnknown)
+	}
+	receiptRepo.failReceipt.Store(false)
+	replayed, err := f.r.Submit(t.Context(), sub)
+	if err != nil || replayed != receipt {
+		t.Fatalf("replay after receipt read recovery = %+v want %+v err=%v", replayed, receipt, err)
 	}
 }

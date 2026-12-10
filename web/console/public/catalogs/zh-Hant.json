@@ -1215,6 +1215,8 @@
   "capacityRow.bots.decision_request_quote_bytes.what": "問題卡片引用的發起 Bot 訊息長度。",
   "capacityRow.bots.decision_suggested_replies.full": "建議回覆更多的問題會被拒絕。",
   "capacityRow.bots.decision_suggested_replies.what": "Bot 問使用者的一個問題附的建議回覆數。",
+  "capacityRow.bots.decision_log_token_bytes.full": "超過 128 位元組或含非識別碼字元的欄位會改寫成短 SHA-256 摘要，不將原始文字寫入紀錄。",
+  "capacityRow.bots.decision_log_token_bytes.what": "Bot 回覆與立即送出寫入本機紀錄的單一識別碼最大原始長度。",
   "capacityRow.bots.decision_trace_bytes.full": "主控台只送決策卡的步驟與 ID；超過上限的紀錄會被丟棄，卡片本身不受影響。",
   "capacityRow.bots.decision_trace_bytes.what": "本機主控台寫進這台電腦紀錄的一筆決策卡步驟。",
   "capacityRow.bots.discovery_inbox_page_rows.full": "選擇「載入更多」即可查看同一組其餘的發現。",

@@ -2,12 +2,13 @@ package projectassistant
 
 import (
 	"context"
+	"errors"
+	"log"
 	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	"log"
 )
 
 // submitState is what Submit has established about one submission. Every
@@ -79,7 +80,7 @@ func (sc *submissionCoordinator) Submit(ctx context.Context, s Submission) (pa.R
 	st := &submitState{s: s, owner: s.InputOwner}
 	if replayed, err := sc.resolveSubmissionFiles(ctx, st); err != nil || replayed != nil {
 		if err != nil {
-			return pa.Receipt{}, pa.NotSent(err, "submit_files")
+			return pa.Receipt{}, err
 		}
 		return *replayed, nil
 	}
@@ -156,41 +157,64 @@ func (sc *submissionCoordinator) resolveSubmissionFiles(ctx context.Context, st 
 	}
 	config, e := sc.o.Repository.Export(ctx, s.Command.Key)
 	if e != nil {
-		return nil, e
+		return nil, preCommitError(e, "submit_files")
 	}
 	st.owner.Revision = config.Bot.Instructions.Revision
 	st.owner.Lifecycle = inputLifecycle(config)
 	for _, id := range s.Message.UploadIDs {
 		file, _, e := sc.o.Inputs.Resolve(ctx, s.Message.Fence, id, st.owner)
 		if e != nil {
-			return nil, e
+			return nil, preCommitError(e, "submit_files")
 		}
 		st.files = append(st.files, file)
 	}
 	return nil, nil
 }
 
+// preCommitError preserves typed failures and converts context cancellation or
+// deadline errors raised after replayCommand confirmed no prior receipt into a
+// retryable NotSent refusal. Unexpected store/IO errors stay untyped so
+// persistent faults are not disguised as transient offline refusals, and their
+// error type is logged without message content.
+func preCommitError(err error, field string) error {
+	if err == nil {
+		return nil
+	}
+	var f *pa.Failure
+	if errors.As(err, &f) {
+		return err
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		log.Printf("project assistant: pre-commit cancelled; field=%s error_type=%T", field, err)
+		return pa.NotSent(err, field)
+	}
+	log.Printf("project assistant: pre-commit failed; field=%s error_type=%T", field, err)
+	return err
+}
+
 func (sc *submissionCoordinator) submitLocked(ctx context.Context, a *runtimeActor, st *submitState) (pa.Receipt, error) {
-	// Nothing before commitSubmissionLocked writes this submission, so an
-	// untyped read or cancellation error stays a retryable NotSent refusal
-	// instead of pa_outcome_unknown.
+	// readSubmissionTargetLocked returns receipt-lookup errors unchanged so an
+	// unreadable prior receipt keeps its uncertain outcome. Everything between
+	// a confirmed miss and commitSubmissionLocked writes nothing for this
+	// submission (reconcileLostWorkerForSubmitLocked only settles prior lost
+	// turns under their own commands), so cancellation there is NotSent.
 	if replayed, err := sc.readSubmissionTargetLocked(ctx, a, st); err != nil || replayed != nil {
 		if err != nil {
-			return pa.Receipt{}, pa.NotSent(err, "submit_target")
+			return pa.Receipt{}, err
 		}
 		return *replayed, nil
 	}
 	if err := sc.checkSubmissionInputsLocked(ctx, a.key, st); err != nil {
-		return pa.Receipt{}, pa.NotSent(err, "submit_inputs")
+		return pa.Receipt{}, preCommitError(err, "submit_inputs")
 	}
 	if err := sc.reconcileLostWorkerForSubmitLocked(ctx, a, st); err != nil {
-		return pa.Receipt{}, pa.NotSent(err, "submit_reconcile")
+		return pa.Receipt{}, preCommitError(err, "submit_reconcile")
 	}
 	if err := sc.queueSubmissionLocked(ctx, a, st); err != nil {
-		return pa.Receipt{}, pa.NotSent(err, "submit_queue")
+		return pa.Receipt{}, preCommitError(err, "submit_queue")
 	}
 	if err := sc.admitSubmissionLocked(ctx, a, st); err != nil {
-		return pa.Receipt{}, pa.NotSent(err, "submit_admit")
+		return pa.Receipt{}, preCommitError(err, "submit_admit")
 	}
 	return sc.commitSubmissionLocked(ctx, a, st)
 }
@@ -212,7 +236,7 @@ func (sc *submissionCoordinator) readSubmissionTargetLocked(ctx context.Context,
 	}
 	c, err := sc.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
 	if err != nil {
-		return nil, err
+		return nil, preCommitError(err, "submit_target")
 	}
 	liveFence := currentFence(bot, c)
 	if err = pa.CheckSendFence(st.s.Message.Fence, liveFence); err != nil {
@@ -220,7 +244,7 @@ func (sc *submissionCoordinator) readSubmissionTargetLocked(ctx context.Context,
 		// process rebind. Inputs carrying permissions or files still need
 		// the exact current execution generation.
 		if e := checkPlainMessageFence(ctx, sc.o.Repository, st.s, liveFence); e != nil {
-			return nil, e
+			return nil, preCommitError(e, "submit_target")
 		}
 		st.s.Message.Fence = liveFence
 	}

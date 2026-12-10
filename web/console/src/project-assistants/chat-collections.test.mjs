@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
 
 const {outputFiles}=await build({
-  stdin:{contents:'export {readCollection,readDetail} from "./chat-collections";export {answerPermission} from "./chat-permission-answer"',
+  stdin:{contents:'export {readCollection,readDetail} from "./chat-collections";export {answerPermission} from "./chat-permission-answer";export {preflightWrite} from "./chat-preflight"',
     resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},
   bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},
 })
 const compiled={exports:{}}
 new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
-const {readCollection,readDetail,answerPermission}=compiled.exports
+const {readCollection,readDetail,answerPermission,preflightWrite}=compiled.exports
 
 const key={machine_id:"m",bot_id:"b"},project={kind:"personal"}
 const fence=(generation=1)=>({key,project,conversation_id:"c",binding_id:"x",generation})
@@ -162,4 +162,56 @@ test("a decision answer uses an independent lifetime signal and refreshes if rec
   assert.ok(seenOptions[1]?.lifetime instanceof AbortSignal,"decision answers pass an independent lifetime signal")
   assert.deepEqual(decided,[["d1","t9"]],"settled decision still records its turn when recovery began mid-flight")
   assert.deepEqual(refreshes,[false,true],"settled decision triggers a manual refresh if the view entered recovery mid-flight")
+})
+
+test("preflightWrite keeps an in-flight decision answer alive when activeMutations abort, while aborting native permissions", async () => {
+  const f=fence()
+  const sourceStatus={readable:true,access:"interactive",writable:true,state:"online",fresh:true}
+  const makeSnapshotPage=()=>({
+    contract_version:"project-assistants.v1",mode:"snapshot",source_epoch:"e1",source:sourceStatus,
+    head:{current_fence:f,pending_permission_count:1,conversation:{id:"c",active_turn_id:"t"}},
+    snapshot:{bot:{key,version:1},pending_turns:[],queued_messages:[]},items:[],has_more:false,next_cursor:"",next_seq:0,
+  })
+  const runCase=async(offer,option)=>{
+    const activeMutations={current:new Set()}
+    let releaseSend,sendStarted
+    const sendReady=new Promise(r=>{sendStarted=r})
+    const sendGate=new Promise(r=>{releaseSend=r})
+    let abortedDuringSend=false
+    const source={
+      machineID:"m",authorizationRevision:"r1",
+      answer:async(intent,signal)=>{
+        sendStarted()
+        signal.addEventListener("abort",()=>{abortedDuringSend=true},{once:true})
+        await sendGate
+        if(signal.aborted)throw new DOMException("Aborted","AbortError")
+        return {contract_version:"project-assistants.v1",receipt:{state:"accepted",resource_id:"t-ans",command:{key,operation:"answer",idempotency_key:intent.command.idempotency_key}}}
+      },
+    }
+    const {reader}=engine([makeSnapshotPage(),page([{kind:"permission",permission:offer}])])
+    reader.adoptHead=()=>{}
+    reader.readFailed=()=>{}
+    const row={...summary(offer.id),turn_id:offer.turn_id,tool_kind:offer.kind==="decision"?"decision":"execute"}
+    const collections={detailRows:{current:{[offer.id]:offer}},permissionRows:{current:[row]},setDetail:(id,value)=>{collections.detailRows.current[id]=value}}
+    const currentData={current:{contract_version:"project-assistants.v1",bot:{key,version:1},conversation:{id:"c",active_turn_id:"t"},source:sourceStatus}}
+    const mutate=(op,opts)=>preflightWrite({reader,currentData,activeMutations,source,current:()=>[source],fence:()=>f},op,opts)
+    const pending=answerPermission({source,botKey:key,reader,collections,mutate,fence:()=>f,teamCards:false,timelineRef:{current:[]},refresh:async()=>{},decided:()=>{}},offer,option)
+    await sendReady
+    // Simulate a background snapshot refresh or chat switch aborting view mutations.
+    activeMutations.current.forEach(control=>control.abort())
+    releaseSend()
+    return {pending,wasAborted:()=>abortedDuringSend}
+  }
+
+  const decisionOption={id:"reply-1",kind:"allow_once",label:"Ship it"}
+  const decisionOffer={...summary("d1"),turn_id:"",options:[decisionOption],kind:"decision",decision:{question:"Ship?"}}
+  const decisionRun=await runCase(decisionOffer,decisionOption)
+  await decisionRun.pending
+  assert.equal(decisionRun.wasAborted(),false,"in-flight decision answer must survive activeMutations abort")
+
+  const nativeOption={id:"allow",kind:"allow_once",label:"Allow"}
+  const nativeOffer={...summary("p1"),options:[nativeOption],kind:"permission"}
+  const nativeRun=await runCase(nativeOffer,nativeOption)
+  await assert.rejects(nativeRun.pending,error=>error?.error?.code==="pa_outcome_unknown")
+  assert.equal(nativeRun.wasAborted(),true,"in-flight native permission answer still aborts with view mutations")
 })

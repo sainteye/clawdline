@@ -54,7 +54,13 @@ export function decisionFollowUp(
   if(!turnID)return undefined
   const joined=timeline?.find(row=>row.message?.turn_id===turnID&&row.joined_turn_id)?.joined_turn_id
   const turn=turns.find(t=>t.id===(joined||turnID))
-  if(!turn)return previous??"working"
+  if(!turn){
+    if(previous==="done")return "done"
+    // Once a steered reply's joined turn is no longer active or the latest
+    // turn in a loaded snapshot, omit progress rather than spinning forever.
+    if(joined&&turns.length>0)return undefined
+    return previous??"working"
+  }
   switch(turn.state){
     case "accepted":case "queued":case "running":case "waiting_permission":return "working"
     case "succeeded":return "done"
