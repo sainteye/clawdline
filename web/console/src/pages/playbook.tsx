@@ -22,6 +22,8 @@ import { useRead, type ReadState } from "../reads/hooks.js"
 import { insertOpsIds, opsReferences, typeWord, displayName } from "./ops/ops-model.js"
 import { opsWord } from "./ops/words.js"
 import { ControlIcon } from "../ui/ControlIcon.js"
+import { OfficialPlaybooksDialog } from "./playbook/OfficialPlaybooksDialog.js"
+import { officialPlaybookWord } from "./playbook/official-playbook-words.js"
 
 type Draft = { id: string; title: string; body: string; global: boolean; source: PlaybookSource | null }
 const blank = (global: boolean): Draft => ({ id: "", title: "", body: "", global, source: null })
@@ -57,12 +59,83 @@ function sourceCheckOf(read: ReadState<SourceChecked>): "checking" | "matched" |
   return read.data?.matches ? "matched" : "unavailable"
 }
 
+function PlaybookActionBar({
+  globalView, loading, skillsCount, skillsUnavailable, onNew, onOfficial, onImportSkill,
+}: {
+  globalView: boolean; loading: boolean; skillsCount: number; skillsUnavailable: boolean
+  onNew: () => void; onOfficial: () => void; onImportSkill: () => void
+}) {
+  return <div className="playbook-actions">
+    <button className="playbook-primary" type="button" onClick={onNew}>{W("new")}</button>
+    <button type="button" onClick={onOfficial}>{officialPlaybookWord("browseButton")}</button>
+    <div className="playbook-skill-picker">
+      <button type="button" disabled={!skillsCount} onClick={onImportSkill}>{W("importSkill")}</button>
+      {!skillsCount && !loading && <small>{W(skillsUnavailable ? "skillsUnavailable" : globalView ? "noGlobalSkills" : "noSkills")}</small>}
+    </div>
+  </div>
+}
+
+function PlaybookList({
+  rows, onEdit, onShowSource,
+}: {
+  rows: Snippet[]
+  onEdit: (row: Snippet) => void
+  onShowSource: (source: PlaybookSource) => void
+}) {
+  return <div className="playbook-list">{rows.map((row) => <div className="playbook-list-card" key={row.id}>
+    <button type="button" className="playbook-list-main" onClick={() => onEdit(row)}>
+      <span className="playbook-list-copy"><strong>{row.title}</strong><span>{row.body}</span></span>
+      <span className="playbook-edit-label">{W("editAction")} <span aria-hidden="true">→</span></span>
+    </button>{row.source && <button type="button" className="playbook-list-source" onClick={() => onShowSource(row.source!)}>
+      <span aria-hidden="true">↗</span> {row.source.kind === "command" ? W("claudeCommand") : "Skill"} · {row.source.name}</button>}
+  </div>)}</div>
+}
+
+function PlaybookScopeMenu({
+  globalView, place, places, open, pickerRef, onToggle, onSelectGlobal, onSelectPlace,
+}: {
+  globalView: boolean; place: ProjectPlace | null; places: ProjectPlace[]; open: boolean
+  pickerRef: React.RefObject<HTMLDivElement | null>
+  onToggle: () => void; onSelectGlobal: () => void; onSelectPlace: (row: ProjectPlace) => void
+}) {
+  return <div className="playbook-project" ref={pickerRef}><span>{W("scopeLabel")}</span>
+    <button type="button" className="playbook-project-trigger" aria-label={`${W("scopeLabel")}: ${globalView ? W("global") : place?.label || place?.path || ""}`} aria-expanded={open}
+      onClick={onToggle}>{globalView ? <GlobalMark /> : place && <Mark icon={place.icon as SessionRow["icon"]} cellPx={3} />}
+      <span>{globalView ? W("global") : place?.label || place?.path || W("projectLabel")}</span><span aria-hidden="true"><ChevronIcon /></span></button>
+    {open && <div className="playbook-project-menu"><button type="button" aria-current={globalView ? "true" : undefined} onClick={onSelectGlobal}><GlobalMark /><span>{W("global")}</span>{globalView && <span aria-hidden="true">✓</span>}</button>
+      {places.map((row) => <button type="button" aria-current={!globalView && row.id === place?.id ? "true" : undefined} key={row.id} onClick={() => onSelectPlace(row)}>
+        <Mark icon={row.icon as SessionRow["icon"]} cellPx={3} /><span>{row.label || row.path}</span>
+        {!globalView && row.id === place?.id && <span aria-hidden="true">✓</span>}</button>)}</div>}
+  </div>
+}
+
+function bindModalKeys(
+  container: HTMLElement | null,
+  selector: string,
+  onEscape: () => void,
+  returnFocus: React.MutableRefObject<HTMLElement | null>,
+): () => void {
+  focusModalContainer(container)
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") { event.preventDefault(); onEscape(); return }
+    if (event.key !== "Tab") return
+    const controls = Array.from(container?.querySelectorAll<HTMLElement>(selector) ?? [])
+    if (!controls.length) return
+    const first = controls[0], last = controls[controls.length - 1]
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+  }
+  document.addEventListener("keydown", onKey)
+  return () => { document.removeEventListener("keydown", onKey); returnFocus.current?.focus(); returnFocus.current = null }
+}
+
 /** An independent Playbook owns its launch text; a linked one uses source-derived text. */
 function PlaybookPage({ shown }: { shown: boolean }) {
   const [places, setPlaces] = useState<ProjectPlace[]>([])
   const [place, setPlace] = useState<ProjectPlace | null>(null)
   const [globalView, setGlobalView] = useState(false)
   const [rows, setRows] = useState<Snippet[]>([])
+  const [machineRows, setMachineRows] = useState<Snippet[]>([])
   const [skills, setSkills] = useState<ProjectFile[]>([])
   const [skillsUnavailable, setSkillsUnavailable] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -72,6 +145,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
   const [projectOpen, setProjectOpen] = useState(false)
+  const [officialOpen, setOfficialOpen] = useState(false)
   const [skillOpen, setSkillOpen] = useState(false)
   const [selectedSkill, setSelectedSkill] = useState<ProjectFile | null>(null)
   const [skillText, setSkillText] = useState("")
@@ -126,20 +200,9 @@ function PlaybookPage({ shown }: { shown: boolean }) {
   }
   useEffect(() => {
     if (!skillOpen) return
-    focusModalContainer(skillDialog.current)
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); closeSkill(); return }
-      if (event.key !== "Tab") return
-      const controls = Array.from(skillDialog.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])
-      if (!controls.length) return
-      const first = controls[0], last = controls[controls.length - 1]
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
-    }
-    document.addEventListener("keydown", onKey)
-    return () => { document.removeEventListener("keydown", onKey); skillReturnFocus.current?.focus(); skillReturnFocus.current = null }
+    return bindModalKeys(skillDialog.current, "button:not(:disabled)", closeSkill, skillReturnFocus)
   }, [skillOpen])
-  useEffect(() => { closeSkill() }, [place?.id, shown])
+  useEffect(() => { closeSkill(); setOfficialOpen(false) }, [place?.id, shown])
 
   const showSource = async (source: PlaybookSource) => {
     sourceReturnFocus.current = document.activeElement as HTMLElement | null
@@ -195,18 +258,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
   const closeOps = () => { setOpsOpen(false); setOpsPicked([]); setOpsError("") }
   useEffect(() => {
     if (!opsOpen) return
-    focusModalContainer(opsDialog.current)
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); closeOps(); return }
-      if (event.key !== "Tab") return
-      const controls = Array.from(opsDialog.current?.querySelectorAll<HTMLElement>("input, button:not(:disabled)") ?? [])
-      if (!controls.length) return
-      const first = controls[0], last = controls[controls.length - 1]
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
-    }
-    document.addEventListener("keydown", onKey)
-    return () => { document.removeEventListener("keydown", onKey); opsReturnFocus.current?.focus(); opsReturnFocus.current = null }
+    return bindModalKeys(opsDialog.current, "input, button:not(:disabled)", closeOps, opsReturnFocus)
   }, [opsOpen])
   const insertOps = () => {
     if (!draft || !opsPicked.length) return
@@ -265,6 +317,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
         readReusableTextForMachine(selected ? machineOf(selected) : ""),
         selected ? listProjectFiles(selected.id).then((files) => ({ files: files.files, unavailable: false })).catch(() => ({ files: [] as ProjectFile[], unavailable: true })) : Promise.resolve({ files: [] as ProjectFile[], unavailable: false }),
       ])
+      setMachineRows(answer.snippets ?? [])
       setRows(visibleRows(answer.snippets ?? [], selected, global))
       setSkills(visibleSkills(files.files, global))
       setSkillsUnavailable(files.unavailable)
@@ -279,11 +332,13 @@ function PlaybookPage({ shown }: { shown: boolean }) {
     let live = true
     setLoading(true)
     setRows([])
+    setMachineRows([])
     setSkills([])
     setSkillsUnavailable(false)
     Promise.all([readReusableTextForMachine(place ? machineOf(place) : ""), place ? listProjectFiles(place.id).then((files) => ({ files: files.files, unavailable: false })).catch(() => ({ files: [] as ProjectFile[], unavailable: true })) : Promise.resolve({ files: [] as ProjectFile[], unavailable: false })])
       .then(([answer, files]) => {
         if (!live) return
+        setMachineRows(answer.snippets ?? [])
         setRows(visibleRows(answer.snippets ?? [], place, globalView))
         setSkills(visibleSkills(files.files, globalView))
         setSkillsUnavailable(files.unavailable)
@@ -337,49 +392,31 @@ function PlaybookPage({ shown }: { shown: boolean }) {
     setLinkingDraft(false)
   }
 
-  const skillPicker = <div className="playbook-skill-picker">
-    <button type="button" disabled={!skills.length} onClick={() => {
-      skillReturnFocus.current = document.activeElement as HTMLElement | null
-      setLinkingDraft(false); setSkillOpen(true)
-    }}>{W("importSkill")}</button>
-    {!skills.length && !loading && <small>{W(skillsUnavailable ? "skillsUnavailable" : globalView ? "noGlobalSkills" : "noSkills")}</small>}
-  </div>
+  const actionsBar = <PlaybookActionBar globalView={globalView} loading={loading} skillsCount={skills.length} skillsUnavailable={skillsUnavailable}
+    onNew={() => openDraft(blank(globalView))} onOfficial={() => setOfficialOpen(true)} onImportSkill={() => {
+      skillReturnFocus.current = document.activeElement as HTMLElement | null; setLinkingDraft(false); setSkillOpen(true)
+    }} />
 
   return <section className="page playbook-page" id="playbook" data-page-view="playbook" hidden={!shown}>
     <header className="playbook-head"><div><h1 tabIndex={-1}>{W("playbook")}</h1><p>{W("intro")}</p></div>
-      <div className="playbook-head-tools"><div className="playbook-project" ref={projectPicker}><span>{W("scopeLabel")}</span>
-        <button type="button" className="playbook-project-trigger" aria-label={`${W("scopeLabel")}: ${globalView ? W("global") : place?.label || place?.path || ""}`} aria-expanded={projectOpen}
-          onClick={() => setProjectOpen(!projectOpen)}>{globalView ? <GlobalMark /> : place && <Mark icon={place.icon as SessionRow["icon"]} cellPx={3} />}
-          <span>{globalView ? W("global") : place?.label || place?.path || W("projectLabel")}</span><span aria-hidden="true"><ChevronIcon /></span></button>
-        {projectOpen && <div className="playbook-project-menu"><button type="button" aria-current={globalView ? "true" : undefined} onClick={() => {
-          setDraft(null); setGlobalView(true); setProjectOpen(false)
-        }}><GlobalMark /><span>{W("global")}</span>{globalView && <span aria-hidden="true">✓</span>}</button>
-          {places.map((row) => <button
-          type="button" aria-current={!globalView && row.id === place?.id ? "true" : undefined} key={row.id} onClick={() => {
-            setDraft(null); setPlace(row); setGlobalView(false); setProjectOpen(false)
-          }}><Mark icon={row.icon as SessionRow["icon"]} cellPx={3} /><span>{row.label || row.path}</span>
-          {!globalView && row.id === place?.id && <span aria-hidden="true">✓</span>}</button>)}</div>}
-      </div>
+      <div className="playbook-head-tools">
+        <PlaybookScopeMenu globalView={globalView} place={place} places={places} open={projectOpen} pickerRef={projectPicker}
+          onToggle={() => setProjectOpen(!projectOpen)}
+          onSelectGlobal={() => { setDraft(null); setGlobalView(true); setProjectOpen(false) }}
+          onSelectPlace={(row) => { setDraft(null); setPlace(row); setGlobalView(false); setProjectOpen(false) }} />
         <button className="playbook-page-reload" type="button" onClick={() => void refresh(place)} disabled={(!place && !globalView) || loading || busy}>{W("reload")}</button>
       </div>
     </header>
     {loading && <PlaybookSkeleton label={W("loading")} />}
     {error && !draft && <p role="alert" className="playbook-error">{error}</p>}
     {(place || globalView) && <>
-      {!loading && rows.length > 0 && <div className="playbook-toolbar"><h2>{W("playbookCount")} <span>{rows.length}</span></h2>
-        <div className="playbook-actions"><button className="playbook-primary" type="button" onClick={() => openDraft(blank(globalView))}>{W("new")}</button>{skillPicker}</div>
-      </div>}
+      {!loading && rows.length > 0 && <div className="playbook-toolbar"><h2>{W("playbookCount")} <span>{rows.length}</span></h2>{actionsBar}</div>}
       {!loading && rows.length === 0 && <div className="playbook-empty"><div className="playbook-empty-mark" aria-hidden="true">↗</div>
-        <h2>{W(globalView ? "emptyGlobalTitle" : "emptyTitle")}</h2><p>{W(globalView ? "emptyGlobalDetail" : "emptyDetail")}</p>
-        <div className="playbook-actions"><button className="playbook-primary" type="button" onClick={() => openDraft(blank(globalView))}>{W("new")}</button>{skillPicker}</div>
+        <h2>{W(globalView ? "emptyGlobalTitle" : "emptyTitle")}</h2><p>{W(globalView ? "emptyGlobalDetail" : "emptyDetail")}</p>{actionsBar}
       </div>}
-      {!loading && <div className="playbook-list">{rows.map((row) => <div className="playbook-list-card" key={row.id}>
-        <button type="button" className="playbook-list-main"
-          onClick={() => openDraft({ id: row.id, title: row.title, body: row.body, global: !row.project, source: row.source ?? null })}>
-          <span className="playbook-list-copy"><strong>{row.title}</strong><span>{row.body}</span></span><span className="playbook-edit-label">{W("editAction")} <span aria-hidden="true">→</span></span>
-        </button>{row.source && <button type="button" className="playbook-list-source" onClick={() => void showSource(row.source!)}>
-          <span aria-hidden="true">↗</span> {row.source.kind === "command" ? W("claudeCommand") : "Skill"} · {row.source.name}</button>}
-      </div>)}</div>}
+      {!loading && <PlaybookList rows={rows}
+        onEdit={(row) => openDraft({ id: row.id, title: row.title, body: row.body, global: !row.project, source: row.source ?? null })}
+        onShowSource={(source) => void showSource(source)} />}
     </>}
     {draft && <div ref={editor} className="playbook-editor" role="dialog" aria-modal="true" aria-label={draft.id ? W("edit") : W("new")}
       {...editorBackdrop}>
@@ -422,6 +459,20 @@ function PlaybookPage({ shown }: { shown: boolean }) {
           {draft.id && <button className="playbook-delete" type="button" disabled={busy} aria-busy={busy && pendingAction === "delete"} onClick={() => void remove()}><ActionProgress busy={busy && pendingAction === "delete"} label={catalogWord("literal", "a5df1fce3ed1")}>{W("delete")}</ActionProgress></button>}</div>
       </form>
     </div>}
+    {shown && officialOpen && <OfficialPlaybooksDialog
+      places={places} currentPlace={place} globalView={globalView} existingRows={machineRows} onClose={() => setOfficialOpen(false)}
+      onImported={async (targetGlobal, targetPlace) => {
+        const sameScope = targetGlobal === globalView && (targetGlobal || targetPlace?.id === place?.id)
+        if (!targetGlobal && targetPlace && targetPlace.id !== place?.id) setPlace(targetPlace)
+        if (targetGlobal !== globalView) setGlobalView(targetGlobal)
+        if (sameScope) await refresh(targetGlobal ? place : targetPlace, targetGlobal)
+      }}
+      onCustomize={(next) => {
+        if (!next.global && next.place) setPlace(next.place)
+        setGlobalView(next.global)
+        openDraft({ id: "", title: next.title, body: next.body, global: next.global, source: null })
+      }}
+    />}
     {skillOpen && <div ref={skillDialog} className="playbook-skill-overlay" role="dialog" aria-modal="true" aria-labelledby="playbook-skill-dialog-title"
       onPointerDown={(event) => { if (event.target === event.currentTarget) closeSkill() }}>
       <div className="playbook-skill-dialog">

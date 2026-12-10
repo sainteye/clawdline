@@ -101,7 +101,9 @@ const botQueue = table("src/project-assistants/queue-words.ts", "export { en as 
 const machineStorage = table("src/machine/storage-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const skillBanner = table("src/machine/skill-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const roleKind = table("src/overlays/role-kind-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
+const officialPlaybooks = table("src/pages/playbook/official-playbook-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const domains = [
+  { name: "officialPlaybooks", en: officialPlaybooks.sourceEn, zh: officialPlaybooks.sourceZh, english: true },
   { name: "roleKind", en: roleKind.sourceEn, zh: roleKind.sourceZh, english: true },
   { name: "skillBanner", en: skillBanner.sourceEn, zh: skillBanner.sourceZh, english: true },
   { name: "machineStorage", en: machineStorage.sourceEn, zh: machineStorage.sourceZh, english: true },

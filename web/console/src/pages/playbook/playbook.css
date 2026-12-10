@@ -127,3 +127,15 @@
   margin-inline: calc(0px - var(--editor-pad));
   padding: var(--editor-pad) var(--editor-pad) .5rem; background: var(--card);
 }
+.playbook-official-roles { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin: .85rem 0; font-size: .85rem; color: var(--dim); }
+.playbook-official-role-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.playbook-official-role-chip { display: inline-flex; align-items: center; padding: .2rem .55rem; border-radius: .4rem; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--accent); font-size: .78rem; font-weight: 600; }
+.playbook-official-role-any { border-color: var(--line); background: transparent; color: var(--dim); font-weight: 500; }
+.playbook-official-scope { margin: .85rem 0; }
+.playbook-official-scope label { display: flex; align-items: center; gap: .55rem; min-width: 0; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: .6rem; font-weight: 500; cursor: pointer; }
+.playbook-official-scope label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+.playbook-official-scope input { width: auto; min-width: auto; margin: 0; accent-color: var(--accent); }
+.playbook-official-scope-disabled { opacity: .55; cursor: default; }
+.playbook-official-project { margin: 0 0 .85rem; font-size: .88rem; color: var(--dim); }
+.playbook-official-duplicate { margin: 0 0 .85rem; padding: .6rem .75rem; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: .5rem; color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--card)); font-size: .85rem; line-height: 1.5; }
+.playbook-official-dialog > footer { flex-wrap: wrap; }

@@ -92,15 +92,15 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
  * and a paired phone on this Mac's own network reaches the page over plain http;
  * `getRandomValues` is there in both.
  */
-function mintKey(): string {
+export function mintIdempotencyKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   return "web-" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
 }
 
-function writing(method: string, body?: unknown): RequestInit {
+function writing(method: string, body?: unknown, idempotencyKey?: string): RequestInit {
   const init: RequestInit = {
     method,
-    headers: { "Content-Type": "application/json", "Idempotency-Key": mintKey() },
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey || mintIdempotencyKey() },
   }
   if (body !== undefined) init.body = JSON.stringify(body)
   return init
@@ -140,8 +140,15 @@ const onMachine = (machine?: string | null) => (machine && machine.trim()) ? "?m
 export const readReusableTextForMachine = (machine?: string | null): Promise<SnippetAnswer> =>
   call<SnippetAnswer>("/v1/snippets" + onMachine(machine)).then(localizeAnswer)
 
-export const createPlaybook = (machine: string | undefined | null, project: string, title: string, body: string, source?: PlaybookSource): Promise<Snippet> =>
-  call<Snippet>("/v1/snippets" + onMachine(machine), writing("POST", { title, body, scope: "playbook", ...(project ? { project } : {}), ...(source ? { source } : {}) }))
+export const createPlaybook = (
+  machine: string | undefined | null,
+  project: string,
+  title: string,
+  body: string,
+  source?: PlaybookSource,
+  idempotencyKey?: string,
+): Promise<Snippet> =>
+  call<Snippet>("/v1/snippets" + onMachine(machine), writing("POST", { title, body, scope: "playbook", ...(project ? { project } : {}), ...(source ? { source } : {}) }, idempotencyKey))
 
 export const updatePlaybook = (machine: string | undefined | null, id: string, title: string, body: string, source?: PlaybookSource | null): Promise<Snippet> =>
   call<Snippet>("/v1/snippets/" + encodeURIComponent(id) + onMachine(machine), writing("PATCH", { title, body, ...(source !== undefined ? { source } : {}) }))
