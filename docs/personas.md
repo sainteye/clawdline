@@ -155,8 +155,9 @@ says it is not legal advice. None is suggested for a Board kind.
 | `devrel` | Developer Advocate | 開發者推廣 | business, marketing | [`specialized-developer-advocate.md`](https://github.com/msitarzewski/agency-agents/blob/053ddbbf392a1688fc7043d81529f47ef2cf86c8/specialized/specialized-developer-advocate.md) |
 | `privacy` | Privacy & Compliance Officer | 隱私法遵官 | business, operations | [`data-privacy-officer.md`](https://github.com/msitarzewski/agency-agents/blob/053ddbbf392a1688fc7043d81529f47ef2cf86c8/specialized/data-privacy-officer.md) and `support-legal-compliance-checker.md` |
 
-Two personas were written for Clawdline rather than adapted. Both now appear in the Custom team
-as source examples. `zero-review-lead` owns a review Epic
+Four built-in personas were written for Clawdline rather than adapted: `refactor-engineer` and
+`architecture-auditor` live in the engineering/quality teams above, while `zero-review-lead` and
+`zh-editor` appear in the Custom team as source examples. `zero-review-lead` owns a review Epic
 that re-examines an existing feature or process from zero: it plans the role lenses, gives every
 read-only reviewer child the same fact pack, and turns their evidence into a target design and
 work items. Its source is `original` (`persona.Original`), so its text ends with

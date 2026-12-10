@@ -50,7 +50,10 @@ const (
 // Original is the source of a persona written for Clawdline rather than
 // adapted. Naming it, instead of an invented URL, keeps every source either a
 // pinned upstream file or plainly none.
-const Original = "original"
+const (
+	Original        = "original"
+	OriginalLicense = "Apache-2.0"
+)
 
 // Order is the catalog in the order every list shows it. A file under
 // catalog/ that is not named here, or a name here with no file, is a catalog
