@@ -3733,6 +3733,18 @@
         "license": "MIT",
         "why": "The persona and its procedure were written for Clawdline's review Epic: lenses chosen from this catalog, a shared fact pack, read-only reviewer children and the Epic plan_review. No upstream research round was run for it, so it has no pinned source; it carries the repository's own licence."
       }
+    },
+    {
+      "id": "refactor-engineer",
+      "conclusion": "no_suitable_candidate",
+      "zero_preview_reason": "Written as an original Clawdline engineering persona for focused refactoring cards; its design-sketch, provider/caller pairing, and anti-metric-gaming rules live directly in the persona text itself.",
+      "candidates": []
+    },
+    {
+      "id": "architecture-auditor",
+      "conclusion": "no_suitable_candidate",
+      "zero_preview_reason": "Written as an original Clawdline read-only architecture and coupling audit persona; its measurement, anti-metric-gaming, and stop-line procedure lives directly in the persona text itself.",
+      "candidates": []
     }
   ]
 }

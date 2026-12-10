@@ -3,6 +3,7 @@ import type { Persona } from "@clawdline/contract"
 import { client } from "../client.js"
 import * as L from "../session/fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
+import { roleKindWord } from "./role-kind-words.js"
 import { focusModalContainer } from "../modal-focus.js"
 import { personaName, personaSummary, personaTeams } from "../personas.js"
 import type { WireCatalog, WireDefinition, WireNames } from "../pages/squad/wire.js"
@@ -108,6 +109,7 @@ function paint(persona: Persona): void {
   const expanded = new Set([...content.querySelectorAll<HTMLDetailsElement>("details[data-skill]")].filter((item) => item.open).map((item) => item.dataset.skill))
   const teams = personaTeams(persona).map((team) => esc(nextWord(teamWords[team]))).join(" · ")
   const kinds = (persona.suggested_kinds || []).map((kind) => {
+    if (kind === "refactor") return esc(roleKindWord("refactor"))
     const key = kindWords[kind as keyof typeof kindWords]
     return key ? esc(nextWord(key)) : ""
   }).filter(Boolean).join(" · ")

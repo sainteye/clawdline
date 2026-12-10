@@ -50,7 +50,10 @@ const (
 // Original is the source of a persona written for Clawdline rather than
 // adapted. Naming it, instead of an invented URL, keeps every source either a
 // pinned upstream file or plainly none.
-const Original = "original"
+const (
+	Original        = "original"
+	OriginalLicense = "Apache-2.0"
+)
 
 // Order is the catalog in the order every list shows it. A file under
 // catalog/ that is not named here, or a name here with no file, is a catalog
@@ -78,6 +81,7 @@ var Order = []string{
 	"ui-designer", "ux-architect", "brand-guardian", "ui-finish-gate", "image-prompt",
 	"pricing", "customer-success", "support", "analytics", "devrel", "privacy",
 	"zero-review-lead",
+	"refactor-engineer", "architecture-auditor",
 }
 
 // Teams are the closed set a persona belongs to, in the order the console's
@@ -120,8 +124,8 @@ type Persona struct {
 	Name    Names
 	Summary Names
 	// SuggestedKinds are the Board item kinds this persona is offered for
-	// first (epic, feature, issue). A suggestion, never a default: nothing
-	// is given a persona nobody asked for.
+	// first (epic, feature, issue, refactor). A suggestion, never a default:
+	// nothing is given a persona nobody asked for.
 	SuggestedKinds []string
 	// Source is the upstream file this one was adapted from, or Original.
 	Source string
@@ -249,8 +253,8 @@ func load() ([]Persona, error) {
 	return out, nil
 }
 
-// kinds a persona may suggest itself for: the Board's three item kinds.
-var kinds = map[string]bool{"epic": true, "feature": true, "issue": true}
+// kinds a persona may suggest itself for: the Board's executable item kinds.
+var kinds = map[string]bool{"epic": true, "feature": true, "issue": true, "refactor": true}
 
 // parse reads one file: `---`, `key: value` lines, `---`, then the body.
 func parse(raw string) (Persona, error) {
@@ -331,7 +335,7 @@ func parse(raw string) (Persona, error) {
 	p.SuggestedKinds = []string{}
 	for _, k := range suggested {
 		if !kinds[k] {
-			return Persona{}, fmt.Errorf("suggested_kinds names %q, which is not epic, feature or issue", k)
+			return Persona{}, fmt.Errorf("suggested_kinds names %q, which is not epic, feature, issue or refactor", k)
 		}
 		p.SuggestedKinds = append(p.SuggestedKinds, k)
 	}

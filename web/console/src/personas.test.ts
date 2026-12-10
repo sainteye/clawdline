@@ -18,6 +18,7 @@ const catalog = [
   persona("backend", ["feature"]),
   persona("frontend", ["feature"]),
   persona("minimal-change", ["issue"]),
+  persona("refactor-engineer", ["refactor"]),
   persona("code-reviewer", []),
 ]
 
@@ -31,6 +32,7 @@ test("an id the catalog does not name is no persona", () => {
 test("an item kind preselects only its unique catalog role", () => {
   assert.equal(suggestedPersonaForKind(catalog, "issue")?.id, "minimal-change")
   assert.equal(suggestedPersonaForKind(catalog, "epic")?.id, "architect")
+  assert.equal(suggestedPersonaForKind(catalog, "refactor")?.id, "refactor-engineer")
   assert.equal(suggestedPersonaForKind(catalog, "feature"), null, "two matching roles do not create a guess")
   assert.equal(suggestedPersonaForKind(catalog, "plan"), null)
   assert.equal(suggestedPersonaForKind(null, "issue"), null)

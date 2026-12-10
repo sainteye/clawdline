@@ -116,7 +116,7 @@ func TestThePreambleSaysWhatItNeverOverrides(t *testing.T) {
 }
 
 func TestParseRefusesAMalformedFile(t *testing.T) {
-	good := "---\nid: x\nteams: [marketing, quality]\nname_en: X\nname_zh: 叉\nsummary_en: s\nsummary_zh: 說\nsuggested_kinds: [epic]\n" +
+	good := "---\nid: x\nteams: [marketing, quality]\nname_en: X\nname_zh: 叉\nsummary_en: s\nsummary_zh: 說\nsuggested_kinds: [epic, refactor]\n" +
 		"source: " + UpstreamRepository + "/blob/" + UpstreamCommit + "/a.md\n---\n# X\nbody\n"
 	if _, err := parse(good); err != nil {
 		t.Fatalf("the control file is refused: %v", err)
@@ -133,8 +133,8 @@ func TestParseRefusesAMalformedFile(t *testing.T) {
 		"team twice":     strings.Replace(good, "[marketing, quality]", "[marketing, marketing]", 1),
 		"no teams":       strings.Replace(good, "teams: [marketing, quality]\n", "", 1),
 		"old team key":   strings.Replace(good, "teams: [marketing, quality]", "team: marketing", 1),
-		"unknown kind":   strings.Replace(good, "[epic]", "[epic, chore]", 1),
-		"not a list":     strings.Replace(good, "[epic]", "epic", 1),
+		"unknown kind":   strings.Replace(good, "[epic, refactor]", "[epic, chore]", 1),
+		"not a list":     strings.Replace(good, "[epic, refactor]", "epic", 1),
 		"bad id":         strings.Replace(good, "id: x", "id: X_1", 1),
 		"other upstream": strings.Replace(good, UpstreamCommit, "main", 1),
 		"non-ascii name": strings.Replace(good, "name_en: X", "name_en: Xé", 1),
@@ -172,6 +172,14 @@ func TestAnOriginalPersonaNamesNoUpstream(t *testing.T) {
 	editor, ok := Known("zh-editor")
 	if !ok || editor.Source != Original || strings.Join(editor.Teams, ",") != "custom" {
 		t.Errorf("zh-editor = %+v", editor)
+	}
+	refactorer, ok := Known("refactor-engineer")
+	if !ok || refactorer.Source != Original || strings.Join(refactorer.Teams, ",") != "engineering" || strings.Join(refactorer.SuggestedKinds, ",") != "refactor" {
+		t.Errorf("refactor-engineer = %+v", refactorer)
+	}
+	auditor, ok := Known("architecture-auditor")
+	if !ok || auditor.Source != Original || strings.Join(auditor.Teams, ",") != "engineering,quality" || len(auditor.SuggestedKinds) != 0 {
+		t.Errorf("architecture-auditor = %+v", auditor)
 	}
 }
 

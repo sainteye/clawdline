@@ -233,8 +233,8 @@ built-in skill catalog, enabled by default for their matching roles; a
 order, up to `squad.MaxBuiltinRoleSkills` (4, registered as
 `squad.builtin_role_skills`), and one built-in skill can be a default of
 several roles; its ID, version and icon do not depend on which roles carry
-it. Of the 44 built-in roles, 33 carry default skills (14 of them more
-than one) drawn from 46 built-in skills, and 11 carry none
+it. Of the 46 built-in roles, 33 carry default skills (14 of them more
+than one) drawn from 46 built-in skills, and 13 carry none
 ([decisions](persona-skill-decisions.md)). A built-in role's definition lists
 all its defaults, so adding one gives the role a new version; the earlier
 versions, with the shorter lists, still resolve for older snapshots and
@@ -272,7 +272,7 @@ relying on icon color. The mobile detail view has a visible return to the
 original card and restores keyboard focus; team and skill changes keep focus
 in the updated UI. Dialogs have accessible names and return focus to their
 opener. Loading, empty, offline, permission, validation, conflict, and retry
-states are separate. Failed saves retain the draft. Verify all 44 built-in
+states are separate. Failed saves retain the draft. Verify all 46 built-in
 personas, long text, zero skills, imported teams, 1440px desktop, 390px mobile,
 larger text, keyboard, and screen reader semantics against real API data.
 

@@ -217,9 +217,13 @@ func Builtins() Catalog {
 			teams = append(teams, Reference{ID: "clawdline.team." + team, Version: "1"})
 		}
 		refs := append([]SkillReference{}, roleSkills[p.ID]...)
+		license := persona.UpstreamLicense
+		if p.Source == persona.Original {
+			license = persona.OriginalLicense
+		}
 		d := Definition{
 			DefinitionID: BuiltinID(p.ID), ShortID: p.ID,
-			Source: p.Source, License: persona.UpstreamLicense,
+			Source: p.Source, License: license,
 			Name:    Names{En: p.Name.En, ZhHant: p.Name.ZhHant},
 			Summary: Names{En: p.Summary.En, ZhHant: p.Summary.ZhHant},
 			Body:    p.Text(), Icon: Icon{Accent: p.Icon.Accent, Cells: p.Icon.Cells},

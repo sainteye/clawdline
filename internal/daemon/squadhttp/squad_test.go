@@ -536,3 +536,20 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 		t.Fatalf("unknown project = %v", err)
 	}
 }
+
+func TestSquadOriginalBuiltinDefinitionsCarryApacheLicense(t *testing.T) {
+	f := newSquadFixture(t)
+	for _, shortID := range []string{"refactor-engineer", "architecture-auditor"} {
+		status, raw := f.ask("GET", "/v1/squad/definitions/"+squad.BuiltinID(shortID), f.local, "", "")
+		if status != 200 {
+			t.Fatalf("%s status = %d %s", shortID, status, raw)
+		}
+		var def squad.Definition
+		if err := json.Unmarshal([]byte(raw), &def); err != nil {
+			t.Fatalf("%s decode: %v", shortID, err)
+		}
+		if def.DefinitionID != squad.BuiltinID(shortID) || def.Source != "original" || def.License != "Apache-2.0" {
+			t.Fatalf("%s definition = %+v", shortID, def)
+		}
+	}
+}

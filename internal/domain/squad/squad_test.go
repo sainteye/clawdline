@@ -75,6 +75,13 @@ func TestSquadBuiltinsAndPolicy(t *testing.T) {
 				t.Fatalf("unaffected builtin changed version %s", d.ShortID)
 			}
 		}
+		wantLicense := persona.UpstreamLicense
+		if d.Source == persona.Original {
+			wantLicense = persona.OriginalLicense
+		}
+		if d.License != wantLicense {
+			t.Fatalf("%s license = %q, want %q", d.ShortID, d.License, wantLicense)
+		}
 		if id, ok := ResolveID(d.ShortID); !ok || id != d.DefinitionID {
 			t.Fatalf("alias %s => %q %t", d.ShortID, id, ok)
 		}

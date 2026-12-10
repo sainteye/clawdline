@@ -864,6 +864,10 @@
   "builtinPersona.zero-review-lead.summary": "Owns a review Epic, assembles role reviewers, and turns their evidence into a target design.",
   "builtinPersona.zh-editor.name": "Chinese Editor",
   "builtinPersona.zh-editor.summary": "Writes, rewrites or restructures a whole Chinese article from its reader, one-sentence point and heading outline down, so it reads as thought in Chinese rather than translated.",
+  "builtinPersona.architecture-auditor.name": "Architecture Auditor",
+  "builtinPersona.architecture-auditor.summary": "Audits real expanded coupling, caller reach and metric-gaming patterns strictly read-only, then separates the few changes worth doing from work that should stop.",
+  "builtinPersona.refactor-engineer.name": "Refactor Engineer",
+  "builtinPersona.refactor-engineer.summary": "Splits real coupling behind a short design sketch without changing behaviour, avoiding forwarding shells or aliases and proving both provider and caller boundaries shrink.",
   "builtinSkill.accessibility-audit.name": "accessibility-audit",
   "builtinSkill.accessibility-audit.purpose": "Audit accessibility with observed evidence",
   "builtinSkill.api-and-interface-design.name": "api-and-interface-design",
@@ -15880,5 +15884,6 @@
   "capacityRow.bots.routine_coalesced_event_bytes.what": "Total size of the webhook events kept in full on one waiting run.",
   "capacityRow.bots.routine_coalesced_event_bytes.full": "The oldest kept events are dropped until the newest fits; every event is still counted.",
   "capacityRow.bots.routine_coalesced_count.what": "Webhook events counted on one waiting run.",
-  "capacityRow.bots.routine_coalesced_count.full": "The count stops growing; deliveries are still accepted into the same run."
+  "capacityRow.bots.routine_coalesced_count.full": "The count stops growing; deliveries are still accepted into the same run.",
+  "roleKind.refactor": "Refactor"
 }
