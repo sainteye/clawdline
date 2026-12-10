@@ -788,3 +788,152 @@ func TestSendNowAndQueueEditBehindARetainedCleanupAreNotAccepted(t *testing.T) {
 		t.Fatalf("a queue edit behind a retained cleanup answered %v", err)
 	}
 }
+
+// A decision card asked in this chat steers like the person's follow-up; one
+// answering another Bot's exchange stays queued (and manual SendNow records
+// scope fallback) so forwardDecision delivers its reply back to the requester.
+func TestOwnChatDecisionReplySteersWhilePeerDecisionQueues(t *testing.T) {
+	makeDecision := func(f *runtimeFixture, id, exchangeID string) *pa.PermissionOffer {
+		return &pa.PermissionOffer{
+			ID:               id,
+			Fence:            f.fence(),
+			State:            pa.PermissionResolved,
+			SelectedOptionID: "reply-1",
+			Kind:             pa.DecisionOfferKind,
+			Decision: &pa.DecisionRequest{
+				Question:   "Proceed with the cleanup?",
+				AnswerText: "Yes, clean it up",
+				ExchangeID: exchangeID,
+			},
+		}
+	}
+
+	t.Run("own chat decision steers automatically", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		native := &atomic.Int32{}
+		var got PromptRequest
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			return &recordingSteer{steerSession: steerSession{runtimeSession: s, native: native, outcome: SteerJoined}, got: &got}
+		}
+		first, err := f.submit(t, "first", "first")
+		if err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+		sub := personFollowUp(f, "decision-own", "Yes, clean it up")
+		sub.Decision = makeDecision(f, "decision-1", "")
+		receipt, err := f.r.Submit(t.Context(), sub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := f.turn(t, receipt.ResourceID)
+		if native.Load() != 1 || turn.State != pa.TurnSucceeded || turn.JoinedTurnID != first.ResourceID {
+			t.Fatalf("own-chat decision did not steer: state=%s joined=%q native=%d", turn.State, turn.JoinedTurnID, native.Load())
+		}
+		if got.Text != "Yes, clean it up" || got.Turn.ID != first.ResourceID {
+			t.Fatalf("steered prompt mismatch: %+v", got)
+		}
+	})
+
+	t.Run("peer exchange decision queues and refuses manual steer with scope fallback", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		native := &atomic.Int32{}
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			return &steerSession{runtimeSession: s, native: native, outcome: SteerJoined}
+		}
+		if _, err := f.submit(t, "first", "first"); err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+		sub := personFollowUp(f, "decision-peer", "Approved for peer")
+		sub.Decision = makeDecision(f, "decision-2", "exchange-1")
+		receipt, err := f.r.Submit(t.Context(), sub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := f.turn(t, receipt.ResourceID)
+		if native.Load() != 0 || turn.State != pa.TurnQueued || turn.JoinedTurnID != "" {
+			t.Fatalf("peer decision steered unexpectedly: %+v native=%d", turn, native.Load())
+		}
+		nowReceipt, err := f.sendNow("now-peer", f.fence(), receipt.ResourceID)
+		if err != nil || nowReceipt.State != pa.EffectAccepted {
+			t.Fatalf("manual SendNow on peer decision: %+v %v", nowReceipt, err)
+		}
+		turn = f.turn(t, receipt.ResourceID)
+		if native.Load() != 0 || turn.State != pa.TurnQueued || turn.SteerFallback != pa.SteerFallbackScope {
+			t.Fatalf("peer decision after manual SendNow = %+v native=%d, want queued/scope", turn, native.Load())
+		}
+	})
+}
+
+// When a manual SendNow press cannot steer into the running turn, it persists
+// the fallback reason and emits a TurnUpdated event so the console explains
+// why the bubble stayed queued instead of appearing unresponsive.
+func TestManualSendNowRecordsFallbackReasonWhenStaysQueued(t *testing.T) {
+	f, _, queued, native, _ := steerFixture(t, nil, SteerJoined)
+	f.store.mu.Lock()
+	f.store.c.ActiveTurnID = ""
+	beforeEvents := len(f.store.events)
+	f.store.mu.Unlock()
+
+	receipt, err := f.sendNow("now-1", f.fence(), queued)
+	if err != nil || receipt.State != pa.EffectAccepted || receipt.ResourceID != queued {
+		t.Fatalf("manual SendNow fallback receipt = %+v err=%v", receipt, err)
+	}
+	turn := f.turn(t, queued)
+	if turn.State != pa.TurnQueued || turn.Steering || turn.SteerFallback != pa.SteerFallbackTurnEnded || native.Load() != 0 {
+		t.Fatalf("turn after manual SendNow = %+v native=%d, want queued/%s", turn, native.Load(), pa.SteerFallbackTurnEnded)
+	}
+	f.store.mu.Lock()
+	emitted := slices.ContainsFunc(f.store.events[beforeEvents:], func(e pa.Event) bool {
+		return e.Kind == pa.TurnUpdated && e.Turn != nil && e.Turn.ID == queued && e.Turn.SteerFallback == pa.SteerFallbackTurnEnded
+	})
+	f.store.mu.Unlock()
+	if !emitted {
+		t.Fatal("manual SendNow fallback emitted no TurnUpdated event with steer_fallback")
+	}
+	// A second manual press with a fresh command key still returns EffectAccepted.
+	second, err := f.sendNow("now-2", f.fence(), queued)
+	if err != nil || second.State != pa.EffectAccepted || second.ResourceID != queued {
+		t.Fatalf("repeated manual SendNow = %+v err=%v", second, err)
+	}
+}
+
+// A request cancelled or failing an untyped read before Submit commits anything
+// (for example during the local Capabilities probe) is provably NotSent, not
+// pa_outcome_unknown.
+func TestSubmitPreCommitCancellationReturnsNotSentNotOutcomeUnknown(t *testing.T) {
+	f := newRuntimeFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.provider.onCapabilities = func() {
+		cancel()
+		f.provider.capsErr = context.Canceled
+	}
+	sub := personFollowUp(f, "cancelled-decision", "Answer text")
+	sub.Decision = &pa.PermissionOffer{
+		ID:               "decision-cancel",
+		Fence:            f.fence(),
+		State:            pa.PermissionResolved,
+		SelectedOptionID: "reply-1",
+		Kind:             pa.DecisionOfferKind,
+		Decision:         &pa.DecisionRequest{Question: "Continue?", AnswerText: "Answer text"},
+	}
+	_, err := f.r.Submit(ctx, sub)
+	if code, field := failureField(err); code != pa.Offline || field != "submit_admit" {
+		t.Fatalf("pre-commit cancellation returned code=%s field=%q err=%v, want %s/submit_admit", code, field, err, pa.Offline)
+	}
+	f.store.mu.Lock()
+	turns := len(f.store.turns)
+	f.store.mu.Unlock()
+	if turns != 0 {
+		t.Fatalf("cancelled Submit wrote %d turns, want 0", turns)
+	}
+	// Retrying once capabilities succeed admits cleanly.
+	f.provider.onCapabilities = nil
+	f.provider.capsErr = nil
+	receipt, err := f.r.Submit(t.Context(), sub)
+	if err != nil || receipt.State != pa.EffectAccepted {
+		t.Fatalf("retry after pre-commit cancellation failed: %+v %v", receipt, err)
+	}
+}

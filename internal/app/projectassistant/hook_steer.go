@@ -84,7 +84,7 @@ func (sc *steerCoordinator) pullHookSteer(ctx context.Context, a *runtimeActor) 
 }
 
 func hookSteerTurnEligible(t, active pa.Turn, explicitSendNow bool) bool {
-	if t.CharterEdit != nil || t.CharterFix != nil {
+	if t.CharterEdit != nil || t.CharterFix != nil || t.DecisionExchangeID != "" {
 		return false
 	}
 	if t.Origin == pa.CompactOrigin || t.Origin == pa.LeadCallOrigin || t.RoutineRunID != "" || pa.RestartReadOnlyTurn(t) {

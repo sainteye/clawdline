@@ -131,3 +131,35 @@ test("an answer is sent only for the card still shown, still pending, with an op
   await assert.rejects(answerPermission(hidden,offer,option),error=>error?.error?.code==="pa_read_only")
   assert.equal(sent.length,1,"no refused answer reached the source")
 })
+
+test("a decision answer uses an independent lifetime signal and refreshes if recovery began mid-flight", async () => {
+  const option={id:"reply-1",kind:"allow_once",label:"Ship it"}
+  const decisionOffer={...summary("d1"),turn_id:"",options:[option],kind:"decision",decision:{question:"Ship?"}}
+  const nativeOffer={...summary("p1"),options:[{id:"allow",kind:"allow_once",label:"Allow"}],kind:"permission"}
+  const seenOptions=[],decided=[],refreshes=[]
+  const makeContext=(offer,enterRecoveryDuringSend=false)=>{
+    const {reader}=engine([page([{kind:"permission",permission:offer}])])
+    const row={...summary(offer.id),turn_id:offer.turn_id,tool_kind:offer.kind==="decision"?"decision":"execute"}
+    const collections={detailRows:{current:{[offer.id]:offer}},permissionRows:{current:[row]},setDetail:(id,value)=>{collections.detailRows.current[id]=value}}
+    return {
+      source:{answer:async(intent)=>{
+        if(enterRecoveryDuringSend)reader.recovery.current=true
+        return {contract_version:"project-assistants.v1",receipt:{state:"accepted",resource_id:"t9",command:{key,operation:"answer",idempotency_key:intent.command.idempotency_key}}}
+      }},
+      botKey:key,reader,collections,teamCards:false,timelineRef:{current:[]},
+      refresh:async(manual=false)=>{refreshes.push(manual)},
+      decided:(id,turnID)=>{decided.push([id,turnID])},
+      fence:()=>fence(),
+      mutate:async(run,options)=>{
+        seenOptions.push(options)
+        return run({bot:{key},conversation:{id:"c"},source:{readable:true,access:"interactive",writable:true,state:"online",fresh:true}},options?.lifetime??new AbortController().signal,page([]))
+      },
+    }
+  }
+  await answerPermission(makeContext(nativeOffer),nativeOffer,{id:"allow",kind:"allow_once",label:"Allow"})
+  assert.equal(seenOptions[0]?.lifetime,undefined,"native permission answers stay bound to view mutations")
+  await answerPermission(makeContext(decisionOffer,true),decisionOffer,option)
+  assert.ok(seenOptions[1]?.lifetime instanceof AbortSignal,"decision answers pass an independent lifetime signal")
+  assert.deepEqual(decided,[["d1","t9"]],"settled decision still records its turn when recovery began mid-flight")
+  assert.deepEqual(refreshes,[false,true],"settled decision triggers a manual refresh if the view entered recovery mid-flight")
+})

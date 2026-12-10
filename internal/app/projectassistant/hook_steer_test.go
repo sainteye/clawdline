@@ -154,3 +154,15 @@ func TestHookSteerQueueModeOnlyClaimsExplicitSendNow(t *testing.T) {
 	}
 	f.provider.session().reply <- PromptResult{FinalText: "done"}
 }
+
+func TestHookSteerSkipsPeerDecisionTurns(t *testing.T) {
+	active := pa.Turn{ID: "running", State: pa.TurnRunning}
+	peerDecision := pa.Turn{ID: "peer-d", State: pa.TurnQueued, Origin: pa.UserOrigin, DecisionExchangeID: "exchange-1"}
+	ownDecision := pa.Turn{ID: "own-d", State: pa.TurnQueued, Origin: pa.UserOrigin}
+	if hookSteerTurnEligible(peerDecision, active, false) || hookSteerTurnEligible(peerDecision, active, true) {
+		t.Fatal("peer-exchange decision turn must never be hook-steered")
+	}
+	if !hookSteerTurnEligible(ownDecision, active, false) {
+		t.Fatal("own-chat decision turn should be eligible for hook steering")
+	}
+}

@@ -38,14 +38,22 @@ export function decisionFocus(id:string,cards:readonly {summary:W.ProjectAssista
 export type DecisionFollowUp="working"|"done"
 
 /**
- * The Bot's progress on the turn a reply from this page started. A turn the
+ * The Bot's progress on the turn a reply from this page started. When the
+ * reply steered into the running turn, progress follows that joined turn so
+ * the card does not stay spinning after the running turn finishes. A turn the
  * page has not observed yet keeps what was last known (working right after
  * the reply was accepted); a failed or cancelled turn claims nothing here,
  * because the chat already shows the interruption.
  */
-export function decisionFollowUp(turnID:string,turns:readonly W.ProjectAssistantReadTurnSummary[],previous:DecisionFollowUp|undefined):DecisionFollowUp|undefined {
+export function decisionFollowUp(
+  turnID:string,
+  turns:readonly W.ProjectAssistantReadTurnSummary[],
+  previous:DecisionFollowUp|undefined,
+  timeline?:readonly W.ProjectAssistantReadViewItem[],
+):DecisionFollowUp|undefined {
   if(!turnID)return undefined
-  const turn=turns.find(t=>t.id===turnID)
+  const joined=timeline?.find(row=>row.message?.turn_id===turnID&&row.joined_turn_id)?.joined_turn_id
+  const turn=turns.find(t=>t.id===(joined||turnID))
   if(!turn)return previous??"working"
   switch(turn.state){
     case "accepted":case "queued":case "running":case "waiting_permission":return "working"

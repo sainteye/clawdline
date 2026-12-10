@@ -263,12 +263,15 @@ func (sc *steerCoordinator) SendNow(ctx context.Context, q SendNowRequest) (pa.R
 // experiment): one reply can take several reports instead of one turn each.
 // It keeps its own receipt key, so it is still told once; when the agent
 // takes it, its queued turn ends joined, and when the reply has just ended it
-// stays queued and runs in its own turn as before. Clawdline's other notices,
-// new Bot requests, rooms, compaction, handoffs, decisions and restart
+// stays queued and runs in its own turn as before. A decision card asked in
+// this chat steers as the person's reply too; a decision answering another
+// Bot's exchange (DecisionExchangeID != "") still queues for its own turn so
+// forwardDecision carries the final reply back to the requester. Clawdline's
+// other notices, new Bot requests, rooms, compaction, handoffs and restart
 // continuations always queue.
 func (sc *steerCoordinator) trySteerFollowUpLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, m pa.Message, s Submission) {
 	if bot.ReplyInput.Effective() != pa.ReplyInputSteer || c.ActiveTurnID == "" || a.sessionState.handle() == nil ||
-		!personMessage(s) && !workReport(s) && !t.ExchangeSupplement || s.Message.Handoff != nil || s.Decision != nil || s.RestartSource != "" {
+		!personMessage(s) && !workReport(s) && !t.ExchangeSupplement || s.Message.Handoff != nil || t.DecisionExchangeID != "" || s.RestartSource != "" {
 		return
 	}
 	// Admission is durable. Losing the caller no longer decides whether the
@@ -297,16 +300,66 @@ func logAutoSteerFailure(turnID string, err error) {
 	log.Printf("project assistant: automatic steer failed; turn=%s code=%s error_type=%T", turnID, pa.Code(err), err)
 }
 
+// checkSteerTargetLocked validates whether queued turn t may join the currently
+// running turn on actor a. A non-empty fallback with nil refusal means the
+// message stays queued with that reason; a non-nil refusal rejects a manual
+// press (or records fallback for an automatic follow-up).
+func (sc *steerCoordinator) checkSteerTargetLocked(ctx context.Context, a *runtimeActor, c pa.Conversation, t pa.Turn) (pa.Turn, pa.SteerFallback, error, error) {
+	running := a.turnID
+	switch {
+	case t.CharterEdit != nil || t.CharterFix != nil:
+		// A full prompt loads the charter or workflow with its scope checks
+		// and carries the report on a charter fix.
+		return pa.Turn{}, pa.SteerFallbackScope, nil, nil
+	case t.DecisionExchangeID != "":
+		// A peer-exchange decision answer must finish its own turn so
+		// forwardDecision delivers the reply to the requesting Bot.
+		return pa.Turn{}, pa.SteerFallbackScope, nil, nil
+	case a.pendingPermissions != 0:
+		return pa.Turn{}, pa.SteerFallbackPermissionPending, nil, nil
+	case running == "" || c.ActiveTurnID != running || a.sessionState.isClosing() || a.sessionState.isOpening() || a.stopped.Load():
+		return pa.Turn{}, pa.SteerFallbackTurnEnded, nil, nil
+	case len(a.steering) != 0 || a.steeringSettlement != nil:
+		return pa.Turn{}, pa.SteerFallbackBusy, nil, nil
+	}
+	active, err := sc.o.Repository.Turn(ctx, a.key, running)
+	if err != nil {
+		return pa.Turn{}, "", nil, err
+	}
+	if pa.RestartReadOnlyTurn(active) {
+		return pa.Turn{}, pa.SteerFallbackScope, runtimeFailure(pa.ReadOnly, "restart_continuation"), nil
+	}
+	switch {
+	case active.State == pa.TurnWaitingPermission:
+		return pa.Turn{}, pa.SteerFallbackPermissionPending, nil, nil
+	case active.State != pa.TurnRunning:
+		return pa.Turn{}, pa.SteerFallbackTurnEnded, nil, nil
+	case t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID || t.Hops > active.Hops):
+		return pa.Turn{}, pa.SteerFallbackScope, nil, nil
+	case active.RoutineRunID != "" || active.Origin == pa.CompactOrigin:
+		return pa.Turn{}, pa.SteerFallbackScope, nil, nil
+	case active.MainPeerRequest && !pa.DirectUserTurn(t) && !t.ExchangeSupplement:
+		return pa.Turn{}, pa.SteerFallbackScope, nil, nil
+	}
+	// The agent belongs to the running chat. Do not inject input across the
+	// boundaries the regular prompt and transcript paths enforce.
+	if (t.Room == nil) != (active.Room == nil) || t.Room != nil && t.Room.Group != active.Room.Group ||
+		active.Network != nil && t.Network == nil {
+		return pa.Turn{}, pa.SteerFallbackScope, runtimeFailure(pa.ScopeDenied, "send_now_scope"), nil
+	}
+	return active, "", nil, nil
+}
+
 func (sc *steerCoordinator) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, command pa.Command, t pa.Turn, m *pa.Message, check func(context.Context) error) (pa.Receipt, error) {
 	automatic := m != nil
 	// staysQueued leaves the message for its own turn. An automatic
-	// follow-up already has its send receipt and records why; a press is
-	// answered as the agent's promptRequired is.
+	// follow-up already has its send receipt and records why; a press records
+	// why too and answers accepted so the console explains the queue state.
 	staysQueued := func(reason pa.SteerFallback) (pa.Receipt, error) {
 		if automatic {
 			return pa.Receipt{}, sc.recordSteerFallbackLocked(ctx, a.key, command, t.ID, reason)
 		}
-		return sc.acceptSendNowLocked(ctx, a.key, command, t.ID)
+		return sc.acceptSendNowFallbackLocked(ctx, a.key, command, t.ID, reason)
 	}
 	// refused is a press's typed refusal; the automatic follow-up has no one
 	// to answer, so it records the reason and stays queued.
@@ -316,44 +369,17 @@ func (sc *steerCoordinator) steerQueuedLocked(ctx context.Context, a *runtimeAct
 		}
 		return pa.Receipt{}, err
 	}
-	running := a.turnID
-	switch {
-	case t.CharterEdit != nil || t.CharterFix != nil:
-		// A full prompt loads the charter or workflow with its scope checks
-		// and carries the report on a charter fix.
-		return staysQueued(pa.SteerFallbackScope)
-	case a.pendingPermissions != 0:
-		return staysQueued(pa.SteerFallbackPermissionPending)
-	case running == "" || c.ActiveTurnID != running || a.sessionState.isClosing() || a.sessionState.isOpening() || a.stopped.Load():
-		return staysQueued(pa.SteerFallbackTurnEnded)
-	case len(a.steering) != 0 || a.steeringSettlement != nil:
-		return staysQueued(pa.SteerFallbackBusy)
-	}
-	active, err := sc.o.Repository.Turn(ctx, a.key, running)
+	active, fallback, targetRefusal, err := sc.checkSteerTargetLocked(ctx, a, c, t)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if pa.RestartReadOnlyTurn(active) {
-		return refused(pa.SteerFallbackScope, runtimeFailure(pa.ReadOnly, "restart_continuation"))
+	if targetRefusal != nil {
+		return refused(fallback, targetRefusal)
 	}
-	switch {
-	case active.State == pa.TurnWaitingPermission:
-		return staysQueued(pa.SteerFallbackPermissionPending)
-	case active.State != pa.TurnRunning:
-		return staysQueued(pa.SteerFallbackTurnEnded)
-	case t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID || t.Hops > active.Hops):
-		return staysQueued(pa.SteerFallbackScope)
-	case active.RoutineRunID != "" || active.Origin == pa.CompactOrigin:
-		return staysQueued(pa.SteerFallbackScope)
-	case active.MainPeerRequest && !pa.DirectUserTurn(t) && !t.ExchangeSupplement:
-		return staysQueued(pa.SteerFallbackScope)
+	if fallback != "" {
+		return staysQueued(fallback)
 	}
-	// The agent belongs to the running chat. Do not inject input across the
-	// boundaries the regular prompt and transcript paths enforce.
-	if (t.Room == nil) != (active.Room == nil) || t.Room != nil && t.Room.Group != active.Room.Group ||
-		active.Network != nil && t.Network == nil {
-		return refused(pa.SteerFallbackScope, runtimeFailure(pa.ScopeDenied, "send_now_scope"))
-	}
+	running := active.ID
 	steerer, ok := a.sessionState.handle().(SteeringSession)
 	if !ok || !steerer.SupportsSteering(false) {
 		return refused(pa.SteerFallbackAgentUnsupported, runtimeFailure(pa.Unsupported, SteeringField))
@@ -740,12 +766,33 @@ func (sc *steerCoordinator) steeringInput(ctx context.Context, queued, active pa
 // the agent's promptRequired is answered: it stays queued and runs in its
 // turn, or it is already running. The caller holds a.mu.
 func (sc *steerCoordinator) acceptSendNowLocked(ctx context.Context, key pa.BotKey, command pa.Command, turnID string) (pa.Receipt, error) {
+	return sc.acceptSendNowFallbackLocked(ctx, key, command, turnID, "")
+}
+
+// acceptSendNowFallbackLocked answers a manual Send now whose turn stays
+// queued and persists the fallback reason on the turn so the console can
+// explain why it remained queued. The caller holds a.mu.
+func (sc *steerCoordinator) acceptSendNowFallbackLocked(ctx context.Context, key pa.BotKey, command pa.Command, turnID string, reason pa.SteerFallback) (pa.Receipt, error) {
 	for {
 		bot, err := sc.o.Repository.Bot(ctx, key)
 		if err != nil {
 			return pa.Receipt{}, err
 		}
-		receipt, err := mutateBot(ctx, *sc.o, bot, Mutation{Command: command, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: turnID}})
+		m := Mutation{Command: command, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: turnID}}
+		if reason != "" {
+			t, err := sc.o.Repository.Turn(ctx, key, turnID)
+			if err != nil {
+				return pa.Receipt{}, err
+			}
+			if t.State == pa.TurnQueued && !t.Steering && t.SteerFallback != reason {
+				if t, err = t.RecordSteerFallback(reason); err != nil {
+					return pa.Receipt{}, err
+				}
+				m.Turn = &t
+				m.Events = []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}
+			}
+		}
+		receipt, err := mutateBot(ctx, *sc.o, bot, m)
 		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
 			return receipt, err
 		}

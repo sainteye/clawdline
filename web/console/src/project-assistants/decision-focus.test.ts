@@ -66,6 +66,13 @@ test("after a reply the card follows the Bot's turn: working, then finished, nev
   assert.equal(decisionFollowUp("t1",[],"done"),"done","a finished turn that left the list stays finished")
   assert.equal(decisionFollowUp("t1",[turn("t1","failed")],"working"),undefined,"a failed turn is the interruption's to show, not a finish")
   assert.equal(decisionFollowUp("t1",[turn("t1","cancelled")],"working"),undefined)
+  const steeredTimeline:W.ProjectAssistantReadViewItem[]=[{
+    id:"m2",kind:"message",anchor_message_seq:2,observed_event_seq:2,joined_turn_id:"t0",
+    message:{id:"m2",seq:2,at:"2026-12-10T00:00:00Z",kind:"user",text:"Ship it today",turn_id:"t2",quote_message_id:"",fence},
+  }]
+  assert.equal(decisionFollowUp("t2",[turn("t0","running"),turn("t2","succeeded")],"working",steeredTimeline),"working","a steered reply stays working while the joined turn runs")
+  assert.equal(decisionFollowUp("t2",[turn("t0","succeeded")],"working",steeredTimeline),"done","a steered reply finishes when the joined turn finishes")
+  assert.equal(decisionFollowUp("t2",[turn("t0","failed")],"working",steeredTimeline),undefined,"a steered reply clears when the joined turn fails")
 })
 
 test("an answered card shows the Bot working, then finished, in both languages",async()=>{

@@ -506,7 +506,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
 
   const permissionMachine=permissionMachineLabel(source.machineName,key.machine_id,w.thisMachine)
   const permissionContext=[botWorkspaceName(projectName,w),permissionMachine].filter(Boolean).join(" · ")
-  const followUpOf=(id:string)=>{const next=decisionFollowUp(decisionTurns[id]??"",turns,decisionProgress.current[id]);decisionProgress.current[id]=next;return next}
+  const followUpOf=(id:string)=>{const next=decisionFollowUp(decisionTurns[id]??"",turns,decisionProgress.current[id],timeline);decisionProgress.current[id]=next;return next}
   const renderDecision=({summary:row,offer,identity}:(typeof permissionCards)[number])=><DecisionCard key={identity} summary={row} offer={offer} followUp={followUpOf(row.id)} highlight={focusedDecision===row.id} enabled={enabled&&currentPermission(row,head)} onDetail={()=>readPermissionDetails(row.id,row.detail_cursor)} onAnswer={answer} botID={key.bot_id} askerName={bot.name} requesterName={offer?.decision?.source_bot_id?roster?.find(b=>sameBot(b.key,{machine_id:key.machine_id,bot_id:offer.decision!.source_bot_id!}))?.name:undefined} w={w}/>
   const renderExchangeDecision=(exchangeID:string)=>{const card=exchangeDecisions.get(exchangeID);return card?renderDecision(card):null}
   const latestPersonTurn=messages.filter(message=>message.kind==="user"&&!decisionReplyOf(message)).at(-1)?.turn_id

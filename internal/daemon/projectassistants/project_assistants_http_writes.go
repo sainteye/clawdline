@@ -255,11 +255,15 @@ func (h *projectAssistantHTTP) writeSendNow(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		return nil, err
 	}
-	return paHTTPReceipt(h.options.Service.SendNow(r.Context(), app.SendNowRequest{
+	logSendNow("arrived", command.Key.BotID, request.TurnID, command.IdempotencyKey, 0, "", nil)
+	started := time.Now()
+	receipt, err := h.options.Service.SendNow(r.Context(), app.SendNowRequest{
 		Command: command,
 		Fence:   fence,
 		TurnID:  request.TurnID,
-	}))
+	})
+	logSendNow("returned", command.Key.BotID, request.TurnID, command.IdempotencyKey, time.Since(started).Milliseconds(), string(receipt.State), err)
+	return paHTTPReceipt(receipt, err)
 }
 
 func (h *projectAssistantHTTP) writeAnswer(w http.ResponseWriter, r *http.Request, route paHTTPRoute) (any, error) {

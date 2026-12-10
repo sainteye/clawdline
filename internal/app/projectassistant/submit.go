@@ -79,7 +79,7 @@ func (sc *submissionCoordinator) Submit(ctx context.Context, s Submission) (pa.R
 	st := &submitState{s: s, owner: s.InputOwner}
 	if replayed, err := sc.resolveSubmissionFiles(ctx, st); err != nil || replayed != nil {
 		if err != nil {
-			return pa.Receipt{}, err
+			return pa.Receipt{}, pa.NotSent(err, "submit_files")
 		}
 		return *replayed, nil
 	}
@@ -171,23 +171,26 @@ func (sc *submissionCoordinator) resolveSubmissionFiles(ctx context.Context, st 
 }
 
 func (sc *submissionCoordinator) submitLocked(ctx context.Context, a *runtimeActor, st *submitState) (pa.Receipt, error) {
+	// Nothing before commitSubmissionLocked writes this submission, so an
+	// untyped read or cancellation error stays a retryable NotSent refusal
+	// instead of pa_outcome_unknown.
 	if replayed, err := sc.readSubmissionTargetLocked(ctx, a, st); err != nil || replayed != nil {
 		if err != nil {
-			return pa.Receipt{}, err
+			return pa.Receipt{}, pa.NotSent(err, "submit_target")
 		}
 		return *replayed, nil
 	}
 	if err := sc.checkSubmissionInputsLocked(ctx, a.key, st); err != nil {
-		return pa.Receipt{}, err
+		return pa.Receipt{}, pa.NotSent(err, "submit_inputs")
 	}
 	if err := sc.reconcileLostWorkerForSubmitLocked(ctx, a, st); err != nil {
-		return pa.Receipt{}, err
+		return pa.Receipt{}, pa.NotSent(err, "submit_reconcile")
 	}
 	if err := sc.queueSubmissionLocked(ctx, a, st); err != nil {
-		return pa.Receipt{}, err
+		return pa.Receipt{}, pa.NotSent(err, "submit_queue")
 	}
 	if err := sc.admitSubmissionLocked(ctx, a, st); err != nil {
-		return pa.Receipt{}, err
+		return pa.Receipt{}, pa.NotSent(err, "submit_admit")
 	}
 	return sc.commitSubmissionLocked(ctx, a, st)
 }

@@ -43,6 +43,11 @@ export async function answerPermission(ctx:PermissionAnswerContext,offer:W.Proje
   let attempted=false,sentAt=0,idempotency=""
   const trace=(phase:"request"|"settled"|"failed",code="")=>{if(attempt)traceDecision({attempt,phase,bot_id:botKey.bot_id,offer_id:offer.id,option:option?.id,idempotency_key:idempotency,code,ms:sentAt?performance.now()-sentAt:0})}
   const displayed=()=>collections.detailRows.current[offer.id]===offer||teamCards&&timelineRef.current.some(row=>row.permission===offer)
+  // A decision card belongs to the conversation and carries one idempotency key
+  // per offer, so once preflight passes its answer should survive a background
+  // snapshot refresh, turn generation change, or leaving the chat (still bound
+  // to authorization by preflightWrite's authorized() check).
+  const decisionLifetime=offer.kind==="decision"?new AbortController().signal:undefined
   try{
     const result=await withPermissionRecovery(()=>mutate(async(d,s)=>{
       if(!displayed())throw failure("pa_read_only")
@@ -62,7 +67,7 @@ export async function answerPermission(ctx:PermissionAnswerContext,offer:W.Proje
       const intent:W.ProjectAssistantPermissionAnswerRequest={command:command(botKey,"answer"),fence:live.fence,offer_id:live.id,turn_id:live.turn_id,option_id:option?.id??"",...(text?{text}:{})}
       attempted=true;sentAt=performance.now();idempotency=intent.command.idempotency_key;trace("request")
       return source.answer(intent,s)
-    },{reportReadFailure:false}),reader.valid,()=>void refresh())
+    },{reportReadFailure:false,...(decisionLifetime?{lifetime:decisionLifetime}:{})}),reader.valid,()=>void refresh())
     const receipt=result?.receipt
     if(result?.contract_version!=="project-assistants.v1"||!admittedReceipt(receipt)||!receipt?.resource_id||
       !receipt.command?.key||!sameBot(receipt.command.key,botKey))throw failure("pa_outcome_unknown")
@@ -73,6 +78,9 @@ export async function answerPermission(ctx:PermissionAnswerContext,offer:W.Proje
       }
       if(offer.kind==="decision"&&receipt.state!=="unknown")ctx.decided(offer.id,receipt.resource_id)
       void refresh()
+    }else if(offer.kind==="decision"&&reader.valid()){
+      if(receipt.state!=="unknown")ctx.decided(offer.id,receipt.resource_id)
+      void refresh(true)
     }
   }catch(e){
     const code=errorCode(e)

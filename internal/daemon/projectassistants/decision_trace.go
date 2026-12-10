@@ -108,3 +108,17 @@ func logDecisionAnswer(stage, bot, offer, option, key string, typed bool, ms int
 	log.Printf("bots answer %s: bot=%s offer=%s option=%s typed=%t key=%s ms=%d state=%s code=%s field=%s",
 		stage, bot, offer, option, typed, key, ms, state, code, field)
 }
+
+// logSendNow records one manual Send now press as the route saw it, using
+// identifiers, state and timing only, never message text.
+func logSendNow(stage, bot, turn, key string, ms int64, state string, err error) {
+	code, field := "", ""
+	var f *pa.Failure
+	if errors.As(err, &f) {
+		code, field = string(f.Code), f.Field
+	} else if err != nil {
+		code = string(pa.Code(err))
+	}
+	log.Printf("bots send-now %s: bot=%s turn=%s key=%s ms=%d state=%s code=%s field=%s",
+		stage, bot, turn, key, ms, state, code, field)
+}
