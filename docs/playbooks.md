@@ -48,6 +48,17 @@ on restart. An existing global definition with its English or Traditional Chines
 title is retained without being overwritten, reidentified or duplicated; it keeps
 its authored text. Capacity refusal defers an absent seed until space is available.
 
+### Official Playbooks panel
+
+The Playbook page also provides an **Official Playbooks** browser alongside New Playbook and
+Create from Skill. It lists curated official workflows — including **Focused Single-Card Delivery
+(Design-First + Dual Review)** (paired with `refactor-engineer` and `architecture-auditor`),
+**Milestone Read-Only Architecture Audit** (paired with `architecture-auditor`), and the three
+built-in starters — without automatically seeding extra entries into every machine's Global list.
+Each entry displays its paired official Roles and full launch message preview, and lets the person
+either import an editable copy directly into Global or a chosen Project, or open it in the editor
+to customize before saving.
+
 Drive Board Items to Done is shown as **看板項目推進** in Taiwan Traditional
 Chinese, but only its title is translated: its launch message is the saved English
 text in every interface language. It addresses a Root that keeps testing while its

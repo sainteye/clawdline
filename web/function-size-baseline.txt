@@ -27,7 +27,7 @@ web/console/src/overlays/info.ts	bindInfo	130	31
 web/console/src/pages/Squad.tsx	SquadPageView	731	178
 web/console/src/pages/ops.tsx	OpsPage	159	34
 web/console/src/pages/ops.tsx	OpsReader	125	24
-web/console/src/pages/playbook.tsx	PlaybookPage	380	110
+web/console/src/pages/playbook.tsx	PlaybookPage	345	95
 web/console/src/pages/project-assistants.tsx	useProjectAssistantsHost	163	33
 web/console/src/pages/projects.tsx	ProjectsPageView	309	60
 web/console/src/pages/projects/ProjectFiles.tsx	ProjectFiles	128	24
