@@ -14805,7 +14805,7 @@
   "transparency.card.bot-dreaming.how": "在 Bot 的 agent 上跑一個回合，不帶工具、MCP server、規則或你的設定：Claude Code 用 Haiku，Codex 用它的小模型。它會收到 Bot 的記憶條目，以及你在 Bot 自己聊天中開始的回合裡最多 40 則訊息，Bot 的回覆只當上下文。群組、其他 Bot、routine、網路請求和 Clawdline 的通知都不包含在內。",
   "transparency.card.bot-dreaming.summary": "每天一次，由每個 Claude Code 或 Codex Bot 自己的 agent 讀取你在上次夢境之後對這個 Bot 打的字，並提出記憶變更；只有引用你原話的變更才會被固定規則保留。",
   "transparency.card.bot-dreaming.title": "Bot 夢境",
-  "transparency.card.bot-interrupted-turn-review.condition": "在可操作的 Bot 聊天室因重啟而暫停時，按下「繼續上一輪」。",
+  "transparency.card.bot-interrupted-turn-review.condition": "在可操作的 Bot 聊天室因重啟而暫停時，按下「繼續上一輪」。機器會在顯示按鈕前查核原回合和原生對話，並在你按下時再次查核。",
   "transparency.card.bot-interrupted-turn-review.effect": "原回合的執行收據會保留。Bot 先接續上一輪，再按原順序處理待送訊息。再次按下會沿用同一筆請求。",
   "transparency.card.bot-interrupted-turn-review.how": "主機載入已確認的原對話，讓 Bot 先核對進度，並保留結果仍待確認的外部操作。經本人操作的接續沿用 Bot 原有權限。",
   "transparency.card.bot-interrupted-turn-review.summary": "接續 Bot 中斷的工作，聊天裡不會新增一則使用者訊息。",
