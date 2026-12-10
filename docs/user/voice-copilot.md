@@ -192,8 +192,7 @@ and the visible Session list also show current board affiliations.
 
 Ask the copilot to create a Session message board. It can gather the name,
 purpose, Lead and initial members over several replies. It reads back the
-proposed board and the exact Session names. Say **confirm message board**
-(**確認留言板**) to save that proposal. You can later name the board and ask it
+proposed board and the exact Session names. Say **confirm message board** to save that proposal. You can later name the board and ask it
 to add other live Sessions, then confirm that proposal the same way. Members
 must be on the board's machine and in its Project. They can also join on their
 own with the Session board CLI.

@@ -33,7 +33,7 @@ type Delivery = {
   receipts?: Receipt[]
 }
 type Receipt = Omit<Delivery, "receipts"> & { kind?: string }
-type ManagementContext = { language?: string; bindingAvailability?: string | null; effectiveTier?: string | null }
+type ManagementContext = { language?: string; bindingAvailability?: string | null; webhooksAllowed: boolean | null }
 
 
 export const SCHEDULE_WEBHOOK_GUIDE_URL =
@@ -66,7 +66,7 @@ const webhookCopy = {
     showDetails: "Show Webhook details", hideDetails: "Hide Webhook details",
     howToUse: "How to use", hideHelp: "Hide instructions",
     helpTitle: "Start this schedule with a webhook",
-    helpAvailability: "Schedule Webhook is available on Pro only.",
+    helpAvailability: "Schedule webhooks are included with every Clawdline Cloud account.",
     helpPurpose: "Save the copied URL as a secret in the service that should start this schedule.",
     helpSecret: "Treat the URL like a password. Anyone who has it can start this schedule.",
     helpRequest: "Send an HTTP POST with an empty body or the JSON body {}. Opening the URL in a browser sends GET and will not start the schedule. A webhook cannot replace this schedule's saved instructions.",
@@ -80,7 +80,7 @@ const webhookCopy = {
     warningBindingStore: "The local binding store is unavailable. Repair it before generating another webhook.",
     warningBindingUnknown: "The local binding status is unavailable. Confirm it before generating another webhook.",
     warningPlanUnknown: "Plan status is unavailable. Generate and Rotate stay disabled; Disable and history remain available.",
-    warningPro: "Schedule webhooks require Pro. Disable and receipt history remain available.",
+    warningEntitlement: "This account cannot create or rotate schedule webhooks. You can still disable them and view their receipts.",
     warningActive: "If the one-time URL was lost, Rotate creates a recoverable URL. Rotating immediately invalidates the old URL without affecting accepted runs. Disabling cancels only work the machine has not durably accepted; accepted work continues with receipts.",
     states: {
       ingress_accepted: "Ingress accepted", queued: "Queued", leased: "Leased to machine",
@@ -104,7 +104,7 @@ const webhookCopy = {
     showDetails: "展開 Webhook 詳情", hideDetails: "收合 Webhook 詳情",
     howToUse: "如何使用？", hideHelp: "收起說明",
     helpTitle: "使用 Webhook 啟動這個排程",
-    helpAvailability: "排程 Webhook 僅供專業版（Pro）使用。",
+    helpAvailability: "所有 Clawdline Cloud 帳號都能使用排程 Webhook。",
     helpPurpose: "請將複製的網址以機密資料保存在需要啟動這個排程的服務中。",
     helpSecret: "請把這個網址視同密碼；任何取得網址的人都能啟動這個排程。",
     helpRequest: "請用 HTTP POST 呼叫，要求本文可以留空或使用 JSON {}。直接用瀏覽器開啟會送出 GET，不會啟動排程。Webhook 不能取代這個排程已儲存的指令。",
@@ -118,7 +118,7 @@ const webhookCopy = {
     warningBindingStore: "本機 Webhook 綁定資料無法讀取；修復前不能產生另一個 Webhook。",
     warningBindingUnknown: "本機 Webhook 綁定狀態不明；確認狀態前不能產生另一個 Webhook。",
     warningPlanUnknown: "目前無法確認方案；產生與輪替保持停用，但停用 Webhook 與收據紀錄仍可使用。",
-    warningPro: "排程 Webhook 需要專業版；停用 Webhook 與收據紀錄仍可使用。",
+    warningEntitlement: "這個帳號無法產生或輪替排程 Webhook，仍可停用 Webhook 並查看收據紀錄。",
     warningActive: "若一次性網址遺失，可用輪替取得新網址。輪替會立即讓舊網址失效，但不影響已接受的執行；停用只取消尚未被機器持久接受的排隊項目，已接受項目會繼續並保留收據。",
     states: {
       ingress_accepted: "Cloud 已接受", queued: "等待機器", leased: "已租借給機器",
@@ -213,9 +213,9 @@ export class ScheduleWebhookClient {
   }
 
   entitlements() {
-    return this.send<{ entitlements?: { tier?: string } }>("GET", "/v1/entitlements").then(function (answer) {
-      const tier = answer && answer.entitlements && answer.entitlements.tier;
-      return typeof tier === "string" ? tier : null;
+    return this.send<{ entitlements?: { schedule_webhooks?: boolean } } | null>("GET", "/v1/entitlements").then((answer) => {
+      const allowed = answer?.entitlements?.schedule_webhooks;
+      return typeof allowed === "boolean" ? allowed : null;
     });
   }
 
@@ -331,11 +331,9 @@ export function shouldObserveScheduleWebhook(context: { open: boolean; visibilit
     && Number.isInteger(context.renderedVersion) && context.renderedVersion > 0);
 }
 
-export function scheduleWebhookCanGenerate(hook: ScheduleWebhookHook | null, context: ManagementContext | null = {}) {
-  const ctx = context ?? {};
-  return (ctx.bindingAvailability === "unbound"
-      || ctx.bindingAvailability === "active")
-    && ctx.effectiveTier !== null && ctx.effectiveTier !== "free"
+export function scheduleWebhookCanGenerate(hook: ScheduleWebhookHook | null, context: ManagementContext) {
+  return (context.bindingAvailability === "unbound" || context.bindingAvailability === "active")
+    && context.webhooksAllowed === true
     && (!hook || hook.state === "disabled");
 }
 
@@ -348,11 +346,11 @@ export function scheduleWebhookManagementWarning(hook: ScheduleWebhookHook | nul
     && context.bindingAvailability !== "active") {
     return words.warningBindingUnknown;
   }
-  if (context.effectiveTier === null) {
+  if (context.webhooksAllowed === null) {
     return words.warningPlanUnknown;
   }
-  if (context.effectiveTier === "free" || hook && hook.availability === "plan_paused") {
-    return words.warningPro;
+  if (context.webhooksAllowed === false || hook && hook.availability === "plan_paused") {
+    return words.warningEntitlement;
   }
   if (hook && hook.state === "active") {
     return words.warningActive;

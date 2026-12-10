@@ -2067,7 +2067,7 @@ const ScheduleHistory = (() => {
   let historyClock: ScheduleClock | null = null
   const deliveries: unknown[] = []
   let ephemeralURL: string | null = null
-  let effectiveTier: string | null = null
+  let webhooksAllowed: boolean | null = null
   const observedReceipts: Record<string, unknown> = {}
   const observingReceipts: Record<string, boolean> = {}
   let helpOpen = false
@@ -2258,7 +2258,7 @@ const ScheduleHistory = (() => {
     webhookNode("schedule-webhook-note")!.textContent = ephemeralURL ? words.once : words.idempotency
     const managementContext = {
       bindingAvailability: record && record.webhook_binding_availability,
-      effectiveTier,
+      webhooksAllowed,
       language: lang(),
     }
     webhookNode("schedule-webhook-warning")!.textContent = scheduleWebhookManagementWarning(hook, managementContext)
@@ -2283,7 +2283,7 @@ const ScheduleHistory = (() => {
     drawWebhookURL()
     webhookNode("schedule-webhook-rotate")!.hidden = !current || current.state !== "active" || !!current.clock_only
     ;(webhookNode("schedule-webhook-rotate") as HTMLButtonElement).disabled =
-      effectiveTier === null || effectiveTier === "free"
+      webhooksAllowed !== true
     webhookNode("schedule-webhook-disable")!.hidden = !current || current.state === "disabled" || !!current.clock_only
     webhookNode("schedule-webhook-timeline")!.innerHTML = scheduleWebhookTimelineHTML(deliveries, observedReceipts, lang())
     observeVisibleTimeline()
@@ -2330,7 +2330,7 @@ const ScheduleHistory = (() => {
         const read = answers[0]
         hook = read && "hook" in read && read.hook ? read.hook : (read as WebhookHook)
         deliveries.splice(0, deliveries.length, ...((answers[1] && answers[1].deliveries) || []))
-        effectiveTier = answers[2]
+        webhooksAllowed = answers[2]
         draw()
       },
       () => { if (ticket === requested) webhookFailed() },
@@ -2585,7 +2585,7 @@ const ScheduleHistory = (() => {
     urlCopied = ""
     if (urlCopiedTimer) clearTimeout(urlCopiedTimer)
     urlCopiedTimer = null
-    effectiveTier = null
+    webhooksAllowed = null
     for (const key of Object.keys(observedReceipts)) delete observedReceipts[key]
     for (const key of Object.keys(observingReceipts)) delete observingReceipts[key]
     helpOpen = false

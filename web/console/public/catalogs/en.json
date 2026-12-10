@@ -3090,7 +3090,7 @@
   "capacityRow.snippets.scope.full": "Adding one more to that group is refused, the same way as the overall limit; the reading names the fullest group. Delete or move snippets out of that group to make room.",
   "capacityRow.snippets.scope.what": "How many snippets one group may hold: the snippets for every project, or those for a single project. A list longer than this in one sheet is already more than anyone scrolls through.",
   "capacityRow.snippets.total.full": "Adding one more is refused and the snippet sheet says the limit is reached. Delete snippets you no longer use to make room.",
-  "capacityRow.snippets.total.what": "How many saved snippets (常用句) this machine holds across all projects, the reusable text you drop into a Session's input box. Each one is text you wrote, so Clawdline never deletes one on its own.",
+  "capacityRow.snippets.total.what": "How many saved snippets this machine holds across all projects, the reusable text you drop into a Session's input box. Each one is text you wrote, so Clawdline never deletes one on its own.",
   "capacityRow.squad.body_bytes.full": "Saving a longer one is refused as too large and nothing is saved. Shorten it and save again.",
   "capacityRow.squad.body_bytes.what": "How long one role's text, one skill (including its attached files) or one project handbook may be. Each is handed to the assistant in Sessions that use it, so this keeps one piece from bloating all of them.",
   "capacityRow.squad.builtin_role_skills.full": "A version with a longer list would not start; it is caught before release. A Project can still enable more skills for a role on the Squad page. Nothing for you to do.",
