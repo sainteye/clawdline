@@ -80,6 +80,8 @@ The engineering team; the last column is every team the persona is in:
 | `reality-checker` | Reality Checker | — | engineering, quality |
 | `security` | Security Engineer | — | engineering, operations |
 | `technical-writer` | Technical Writer | — | engineering, marketing |
+| `refactor-engineer` | Refactor Engineer | refactor | engineering |
+| `architecture-auditor` | Architecture Auditor | — | engineering, quality |
 
 The marketing team, for a session working in a blog, a site or a docs repository. Eight were
 adapted, not copied: upstream emoji, hype, invented metrics and tool-specific pipelines were
@@ -562,7 +564,7 @@ Collector's per-claim verdict with FAIL as the default; see `experiments/persona
 
 ## Attribution
 
-Apart from `zero-review-lead` and `zh-editor`, which are original and under this repository's licence, the texts
+Apart from `zero-review-lead`, `zh-editor`, `refactor-engineer` and `architecture-auditor`, which are original and under this repository's licence, the texts
 are adapted from [agency-agents](https://github.com/msitarzewski/agency-agents) at commit
 `053ddbbf392a1688fc7043d81529f47ef2cf86c8`, which is MIT-licensed:
 Copyright (c) 2025 AgentLand Contributors. Each persona's `source` names the upstream files it was
