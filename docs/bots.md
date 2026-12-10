@@ -560,6 +560,19 @@ chats, the member's name shows who is queued, working or waiting for
 permission. Existing Broker tasks from that room turn show their current
 states under the same member.
 
+### Talk to a Bot by voice
+
+With a Realtime or GPT-Live voice key configured, the chat's call button opens a voice call
+through `BotVoicePanel` (`project-assistants/bot-voice-tools.ts`). The voice model first answers
+from its own reads of the called Bot: current activity and approvals, recent chat and memory.
+Those reads cannot see other Bots or run the Bot's tools, so when they cannot give a complete
+and accurate answer (other Bots' work, what needs the person's attention, the state of the
+product) the model sends the question to the Bot with `send_to_bot`, as it does for work
+requests. The Bot answers in its chat exactly as for a typed message, so the full reply stays
+there to read and copy. The voice model is told to explain that reply in its own words, most
+important points first, rather than read it aloud. Whether a model follows this routing needs a
+recorded call; the provider-free tests cover only the tools and what they send.
+
 ## Files and interactive documents from a Bot
 
 A Bot explicitly shares an output with `send_file` and publishes self-contained
