@@ -116,6 +116,9 @@ func TestOwnerReaderUpgradeMigratesLegacyCursorsReactionsAndPreservesReplay(t *t
 	})
 	paServerOK(t, wGroupMsg)
 	<-provider.outcome
+	// The provider reports before the room turn commits its Bot and group
+	// updates. Let all workers drain before seeding legacy SQLite rows.
+	paResilienceAwait(t, func() bool { return f.s.projectAssistants.host.Usage().ActiveActors == 0 })
 
 	// Fetch Bot 1's assistant message ID from history.
 	wHist := f.request(t, http.MethodGet, "/v1/project-assistants/"+f.key.BotID+"/messages?machine_id="+f.key.MachineID+"&conversation_id="+bot1.Conversation.ID+"&before_seq=0&page_size=20", f.local, nil)
