@@ -465,7 +465,19 @@ func seedQueuedBotStatus(t *testing.T, f *paServerFixture, originalState pa.Turn
 		if resumable {
 			started := time.Now().Add(-2 * time.Hour)
 			original.StartedAt = &started
-			original.Failure.Field = app.RestartConfirmedField
+			original.RestartAttempts = 1
+			opening := pa.AttemptFact{Restart: true, Ordinal: 1, Agent: pa.Agent(got.Bot.Agent), Fence: fence, Stage: pa.AttemptOpening, Effect: "unknown"}
+			opened := opening
+			opened.Stage, opened.Opened = pa.AttemptOpened, true
+			sending := opened
+			sending.Stage, sending.SendStarted = pa.AttemptSending, true
+			sent := sending
+			sent.Stage, sent.SendReturned = pa.AttemptSent, true
+			activity := sent
+			activity.NativeActivity, activity.ToolActivity = true, true
+			held := activity
+			held.Stage, held.CleanupConfirmed = pa.AttemptHeld, true
+			original.Attempts = []pa.AttemptFact{opening, opened, sending, sent, activity, held}
 		}
 	}
 	messages := []pa.Message{

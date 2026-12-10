@@ -485,7 +485,7 @@ func TestRestartContinuationSurvivesMidContinuationDecisionAnswer(t *testing.T) 
 	awaitTurn(t, f, decisionRec.ResourceID, pa.TurnSucceeded)
 }
 
-func TestRestartContinuationSecondInterruptionStillEndsUnknownRestart(t *testing.T) {
+func TestRestartContinuationSecondInterruptionRequiresManualResume(t *testing.T) {
 	f := newRuntimeFixture(t)
 	rec, err := f.submit(t, "Long running inspection", "restart-second-interruption")
 	if err != nil {
@@ -503,7 +503,7 @@ func TestRestartContinuationSecondInterruptionStillEndsUnknownRestart(t *testing
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_ = restartEngine(t, r, f.key, nil)
+	r = restartEngine(t, r, f.key, nil)
 	awaitTurn(t, f, rec.ResourceID, pa.TurnUnknown)
 	got := f.turn(t, rec.ResourceID)
 	if got.Failure == nil || got.Failure.Code != pa.ExecutionEffectUnknown || got.Failure.Field != RestartField {
@@ -512,6 +512,27 @@ func TestRestartContinuationSecondInterruptionStillEndsUnknownRestart(t *testing
 	last := got.Attempts[len(got.Attempts)-1]
 	if !last.Restart || last.Stage != pa.AttemptHeld || last.AnswerObserved || !last.CleanupConfirmed {
 		t.Fatalf("unexpected second interruption attempt: %+v", last)
+	}
+	if f.provider.count() != 2 {
+		t.Fatalf("the daemon attempted another automatic continuation")
+	}
+	command := runtimeCommand(f.key, pa.SendOperation, pa.RestartContinuationPrefix+got.ID, got.ID)
+	receipt, err := r.Submit(t.Context(), Submission{Command: command,
+		Message: pa.SendMessage{Fence: f.fence(), Text: resumePrompt}, Feature: pa.FeatureState{Enabled: true},
+		Source: f.source, Notice: true, RestartSource: got.ID, AuthorityCheck: func(context.Context) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual := receivePrompt(t, f.provider)
+	if manual.Turn.ID != receipt.ResourceID || pa.RestartSourceTurn(manual.Turn) != got.ID || !f.provider.session().q.Resume || !manual.Turn.ManualResume {
+		t.Fatalf("the button did not resume the interrupted native conversation: %+v", manual.Turn)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "Finished the work"}
+	awaitTurn(t, f, manual.Turn.ID, pa.TurnSucceeded)
+	awaitTurn(t, f, got.ID, pa.TurnFailed)
+	settled := f.turn(t, got.ID)
+	if settled.Failure.Field != pa.RestartResumedField || settled.Failure.Code != pa.ExecutionEffectUnknown {
+		t.Fatalf("original execution outcome changed: %+v", settled.Failure)
 	}
 }
 

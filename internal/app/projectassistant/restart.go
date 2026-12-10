@@ -98,6 +98,22 @@ func restartInterrupted(t pa.Turn) bool {
 	return t.State == pa.TurnUnknown && t.Failure != nil && (t.Failure.Field == RestartField || t.Failure.Field == RestartConfirmedField)
 }
 
+// An interrupted automatic recovery keeps the restart marker even when its
+// own native process closed. Its last attempt proves cleanup for that fence.
+func restartOwnerClosed(t pa.Turn) bool {
+	if !restartInterrupted(t) {
+		return false
+	}
+	if t.Failure.Field == RestartConfirmedField {
+		return true
+	}
+	if t.RestartAttempts == 0 || len(t.Attempts) == 0 {
+		return false
+	}
+	last := t.Attempts[len(t.Attempts)-1]
+	return last.Restart && last.Fence == t.Fence && last.Stage == pa.AttemptHeld && last.CleanupConfirmed
+}
+
 func restartOrigin(t pa.Turn) bool {
 	return (t.Origin == pa.UserOrigin || t.Origin == "" || pa.WorkCompletionTask(t) != "") &&
 		t.Room == nil && t.Network == nil && t.DecisionExchangeID == "" && t.RoutineRunID == ""
@@ -110,7 +126,7 @@ func restartSource(pending []pa.Turn) (pa.Turn, bool) {
 		case pa.TurnRunning, pa.TurnWaitingPermission:
 			return pa.Turn{}, false
 		case pa.TurnUnknown:
-			if !restartInterrupted(t) || t.Failure.Field != RestartConfirmedField || pa.RestartSourceTurn(t) != "" || found.ID != "" {
+			if !restartOwnerClosed(t) || pa.RestartSourceTurn(t) != "" || found.ID != "" {
 				return pa.Turn{}, false
 			}
 			found = t
