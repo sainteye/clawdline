@@ -11,7 +11,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -76,7 +75,7 @@ func (s *Service) store() *store.Store {
 	return s.runtime.Store()
 }
 
-func (s *Service) broker() *orchestrator.Broker {
+func (s *Service) broker() *BrokerPort {
 	if s.runtime.Broker == nil {
 		return nil
 	}

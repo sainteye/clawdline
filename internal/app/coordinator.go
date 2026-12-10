@@ -9,10 +9,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -30,6 +31,29 @@ import (
 // app kept it in coordinator.json beside its own lock; this daemon only ever
 // read that file, and the crown it drew from it was somebody else's record
 // (cutover A7 needs the crown drawn with that reader switched off).
+// CoordinatorLedger reads task records for machine bearings.
+type CoordinatorLedger interface {
+	Records(ctx context.Context) ([]brokerstate.Record, []outboxsvc.Unreadable, error)
+}
+
+// CoordinatorMaintenance derives landing obligations for pending records.
+type CoordinatorMaintenance interface {
+	Obligation(r brokerstate.Record) model.Obligation
+}
+
+// CoordinatorCoordination reads active waits and leases for machine bearings.
+type CoordinatorCoordination interface {
+	Waits(ctx context.Context) ([]ledger.WaitRow, error)
+	Leases(ctx context.Context) ([]brokerstate.LeaseView, error)
+}
+
+// CoordinatorBroker scopes Coordinator.Bearings to the exact broker sub-services it reads.
+type CoordinatorBroker struct {
+	Ledger       CoordinatorLedger
+	Maintenance  CoordinatorMaintenance
+	Coordination CoordinatorCoordination
+}
+
 type Coordinator struct {
 	Store *store.Store
 	// MachineStateDir, when set, requires every new binding to come from the
@@ -41,7 +65,7 @@ type Coordinator struct {
 	// ProcessStart is when a process started, from the kernel.
 	ProcessStart func(pid int) time.Time
 	// Broker answers the bearings' task, landing, wait and lease counts.
-	Broker *orchestrator.Broker
+	Broker *CoordinatorBroker
 	Clock  func() time.Time
 	NewID  func() string
 }

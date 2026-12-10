@@ -422,7 +422,9 @@ func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
 			Dir:       u.s.dir,
 		},
 	})
-	u.s.runtime.Broker = func() *orchestrator.Broker { return broker }
+	u.s.runtime.Broker = func() *BrokerPort {
+		return &BrokerPort{Ledger: broker.Ledger, Coordination: broker.Coordination, Maintenance: broker.Maintenance, Runner: broker}
+	}
 	ctx := context.Background()
 	record, _ := json.Marshal(brokerstate.Record{ID: "task-1", Assistant: "claude", RecordLaunchOptions: brokerstate.RecordLaunchOptions{AutoCompactWindow: ptr(int64(60000))}})
 	if err := st.Tasks.Broker.SaveBrokerTask(ctx, domainledger.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "running",

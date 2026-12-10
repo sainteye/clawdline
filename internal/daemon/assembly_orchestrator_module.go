@@ -91,12 +91,16 @@ func (a *orchestratorAssembly) openRootAssignment(ctx context.Context, key strin
 }
 
 func (a *orchestratorAssembly) machineCoordinator() *app.Coordinator {
+	var broker *app.CoordinatorBroker
+	if b := a.host.brokerHandle(); b != nil {
+		broker = &app.CoordinatorBroker{Ledger: b.Ledger, Maintenance: b.Maintenance, Coordination: b.Coordination}
+	}
 	return &app.Coordinator{
 		Store:           a.host.storeHandle(),
 		MachineStateDir: a.host.config().Dir,
 		Read:            func(ctx context.Context) session.Inventory { return a.host.sessionProviders().Reading(ctx) },
 		ProcessStart:    ownrecords.ProcessStart,
-		Broker:          a.host.brokerHandle(),
+		Broker:          broker,
 	}
 }
 

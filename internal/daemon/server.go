@@ -16,7 +16,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/antigravity"
@@ -246,13 +245,22 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		OpenRoot:      srv.orchestrator.openRootAssignment,
 		UpdateChecker: srv.ext.updateCheckerFactory,
 		Store:         func() *store.Store { return srv.store },
-		Broker:        func() *orchestrator.Broker { return srv.broker },
-		BotShell:      srv.integrations.botShellState,
-		GeminiQuota:   srv.integrations.antigravityAccountQuota,
+		Broker: func() *observability.BrokerPort {
+			if srv.broker == nil {
+				return nil
+			}
+			return &observability.BrokerPort{Ledger: srv.broker.Ledger, Coordination: srv.broker.Coordination, Maintenance: srv.broker.Maintenance, Runner: srv.broker}
+		},
+		BotShell:    srv.integrations.botShellState,
+		GeminiQuota: srv.integrations.antigravityAccountQuota,
 	})
+	var cloudBroker *cloudhttp.BrokerPort
+	if broker != nil {
+		cloudBroker = &cloudhttp.BrokerPort{Ledger: broker.Ledger, Actions: broker}
+	}
 	cloud.BindRuntime(cloudhttp.Runtime{
 		Store:              srv.store,
-		Broker:             broker,
+		Broker:             cloudBroker,
 		AssistantInstalled: srv.configCloud.cloudAssistantInstalled,
 		Version:            srv.Version,
 		ProjectDir:         sess.ProjectDir,

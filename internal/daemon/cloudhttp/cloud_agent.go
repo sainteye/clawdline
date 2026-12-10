@@ -189,7 +189,7 @@ func (s *Service) startPairingAgent(w http.ResponseWriter, r *http.Request, raw 
 				"This daemon cannot start an assistant task.")
 			return
 		}
-		dispatch = s.runtime.Broker.DispatchPairingAgent
+		dispatch = s.runtime.Broker.Actions.DispatchPairingAgent
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 	defer cancel()

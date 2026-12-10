@@ -86,7 +86,7 @@ func (s *Service) PeerExecute(ctx context.Context, request peercontract.Request,
 	if err != nil {
 		return err
 	}
-	_, err = s.runtime.Broker.RemoteTaskNotice(ctx, request.Target.SessionID, string(notice), "peer-message-"+request.RequestID)
+	_, err = s.runtime.Broker.Actions.RemoteTaskNotice(ctx, request.Target.SessionID, string(notice), "peer-message-"+request.RequestID)
 	return err
 }
 
