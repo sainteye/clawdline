@@ -37,12 +37,12 @@ const (
 	// --omit=dev --omit=optional --ignore-scripts` builds from the bundled
 	// lockfile. The optional platform package would carry a second Claude
 	// binary; the person's own CLI is used instead.
-	claudeAdapterTreeSHA = "fcb005f36bd2c73bc6ed58a8b8657191ae10cc36e371c55718d253bfae209d86"
+	claudeAdapterTreeSHA = "af65d60f6040c8f2f19791a3381c300391f54a481cfc1524c83289cc7d919f83"
 
 	// The Codex adapter, driving the person's codex 0.166.0 or newer.
 	CodexAdapterVersion    = "2.6.0"
 	MinimumCodexCLIVersion = "0.166.0"
-	codexAdapterTreeSHA    = "83b8f5b711ed681c8194a07a2ba6d4bb606cec44acee02f712073cd466046200"
+	codexAdapterTreeSHA    = "e568140f7e0b4672565802ed68cea1cc1660b41a8af19a43b4f207cdca3e6320"
 	codexEntrySHA          = "733b7521c2a437a34ed016d45a6f46bebff2bac123a172467574ee827db98b99"
 )
 

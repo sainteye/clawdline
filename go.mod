@@ -1,6 +1,6 @@
 module github.com/sainteye/clawdline
 
-go 1.25.0
+go 1.26.12
 
 require (
 	github.com/aymerick/douceur v0.2.0
@@ -11,14 +11,14 @@ require (
 	github.com/pion/webrtc/v4 v4.2.22
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/yuin/goldmark v1.8.6
-	golang.org/x/crypto v0.48.0
-	golang.org/x/net v0.50.0
-	golang.org/x/sys v0.47.0
+	golang.org/x/crypto v0.61.0
+	golang.org/x/net v0.65.0
+	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.59.0
 )
 
 require (
-	filippo.io/edwards25519 v1.1.0 // indirect
+	filippo.io/edwards25519 v1.1.1 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect

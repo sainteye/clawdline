@@ -40,7 +40,7 @@ const printScript='addEventListener("load",()=>document.fonts.ready.then(()=>win
 // Browsers can strip a nonce when serializing a document to a standalone file.
 const printScriptHash="sha256-5PFWJE6lBY5RMe8RVrFbbO+x2Mer34rJuKpOBZ1KC38="
 
-function printDocument(name:string,html:string):Document {
+function printDocument(name:string,html:string):Document|null {
   const shell=document.implementation.createHTMLDocument(name)
   // A top-level document paginates the original layout. Only trusted code can
   // run there, even if the artifact's interactive preview normally runs scripts.
@@ -49,6 +49,7 @@ function printDocument(name:string,html:string):Document {
     FORBID_TAGS:["script","meta","base","link","form","iframe","object","embed","template"],
     FORBID_ATTR:["nonce","loading","autofocus","target"],
   })
+  if(!clean)return null
   shell.documentElement.replaceWith(clean)
   shell.title=name
   const script=shell.createElement("script")
@@ -62,6 +63,7 @@ function printDocument(name:string,html:string):Document {
 
 export async function openArtifactTab(name:string,html:string,print:boolean,tabURLs:string[]):Promise<boolean> {
   const shell=print?printDocument(name,html):browserDocument(name,html)
+  if(!shell)return false
   const source="<!doctype html>"+shell.documentElement.outerHTML
   const bridge=(window as ArtifactTabWindow).webkit?.messageHandlers?.shellOpenArtifact
   if(bridge)return bridge.postMessage({html:source})
