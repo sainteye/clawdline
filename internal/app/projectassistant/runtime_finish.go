@@ -298,6 +298,17 @@ func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, 
 			return err
 		}
 	}
+	if limit := turnEngineLimit(bot, export, t, cause); limit != nil {
+		if bot.EngineLimit != nil && !limit.NewPeriod(bot.EngineLimit, ar.o.Clock()) && limit.ResetAt == nil {
+			limit.ResetAt = bot.EngineLimit.ResetAt
+		}
+		bot.EngineLimit = limit
+		if t.Origin == pa.BotRequestOrigin {
+			answer = limit.RequestReply(replyLanguage(*ar.o), state == pa.TurnFailed)
+		}
+	} else if state == pa.TurnSucceeded && t.Origin != pa.CompactOrigin && bot.EngineLimit != nil && bot.EngineLimit.Agent == turnAgent(bot, export, t) {
+		bot.EngineLimit = nil
+	}
 	if t, err = t.Finish(state, ar.finishFailure(a, t, state, cause)); err != nil {
 		return err
 	}
@@ -379,6 +390,9 @@ func (ar *attemptRunner) finishFailure(a *runtimeActor, t pa.Turn, state pa.Turn
 	if cause == nil {
 		return nil
 	}
+	if limit, _ := promptLimit(cause); limit != nil && limit.LimitCode() != "" {
+		return &pa.Failure{Code: limit.LimitCode()}
+	}
 	wasSteering := t.Steering
 	field := "execution"
 	if state == pa.TurnUnknown {
@@ -397,4 +411,21 @@ func (ar *attemptRunner) finishFailure(a *runtimeActor, t pa.Turn, state pa.Turn
 		field = pa.SteerUnknownField
 	}
 	return &pa.Failure{Code: pa.Code(cause), Field: field}
+}
+
+func turnEngineLimit(bot pa.Bot, export Export, t pa.Turn, cause error) *pa.EngineLimit {
+	failure, _ := promptLimit(cause)
+	if failure == nil || failure.LimitCode() == "" {
+		return nil
+	}
+	return &pa.EngineLimit{Code: failure.LimitCode(), Agent: turnAgent(bot, export, t), ResetAt: failure.ResetAt}
+}
+
+func turnAgent(bot pa.Bot, export Export, t pa.Turn) pa.Agent {
+	for _, binding := range export.Bindings {
+		if binding.Fence == t.Fence && binding.Agent.Valid() {
+			return binding.Agent
+		}
+	}
+	return bot.Agent
 }

@@ -567,6 +567,7 @@ func (r *Engine) work(a *runtimeActor) {
 		ctx, cancel := context.WithCancel(a.lifetime)
 		a.cancel = cancel
 		a.turnID = turn.ID
+		a.promptActivity = pa.Fence{}
 		a.pendingPermissions = 0
 		a.stopped.Store(false)
 		a.mu.Unlock()
@@ -626,6 +627,17 @@ func classifyTurnFailure(a *runtimeActor, latest pa.Turn, err error) (pa.TurnSta
 	}
 	if latest.State == pa.TurnRunning && pa.SafeAttemptClosed(latest) && latest.Attempts[len(latest.Attempts)-1].SendReturned {
 		state = pa.TurnFailed
+	}
+	if failure, noOutput := promptLimit(err); failure != nil && failure.LimitCode() != "" {
+		var cleanup *ownedCleanupFailure
+		if noOutput && latest.State == pa.TurnRunning && latest.RestartAttempts == 0 &&
+			a.promptActivity != latest.Fence && a.steeredTurnID != latest.ID && !latest.Steering &&
+			a.lifetime.Err() == nil && !a.stopped.Load() && a.sessionState.handle() == nil && !errors.As(err, &cleanup) &&
+			!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+			pa.Code(err) != pa.ExecutionEffectUnknown {
+			return pa.TurnFailed, err
+		}
+		return pa.TurnUnknown, err
 	}
 	var openNotStarted *OpenNotStarted
 	if latest.State == pa.TurnRunning && (pa.Code(err) == pa.AuthRejected || pa.Code(err) == pa.AuthRequired) && errors.As(err, &openNotStarted) {

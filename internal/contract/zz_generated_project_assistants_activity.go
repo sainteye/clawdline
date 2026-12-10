@@ -528,6 +528,7 @@ type ProjectAssistantReadViewHead struct {
 	ContextUsage    *ProjectAssistantContextUsage           `json:"context_usage,omitempty"`
 	Conversation    ProjectAssistantConversation            `json:"conversation"`
 	CurrentFence    ProjectAssistantFence                   `json:"current_fence"`
+	EngineLimit     *ProjectAssistantEngineLimit            `json:"engine_limit,omitempty"`
 
 	// Machine log high-water mark from the same transaction, not a message sequence.
 	EventFrontier  int64                  `json:"event_frontier"`

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import type { ProjectAssistantReadTurnSummary } from "@clawdline/contract"
-import { botFailureText, botTurnReason } from "./source-errors"
+import { botFailureText, botTurnReason, engineLimitLabel } from "./source-errors"
 import type { Words } from "./words"
 import type { resumeInterruptedTurn } from "./chat-turn-controls"
 
@@ -21,13 +21,14 @@ export function TurnInterruption({turn,w,onProgress}: {
       {onProgress&&<button className="pa-pill" type="button" onClick={onProgress}>{w.restartReviewProgress}</button>}
     </details>
   </div>
-  const title=botTurnReason(turn.failure_field,w)??(unknown?w.turnUnconfirmed:botFailureText(turn.failure_code,w))
+  const limit=engineLimitLabel(turn.failure_code,w)
+  const title=limit??botTurnReason(turn.failure_field,w)??(unknown?w.turnUnconfirmed:botFailureText(turn.failure_code,w))
   return <div className="pa-interruption">
     <div className="pa-interruption-copy" role="status">
       <span className="pa-interruption-icon" aria-hidden="true">!</span>
       <div>
         <strong>{title}</strong>
-        {unknown&&<p>{w.turnRepliesKept}</p>}
+        {unknown&&<p>{limit?w.engineLimitPartial:w.turnRepliesKept}</p>}
       </div>
     </div>
     {turn.failure_code&&<div className="pa-interruption-actions">

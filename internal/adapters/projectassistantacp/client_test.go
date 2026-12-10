@@ -146,7 +146,7 @@ func TestACPTestPeer(t *testing.T) {
 		}
 		switch f.Method {
 		case "initialize":
-			if mode == "provider-claude-terminal-quota" {
+			if mode == "provider-claude-terminal-quota" || mode == "provider-codex-terminal-limit" {
 				var init struct {
 					ClientCapabilities struct {
 						Meta struct {
@@ -286,11 +286,16 @@ func TestACPTestPeer(t *testing.T) {
 				send(frame{ID: f.ID, Result: raw(map[string]string{"stopReason": "end_turn"})})
 				continue
 			}
-			if mode == "provider-claude-terminal-quota" {
+			if mode == "provider-claude-terminal-quota" || mode == "provider-codex-terminal-limit" {
 				send(frame{ID: f.ID, Result: json.RawMessage(os.Getenv("CLAWDLINE_ACP_ERROR"))})
 				continue
 			}
-			if mode == "provider-error" || mode == "provider-error-eof" {
+			if mode == "provider-error" || mode == "provider-claude-rpc-error" || mode == "provider-error-eof" || mode == "provider-error-after-tool" {
+				if mode == "provider-error-after-tool" {
+					send(frame{Method: "session/update", Params: raw(map[string]any{"sessionId": "scripted-session", "update": map[string]string{
+						"sessionUpdate": "tool_call", "toolCallId": "one", "kind": "read", "title": "Read a fixture", "status": "completed",
+					}})})
+				}
 				var rpc rpcError
 				if json.Unmarshal([]byte(os.Getenv("CLAWDLINE_ACP_ERROR")), &rpc) != nil {
 					os.Exit(9)
@@ -558,6 +563,7 @@ func openLimitedTestClient(t *testing.T, mode string, sink func(context.Context,
 	q := app.OpenRequest{Directory: t.TempDir()}
 	if mode == "provider-claude-terminal-quota" {
 		q.Bot.Agent = pa.ClaudeCode
+		c.agent = pa.ClaudeCode
 	}
 	if strings.HasPrefix(mode, "steer") {
 		// The scripted peer names itself as Codex ACP; the verified picture

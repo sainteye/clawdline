@@ -53,7 +53,7 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	if err != nil {
 		return err
 	}
-	if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
+	if !a.observePromptActivity(t, e) {
 		return runtimeFailure(pa.StaleVersion, "incoming_turn")
 	}
 	if pa.RestartReadOnlyTurn(t) {
@@ -150,6 +150,16 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 		}
 	}
 	return nil
+}
+
+func (a *runtimeActor) observePromptActivity(t pa.Turn, e ProtocolEvent) bool {
+	if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
+		return false
+	}
+	if !e.ToolDiscovery {
+		a.promptActivity = e.Fence
+	}
+	return true
 }
 
 // Publish is the host's owned chat-tool entry point. Native MCP servers use

@@ -72,17 +72,6 @@ type ProjectResolution struct {
 	AmbiguousName bool
 }
 
-type Agent string
-
-func (a Agent) Valid() bool { return a == ClaudeCode || a == Codex || a == Grok || a == Gemini }
-
-const (
-	ClaudeCode Agent = "claude"
-	Codex      Agent = "codex"
-	Grok       Agent = "grok"
-	Gemini     Agent = "antigravity"
-)
-
 // Shape values preserve Codync's character vocabulary, rendered as outlines.
 type Shape string
 
@@ -172,6 +161,7 @@ var SteerFallbacks = []SteerFallback{SteerFallbackAgentUnsupported, SteerFallbac
 func (f SteerFallback) Valid() bool { return f == "" || slices.Contains(SteerFallbacks, f) }
 
 type Bot struct {
+	EngineLimit     *EngineLimit       `json:"engine_limit,omitempty"`
 	Extensions      ExtensionSelection `json:"extensions,omitempty,omitzero"`
 	LoginProfile    string             `json:"login_profile,omitempty"`
 	RuntimeSettings RuntimeSettings    `json:"runtime_settings,omitempty,omitzero"`

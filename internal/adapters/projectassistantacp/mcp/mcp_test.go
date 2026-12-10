@@ -515,7 +515,7 @@ func TestOwnedMCPLeadControlFollowsTheLiveRole(t *testing.T) {
 	if code, b := f.post(t, list, nil); code != 200 || !bytes.Contains(b, []byte(`"name":"manage_bots"`)) {
 		t.Fatalf("Lead control discovery: %d %s", code, b)
 	} else {
-		for _, want := range []string{"unread_perspective", "user_unread_count", "user_read_cursor"} {
+		for _, want := range []string{"unread_perspective", "user_unread_count", "user_read_cursor", "bot.engine_limit", "reset_at"} {
 			if !bytes.Contains(b, []byte(want)) {
 				t.Fatalf("manage_bots tool description missing %q: %s", want, b)
 			}

@@ -208,10 +208,7 @@ func (c *Client) resolve(f frame) {
 	c.pending.ResolveFunc(id, func(meta pendingMeta) response {
 		x := response{Value: f.Result}
 		if f.Error != nil {
-			x.Err = providerFailure(f.Error)
-			if c.agent == pa.Grok && f.Error.Code == -32003 {
-				x.Err = &app.ProviderFailure{Reason: app.ProviderRateLimited, RPCCode: f.Error.Code, Cause: refusal(pa.Unsupported, "rpc_-32003")}
-			}
+			x.Err = providerFailure(c.agent, f.Error)
 			if meta.steering && c.caps.adapterVersion == CodexAdapterVersion && codexSteerImageRefusal(f.Error) {
 				x.Err = errSteerImagesUnsupported
 			}

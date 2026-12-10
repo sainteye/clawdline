@@ -17,6 +17,12 @@ var Languages = []string{"en", "zh-Hant", "ja", "zh-Hans", "ko", "es", "pt-BR", 
 // Later secondary-language additions may be empty: Format falls back on that
 // key alone, and Coverage reports the untranslated count.
 var notices = map[string][9]string{
+	"bot.limit.quota":        {"{engine} has run out of quota.", "{engine} 的額度已用完。"},
+	"bot.limit.rate":         {"{engine} is rate limited.", "{engine} 目前受到速率限制。"},
+	"bot.limit.reset":        {"Reset time: {time}.", "重設時間為 {time}。"},
+	"bot.limit.no_execution": {"This request did not run. Assign it to another Bot or wait for the limit to reset.", "這次請求沒有執行。請改派其他 Bot，或等候限制解除。"},
+	"bot.limit.partial":      {"The request stopped before completion. Some work may already have run. Check the work before sending it again.", "這次請求未能完成，部分工作可能已執行。重送前請先確認已完成的工作。"},
+
 	"browser.reminder.title":     {"Set up the browser when you return to the computer", "回到電腦後設定瀏覽器"},
 	"browser.reminder.summary":   {"You asked on your phone to keep this setup reminder in the Session.", "你已在手機上要求將這則設定提醒留在 Session。"},
 	"browser.reminder.action":    {"Open the browser panel and follow the setup guide when you return to this computer.", "回到這台電腦後，開啟瀏覽器面板並依引導完成設定。"},

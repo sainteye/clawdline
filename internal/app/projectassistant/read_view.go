@@ -40,6 +40,7 @@ type ReadActiveModel struct {
 }
 
 type ReadViewHead struct {
+	EngineLimit            *pa.EngineLimit
 	ContextUsage           *ReadContextUsage
 	ActiveModel            *ReadActiveModel
 	BackgroundTasks        []pa.BackgroundTaskSummary

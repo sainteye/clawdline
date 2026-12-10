@@ -271,14 +271,21 @@ func (h *Host) makeService(ctx context.Context) error {
 	}
 	st := featurestore.New(h.o.Database).WithReader(h.o.Reader)
 	if h.o.Broker.Outbox != nil && h.o.Broker.Outbox() != nil {
-		st.PersonIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, msg pa.Message, reply bool) error {
+		st.Notifications.Person = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, msg pa.Message, reply bool) error {
 			outbox := h.o.Broker.Outbox()
 			if outbox == nil {
 				return errors.New("bot notification outbox unavailable")
 			}
 			return botsvc.BotPersonMessageIntent(ctx, outbox, tx, bot, msg, reply, orchestrator.MaxBotDecisionPushRunes)
 		}
-		st.DecisionIntent = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, conversation string, offer pa.PermissionOffer) error {
+		st.Notifications.EngineLimit = func(ctx context.Context, tx *sql.Tx, bot pa.Bot) error {
+			outbox := h.o.Broker.Outbox()
+			if outbox == nil {
+				return errors.New("bot notification outbox unavailable")
+			}
+			return botsvc.BotEngineLimitIntent(ctx, outbox, tx, bot)
+		}
+		st.Notifications.Decision = func(ctx context.Context, tx *sql.Tx, bot pa.Bot, conversation string, offer pa.PermissionOffer) error {
 			outbox := h.o.Broker.Outbox()
 			if outbox == nil {
 				return errors.New("bot notification outbox unavailable")

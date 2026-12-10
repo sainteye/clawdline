@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
@@ -256,5 +257,32 @@ func TestBotReplyPushPreview(t *testing.T) {
 	overlong := botReplyPushPreview("後續：\n- " + strings.Repeat("長", MaxBotDecisionPushRunes))
 	if runes := []rune(overlong); len(runes) != MaxBotDecisionPushRunes || runes[len(runes)-1] != '…' {
 		t.Fatalf("a long preview exceeded the bound or lost its ellipsis: %q", overlong)
+	}
+}
+
+func TestBotEngineLimitPushOpensTheAffectedChat(t *testing.T) {
+	payload := json.RawMessage(`{"bot":"bot","conversation":"chat","name":"Fixture","limit":{"code":"engine_quota_exhausted","agent":"grok","reset_at":"2026-12-11T08:00:00Z"}}`)
+	pushes := 0
+	b := New(Config{Ledger: &brokerstate.TaskLedger{Outbox: outboxsvc.Service[brokerstate.Record]{
+		Notifications: &brokerstate.NotificationPortFuncs{
+			OnPushEnabled: func(key string) bool { return key == "push_on_model_capacity" },
+			OnSend: func(_ context.Context, title, body, terminal, tag string, dest outboxsvc.PushDestination) (int, int, error) {
+				pushes++
+				if dest.Bot != "bot" || dest.Conversation != "chat" || dest.Message != "" ||
+					title != "Fixture" || !strings.Contains(body, "Grok") || !strings.Contains(body, time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC).Local().Format("2006-01-02 15:04 MST")) ||
+					terminal != "" || tag != "bot-engine-limit-machine-bot" {
+					t.Fatalf("incorrect limit push %q / %q to %+v tagged %q", title, body, dest, tag)
+				}
+				return 1, 0, nil
+			},
+		},
+	}}})
+	h, ok := b.effectHooks().Handler(botsvc.EffectBotEngineLimitPush)
+	if !ok {
+		t.Fatal("outbox cannot handle a Bot engine limit")
+	}
+	got := h.Run(context.Background(), ledger.Effect{Kind: botsvc.EffectBotEngineLimitPush, Subject: "bot-engine-limit-machine-bot", Payload: payload})
+	if got.Outcome != "pushed" || pushes != 1 {
+		t.Fatalf("pushes %d; outbox result %+v", pushes, got)
 	}
 }

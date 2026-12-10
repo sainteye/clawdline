@@ -15,19 +15,11 @@ import (
 // Store neither opens a database nor installs schema implicitly. Share a Store
 // per database so WithCurrent and all memory writers share the same Bot lock.
 type Store struct {
-	// PersonIntent is told, inside the Bot transaction that writes it, of each
-	// message addressed to the person (pa.CountsAsUnread): the reply to the
-	// person's own message or a notify_person message. The reply flag
-	// identifies which one it is. The callback adds only database writes.
-	PersonIntent func(ctx context.Context, tx *sql.Tx, bot pa.Bot, message pa.Message, reply bool) error
-	// DecisionIntent is told, inside the same transaction, of each permission
-	// or question this commit first makes pending, and of each pending one it
-	// closes (answered, withdrawn, written past). Database writes only.
-	DecisionIntent func(context.Context, *sql.Tx, pa.Bot, string, pa.PermissionOffer) error
-	db             *sql.DB
-	reader         *sql.DB
-	locks          sync.Map
-	roster         rosterBus
+	Notifications NotificationIntents
+	db            *sql.DB
+	reader        *sql.DB
+	locks         sync.Map
+	roster        rosterBus
 	// groupHook, when set by a test, fails a group write at the named stage
 	// inside a Store transaction (DeleteBot, FinishRoomTurn).
 	groupHook func(stage string) error
@@ -413,6 +405,7 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 		return pa.Receipt{}, err
 	}
 	previousBackgroundTurn := a.backgroundTurnState()
+	previousLimit := a.Bot.EngineLimit
 	wasActive := a.Conversation.ActiveTurnID
 	completed := !m.QuietCompletion && m.Turn != nil && pa.NotifiableCompletion(a.Bot, *m.Turn) && a.Turns[m.Turn.ID].State != pa.TurnSucceeded
 	closeDecisionsThePersonAnswered(a, &m)
@@ -457,15 +450,8 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 	if completed {
 		a.Completion = &pa.BotCompletion{TurnID: m.Turn.ID, ConversationID: m.Turn.Fence.ConversationID}
 	}
-	if err = s.tellPerson(ctx, tx, a, a.addressed); err != nil {
+	if err = s.Notifications.recordCommit(ctx, tx, a, previousLimit, opened); err != nil {
 		return pa.Receipt{}, err
-	}
-	if s.DecisionIntent != nil {
-		for _, offer := range opened {
-			if err = s.DecisionIntent(ctx, tx, a.Bot, a.Conversation.ID, offer); err != nil {
-				return pa.Receipt{}, err
-			}
-		}
 	}
 	if err = applyLeadDesignation(ctx, tx, a, m.DesignateLead); err != nil {
 		return pa.Receipt{}, err

@@ -43,6 +43,8 @@ const (
 	ResumeForbiddenAfterForget       ErrorCode = "resume_forbidden_after_forget"
 	ResumeUnsupported                ErrorCode = "resume_unsupported"
 	ExecutionEffectUnknown           ErrorCode = "execution_effect_unknown"
+	EngineQuotaExhausted             ErrorCode = "engine_quota_exhausted"
+	EngineRateLimited                ErrorCode = "engine_rate_limited"
 )
 
 type Failure struct {
