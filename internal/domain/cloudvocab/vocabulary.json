@@ -8826,6 +8826,41 @@
             "request": "compact-11111111-1111-4111-8111-111111111111",
             "session": "__clawdline_machine__"
           }
+        },
+        {
+          "body": ["command", "fence", "quote_message_id", "request", "resume_turn_id", "session"],
+          "path": "/v1/project-assistants/{command.key.bot_id}/messages",
+          "local_body": ["command", "fence", "quote_message_id", "resume_turn_id"],
+          "example": {
+            "resume_turn_id": "interrupted-turn",
+            "command": {
+              "content_hash": "",
+              "idempotency_key": "runtime-resume-interrupted-turn",
+              "key": {
+                "bot_id": "機器人 α",
+                "machine_id": "source-one"
+              },
+              "operation": "send"
+            },
+            "fence": {
+              "binding_id": "binding",
+              "conversation_id": "chat",
+              "generation": 1,
+              "key": {
+                "bot_id": "機器人 α",
+                "machine_id": "source-one"
+              },
+              "project": {
+                "canonical_id": "bot-workspace-0000000000000000000000000000000000000000000000000000000000000000",
+                "kind": "personal",
+                "machine_id": "source-one",
+                "project_id": "bot-workspace-0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            },
+            "quote_message_id": "",
+            "request": "runtime-resume-interrupted-turn",
+            "session": "__clawdline_machine__"
+          }
         }
       ],
       "decode": {
@@ -8977,6 +9012,10 @@
           "quote_message_id": {
             "type": "string"
           },
+          "resume_turn_id": {
+            "type": "string",
+            "non_empty": true
+          },
           "handoff": {
             "type": "object",
             "properties": {
@@ -9025,6 +9064,10 @@
               },
               "quote_message_id": {
                 "from": "quote_message_id"
+              },
+              "resume_turn_id": {
+                "from": "resume_turn_id",
+                "omit_empty": true
               },
               "text": {
                 "from": "text",

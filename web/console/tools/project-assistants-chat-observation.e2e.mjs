@@ -62,8 +62,10 @@ const server=createServer(async(req,res)=>{
         res.writeHead(429,{"Content-Type":"application/json"})
         res.end(JSON.stringify({error:{code:"cloud_ingress_busy"}}));return
       }
-      if(scenario==="restart-held-mobile"&&envelope.type==="project-assistants.send")record.request=envelope.request
-      if((sent||scenario==="restart-review-mobile")&&failReads&&envelope.type==="project-assistants.view"){
+      if(scenario.startsWith("restart-")&&envelope.type==="project-assistants.send"){
+        record.request=envelope.request;record.resume=envelope.resume_turn_id;record.text=envelope.text
+      }
+      if(sent&&failReads&&envelope.type==="project-assistants.view"){
         record.status=503;record.returnedAt=performance.now();res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({body:{contract_version:"project-assistants.v1",error:{code:"pa_offline",field:"fixture_read",retry_after_seconds:0}}}));return
       }
       if(scenario==="decision-recovery"&&envelope.type==="project-assistants.answer"){
@@ -147,76 +149,45 @@ try{
   const text="Synthetic observation message"
   const showsReplyTo=text=>`[...document.querySelectorAll('.pa-message:not(.pa-mine) .pa-message-bubble')].some(bubble=>bubble.innerText.startsWith('Answer to ')&&bubble.innerText.includes(${JSON.stringify(text)}))`
   await send("Page.enable",{},sessionId);await send("Runtime.enable",{},sessionId)
-  const mobile=["hidden-zh-mobile","read-failure","cleanup-timeout","quota-card","decision-card","decision-recovery","interrupted-exchange","restart-held-mobile","restart-review-mobile","restart-review-clear-mobile"].includes(scenario),lang=mobile?"zh-Hant":"en"
+  const mobile=["hidden-zh-mobile","read-failure","cleanup-timeout","quota-card","decision-card","decision-recovery","interrupted-exchange","restart-held-mobile","restart-resume-mobile","restart-unverified-mobile"].includes(scenario),lang=mobile?"zh-Hant":"en"
   await send("Emulation.setDeviceMetricsOverride",{width:mobile?390:1280,height:mobile?844:800,deviceScaleFactor:1,mobile},sessionId)
-  await send("Page.navigate",{url:origin+"/?lang="+lang+(follows?"&follow=1":"")},sessionId)
+  await send("Page.navigate",{url:origin+"/?lang="+lang+(follows?"&follow=1":"")+(scenario==="restart-resume-mobile"||scenario==="restart-unverified-mobile"?"&resume=1":"")},sessionId)
   await until(sessionId,"!!document.querySelector('[data-bot-key]')")
-  if(scenario==="restart-review-mobile"){
+  if(scenario==="restart-resume-mobile"||scenario==="restart-unverified-mobile"){
+    const verified=scenario==="restart-resume-mobile"
+    await evaluate(sessionId,'window.chatObservation.visibility("visible")')
     await evaluate(sessionId,"[...document.querySelectorAll('[data-bot-key]')].find(row=>row.innerText.includes('Synthetic Bot')).click()")
-    const notice=".pa-turn-review",button=notice+" button.pa-pill"
-    await until(sessionId,`document.querySelector('${button}')?.innerText==='請 Bot 核對進度'`)
-    const before=await capture(sessionId,"restart-review-before")
-    assert.match(before.text,/Clawdline 在上一輪執行時重新啟動/)
-    assert.match(before.text,/有 1 則訊息正在等待處理/)
-    assert.equal(await evaluate(sessionId,`getComputedStyle(document.querySelector('${notice}')).rowGap`),"12px")
+    const notice=".pa-turn-review",button=notice+" button"
+    await until(sessionId,`document.querySelector('${button}')?.innerText==='繼續上一輪'`)
+    assert.equal(await evaluate(sessionId,`document.querySelectorAll('${button}').length`),1)
     assert.ok(await evaluate(sessionId,`document.querySelector('${button}').getBoundingClientRect().height>=44`))
     await evaluate(sessionId,"document.querySelector('.pa-composer textarea').focus()")
     await send("Input.insertText",{text:"Keep this draft"},sessionId)
-    await fetch(origin+"/control?fail=1")
-    await evaluate(sessionId,`document.querySelector('${button}').click()`)
-    await until(sessionId,`document.querySelector('${notice}')?.innerText.includes('核對請求未能送出')&&!document.querySelector('${button}').disabled`)
-    assert.equal(traffic.filter(p=>p.word==="project-assistants.send").length,0)
-    await fetch(origin+"/control?recover=1")
-    await fetch(origin+"/control?hold=1")
-    await evaluate(sessionId,`document.querySelector('${button}').click()`)
-    await until(sessionId,`document.querySelector('${button}')?.disabled&&document.querySelector('${button}')?.innerText==='正在送出核對請求…'`)
-    assert.equal(traffic.filter(p=>p.word==="project-assistants.send").length,0)
-    await capture(sessionId,"restart-review-sending")
-    const deadline=Date.now()+5000
-    while(!held&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,20))
-    assert.equal(held,true)
-    await fetch(origin+"/control?release=1")
-    await until(sessionId,showsReplyTo("請核對造成這個聊天室暫停的回合"))
-    await until(sessionId,`!document.querySelector('${notice}')`)
+    await capture(sessionId,"before-resume")
+    if(verified){
+      await fetch(origin+"/control?hold=1")
+      await evaluate(sessionId,`document.querySelector('${button}').click();document.querySelector('${button}').click()`)
+      await until(sessionId,`document.querySelector('${button}')?.disabled&&document.querySelector('${button}')?.innerText==='正在啟動接續…'`)
+      const deadline=Date.now()+5000
+      while(!held&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,20))
+      assert.equal(held,true)
+      await fetch(origin+"/control?release=1")
+      await until(sessionId,showsReplyTo("Continue from the verified conversation"))
+      await until(sessionId,showsReplyTo("Check a synthetic fact."))
+      await until(sessionId,`!document.querySelector('${notice}')`)
+      assert.ok(await evaluate(sessionId,`[...document.querySelectorAll('.pa-message:not(.pa-mine) .pa-message-bubble')].findIndex(b=>b.innerText.includes('Continue from the verified conversation'))<[...document.querySelectorAll('.pa-message:not(.pa-mine) .pa-message-bubble')].findIndex(b=>b.innerText.includes('Check a synthetic fact.'))`))
+    }else{
+      await evaluate(sessionId,`document.querySelector('${button}').click()`)
+      await until(sessionId,`document.querySelector('${notice}')?.innerText.includes('目前無法接回原回合')`)
+    }
+    const writes=traffic.filter(p=>p.word==="project-assistants.send")
+    assert.equal(writes.length,1)
+    assert.equal(writes[0].resume,"original")
+    assert.equal(writes[0].text,undefined)
     assert.equal(await evaluate(sessionId,"document.querySelector('.pa-composer textarea').value"),"Keep this draft")
-    assert.equal(traffic.filter(p=>p.word==="project-assistants.send").length,1)
-    await capture(sessionId,"restart-review-replied")
-    results.push({scenario,sends:1,draftPreserved:true})
-  }else if(scenario==="restart-review-clear-mobile"){
-    const openBot="([...document.querySelectorAll('[data-bot-key]')].find(row=>row.innerText.includes('Synthetic Bot'))).click()"
-    const notice=".pa-turn-review",clear=notice+" .pa-turn-review-clear"
-    const draft="Keep this draft"
-    const showsPausedTurn="document.body.innerText.includes('上一輪已暫停')&&document.body.innerText.includes('等待處理')"
-    const observedQueue="window.chatObservation.phases.some(p=>p.head?.queued_turn_count===1&&p.head?.unknown_turn_count===1)"
-    await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1},sessionId)
-    await evaluate(sessionId,openBot)
-    await until(sessionId,`document.querySelector('${clear}[aria-label="清除提示"]')?.innerText==='×'`)
-    await until(sessionId,showsPausedTurn)
-    await evaluate(sessionId,"document.querySelector('.pa-composer textarea').focus()")
-    await send("Input.insertText",{text:draft},sessionId)
-    await capture(sessionId,"before-clear")
-    const {target,card,heading}=await evaluate(sessionId,`({
-      target:document.querySelector('${clear}').getBoundingClientRect().toJSON(),
-      card:document.querySelector('${notice}').getBoundingClientRect().toJSON(),
-      heading:document.querySelector('${notice} strong').getBoundingClientRect().toJSON(),
-    })`)
-    assert.ok(target.width>=44&&target.height>=44,"the close icon has a 44px touch target")
-    assert.ok(target.right<=card.right&&card.right-target.right<=12,"the close icon is against the right edge")
-    assert.ok(target.top>=card.top&&target.top<=heading.top&&target.left>=heading.right,"the close icon is beside the heading")
-    await send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:target.x+target.width/2,y:target.y+target.height/2}]},sessionId)
-    await send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]},sessionId)
-    await until(sessionId,`!document.querySelector('${notice}')`)
-    assert.equal(await evaluate(sessionId,"document.querySelector('.pa-composer textarea').value"),draft)
-    assert.ok(await evaluate(sessionId,showsPausedTurn))
-    await capture(sessionId,"after-clear")
-    await send("Page.reload",{},sessionId)
-    await until(sessionId,"!![...document.querySelectorAll('[data-bot-key]')].find(row=>row.innerText.includes('Synthetic Bot'))")
-    await evaluate(sessionId,openBot)
-    await until(sessionId,showsPausedTurn)
-    assert.equal(await evaluate(sessionId,`!!document.querySelector('${notice}')`),false)
-    assert.ok(await evaluate(sessionId,observedQueue))
-    assert.equal(traffic.filter(p=>p.word==="project-assistants.send").length,0)
-    results.push({scenario,sends:0,draftPreserved:true,hiddenAfterReload:true})
+    assert.equal(await evaluate(sessionId,"document.querySelectorAll('.pa-message.pa-mine').length"),1)
+    await capture(sessionId,"after-resume")
+    results.push({scenario,writes:writes.length,userMessages:1,draftPreserved:true})
   }else if(scenario==="restart-held-mobile"){
     await evaluate(sessionId,"[...document.querySelectorAll('[data-bot-key]')].find(row=>row.innerText.includes('Synthetic Bot')).click()")
     await until(sessionId,"document.body.innerText.includes('上一輪已暫停')")

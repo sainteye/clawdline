@@ -211,7 +211,7 @@ func TestServerSendUnblocksQueueAfterUnverifiedRestart(t *testing.T) {
 	f.s.projectAssistants.provider = func() (app.Provider, error) { return provider, nil }
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
-	exchange := seedQueuedBotStatus(t, f, pa.TurnUnknown)
+	exchange := seedQueuedBotStatus(t, f, pa.TurnUnknown, false)
 	repo := featurestore.New(f.s.Store.ProjectAssistantDatabase())
 	before, err := repo.Export(ctx, f.key)
 	if err != nil || len(before.Turns) != 2 {
@@ -305,7 +305,7 @@ func TestServerSendIsAdmittedBehindAnyUnknownTurn(t *testing.T) {
 			f.s.projectAssistants.provider = func() (app.Provider, error) { return provider, nil }
 			f.enable(t)
 			paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
-			exchange := seedQueuedBotStatus(t, f, pa.TurnUnknown)
+			exchange := seedQueuedBotStatus(t, f, pa.TurnUnknown, false)
 			db := f.s.Store.ProjectAssistantDatabase()
 			if _, err := db.ExecContext(ctx, `UPDATE project_assistant_bot_facts SET data=json_set(CAST(data AS TEXT),'$.failure.field',?) WHERE machine=? AND bot=? AND collection='Turns' AND member='original'`,
 				tc.field, f.key.MachineID, f.key.BotID); err != nil {
@@ -354,7 +354,7 @@ func TestServerRestartPreservesQueuedBotStatus(t *testing.T) {
 			f := newPAServerFixture(t, true)
 			f.enable(t)
 			paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
-			exchange := seedQueuedBotStatus(t, f, tc.original)
+			exchange := seedQueuedBotStatus(t, f, tc.original, false)
 			db := f.s.Store.ProjectAssistantDatabase()
 			if err := f.s.StopProjectAssistants(ctx); err != nil {
 				t.Fatal(err)
@@ -425,7 +425,7 @@ func TestServerRestartPreservesQueuedBotStatus(t *testing.T) {
 }
 
 // Use the durable state left when the recipient was interrupted and its status was queued.
-func seedQueuedBotStatus(t *testing.T, f *paServerFixture, originalState pa.TurnState) pa.Exchange {
+func seedQueuedBotStatus(t *testing.T, f *paServerFixture, originalState pa.TurnState, resumable bool) pa.Exchange {
 	t.Helper()
 	ctx := t.Context()
 	got := f.get(t, f.local)
@@ -443,9 +443,14 @@ func seedQueuedBotStatus(t *testing.T, f *paServerFixture, originalState pa.Turn
 	project := paDomainProjectScope(got.Bot.Project)
 	fence := pa.Fence{Key: f.key, Project: project, ConversationID: got.Conversation.ID, Generation: got.Conversation.Generation, BindingID: got.Conversation.BindingID}
 	bindings := map[string]pa.ExecutionBinding{}
-	if originalState == pa.TurnSucceeded {
+	if originalState == pa.TurnSucceeded || resumable {
 		fence.Generation, fence.BindingID = 1, "original-binding"
-		bindings[fence.BindingID] = pa.ExecutionBinding{Fence: fence, Agent: pa.Agent(got.Bot.Agent), MemoryRevision: 1, InstructionRevision: 1}
+		binding := pa.ExecutionBinding{Fence: fence, Agent: pa.Agent(got.Bot.Agent), MemoryRevision: 1, InstructionRevision: 1}
+		if resumable {
+			binding.LoginProfile = got.Bot.LoginProfile
+			binding.NativeSessionID = "scripted-soak-only"
+		}
+		bindings[fence.BindingID] = binding
 	}
 	exchange := pa.Exchange{ID: "interrupted-request", Project: project,
 		Source:       pa.ExchangeEndpoint{Key: f.key, ConversationID: got.Conversation.ID},
@@ -457,6 +462,11 @@ func seedQueuedBotStatus(t *testing.T, f *paServerFixture, originalState pa.Turn
 	original := pa.Turn{ID: exchange.SourceTurnID, Fence: fence, MessageID: "original-message", State: originalState, Origin: pa.UserOrigin, IdempotencyKey: "original-key", MemoryRevision: 1, Instructions: pa.InstructionSnapshot{Revision: 1}}
 	if originalState == pa.TurnUnknown {
 		original.Failure = &pa.Failure{Code: pa.ExecutionEffectUnknown, Field: "restart"}
+		if resumable {
+			started := time.Now().Add(-2 * time.Hour)
+			original.StartedAt = &started
+			original.Failure.Field = app.RestartConfirmedField
+		}
 	}
 	messages := []pa.Message{
 		{ID: original.MessageID, TurnID: original.ID, Fence: fence, Seq: 1, Kind: pa.UserMessage, Text: "Ask the peer.", At: time.Now().Add(-2 * time.Hour)},

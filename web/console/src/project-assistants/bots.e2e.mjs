@@ -551,9 +551,7 @@ async function boundedChecks(page,origin,language,width,shot,log) {
   assert.equal(await editor().isDisabled(),false)
   assert.equal(await chat.locator(".pa-queued").count(),0)
   assert.equal(await chat.getByText("not copied into summary",{exact:true}).count(),0)
-  const queueStatus=chat.locator(".pa-turn-review")
-  await queueStatus.getByRole("button",{name:zh?"請 Bot 核對進度":"Ask Bot to check progress",exact:true}).waitFor()
-  assert.match(await queueStatus.innerText(),zh?/已排隊的 16 則訊息/:/16 queued messages/)
+  assert.equal(await chat.locator(".pa-turn-review").count(),0)
   await noLegacy();await shot("queued-16-unknown-17")
 
   // A preflight snapshot that ignores abort must never enter the mutation effect.

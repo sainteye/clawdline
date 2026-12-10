@@ -415,6 +415,14 @@ func (sc *submissionCoordinator) admitSubmissionLocked(ctx context.Context, a *r
 	if err = pa.CheckExecutionCapabilities(caps, currentFence(st.bot, st.c)); err != nil {
 		return err
 	}
+	if s.RestartSource != "" && s.AuthorityCheck != nil {
+		if !caps.Resume {
+			return runtimeFailure(pa.ResumeUnsupported, "restart_history")
+		}
+		if err = sc.admitManualResume(ctx, a, st.pending, s.RestartSource); err != nil {
+			return err
+		}
+	}
 	if err = sc.pool.authorized(ctx, a.key, st.bot.Project); err != nil {
 		return err
 	}
@@ -524,6 +532,7 @@ func submissionTurn(id func() string, st *submitState, fence pa.Fence) (pa.Turn,
 		kind = pa.NoticeMessage
 		turn.Origin = pa.HostNoticeOrigin
 	}
+	turn.ManualResume = s.RestartSource != "" && s.AuthorityCheck != nil
 	if s.LeadCall {
 		if !bot.Lead || !s.Notice || s.AuthorityCheck == nil || s.Message.Text != pa.LeadCallGreeting ||
 			!pa.ValidLeadCallKey(s.Command.IdempotencyKey) || s.Room != nil || s.Network != nil {

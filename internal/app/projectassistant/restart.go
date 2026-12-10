@@ -119,6 +119,53 @@ func restartSource(pending []pa.Turn) (pa.Turn, bool) {
 	return found, found.ID != ""
 }
 
+func submitManualResume(ctx context.Context, runtime Runtime, a Authority, c pa.Command, input pa.SendMessage, check func(context.Context) error) (pa.Receipt, error) {
+	turnID := input.ResumeTurnID
+	if c.Operation != pa.SendOperation || c.IdempotencyKey != pa.RestartContinuationPrefix+turnID ||
+		c.ClientAttemptID != "" || input.Text != "" || input.QuoteMessageID != "" ||
+		len(input.Attachments) != 0 || len(input.UploadIDs) != 0 || input.Handoff != nil {
+		return pa.Receipt{}, serviceFailure(pa.Invalid, "restart_source")
+	}
+	// Startup and the button share a receipt for the same interrupted turn.
+	c = runtimeCommand(c.Key, c.Operation, c.IdempotencyKey, turnID)
+	return runtime.Submit(ctx, Submission{Command: c, Message: pa.SendMessage{Fence: input.Fence, Text: resumePrompt},
+		Feature: a.Feature, Source: a.Source, AuthorityCheck: check, Notice: true, RestartSource: turnID})
+}
+
+func (sc *submissionCoordinator) admitManualResume(ctx context.Context, a *runtimeActor, pending []pa.Turn, sourceID string) error {
+	t, ok := restartSource(pending)
+	if !ok || t.ID != sourceID || a.working || a.sessionState.handle() != nil || a.sessionState.isOpening() {
+		return runtimeFailure(pa.ResumeUnsupported, "restart_source")
+	}
+	if !restartOrigin(t) || !pa.DirectUserTurn(t) || t.StartedAt == nil ||
+		len(t.Attempts) > 0 && t.Attempts[len(t.Attempts)-1].AnswerObserved {
+		return runtimeFailure(pa.ResumeUnsupported, "restart_source")
+	}
+	x, err := sc.o.Repository.Export(ctx, a.key)
+	if err != nil {
+		return err
+	}
+	if interruptedPermission(t, x.Permissions) || openRestartTool(x, t) {
+		return runtimeFailure(pa.ResumeUnsupported, "restart_effect")
+	}
+	if card, err := handoffForTurn(ctx, sc.o.Handoffs, t); err != nil {
+		return err
+	} else if card != nil {
+		return runtimeFailure(pa.ResumeUnsupported, "restart_source")
+	}
+	binding, err := sc.o.Repository.Binding(ctx, a.key, t.Fence.BindingID)
+	if err != nil {
+		if pa.Code(err) == pa.NotFound {
+			return runtimeFailure(pa.ResumeUnsupported, "restart_history")
+		}
+		return err
+	}
+	if !matchesRestartBinding(x, sourceID, binding) {
+		return runtimeFailure(pa.ResumeUnsupported, "restart_history")
+	}
+	return checkNativeHistory(ctx, sc.o.NativeHistory, binding)
+}
+
 // ResumeInterrupted admits one continuation ahead of the queue. The old
 // outcome remains unknown until that continuation actually succeeds. When
 // the continuation is declined, a queue waiting behind the interrupted turn
@@ -222,6 +269,12 @@ func (rc *restartCoordinator) releaseDeclinedRestart(ctx context.Context, key pa
 		x, err := rc.o.Repository.Export(ctx, key)
 		if err != nil {
 			return false, err
+		}
+		for _, current := range x.Turns {
+			if pa.RestartSourceTurn(current) == t.ID && (current.State == pa.TurnQueued ||
+				current.State == pa.TurnAccepted || current.State == pa.TurnRunning || current.State == pa.TurnWaitingPermission) {
+				return false, nil
+			}
 		}
 		if interruptedPermission(t, x.Permissions) {
 			return false, nil

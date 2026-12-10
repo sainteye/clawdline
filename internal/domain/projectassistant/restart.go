@@ -67,7 +67,7 @@ func RestartSourceTurn(turn Turn) string {
 // across native session mode, tool binding, broker actor signing, callbacks,
 // and runtime event handling.
 func RestartReadOnlyTurn(turn Turn) bool {
-	return turn.RestartAttempts > 0 || RestartSourceTurn(turn) != ""
+	return turn.RestartAttempts > 0 || RestartSourceTurn(turn) != "" && !turn.ManualResume
 }
 
 // QueuedChatRestartWork is already admitted work whose original execution

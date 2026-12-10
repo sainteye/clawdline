@@ -4445,27 +4445,26 @@
       ],
       "sources": [
         {
-          "path": "web/console/src/project-assistants/Chat.tsx",
-          "symbol": "Chat"
+          "path": "web/console/src/project-assistants/chat-turn-controls.ts",
+          "symbol": "resumeInterruptedTurn"
         },
         {
-          "path": "web/console/src/project-assistants/words.ts",
-          "symbol": "en"
+          "path": "internal/app/projectassistant/restart.go",
+          "symbol": "submitManualResume"
         },
         {
-          "path": "internal/app/projectassistant/submit.go",
-          "symbol": "submitState.acknowledgeUnknown"
+          "path": "internal/app/projectassistant/restart.go",
+          "symbol": "submissionCoordinator.admitManualResume"
         },
         {
           "path": "internal/app/projectassistant/attempt.go"
         }
       ],
       "original": [
-        "Check the interrupted work that paused this conversation. Review the conversation, tool activity and work reports, then tell me what you can confirm and what remains uncertain. This is a progress review only. Do not repeat any previous operations.\n\n",
-        "請核對造成這個聊天室暫停的回合。查看對話、工具紀錄與工作回報，告訴我哪些事已確認完成、哪些還無法確認。這次只核對進度，請勿重做先前的操作。"
+        "[Clawdline restarted on this computer and interrupted you mid-task. Continue from the verified conversation already loaded. First inspect what finished. Do not repeat a write, send, dispatch or other external action from the previous turn. If an action's outcome cannot be verified, explain what is still open.]"
       ],
       "locations": [
-        "Bots → Chat → Ask Bot to check progress"
+        "Bots → Chat → Continue previous turn"
       ]
     },
     {

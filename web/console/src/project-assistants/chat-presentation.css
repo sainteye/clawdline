@@ -19,25 +19,8 @@
 .project-assistants .pa-chat-surface .pa-chat-error-action:disabled { opacity:.5;cursor:default; }
 @keyframes pa-chat-error-in { from { opacity:0;transform:translateY(-4px); } }
 @media (prefers-reduced-motion:reduce) { .project-assistants .pa-chat-surface .pa-chat-error,.project-assistants .pa-chat-surface .pa-chat-error-mark { animation:none!important; } }
-.project-assistants .pa-turn-review {
-  display:grid;
-  justify-items:start;
-  gap:12px;
-  margin:0 0 8px;
-  padding:12px 14px;
-  border:1px solid var(--pa-line);
-  border-radius:14px;
-  background:var(--pa-card);
-  color:var(--pa-text,#fafafa);
-  font-size:13px;
-  line-height:1.5;
-  overflow-wrap:anywhere;
-}
+.project-assistants .pa-turn-review { margin:0 0 8px;font-size:13px; }
 .project-assistants .pa-turn-review p { margin:4px 0 0;color:var(--pa-dim); }
-.project-assistants .pa-turn-review-content { width:100%; }
-.project-assistants .pa-turn-review-heading { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-block:-8px;margin-inline-end:-8px; }
-.project-assistants .pa-turn-review .pa-turn-review-clear { width:44px;height:44px;border:0;background:transparent;color:var(--pa-dim);line-height:1; }
-.project-assistants .pa-turn-review .pa-turn-review-clear:hover { background:var(--pa-line);color:var(--pa-text,#fafafa); }
 .project-assistants .pa-turn-review button { min-height:44px; }
 .project-assistants .pa-chat-surface .pa-info-panel { padding:18px 20px;background:var(--pa-bg); }
 .project-assistants .pa-chat-surface .pa-info-identity { padding:24px 0 18px;gap:8px; }

@@ -202,6 +202,75 @@ func closeWithLegacyRestart(t *testing.T, f *runtimeFixture, id, field string) {
 	}
 }
 
+func TestManualRestartContinuationReusesNativeChatAndReceipt(t *testing.T) {
+	f := newRuntimeFixture(t)
+	original, err := f.submit(t, "Finish the original work", "original-work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	next, err := f.submit(t, "Next work", "next-work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeWithLegacyRestart(t, f, original.ResourceID, RestartConfirmedField)
+	r, err := NewRuntime(f.r.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(context.Background()) })
+
+	before, err := f.store.PendingTurns(t.Context(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := runtimeCommand(f.key, pa.SendOperation, pa.RestartContinuationPrefix+original.ResourceID, original.ResourceID)
+	request := Submission{Command: command, Message: pa.SendMessage{Fence: f.fence(), Text: resumePrompt},
+		Feature: pa.FeatureState{Enabled: true}, Source: f.source, Notice: true, RestartSource: original.ResourceID,
+		AuthorityCheck: func(context.Context) error { return nil }}
+	first, err := r.Submit(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := r.Submit(t.Context(), request)
+	if err != nil || second != first {
+		t.Fatalf("replay = %+v, %v; want %+v", second, err, first)
+	}
+	continued := receivePrompt(t, f.provider)
+	open := f.provider.session().q
+	if continued.Turn.ID != first.ResourceID || continued.Turn.Origin != pa.HostNoticeOrigin ||
+		pa.RestartSourceTurn(continued.Turn) != original.ResourceID || !open.Resume ||
+		open.Binding.NativeSessionID != "native-session" || open.RestartReadOnly || continued.Text != resumePrompt {
+		t.Fatalf("wrong continuation (turn=%+v, open=%+v)", continued.Turn, open)
+	}
+	if released, err := r.restart.releaseDeclinedRestart(t.Context(), f.key, before); released || err != nil {
+		t.Fatalf("a stale declined decision attempted to release an active continuation: %v, %v", released, err)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "Finished the original work"}
+	waiting := receivePrompt(t, f.provider)
+	if waiting.Turn.ID != next.ResourceID || waiting.Text != "Next work" {
+		t.Fatalf("unexpected queued input: %+v", waiting)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "Finished the next work"}
+	awaitTurn(t, f, next.ResourceID, pa.TurnSucceeded)
+	awaitTurn(t, f, first.ResourceID, pa.TurnSucceeded)
+	eventually(t, func() bool {
+		old := f.turn(t, original.ResourceID)
+		return old.State == pa.TurnFailed && old.Failure.Field == pa.RestartResumedField
+	})
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	var users int
+	for _, message := range f.store.messages {
+		if message.Kind == pa.UserMessage {
+			users++
+		}
+	}
+	if users != 2 || f.provider.count() != 3 {
+		t.Fatalf("got %d user messages and %d prompts", users, f.provider.count())
+	}
+}
+
 func TestRestartContinuationDeniesNativePermissionAndSucceeds(t *testing.T) {
 	f := newRuntimeFixture(t)
 	f.store.mu.Lock()

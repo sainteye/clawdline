@@ -172,6 +172,12 @@ func (h *projectAssistantHTTP) writeSend(w http.ResponseWriter, r *http.Request,
 		return nil, err
 	}
 	ctx, s := r.Context(), h.options.Service
+	if request.ResumeTurnID != "" {
+		if request.Compact || request.CallStarted || command.ClientAttemptID != "" || request.Text != "" || request.QuoteMessageID != "" || len(request.Images) > 0 || len(request.UploadIds) > 0 || request.Handoff != nil {
+			return nil, paHTTPFailure(pa.Invalid, "resume_turn_id")
+		}
+		return paHTTPReceipt(s.Send(ctx, command, pa.SendMessage{Fence: fence, ResumeTurnID: request.ResumeTurnID}))
+	}
 	if request.Compact {
 		if request.CallStarted || command.ClientAttemptID != "" || request.Text != "" || request.QuoteMessageID != "" || len(request.Images) > 0 || len(request.UploadIds) > 0 || request.Handoff != nil {
 			return nil, paHTTPFailure(pa.Invalid, "compact")

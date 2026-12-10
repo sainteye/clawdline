@@ -84,7 +84,7 @@ func DecodeLimit[T any](w http.ResponseWriter, r *http.Request, limit int64) (T,
 	case contract.ProjectAssistantSendRequest:
 		inObject, _ := input.(map[string]any)
 		_, hasText := inObject["text"]
-		if v := any(value).(contract.ProjectAssistantSendRequest); !hasText && (v.Compact || v.CallStarted) {
+		if v := any(value).(contract.ProjectAssistantSendRequest); !hasText && (v.Compact || v.CallStarted || v.ResumeTurnID != "") {
 			outObject, _ := expected.(map[string]any)
 			delete(outObject, "text")
 		}

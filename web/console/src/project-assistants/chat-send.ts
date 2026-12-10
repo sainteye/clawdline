@@ -25,7 +25,6 @@ import type { ChatSendStore, ChatSessionStore } from "./chat-session-store"
 
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "react"
 
-export const TURN_REVIEW_PREFIX = "review-interrupted-"
 export const sendReplay = new WeakMap<HeldOutcome,{source:SourceClient;origin:ChatObservation}>()
 export const sendFailure = new WeakMap<HeldOutcome,RetryFailure>()
 
@@ -323,7 +322,6 @@ export async function checkHeldReceipts(ctx:SendContext,control:AbortController)
 interface SendRun {
   additional?: {message?:W.ProjectAssistantMessage;text:string}
   artifact?: W.ProjectAssistantMessage
-  review: boolean
   plain: boolean
   submitted: string
   pictures: MarkupPicture[]
@@ -401,10 +399,8 @@ ${currentDraft}`:submitted)
 async function prepareSend(ctx:SendContext,r:SendRun,lifetime:AbortSignal) {
   const {attachments,draftKey,fence,mutate,source,valid,view}=ctx
   const {setUploading,uploadControl}=attachments
-  const {plain,review,intent,selected}=r
-  const prepared=plain&&!review?undefined:mutate(async(d,s,page)=>{
-    if(review&&(page.head.unknown_turn_count===0||page.snapshot!.pending_turns.some(turn=>turn.state==="running"||turn.state==="waiting_permission")||
-      page.snapshot!.queued_messages.some(message=>message.notice?.key==="restart_continuation")))throw failure("pa_stale_version")
+  const {plain,intent,selected}=r
+  const prepared=plain?undefined:mutate(async(d,s)=>{
     intent.fence=fence(d)
     if(selected.length){
       const upload=new AbortController();uploadControl.current=upload;const cancel=()=>upload.abort();s.addEventListener("abort",cancel,{once:true})
@@ -412,7 +408,7 @@ async function prepareSend(ctx:SendContext,r:SendRun,lifetime:AbortSignal) {
       finally{s.removeEventListener("abort",cancel);uploadControl.current=null;if(valid())setUploading("")}
     }
     view.heldOutcomes.set(draftKey,holdSend(r,null))
-  },{reportReadFailure:!review,lifetime})
+  },{lifetime})
   try{await prepared}finally{await r.saved}
 }
 
@@ -430,17 +426,16 @@ function startSend(ctx:SendContext,additional:SendRun["additional"],plain:boolea
   const {files,images,recovering,rememberFiles,setFiles,setImages}=attachments
   const {quote,text}=sendState.get()
   const artifact=additional?.message
-  const review=!!additional&&!artifact
   const submitted=additional?.text??text,pictures=additional?[]:images,selected=additional?[]:files
   const handoffRef=handoff.card?.state==="draft"?handoff.card.ref:undefined
   const captured=session.headRef.current?.current_fence??(session.dataRef.current?fence(session.dataRef.current):{...scope,binding_id:"",generation:0})
   const recovered=additional?undefined:recovering
   const originalID=recovered?.intent.command.idempotency_key
-  const idempotencyKey=review?TURN_REVIEW_PREFIX+crypto.randomUUID():recovered&&!recovered.superseded?originalID:undefined
+  const idempotencyKey=recovered&&!recovered.superseded?originalID:undefined
   const sendCommand=command(key,"send",idempotencyKey)
   if(recovered&&!recovered.superseded&&source.canRecoverSend?.())sendCommand.client_attempt_id=crypto.randomUUID()
   const intent:W.ProjectAssistantSendRequest={command:sendCommand,fence:captured,text:submitted,quote_message_id:additional?artifact?.id??"":quote,...(handoffRef?{handoff:handoffRef}:{}),...(pictures.length?{images:pictures.map(picture=>picture.url)}:{})}
-  const r:SendRun={additional,artifact,review,plain,submitted,pictures,selected,recovered,originalID,intent,id:intent.command.idempotency_key}
+  const r:SendRun={additional,artifact,plain,submitted,pictures,selected,recovered,originalID,intent,id:intent.command.idempotency_key}
   sendState.beginSend(r.id,submitted,messages.reduce((max,m)=>m.seq>max?m.seq:max,0))
   followingRef.current=true;setFollowing(true)
   // Journal at submission, before the attachment preflight can yield to navigation.
@@ -459,8 +454,8 @@ export async function sendMessage(ctx:SendContext,additional?:{message?:W.Projec
     :canTryText&&!!text.trim()
   if(sendRefused(ctx,additional,plain))return {state:"refused"}
   const r=startSend(ctx,additional,plain)
-  const {review,recovered,intent,id}=r
-  const rebind=plain&&!review?(s:AbortSignal)=>rebindSend(ctx,r,s):undefined
+  const {recovered,intent,id}=r
+  const rebind=plain?(s:AbortSignal)=>rebindSend(ctx,r,s):undefined
   const {receipt:answer,error:sendError,attempted}=await transmitChatSend(source,current,intent,lifetime=>prepareSend(ctx,r,lifetime),rebind)
   const accepted=admittedReceipt(answer),unresolved=answer?.state==="unknown"||!answer&&attempted&&uncertainAfterSend(sendError)
   const code=answer?.state==="failed"?"pa_declined":errorCode(sendError)
@@ -484,7 +479,7 @@ export async function sendMessage(ctx:SendContext,additional?:{message?:W.Projec
     if(answer)observation.accept(answer)
     sendState.finishSend(answer,uncertain(),accepted)
     if(handoffRefused)handoff.conflict(code)
-    if(!row&&!review&&!handoffRefused)fail(sendError);else session.clearErrorCodeOnly()
+    if(!row&&!handoffRefused)fail(sendError);else session.clearErrorCodeOnly()
     if(row)void refresh(!accepted)
   }
   return accepted?{state:"accepted",turn:answer!.resource_id}:{state:unresolved?"unknown":"refused",code}

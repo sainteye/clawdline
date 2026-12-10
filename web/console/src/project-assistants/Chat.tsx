@@ -18,14 +18,14 @@ import { useChatMemory, type ChatLineFailure } from "./chat-memory"
 import { useChatCollections } from "./chat-collections"
 import type { ChatReader } from "./chat-reader"
 import { answerPermission } from "./chat-permission-answer"
-import { compactConversation, useTurnStop } from "./chat-turn-controls"
+import { compactConversation, resumeInterruptedTurn, useTurnStop } from "./chat-turn-controls"
 import { useChatRead } from "./chat-read"
 import { preemptChatRefresh } from "./chat-read-recovery"
 import { useChatActivity } from "./chat-activity"
 import type {OpenWorkDestination} from "./work-destination"
 import { useChatStatus } from "./chat-status"
 import { useChatAttachments } from "./chat-attachments"
-import { useSendJournal, clearHeldAttachmentStorage, clearPendingCleanup, discardHeldSend, hasPendingCleanup, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
+import { useSendJournal, clearHeldAttachmentStorage, clearPendingCleanup, discardHeldSend, hasPendingCleanup, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, submitCallSend, type SendContext } from "./chat-send"
 import { ChatSendStore, ChatSessionStore } from "./chat-session-store"
 import { useReadCursor } from "./chat-read-cursor"
 import { readEarlier } from "./chat-history"
@@ -84,7 +84,7 @@ import { ChatJump, followAfterResize, useUnseen } from "./ChatJump"
 import { ThreadBrief } from "./ThreadBrief"
 import { ThreadLiveProgress } from "./ThreadProgress"
 import { botWorkspaceName, providerSetupFailure, readOnlyReason, settingsReadOnlyReason } from "./source-errors"
-import { TurnInterruption, TurnReviewNotice } from "./TurnInterruption"
+import { TurnInterruption, TurnResumeAction } from "./TurnInterruption"
 import { RuleList } from "./RuleList"
 import { BotManage } from "./BotManage"
 import { ProjectMark } from "./ProjectMark"
@@ -475,7 +475,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     ready:realtimeCall?canVoiceCall:canCall})
   const {workingSteps,afterMessage,afterWork,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,orphanTraces,pendingSend,queuedCount,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,showDispatched,stopText,unknownCount,visibleTurn}=useChatActivity({activeTurn,activity,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,sendBaselineSeq:sendState.sendBaselineSeqRef,sending,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w})
   const queuePaused=queuedCount>0&&unknownCount>0&&!restartNotice
-  const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,toolEntries,toolWorkspace,afterToolMessage,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,current,data,draftKey,editingHandoff,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,onOpenWork,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,send,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
+  const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,capsuleTasks,toolEntries,toolWorkspace,afterToolMessage,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,serverLabel,servers,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,current,data,draftKey,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,onOpenWork,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
   const {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping:backgroundStopping,outcomes:backgroundOutcomes,error:backgroundError}=useBackgroundTasks({
     source,current,bot,identity,enabled,valid,recovering:()=>session.recoveryRef.current,refresh:()=>refresh(),taskRows,openDetails:()=>openInfo("details"),detailsOpen:infoOpen,closeDetails:()=>setInfoOpen(false),identityButton,w})
   // The voice call is built before the background hook; it reaches this render's stop through the ref.
@@ -502,7 +502,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   }:undefined
   const heldOutcome=unknown?view.heldOutcomes.get(draftKey):null
   const heldSend=heldOutcome?.intent.command.operation==="send"?heldOutcome:null
-  const reviewPending=[heldSend,...pendingRows].some(row=>row?.intent.command.idempotency_key.startsWith(TURN_REVIEW_PREFIX)&&!admittedReceipt(row.receipt))
 
   const permissionMachine=permissionMachineLabel(source.machineName,key.machine_id,w.thisMachine)
   const permissionContext=[botWorkspaceName(projectName,w),permissionMachine].filter(Boolean).join(" · ")
@@ -646,8 +645,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       {restartNotice&&!restartNotice.notice?.cause&&<p className="pa-turn pa-restart-state" role="status">
         {w.restartRestoring}{restartWaitingCount>0&&` · ${w.restartQueueKept.replace("{count}",String(restartWaitingCount))}`}
       </p>}
-      {showTurnReview&&<TurnReviewNotice w={w} restarted={!!restartInterruption&&unknownCount===1} queued={queuedCount}
-        enabled={enabled} canRequest={canRequestTurnReview} pending={reviewPending} onReview={requestTurnReview} onClear={clearTurnReview}/>}
+      {!thread&&!restartNotice&&!reconnecting&&restartInterruption&&<TurnResumeAction key={restartInterruption.id} w={w}
+        canResume={enabled&&!activeTurn&&!call.active&&!editingHandoff&&!handoff.busy&&!handoff.error&&handoff.card?.state!=="draft"}
+        onResume={()=>resumeInterruptedTurn({source,botKey:key,mutate,valid,refresh},restartInterruption.id)}/>}
       {!heldSend&&unknown&&<p role="status">{w.unknown}</p>}
       {heldSend&&isBotCallSend(heldSend.intent.command.idempotency_key)&&<p role="status">{w.unknown} <button type="button" onClick={leaveUnreadable}>{w.writeNewMessage}</button></p>}
       {view.heldOutcomes.problem(draftKey)==="unreadable"&&<p role="alert">{w.heldUnreadable} <button type="button" onClick={leaveUnreadable}>{w.writeNewMessage}</button></p>}

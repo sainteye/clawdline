@@ -1,8 +1,8 @@
 import { useRef, useState } from "react"
-import type { ProjectAssistantReadTurnSummary, ProjectAssistantReadViewHead } from "@clawdline/contract"
+import type { ProjectAssistantReadTurnSummary } from "@clawdline/contract"
 import { botFailureText, botTurnReason } from "./source-errors"
 import type { Words } from "./words"
-import { ControlIcon } from "../ui/ControlIcon.js"
+import type { resumeInterruptedTurn } from "./chat-turn-controls"
 
 export function TurnInterruption({turn,w,onProgress}: {
   turn: ProjectAssistantReadTurnSummary
@@ -39,64 +39,27 @@ export function TurnInterruption({turn,w,onProgress}: {
   </div>
 }
 
-export function useTurnReviewDismissal({draftKey,head,turns,restartInterruption,visible}: {
-  draftKey: string
-  head: ProjectAssistantReadViewHead|null
-  turns: readonly ProjectAssistantReadTurnSummary[]
-  restartInterruption?: ProjectAssistantReadTurnSummary
-  visible: boolean
-}) {
-  const storageKey="clawdline.bot-turn-review-dismissed."+draftKey
-  const [dismissed,setDismissed]=useState(()=>{
-    try{return localStorage.getItem(storageKey)}catch{return null}
-  })
-  const interruptedTurn=restartInterruption??turns.find(turn=>turn.state==="unknown")
-  const identity=head&&JSON.stringify([head.conversation.id,head.unknown_turn_count,interruptedTurn?.id??head.conversation.last_message_seq])
-  const clearTurnReview=()=>{
-    if(!identity)return
-    setDismissed(identity)
-    try{localStorage.setItem(storageKey,identity)}catch{/* The current view can still dismiss the notice. */}
-  }
-  const showTurnReview=visible&&!!head?.unknown_turn_count&&dismissed!==identity
-  return {showTurnReview,clearTurnReview}
-}
-
-export function TurnReviewNotice({w,restarted,queued,enabled,canRequest,pending,onReview,onClear}: {
+export function TurnResumeAction({w,canResume,onResume}: {
   w: Words
-  restarted: boolean
-  queued: number
-  enabled: boolean
-  canRequest: boolean
-  pending: boolean
-  onReview: () => Promise<"accepted"|"refused"|"unknown">
-  onClear: () => void
+  canResume: boolean
+  onResume: () => ReturnType<typeof resumeInterruptedTurn>
 }) {
-  const [state,setState]=useState<"sending"|"accepted"|"refused"|"unknown"|null>(null)
-  const sending=useRef(false)
-  const request=async()=>{
-    if(sending.current||!canRequest||pending)return
-    sending.current=true
-    setState("sending")
-    try{setState(await onReview())}finally{sending.current=false}
+  type State = "starting" | Awaited<ReturnType<typeof onResume>>
+  const [state,setState]=useState<State|null>(null)
+  const starting=useRef(false)
+  const resume=async()=>{
+    if(starting.current||!canResume)return
+    starting.current=true
+    setState("starting")
+    try{setState(await onResume())}finally{starting.current=false}
   }
+  const status=state==="accepted"?w.turnResumeAccepted:state==="unavailable"?w.turnResumeUnavailable:
+    state==="refused"?w.turnResumeRefused:state==="unknown"?w.turnResumeUnconfirmed:null
   return <div className="pa-turn-review">
-    <div className="pa-turn-review-content">
-      <div className="pa-turn-review-heading">
-        <strong>{w.turnReviewTitle}</strong>
-        <button type="button" className="pa-circle pa-turn-review-clear" aria-label={w.turnReviewClear} onClick={onClear}><ControlIcon name="close"/></button>
-      </div>
-      <div role="status">
-        <p>{restarted?w.turnReviewRestart:w.turnReviewUnknown}</p>
-        {queued>0&&<p>{w.turnReviewQueue.replace("{count}",String(queued))}</p>}
-        {state==="accepted"&&<p>{w.turnReviewAccepted}</p>}
-        {state==="refused"&&<p>{w.turnReviewRefused}</p>}
-        {pending&&state!=="sending"&&<p>{w.turnReviewUnconfirmed}</p>}
-      </div>
-    </div>
-    {enabled&&state!=="accepted"&&(!pending||state==="sending")&&
-      <button type="button" className="pa-pill" disabled={!canRequest||state==="sending"}
-        aria-busy={state==="sending"||undefined} onClick={()=>void request()}>
-        {state==="sending"?w.turnReviewSending:w.turnReviewAction}
-      </button>}
+    <button type="button" className="pa-pill" disabled={!canResume||state==="starting"||state==="accepted"}
+      aria-busy={state==="starting"||undefined} onClick={()=>void resume()}>
+      {state==="starting"?w.turnResumeSending:w.turnResumeAction}
+    </button>
+    {status&&<p role="status">{status}</p>}
   </div>
 }

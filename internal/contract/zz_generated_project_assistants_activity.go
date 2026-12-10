@@ -686,7 +686,10 @@ type ProjectAssistantSendRequest struct {
 	// before the message is accepted. A daemon below API level 62 refuses this field.
 	Images         []string `json:"images,omitempty"`
 	QuoteMessageID string   `json:"quote_message_id"`
-	Text           string   `json:"text"`
+
+	// Request continuation of this interrupted turn without adding a user message.
+	ResumeTurnID string `json:"resume_turn_id,omitempty"`
+	Text         string `json:"text"`
 
 	// Finished explicit uploads, separate from picture blocks; requires API 70.
 	UploadIds []string `json:"upload_ids,omitempty"`

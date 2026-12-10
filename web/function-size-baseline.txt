@@ -48,7 +48,7 @@ web/console/src/project-assistants/BotCreate.tsx	BotCreate	112	31
 web/console/src/project-assistants/BotRoster.tsx	BotRoster	188	85
 web/console/src/project-assistants/BotSettings.tsx	BotSettingsForm	122	59
 web/console/src/project-assistants/Bots.tsx	Bots	380	113
-web/console/src/project-assistants/Chat.tsx	Chat	353	94
+web/console/src/project-assistants/Chat.tsx	Chat	352	94
 web/console/src/project-assistants/GroupRoom.tsx	GroupRoom	280	76
 web/console/src/project-assistants/ImageViewer.tsx	useImageZoom	170	45
 web/console/src/project-assistants/MessageReactions.tsx	MessageReactions	120	39

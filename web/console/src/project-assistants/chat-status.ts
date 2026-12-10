@@ -8,13 +8,10 @@ import { sameBot, type ViewState } from "./view-state"
 import { type BotInfoTab } from "./BotSidePanel"
 import { serverTitle } from "./DevServers"
 import {useDevServerObservation} from "./useDevServerObservation"
-import { toast } from "../overlays/toast"
-import type { ArtifactSendResult } from "./ArtifactWorkspace"
 import { exchangeEntries, type ExchangeScope } from "./exchanges"
 import { useHandoffCard } from "./useHandoffCard"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { useBotCall } from "./BotCall"
-import { useTurnReviewDismissal } from "./TurnInterruption"
 import { canMarkConversationRead } from "./conversation-read"
 import type { Words } from "./words"
 import { liveBackgroundTask, type BackgroundTask } from "./BackgroundTasks"
@@ -43,7 +40,6 @@ export interface ChatStatusInputs {
   current:()=>readonly SourceClient[]
   data: W.ProjectAssistantGetResponse | null
   draftKey: string
-  editingHandoff: boolean
   enabled: boolean
   entryDraft: { text: string; quote: string; }
   files: DraftInput[]
@@ -68,7 +64,6 @@ export interface ChatStatusInputs {
   restartNotice: W.ProjectAssistantMessage | undefined
   scope: Pick<W.ProjectAssistantFence,"key"|"project"|"conversation_id">
   scroll: RefObject<HTMLDivElement | null>
-  send: (additional?: { message?: W.ProjectAssistantMessage | undefined; text: string; } | undefined) => Promise<ArtifactSendResult>
   setLegacyRemoveFailed: Dispatch<SetStateAction<boolean>>
   setQuote: (quote: string) => void
   source: SourceClient
@@ -84,16 +79,7 @@ export interface ChatStatusInputs {
 }
 
 export function useChatStatus(c:ChatStatusInputs) {
-  const {activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,data,draftKey,editingHandoff,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,send,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w}=c
-  const requestTurnReview=async()=>{
-    const result=await send({text:w.turnReviewPrompt})
-    if(valid()&&result.state==="accepted")toast(w.turnReviewAccepted)
-    if(valid()&&result.state==="refused"&&["pa_stale_version","pa_stale_generation"].includes(result.code??""))void refresh(true)
-    return result.state
-  }
-  const {showTurnReview,clearTurnReview}=useTurnReviewDismissal({draftKey,head,turns,restartInterruption,visible:!thread&&!restartNotice&&!reconnecting})
-  const canRequestTurnReview=enabled&&!unknown&&!busy&&!legacyBlocked()&&!call.active&&!activeTurn
-    &&!editingHandoff&&!handoff.busy&&!handoff.error&&handoff.card?.state!=="draft"
+  const {activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,data,draftKey,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w}=c
   const taskRows=head?.background_tasks
   const tasks=thread||recoveryRequired?[]:taskRows??[]
   const {backgroundRunning,capsuleTasks,exchangeRunning}=backgroundWorkPlacement(tasks,chatTimeline,head?.current_fence)
@@ -133,5 +119,5 @@ export function useChatStatus(c:ChatStatusInputs) {
     setLegacyRemoveFailed(!view.unverifiedDrafts.dismiss(draftKey,scope))
     repaintJournal()
   }
-  return {toolEntries,toolWorkspace,afterToolMessage,backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}
+  return {toolEntries,toolWorkspace,afterToolMessage,backgroundRunning,browserAvailable,canEditLegacy,canReadActions,capsuleTasks,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,serverLabel,servers,taskRows,tasks,visibleInterruptions,waitingTurn}
 }

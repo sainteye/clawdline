@@ -512,10 +512,10 @@ function botWriteRelayRequest(bot: string, tail: string, url: URL, method: strin
     : Object.hasOwn(POST_BOT_ACTIONS, tail) ? POST_BOT_ACTIONS[tail]
     : /^\/permissions\/[^/]+\/answer$/.test(tail) ? "answer" : null
   if (!action) throw failure("pa_invalid")
-  if (action === "send" && (fields.compact === true || fields.call_started === true)) {
+  const controls = [fields.compact === true, fields.call_started === true, typeof fields.resume_turn_id === "string" && !!fields.resume_turn_id]
+  if (action === "send" && controls.some(Boolean)) {
     if (fields.text !== "" || fields.quote_message_id !== "" || fields.images || fields.upload_ids || fields.handoff ||
-      (fields.compact === true && fields.call_started)) throw failure("pa_invalid")
-    // Host-generated compact and call-start prompts carry no user text.
+      controls.filter(Boolean).length !== 1) throw failure("pa_invalid")
     delete fields.text
   }
   const attempt = action === "send" && "client_attempt_id" in command ? command.client_attempt_id : undefined

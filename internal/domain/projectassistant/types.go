@@ -304,6 +304,8 @@ type Turn struct {
 	ReleasedRestart bool `json:"released_restart,omitempty"`
 	// RestartAttempts counts durable recovery admissions for this same turn.
 	RestartAttempts int `json:"restart_attempts,omitempty"`
+	// ManualResume records a person-authorized continuation of the same native chat.
+	ManualResume bool `json:"manual_resume,omitempty"`
 	// RestartFrom keeps the provenance of messages, work and permissions the
 	// original execution already recorded when the turn receives a new fence.
 	RestartFrom Fence        `json:"restart_from,omitzero"`
@@ -509,6 +511,7 @@ type PeerDispatchAttribution struct {
 	Language   string     `json:"language,omitempty"`
 }
 type SendMessage struct {
+	ResumeTurnID   string       `json:"resume_turn_id,omitempty"`
 	Handoff        *HandoffRef  `json:"handoff,omitempty"`
 	UploadIDs      []string     `json:"upload_ids,omitempty"`
 	Fence          Fence        `json:"fence"`

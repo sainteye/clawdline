@@ -86,7 +86,8 @@ import (
 // The batch Session role snapshot route is reachable from API 141.
 // The standalone verification records and their routes are removed at API 142.
 // The Bot discovery inbox and its Cloud reads and judgments arrive at API 144.
-const APILevel = 147
+// An interrupted Bot chat can continue without a new user message at API 148.
+const APILevel = 148
 
 // Route is one pattern this daemon registers. Method is "*" for a handler
 // that judges the method itself, which today is every one of them: Go's mux

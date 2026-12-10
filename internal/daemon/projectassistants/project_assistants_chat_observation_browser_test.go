@@ -114,7 +114,7 @@ func TestProjectAssistantChatObservationBrowser(t *testing.T) {
 	if dir == "" {
 		t.Skip("set CLAWDLINE_CHAT_OBSERVATION_BROWSER_DIR for the isolated accepted-send observation proof")
 	}
-	cases := []string{"hidden-en-desktop", "hidden-zh-mobile", "busy", "late-message", "read-failure", "leave", "revoke", "unknown", "malformed", "inspect", "cleanup-timeout", "quota-card", "decision-card", "decision-recovery", "interrupted-exchange", "interrupted-exchange-desktop", "restart-held-mobile", "restart-review-mobile", "restart-review-clear-mobile", "event-backlog", "slow-permissions", "follow", "follow-busy"}
+	cases := []string{"hidden-en-desktop", "hidden-zh-mobile", "busy", "late-message", "read-failure", "leave", "revoke", "unknown", "malformed", "inspect", "cleanup-timeout", "quota-card", "decision-card", "decision-recovery", "interrupted-exchange", "interrupted-exchange-desktop", "restart-held-mobile", "restart-resume-mobile", "restart-unverified-mobile", "event-backlog", "slow-permissions", "follow", "follow-busy"}
 	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
 			out := filepath.Join(dir, name)
@@ -150,17 +150,17 @@ func TestProjectAssistantChatObservationBrowser(t *testing.T) {
 				}
 			}
 			f.s.projectAssistants.provider = func() (app.Provider, error) { return provider, nil }
-			restartProvider := &paSoakPeer{}
+			restartProvider := &paSoakPeer{resume: name == "restart-resume-mobile" || name == "restart-unverified-mobile"}
 			if strings.HasPrefix(name, "restart-") {
 				f.s.projectAssistants.provider = func() (app.Provider, error) { return restartProvider, nil }
 			}
 			f.enable(t)
 			paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 			if strings.HasPrefix(name, "restart-") {
-				seedQueuedBotStatus(t, f, pa.TurnUnknown)
+				seedQueuedBotStatus(t, f, pa.TurnUnknown, name == "restart-resume-mobile")
 			}
 			if strings.HasPrefix(name, "interrupted-exchange") {
-				seedQueuedBotStatus(t, f, pa.TurnUnknown)
+				seedQueuedBotStatus(t, f, pa.TurnUnknown, name == "restart-resume-mobile")
 				paServerOK(t, f.request(t, "POST", "/v1/settings/project-assistants", f.local, `{"enabled":false}`))
 				f.enable(t)
 			}
@@ -204,13 +204,21 @@ func TestProjectAssistantChatObservationBrowser(t *testing.T) {
 			output, err := command.CombinedOutput()
 			_ = os.WriteFile(filepath.Join(out, "browser.log"), output, 0600)
 			if err != nil {
+				if name == "restart-resume-mobile" {
+					store := projectassistantstore.New(f.s.Store.ProjectAssistantDatabase())
+					state, readErr := store.Export(t.Context(), f.key)
+					t.Logf("synthetic continuation opened %d times and sent %d prompts; read error: %v", restartProvider.opens.Load(), restartProvider.sends.Load(), readErr)
+					for _, turn := range state.Turns {
+						t.Logf("synthetic turn %s: %s, failure=%+v, attempts=%+v", turn.ID, turn.State, turn.Failure, turn.Attempts)
+					}
+				}
 				t.Fatalf("chat observation: %v\n%s", err, output)
 			}
-			if (name == "restart-held-mobile" || name == "restart-review-mobile") && restartProvider.sends.Load() != 2 {
-				t.Fatalf("expected the original queued reply and one follow-up, got %d prompts", restartProvider.sends.Load())
+			if (name == "restart-held-mobile" || name == "restart-resume-mobile") && restartProvider.sends.Load() != 2 {
+				t.Fatalf("expected one continuation or follow-up and the existing queued reply, got %d prompts", restartProvider.sends.Load())
 			}
-			if name == "restart-review-clear-mobile" && restartProvider.sends.Load() != 0 {
-				t.Fatal("clearing the notice must leave the Bot idle")
+			if name == "restart-unverified-mobile" && restartProvider.sends.Load() != 0 {
+				t.Fatal("unverified cleanup must leave the Bot idle")
 			}
 			t.Log(string(output))
 		})

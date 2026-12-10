@@ -867,6 +867,11 @@ export interface ProjectAssistantSendRequest {
    */
   images?: string[]
   quote_message_id: string
+
+  /**
+   * Request continuation of this interrupted turn without adding a user message.
+   */
+  resume_turn_id?: string
   text: string
 
   /**

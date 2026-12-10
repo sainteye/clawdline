@@ -1,8 +1,8 @@
 import { useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
-import { command, failure } from "./client"
-import { sendAcknowledgement } from "./chat-observation"
+import { command, errorCode, failure } from "./client"
+import { admittedReceipt, sendAcknowledgement } from "./chat-observation"
 import { compactRefusalCode } from "./compact-status"
 import type { CompactStatus } from "./compact-status"
 import { memoryOutcomeUnknown, type ChatMutate } from "./chat-outcome"
@@ -91,4 +91,23 @@ export async function compactConversation({source,botKey,mutate,valid,refresh}:{
     if(valid())setCompactRequest({state:"running",turnID})
   }catch(e){if(valid())setCompactRequest({state:"failed",code:compactRefusalCode(e)})}
   finally{if(valid())void refresh(true)}
+}
+
+export async function resumeInterruptedTurn({source,botKey,mutate,valid,refresh}:{source:SourceClient;botKey:W.ProjectAssistantBotKey;mutate:ChatMutate;valid:()=>boolean;refresh:(manual?:boolean)=>Promise<void>}, turnID:string):Promise<"accepted"|"refused"|"unknown"|"unavailable"> {
+  let attempted=false
+  try{
+    return await mutate(async(_data,signal,page)=>{
+      const intent:W.ProjectAssistantSendRequest={
+        command:command(botKey,"send","runtime-resume-"+turnID),fence:page.head.current_fence,
+        text:"",quote_message_id:"",resume_turn_id:turnID,
+      }
+      attempted=true
+      const result=await source.send(intent,signal)
+      if(!sendAcknowledgement(result,intent)||result.receipt.state==="unknown")return "unknown"
+      return admittedReceipt(result.receipt)?"accepted":"refused"
+    },{reportReadFailure:false})
+  }catch(e){
+    if(["resume_unsupported","pa_context_stale","pa_unsupported"].includes(errorCode(e)))return "unavailable"
+    return attempted&&memoryOutcomeUnknown(e)?"unknown":"refused"
+  }finally{if(valid())void refresh(true)}
 }

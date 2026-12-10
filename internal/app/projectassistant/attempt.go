@@ -504,11 +504,13 @@ func (ar *attemptRunner) chooseAttemptBindingLocked(ctx context.Context, s *atte
 		if !resume || !matchesRestartBinding(s.export, sourceID, binding) {
 			return runtimeFailure(pa.ResumeUnsupported, "restart_history")
 		}
-		s.effective.Mode = pa.RestartSessionMode(agent)
-		if s.effective.Mode == "" {
-			return runtimeFailure(pa.Unsupported, "restart_mode")
+		if pa.RestartReadOnlyTurn(t) {
+			s.effective.Mode = pa.RestartSessionMode(agent)
+			if s.effective.Mode == "" {
+				return runtimeFailure(pa.Unsupported, "restart_mode")
+			}
+			s.effective.Extensions = pa.ExtensionSelection{}
 		}
-		s.effective.Extensions = pa.ExtensionSelection{}
 	}
 	if t.Origin == pa.CompactOrigin && (!resume || agent != bot.Agent) {
 		// Nothing has been sent: the queued turn ends failed and the next

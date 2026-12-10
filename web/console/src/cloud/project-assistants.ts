@@ -32,6 +32,7 @@ import type { WorkV2Item } from "../pages/work/api.js"
 export const PROJECT_ASSISTANTS_GROK_API_LEVEL = 100
 export const PROJECT_ASSISTANTS_GEMINI_API_LEVEL = 102
 const PROJECT_ASSISTANTS_LEAD_TEAM_API_LEVEL = 103
+const PROJECT_ASSISTANTS_RESUME_TURN_API_LEVEL = 148
 const PROJECT_ASSISTANTS_PERSONAL_GROUPS_API_LEVEL = 105
 export const PROJECT_ASSISTANTS_QUEUE_EDIT_API_LEVEL = 104
 export const PROJECT_ASSISTANTS_NETWORK_API_LEVEL = 84
@@ -578,8 +579,8 @@ export class ProjectAssistantSourceClient implements SourceClient {
     return answer
   }
   send(r: W.ProjectAssistantSendRequest,s: AbortSignal) {
-    const minimum=r.handoff?PROJECT_ASSISTANTS_HANDOFF_API_LEVEL:r.upload_ids?.length?PROJECT_ASSISTANTS_INPUTS_API_LEVEL:r.images?.length?(this.grant.accountKey==="local"?PROJECT_ASSISTANTS_PICTURES_API_LEVEL:PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL):PROJECT_ASSISTANTS_API_LEVEL
-    const plain=typeof r.text==="string"&&!!r.text.trim()&&!r.call_started&&!r.handoff&&!r.images?.length&&!r.upload_ids?.length
+    const minimum=r.resume_turn_id?PROJECT_ASSISTANTS_RESUME_TURN_API_LEVEL:r.handoff?PROJECT_ASSISTANTS_HANDOFF_API_LEVEL:r.upload_ids?.length?PROJECT_ASSISTANTS_INPUTS_API_LEVEL:r.images?.length?(this.grant.accountKey==="local"?PROJECT_ASSISTANTS_PICTURES_API_LEVEL:PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL):PROJECT_ASSISTANTS_API_LEVEL
+    const plain=typeof r.text==="string"&&!!r.text.trim()&&!r.call_started&&!r.resume_turn_id&&!r.handoff&&!r.images?.length&&!r.upload_ids?.length
     return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/messages"),s,r,"POST",true,minimum,plain ? "plain-send" : "standard")
   }
   canInputs() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_INPUTS_API_LEVEL }

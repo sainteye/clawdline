@@ -33,7 +33,7 @@ func (sc *steerCoordinator) pullHookSteer(ctx context.Context, a *runtimeActor) 
 	if err != nil {
 		return nil, err
 	}
-	if active.State != pa.TurnRunning || pa.RestartReadOnlyTurn(active) ||
+	if active.State != pa.TurnRunning || pa.RestartReadOnlyTurn(active) || pa.RestartSourceTurn(active) != "" ||
 		active.RoutineRunID != "" || active.Origin == pa.CompactOrigin {
 		return nil, nil
 	}

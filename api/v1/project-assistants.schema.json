@@ -2104,6 +2104,10 @@
           "type": "boolean",
           "description": "Ask an idle assistant to compact its native context now. The source supplies the prompt."
         },
+        "resume_turn_id": {
+          "type": "string",
+          "description": "Request continuation of this interrupted turn without adding a user message."
+        },
         "text": {
           "type": "string"
         },

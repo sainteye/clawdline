@@ -327,7 +327,7 @@ func (sc *steerCoordinator) checkSteerTargetLocked(ctx context.Context, a *runti
 	if err != nil {
 		return pa.Turn{}, "", nil, err
 	}
-	if pa.RestartReadOnlyTurn(active) {
+	if pa.RestartReadOnlyTurn(active) || pa.RestartSourceTurn(active) != "" {
 		return pa.Turn{}, pa.SteerFallbackScope, runtimeFailure(pa.ReadOnly, "restart_continuation"), nil
 	}
 	switch {

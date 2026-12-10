@@ -490,7 +490,7 @@ func (s *Service) Send(ctx context.Context, c pa.Command, message pa.SendMessage
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if thread && (len(message.Attachments) != 0 || len(message.UploadIDs) != 0 || message.QuoteMessageID != "" || message.Handoff != nil) {
+	if thread && (len(message.Attachments) != 0 || len(message.UploadIDs) != 0 || message.QuoteMessageID != "" || message.Handoff != nil || message.ResumeTurnID != "") {
 		return pa.Receipt{}, serviceFailure(pa.Unsupported, "background_thread_input")
 	}
 	a, err := s.authorize(ctx, c.Key, true)
@@ -502,6 +502,13 @@ func (s *Service) Send(ctx context.Context, c pa.Command, message pa.SendMessage
 	}
 	if c.Key != message.Fence.Key {
 		return pa.Receipt{}, serviceFailure(pa.ScopeDenied, "message_key")
+	}
+	authorityCheck := func(ctx context.Context) error {
+		_, e := authorizeEffect(ctx, s, c.Key, true, a)
+		return e
+	}
+	if message.ResumeTurnID != "" {
+		return submitManualResume(ctx, s.opts.Runtime, a, c, message, authorityCheck)
 	}
 	if err = pa.ValidateInputSend(message.Text, message.Attachments, message.UploadIDs); err != nil {
 		return pa.Receipt{}, err
@@ -526,10 +533,6 @@ func (s *Service) Send(ctx context.Context, c pa.Command, message pa.SendMessage
 			}
 			return ctx.Err()
 		}
-	}
-	authorityCheck := func(ctx context.Context) error {
-		_, e := authorizeEffect(ctx, s, c.Key, true, a)
-		return e
 	}
 	return s.opts.Runtime.Submit(ctx, Submission{Command: c, Message: message, CallerReaderID: a.ReaderID, InputOwner: InputOwner{Authority: readViewBinding(a)}, InputCheck: inputCheck, AuthorityCheck: authorityCheck, Feature: a.Feature, Source: a.Source})
 }

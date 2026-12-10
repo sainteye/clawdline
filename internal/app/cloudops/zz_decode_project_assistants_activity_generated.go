@@ -343,6 +343,7 @@ func genDecodeProjectAssistantsSend(b body) (plan, LocalRequest, bool) {
 		[]string{"type", "command", "fence", "handoff", "quote_message_id", "request", "session", "text"},
 		[]string{"type", "call_started", "command", "fence", "quote_message_id", "request", "session"},
 		[]string{"type", "command", "compact", "fence", "quote_message_id", "request", "session"},
+		[]string{"type", "command", "fence", "quote_message_id", "request", "resume_turn_id", "session"},
 	) {
 		return plan{}, LocalRequest{}, false
 	}
@@ -364,6 +365,9 @@ func genDecodeProjectAssistantsSend(b body) (plan, LocalRequest, bool) {
 	if !b.genValid("quote_message_id", genRule{kind: "string"}) {
 		return plan{}, LocalRequest{}, false
 	}
+	if !b.genValid("resume_turn_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
 	if !b.genValid("text", genRule{kind: "string", nonEmpty: true, maxBytes: 524288, checks: []func(string) bool{genNotBlank}}) {
 		return plan{}, LocalRequest{}, false
 	}
@@ -377,7 +381,7 @@ func genDecodeProjectAssistantsSend(b body) (plan, LocalRequest, bool) {
 	if v, sent := b.genSource(genValue{from: "command.idempotency_key"}); sent {
 		req.Header["Idempotency-Key"] = genText(v)
 	}
-	req.Body = b.genFields(map[string]genValue{"call_started": genValue{from: "call_started", omitEmpty: true}, "command": genValue{from: "command"}, "compact": genValue{from: "compact", omitEmpty: true}, "fence": genValue{from: "fence"}, "handoff": genValue{from: "handoff", omitEmpty: true}, "quote_message_id": genValue{from: "quote_message_id"}, "text": genValue{from: "text", omitEmpty: true}})
+	req.Body = b.genFields(map[string]genValue{"call_started": genValue{from: "call_started", omitEmpty: true}, "command": genValue{from: "command"}, "compact": genValue{from: "compact", omitEmpty: true}, "fence": genValue{from: "fence"}, "handoff": genValue{from: "handoff", omitEmpty: true}, "quote_message_id": genValue{from: "quote_message_id"}, "resume_turn_id": genValue{from: "resume_turn_id", omitEmpty: true}, "text": genValue{from: "text", omitEmpty: true}})
 	return p, req, true
 }
 

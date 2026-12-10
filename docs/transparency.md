@@ -278,6 +278,16 @@ An unconfirmed Send now delivery retains its own uncertainty. A dispatched
 result can stay visible while its review waits for the originating conversation
 to recover. Pending review and restart status are rendered in the reader's
 language, with model instructions and raw diagnostics in details.
+
+The **Continue previous turn** button requests the same durable continuation
+by its interrupted turn ID. Admission checks the person's current write
+grant, verified worker cleanup, original native binding, and unresolved tool
+and permission effects. A continuation admitted by this control can act under
+the Bot's existing permission policy once the original native session loads.
+It receives the same instruction to inspect prior effects before acting.
+The chat renders the host's continuation as status and adds no user message.
+Startup recovery retains its restricted execution mode.
+
 A person can send another instruction in the same chat when restart recovery
 needs review. The source acknowledges the interrupted turn in the same
 transaction as the new message, keeps its original execution receipt and
