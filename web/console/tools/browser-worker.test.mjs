@@ -72,6 +72,38 @@ test("every successful type result is private even when focus classification is 
   }
 })
 
+test("the phone-layout input probe leaves nothing in the page's own world", async () => {
+  const calls = []
+  const listener = { addListener() {} }
+  const chrome = {
+    storage: { session: { set: async () => {} } },
+    runtime: { getManifest: () => ({version:"test"}), onMessage: listener,
+      connectNative: () => ({ onMessage: listener, onDisconnect: listener, postMessage() {} }) },
+    tabs: {get: async () => ({url:"https://example.test/"}), onRemoved: listener},
+    debugger: {attach: async () => {}, onDetach: listener,
+      sendCommand: async (_source, method, params) => {
+        calls.push({method, params})
+        if (method === "Page.getFrameTree") return {frameTree:{frame:{id:"main"}}}
+        if (method === "Page.createIsolatedWorld") return {executionContextId: 77}
+        if (method === "Runtime.evaluate") return {result:{value:[74, 82]}}
+        return {}
+      } },
+  }
+  const worker = runWorkerVM(vmWorkerSource + "\n;({inputScale, layouts})",
+    {...page, chrome, navigator:{userAgent:"test"}, setTimeout, clearTimeout})
+  worker.layouts.set(1, "390x720-mobile")
+  const scale = await worker.inputScale(1)
+  assert.deepEqual([...scale], [2, 2])
+  const evaluations = calls.filter(c => c.method === "Runtime.evaluate")
+  assert.equal(evaluations.length, 2)
+  for (const {params} of evaluations) {
+    assert.equal(params.contextId, 77, "the probe must run in its isolated world, not the page's")
+    assert.doesNotMatch(params.expression, /clawdline/i)
+  }
+  for (const {params} of calls.filter(c => c.method === "Page.createIsolatedWorld"))
+    assert.doesNotMatch(JSON.stringify(params), /clawdline/i)
+})
+
 test("a first scoped tab closes if saving the agent window and tab fails", async () => {
   const live = new Set()
   const listener = { addListener() {} }

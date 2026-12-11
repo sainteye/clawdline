@@ -169,7 +169,7 @@ async function withFrames(tabId, group, action) {
 
 async function evalInFrame(frame, expression) {
   if (!frame.context) {
-    const { executionContextId } = await send(frame.source, "Page.createIsolatedWorld", { frameId: frame.id, worldName: "clawdline-upload" })
+    const { executionContextId } = await send(frame.source, "Page.createIsolatedWorld", { frameId: frame.id })
     frame.context = executionContextId
   }
   const result = await send(frame.source, "Runtime.evaluate", { expression, contextId: frame.context, objectGroup: frame.group })
