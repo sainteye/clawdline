@@ -160,7 +160,7 @@ func TestAutomaticPolicyChangesKeepAlreadyAdmittedBrowserCommands(t *testing.T) 
 	bridge := s.Profiles().Legacy()
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	bridge.Poll(canceled, browserbridge.HostInfo{Version: "test"})
+	bridge.Poll(canceled, browserbridge.HostInfo{Version: "test", ManagedTabs: "1"})
 	done := make(chan error, 1)
 	go func() { _, err := bridge.Do(t.Context(), "c1", "tabs", nil); done <- err }()
 	deadline := time.Now().Add(time.Second)
@@ -174,7 +174,7 @@ func TestAutomaticPolicyChangesKeepAlreadyAdmittedBrowserCommands(t *testing.T) 
 	if bridge.Status().Pending != 1 {
 		t.Fatal("automatic preference withdrew an admitted operation")
 	}
-	commands := bridge.Poll(t.Context(), browserbridge.HostInfo{Mode: "isolated", Version: "test"})
+	commands := bridge.Poll(t.Context(), browserbridge.HostInfo{Mode: "isolated", Version: "test", ManagedTabs: "1"})
 	if len(commands) != 1 {
 		t.Fatalf("lost queued operation: %+v", commands)
 	}

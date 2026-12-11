@@ -27,13 +27,13 @@ func profilesHost(t *testing.T, h *Profiles, mode string, handle func(Command) R
 	ctx, cancel := context.WithCancel(context.Background())
 	probe, doneProbe := context.WithCancel(ctx)
 	doneProbe()
-	b.Poll(probe, HostInfo{Mode: mode, Version: "fixture"})
+	b.Poll(probe, HostInfo{Mode: mode, Version: "fixture", ManagedTabs: "1"})
 	done := make(chan struct{})
 	next := 9
 	go func() {
 		defer close(done)
 		for {
-			commands := b.Poll(ctx, HostInfo{Mode: mode, Version: "fixture"})
+			commands := b.Poll(ctx, HostInfo{Mode: mode, Version: "fixture", ManagedTabs: "1"})
 			if ctx.Err() != nil {
 				return
 			}

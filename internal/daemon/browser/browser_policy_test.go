@@ -29,7 +29,7 @@ func TestBrowserPolicySettingsRequireRealReadiness(t *testing.T) {
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
 	b, _ := s.Profiles().Channel("isolated")
-	b.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "fixture"})
+	b.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "fixture", ManagedTabs: "1"})
 	if a := send("POST", testFirstBrowserPolicy); a.code != 200 {
 		t.Fatalf("connected profile refused: %d %s", a.code, a.body)
 	}
@@ -74,7 +74,7 @@ func TestExplicitBrowserChoiceUsesTheLiveSessionAndPreservesMachinePolicy(t *tes
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
 	bridge, _ := s.Profiles().Channel("isolated")
-	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "fixture"})
+	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "fixture", ManagedTabs: "1"})
 	if code := command(conversation, "isolated", false); code != 403 {
 		t.Fatalf("named request bypassed automatic switch: %d", code)
 	}
@@ -84,7 +84,7 @@ func TestExplicitBrowserChoiceUsesTheLiveSessionAndPreservesMachinePolicy(t *tes
 	go func() {
 		defer close(done)
 		for hostCtx.Err() == nil {
-			for _, c := range bridge.Poll(hostCtx, browserbridge.HostInfo{Mode: "isolated", Version: "fixture"}) {
+			for _, c := range bridge.Poll(hostCtx, browserbridge.HostInfo{Mode: "isolated", Version: "fixture", ManagedTabs: "1"}) {
 				_ = s.Profiles().Deliver("isolated", []browserbridge.Result{{ID: c.ID, OK: true, Value: json.RawMessage(`[]`)}})
 			}
 		}

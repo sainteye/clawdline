@@ -59,7 +59,7 @@ func TestBrowserOffOnCycleDiscardsAnInFlightReply(t *testing.T) {
 	var command Command
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if commands := b.Poll(ctx, HostInfo{Version: "test"}); len(commands) != 0 {
+		if commands := b.Poll(ctx, HostInfo{Version: "test", ManagedTabs: "1"}); len(commands) != 0 {
 			command = commands[0]
 			break
 		}

@@ -49,7 +49,7 @@ func TestBotNewSitePushOpensItsOwnChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	info := browserbridge.HostInfo{Mode: "isolated", Version: "scripted"}
+	info := browserbridge.HostInfo{Mode: "isolated", Version: "scripted", ManagedTabs: "1"}
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
 	bridge.Poll(probe, info)
@@ -208,7 +208,7 @@ func TestBotChatBrowserPanelE2E(t *testing.T) {
 	defer func() { stop(); <-done }()
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
-	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"})
+	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", ManagedTabs: "1"})
 	bot := f.get(t, f.local)
 	owner := projectassistanthost.BrowserOwner(paDomainFence(contract.ProjectAssistantFence{Key: bot.Bot.Key, Project: bot.Bot.Project, ConversationID: bot.Conversation.ID}), 0)
 	if _, err := f.s.projectAssistantBrowser().Command(t.Context(), owner, app.BrowserCommand{Op: "open", Args: json.RawMessage(`{"url":"https://synthetic.example/form"}`)}); err != nil {

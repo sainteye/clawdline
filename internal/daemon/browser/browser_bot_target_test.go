@@ -47,7 +47,7 @@ func (h *botTargetHost) commands() []browserbridge.Command {
 
 func (h *botTargetHost) serve(ctx context.Context, t *testing.T) {
 	for ctx.Err() == nil {
-		for _, c := range h.bridge.Poll(ctx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"}) {
+		for _, c := range h.bridge.Poll(ctx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", ManagedTabs: "1"}) {
 			h.mu.Lock()
 			h.seen = append(h.seen, c)
 			hold, held, page := h.hold, h.held, h.url
@@ -190,7 +190,7 @@ func newBotTargetFixture(t *testing.T) *botTargetFixture {
 	}
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
-	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"})
+	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", ManagedTabs: "1"})
 	f.host = &botTargetHost{bridge: bridge}
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})

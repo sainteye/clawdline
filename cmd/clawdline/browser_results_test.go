@@ -136,6 +136,7 @@ func testBrowserHostRetainsCloseResult(t *testing.T, operation string) {
 			writer.Write(result)
 		}
 	}()
+	writeBrowserTestHello(writer)
 	initial := bridge
 	go func() { initial.Do(ctx, "c1", "close", nil) }()
 	select {
@@ -324,6 +325,7 @@ func TestBrowserHostRefusesCloseOverflowWithoutDiscardingTheResult(t *testing.T)
 	go func() {
 		done <- relayBrowserHost(&broker{base: server.URL, client: server.Client()}, "isolated", filepath.Join(state, "profile"), input, sink, io.Discard)
 	}()
+	writeBrowserTestHello(writer)
 	select {
 	case r := <-received:
 		if r.ID != "overflow" || r.Tab != 99 || r.Error != string(browserbridge.QueueFull) {
@@ -346,4 +348,10 @@ func TestBrowserHostRefusesCloseOverflowWithoutDiscardingTheResult(t *testing.T)
 		t.Fatal("refused close was sent to Chrome")
 	default:
 	}
+}
+
+func writeBrowserTestHello(writer io.Writer) {
+	data := []byte(`{"hello":{"version":"fixture"}}`)
+	binary.Write(writer, binary.LittleEndian, uint32(len(data)))
+	writer.Write(data)
 }

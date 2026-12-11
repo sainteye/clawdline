@@ -158,7 +158,7 @@ func checkedAgentArgs(op string, args json.RawMessage) (json.RawMessage, error) 
 // it names, or an ExtensionError carrying the text.
 func extensionFailure(op, message string) error {
 	switch Refusal(message) {
-	case Closing, SessionBusy, Disabled, Stopped, PersonControlling, TimedOut, StateWriteFailed, SecretInputFailed, NoTab, QueueFull, Cancelled, SetupRequired, ExtensionReloadRequired, OtherSessionsTab, NotFound, ElementAmbiguous, FieldUnavailable, NoSelection, SelectionTooBig, EditRejected:
+	case Closing, AgentTabsFull, SessionBusy, Disabled, Stopped, PersonControlling, TimedOut, StateWriteFailed, SecretInputFailed, NoTab, QueueFull, Cancelled, SetupRequired, ExtensionReloadRequired, OtherSessionsTab, NotFound, ElementAmbiguous, FieldUnavailable, NoSelection, SelectionTooBig, EditRejected:
 		return Refusal(message)
 	}
 	if strings.HasPrefix(message, string(OtherDebugger)) {

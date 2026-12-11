@@ -2,7 +2,7 @@
 # the guard was written (2026-11-25): path, name, statements, branches,
 # tab-separated. A listed function may not grow; this list only shrinks.
 # See internal/config/codeshape_test.go.
-cmd/clawdline/browser.go	relayBrowserHost	165	47
+cmd/clawdline/browser.go	relayBrowserHost	162	46
 cmd/clawdline/dispatch.go	dispatchTask	121	42
 cmd/clawdline/item.go	itemCommand	177	46
 cmd/clawdline/item.go	sessionItem	303	101

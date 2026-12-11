@@ -1565,6 +1565,8 @@
   "capacityRow.browser.activity_picture_bytes.what": "How large one of those small pictures may be.",
   "capacityRow.browser.activity_picture_rows.full": "The oldest picture is dropped to make room; the action itself stays in the browser record. Pictures are kept only until the daemon restarts.",
   "capacityRow.browser.activity_picture_rows.what": "How many of an agent's recent browser actions keep a small picture of the page, for the Chrome panel's list of what happened.",
+  "capacityRow.browser.agent_tabs.full": "Open an address in a tab you already own or close a tab you have finished using.",
+  "capacityRow.browser.agent_tabs.what": "How many tabs a Session or Bot can open at the same time in a Chrome profile.",
   "capacityRow.browser.audit_rows.full": "The oldest record is removed to make room, and the list says how many were removed. Text typed into password fields is never recorded.",
   "capacityRow.browser.audit_rows.what": "How many recorded browser actions Clawdline keeps for you to review: which Session opened which page, what it clicked and what it typed.",
   "capacityRow.browser.audit_text_characters.full": "Older entries may show truncated text and its full length. Current typing is private even when an older extension reports a non-password field.",

@@ -213,6 +213,7 @@ func TestOverlappingBrowserHostsKeepUnacknowledgedReceiptsAcrossRestart(t *testi
 		go func() {
 			done <- relayBrowserHost(&broker{base: server.URL, token: token}, "isolated", profile, input, sink, io.Discard)
 		}()
+		go writeBrowserTestHello(writer)
 		return writer, done
 	}
 	wait := func(ch <-chan struct{}, why string) {

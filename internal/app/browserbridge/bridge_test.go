@@ -16,7 +16,7 @@ import (
 func fakeHost(ctx context.Context, b *Bridge, answer func(Command) Result) {
 	go func() {
 		for ctx.Err() == nil {
-			cmds := b.Poll(ctx, HostInfo{Version: "test"})
+			cmds := b.Poll(ctx, HostInfo{Version: "test", ManagedTabs: "1"})
 			var out []Result
 			for _, c := range cmds {
 				out = append(out, answer(c))
@@ -33,7 +33,7 @@ func connected(t *testing.T) (*Bridge, context.Context) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	// One poll makes the host count as connected.
-	b.Poll(ctx, HostInfo{Version: "test"})
+	b.Poll(ctx, HostInfo{Version: "test", ManagedTabs: "1"})
 	return b, ctx
 }
 
@@ -168,7 +168,7 @@ func TestEachNewSiteIsAnnouncedOncePerSession(t *testing.T) {
 	b.pollWait = 20 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	b.Poll(ctx, HostInfo{})
+	b.Poll(ctx, HostInfo{ManagedTabs: "1"})
 	url := "https://github.com/a"
 	fakeHost(ctx, b, func(c Command) Result { return Result{ID: c.ID, OK: true, Tab: 1, URL: url} })
 	b.Do(ctx, "c1", "open", json.RawMessage(`{"url":"https://github.com/a"}`))
@@ -331,6 +331,7 @@ func TestPersonNavigationKeepsTheTabAndRequiresTakeover(t *testing.T) {
 	if _, err := b.PersonDo(ctx, "navigate", 5, args); err != NotTakenOver {
 		t.Fatalf("before takeover: %v", err)
 	}
+	b.owner[5], b.current["c1"] = "c1", 5
 	b.SetPersonControl(5, true)
 	if _, err := b.PersonDo(ctx, "navigate", 5, args); err != nil {
 		t.Fatalf("navigate after takeover: %v", err)
@@ -340,8 +341,8 @@ func TestPersonNavigationKeepsTheTabAndRequiresTakeover(t *testing.T) {
 			t.Fatalf("invalid address %s: %v", raw, err)
 		}
 	}
-	if _, err := b.Do(ctx, "c1", "navigate", args); err != BadRequest {
-		t.Fatalf("navigation must use the person's route: %v", err)
+	if _, err := b.Do(ctx, "c1", "navigate", args); err != PersonControlling {
+		t.Fatalf("agent navigation while the person controls the tab: %v", err)
 	}
 	b.SetPersonControl(5, false)
 	if _, err := b.PersonDo(ctx, "navigate", 5, args); err != NotTakenOver {
@@ -349,7 +350,7 @@ func TestPersonNavigationKeepsTheTabAndRequiresTakeover(t *testing.T) {
 	}
 	rows, _ := b.Records("", 10)
 	for _, row := range rows {
-		if row.Op == "navigate" {
+		if row.Op == "navigate" && row.Person {
 			t.Fatalf("the person's address was recorded: %+v", row)
 		}
 	}
@@ -392,7 +393,7 @@ func TestTabOwnershipTakeoverAndMuteSurviveARestart(t *testing.T) {
 	b.pollWait = 20 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	b.Poll(ctx, HostInfo{})
+	b.Poll(ctx, HostInfo{ManagedTabs: "1"})
 	fakeHost(ctx, b, func(c Command) Result { return Result{ID: c.ID, OK: true, Tab: 41, URL: "https://example.com"} })
 	if _, err := b.Do(ctx, "c1", "open", json.RawMessage(`{"url":"https://example.com"}`)); err != nil {
 		t.Fatal(err)
@@ -493,7 +494,7 @@ func TestTakeoverDropsQueuedAgentInput(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	b.SetPersonControl(1, true)
-	if commands := b.Poll(ctx, HostInfo{Version: "test"}); len(commands) != 0 {
+	if commands := b.Poll(ctx, HostInfo{Version: "test", ManagedTabs: "1"}); len(commands) != 0 {
 		t.Fatalf("queued input survived takeover: %+v", commands)
 	}
 	if err := <-done; err != PersonControlling {

@@ -304,6 +304,7 @@
 | `bots.worker_idle_seconds` | 3600 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `browser.activity_picture_bytes` | 98304 | `bytes` | `refuse` | `diagnostics` | — |
 | `browser.activity_picture_rows` | 40 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `browser.agent_tabs` | 5 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `browser.audit_rows` | 2000 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `browser.audit_text_characters` | 2000 | `characters` | `coalesce` | `diagnostics` | — |
 | `browser.click_coordinate` | 16384 | `pixels` | `refuse` | `diagnostics, sender` | — |

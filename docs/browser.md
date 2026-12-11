@@ -480,7 +480,20 @@ Page element labels never fall back to editable field values. This does not clai
 cannot echo a secret into later page content; subsequent explicitly requested reads and pictures
 still show the page. This delivery does not install into a person's usual Chrome profile; its optional connection guide is available separately. Acceptance on this machine uses a dedicated profile.
 
-### Closing a tab and disabling the channel
+### Reusing and closing tabs
+
+In extension 0.6.1, each Session or Bot can have up to five live or unsettled
+agent opens in a Chrome profile. The worker checks what Chrome still has before
+opening a tab, so a tab closed in Chrome immediately frees a slot. Tabs kept
+open with `release` still count if this worker opened them. A person's manual
+sharing and opening remain available. Execution-scoped tabs have the same
+per-owner ceiling and keep their own automatic cleanup.
+
+Use `clawdline browser navigate --tab N <url>` (Bots: `browser_command` with
+`op: "navigate"`) to go to a different HTTP or HTTPS address in an owned tab.
+If the worker reports `browser_tab_limit`, reuse a tab or close one you have
+finished using. Agents using the Clawdline Chrome channel need extension 0.6.1
+for persistent opens and navigation.
 
 `clawdline browser close [--tab N]` closes only a tab owned by the calling
 Session, and refuses while the person controls it. `release` relinquishes

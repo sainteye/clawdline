@@ -180,14 +180,11 @@ func TestScopedOpenRequiresCompatibleWorker(t *testing.T) {
 	}()
 	waitQueued(t, b, 1)
 	got := b.Poll(ctx, oldWorker)
-	if len(got) != 1 || got[0].Op != "open" {
-		t.Fatalf("old worker did not receive interactive open: %+v", got)
+	if len(got) != 0 {
+		t.Fatalf("old worker received an unbounded interactive open: %+v", got)
 	}
-	if err := b.Deliver([]Result{{ID: got[0].ID, OK: true, Tab: 17}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatalf("interactive open: %v", err)
+	if err := <-done; err != ExtensionReloadRequired {
+		t.Fatalf("interactive open with old worker: %v", err)
 	}
 }
 

@@ -83,8 +83,8 @@ func (b *Bridge) checkCommandLifetimeLocked(ctx, lifetime context.Context, op st
 	return nil
 }
 
-func (b *Bridge) prepareCommandLocked(conversation, op string, tab int, args json.RawMessage, lifetime context.Context) (Command, error) {
-	c := Command{ID: newID(), Op: op, Tab: tab, Args: args, GroupAnchor: b.sharedTabs[tab], conversation: conversation, lifetime: lifetime}
+func (b *Bridge) prepareCommandLocked(conversation, op string, tab int, args json.RawMessage, person bool, lifetime context.Context) (Command, error) {
+	c := Command{ID: newID(), Op: op, Tab: tab, Args: args, GroupAnchor: b.sharedTabs[tab], Person: person, conversation: conversation, lifetime: lifetime}
 	if lifetime != nil && op == "open" {
 		c.Op, c.Tab = scopedOpenOp, 0
 	}
@@ -125,7 +125,7 @@ func (b *Bridge) agentCommandTabLocked(conversation, op string, tab int, strict 
 			return tab, Closing
 		}
 
-		if (op == "close" || op == "upload" || b.mode == "user_chrome") && b.owner[tab] != conversation {
+		if (op == "close" || op == "navigate" || op == "upload" || b.mode == "user_chrome") && b.owner[tab] != conversation {
 			return tab, OtherSessionsTab
 		}
 		if owner := b.owner[tab]; owner != "" && owner != conversation {
@@ -137,8 +137,13 @@ func (b *Bridge) agentCommandTabLocked(conversation, op string, tab int, strict 
 		if b.person[tab] {
 			return tab, PersonControlling
 		}
-		if b.sharedTabs[tab] != 0 && op == "close" {
-			return tab, SharedTabClose
+		if b.sharedTabs[tab] != 0 {
+			switch op {
+			case "close":
+				return tab, SharedTabClose
+			case "navigate":
+				return tab, OtherSessionsTab
+			}
 		}
 	}
 	return tab, nil

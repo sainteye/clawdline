@@ -63,6 +63,7 @@ const (
 	PersonControlling Refusal = "browser_person_controlling"
 	OtherSessionsTab  Refusal = "browser_tab_other_session"
 	SharedTabClose    Refusal = "browser_shared_tab_close"
+	AgentTabsFull     Refusal = "browser_tab_limit"
 	QueueFull         Refusal = "browser_queue_full"
 	TimedOut          Refusal = "browser_timeout"
 	BadRequest        Refusal = "browser_bad_request"
@@ -81,7 +82,7 @@ func (r Refusal) Error() string { return string(r) }
 
 // Ops an agent may send. Each is executed by the extension.
 var agentOps = map[string]bool{
-	"open": true, "tabs": true, "read": true, "click": true, "type": true,
+	"open": true, "navigate": true, "tabs": true, "read": true, "click": true, "type": true,
 	"key": true, "screenshot": true, "scroll": true, "release": true, "viewport": true, "close": true,
 	"fill": true, "copy": true, "cut": true, "paste": true, "select": true, "check": true, "upload": true, "wait": true,
 }
@@ -96,6 +97,8 @@ type Command struct {
 	CreateGroup     bool            `json:"create_group,omitempty"`
 	GroupAnchor     int             `json:"group_anchor,omitempty"`
 	ExpiresAtMillis int64           `json:"expires_at_millis,omitempty"`
+	OpenBudget      *tabOpenBudget  `json:"open_budget,omitempty"`
+	AgentNavigation bool            `json:"agent_navigation,omitempty"`
 	// Person marks the person's own command: the extension keeps no picture of it.
 	Person       bool `json:"person,omitempty"`
 	conversation string
@@ -141,6 +144,7 @@ type HostInfo struct {
 	Editing     string `json:"editing,omitempty"`
 	UploadPaths string `json:"upload_paths,omitempty"`
 	TabGroups   string `json:"tab_groups,omitempty"`
+	ManagedTabs string `json:"managed_tabs,omitempty"`
 	LastPoll    int64  `json:"last_poll"`
 }
 
@@ -828,7 +832,7 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	private := op == "type" || editing && op != "wait"
 	var recorded Result
 	defer func() { b.recordAgentResult(conversation, op, tab, a, recorded, err, person, private) }()
-	if op == "open" && !webURL(a.URL) {
+	if (op == "open" || op == "navigate") && !webURL(a.URL) {
 		return nil, BadRequest
 	}
 	b.mu.Lock()
@@ -850,7 +854,7 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		owner: b.owner[tab], stopEpoch: b.stopEpoch,
 		controlEpoch: b.controlEpoch[tab], permissionEpoch: b.permissionEpoch,
 	}
-	c, err := b.prepareCommandLocked(conversation, op, tab, args, lifetime)
+	c, err := b.prepareCommandLocked(conversation, op, tab, args, person, lifetime)
 	if err != nil {
 		b.mu.Unlock()
 		return nil, err
@@ -990,7 +994,7 @@ func (b *Bridge) Poll(ctx context.Context, info HostInfo) []Command {
 			kept = append(kept, c)
 			continue
 		}
-		if c.GroupAnchor != 0 && info.TabGroups != "1" {
+		if c.GroupAnchor != 0 && info.TabGroups != "1" || !b.setTabManagement(&c, info) {
 			b.withheld[c.ID] = true
 			select {
 			case b.waiting[c.ID] <- Result{ID: c.ID, Error: string(ExtensionReloadRequired)}:

@@ -22,6 +22,7 @@ const attached = new Set()
 const layouts = new Map()
 const scopedCommands = new Map()
 const tabCommands = new Map()
+const openingOwners = new Set()
 
 function setState(next) {
   state = { ...state, ...next, since: Date.now() }
@@ -32,7 +33,7 @@ function setState(next) {
 // registered worker after the folder's manifest changes (2026-11-15), so the
 // hello reports the code's version, not the manifest's. A test keeps it equal
 // to manifest.json.
-const WORKER_VERSION = "0.6.0"
+const WORKER_VERSION = "0.6.1"
 const replayGroups = watchControlGroups(event => port?.postMessage({ results: [event] }), detachTab)
 
 let loadedFolderKind = "revision"
@@ -59,7 +60,7 @@ function connect() {
   // releases at Chrome's next start, an older one-off folder needs a one-time
   // move. The folder is read once, before the first connection (a second,
   // later hello never reached the daemon on 2026-11-15).
-  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", editing: "1", upload_paths: "1", tab_groups: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
+  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", editing: "1", upload_paths: "1", tab_groups: "1", managed_tabs: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
   port.onMessage.addListener(onHostMessage)
   port.onDisconnect.addListener(() => {
     const error = chrome.runtime.lastError ? chrome.runtime.lastError.message : ""
@@ -155,6 +156,47 @@ async function agentWindow() {
 }
 
 const scopedTabURL = key => chrome.runtime.getURL("scoped-tab.html") + "#" + key
+const managedOpenPrefix = "managed-open-"
+const managedTabKey = tab => `managed-tab-${tab}`
+
+async function openManagedTab(c) {
+  const { owner, limit, tabs } = c.open_budget
+  if (openingOwners.has(owner)) throw new Error("browser_session_busy")
+  openingOwners.add(owner)
+  try {
+    const saved = await chrome.storage.session.get(null)
+    const liveTabs = await chrome.tabs.query({})
+    const liveIDs = new Set(liveTabs.map(tab => tab.id))
+    const scopeKey = managedOpenPrefix + c.id
+    const previous = saved[scopeKey]
+    if (previous && liveIDs.has(previous.tab)) return previous.tab
+    if (previous && previous.tab === undefined) throw new Error("browser_session_busy")
+    const occupied = new Set(tabs.filter(id => liveIDs.has(id)))
+    const missing = []
+    for (const [key, record] of Object.entries(saved)) {
+      if (!key.startsWith(managedOpenPrefix) || record.owner !== owner) continue
+      if (record.tab === undefined) {
+        // Chrome may still finish a creation after its worker is replaced.
+        // Count the original command even before its staged tab appears.
+        const marker = scopedTabURL(key)
+        const staged = liveTabs.find(tab => tab.url === marker || tab.pendingUrl === marker)
+        if (staged) {
+          await chrome.storage.session.set({ [key]: { owner, tab: staged.id }, [managedTabKey(staged.id)]: key })
+        }
+        occupied.add(staged?.id ?? key)
+      } else if (liveIDs.has(record.tab)) {
+        occupied.add(record.tab)
+      } else {
+        missing.push(key, managedTabKey(record.tab))
+      }
+    }
+    if (missing.length) await chrome.storage.session.remove(missing)
+    if (occupied.size >= limit) throw new Error("browser_tab_limit")
+    return await openTab(c.args.url, c.args.viewport, scopeKey, owner)
+  } finally {
+    openingOwners.delete(owner)
+  }
+}
 
 async function createAgentTab(url) {
   const existing = await agentWindow()
@@ -168,10 +210,10 @@ async function createAgentTab(url) {
 
 // Chrome can finish tab creation after its calling worker stops. Give the
 // new tab a private URL that the next worker can match before it navigates.
-async function openTab(url, layout, scopeKey) {
+async function openTab(url, layout, scopeKey, managedOwner) {
   const mobile = layout === "mobile"
   const first = scopeKey ? scopedTabURL(scopeKey) : mobile ? "about:blank" : url
-  if (scopeKey) await chrome.storage.session.set({ [scopeKey]: "opening" })
+  if (scopeKey) await chrome.storage.session.set({ [scopeKey]: managedOwner ? { owner: managedOwner } : "opening" })
   let created
   try {
     created = await createAgentTab(first)
@@ -182,7 +224,8 @@ async function openTab(url, layout, scopeKey) {
   const { tab, windowId } = created
   if (scopeKey || windowId) {
     const state = {}
-    if (scopeKey) state[scopeKey] = tab.id
+    if (scopeKey) state[scopeKey] = managedOwner ? { owner: managedOwner, tab: tab.id } : tab.id
+    if (managedOwner) state[managedTabKey(tab.id)] = scopeKey
     if (windowId) state.agentWindowId = windowId
     try {
       await chrome.storage.session.set(state)
@@ -335,7 +378,16 @@ async function detachTab(tab) {
 }
 
 chrome.debugger.onDetach.addListener(source => forgetTab(source.tabId))
-chrome.tabs.onRemoved.addListener(forgetTab)
+chrome.tabs.onRemoved.addListener(tab => {
+  forgetTab(tab)
+  forgetManagedTab(tab).catch(() => {})
+})
+
+async function forgetManagedTab(tab) {
+  const key = managedTabKey(tab)
+  const { [key]: scope } = await chrome.storage.session.get(key)
+  if (scope) await chrome.storage.session.remove([key, scope])
+}
 
 const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params)
 
@@ -451,6 +503,15 @@ async function tabURL(tabId) {
   return (await chrome.tabs.get(tabId).catch(() => ({}))).url || ""
 }
 
+async function removeTab(tab) {
+  try {
+    await chrome.tabs.remove(tab)
+  } catch (error) {
+    if (!String(error.message).startsWith("No tab with id:")) throw error
+  }
+  forgetTab(tab)
+}
+
 // ---- commands ----
 
 async function run(c, scopeKey) {
@@ -458,20 +519,14 @@ async function run(c, scopeKey) {
   if (c.op === "close_scoped") {
     const tab = await findScopedTab(scopeKey)
     if (tab) {
-      try {
-        await chrome.tabs.remove(tab)
-      } catch (error) {
-        if (!String(error.message).startsWith("No tab with id:")) throw error
-      }
-      attached.delete(tab)
-      layouts.delete(tab)
+      await removeTab(tab)
       await chrome.storage.session.remove(scopeKey)
     }
     const closedTab = tab || c.tab
     return { tab: closedTab, value: { tab: closedTab, closed: true } }
   }
   if (c.op === "open" || c.op === "open_scoped") {
-    const tab = await openTab(a.url, a.viewport, scopeKey)
+    const tab = c.open_budget ? await openManagedTab(c) : await openTab(a.url, a.viewport, scopeKey)
     if (c.create_group) await ensureControlGroup(tab).catch(() => {})
     const url = await tabURL(tab)
     const t = await chrome.tabs.get(tab)
@@ -494,13 +549,11 @@ async function run(c, scopeKey) {
   }
   const tab = c.tab
   if (!tab) throw new Error("no tab")
-  await chrome.tabs.get(tab).catch(() => { throw new Error("the tab was closed") })
+  const target = await chrome.tabs.get(tab).catch(() => { throw new Error("the tab was closed") })
   if (c.op === "close") {
     if (c.group_anchor) throw new Error("browser_shared_tab_close")
-    await ensureAttached(tab)
-    const url = await tabURL(tab)
-    await chrome.tabs.remove(tab)
-    forgetTab(tab)
+    const url = target.url || ""
+    await removeTab(tab)
     return { tab, url, value: { tab, closed: true } }
   }
   if (c.op === "release") {
@@ -509,19 +562,20 @@ async function run(c, scopeKey) {
     return { tab, url: await tabURL(tab), value: { tab } }
   }
   if (c.create_group) await ensureControlGroup(tab).catch(() => {})
+  if (c.op === "navigate") {
+    if (!c.person && !c.agent_navigation) throw new Error("navigation needs person or Session control")
+    let url
+    try { url = new URL(a.url) } catch { throw new Error("use an http or https address") }
+    if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("use an http or https address")
+    const loaded = waitForNavigation(tab)
+    await chrome.tabs.update(tab, { url: url.href })
+    await loaded
+    const current = await chrome.tabs.get(tab)
+    const address = current.url || url.href
+    return { tab, url: address, value: { tab, url: address, title: current.title || "" } }
+  }
   await ensureAttached(tab)
   switch (c.op) {
-    case "navigate": {
-      if (!c.person) throw new Error("navigation needs person control")
-      let url
-      try { url = new URL(a.url) } catch { throw new Error("use an http or https address") }
-      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("use an http or https address")
-      const loaded = waitForNavigation(tab)
-      await chrome.tabs.update(tab, { url: url.href })
-      await loaded
-      const current = await chrome.tabs.get(tab)
-      return { tab, url: current.url || url.href, value: { tab, url: current.url || url.href, title: current.title || "" } }
-    }
     case "viewport": {
       const size = Number.isInteger(a.width) && Number.isInteger(a.height) ? { width: a.width, height: a.height, mobile: a.mobile === true, touch: a.touch === true } : null
       if (!size && a.mode !== "mobile" && a.mode !== "desktop") throw new Error("use mode mobile or desktop, or width and height")

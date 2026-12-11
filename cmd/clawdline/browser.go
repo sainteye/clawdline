@@ -42,6 +42,7 @@ const browserUsage = `usage: clawdline browser <command>
   --explicit                      use that browser for this Session at the person's explicit request;
                                  does not change global switches or bypass setup or emergency stop
   tabs                           list the tabs this Session may use
+  navigate [--tab N] <url>       go to a new address in an existing tab
   read [--tab N]                 the page's text and the elements that can be pressed or filled
   click <text> | --x N --y N     press the element whose label is <text>, or a point
   type <text> | --stdin          type into the focused field (Chinese included); --stdin reads a
@@ -222,7 +223,7 @@ func browserArgs(op string, rest []string, stdin io.Reader, errOut io.Writer) (m
 		return args, *outFile, 0
 	}
 	switch op {
-	case "open":
+	case "open", "navigate":
 		if !need("a URL") {
 			return nil, "", 2
 		}
@@ -388,25 +389,11 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 	spool := browserCloseSpoolPath(config.Dir(), mode, profile)
 	var infoMu sync.Mutex
 	info := map[string]string{"version": "unknown", "mode": mode, "profile": profile}
+	var firstHello sync.Once
+	helloReady := make(chan struct{})
 	hostCtx, cancelHost := context.WithCancel(context.Background())
 	defer cancelHost()
-	messages := make(chan []byte)
-	go func() {
-		defer close(messages)
-		defer cancelHost()
-		r := bufio.NewReader(in)
-		for {
-			msg, err := readNativeMessage(r)
-			if err != nil {
-				return
-			}
-			select {
-			case messages <- msg:
-			case <-hostCtx.Done():
-				return
-			}
-		}
-	}()
+	messages := readBrowserHostMessages(hostCtx, cancelHost, in)
 	var workerExit atomic.Int32
 	done := make(chan struct{})
 	go func() {
@@ -453,7 +440,10 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 			if json.Unmarshal(msg, &m) != nil {
 				continue
 			}
-			updateBrowserHostInfo(&infoMu, info, m.Hello)
+			if len(m.Hello) > 0 {
+				updateBrowserHostInfo(&infoMu, info, m.Hello)
+				firstHello.Do(func() { close(helloReady) })
+			}
 			if len(m.Results) > 0 {
 				resultsPending.Store(true)
 				closeMu.Lock()
@@ -490,6 +480,12 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 			}
 		}
 	}()
+	// The first long poll must advertise the actual worker's capabilities.
+	select {
+	case <-done:
+		return int(workerExit.Load())
+	case <-helloReady:
+	}
 	for {
 		select {
 		case <-done:
@@ -559,6 +555,27 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 	}
 }
 
+func readBrowserHostMessages(ctx context.Context, cancel context.CancelFunc, in io.Reader) <-chan []byte {
+	messages := make(chan []byte)
+	go func() {
+		defer close(messages)
+		defer cancel()
+		r := bufio.NewReader(in)
+		for {
+			msg, err := readNativeMessage(r)
+			if err != nil {
+				return
+			}
+			select {
+			case messages <- msg:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return messages
+}
+
 func updateBrowserHostInfo(mu *sync.Mutex, info, hello map[string]string) {
 	if hello == nil {
 		return
@@ -568,8 +585,9 @@ func updateBrowserHostInfo(mu *sync.Mutex, info, hello map[string]string) {
 
 	delete(info, "upload_paths")
 	delete(info, "tab_groups")
+	delete(info, "managed_tabs")
 	for k, v := range hello {
-		if k == "version" || k == "browser" || ((k == "scoped_tabs" || k == "editing" || k == "upload_paths" || k == "tab_groups") && v == "1") || (k == "folder" && (v == "stable" || v == "revision")) {
+		if k == "version" || k == "browser" || ((k == "scoped_tabs" || k == "editing" || k == "upload_paths" || k == "tab_groups" || k == "managed_tabs") && v == "1") || (k == "folder" && (v == "stable" || v == "revision")) {
 			info[k] = v
 		}
 	}

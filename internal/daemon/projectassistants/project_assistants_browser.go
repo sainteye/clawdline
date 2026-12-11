@@ -80,6 +80,9 @@ func browserFailure(err error) error {
 		return &app.BrowserFailure{Code: string(arg.Code), Field: arg.Field, Message: arg.Field + ": " + arg.Message}
 	}
 	if refusal, ok := browserbridge.IsRefusal(err); ok {
+		if refusal == browserbridge.AgentTabsFull {
+			return &app.BrowserFailure{Code: string(refusal), Message: "Use navigate with an existing tab, or close a tab you finished using before opening another."}
+		}
 		return &app.BrowserFailure{Code: string(refusal)}
 	}
 	var page *browserbridge.ExtensionError

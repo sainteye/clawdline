@@ -12,6 +12,7 @@ import { runInNewContext } from "node:vm"
 
 const workerSource = await readFile(new URL("../../../extension/chrome/worker.js", import.meta.url), "utf8")
 const page = await import("../../../extension/chrome/page.js")
+const { forgetUploadFrames } = await import("../../../extension/chrome/upload.js")
 
 const groupSource = await readFile(new URL("../../../extension/chrome/tab-groups.js", import.meta.url), "utf8")
 const vmWorkerSource = groupSource.replace(/^export /gm, "") + "\n" + workerSource.replace(/^import .*$/gm, "")
@@ -21,7 +22,7 @@ function runWorkerVM(source, context) {
   context.chrome.tabs.onUpdated = event
   context.chrome.tabs.onAttached = event
   context.chrome.webNavigation = { onCreatedNavigationTarget: event }
-  return runInNewContext(source, context)
+  return runInNewContext(source, { ...context, forgetUploadFrames })
 }
 
 test("every successful type result is private even when focus classification is stale", async (t) => {
@@ -138,6 +139,41 @@ test("a replacement worker closes the staged tab after its create reply is lost"
   assert.equal(reply.tab, 47)
   assert.deepEqual([...tabs.keys()], [11])
   assert.equal(saved[key], undefined)
+})
+
+test("a replacement worker counts an open whose Chrome reply was lost", async () => {
+  const tabs = []
+  const saved = {agentWindowId: 9}
+  const listener = {addListener() {}}
+  let created
+  const boundary = new Promise(resolve => { created = resolve })
+  const chrome = {
+    runtime: {getURL: path => "chrome-extension://fixture/" + path, onMessage: listener},
+    debugger: {onDetach: listener},
+    storage: {session: {
+      get: async key => key === null ? {...saved} : {[key]: saved[key]},
+      set: async values => Object.assign(saved, values),
+    }},
+    tabs: {
+      onRemoved: listener,
+      query: async () => [...tabs],
+      create: ({url}) => {
+        tabs.push({id: 47, pendingUrl: url})
+        created()
+        return new Promise(() => {})
+      },
+    },
+    windows: {get: async id => ({id})},
+  }
+  const getRun = () => runWorkerVM(
+    vmWorkerSource.replace(/loadedFolder\(\)\.then\(.*\)\.finally\(connect\)/, "") + "\nrun",
+    {chrome, navigator: {userAgent: "test"}, setTimeout, clearTimeout},
+  )
+  const command = {id:"one", op:"open", args:{url:"https://example.test/"}, open_budget:{owner:"session", tabs:[], limit:1}}
+  void getRun()(command)
+  await boundary
+  await assert.rejects(getRun()({...command, id:"two"}), /browser_tab_limit/)
+  assert.equal(tabs.length, 1)
 })
 
 const browser = process.env.CLAWDLINE_BROWSER_E2E_CHROMIUM
@@ -393,6 +429,37 @@ test("type never discloses field text across focus boundaries", { skip: !browser
     const result = await command({op:"type", tab, args:{text:"secret",secret:true}})
     assert.equal(result.password, true)
     assert.equal(result.thumb, undefined)
+  })
+  await t.test("owned tab budget counts live tabs, and navigation reuses a slot", async () => {
+    const url = `http://127.0.0.1:${server.address().port}/ua`
+    const budget = {owner:"test-session", limit:2, tabs:[tab]}
+    const owned = await command({op:"open", args:{url}, open_budget:budget})
+    assert.equal(owned.ok, true)
+    const created = [owned.tab]
+    try {
+      const full = await command({op:"open", args:{url}, open_budget:budget})
+      if (full.ok) created.push(full.tab)
+      assert.equal(full.error, "browser_tab_limit")
+      const moved = await command({op:"navigate", tab:owned.tab, args:{url:url + "?reused"}, agent_navigation:true})
+      assert.equal(moved.ok, true)
+      assert.equal(moved.tab, owned.tab)
+      assert.equal(moved.value.url, url + "?reused")
+      assert.equal((await command({op:"open", args:{url}, open_budget:budget})).error, "browser_tab_limit")
+      const independent = {...budget, owner:"another-session", limit:1, tabs:[]}
+      const attempts = await Promise.all([
+        command({op:"open", args:{url}, open_budget:independent}),
+        command({op:"open", args:{url}, open_budget:independent}),
+      ])
+      created.push(...attempts.filter(result => result.ok).map(result => result.tab))
+      assert.equal(attempts.filter(result => result.ok).length, 1)
+      assert.equal(attempts.find(result => !result.ok).error, "browser_session_busy")
+      await evaluate(`chrome.tabs.remove(${owned.tab})`)
+      const replacement = await command({op:"open", args:{url}, open_budget:budget})
+      assert.equal(replacement.ok, true)
+      created.push(replacement.tab)
+    } finally {
+      for (const other of created) await command({op:"close", tab:other})
+    }
   })
   // A phone open sends its first request with the phone user agent, a layout
   // switch reloads so the server sees the new one, and reload reloads.

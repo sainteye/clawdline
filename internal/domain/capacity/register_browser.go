@@ -10,6 +10,7 @@ const (
 	BrowserCloseReceiptBytes  = "browser.close_receipt_bytes"
 	BrowserPendingCommands    = "browser.pending_commands"
 	BrowserScopedTabs         = "browser.scoped_tabs"
+	BrowserAgentTabs          = "browser.agent_tabs"
 	BrowserAuditRows          = "browser.audit_rows"
 	BrowserArgBytes           = "browser.command_arg_bytes"
 	BrowserResultBytes        = "browser.result_bytes"
@@ -65,6 +66,9 @@ func browserBounds() []Entry {
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/app/browserbridge.MaxPendingCommands"},
 		},
+		{Name: BrowserAgentTabs, Class: Buffer, Unit: Rows, Limit: 5, AtLimit: Refuse,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"internal/app/browserbridge.MaxAgentTabs"}},
 		{Name: BrowserScopedTabs, Class: Buffer, Unit: Rows, Limit: 32, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/app/browserbridge.MaxScopedTabs"}},

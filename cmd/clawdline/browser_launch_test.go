@@ -95,7 +95,7 @@ func TestBrowserHostPollPinsLauncherModeAndProfile(t *testing.T) {
 			var output bytes.Buffer
 			go func() { done <- runBrowserHost(input, &output, &errors) }()
 			go func() {
-				data := []byte(`{"hello":{"mode":"spoofed","profile":"/spoofed","version":"test","browser":"fixture"}}`)
+				data := []byte(`{"hello":{"mode":"spoofed","profile":"/spoofed","version":"test","browser":"fixture","managed_tabs":"1"}}`)
 				binary.Write(writer, binary.LittleEndian, uint32(len(data)))
 				writer.Write(data)
 			}()
@@ -122,6 +122,9 @@ func TestBrowserHostPollPinsLauncherModeAndProfile(t *testing.T) {
 				body := <-seen
 				if body["mode"] != wantMode || body["profile"] != wantProfile {
 					t.Fatalf("poll %d changed launcher binding: %v", i, body)
+				}
+				if body["version"] != "test" || body["managed_tabs"] != "1" {
+					t.Fatalf("poll %d lost the worker capabilities: %v", i, body)
 				}
 			}
 		})

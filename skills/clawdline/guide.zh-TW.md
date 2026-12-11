@@ -1487,6 +1487,8 @@ clawdline browser release
 clawdline browser --help
 ```
 
+開新分頁前，先用 `clawdline browser navigate --tab N <url>` 在自己已開的分頁換網址，用完就關閉。目前的 Chrome 擴充功能對每個設定檔裡的各個 Session 或 Bot，最多允許五個仍開著或尚待確認的分頁。
+
 - 依 `read` 顯示的欄位標籤操作。標籤重複時加上 `--within` 指定區塊，空的 `--text ''` 可清空欄位。先確認 `verified`，再用 `wait` 確認網站顯示已儲存。
 - 編輯按鍵支援 `SelectAll`、`Clear`、`Copy`、`Cut`、`Undo`、`Redo`。複製及剪下回傳選取文字，貼上使用指定文字，系統剪貼簿由使用者掌控。
 - 依序提供使用者明確要求附加的檔案路徑。相對路徑從目前工作目錄解析。給檔案欄位或已連結選檔按鈕的標籤。拖放區加上 `--drop`，有權點擊的獨立選檔按鈕加上 `--picker`。多個路徑需要網頁支援多檔。Clawdline 不限制單檔位元組數。確認回傳的 `files` 清單，再查網站是否完成上傳。本機上傳快照保留 24 小時。跨站 iframe 的選檔操作需要 Chrome 125 以上。
@@ -1502,6 +1504,7 @@ clawdline browser --help
 - `browser_upload_file_access`：這個 Chrome 設定檔未授予擴充功能本機檔案存取權。請使用者用 Chrome 的選檔視窗附加檔案，或由使用者決定是否恢復該設定。
 - `browser_disabled`：這種瀏覽器的自動選用已關閉。只有使用者明確指定，才能在本次 Session 使用 `--explicit`。
 - `browser_native_tools`：使用實際可用的原生工具；daemon 尚未執行瀏覽器操作。
+- `browser_tab_limit`：用 `navigate` 重複使用已開的分頁，或關閉用完的分頁。
 - `browser_session_busy` 或 `browser_tab_closing`：等待已接受的操作完成，不可換瀏覽器重做。
 - `browser_session_limit`：Session 選擇紀錄已達上限；保留既有選擇與分頁，未接受新選擇。
 - 頁面需要使用者本人時——登入、CAPTCHA、付款，或任何有後果的確認——建立一則便條

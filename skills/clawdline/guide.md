@@ -1720,6 +1720,8 @@ clawdline browser release
 clawdline browser --help
 ```
 
+Before opening another tab, reuse one you already own with `clawdline browser navigate --tab N <url>`. Close tabs when you finish with them. The current Chrome extension limits agent opens to five live or unsettled tabs per Session or Bot in each Chrome profile.
+
 - Use the label shown by `read`. For repeated labels add `--within`; an empty `--text ''` clears a field. Check `verified`, then use `wait` to see the site's saved state.
 - Editing keys include `SelectAll`, `Clear`, `Copy`, `Cut`, `Undo` and `Redo`. Copy and cut return selected text. Paste takes explicit text.
 - Upload takes paths the person explicitly asked you to attach, in order. Relative paths are relative to your current directory. Give the file field or linked picker label. Use `--drop` for a named drop zone, or `--picker` to activate a standalone file-picker button you are authorized to click. Multiple paths require a control that accepts multiple files. There is no Clawdline per-file byte limit. Check the receipt's `files` and confirm the site's own completion state. The local upload snapshot is retained for 24 hours. Cross-site iframe targeting requires Chrome 125 or newer.
@@ -1736,6 +1738,7 @@ clawdline browser --help
 - `browser_upload_file_access`: this profile has disabled local file access for the extension. Ask the person to attach the file with Chrome's picker, or have them restore the setting if they choose.
 - `browser_disabled`: this browser's automatic switch is off. Only the person's explicit request permits `--explicit` for this Session.
 - `browser_native_tools`: use your available native tools; this refusal did not execute a browser action.
+- `browser_tab_limit`: reuse a tab with `navigate`, or close a tab you finished using.
 - `browser_session_busy` or `browser_tab_closing`: wait for the admitted operation; do not switch to replay it.
 - `browser_session_limit`: the bounded Session-choice store is full. Existing choices and tabs are preserved; no new choice was admitted.
 - When a page needs the person — sign-in, CAPTCHA, payment, or any confirmation with

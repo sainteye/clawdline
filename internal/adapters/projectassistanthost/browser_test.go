@@ -35,7 +35,7 @@ func newScriptedChrome(t *testing.T, profiles *browserbridge.Profiles) *scripted
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	b.Poll(ctx, browserbridge.HostInfo{Mode: browserpolicy.Isolated, Version: "scripted", ScopedTabs: "1"})
+	b.Poll(ctx, browserbridge.HostInfo{Mode: browserpolicy.Isolated, Version: "scripted", ScopedTabs: "1", ManagedTabs: "1"})
 	return &scriptedChrome{b: b, next: 30, scoped: map[string]int{}, clicks: map[int]int{}, text: map[int]string{}}
 }
 
@@ -44,7 +44,7 @@ func (c *scriptedChrome) serve(t *testing.T) int {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	commands := c.b.Poll(ctx, browserbridge.HostInfo{Mode: browserpolicy.Isolated, Version: "scripted", ScopedTabs: "1"})
+	commands := c.b.Poll(ctx, browserbridge.HostInfo{Mode: browserpolicy.Isolated, Version: "scripted", ScopedTabs: "1", ManagedTabs: "1"})
 	for _, command := range commands {
 		c.ops = append(c.ops, command.Op)
 		tab := command.Tab

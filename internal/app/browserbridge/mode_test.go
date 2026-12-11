@@ -31,7 +31,7 @@ func TestOnlyTheSelectedChromeHostReceivesCommands(t *testing.T) {
 	if commands := b.Poll(ctx, HostInfo{Mode: "isolated"}); len(commands) != 0 {
 		t.Fatal("wrong Chrome received a command")
 	}
-	commands := b.Poll(ctx, HostInfo{Mode: "user_chrome"})
+	commands := b.Poll(ctx, HostInfo{Mode: "user_chrome", ManagedTabs: "1"})
 	if len(commands) != 1 {
 		t.Fatalf("selected Chrome received %v", commands)
 	}

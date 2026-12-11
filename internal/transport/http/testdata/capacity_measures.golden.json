@@ -1480,6 +1480,11 @@
     "Note": true
   },
   {
+    "Name": "browser.agent_tabs",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "browser.audit_rows",
     "Known": true,
     "Note": true

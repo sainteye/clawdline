@@ -45,6 +45,15 @@ func (b *Bridge) admitScopedOpen(info HostInfo, c Command) error {
 	if b.stateErr != nil {
 		return StateWriteFailed
 	}
+	open := 0
+	for _, tab := range b.scopedTabs {
+		if tab.Owner == c.conversation {
+			open++
+		}
+	}
+	if open >= MaxAgentTabs {
+		return AgentTabsFull
+	}
 	if len(b.scopedTabs) >= MaxScopedTabs {
 		return QueueFull
 	}

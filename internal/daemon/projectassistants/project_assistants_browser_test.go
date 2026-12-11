@@ -50,7 +50,7 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 	bridge, _ := s.browserService().Profiles().Channel("isolated")
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
-	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", Editing: "1", UploadPaths: "1"})
+	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", ManagedTabs: "1", Editing: "1", UploadPaths: "1"})
 	hostCtx, stop := context.WithCancel(t.Context())
 	defer stop()
 	var ops []string
@@ -58,7 +58,7 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 	go func() {
 		defer close(done)
 		for hostCtx.Err() == nil {
-			for _, c := range bridge.Poll(hostCtx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", Editing: "1", UploadPaths: "1"}) {
+			for _, c := range bridge.Poll(hostCtx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", ManagedTabs: "1", Editing: "1", UploadPaths: "1"}) {
 				ops = append(ops, c.Op)
 				tab := c.Tab
 				if c.Op == "open" {
@@ -436,7 +436,7 @@ func (h *scriptedNativeHost) seen() []browserbridge.Command {
 
 func (h *scriptedNativeHost) serve(ctx context.Context, t *testing.T) {
 	for ctx.Err() == nil {
-		for _, c := range h.bridge.Poll(ctx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", Editing: "1", UploadPaths: "1"}) {
+		for _, c := range h.bridge.Poll(ctx, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", ManagedTabs: "1", Editing: "1", UploadPaths: "1"}) {
 			h.mu.Lock()
 			h.ops = append(h.ops, c)
 			h.mu.Unlock()
@@ -584,7 +584,7 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 	}
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
-	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", Editing: "1", UploadPaths: "1"})
+	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted", ManagedTabs: "1", Editing: "1", UploadPaths: "1"})
 	logPath := filepath.Join(t.TempDir(), "browser-peer.log")
 	native := &scriptedNativeHost{bridge: bridge, profiles: f.s.browserService().Profiles(), shot: scriptedJPEG(t), closeMarkers: logPath}
 	hostCtx, stopHost := context.WithCancel(context.Background())

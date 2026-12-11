@@ -311,6 +311,8 @@ func writeBrowserError(w http.ResponseWriter, err error) {
 			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "The person has taken over this tab. Wait until they hand it back.")
 		case browserbridge.OtherSessionsTab:
 			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "That tab belongs to another Session. Open your own tab.")
+		case browserbridge.AgentTabsFull:
+			httptransport.WriteRefusal(w, http.StatusTooManyRequests, string(refusal), "This Session reached its Chrome tab limit. Use an existing tab with navigate, or close a tab you finished using before opening another.")
 		case browserbridge.QueueFull:
 			httptransport.WriteRefusal(w, http.StatusTooManyRequests, string(refusal), "Too many browser commands are waiting. Try again shortly.")
 		case browserbridge.TimedOut:

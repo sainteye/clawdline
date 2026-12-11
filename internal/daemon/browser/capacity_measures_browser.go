@@ -46,6 +46,9 @@ func (s *Service) CapacityMeasures() map[string]func() capacity.Reading {
 			pending, _, _ := s.Profiles().CapacityMaxima()
 			return capacity.Reading{Known: true, Used: int64(pending), Note: "largest per-profile queue"}
 		},
+		capacity.BrowserAgentTabs: func() capacity.Reading {
+			return capacity.Reading{Known: true, Used: int64(s.Profiles().AgentTabCount()), Note: "largest tracked per-owner count in one profile; Chrome checks live tabs before opening another"}
+		},
 		capacity.BrowserScopedTabs: func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: int64(s.Profiles().ScopedTabCount()), Note: "largest per-profile set of live and unsettled execution opens"}
 		},

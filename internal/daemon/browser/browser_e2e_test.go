@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"image/jpeg"
 	"net"
 	"net/http"
@@ -495,8 +496,41 @@ attachment.onchange=async()=>{ const file=attachment.files[0]; document.getEleme
 	if len(selectedBridge.Status().Tabs) != 0 {
 		t.Fatal("closed tab ownership remained")
 	}
+	testAgentTabBudget(t, run, s.Profiles(), policy, conversation, formURL)
 	if mode == "isolated" {
 		testConcurrentNativeProfiles(t, s, bin, chromium, ext, string(id), formURL, run)
+	}
+}
+
+func testAgentTabBudget(t *testing.T, run func(...string) (string, string, int), profiles *browserbridge.Profiles, policy browserpolicy.Policy, owner, address string) {
+	t.Helper()
+	tabs := make([]int, 0, browserbridge.MaxAgentTabs)
+	for range browserbridge.MaxAgentTabs {
+		out, errs, code := run("browser", "open", address)
+		var receipt struct {
+			Value struct{ Tab int }
+		}
+		if code != 0 || json.Unmarshal([]byte(out), &receipt) != nil || receipt.Value.Tab <= 0 {
+			t.Fatalf("open within tab budget: %d %s %s", code, out, errs)
+		}
+		tabs = append(tabs, receipt.Value.Tab)
+	}
+	if out, errs, code := run("browser", "open", address); code == 0 || !strings.Contains(errs, "browser_tab_limit") {
+		t.Fatalf("extra open did not return the typed limit: %d %s %s", code, out, errs)
+	}
+	reuse := json.RawMessage(fmt.Sprintf(`{"tab":%d,"url":%q}`, tabs[0], address+"?reused"))
+	var moved struct {
+		Tab int
+		URL string
+	}
+	value, err := profiles.DoOwned(t.Context(), owner, "navigate", reuse, policy, "")
+	if err != nil || json.Unmarshal(value, &moved) != nil || moved.Tab != tabs[0] || moved.URL != address+"?reused" {
+		t.Fatalf("Bot navigation did not reuse the original tab: %s %v", value, err)
+	}
+	for _, tab := range tabs {
+		if out, errs, code := run("browser", "close", "--tab", strconv.Itoa(tab)); code != 0 {
+			t.Fatalf("close a tab within the budget: %d %s %s", code, out, errs)
+		}
 	}
 }
 

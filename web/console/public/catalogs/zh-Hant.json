@@ -1565,6 +1565,8 @@
   "capacityRow.browser.activity_picture_bytes.what": "每張小截圖最大可以多大。",
   "capacityRow.browser.activity_picture_rows.full": "最舊的小截圖會被丟掉以騰出空間，動作本身仍留在瀏覽器紀錄裡。小截圖只保留到 daemon 重啟為止。",
   "capacityRow.browser.activity_picture_rows.what": "Agent 最近的瀏覽器動作中，最多有幾筆會保留一張網頁小截圖，給 Chrome 面板的「最近動作」使用。",
+  "capacityRow.browser.agent_tabs.full": "請在已持有的分頁前往新網址，或關閉已用完的分頁。",
+  "capacityRow.browser.agent_tabs.what": "每個 Session 或 Bot 在同一個 Chrome 設定檔可以同時開啟的分頁數。",
   "capacityRow.browser.audit_rows.full": "最舊的紀錄會被移除以騰出空間，列表會註明移除了幾筆。輸入到密碼欄位的內容從來不會被記錄。",
   "capacityRow.browser.audit_rows.what": "Clawdline 保留多少筆瀏覽器操作紀錄讓你事後查看：哪個 Session 開了哪個網頁、點了什麼、輸入了什麼。",
   "capacityRow.browser.audit_text_characters.full": "舊紀錄可能顯示截斷文字與完整字數；目前即使舊擴充功能誤報為非密碼欄位，也不會保存輸入明文。",

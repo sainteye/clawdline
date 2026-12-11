@@ -59,7 +59,7 @@ func TestLateLegacyResultIsAcknowledgedWithoutRestoringTimedOutPage(t *testing.T
 	}
 	probe, cancelProbe := context.WithCancel(context.Background())
 	cancelProbe()
-	b.Poll(probe, HostInfo{Mode: "isolated", Version: "fixture"})
+	b.Poll(probe, HostInfo{Mode: "isolated", Version: "fixture", ManagedTabs: "1"})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -67,7 +67,7 @@ func TestLateLegacyResultIsAcknowledgedWithoutRestoringTimedOutPage(t *testing.T
 		_, err := h.DoSession(ctx, "one", "open", json.RawMessage(`{"url":"https://example.com"}`), profilesPolicy(), "isolated", true)
 		done <- err
 	}()
-	commands := b.Poll(context.Background(), HostInfo{Mode: "isolated", Version: "fixture"})
+	commands := b.Poll(context.Background(), HostInfo{Mode: "isolated", Version: "fixture", ManagedTabs: "1"})
 	if len(commands) != 1 {
 		t.Fatalf("expected one admitted command, got %d", len(commands))
 	}

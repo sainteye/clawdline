@@ -5952,6 +5952,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "browser.agent_tabs",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 5,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/browserbridge.MaxAgentTabs"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "browser.audit_rows",
     "Class": "journal",
     "Unit": "rows",
