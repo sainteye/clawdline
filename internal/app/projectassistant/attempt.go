@@ -60,6 +60,7 @@ type attemptCleanup struct {
 	pool      attemptPool
 	a         *runtimeActor
 	session   ProviderSession
+	report    func()
 	done      bool
 	confirmed bool
 }
@@ -68,6 +69,9 @@ func (c *attemptCleanup) close() error {
 	err := c.pool.closeSession(c.a, c.session)
 	c.done = true
 	c.confirmed = err == nil
+	if c.report != nil {
+		c.report()
+	}
 	return err
 }
 
@@ -133,6 +137,15 @@ func (ar *attemptRunner) executeAttempt(ctx context.Context, a *runtimeActor, t 
 	}
 	if err = ar.appendAttempt(ctx, a, &s.turn, pa.AttemptSending, nil, nil); err != nil {
 		return err
+	}
+	if ar.o.Commands != nil && s.binding.Agent == pa.ClaudeCode && s.turn.Room == nil && nativeID != "" {
+		sentAt := ar.o.Clock()
+		binding := s.binding
+		binding.NativeSessionID = nativeID
+		source := CommandSource{Directory: s.resolution.Directory, Binding: binding}
+		cleanup.report = func() {
+			ar.reportUnfinishedCommands(s.turn, source, sentAt)
+		}
 	}
 	pending, err := ar.sendAttemptPrompt(ctx, a, s, session, files)
 	if err != nil {

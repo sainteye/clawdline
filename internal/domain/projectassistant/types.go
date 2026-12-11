@@ -482,6 +482,7 @@ const NoticeCleanupReleased = "cleanup_released"
 
 // NoticeRef is a language-neutral notice: a key and its values.
 type NoticeRef struct {
+	CommandID           string      `json:"command_id,omitempty"`
 	Key                 string      `json:"key"`
 	TokensBefore        int64       `json:"tokens_before,omitempty"`
 	TokensAfter         int64       `json:"tokens_after,omitempty"`

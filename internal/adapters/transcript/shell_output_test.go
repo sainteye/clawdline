@@ -108,6 +108,32 @@ func TestShellOutputIsServedOnlyForAnnouncedCommands(t *testing.T) {
 	}
 }
 
+func TestShellOutputRequiresUnlinkedLogAndParents(t *testing.T) {
+	for _, file := range []bool{true, false} {
+		name := "tasks directory"
+		if file {
+			name = "log file"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, transcript, tasks := shellFixture(t)
+			entry := tasks
+			if file {
+				entry = filepath.Join(tasks, "b0run1.output")
+			}
+			original := entry + ".original"
+			if err := os.Rename(entry, original); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(original, entry); err != nil {
+				t.Skipf("test filesystem cannot make symbolic links: %v", err)
+			}
+			if _, ok := s.Output(transcript, "b0run1", ShellOutputDefault); ok {
+				t.Fatal("linked path was accepted as an owned command log")
+			}
+		})
+	}
+}
+
 // The window is bounded both ways: raised to 1 KiB, lowered to 1 MiB, and the
 // cut lands on a line boundary and says so.
 func TestShellOutputWindowIsBounded(t *testing.T) {

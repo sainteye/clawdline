@@ -12,6 +12,7 @@ type RuntimeOptions struct {
 	LeadQuotaNear   func(pa.Bot, time.Time) bool
 	NetworkCheck    func(context.Context, pa.Turn) error
 	NativeHistory   NativeMaintenanceHistory
+	Commands        CommandReader
 	Repository      Repository
 	Handoffs        HandoffRepository
 	Memory          Memory

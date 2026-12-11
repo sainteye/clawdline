@@ -3600,6 +3600,10 @@
         "tokens_after": {
           "type": "integer"
         },
+        "command_id": {
+          "type": "string",
+          "description": "Native command identity on a background command notice."
+        },
         "cause": {
           "type": "string",
           "description": "For cleanup_released: degraded when the bounded re-checks ran out, person when the person released the Bot."

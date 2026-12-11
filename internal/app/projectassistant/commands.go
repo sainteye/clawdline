@@ -36,11 +36,18 @@ type BotCommandOutput struct {
 	Signature string
 }
 
-// CommandReader reads the background commands of one native session, named
-// by the Project directory it runs in and its native session ID.
+// CommandSource identifies the native configuration and session from the
+// stored execution binding. No caller supplies transcript paths.
+type CommandSource struct {
+	Directory string
+	Binding   pa.ExecutionBinding
+}
+
+// CommandReader reads the background commands of one native session.
 type CommandReader interface {
-	Commands(directory, nativeSessionID string) []BotCommand
-	CommandOutput(directory, nativeSessionID, id string, window int64) (BotCommandOutput, bool)
+	Commands(context.Context, CommandSource) []BotCommand
+	UnfinishedCommands(context.Context, CommandSource, time.Time) []BotCommand
+	CommandOutput(context.Context, CommandSource, string, int64) (BotCommandOutput, bool)
 }
 
 // CommandRecords keeps how many background commands each Bot has running,
@@ -55,9 +62,9 @@ type CommandRecords interface {
 // and Claude Code's background shells end with that process, often without
 // writing an ending.
 type nativeCommandSession struct {
-	directory, id string
-	live          bool
-	liveSince     time.Time
+	source    CommandSource
+	live      bool
+	liveSince time.Time
 }
 
 // commandClockSlack absorbs the difference between the turn's recorded start
@@ -92,7 +99,7 @@ func commandSessions(ctx context.Context, s *Service, bot pa.Bot) ([]nativeComma
 			ids = append(ids, id)
 		}
 	}
-	var natives []string
+	var natives []pa.ExecutionBinding
 	for _, id := range ids {
 		b, err := s.opts.Repository.Binding(ctx, bot.Key, id)
 		if err != nil {
@@ -102,7 +109,7 @@ func commandSessions(ctx context.Context, s *Service, bot pa.Bot) ([]nativeComma
 			return nil, err
 		}
 		if b.Agent == pa.ClaudeCode && !b.Revoked && b.NativeSessionID != "" {
-			natives = append(natives, b.NativeSessionID)
+			natives = append(natives, b)
 		}
 	}
 	if len(natives) == 0 {
@@ -120,8 +127,8 @@ func commandSessions(ctx context.Context, s *Service, bot pa.Bot) ([]nativeComma
 		}
 	}
 	out := make([]nativeCommandSession, 0, len(natives))
-	for _, id := range natives {
-		out = append(out, nativeCommandSession{directory: resolved.Directory, id: id, live: live, liveSince: since})
+	for _, binding := range natives {
+		out = append(out, nativeCommandSession{source: CommandSource{Directory: resolved.Directory, Binding: binding}, live: live, liveSince: since})
 	}
 	return out, nil
 }
@@ -141,7 +148,7 @@ func (s *Service) BotCommands(ctx context.Context, key pa.BotKey) ([]BotCommand,
 	}
 	out := []BotCommand{}
 	for _, n := range sessions {
-		for _, c := range s.opts.Commands.Commands(n.directory, n.id) {
+		for _, c := range s.opts.Commands.Commands(ctx, n.source) {
 			out = append(out, labelled(n.settled(c)))
 		}
 	}
@@ -158,13 +165,47 @@ func (s *Service) BotCommandOutput(ctx context.Context, key pa.BotKey, id string
 	if err != nil {
 		return BotCommandOutput{}, err
 	}
+	if s.opts.Commands != nil && IsCommandNoticeID(id) {
+		return commandNoticeOutput(ctx, s.opts.Repository, s.opts.Projects, s.opts.Commands, key, id, window)
+	}
 	sessions, err := commandSessions(ctx, s, bot)
 	if err != nil {
 		return BotCommandOutput{}, err
 	}
 	for _, n := range sessions {
-		if out, ok := s.opts.Commands.CommandOutput(n.directory, n.id, id, window); ok {
+		if out, ok := s.opts.Commands.CommandOutput(ctx, n.source, id, window); ok {
 			out.Command = labelled(n.settled(out.Command))
+			return out, nil
+		}
+	}
+	return BotCommandOutput{}, serviceFailure(pa.NotFound, "command")
+}
+
+// commandNoticeOutput follows the persisted notice to its bound execution,
+// so its log remains reachable after the Bot changes engines or resumes a turn.
+func commandNoticeOutput(ctx context.Context, repo Repository, projects ProjectResolver, commands CommandReader, key pa.BotKey, id string, window int64) (BotCommandOutput, error) {
+	x, err := repo.Export(ctx, key)
+	if err != nil {
+		return BotCommandOutput{}, err
+	}
+	for _, m := range x.Messages {
+		if m.ID != id || m.Kind != pa.NoticeMessage || m.Notice == nil || m.Notice.Key != stoppedCommandNotice ||
+			!sameSessionOwner(m.Fence, currentFence(x.Bot, x.Conversation)) {
+			continue
+		}
+		binding, err := repo.Binding(ctx, key, m.Fence.BindingID)
+		if err != nil {
+			return BotCommandOutput{}, err
+		}
+		if binding.Fence != m.Fence || binding.Agent != pa.ClaudeCode || binding.Revoked || binding.NativeSessionID == "" {
+			break
+		}
+		resolved, err := projects.Resolve(ctx, pa.ProjectSelection{MachineID: x.Bot.Project.MachineID, ProjectID: x.Bot.Project.ProjectID})
+		if err != nil || resolved.Directory == "" || resolved.Scope != m.Fence.Project {
+			break
+		}
+		if out, ok := commands.CommandOutput(ctx, CommandSource{Directory: resolved.Directory, Binding: binding}, m.Notice.CommandID, window); ok {
+			out.Command = labelled((nativeCommandSession{}).settled(out.Command))
 			return out, nil
 		}
 	}
@@ -188,7 +229,7 @@ func (s *Service) RefreshRunningCommands(ctx context.Context, bot pa.Bot) error 
 		if !n.live {
 			continue
 		}
-		for _, c := range s.opts.Commands.Commands(n.directory, n.id) {
+		for _, c := range s.opts.Commands.Commands(ctx, n.source) {
 			if !n.settled(c).Ended {
 				running++
 			}

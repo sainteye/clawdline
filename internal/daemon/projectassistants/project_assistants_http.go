@@ -333,7 +333,9 @@ func paDomainEditBase(v *contract.ProjectAssistantEditBase) *pa.EditBase {
 }
 
 func paRoute(r *http.Request) (paHTTPRoute, error) {
-	route, err := pahttp.ParseBotRoute(r, transcript.ValidShellID)
+	route, err := pahttp.ParseBotRoute(r, func(id string) bool {
+		return transcript.ValidShellID(id) || app.IsCommandNoticeID(id) && pahttp.SafeBotID(id)
+	})
 	return paHTTPRoute{bot: route.Bot, action: route.Action, offer: route.Offer}, err
 }
 

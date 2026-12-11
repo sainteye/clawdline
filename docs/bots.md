@@ -1136,6 +1136,22 @@ request or reply, routine, work review, or restart recovery. The callback can
 run in any existing local directory, including one outside the Bot's Project
 or one that has never been registered as a Project.
 
+Claude Code Bots disable the engine's background task mode, including automatic
+backgrounding and the Bash and subagent `run_in_background` switch. Each turn's
+ACP connection closes after its reply, and that ends the tasks the engine owns.
+Use a foreground Bash call to submit a callback and check its acceptance before
+finishing the turn. For example:
+
+```sh
+clawdline callback --title "The command finishes" -- bash -c 'sleep 90 && echo done'
+```
+
+If the engine recorded a native background command and its log, a missing exit
+code at turn close is reported in the Bot's chat with the command ID and its log
+update time. Open the log from that notice to see the command and its output.
+The next ordinary chat prompt carries the status to the Bot so it can check for
+partial effects before deciding whether to retry.
+
 - **Supported path.** Run long-running or restart-bearing commands through
   `clawdline callback --title "…" -- <command…>`, then end the Bot's turn so the
   daemon runs the command in a detached process group and wakes the Bot's chat

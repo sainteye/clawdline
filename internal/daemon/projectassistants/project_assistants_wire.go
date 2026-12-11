@@ -467,7 +467,7 @@ func paWireNotice(n *pa.NoticeRef) *contract.ProjectAssistantNoticeRef {
 		return nil
 	}
 	out := &contract.ProjectAssistantNoticeRef{
-		Key: n.Key, TokensBefore: n.TokensBefore, TokensAfter: n.TokensAfter, Cause: n.Cause,
+		Key: n.Key, CommandID: n.CommandID, TokensBefore: n.TokensBefore, TokensAfter: n.TokensAfter, Cause: n.Cause,
 		Requester: n.Requester, TaskTitle: n.TaskTitle, FailureCode: n.FailureCode, FailureField: n.FailureField,
 	}
 	if n.RequesterAppearance != nil {

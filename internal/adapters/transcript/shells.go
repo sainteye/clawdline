@@ -542,13 +542,18 @@ func (s *Shells) Output(transcriptPath, id string, window int64) (ShellOutput, b
 	if !ok {
 		return ShellOutput{}, false
 	}
-	file := filepath.Join(folder, id+".output")
-	info, err := os.Stat(file)
-	if err != nil || !info.Mode().IsRegular() {
+	rel, err := filepath.Rel(s.Root, folder)
+	if err != nil || !filepath.IsLocal(rel) {
 		return ShellOutput{}, false
 	}
+	parts := append(strings.Split(rel, string(filepath.Separator)), id+".output")
+	f, info, err := openVerifiedNativeFile(s.Root, parts, os.ErrInvalid, os.ErrInvalid)
+	if err != nil {
+		return ShellOutput{}, false
+	}
+	defer f.Close()
 	window = min(max(window, ShellOutputFloor), MaxShellOutput)
-	data, whole, err := tailData(file, window)
+	data, whole, err := tailFile(f, window)
 	if err != nil {
 		return ShellOutput{}, false
 	}
@@ -597,6 +602,17 @@ type Command struct {
 // ended ones for endedWindow after they ended, newest start first, at most
 // shellsShown.
 func (s *Shells) Commands(transcriptPath string, endedWindow time.Duration) []Command {
+	return s.commands(transcriptPath, endedWindow, time.Time{})
+}
+
+// UnfinishedCommands applies the execution's start and missing-exit filters
+// before the display limit. The close-time scan does not apply the roster's
+// recency windows to a command from this execution.
+func (s *Shells) UnfinishedCommands(transcriptPath string, since time.Time) []Command {
+	return s.commands(transcriptPath, 0, since)
+}
+
+func (s *Shells) commands(transcriptPath string, endedWindow time.Duration, since time.Time) []Command {
 	folder := s.Folder(transcriptPath)
 	if folder == "" {
 		return nil
@@ -625,7 +641,7 @@ func (s *Shells) Commands(transcriptPath string, endedWindow time.Duration) []Co
 	var out []Command
 	for id, was := range s.announced(transcriptPath) {
 		info, ok := files[id]
-		if !ok {
+		if !ok || was.started.Before(since) {
 			continue
 		}
 		at := info.ModTime()
@@ -643,7 +659,11 @@ func (s *Shells) Commands(transcriptPath string, endedWindow time.Duration) []Co
 		default:
 			c.Doing = read.last
 		}
-		if c.Ended && now.Sub(endedAt) >= endedWindow || !c.Ended && now.Sub(at) >= shellLiveWindow {
+		if !since.IsZero() {
+			if c.ExitCode != nil {
+				continue
+			}
+		} else if c.Ended && now.Sub(endedAt) >= endedWindow || !c.Ended && now.Sub(at) >= shellLiveWindow {
 			continue
 		}
 		out = append(out, c)

@@ -1367,6 +1367,11 @@ export interface ProjectAssistantNoticeRef {
    * the person released the Bot.
    */
   cause?: string
+
+  /**
+   * Native command identity on a background command notice.
+   */
+  command_id?: string
   failure_code?: string
   failure_field?: string
   key: string

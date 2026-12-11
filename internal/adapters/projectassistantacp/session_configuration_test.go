@@ -162,7 +162,10 @@ func TestProviderPassesCapturedInstructionsAndOwnedMCPOnNewAndLoad(t *testing.T)
 								Tools, SettingSources, AllowedTools                       []string
 								StrictMcpConfig, AllowDangerouslySkipPermissions          bool
 								PersistSession, PromptSuggestions, AgentProgressSummaries *bool
-								Settings                                                  struct{ AutoMemoryEnabled, AutoDreamEnabled, DisableAllHooks bool }
+								Settings                                                  struct {
+									AutoMemoryEnabled, AutoDreamEnabled, DisableAllHooks bool
+									Env                                                  map[string]string
+								}
 							}
 						}
 					}
@@ -178,6 +181,12 @@ func TestProviderPassesCapturedInstructionsAndOwnedMCPOnNewAndLoad(t *testing.T)
 						t.Fatal("Claude session did not receive the expected team tool scope")
 					}
 					o := meta.ClaudeCode.Options
+					if o.Settings.Env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] != "1" {
+						t.Fatal("Claude Bot still advertises Bash background work that cannot survive session cleanup")
+					}
+					if !strings.Contains(meta.SystemPrompt.Append, "run_in_background") || !strings.Contains(meta.SystemPrompt.Append, "clawdline callback") {
+						t.Fatal("Claude Bot must know how to replace a refused background call")
+					}
 					for _, value := range []*bool{o.PersistSession, o.PromptSuggestions, o.AgentProgressSummaries} {
 						if value == nil || *value {
 							t.Fatal("native persistence or background models enabled")
