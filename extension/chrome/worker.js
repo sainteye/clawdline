@@ -400,14 +400,16 @@ async function evaluate(tabId, fn, ...args) {
   return r.result.value
 }
 
-// An isolated world in the tab's main frame, made for one probe, or
-// undefined when the frame cannot be read. The world carries no name.
-async function probeWorld(tabId) {
-  try {
-    const { frameTree } = await cdp(tabId, "Page.getFrameTree")
-    const { executionContextId } = await cdp(tabId, "Page.createIsolatedWorld", { frameId: frameTree.frame.id })
-    return executionContextId
-  } catch { return undefined }
+// The extension's isolated world in the tab's main frame. Chrome returns the
+// same context for the same name in one document, so repeated probes reuse
+// one world instead of allocating a new one each time. The name is never
+// visible to the page and does not name the product.
+const ISOLATED_WORLD = "isolated"
+
+async function isolatedWorld(tabId) {
+  const { frameTree } = await cdp(tabId, "Page.getFrameTree")
+  const { executionContextId } = await cdp(tabId, "Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: ISOLATED_WORLD })
+  return executionContextId
 }
 
 async function evaluateIn(tabId, contextId, fn) {
@@ -434,21 +436,28 @@ async function inputScale(tabId) {
   const turn = probeTurn.get(tabId) || 0
   probeTurn.set(tabId, 1 - turn)
   const [px, py] = PROBES[turn]
-  // The probe runs in a fresh isolated world: it shares the page's DOM events
-  // but not its globals, so the page can neither see nor trap the listener.
-  const world = await probeWorld(tabId)
-  if (world === undefined) return [1, 1]
-  await evaluateIn(tabId, world, () => {
-    const w = window
-    w.seen = null
-    w.probe = (e) => { w.seen = [e.clientX, e.clientY]; removeEventListener("mousemove", w.probe, true) }
-    addEventListener("mousemove", w.probe, true)
-  })
-  await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py, button: "none" })
-  const seen = await evaluateIn(tabId, world, () => {
-    removeEventListener("mousemove", window.probe, true)
-    return window.seen
-  })
+  // The probe runs in the extension's isolated world: it shares the page's
+  // DOM events but not its globals, so the page can neither see nor trap the
+  // listener. A navigation between the two steps discards the world and
+  // leaves the identity mapping, as before measuring.
+  let seen
+  try {
+    const world = await isolatedWorld(tabId)
+    await evaluateIn(tabId, world, () => {
+      const w = window
+      if (w.probe) removeEventListener("mousemove", w.probe, true)
+      w.seen = null
+      w.probe = (e) => { w.seen = [e.clientX, e.clientY]; removeEventListener("mousemove", w.probe, true); w.probe = null }
+      addEventListener("mousemove", w.probe, true)
+    })
+    await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py, button: "none" })
+    seen = await evaluateIn(tabId, world, () => {
+      const w = window, seen = w.seen
+      if (w.probe) removeEventListener("mousemove", w.probe, true)
+      w.probe = null; w.seen = null
+      return seen
+    })
+  } catch { return [1, 1] }
   // A page that swallowed the probe, or a probe outside the fitted picture,
   // leaves the identity mapping: the same behaviour as before measuring.
   if (!Array.isArray(seen)) return [1, 1]

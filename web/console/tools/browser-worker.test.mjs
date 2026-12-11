@@ -85,10 +85,13 @@ test("the phone-layout input probe leaves nothing in the page's own world", asyn
         calls.push({method, params})
         if (method === "Page.getFrameTree") return {frameTree:{frame:{id:"main"}}}
         if (method === "Page.createIsolatedWorld") return {executionContextId: 77}
-        if (method === "Runtime.evaluate") return {result:{value:[74, 82]}}
+        if (method === "Input.dispatchMouseEvent") moved = true
+        // The page sees the probe only after the mouse actually moved.
+        if (method === "Runtime.evaluate") return {result:{value: moved ? [74, 82] : null}}
         return {}
       } },
   }
+  let moved = false
   const worker = runWorkerVM(vmWorkerSource + "\n;({inputScale, layouts})",
     {...page, chrome, navigator:{userAgent:"test"}, setTimeout, clearTimeout})
   worker.layouts.set(1, "390x720-mobile")
@@ -100,8 +103,34 @@ test("the phone-layout input probe leaves nothing in the page's own world", asyn
     assert.equal(params.contextId, 77, "the probe must run in its isolated world, not the page's")
     assert.doesNotMatch(params.expression, /clawdline/i)
   }
-  for (const {params} of calls.filter(c => c.method === "Page.createIsolatedWorld"))
+  const worlds = calls.filter(c => c.method === "Page.createIsolatedWorld")
+  for (const {params} of worlds) {
     assert.doesNotMatch(JSON.stringify(params), /clawdline/i)
+    // A named world is reused within a document; an unnamed one is new each time.
+    assert.ok(params.worldName, "the probe world must be named so Chrome reuses it")
+  }
+})
+
+test("a navigation during the input probe leaves the identity mapping", async () => {
+  const listener = { addListener() {} }
+  let evaluations = 0
+  const chrome = {
+    storage: { session: { set: async () => {} } },
+    runtime: { getManifest: () => ({version:"test"}), onMessage: listener,
+      connectNative: () => ({ onMessage: listener, onDisconnect: listener, postMessage() {} }) },
+    tabs: {get: async () => ({url:"https://example.test/"}), onRemoved: listener},
+    debugger: {attach: async () => {}, onDetach: listener,
+      sendCommand: async (_source, method) => {
+        if (method === "Page.getFrameTree") return {frameTree:{frame:{id:"main"}}}
+        if (method === "Page.createIsolatedWorld") return {executionContextId: 77}
+        if (method === "Runtime.evaluate" && ++evaluations === 2) throw new Error("Cannot find context with specified id")
+        return {result:{value:null}}
+      } },
+  }
+  const worker = runWorkerVM(vmWorkerSource + "\n;({inputScale, layouts})",
+    {...page, chrome, navigator:{userAgent:"test"}, setTimeout, clearTimeout})
+  worker.layouts.set(1, "390x720-mobile")
+  assert.deepEqual([...await worker.inputScale(1)], [1, 1])
 })
 
 test("a first scoped tab closes if saving the agent window and tab fails", async () => {
