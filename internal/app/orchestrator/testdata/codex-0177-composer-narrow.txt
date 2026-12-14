@@ -1,0 +1,30 @@
+
+  >_ OpenAI Codex (v0.177.4)
+     ~/code/example/worktrees/sample-repo-task
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────
+  GPT-6.2-Astra xhigh · ~/code/example/worktrees/sample-repo-task/checkout/sub
+  dir · sample-repo · clawdline/task/sample · Approve for me · Context 0% used ·
+  weekly 98% left · 01a275b2-0000-7000-8000-000000000000
+  ← for agents · ? for shortcuts                       ⚠ 1 warning · f2 to view

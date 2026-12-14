@@ -36,6 +36,17 @@ func Choosing(screen string, assistant session.Assistant) bool {
 	return caret && !furnished
 }
 
+// UnfurnishedPlaceholder is a screen whose lowest caret holds the CLI's own
+// empty-composer hint, `› Ask Codex to do anything`, but whose furniture this
+// reading did not find. No chooser highlights that sentence: it is a composer
+// drawn in a layout this reading does not know yet. Calling it a dialog left
+// every Codex 0.177.4 child in `waiting_for_person` with nobody to answer
+// anything, so the briefing reports it instead and gives up in bounded time.
+func UnfurnishedPlaceholder(screen string, assistant session.Assistant) bool {
+	caret, furnished, line := ReadComposerDetails(screen, assistant)
+	return caret && !furnished && hasAnyPrefix(ComposerText(line), composerPlaceholders)
+}
+
 // ReadComposer finds the lowest caret on the screen and says whether the
 // assistant's own furniture is under it. No caret at all is a session still
 // drawing itself: neither answer is yes, because typing at it drops the bytes
@@ -214,7 +225,7 @@ const cursorGlyphs = " \t│┃▏▎▍▌▋▊▉█▁▂▃▄▅▆▇_"
 // other way answers a dialog.
 func furnitureUnder(lines []string, caret, bottom int, assistant session.Assistant) bool {
 	if assistant == session.AssistantCodex {
-		return statusUnder(lines, caret, bottom)
+		return codexFramed(lines, caret) || statusUnder(lines, caret, bottom)
 	}
 	return frameUnder(lines, caret)
 }
@@ -230,6 +241,35 @@ func frameUnder(lines []string, caret int) bool {
 	}
 	return false
 }
+
+// codexFramed is the composer codex-cli 0.177 draws: a rule directly above the
+// input line and another under it, with the line's own wrapped rows between and
+// no other caret. Captured on 2026-12-15 from 0.177.4, its status bar sits under
+// the lower rule and wraps over three rows in the eighty columns tmux gives a
+// new session, with a hint row under that, so the bar is six rows below the
+// caret and statusUnder's four rows of slack never reach it. Every Codex
+// dispatch on this machine waited out its briefing there with the empty
+// composer on screen. None of the 0.177.4 choosers (folder trust, model
+// picker) puts its highlighted row directly under a rule. The caret is Codex's
+// own `›`: Claude Code frames its composer the same way, behind `❯`.
+func codexFramed(lines []string, caret int) bool {
+	if caret < 1 || !isRule(lines[caret-1]) || !strings.HasPrefix(strings.TrimSpace(lines[caret]), "›") {
+		return false
+	}
+	for j := caret + 1; j < len(lines) && j <= caret+codexComposerRows; j++ {
+		if HasCaret(lines[j]) {
+			return false
+		}
+		if isRule(lines[j]) {
+			return true
+		}
+	}
+	return false
+}
+
+// codexComposerRows is how many wrapped rows of a draft are looked through for
+// the rule that closes a 0.177 composer.
+const codexComposerRows = 8
 
 // statusUnder is Codex's composer: the status bar under the input line, which
 // is the lowest thing Codex draws and belongs to the composer alone. Captured
@@ -249,7 +289,21 @@ func statusUnder(lines []string, caret, bottom int) bool {
 			bottom--
 		}
 	}
-	return bottom > caret && bottom <= caret+4 && IsStatusBar(lines[bottom])
+	return bottom > caret && bottom <= caret+4 && IsStatusBar(lines[bottom]) && !keyHintRow(lines[bottom])
+}
+
+// keyHintRow is the footer a Codex chooser draws under its choices:
+// `enter continue · esc back · ⌃c quit` under 0.177.4's folder-trust question.
+// It is divided by middle dots like the status bar, and read as one it made
+// that dialog ready to be typed at, with "Trust and continue" highlighted.
+func keyHintRow(line string) bool {
+	first := strings.TrimSpace(strings.SplitN(line, " · ", 2)[0])
+	for _, key := range []string{"enter ", "esc ", "⌃", "ctrl+", "press "} {
+		if strings.HasPrefix(strings.ToLower(first), key) {
+			return true
+		}
+	}
+	return false
 }
 
 // IsStatusBar is a row of fields divided by a middle dot — model, directory,
