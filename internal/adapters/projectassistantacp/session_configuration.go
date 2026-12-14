@@ -176,7 +176,11 @@ func systemPrompt(q app.OpenRequest) string {
 	}
 	callback := "Use clawdline callback for long local commands in any existing directory. End the turn after acceptance; the result returns to this chat. "
 	if q.Bot.Agent == pa.ClaudeCode {
-		callback = "Bash rejects run_in_background because native background tasks stop at turn close. " + callback
+		// Claude Code validates the schema before any hook, so its own error
+		// text reaches the model; this says what that error means.
+		callback = "Bash has no run_in_background: background tasks end with the turn. " +
+			"\"An unexpected parameter `run_in_background` was provided\" means nothing ran: rerun short commands without run_in_background; " +
+			"start long ones in any directory with `clawdline callback --title \"<short title>\" -- <command>`. End the turn once accepted; the result returns to this chat. "
 	}
 	lines := []string{"Agent profile:"}
 	if name != "" {

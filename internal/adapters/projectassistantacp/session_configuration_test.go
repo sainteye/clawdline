@@ -184,8 +184,13 @@ func TestProviderPassesCapturedInstructionsAndOwnedMCPOnNewAndLoad(t *testing.T)
 					if o.Settings.Env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] != "1" {
 						t.Fatal("Claude Bot still advertises Bash background work that cannot survive session cleanup")
 					}
-					if !strings.Contains(meta.SystemPrompt.Append, "run_in_background") || !strings.Contains(meta.SystemPrompt.Append, "clawdline callback") {
-						t.Fatal("Claude Bot must know how to replace a refused background call")
+					// Claude Code checks the schema before any hook runs, so
+					// its own validation error is what the model receives; the
+					// prompt must say what that error means and what to do.
+					for _, want := range []string{"An unexpected parameter `run_in_background` was provided", "nothing ran", `clawdline callback --title "<short title>" -- <command>`, "without run_in_background"} {
+						if !strings.Contains(meta.SystemPrompt.Append, want) {
+							t.Fatalf("Claude Bot cannot replace a refused background call: prompt lacks %q", want)
+						}
 					}
 					for _, value := range []*bool{o.PersistSession, o.PromptSuggestions, o.AgentProgressSummaries} {
 						if value == nil || *value {
