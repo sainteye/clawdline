@@ -74,6 +74,15 @@ func TestTheTwoCLIsDrawTheirOwnComposer(t *testing.T) {
 			"Codex asking whether to trust the directory, before it has drawn anything else"},
 		{"codex-picker", session.AssistantCodex, false, true,
 			"Codex's own model picker, which it draws where the composer was"},
+		{"codex-0177-composer-narrow", session.AssistantCodex, true, false,
+			"a codex-cli 0.177.4 composer between its two rules, its status bar wrapped over three rows " +
+				"in eighty columns with the startup-warning footer under it"},
+		{"codex-0177-draft-narrow", session.AssistantCodex, true, false,
+			"the same 0.177.4 composer holding a draft that wraps onto a second row"},
+		{"codex-0177-trust", session.AssistantCodex, false, true,
+			"codex-cli 0.177.4 asking whether to trust the folder"},
+		{"codex-0177-picker", session.AssistantCodex, false, true,
+			"codex-cli 0.177.4's model picker"},
 	} {
 		s := screen(t, c.screen)
 		if got := dispatchsvc.ComposerReady(s, c.assistant); got != c.ready {

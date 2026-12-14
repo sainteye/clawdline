@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -150,6 +151,62 @@ func TestAChildThatDrewNoInputLineSaysSo(t *testing.T) {
 	}
 	if !strings.Contains(out.Record.SpawnError, "no input line Codex draws") {
 		t.Fatalf("the record does not say what was looked for: %q", out.Record.SpawnError)
+	}
+}
+
+// codex-cli 0.177.4 draws its composer between two rules and wraps its status
+// bar under them, and every Codex child dispatched on 2026-12-15 sat at that
+// empty composer, recorded as a dialog left for a person. The first case is
+// that screen briefed once; the second is the same composer in a layout no
+// reading knows, which must fail in bounded time with the reason instead of
+// waiting for a person who has nothing to answer.
+func TestACodex0177ComposerIsBriefedNotLeftForAPerson(t *testing.T) {
+	known := screen(t, "codex-0177-composer-narrow")
+	unknown := strings.Replace(known, strings.Repeat("─", 80)+"\n› Ask", "› Ask", 1)
+	if unknown == known {
+		t.Fatal("the fixture lost the rule above its composer")
+	}
+	for i, c := range []struct {
+		name, screen string
+		briefed      bool
+	}{
+		{"the 0.177.4 composer", known, true},
+		{"an unrecognized layout around the same empty composer", unknown, false},
+	} {
+		b, ctx := newTestBroker(t)
+		b.Ledger.Clock = steppingClock(time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC), 50*time.Second)
+		b.Host.Launcher = &recordingLauncher{pane: "%83"}
+		keys := &typedKeys{}
+		termIO(b).OnType = keys.Type
+		b.Host.Live = func(context.Context) []session.Session {
+			return []session.Session{
+				{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
+				{ID: "%83", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
+			}
+		}
+		termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return c.screen, id == "%83" }
+		id := fmt.Sprintf("c9000177-0000-4000-8000-00000000000%d", i)
+		writeBrief(t, b, id, b.Ledger.Dir, map[string]any{"assistant": "codex"})
+		out, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := out.Record
+		if !r.AwaitingDialogSince.IsZero() {
+			t.Errorf("%s: recorded as a dialog left for a person", c.name)
+		}
+		if c.briefed {
+			if n := keys.count("%83"); n != 1 || r.State != model.StateSpawning || r.Unbriefed || r.SpawnError != "" {
+				t.Errorf("%s: typed %d lines, state %q unbriefed %v error %q; want briefed once",
+					c.name, n, r.State, r.Unbriefed, r.SpawnError)
+			}
+			continue
+		}
+		if keys.count("%83") != 0 || r.State != model.StateSpawnFailed || !r.Unbriefed ||
+			!strings.Contains(r.SpawnError, "does not recognize") {
+			t.Errorf("%s: state %q unbriefed %v error %q; want spawn_failed saying the layout was not recognized",
+				c.name, r.State, r.Unbriefed, r.SpawnError)
+		}
 	}
 }
 

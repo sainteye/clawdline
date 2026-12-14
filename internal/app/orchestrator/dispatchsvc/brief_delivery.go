@@ -135,6 +135,10 @@ func (b *Service) ComposerReady(ctx context.Context, terminalID, assistant strin
 			"dialog was not known")
 	}
 	which := session.Assistant(assistant)
+	if brokerstate.UnfurnishedPlaceholder(screen, which) {
+		return false, fmt.Errorf("the child's screen showed %s's empty input line in a layout this "+
+			"version of Clawdline does not recognize, so the briefing was not typed", assistantName(assistant))
+	}
 	if brokerstate.Choosing(screen, which) {
 		return false, ErrShowingDialog
 	}
