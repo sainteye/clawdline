@@ -250,9 +250,10 @@ func frameUnder(lines []string, caret int) bool {
 // caret and statusUnder's four rows of slack never reach it. Every Codex
 // dispatch on this machine waited out its briefing there with the empty
 // composer on screen. None of the 0.177.4 choosers (folder trust, model
-// picker) puts its highlighted row directly under a rule.
+// picker) puts its highlighted row directly under a rule. The caret is Codex's
+// own `›`: Claude Code frames its composer the same way, behind `❯`.
 func codexFramed(lines []string, caret int) bool {
-	if caret < 1 || !isRule(lines[caret-1]) {
+	if caret < 1 || !isRule(lines[caret-1]) || !strings.HasPrefix(strings.TrimSpace(lines[caret]), "›") {
 		return false
 	}
 	for j := caret + 1; j < len(lines) && j <= caret+codexComposerRows; j++ {
