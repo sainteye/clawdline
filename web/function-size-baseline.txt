@@ -6,7 +6,7 @@ web/console/src/App.tsx	App	409	112
 web/console/src/Sessions.tsx	SessionsPage	115	55
 web/console/src/bar/Bar.tsx	Bar	261	71
 web/console/src/cloud/CloudGate.tsx	CloudGate	647	139
-web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	334	114
+web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	334	113
 web/console/src/cloud/PairPanel.tsx	PairPanel	316	130
 web/console/src/cloud/admin/AdminGate.tsx	AdminGate	105	52
 web/console/src/cloud/admin/health/fixture.ts	fixtureAnswer	65	48
@@ -67,7 +67,7 @@ web/console/src/session/BrowserPanel.tsx	BrowserPanel	251	101
 web/console/src/session/BrowserViewport.tsx	BrowserViewport	138	34
 web/console/src/session/Composer.tsx	Composer	508	145
 web/console/src/session/Detail.tsx	Detail	173	61
-web/console/src/session/Detail.tsx	Tools	166	45
+web/console/src/session/Detail.tsx	Tools	153	41
 web/console/src/session/ImageMarkup.tsx	ImageMarkup	203	36
 web/console/src/session/Interventions.tsx	useInterventions	298	83
 web/console/src/session/SessionBoards.tsx	BoardMessages	144	31

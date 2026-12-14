@@ -248,7 +248,7 @@ export function projectSessionWorkState(
   sessions: readonly { readonly id?: string }[] | null | undefined,
 ): WorkStateProjection {
   const s = rawSession || {}
-  if (s.provider_block === "model_capacity") return { state: "waiting_you", failedClosed: false }
+  if (s.provider_block === "model_capacity" || s.provider_block === "sign_in_required") return { state: "waiting_you", failedClosed: false }
   if (s.state === "waiting") return { state: "waiting_you", failedClosed: false }
   if (s.state === "working") return { state: "working", failedClosed: false }
   const coordination = s.coordination || {}
