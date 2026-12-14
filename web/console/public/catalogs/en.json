@@ -13438,6 +13438,7 @@
   "projectAssistants.engineLimitReset": "Reset time {time}",
   "projectAssistants.engineLimitPartial": "Some work may already have run. Check it before sending the request again.",
   "projectAssistants.routineRestartInterrupted": "A restart interrupted the scheduled task. Its result could not be confirmed.",
+  "projectAssistants.commandLog": "Open command log",
   "projectFiles.antigravityInstructions": "Antigravity instructions",
   "projectFiles.applicability": "File applicability; Session context may differ.",
   "projectFiles.sharedInstructions": "Shared instructions",

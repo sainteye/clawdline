@@ -338,7 +338,7 @@ func (h *Host) makeService(ctx context.Context) error {
 			return err
 		}
 	}
-	svcOpts := app.ServiceOptions{NetworkAccount: h.networkAccount, NetworkSettings: st, NetworkCapabilities: h.o.Network.Capabilities, Extensions: h.o.Extensions, LoginProfiles: profiles, ProjectMemory: h.o.ProjectMemory.ProjectMemory, Configuration: h.configuration, Groups: groups, Rooms: rooms, Repository: st, Dreams: featurestore.NewDreamStore(st), Handoffs: featurestore.NewHandoffStore(st), ReadViews: views, ReadViewByteLimit: h.o.ReadViewByteLimit, Memory: st, Events: st, Runtime: runtimeFacade{h}, Projects: h.o.Projects, Rules: h.o.Rules, SourceRules: hostSourceRules{h}, DevServers: hostDevServers{h}, Commands: newTranscriptCommands(), Deleter: hostBotDeleter{h}, SecretHandoffs: h.o.SecretHandoffs, Authorize: h.human, Clock: h.o.Clock, ID: h.o.ID}
+	svcOpts := app.ServiceOptions{NetworkAccount: h.networkAccount, NetworkSettings: st, NetworkCapabilities: h.o.Network.Capabilities, Extensions: h.o.Extensions, LoginProfiles: profiles, ProjectMemory: h.o.ProjectMemory.ProjectMemory, Configuration: h.configuration, Groups: groups, Rooms: rooms, Repository: st, Dreams: featurestore.NewDreamStore(st), Handoffs: featurestore.NewHandoffStore(st), ReadViews: views, ReadViewByteLimit: h.o.ReadViewByteLimit, Memory: st, Events: st, Runtime: runtimeFacade{h}, Projects: h.o.Projects, Rules: h.o.Rules, SourceRules: hostSourceRules{h}, DevServers: hostDevServers{h}, Commands: newTranscriptCommands(profiles), Deleter: hostBotDeleter{h}, SecretHandoffs: h.o.SecretHandoffs, Authorize: h.human, Clock: h.o.Clock, ID: h.o.ID}
 	s, err := app.NewService(svcOpts)
 	if err != nil {
 		if profiles != nil {

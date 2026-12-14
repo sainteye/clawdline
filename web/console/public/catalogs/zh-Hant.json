@@ -13438,6 +13438,7 @@
   "projectAssistants.engineLimitReset": "重設時間 {time}",
   "projectAssistants.engineLimitPartial": "部分工作可能已執行，重送前請先確認。",
   "projectAssistants.routineRestartInterrupted": "排程因 Clawdline 重啟中斷，執行結果未確認。",
+  "projectAssistants.commandLog": "開啟指令紀錄",
   "projectFiles.antigravityInstructions": "Antigravity 規則",
   "projectFiles.applicability": "檔案適用範圍；Session 實際脈絡可能不同。",
   "projectFiles.sharedInstructions": "共用規則",

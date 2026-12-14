@@ -1233,7 +1233,10 @@ type ProjectAssistantNetworkSettingsView struct {
 type ProjectAssistantNoticeRef struct {
 	// For cleanup_released: degraded when the bounded re-checks ran out, person when
 	// the person released the Bot.
-	Cause               string                      `json:"cause,omitempty"`
+	Cause string `json:"cause,omitempty"`
+
+	// Native command identity on a background command notice.
+	CommandID           string                      `json:"command_id,omitempty"`
 	FailureCode         string                      `json:"failure_code,omitempty"`
 	FailureField        string                      `json:"failure_field,omitempty"`
 	Key                 string                      `json:"key"`

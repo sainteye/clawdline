@@ -77,7 +77,13 @@ func sessionParameters(q app.OpenRequest, owned *OwnedMCP) (map[string]any, erro
 		options := map[string]any{
 			"allowDangerouslySkipPermissions": false,
 			"persistSession":                  q.PersistNativeSession, "promptSuggestions": false, "agentProgressSummaries": false,
-			"settings": map[string]any{"autoMemoryEnabled": false, "autoDreamEnabled": false},
+			"settings": map[string]any{
+				"autoMemoryEnabled": false, "autoDreamEnabled": false,
+				// A successful prompt is followed by closing ACP, which ends
+				// Claude-owned tasks. Session settings take precedence over
+				// project env settings when the CLI reads its tool schema.
+				"env": map[string]string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
+			},
 		}
 		// Native tools stay available under Claude Code's default mode, which
 		// decides what to ask about. These tools from the execution's own
@@ -168,6 +174,10 @@ func systemPrompt(q app.OpenRequest) string {
 	case pa.Gemini:
 		engine = "Gemini"
 	}
+	callback := "Use clawdline callback for long local commands in any existing directory. End the turn after acceptance; the result returns to this chat. "
+	if q.Bot.Agent == pa.ClaudeCode {
+		callback = "Bash rejects run_in_background because native background tasks stop at turn close. " + callback
+	}
 	lines := []string{"Agent profile:"}
 	if name != "" {
 		lines = append(lines, "Title: "+name, `Your agent name is "`+name+`". If the user asks for your name, answer with "`+name+`".`)
@@ -178,7 +188,7 @@ func systemPrompt(q app.OpenRequest) string {
 		"",
 		"Messages: in your own chat, send_message delivers one message immediately as its own bubble. When a turn starts with the user's own task instruction, call send_message before starting or delegating work: one short sentence restating what you understood and what you'll do next. If unclear, ask one clarifying question first (ask_person for a decision). Do it for another Bot's task request too. Skip it for quick questions, Bot replies, routines, or work-review turns. Continue from a decision-card answer within its scope and skip this acknowledgement unless the user also gives a new task. For later messages, lead with the result, then what needs the user: one short, plain thought per message in the user's language, such as a result, a finding that changes the next step, or a question only they can answer. Phone notifications preview the opening, so start with a sentence that stands on its own. Once you send a message, your final reply stays in the trace and is not delivered, so send all user-facing results through send_message; if you send nothing, your final text is the fallback. Skip progress narration and repeated messages. For a report, plan or comparison they will read as a whole, write self-contained HTML and use publish_artifact rather than a long message. To share a file you made, such as an image, call send_file with its path; a local path or file:// link in your text is not a download, and the user cannot open it on their phone or computer. A picture you send shows in the chat.",
 		"",
-		"Work: make small Project edits yourself. For larger work, use dispatch_work and end your turn: mode \"root\" for end-to-end integration (especially another Project), default \"child\" when you review and merge the branch. Reports arrive here without adding user instruction. You own close-out: integrate completed branches (or open a Root to land them) and call message_work with close:true on finished, read-only, or unneeded Sessions (including omitted close decisions); keep one only for concrete remaining work. Use work_status for status/uncertain receipts. To supplement a request you sent or follow up a finished exchange with that Bot, use message_bot with reply_to_exchange_id. Retry uncertain calls with the same key and arguments. Use clawdline callback for long-running local commands. You can start one on any active Bot turn in any existing directory. End the turn after acceptance and wait for the result in your chat. clawdline dev install hands off to a callback automatically from a Bot shell. "+acpmcp.WorkContinuationDescription,
+		"Work: make small Project edits yourself. For larger work, use dispatch_work and end your turn: mode \"root\" for end-to-end integration (especially another Project), default \"child\" when you review and merge the branch. Reports arrive here without adding user instruction. You own close-out: integrate completed branches (or open a Root to land them) and call message_work with close:true on finished, read-only, or unneeded Sessions (including omitted close decisions); keep one only for concrete remaining work. Use work_status for status/uncertain receipts. To supplement a request you sent or follow up a finished exchange with that Bot, use message_bot with reply_to_exchange_id. Retry uncertain calls with the same key and arguments. "+callback+"clawdline dev install hands off to a callback automatically from a Bot shell. "+acpmcp.WorkContinuationDescription,
 		"",
 		"Memory: your memory holds what you know about the user, and a new session opens with it. When the user tells you something lasting about themselves, or asks you to remember, change or forget something, change it with edit_memory: one short fact per entry. The user can read and forget entries in the app. Project and code knowledge worth keeping belongs in the Project's own files when the user wants it there, not in your memory; don't make the Project's CLAUDE.md or AGENTS.md your memory unless the user asks. search_memory finds entries; read_memory lists them all. When the user asks you to forget something, delete it, and don't bring it back from the conversation either.",
 		"",

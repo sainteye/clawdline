@@ -161,6 +161,10 @@ func tailData(path string, limit int64) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	defer f.Close()
+	return tailFile(f, limit)
+}
+
+func tailFile(f *os.File, limit int64) ([]byte, bool, error) {
 	size, err := f.Seek(0, io.SeekEnd)
 	if err != nil {
 		return nil, false, err
@@ -182,6 +186,72 @@ func tailData(path string, limit int64) ([]byte, bool, error) {
 		}
 	}
 	return data, start == 0, nil
+}
+
+// Check the identity of every opened component before using it. The root
+// holds the checked parent across each open and forbids an escape through it.
+func openVerifiedNativeDirectory(base string, parts []string, invalid error) (*os.Root, error) {
+	current, err := os.OpenRoot(base)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range parts {
+		if name == "" || name == "." || name == ".." {
+			current.Close()
+			return nil, invalid
+		}
+		before, err := current.Lstat(name)
+		if err != nil {
+			current.Close()
+			return nil, err
+		}
+		if !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
+			current.Close()
+			return nil, invalid
+		}
+		next, err := current.OpenRoot(name)
+		if err != nil {
+			current.Close()
+			return nil, err
+		}
+		after, err := next.Stat(".")
+		current.Close()
+		if err != nil || !os.SameFile(before, after) {
+			next.Close()
+			return nil, invalid
+		}
+		current = next
+	}
+	return current, nil
+}
+
+func openVerifiedNativeFile(base string, parts []string, invalid, notRegular error) (*os.File, os.FileInfo, error) {
+	if len(parts) == 0 {
+		return nil, nil, invalid
+	}
+	root, err := openVerifiedNativeDirectory(base, parts[:len(parts)-1], invalid)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	name := parts[len(parts)-1]
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil, notRegular
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	after, err := f.Stat()
+	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
+		f.Close()
+		return nil, nil, invalid
+	}
+	return f, after, nil
 }
 
 // reversedLines calls fn on each line of data from the last to the first,

@@ -387,29 +387,8 @@ func openAntigravityRecord(path string) (*os.File, error) {
 		return nil, antigravityError("path_invalid")
 	}
 	home := filepath.FromSlash(strings.Join(parts[:len(parts)-7], "/"))
-	current, err := openAntigravityDirectory(home, parts[len(parts)-7:len(parts)-1])
-	if err != nil {
-		return nil, err
-	}
-	defer current.Close()
-	name := parts[len(parts)-1]
-	before, err := current.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !before.Mode().IsRegular() {
-		return nil, antigravityError("not_regular")
-	}
-	f, err := current.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	after, err := f.Stat()
-	if err != nil || !os.SameFile(before, after) || !after.Mode().IsRegular() {
-		f.Close()
-		return nil, antigravityError("path_invalid")
-	}
-	return f, nil
+	f, _, err := openVerifiedNativeFile(home, parts[len(parts)-7:], antigravityError("path_invalid"), antigravityError("not_regular"))
+	return f, err
 }
 
 // OpenAntigravityBrain opens only the known native history parent. The
@@ -428,48 +407,13 @@ func OpenAntigravityBrain(home string) (*os.File, error) {
 	if err != nil {
 		return nil, antigravityError("path_invalid")
 	}
-	root, err := openAntigravityDirectory(base, strings.Split(rel, string(filepath.Separator)))
+	root, err := openVerifiedNativeDirectory(base, strings.Split(rel, string(filepath.Separator)), antigravityError("path_invalid"))
 	if err != nil {
 		return nil, recordError(err)
 	}
 	defer root.Close()
 	f, err := root.Open(".")
 	return f, recordError(err)
-}
-
-func openAntigravityDirectory(home string, parts []string) (*os.Root, error) {
-	current, err := os.OpenRoot(home)
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range parts {
-		if name == "" || name == "." || name == ".." {
-			current.Close()
-			return nil, antigravityError("path_invalid")
-		}
-		before, err := current.Lstat(name)
-		if err != nil {
-			current.Close()
-			return nil, err
-		}
-		if !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
-			current.Close()
-			return nil, antigravityError("path_invalid")
-		}
-		next, err := current.OpenRoot(name)
-		if err != nil {
-			current.Close()
-			return nil, err
-		}
-		after, err := next.Stat(".")
-		current.Close()
-		if err != nil || !os.SameFile(before, after) {
-			next.Close()
-			return nil, antigravityError("path_invalid")
-		}
-		current = next
-	}
-	return current, nil
 }
 
 func antigravityNativePath(path string) bool {

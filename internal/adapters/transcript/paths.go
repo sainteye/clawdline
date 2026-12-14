@@ -11,8 +11,13 @@ import (
 // ClaudePath is where Claude Code keeps one conversation's record.
 // Older records can still be in the unshortened directory after an upgrade.
 func ClaudePath(home, cwd, conversationID string) string {
+	return ClaudePathInConfig(ClaudeConfigDir(home), cwd, conversationID)
+}
+
+// ClaudePathInConfig resolves a conversation within an already selected Claude configuration.
+func ClaudePathInConfig(configDir, cwd, conversationID string) string {
 	current, legacy := ClaudeProjectSlugs(cwd)
-	base := filepath.Join(ClaudeConfigDir(home), "projects")
+	base := filepath.Join(configDir, "projects")
 	name := conversationID + ".jsonl"
 	path := filepath.Join(base, current, name)
 	if current != legacy {

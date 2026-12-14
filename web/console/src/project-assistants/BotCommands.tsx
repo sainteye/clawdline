@@ -51,21 +51,44 @@ export function BotCommands({ source, bot, active, w }: {
           </button>
         </div>
       })}
-      {opened && chat && createPortal(<BotCommandPanel source={source} bot={bot} shell={opened} onClose={() => setOpened(null)} w={w}/>, chat)}
+      {opened && chat && createPortal(<BotCommandPanel source={source} botKey={bot.key} shell={opened} onClose={() => setOpened(null)} w={w}/>, chat)}
   </div>
 }
 
 /** One opened command's output over the Bot's chat, where its browser panel sits. */
-export function BotCommandPanel({ source, bot, shell, onClose, w }: {
+export function BotCommandPanel({ source, botKey, shell, onClose, w }: {
   source: SourceClient
-  bot: W.ProjectAssistantBot
+  botKey: W.ProjectAssistantBotKey
   shell: W.SessionShell
-  onClose: () => void
+  onClose: (restore: boolean) => void
   w: Words
 }) {
-  const subject = JSON.stringify([source.authorizationRevision, bot.key.machine_id, bot.key.bot_id])
+  const subject = JSON.stringify([source.authorizationRevision, botKey.machine_id, botKey.bot_id])
   return <div className="pa-browser pa-command-panel">
     <ShellPanel row={{ id: subject }} shell={shell} onClose={onClose}
-      read={id => readCommand(source, bot.key, id, w, new AbortController().signal)} />
+      read={id => readCommand(source, botKey, id, w, new AbortController().signal)} />
   </div>
+}
+
+/** The log of a stopped command is opened on demand from its owned notice. */
+export function BotCommandNoticeLog({ hidden, source, botKey, message, w }: {
+  hidden: boolean
+  source: SourceClient
+  botKey: W.ProjectAssistantBotKey
+  message: W.ProjectAssistantMessage
+  w: Words
+}) {
+  const [open, setOpen] = useState(false)
+  const opener = useRef<HTMLButtonElement>(null)
+  if (hidden || source.canCommands?.() !== true || !source.commandOutput) return null
+  const chat = opener.current?.closest("section.pa-chat-layout")
+  return <>
+    <button ref={opener} type="button" className="pa-pill" onClick={() => setOpen(true)}>{w.commandLog}</button>
+    {open && chat && createPortal(<BotCommandPanel source={source} botKey={botKey}
+      shell={{id: message.id, at: Date.parse(message.at) / 1000, what: message.notice?.command_id}}
+      onClose={restore => {
+        setOpen(false)
+        if (restore) opener.current?.focus({preventScroll: true})
+      }} w={w}/>, chat)}
+  </>
 }

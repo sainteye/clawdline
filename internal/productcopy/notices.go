@@ -45,6 +45,7 @@ var notices = map[string][9]string{
 	"bot.decision.permission":    {"{name} is waiting for your permission. Open the chat to answer.", "{name} 在等你允許，打開對話回覆。"},
 	"bot.work.delivered":         {"Work was delivered.", "工作已交付。"},
 	"bot.work.report_files":      {"Attached report files: {files} (read with {command})", "附加報告檔案：{files}（以 {command} 讀取）"},
+	"bot.command.no_exit":        {"Background command {id} has no exit code after the Bot turn ended. Log last updated at {updated}. Open the command log to check progress before retrying. Use clawdline callback for work that must outlive the turn.", "Bot 回合結束時，背景指令 {id} 沒有留下退出碼。紀錄最後更新於 {updated}。重新執行前，請先開啟指令紀錄確認進度。需要跨回合執行時，請使用 clawdline callback。"},
 	"bot.work.close_unstated":    {"Close decision: not stated (kept until dispatcher decides). The agent did not state a decision.", "關閉決策：未說明（暫時保留，待派工者決定是否關閉）。"},
 	"bot.work.close_keep":        {"Close decision: keep", "關閉決策：保留"},
 	"bot.work.close_landing":     {"Recheck on landing.", "落地時重新檢查。"},

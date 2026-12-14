@@ -2,11 +2,12 @@ package projectassistanthost
 
 import (
 	"context"
+	"path/filepath"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // transcriptCommands reads a Claude Code Bot's background commands from the
@@ -16,24 +17,52 @@ import (
 // transcript is where the resolver (transcript.Host.RecordPath) finds a
 // Claude session launched in the Bot's Project directory.
 type transcriptCommands struct {
-	records *transcript.Host
-	shells  *transcript.Shells
+	home     string
+	shells   *transcript.Shells
+	profiles interface {
+		ClaudeTranscriptRoot(context.Context, pa.Bot) (string, error)
+	}
 }
 
-func newTranscriptCommands() app.CommandReader {
+func newTranscriptCommands(profiles app.LoginProfiles) app.CommandReader {
 	records := transcript.NewHost()
 	if records.Home == "" {
 		return nil
 	}
-	return transcriptCommands{records: records, shells: records.ShellFiles()}
+	c := transcriptCommands{home: records.Home, shells: records.ShellFiles()}
+	c.profiles, _ = profiles.(interface {
+		ClaudeTranscriptRoot(context.Context, pa.Bot) (string, error)
+	})
+	return c
 }
 
-func (c transcriptCommands) path(directory, id string) string {
-	return c.records.RecordPath(session.Session{Assistant: session.AssistantClaude, ConversationID: id, CWD: directory})
+func (c transcriptCommands) path(ctx context.Context, source app.CommandSource) string {
+	binding := source.Binding
+	root := filepath.Join(c.home, ".claude")
+	if binding.LoginProfile != "" {
+		if c.profiles == nil {
+			return ""
+		}
+		var err error
+		root, err = c.profiles.ClaudeTranscriptRoot(ctx, pa.Bot{
+			Key: binding.Fence.Key, Project: binding.Fence.Project, Agent: binding.Agent, LoginProfile: binding.LoginProfile,
+		})
+		if err != nil {
+			return ""
+		}
+	}
+	return transcript.ClaudePathInConfig(root, source.Directory, binding.NativeSessionID)
 }
 
-func (c transcriptCommands) Commands(directory, id string) []app.BotCommand {
-	found := c.shells.Commands(c.path(directory, id), pa.EndedCommandWindow)
+func (c transcriptCommands) Commands(ctx context.Context, source app.CommandSource) []app.BotCommand {
+	return botCommands(c.shells.Commands(c.path(ctx, source), pa.EndedCommandWindow))
+}
+
+func (c transcriptCommands) UnfinishedCommands(ctx context.Context, source app.CommandSource, since time.Time) []app.BotCommand {
+	return botCommands(c.shells.UnfinishedCommands(c.path(ctx, source), since))
+}
+
+func botCommands(found []transcript.Command) []app.BotCommand {
 	out := make([]app.BotCommand, 0, len(found))
 	for _, f := range found {
 		out = append(out, app.BotCommand{ID: f.ID, Command: f.Command, What: f.What, Doing: f.Doing, At: f.At, Started: f.Started, Ended: f.Ended, ExitCode: f.ExitCode, Stopped: f.Stopped})
@@ -41,8 +70,8 @@ func (c transcriptCommands) Commands(directory, id string) []app.BotCommand {
 	return out
 }
 
-func (c transcriptCommands) CommandOutput(directory, id, command string, window int64) (app.BotCommandOutput, bool) {
-	path := c.path(directory, id)
+func (c transcriptCommands) CommandOutput(ctx context.Context, source app.CommandSource, command string, window int64) (app.BotCommandOutput, bool) {
+	path := c.path(ctx, source)
 	out, ok := c.shells.Output(path, command, window)
 	if !ok {
 		return app.BotCommandOutput{}, false

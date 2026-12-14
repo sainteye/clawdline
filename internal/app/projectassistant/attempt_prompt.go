@@ -17,7 +17,7 @@ func attemptPrompt(s *attemptStart, filtered pa.ContextSnapshot) (string, *Sessi
 			return "", nil, err
 		}
 	}
-	text := s.input.Text
+	text := previousCommandNotice(s, filtered.Memory) + s.input.Text
 	if s.roleChanged {
 		role := "You are now an ordinary Bot. Your previous lead role has ended."
 		if s.bot.Lead {

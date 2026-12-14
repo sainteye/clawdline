@@ -202,6 +202,22 @@ func (r *Registry) selected(ctx context.Context, b pa.Bot) (pa.LoginProfile, err
 	}
 	return p, nil
 }
+
+// ClaudeTranscriptRoot resolves the same validated slot as Acquire without
+// fetching a profile key or taking a native-process hold.
+func (r *Registry) ClaudeTranscriptRoot(ctx context.Context, b pa.Bot) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b.Agent != pa.ClaudeCode || b.LoginProfile == "" {
+		return "", fail(pa.ScopeDenied, "login_profile_agent")
+	}
+	p, err := r.selected(ctx, b)
+	if err != nil {
+		return "", err
+	}
+	return r.slot(p)
+}
+
 func (r *Registry) WithSelection(ctx context.Context, b pa.Bot, commit func() error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
