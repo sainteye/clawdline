@@ -252,6 +252,18 @@ code and attention signal, never the provider's error prose. This does not chang
 or automatically retry a provider request. Missing or out-of-tail records cannot establish a
 current block, and the existing retained-source freshness rules still apply.
 
+`provider_block: sign_in_required` is the same kind of fact for an assistant whose own error
+says its sign-in is missing or no longer valid (`internal/adapters/transcript/sign_in.go`). For
+Claude Code it is the newest main assistant record being a synthetic `isApiErrorMessage` whose
+sentence is one of Claude Code's sign-in failures (`Please run /login · API Error: 401 …`,
+`Not logged in · Please run /login`, `Failed to authenticate …`); a later real reply clears it,
+and a message the person sent afterwards does not. For Codex it is the latest `task_complete`
+error carrying Codex's own refresh-token failure. A Cloudflare 403 that also says "Please run
+/login", a generic `401 Unauthorized`, or the same sentence quoted in prose does not count. The
+console opens a sign-in guide over the Session once per failure (`session/SignInGuide.tsx`): it
+types `/login` into the Session's own CLI through the native terminal route when the prompt is
+empty, offers the sign-in address the CLI drew, and closes when the CLI says it signed in.
+
 Managed Codex versions may keep the rollout on a no-tty `codex app-server` descendant instead of
 on the foreground TUI. The same process-table snapshot supplies the parent chain and native
 subcommand; only those scoped writers join the existing batched open-file read. Other terminals,

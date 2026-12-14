@@ -98,6 +98,9 @@ type AntigravityInfo struct {
 	Usage        *Summary
 	Revision     string
 	Bytes        int64
+	// SignInRequired is the newest model step failing with Antigravity's
+	// own sign-in sentence (sign_in.go); a later model step clears it.
+	SignInRequired bool
 }
 
 // AntigravityEntry preserves the actual native identity and role fields
@@ -161,6 +164,9 @@ func (s antigravitySnapshot) info() AntigravityInfo {
 		if (row.Source == "USER_EXPLICIT" && row.Type == "USER_INPUT") ||
 			(row.Source == "MODEL" && (row.Type == "PLANNER_RESPONSE" || row.Type == "GENERIC")) {
 			out.LastActivity = row.at
+		}
+		if row.Source == "MODEL" {
+			out.SignInRequired = antigravitySignInText(row.Error)
 		}
 		if row.Source != "MODEL" || row.Type != "PLANNER_RESPONSE" {
 			continue

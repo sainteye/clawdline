@@ -167,17 +167,21 @@ func (h *Host) LastActivity(ctx context.Context, s session.Session) session.Acti
 		key := "antigravity:" + s.ConversationID
 		if h.movements != nil && identity != "" {
 			if prev, ok := h.movements.get(key); ok && prev.read && prev.identity == identity && prev.size == st.Size() && prev.mod.Equal(st.ModTime()) {
-				return session.Activity{At: prev.at, Evidence: session.EvidenceTranscript}
+				return session.Activity{At: prev.at, Evidence: session.EvidenceTranscript, ProviderBlock: prev.block}
 			}
 		}
 		info, err := ReadAntigravityInfo(path)
 		if err != nil || info.LastActivity.IsZero() {
 			return session.Activity{Reason: session.ActivityUnreadable, Detail: "the native record could not supply an activity timestamp"}
 		}
-		if h.movements != nil && identity != "" {
-			h.movements.put(key, movementReading{size: st.Size(), mod: st.ModTime(), identity: identity, at: info.LastActivity, read: true})
+		var block session.ProviderBlock
+		if info.SignInRequired {
+			block = session.ProviderBlockSignInRequired
 		}
-		return session.Activity{At: info.LastActivity, Evidence: session.EvidenceTranscript}
+		if h.movements != nil && identity != "" {
+			h.movements.put(key, movementReading{size: st.Size(), mod: st.ModTime(), identity: identity, at: info.LastActivity, read: true, block: block})
+		}
+		return session.Activity{At: info.LastActivity, Evidence: session.EvidenceTranscript, ProviderBlock: block}
 	}
 	path, why := h.recordPath(s)
 	if path == "" {
@@ -206,8 +210,11 @@ func (h *Host) LastActivity(ctx context.Context, s session.Session) session.Acti
 	data, _, _ := tailData(path, activityTail)
 	at, ok := lastTurnAt(data)
 	prev.block, prev.completed = "", time.Time{}
-	if s.Assistant == session.AssistantCodex {
+	switch s.Assistant {
+	case session.AssistantCodex:
 		prev.block, prev.completed = codexTurnStatus(data)
+	case session.AssistantClaude:
+		prev.block = claudeTurnStatus(data)
 	}
 	prev.replyAt, prev.replyEnd = h.readReplyAt(path, s.Assistant, prev)
 	prev.size, prev.mod, prev.at, prev.read = st.Size(), st.ModTime(), at, ok
@@ -325,6 +332,9 @@ func codexTurnStatus(data []byte) (session.ProviderBlock, time.Time) {
 		message, _ := failure.str("message")
 		if code == "server_overloaded" || message == "Selected model is at capacity. Please try a different model." {
 			return session.ProviderBlockModelCapacity, time.Time{}
+		}
+		if codexSignInText(message) {
+			return session.ProviderBlockSignInRequired, time.Time{}
 		}
 	}
 	return "", codexCompletionTime(row, payload)

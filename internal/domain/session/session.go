@@ -67,7 +67,12 @@ type State string
 // or flattening the terminal's own activity into an error state.
 type ProviderBlock string
 
-const ProviderBlockModelCapacity ProviderBlock = "model_capacity"
+const (
+	ProviderBlockModelCapacity ProviderBlock = "model_capacity"
+	// ProviderBlockSignInRequired is the assistant's own sentence that its
+	// sign-in is missing or no longer valid (transcript/sign_in.go).
+	ProviderBlockSignInRequired ProviderBlock = "sign_in_required"
+)
 
 const (
 	StateWorking State = "working"

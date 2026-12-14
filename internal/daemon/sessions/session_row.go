@@ -212,7 +212,7 @@ func (s *sessionCore) sessionRow(in rowInput) daemonports.SessionRowWire {
 	}
 	// A native provider refusal is actionable even when the terminal has no
 	// dialog and the broker's delivery/declaration records are unavailable.
-	if item.Activity.ProviderBlock == session.ProviderBlockModelCapacity {
+	if b := item.Activity.ProviderBlock; b == session.ProviderBlockModelCapacity || b == session.ProviderBlockSignInRequired {
 		row.WorkState = contract.WorkStateWaitingYou
 		row.WorkProvenance = contract.WorkProvenanceBroker
 		row.WorkNote, row.WorkMovedBy, row.WorkSince = "", "", 0

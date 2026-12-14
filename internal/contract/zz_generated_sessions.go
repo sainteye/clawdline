@@ -979,6 +979,8 @@ type SessionRow struct {
 	PromptSuggestion *PromptSuggestion `json:"prompt_suggestion,omitempty"`
 
 	// Current actionable provider refusal read from the native turn record.
+	// `sign_in_required` is the assistant's own sentence that its sign-in is missing
+	// or no longer valid; a generic 401 or a Cloudflare challenge is not one.
 	// Independent of terminal activity; cleared by a later native turn boundary. Not a
 	// permission menu.
 	ProviderBlock  string                `json:"provider_block,omitempty"`
