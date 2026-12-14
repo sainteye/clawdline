@@ -46,7 +46,8 @@ function reset(who = "claude", draft = "") {
 
 function terminalText(): string {
   const head = ["╭─── Claude Code ───╮", "", "> 幫我看一下這個錯誤", "⎿  " + FAILURE, "", "> 幫我看一下這個錯誤", "⎿  " + FAILURE, ""]
-  if (screen === "prompt") return [...head, RULE, "❯ " + prompt, RULE, "  ? for shortcuts"].join("\n")
+  // Claude Code 2.1.346 dims "Once fixed, resend your message" into an empty prompt after a failure.
+  if (screen === "prompt") return [...head, RULE, "❯\u00a0" + (prompt || "Once fixed, resend your message"), RULE, "  ? for shortcuts"].join("\n")
   if (screen === "typed") return [...head, RULE, "❯ " + typedText, RULE].join("\n")
   if (screen === "choose") return [" Select login method:", "", " ❯ 1. Claude account with subscription · Pro, Max, Team, or Enterprise", "   2. Anthropic Console account · API usage billing", "   3. 3rd-party platform · Amazon Bedrock, Microsoft Foundry, or Vertex AI"].join("\n")
   if (screen === "link") return [" Browser didn't open? Use the URL below to sign in:", "", " " + LINK.slice(0, 59), LINK.slice(59, 119), LINK.slice(119), "", " Paste code here if prompted > " + typedText].join("\n")
@@ -106,7 +107,12 @@ function daemon(): Server {
     if (path.startsWith("/v1/work/v2/session-todos/")) return json(res, 200, {ok:true,done:0,active:0,waiting:0,assigned_items:[],recent_items:[],direct_todos:[],open_decisions:[],truncated:false})
     if (path.startsWith("/v1/work/v2/human-interventions/")) return json(res, 200, {ok:true,rows:[],pruned_resolved:0})
     if (path === "/v1/sessions/fixture-current/native-terminal") {
-      if (req.method === "GET") return json(res, 200, { text: terminalText(), expect: revision.toString(16).padStart(64, "0") })
+      if (req.method === "GET") {
+        const text = terminalText()
+        // tmux's coloured capture: the cursor cell inverted, a placeholder dimmed, a draft plain.
+        const styled = text.replace("❯\u00a0Once fixed", "❯\u00a0\x1b[7mO\x1b[0;2mnce fixed").replace("resend your message", "resend your message\x1b[0m")
+        return json(res, 200, { text, styled, expect: revision.toString(16).padStart(64, "0") })
+      }
       let raw = ""; req.on("data", (chunk) => raw += String(chunk)); req.on("end", () => {
         const input = JSON.parse(raw)
         if (input.expect !== revision.toString(16).padStart(64, "0")) return json(res, 409, { error: "input_moved", detail: "input_moved" })

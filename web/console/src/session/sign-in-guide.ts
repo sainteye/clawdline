@@ -21,17 +21,55 @@ export function shellLoginCommand(assistant: string | undefined): string {
 
 const RULE = /^[─━-]{8,}$/
 
+// What Claude Code 2.1.346 draws dimmed in an empty prompt after a failed turn.
+const PLACEHOLDERS = ["Once fixed, resend your message"]
+
+/** The characters typed after the prompt mark: not dimmed (a placeholder) and not the inverted cursor cell. */
+function typedAfterMark(styled: string): string {
+  let dim = false, inverse = false, marked = false, typed = ""
+  for (let i = 0; i < styled.length; i++) {
+    if (styled[i] === "\x1b") {
+      const sgr = /^\x1b\[([0-9;:]*)m/.exec(styled.slice(i))
+      if (sgr) {
+        for (const code of (sgr[1] || "0").split(/[;:]/)) {
+          if (code === "" || code === "0") { dim = false; inverse = false }
+          else if (code === "2") dim = true
+          else if (code === "22") dim = false
+          else if (code === "7") inverse = true
+          else if (code === "27") inverse = false
+        }
+        i += sgr[0].length - 1
+        continue
+      }
+      const other = /^\x1b(?:\[[0-9;:?]*[ -\/]*[@-~]|.)/.exec(styled.slice(i))
+      i += (other?.[0].length ?? 1) - 1
+      continue
+    }
+    const c = styled[i]
+    if (!marked) { if (c === "❯" || c === ">") marked = true; continue }
+    if (!dim && !inverse && c.trim() && c !== "│" && c !== "┃") typed += c
+  }
+  return typed
+}
+
 /**
  * Whether the CLI's prompt is on screen and empty, so typing `/login` cannot
  * join a draft the person left there. Claude Code draws its prompt as `❯`
- * between two rules; anything after the mark is a draft and nothing is typed.
+ * between two rules; after a failed turn it shows a dimmed placeholder there,
+ * which is not a draft. With the coloured grid (tmux), only undimmed text
+ * after the mark is a draft; without it, only the known placeholder is empty.
  */
-export function promptIsEmpty(text: string): boolean {
+export function promptIsEmpty(text: string, styled?: string): boolean {
   const lines = text.split("\n").map(line => line.replace(/[│┃]/g, "").trim())
+  const coloured = styled?.split("\n")
   for (let i = lines.length - 1; i > 0; i--) {
     const line = lines[i]
     if (!/^[❯>]/.test(line) || !RULE.test(lines[i - 1])) continue
-    return line === "❯" || line === ">"
+    const rest = line.slice(1).trim()
+    if (!rest || PLACEHOLDERS.includes(rest)) return true
+    const same = coloured?.[i]
+    if (same === undefined || same.replace(/\x1b\[[0-9;:?]*[ -\/]*[@-~]/g, "").replace(/[│┃]/g, "").trim() !== line) return false
+    return typedAfterMark(same) === ""
   }
   return false
 }

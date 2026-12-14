@@ -14,6 +14,20 @@ test("/login is typed only into an empty prompt", () => {
   assert.equal(promptIsEmpty(""), false)
 })
 
+test("the placeholder Claude Code dims after a failed turn is not a draft", () => {
+  // Captured from Claude Code 2.1.346 with tmux capture-pane -e: the cursor
+  // cell inverted, the rest of the placeholder dimmed.
+  const placeholder = screen("❯ Once fixed, resend your message")
+  const styledPlaceholder = placeholder.replace("❯ Once fixed, resend your message", "\x1b[39m❯\xa0\x1b[7mO\x1b[0;2mnce fixed, resend your message\x1b[0m")
+  assert.equal(promptIsEmpty(placeholder, styledPlaceholder), true)
+  assert.equal(promptIsEmpty(placeholder), true, "without colours the known placeholder is still empty")
+  const other = screen("❯ Try \"fix lint errors\"")
+  assert.equal(promptIsEmpty(other, other.replace("❯ Try", "❯ \x1b[7mT\x1b[0;2mry").replace('errors"', 'errors"\x1b[0m')), true, "any dimmed placeholder")
+  assert.equal(promptIsEmpty(other), false, "an unknown placeholder without colours is treated as a draft")
+  const draft = screen("❯ abc")
+  assert.equal(promptIsEmpty(draft, draft.replace("❯ abc", "❯ abc\x1b[7m \x1b[0m")), false, "typed text with the cursor after it is a draft")
+})
+
 test("the sign-in address is joined across wrapped lines and kept to sign-in hosts", () => {
   const wrapped = [
     "Browser didn't open? Use the URL below to sign in:",

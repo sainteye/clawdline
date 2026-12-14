@@ -59,7 +59,7 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
   // Each screen the CLI draws decides the next automatic step: /login typed
   // once per failure into an empty prompt, and the CLI's own success closes
   // the guide. Inputs are bound to the frame they were typed against.
-  const seen = (next: { text: string }) => {
+  const seen = (next: { text: string; styled?: string }) => {
     const stage = signInStage(next.text)
     if (stage === "choose" || stage === "link") sawFlow.current = true
     if (stage === "done" && sawFlow.current && !finished.current) {
@@ -69,7 +69,7 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
       void pressed.then(() => onSignedIn())
       return
     }
-    if (stage !== "other" || row.state === "working" || signInEpisodes.get(key)?.typed || !promptIsEmpty(next.text)) return
+    if (stage !== "other" || row.state === "working" || signInEpisodes.get(key)?.typed || !promptIsEmpty(next.text, next.styled)) return
     void typeLogin()
   }
   const terminal = useNativeTerminal(row, types, undefined, (next) => queueMicrotask(() => seen(next)))
@@ -78,7 +78,7 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
   const link = stage === "link" ? signInLink(text) : null
   const [code, setCode] = useState("")
   const [copied, setCopied] = useState(false)
-  const draftInPrompt = types && !!terminal.frame && stage === "other" && !promptIsEmpty(text)
+  const draftInPrompt = types && !!terminal.frame && stage === "other" && !promptIsEmpty(text, terminal.frame?.styled)
   const name = assistantLabel(row.assistant)
 
   useEffect(() => {
