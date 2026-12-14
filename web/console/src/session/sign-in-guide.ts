@@ -19,7 +19,8 @@ export function shellLoginCommand(assistant: string | undefined): string {
   return "claude auth login"
 }
 
-const RULE = /^[─━-]{8,}$/
+// Claude Code draws its input box between ─ rules and opens a dialog under a ▔ rule.
+const RULE = /^[─━▔-]{8,}$/
 
 /** The cells after the prompt mark that are not blank, with what the colours say about them. */
 function cellsAfterMark(styled: string): { c: string; dim: boolean; inverse: boolean }[] {
@@ -109,10 +110,17 @@ const STAGES: [SignInStage, RegExp][] = [
   ["choose", /Select login method/i],
 ]
 
-/** The CLI's sign-in dialog under its last prompt, if any: the stage and the line it starts on. */
+/**
+ * The CLI's sign-in dialog, if any: the stage and the line it starts on. Only
+ * what is under the last rule on the screen is the CLI's current drawing
+ * (the input box's bottom edge, or the top edge of a dialog); everything
+ * above it is history, including an earlier sign-in's "Login successful".
+ */
 function signInDialog(text: string): { stage: SignInStage; at: number } {
   const lines = text.split("\n")
-  const below = promptLine(plainLines(text))
+  const plain = plainLines(text)
+  let below = -1
+  for (let i = plain.length - 1; i >= 0; i--) if (RULE.test(plain[i])) { below = i; break }
   let found: { stage: SignInStage; at: number } = { stage: "other", at: -1 }
   for (let i = lines.length - 1; i > below && found.at < 0; i--) {
     for (const [stage, sentence] of STAGES) if (sentence.test(lines[i])) { found = { stage, at: i }; break }
@@ -125,9 +133,9 @@ function signInDialog(text: string): { stage: SignInStage; at: number } {
 
 /**
  * Where the CLI's own sign-in dialog is (Claude Code 2.1.345's sentences).
- * Only the dialog the CLI is drawing counts: a sentence above the input line
- * is an old one that scrolled by, so an earlier "Login successful" cannot
- * pass for this sign-in.
+ * Only the dialog the CLI is drawing counts (see signInDialog), so an earlier
+ * "Login successful" cannot pass for this sign-in, even on the screen in
+ * between steps that has none of these sentences yet.
  */
 export function signInStage(text: string): SignInStage {
   return signInDialog(text).stage
