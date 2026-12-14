@@ -25,7 +25,9 @@ const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/M
 
 
 const now = () => Math.floor(Date.now() / 1000)
-const RULE = "─".repeat(60)
+// The pane is 72 columns: rules span it and a long address wraps at it, as in tmux.
+const WIDTH = 72
+const RULE = "─".repeat(WIDTH)
 const FAILURE = "Please run /login · API Error: 401 OAuth access token is invalid."
 const LINK = "https://claude.ai/oauth/authorize?code=true&client_id=00000000-0000-4000-8000-000000000000&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=fixture"
 
@@ -39,8 +41,13 @@ let revision = 1
 let inputs: { key?: string; text?: string }[] = []
 let sends: string[] = []
 let typedText = ""
+// Review cases: an older screen above the CLI, and a /login the daemon refuses as moved.
+let above = ""
+let refuseLogin = false
+let plainDraft = false
 
 function reset(who = "claude", draft = "") {
+  above = ""; refuseLogin = false; plainDraft = false
   assistant = who; blocked = true; prompt = draft; screen = "prompt"; revision = 1; inputs = []; sends = []; typedText = ""
 }
 
@@ -49,9 +56,11 @@ function terminalText(): string {
   // Claude Code 2.1.346 dims "Once fixed, resend your message" into an empty prompt after a failure.
   if (screen === "prompt") return [...head, RULE, "❯\u00a0" + (prompt || "Once fixed, resend your message"), RULE, "  ? for shortcuts"].join("\n")
   if (screen === "typed") return [...head, RULE, "❯ " + typedText, RULE].join("\n")
-  if (screen === "choose") return [" Select login method:", "", " ❯ 1. Claude account with subscription · Pro, Max, Team, or Enterprise", "   2. Anthropic Console account · API usage billing", "   3. 3rd-party platform · Amazon Bedrock, Microsoft Foundry, or Vertex AI"].join("\n")
-  if (screen === "link") return [" Browser didn't open? Use the URL below to sign in:", "", " " + LINK.slice(0, 59), LINK.slice(59, 119), LINK.slice(119), "", " Paste code here if prompted > " + typedText].join("\n")
-  return " Login successful. Press Enter to continue…"
+  // Claude Code 2.1.346's /login dialog replaces the input line under the line that typed it.
+  const dialog = [...head, "❯ /login", RULE, "  Login"]
+  if (screen === "choose") return [...dialog, "  Select login method:", "", "  ❯ 1. Claude account with subscription · Individual, Team, or Enterprise", "    2. Anthropic Console account · API usage billing", "    3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI", "", "  esc to cancel"].join("\n")
+  if (screen === "link") return [...dialog, "  Browser didn't open? Use the URL below to sign in (c to copy)", "", LINK.slice(0, WIDTH), LINK.slice(WIDTH, 2 * WIDTH), LINK.slice(2 * WIDTH), "", "  Paste code here if prompted", "  > " + typedText, "", "  esc to cancel"].join("\n")
+  return [...dialog, "  Login successful. Press Enter to continue…"].join("\n")
 }
 
 function snapshot() {
@@ -108,13 +117,14 @@ function daemon(): Server {
     if (path.startsWith("/v1/work/v2/human-interventions/")) return json(res, 200, {ok:true,rows:[],pruned_resolved:0})
     if (path === "/v1/sessions/fixture-current/native-terminal") {
       if (req.method === "GET") {
-        const text = terminalText()
+        const text = above + terminalText()
         // tmux's coloured capture: the cursor cell inverted, a placeholder dimmed, a draft plain.
-        const styled = text.replace("❯\u00a0Once fixed", "❯\u00a0\x1b[7mO\x1b[0;2mnce fixed").replace("resend your message", "resend your message\x1b[0m")
+        const styled = plainDraft ? text : text.replace("❯\u00a0Once fixed", "❯\u00a0\x1b[7mO\x1b[0;2mnce fixed").replace("resend your message", "resend your message\x1b[0m")
         return json(res, 200, { text, styled, expect: revision.toString(16).padStart(64, "0") })
       }
       let raw = ""; req.on("data", (chunk) => raw += String(chunk)); req.on("end", () => {
         const input = JSON.parse(raw)
+        if (refuseLogin && input.text === "/login") return json(res, 409, { error: "input_moved", detail: "input_moved" })
         if (input.expect !== revision.toString(16).padStart(64, "0")) return json(res, 409, { error: "input_moved", detail: "input_moved" })
         inputs.push(input.key ? { key: input.key } : { text: input.text })
         revision++
@@ -125,6 +135,8 @@ function daemon(): Server {
           else if (screen === "link" && typedText) screen = "done"
           else if (screen === "done") { screen = "prompt"; prompt = "" }
           typedText = screen === "link" ? typedText : ""
+        } else if (input.key === "escape" && (screen === "choose" || screen === "link")) {
+          screen = "prompt"; prompt = ""; typedText = ""
         }
         json(res, 200, { ok: true, id: "fixture-current", action: "keyed" })
       }); return
@@ -417,7 +429,7 @@ test("a draft in the prompt is never joined by /login", async () => {
   }
 })
 
-test("codex: the guide opens a terminal in the project and gives the one command", async () => {
+test("codex: the guide offers a terminal in the project and gives the one command", async () => {
   reset("codex")
   const tab = await Tab.open(browser, 390, 844, true)
   try {
@@ -432,4 +444,89 @@ test("codex: the guide opens a terminal in the project and gives the one command
   } finally {
     await tab.close()
   }
+})
+
+async function guideTab(width: number): Promise<Tab> {
+  const tab = await Tab.open(browser, width, 844, width === 390)
+  await tab.go("/")
+  await tab.run("localStorage.clear()")
+  await tab.go("/?open=1#session=fixture-current")
+  await tab.wait("the guide opens", OPEN)
+  return tab
+}
+const CHOOSE = `document.querySelector(".sign-in-guide-screen")?.textContent.includes("Select login method")`
+const settle = () => new Promise((r) => setTimeout(r, 1500))
+
+// The cases below come from the independent review of e5d4b552f: each reproduced there.
+test("the placeholder's words typed as a plain draft are a draft", async () => {
+  reset("claude", "Once fixed, resend your message")
+  plainDraft = true
+  const tab = await guideTab(390)
+  try {
+    await tab.wait("it says why it did not type", `!!document.querySelector(".sign-in-guide-actions .sign-in-guide-note")`)
+    await settle()
+    assert.deepEqual(inputs, [])
+    assert.equal(await tab.run(`!!document.querySelector(".sign-in-guide-actions button")`), false, "no button types into a draft")
+  } finally { await tab.close() }
+})
+
+test("an old success above the prompt neither stalls nor closes the sign-in", async () => {
+  reset()
+  above = " Login successful. Press Enter to continue…\n"
+  const tab = await guideTab(1280)
+  try {
+    await tab.wait("/login is typed past the old success", CHOOSE)
+    assert.deepEqual(inputs, [{ text: "/login" }, { key: "enter" }])
+    await tab.click(".sign-in-guide .native-terminal-keys button:nth-child(4)")
+    await tab.wait("back at the prompt", `!document.querySelector(".sign-in-guide-screen")?.textContent.includes("Select login method")`)
+    await settle()
+    assert.equal(await tab.run(OPEN), true, "the guide stays open")
+    assert.deepEqual(inputs.slice(2), [{ key: "escape" }], "no Enter for an old success")
+    await tab.wait("the person can type /login again", `!!document.querySelector(".sign-in-guide-actions button")`)
+  } finally { await tab.close() }
+})
+
+test("a /login the screen refused can be typed again by the person", async () => {
+  reset()
+  refuseLogin = true
+  const tab = await guideTab(1280)
+  try {
+    await tab.wait("the refusal is shown", `document.querySelector(".sign-in-guide [role=alert]")?.textContent.includes("input_moved")`)
+    assert.deepEqual(inputs, [])
+    refuseLogin = false
+    await tab.click(".sign-in-guide [role=alert] button")
+    await tab.wait("a button types /login again", `!!document.querySelector(".sign-in-guide-actions button")`)
+    await tab.click(".sign-in-guide-actions button")
+    await tab.wait("the CLI asks how to sign in", CHOOSE)
+    assert.deepEqual(inputs, [{ text: "/login" }, { key: "enter" }])
+  } finally { await tab.close() }
+})
+
+test("a code is taken only when the CLI asks for it", async () => {
+  reset()
+  const tab = await guideTab(1280)
+  try {
+    await tab.wait("choose", CHOOSE)
+    assert.equal(await tab.run(`document.querySelector(".sign-in-guide-code input").disabled && document.querySelector(".sign-in-guide-code button").disabled`), true)
+  } finally { await tab.close() }
+})
+
+test("the last message is sent again once per failure, across a reload", async () => {
+  reset()
+  const tab = await guideTab(390)
+  try {
+    await tab.wait("choose", CHOOSE)
+    await tab.click(".sign-in-guide .native-terminal-keys button:nth-child(3)")
+    await tab.wait("link", `!!document.querySelector(".sign-in-guide a.chip.primary")`)
+    await tab.run(`(()=>{const field=document.querySelector('.sign-in-guide-code input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'fixture-code');field.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+    await tab.click(".sign-in-guide-code button[type=submit]")
+    await tab.wait("resend button", `!!document.querySelector(".sign-in-hint .chip.primary")`)
+    await tab.click(".sign-in-hint .chip.primary")
+    for (const deadline = Date.now() + 8_000; sends.length < 1 && Date.now() < deadline;) await new Promise((r) => setTimeout(r, 100))
+    assert.equal(sends.length, 1)
+    await tab.go("/?reload=1#session=fixture-current")
+    await settle()
+    assert.equal(await tab.run(`!!document.querySelector(".sign-in-hint .chip.primary")`), false, "no second resend for the same failure")
+    assert.equal(sends.length, 1)
+  } finally { await tab.close() }
 })

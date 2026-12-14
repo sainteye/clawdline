@@ -13,7 +13,7 @@ import { useEvery } from "../reads/hooks.js"
 
 const word = (key: string) => catalogWord("nativeTerminal",key)
 const keys = [["up","↑"],["down","↓"],["left","←"],["right","→"],["enter","Enter"],["escape","Esc"],["tab","Tab"],["shift+tab","Shift+Tab"],["backspace","⌫"],["delete","Delete"],["home","Home"],["end","End"],["pageup","PgUp"],["pagedown","PgDn"]] as const
-const hardware:Record<string,string> = {ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",Enter:"enter",Escape:"escape",Tab:"tab",Backspace:"backspace",Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown"}
+export const hardware:Record<string,string> = {ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",Enter:"enter",Escape:"escape",Tab:"tab",Backspace:"backspace",Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown"}
 
 /**
  * Reading and operating the Session's own foreground CLI: its screen, read
@@ -21,6 +21,8 @@ const hardware:Record<string,string> = {ArrowUp:"up",ArrowDown:"down",ArrowLeft:
  * was typed against (`expect`), so a screen that moved refuses the keystroke.
  * The Terminal panel and the sign-in guide (`SignInGuide.tsx`) share it.
  */
+export type NativeInputResult = "took" | "refused" | "unknown"
+
 export function useNativeTerminal(row:SessionRow|null,open:boolean,focus?:{current:HTMLElement|null},onFrame?:(frame:NativeTerminalFrame)=>void) {
  const [frame,setFrame] = useState<NativeTerminalFrame|null>(null)
  const [draft,setDraft] = useState("")
@@ -67,24 +69,29 @@ export function useNativeTerminal(row:SessionRow|null,open:boolean,focus?:{curre
  },[open,id,row?.execution_generation])
  useEvery(FOLLOW_MS,()=>void read(),open&&!!id)
 
- /** True when the CLI took the input; the screen is read again before it answers. */
- const input=async (fields:{key:string}|{text:string}):Promise<boolean>=>{
+ /**
+  * What became of one input, once the screen was read again: "took" (the CLI
+  * took it), "refused" (nothing was written: not sent, or the screen had moved)
+  * or "unknown" (it may have been written).
+  */
+ const input=async (fields:{key:string}|{text:string}):Promise<NativeInputResult>=>{
   const before=held.current
-  if(!open||!id||!before||working.current||blocked)return false
+  if(!open||!id||!before||working.current||blocked)return "refused"
   const mine=++epoch.current;reading.current=false;working.current=true;setBusy(true)
-  let took=false
+  let result:NativeInputResult="unknown"
   try {
    await client.nativeTerminalInput(id,{expect:before.expect,...fields},pressKey("native-terminal"))
-   took=mine===epoch.current
+   if(mine===epoch.current)result="took"
   } catch(error) {
-   if(mine!==epoch.current)return false
+   if(mine!==epoch.current)return "unknown"
    setBlocked(true)
    const code=String((error as {code?:string}).code||"unanswered")
+   if(code==="input_moved")result="refused"
    setFailure(word(code==="input_moved"?"changed":"uncertain")+" ("+code+")")
   } finally {
    if(mine===epoch.current){working.current=false;setBusy(false);await read()}
   }
-  return took
+  return result
  }
  return {frame,busy,blocked,failure,reading,read,input,draft,setDraft}
 }
@@ -113,7 +120,7 @@ export function NativeTerminalPanel({row,open,onClose}:{row:SessionRow|null;open
    <div className="native-terminal-keys" aria-label={word("keys")}>
     {keys.map(([key,label])=><button key={key} type="button" className="chip" data-native-key={key} disabled={disabled} onClick={()=>void input({key})}>{label}</button>)}
    </div>
-   <form onSubmit={event=>{event.preventDefault();if(draft)void input({text:draft}).then(took=>{if(took)setDraft("")})}}>
+   <form onSubmit={event=>{event.preventDefault();const sent=draft;if(sent)void input({text:sent}).then(result=>{if(result==="took")setDraft(now=>now===sent?"":now)})}}>
     <input aria-label={word("text")} value={draft} onChange={event=>setDraft(event.target.value)} disabled={busy||blocked} />
     <button type="submit" className="chip" disabled={disabled||!draft}>{busy?word("sending"):word("type")}</button>
    </form>

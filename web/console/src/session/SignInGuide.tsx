@@ -3,11 +3,11 @@ import type { SessionRow } from "@clawdline/contract"
 import { catalogFormat, catalogWord } from "../catalog.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
 import { paintGrid } from "./screen-runtime.ts"
-import { useNativeTerminal } from "./NativeTerminalPanel.js"
+import { hardware, useNativeTerminal } from "./NativeTerminalPanel.js"
 import { assistantLabel } from "./antigravity-ui.js"
 import { deliverUntilSeen, pendingSends } from "./send.js"
 import { sharedTranscripts } from "./transcript-share.js"
-import { SignInEpisodes, guideTypesLogin, lastUserText, promptIsEmpty, shellLoginCommand, signInLink, signInStage } from "./sign-in-guide.js"
+import { SignInEpisodes, asksForCode, guideTypesLogin, lastUserText, promptIsEmpty, shellLoginCommand, signInAddress, signInStage } from "./sign-in-guide.js"
 import "./native-terminal.css"
 import "./sign-in-guide.css"
 
@@ -48,18 +48,23 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
   const title = useId()
   const key = signInKey(row)
   const types = guideTypesLogin(row.assistant, row.backend)
-  // "Login successful" counts only after this guide saw the sign-in screens, so
-  // an old success still on screen cannot close it.
+  // "Login successful" counts only in the dialog the CLI is drawing now (see
+  // signInStage) and after this guide watched the sign-in's earlier steps.
   const sawFlow = useRef(false)
   const finished = useRef(false)
+  const latest = useRef("")
+  // Typed only into a prompt read as empty a moment ago; each input is bound to
+  // the frame it was typed against, so a screen that moved refuses it.
   const typeLogin = async () => {
     signInEpisodes.mark(key, { typed: true })
-    if (await terminal.input({ text: "/login" })) await terminal.input({ key: "enter" })
+    if (await terminal.input({ text: "/login" }) === "took") await terminal.input({ key: "enter" })
   }
-  // Each screen the CLI draws decides the next automatic step: /login typed
-  // once per failure into an empty prompt, and the CLI's own success closes
-  // the guide. Inputs are bound to the frame they were typed against.
+  // Each screen the CLI draws decides the next automatic step: /login typed by
+  // itself once per failure into an empty prompt, and the CLI's own success
+  // closes the guide. After that, a refused /login is typed again only by the
+  // person's press, against a prompt read as empty.
   const seen = (next: { text: string; styled?: string }) => {
+    latest.current = next.text
     const stage = signInStage(next.text)
     if (stage === "choose" || stage === "link") sawFlow.current = true
     if (stage === "done" && sawFlow.current && !finished.current) {
@@ -72,13 +77,15 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
     if (stage !== "other" || row.state === "working" || signInEpisodes.get(key)?.typed || !promptIsEmpty(next.text, next.styled)) return
     void typeLogin()
   }
-  const terminal = useNativeTerminal(row, types, undefined, (next) => queueMicrotask(() => seen(next)))
+  const terminal = useNativeTerminal(row, types, undefined, (next) => { latest.current = next.text; queueMicrotask(() => seen(next)) })
   const text = terminal.frame?.text ?? ""
   const stage = signInStage(text)
-  const link = stage === "link" ? signInLink(text) : null
+  const link = signInAddress(text)
+  const codeWanted = asksForCode(text)
+  const empty = types && !!terminal.frame && stage === "other" && promptIsEmpty(text, terminal.frame?.styled)
   const [code, setCode] = useState("")
   const [copied, setCopied] = useState(false)
-  const draftInPrompt = types && !!terminal.frame && stage === "other" && !promptIsEmpty(text, terminal.frame?.styled)
+  const draftInPrompt = types && !!terminal.frame && stage === "other" && !empty
   const name = assistantLabel(row.assistant)
 
   useEffect(() => {
@@ -93,10 +100,11 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
   const sendCode = async () => {
     const value = code.trim()
     if (!value) return
-    if (await terminal.input({ text: value })) {
-      setCode("")
-      await terminal.input({ key: "enter" })
-    }
+    if (!asksForCode(latest.current)) return
+    if (await terminal.input({ text: value }) !== "took") return
+    setCode("")
+    // Enter only while the CLI still asks for the code it was typed into.
+    if (asksForCode(latest.current)) await terminal.input({ key: "enter" })
   }
 
   const command = shellLoginCommand(row.assistant)
@@ -127,20 +135,24 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
       {types ? <>
         <div className="sign-in-guide-actions">
           {link && <a className="chip primary" href={link} target="_blank" rel="noopener noreferrer">{word("openPage")}</a>}
-          {draftInPrompt && <>
-            <span className="sign-in-guide-note">{word("draftInPrompt")}</span>
-            <button className="chip" type="button" disabled={terminal.busy || terminal.blocked} onClick={() => void typeLogin()}>{word("typeLogin")}</button>
-          </>}
+          {draftInPrompt && <span className="sign-in-guide-note">{word("draftInPrompt")}</span>}
+          {empty && signInEpisodes.get(key)?.typed && <button className="chip" type="button" disabled={terminal.busy || terminal.blocked} onClick={() => void typeLogin()}>{word("typeLogin")}</button>}
         </div>
         <pre className="native-terminal-grid sign-in-guide-screen" tabIndex={0} aria-label={catalogWord("nativeTerminal", "screen")}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+            const pressed = event.key === "Tab" && event.shiftKey ? "shift+tab" : hardware[event.key]
+            if (!pressed) return
+            event.preventDefault(); event.stopPropagation(); void terminal.input({ key: pressed })
+          }}
           {...(terminal.frame?.styled ? { dangerouslySetInnerHTML: { __html: paintGrid(terminal.frame.styled) } } : { children: terminal.frame?.text || catalogWord("nativeTerminal", "loading") })} />
         <div className="native-terminal-keys" aria-label={catalogWord("nativeTerminal", "keys")}>
           {([["up", "↑"], ["down", "↓"], ["enter", "Enter"], ["escape", "Esc"]] as const).map(([k, label]) =>
             <button key={k} type="button" className="chip" disabled={!terminal.frame || terminal.busy || terminal.blocked} onClick={() => void terminal.input({ key: k })}>{label}</button>)}
         </div>
         <form className="sign-in-guide-code" onSubmit={(event) => { event.preventDefault(); void sendCode() }}>
-          <input aria-label={word("codeLabel")} placeholder={word("codeLabel")} value={code} autoComplete="off" onChange={(event) => setCode(event.target.value)} disabled={terminal.busy || terminal.blocked} />
-          <button type="submit" className="chip" disabled={!code.trim() || terminal.busy || terminal.blocked}>{word("sendCode")}</button>
+          <input aria-label={word("codeLabel")} placeholder={word("codeLabel")} value={code} autoComplete="off" onChange={(event) => setCode(event.target.value)} disabled={!codeWanted || terminal.busy || terminal.blocked} />
+          <button type="submit" className="chip" disabled={!codeWanted || !code.trim() || terminal.busy || terminal.blocked}>{word("sendCode")}</button>
         </form>
         {terminal.failure && <p role="alert">{terminal.failure} <button type="button" className="chip" onClick={() => void terminal.read(true)}>{catalogWord("nativeTerminal", "refresh")}</button></p>}
       </> : <div className="sign-in-guide-actions">
@@ -162,22 +174,23 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
  * send the person's last message again, once, as a new message.
  */
 export function SignInHint({ row, signedIn, onOpen, onSent }: { row: SessionRow; signedIn: boolean; onOpen: () => void; onSent: () => void }) {
-  const [sending, setSending] = useState(false)
   const name = assistantLabel(row.assistant)
-  const resend = async () => {
+  const key = signInKey(row)
+  // Remembered before the message goes, across reloads: the message becomes an
+  // ordinary pending card with its own retry, so this line never sends it twice.
+  const resend = () => {
     const text = lastUserText(sharedTranscripts.get(row.id)?.entries)
-    if (!text || sending) return
-    setSending(true)
+    if (!text || signInEpisodes.get(key)?.resent) return
+    signInEpisodes.mark(key, { resent: true })
+    onSent()
     const conversation = typeof row.sessionId === "string" ? row.sessionId : undefined
-    const failed = await deliverUntilSeen(pendingSends.add(row.id, text, [], Date.now(), false, conversation))
-    setSending(false)
-    if (!failed) onSent()
+    void deliverUntilSeen(pendingSends.add(row.id, text, [], Date.now(), false, conversation))
   }
   const canResend = signedIn && !!lastUserText(sharedTranscripts.get(row.id)?.entries)
   return (
     <div className="sign-in-hint" role="status">
       <span>{signedIn ? word("hintSignedIn") : say("hintNeeded", name)}</span>
-      {canResend && <button className="chip primary" type="button" disabled={sending} onClick={() => void resend()}>{word("resend")}</button>}
+      {canResend && <button className="chip primary" type="button" onClick={resend}>{word("resend")}</button>}
       {!signedIn && <button className="chip" type="button" onClick={onOpen}>{word("reopen")}</button>}
     </div>
   )
@@ -192,7 +205,6 @@ export function SessionSignIn({ row, active, onOpenTerminal }: { row: SessionRow
   const blocked = row.provider_block === "sign_in_required"
   const key = signInKey(row)
   const [open, setOpen] = useState("")
-  const [resent, setResent] = useState("")
   const [, setVersion] = useState(0)
   // The failure's start is read from the row and remembered by this browser.
   useEffect(() => {
@@ -203,6 +215,6 @@ export function SessionSignIn({ row, active, onOpenTerminal }: { row: SessionRow
   if (open === key) return <SignInGuide row={row} onClose={() => setOpen("")}
     onSignedIn={() => { setOpen(""); setVersion(v => v + 1) }}
     onOpenTerminal={() => { setOpen(""); onOpenTerminal() }} />
-  if (resent === key) return null
-  return <SignInHint row={row} signedIn={!!signInEpisodes.get(key)?.signedIn} onOpen={() => setOpen(key)} onSent={() => setResent(key)} />
+  if (signInEpisodes.get(key)?.resent) return null
+  return <SignInHint row={row} signedIn={!!signInEpisodes.get(key)?.signedIn} onOpen={() => setOpen(key)} onSent={() => setVersion(v => v + 1)} />
 }

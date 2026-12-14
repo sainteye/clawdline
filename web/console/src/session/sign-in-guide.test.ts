@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { SignInEpisodes, guideTypesLogin, lastUserText, promptIsEmpty, shellLoginCommand, signInLink, signInStage } from "./sign-in-guide.ts"
+import { SignInEpisodes, asksForCode, guideTypesLogin, lastUserText, promptIsEmpty, shellLoginCommand, signInAddress, signInLink, signInStage } from "./sign-in-guide.ts"
 
 const RULE = "─".repeat(40)
 const screen = (prompt: string) => ["⏺ Please run /login · API Error: 401 OAuth access token is invalid.", "", RULE, prompt, RULE, "  ? for shortcuts"].join("\n")
@@ -20,12 +20,19 @@ test("the placeholder Claude Code dims after a failed turn is not a draft", () =
   const placeholder = screen("❯ Once fixed, resend your message")
   const styledPlaceholder = placeholder.replace("❯ Once fixed, resend your message", "\x1b[39m❯\xa0\x1b[7mO\x1b[0;2mnce fixed, resend your message\x1b[0m")
   assert.equal(promptIsEmpty(placeholder, styledPlaceholder), true)
-  assert.equal(promptIsEmpty(placeholder), true, "without colours the known placeholder is still empty")
+  assert.equal(promptIsEmpty(placeholder), false, "without colours, the same words could be a draft")
+  assert.equal(promptIsEmpty(placeholder, placeholder.replace("❯ Once", "❯ \x1b[39mOnce")), false, "the same words typed plainly are a draft")
   const other = screen("❯ Try \"fix lint errors\"")
   assert.equal(promptIsEmpty(other, other.replace("❯ Try", "❯ \x1b[7mT\x1b[0;2mry").replace('errors"', 'errors"\x1b[0m')), true, "any dimmed placeholder")
   assert.equal(promptIsEmpty(other), false, "an unknown placeholder without colours is treated as a draft")
   const draft = screen("❯ abc")
   assert.equal(promptIsEmpty(draft, draft.replace("❯ abc", "❯ abc\x1b[7m \x1b[0m")), false, "typed text with the cursor after it is a draft")
+  const one = screen("❯ a")
+  assert.equal(promptIsEmpty(one, one.replace("❯ a", "❯ \x1b[7ma\x1b[0m")), false, "a one-letter draft under the cursor is a draft")
+  const coloured = screen("❯ Once fixed")
+  assert.equal(promptIsEmpty(coloured, coloured.replace("❯ Once fixed", "❯ \x1b[38;2;2;2;2mOnce fixed\x1b[0m")), false, "an extended colour's 2 is not dim")
+  const twoLines = ["⏺ Not logged in · Please run /login", RULE, "❯ ", "  the rest of a draft", RULE].join("\n")
+  assert.equal(promptIsEmpty(twoLines), false, "a draft on the line under the mark")
 })
 
 test("the sign-in address is joined across wrapped lines and kept to sign-in hosts", () => {
@@ -43,6 +50,24 @@ test("the sign-in address is joined across wrapped lines and kept to sign-in hos
   assert.equal(signInLink("See https://evil.example/claude.ai for details"), null)
   assert.equal(signInLink("https://claude.ai.evil.example/oauth"), null)
   assert.equal(signInLink("nothing here"), null)
+})
+
+test("only the sign-in dialog the CLI is drawing counts, never an old one above the prompt", () => {
+  const old = ["  ⎿  Login successful", "⏺ Please run /login · API Error: 401 OAuth access token is invalid.", RULE, "❯ ", RULE].join("\n")
+  assert.equal(signInStage(old), "other", "an old success above the input line is history")
+  assert.equal(promptIsEmpty(old), true)
+  // Claude Code 2.1.346's real link step, under the line that typed /login.
+  const real = ["❯ /login", RULE, "  Login", "  Browser didn't open? Use the URL below to sign in (c to copy)",
+    "https://claude.ai/oauth/authorize?code=true&state=abc", "  Paste code here if prompted", "  >", "  esc to cancel"].join("\n")
+  assert.equal(signInStage(real), "link")
+  assert.equal(signInAddress(real), "https://claude.ai/oauth/authorize?code=true&state=abc", "an address that did not fill the width is not joined to the next line")
+  assert.equal(asksForCode(real), true)
+  const choose = real.replace(/  Browser[^]*/, "  Select login method:\n  ❯ 1. Claude account with subscription")
+  assert.equal(asksForCode(choose), false, "no code before the CLI asks for one")
+  const docs = ["See https://docs.anthropic.com/help", RULE, "❯ ", RULE].join("\n")
+  assert.equal(signInStage(docs), "other", "a provider address in a reply is not a sign-in screen")
+  assert.equal(signInAddress(docs), null)
+  assert.equal(signInLink(["https://claude.ai/oauth/x", "Enter", RULE].join("\n")), "https://claude.ai/oauth/x", "a short word under an address ends it")
 })
 
 test("the CLI's own sign-in screens are recognised", () => {
@@ -69,6 +94,8 @@ test("a failure opens the guide once and a later failure opens it again", () => 
   episodes.mark(key, { typed: true })
   assert.equal(new SignInEpisodes(store).get(key)?.typed, true, "a reload keeps /login from being typed twice")
   assert.equal(new SignInEpisodes(store).begin(key), false, "a reload does not reopen it either")
+  episodes.mark(key, { resent: true })
+  assert.equal(new SignInEpisodes(store).get(key)?.resent, true, "a reload keeps the message from being sent again")
   episodes.end(key)
   assert.equal(episodes.begin(key), true, "the row recovered, so the next failure is a new one")
 })
