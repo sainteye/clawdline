@@ -46,7 +46,7 @@ import "./info-next.css"
 import { workflowInfoHTML } from "../session/workflow-profile.js"
 import { protocolStateHTML } from "../session/protocol-state.js"
 import { creditBalanceText } from "../session/status-limits.js"
-import { currentModelRow } from "../model-catalog/match.js"
+import { currentModelRow } from "../model-catalog/match.js"; import { providerBlockWord } from "../session/provider-block.js"
 
 /**
  * The Session info card — `Info` in `input/info.js`, function for function,
@@ -392,7 +392,7 @@ function statusHTML(s: Row | null): string {
       '<span class="session-work-copy" data-work-state="working">' + esc(s.line || T.webStateWorking) + "</span>" + owedBadgeHTML(s)
   } else if (work.state === "waiting_you") {
     workSaid =
-      '<span class="session-work-copy" data-work-state="waiting_you">' + statusGlyphHTML("🙋", s.provider_block === "model_capacity" ? nextWord("sessionModelCapacity") : T.sessionWaiting) + "</span>" + owedBadgeHTML(s)
+      '<span class="session-work-copy" data-work-state="waiting_you">' + statusGlyphHTML("🙋", providerBlockWord(s.provider_block) || T.sessionWaiting) + "</span>" + owedBadgeHTML(s)
   } else if (work.state === "waiting_session") {
     const waits = ((s.coordination || {}).waitingOn || []).map((wait: Record<string, string>) =>
       [wait.ownerLabel || wait.ownerSessionId, wait.releaseCondition].filter(Boolean).join(" · "),

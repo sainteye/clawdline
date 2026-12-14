@@ -160,7 +160,7 @@ export interface ProjectedSession {
   state: string
   freshness: "current" | "stale" | "unknown"
   needsAttention?: boolean
-  providerBlock?: "model_capacity"
+  providerBlock?: "model_capacity" | "sign_in_required"
   waitingForReply?: true
   observedAt: number
   lastMovementAt?: number

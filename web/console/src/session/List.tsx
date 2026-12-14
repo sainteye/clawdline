@@ -24,6 +24,7 @@ import { runWorkingClock } from "./working-clock.js"
 import "./list-density.css"
 import "./list-tree.css"
 import "./swipe-archive.css"
+import { providerBlockWord } from "./provider-block.js"
 
 /** The same selectable list-row frame serves a local row and a light Cloud status row. */
 function SessionRowLayout({ children, className, ...props }: ComponentPropsWithRef<"li">) {
@@ -311,7 +312,7 @@ function stateLine(
 
   let html: string
   if (work.state === "waiting_you") {
-    const waitingCopy = row.provider_block === "model_capacity" ? nextWord("sessionModelCapacity") : T.sessionWaiting
+    const waitingCopy = providerBlockWord(row.provider_block) || T.sessionWaiting
     html = `<span class="wants">${L.glyphHTML("🙋", waitingCopy)}</span>` + callbackSaid + attentionSaid + peerSaid + workSaid + retainedSaid + shellsSaid
   } else if (work.state === "working") {
     const line = row.line

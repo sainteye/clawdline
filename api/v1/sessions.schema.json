@@ -163,7 +163,7 @@
         "recap": { "$ref": "#/$defs/SessionRecap" },
         "persona": { "description": "The built-in persona (GET /v1/personas) this session was launched as, read back from its process command line; absent for none, and absent on a row with no process reading.", "type": "string" },
         "activity": { "$ref": "#/$defs/SessionActivity" },
-        "provider_block": { "type": "string", "enum": ["model_capacity"], "description": "Current actionable provider refusal read from the native turn record. Independent of terminal activity; cleared by a later native turn boundary. Not a permission menu." },
+        "provider_block": { "type": "string", "enum": ["model_capacity", "sign_in_required"], "description": "Current actionable provider refusal read from the native turn record. `sign_in_required` is the assistant's own sentence that its sign-in is missing or no longer valid; a generic 401 or a Cloudflare challenge is not one. Independent of terminal activity; cleared by a later native turn boundary. Not a permission menu." },
         "acceptance": { "$ref": "#/$defs/SessionAcceptance" },
 		"attention_count": { "description": "Unresolved attention notes for this conversation. Zero is a successful empty reading; absent means the count or current unique session identity could not be established.", "type": "integer", "minimum": 0 },
 		"agents": { "description": "Provider-native background threads, newest running work first. Broker children stay in the task list and are joined with these in the console, so their durable state is not flattened into a file inference.", "type": "array", "items": { "$ref": "#/$defs/SessionAgent" } },

@@ -1,0 +1,33 @@
+.menu-handoff.sign-in-guide {
+    width: min(720px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto;
+    display: flex; flex-direction: column; gap: 6px;
+}
+.menu-handoff.sign-in-guide:not([open]) { display: none; }
+.sign-in-guide-head { display: flex; align-items: flex-start; gap: 8px; }
+.sign-in-guide-head h2 { flex: 1; }
+.sign-in-guide-close {
+    display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px;
+    padding: 0; border: 0; border-radius: 8px; color: var(--dim); background: transparent; cursor: pointer;
+}
+.sign-in-guide-close:hover { color: var(--ink); background: var(--line); }
+.sign-in-guide-steps { margin: 0 0 4px; padding-left: 1.4em; }
+.sign-in-guide-steps li { color: var(--dim); }
+.sign-in-guide-steps li[aria-current="step"] { color: var(--ink); font-weight: 600; }
+.sign-in-guide-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sign-in-guide-actions a.chip { text-decoration: none; }
+.sign-in-guide-note { color: var(--dim); font-size: 13px; }
+.sign-in-guide-command { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+.sign-in-guide-screen {
+    flex: none; max-height: 40dvh; min-height: 8rem; padding: .75rem;
+    border: 1px solid var(--line); border-radius: 8px; font-size: 11px;
+}
+.sign-in-guide-code { display: flex; gap: 8px; }
+.sign-in-guide-code input {
+    min-width: 0; flex: 1; padding: .5rem; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--card); color: var(--ink); font: inherit;
+}
+.sign-in-hint {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: .5rem .75rem; padding: .45rem .7rem;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-size: 13px;
+}
+.sign-in-hint span { flex: 1; min-width: 12em; }

@@ -41,6 +41,11 @@ func TestCapacityStatusNeedsAttentionWithoutAskingForAMenuReply(t *testing.T) {
 	if !got.AttentionRequired || got.WaitingForReply || got.ProviderBlock != "model_capacity" {
 		t.Fatalf("capacity status = %+v", got)
 	}
+	row["provider_block"] = "sign_in_required"
+	got = ProjectSessionStatus("machine_a", "%19", row, true, 100)
+	if !got.AttentionRequired || got.ProviderBlock != "sign_in_required" {
+		t.Fatalf("sign-in status = %+v", got)
+	}
 	row["provider_block"] = "private arbitrary error text"
 	got = ProjectSessionStatus("machine_a", "%19", row, true, 100)
 	if got.ProviderBlock != "" || got.AttentionRequired {

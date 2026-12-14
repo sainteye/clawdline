@@ -32,6 +32,16 @@ func TestProviderCapacityBlockOverridesReceiptsWithoutInventingAMenu(t *testing.
 	}
 }
 
+func TestSignInBlockAsksForThePerson(t *testing.T) {
+	s := &sessionCore{}
+	item := session.Session{ID: "%4", Assistant: session.AssistantClaude, State: session.StateIdle,
+		Evidence: session.EvidenceScreen, Activity: session.Activity{ProviderBlock: session.ProviderBlockSignInRequired}}
+	row := rowJSON(t, s.sessionRow(rowInput{item: item}))
+	if row["provider_block"] != "sign_in_required" || row["work_state"] != "waiting_you" || row["work_person_needed"] != true {
+		t.Fatalf("sign-in row = %+v", row)
+	}
+}
+
 // rowJSON is a whole row as it is sent, the shadowed menu included.
 func rowJSON(t *testing.T, row daemonports.SessionRowWire) map[string]any {
 	t.Helper()

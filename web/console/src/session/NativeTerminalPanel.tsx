@@ -13,12 +13,20 @@ import { useEvery } from "../reads/hooks.js"
 
 const word = (key: string) => catalogWord("nativeTerminal",key)
 const keys = [["up","↑"],["down","↓"],["left","←"],["right","→"],["enter","Enter"],["escape","Esc"],["tab","Tab"],["shift+tab","Shift+Tab"],["backspace","⌫"],["delete","Delete"],["home","Home"],["end","End"],["pageup","PgUp"],["pagedown","PgDn"]] as const
-const hardware:Record<string,string> = {ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",Enter:"enter",Escape:"escape",Tab:"tab",Backspace:"backspace",Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown"}
+export const hardware:Record<string,string> = {ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",Enter:"enter",Escape:"escape",Tab:"tab",Backspace:"backspace",Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown"}
 
-/** The existing foreground CLI; no new shell, replayed input or implicit Enter. */
-export function NativeTerminalPanel({row,open,onClose}:{row:SessionRow|null;open:boolean;onClose:()=>void}) {
+/**
+ * Reading and operating the Session's own foreground CLI: its screen, read
+ * every FOLLOW_MS while open, and one input at a time bound to the frame it
+ * was typed against (`expect`), so a screen that moved refuses the keystroke.
+ * The Terminal panel and the sign-in guide (`SignInGuide.tsx`) share it.
+ */
+export type NativeInputResult = "took" | "refused" | "unknown"
+
+export function useNativeTerminal(row:SessionRow|null,open:boolean,focus?:{current:HTMLElement|null},onFrame?:(frame:NativeTerminalFrame)=>void) {
  const [frame,setFrame] = useState<NativeTerminalFrame|null>(null)
  const [draft,setDraft] = useState("")
+ const frameSeen = useRef(onFrame); frameSeen.current=onFrame
  const [busy,setBusy] = useState(false)
  const [blocked,setBlocked] = useState(false)
  const [failure,setFailure] = useState("")
@@ -26,7 +34,6 @@ export function NativeTerminalPanel({row,open,onClose}:{row:SessionRow|null;open
  const working = useRef(false)
  const reading = useRef(false)
  const held = useRef<NativeTerminalFrame|null>(null)
- const region = useRef<HTMLPreElement>(null)
  const id=row?.id||""
  const destination = useRef(id); destination.current=id
 
@@ -38,6 +45,7 @@ export function NativeTerminalPanel({row,open,onClose}:{row:SessionRow|null;open
    if(mine!==epoch.current || destination.current!==id) return
    if(typeof next.expect!=="string" || !/^[a-f0-9]{64}$/.test(next.expect) || typeof next.text!=="string") throw Error("invalid_frame")
    held.current=next;setFrame(next)
+   frameSeen.current?.(next)
    // A delivered slash command has a visible native continuation now; it need
    // not invent a user transcript turn. Uncertain sends retain their receipt.
    for (const card of pendingSends.of(id)) {
@@ -56,28 +64,42 @@ export function NativeTerminalPanel({row,open,onClose}:{row:SessionRow|null;open
   setFrame(null);setDraft("");setBusy(false);setBlocked(false);setFailure("")
   if(!open || !id)return
   void read()
-  region.current?.focus({preventScroll:true})
+  focus?.current?.focus({preventScroll:true})
   return()=>{epoch.current++}
  },[open,id,row?.execution_generation])
  useEvery(FOLLOW_MS,()=>void read(),open&&!!id)
 
- const input=async (fields:{key:string}|{text:string})=>{
+ /**
+  * What became of one input, once the screen was read again: "took" (the CLI
+  * took it), "refused" (nothing was written: not sent, or the screen had moved)
+  * or "unknown" (it may have been written).
+  */
+ const input=async (fields:{key:string}|{text:string}):Promise<NativeInputResult>=>{
   const before=held.current
-  if(!open||!id||!before||working.current||blocked)return
+  if(!open||!id||!before||working.current||blocked)return "refused"
   const mine=++epoch.current;reading.current=false;working.current=true;setBusy(true)
+  let result:NativeInputResult="unknown"
   try {
    await client.nativeTerminalInput(id,{expect:before.expect,...fields},pressKey("native-terminal"))
-   if(mine!==epoch.current)return
-   if("text" in fields)setDraft("")
+   if(mine===epoch.current)result="took"
   } catch(error) {
-   if(mine!==epoch.current)return
+   if(mine!==epoch.current)return "unknown"
    setBlocked(true)
    const code=String((error as {code?:string}).code||"unanswered")
+   if(code==="input_moved")result="refused"
    setFailure(word(code==="input_moved"?"changed":"uncertain")+" ("+code+")")
   } finally {
-   if(mine===epoch.current){working.current=false;setBusy(false);void read()}
+   if(mine===epoch.current){working.current=false;setBusy(false);await read()}
   }
+  return result
  }
+ return {frame,busy,blocked,failure,reading,read,input,draft,setDraft}
+}
+
+/** The existing foreground CLI; no new shell, replayed input or implicit Enter. */
+export function NativeTerminalPanel({row,open,onClose}:{row:SessionRow|null;open:boolean;onClose:()=>void}) {
+ const region = useRef<HTMLPreElement>(null)
+ const {frame,busy,blocked,failure,reading,read,input,draft,setDraft} = useNativeTerminal(row,open,region)
  const disabled=!frame||busy||blocked
  return <section className="panel-view native-terminal" id="native-terminal" hidden={!open} aria-labelledby="native-terminal-title">
   <header className="panel-view-head">
@@ -98,7 +120,7 @@ export function NativeTerminalPanel({row,open,onClose}:{row:SessionRow|null;open
    <div className="native-terminal-keys" aria-label={word("keys")}>
     {keys.map(([key,label])=><button key={key} type="button" className="chip" data-native-key={key} disabled={disabled} onClick={()=>void input({key})}>{label}</button>)}
    </div>
-   <form onSubmit={event=>{event.preventDefault();if(draft)void input({text:draft})}}>
+   <form onSubmit={event=>{event.preventDefault();const sent=draft;if(sent)void input({text:sent}).then(result=>{if(result==="took")setDraft(now=>now===sent?"":now)})}}>
     <input aria-label={word("text")} value={draft} onChange={event=>setDraft(event.target.value)} disabled={busy||blocked} />
     <button type="submit" className="chip" disabled={disabled||!draft}>{busy?word("sending"):word("type")}</button>
    </form>

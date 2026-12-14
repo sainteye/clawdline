@@ -134,8 +134,9 @@ func projectSessionSignals(row map[string]any, out *SessionStatus) {
 	if row["work_person_needed"] == true {
 		out.AttentionRequired = true
 	}
-	if row["provider_block"] == string(session.ProviderBlockModelCapacity) {
-		out.ProviderBlock = string(session.ProviderBlockModelCapacity)
+	switch block := row["provider_block"]; block {
+	case string(session.ProviderBlockModelCapacity), string(session.ProviderBlockSignInRequired):
+		out.ProviderBlock = block.(string)
 		out.AttentionRequired = true
 	}
 	if count, ok := row["attention_count"].(float64); ok && count > 0 {
