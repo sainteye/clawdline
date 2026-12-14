@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { SignInEpisodes, asksForCode, guideTypesLogin, lastUserText, promptIsEmpty, shellLoginCommand, signInAddress, signInLink, signInStage } from "./sign-in-guide.ts"
+import { SignInEpisodes, asksForCode, continuesAfterSignIn, guideTypesLogin, promptHasDraft, lastUserText, promptIsEmpty, shellLoginCommand, signInAddress, signInLink, signInStage } from "./sign-in-guide.ts"
 
 const RULE = "─".repeat(40)
 const screen = (prompt: string) => ["⏺ Please run /login · API Error: 401 OAuth access token is invalid.", "", RULE, prompt, RULE, "  ? for shortcuts"].join("\n")
@@ -110,4 +110,19 @@ test("the message to send again is the person's newest one", () => {
   assert.equal(lastUserText([{ role: "user", text: "first" }, { role: "assistant", text: "Please run /login" }, { role: "user", text: "second" }, { role: "assistant", text: "Please run /login" }]), "second")
   assert.equal(lastUserText([{ role: "assistant", text: "hi" }]), "")
   assert.equal(lastUserText(undefined), "")
+})
+
+test("a screen without an input line is not called a draft", () => {
+  // Claude Code 2.1.346 between choosing a method and drawing the address.
+  const opening = ["❯ hello", "  ⎿  Not logged in · Please run /login", "", "❯ /login", RULE, "  Login", "", "  · Opening browser to sign in…"].join("\n")
+  assert.equal(signInStage(opening), "other")
+  assert.equal(promptHasDraft(opening), false)
+  assert.equal(promptHasDraft(screen("❯ an unfinished thought")), true)
+  assert.equal(promptHasDraft(screen("❯ ")), false)
+})
+
+test("Claude Code answers the failed message itself after signing in, so it is not offered again", () => {
+  assert.equal(continuesAfterSignIn("claude"), true)
+  assert.equal(continuesAfterSignIn("antigravity"), false)
+  assert.equal(continuesAfterSignIn("codex"), false)
 })

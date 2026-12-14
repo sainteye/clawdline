@@ -85,6 +85,22 @@ export function promptIsEmpty(text: string, styled?: string): boolean {
   return cells.some(cell => cell.dim && !cell.inverse) && (cursor < 0 || cursor === 0 && cells.filter(cell => cell.inverse).length === 1) && cells.every(cell => cell.dim || cell.inverse)
 }
 
+/** Whether the CLI's input line is on screen with something in it that may be the person's draft. */
+export function promptHasDraft(text: string, styled?: string): boolean {
+  const lines = plainLines(text)
+  return promptLine(lines) >= 0 && !promptIsEmpty(text, styled)
+}
+
+/**
+ * Whether the CLI carries on with the failed turn by itself once signed in.
+ * Claude Code 2.1.346 answered the message that had failed as soon as its
+ * "Login successful. Press Enter to continue" was answered, so offering to
+ * send it again there would send it twice.
+ */
+export function continuesAfterSignIn(assistant: string | undefined): boolean {
+  return assistant === "claude"
+}
+
 export type SignInStage = "choose" | "link" | "done" | "other"
 
 const STAGES: [SignInStage, RegExp][] = [
