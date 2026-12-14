@@ -1139,6 +1139,12 @@ or one that has never been registered as a Project.
 Claude Code Bots disable the engine's background task mode, including automatic
 backgrounding and the Bash and subagent `run_in_background` switch. Each turn's
 ACP connection closes after its reply, and that ends the tasks the engine owns.
+Claude Code checks a call's parameters before any hook runs, so a call that
+still asks for `run_in_background` gets the engine's own `InputValidationError`.
+A PreToolUse hook could replace that text, but only with the switch left in the
+schema, and then Claude Code moves a timed-out foreground command to the
+background instead of stopping it. The Bot's instructions therefore say that
+this error means nothing ran and that a long command goes through a callback.
 Use a foreground Bash call to submit a callback and check its acceptance before
 finishing the turn. For example:
 
