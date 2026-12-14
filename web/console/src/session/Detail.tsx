@@ -277,8 +277,8 @@ export function Detail({
   }, [row?.id, nativeTerminalAvailable, acceptedCommand?.token, pendingVersion])
   // A question without options is often only a read that has not landed yet
   // (`menu-handoff.ts`): it is offered to Terminal, with a notice, only after
-  // it has stayed unreadable on a captured screen.
-  const unreadKey = row && nativeTerminalAvailable && unreadMenu ? `${row.id}:${row.execution_generation}:${row.menu?.question || ""}` : ""
+  // it has stayed unreadable on a captured screen; a sign-in dialog is SignInGuide's.
+  const unreadKey = row && nativeTerminalAvailable && unreadMenu && row.provider_block !== "sign_in_required" ? `${row.id}:${row.execution_generation}:${row.menu?.question || ""}` : ""
   const unreadSince = useRef<UnreadMenu | null>(null)
   unreadSince.current = unreadMenuSeen(unreadSince.current, unreadKey, Date.now())
   const [handoffOffer, setHandoffOffer] = useState("")
