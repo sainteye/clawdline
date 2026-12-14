@@ -15934,7 +15934,7 @@
   "signInGuide.stepDevice": "打開它給的網址登入，再輸入一次性代碼。用手機也可以。",
   "signInGuide.stepBack": "回到這個 Session，重送剛才的訊息。",
   "signInGuide.openPage": "開啟登入頁",
-  "signInGuide.draftInPrompt": "Session 的輸入框裡還有文字，所以沒有自動輸入 /login。請先在終端機清掉，或直接按「輸入 /login」。",
+  "signInGuide.draftInPrompt": "Session 的輸入框裡可能還有文字，所以沒有自動輸入 /login。請先在終端機清掉（或在那裡自己輸入 /login）；清空後會出現「輸入 /login」按鈕。",
   "signInGuide.typeLogin": "輸入 /login",
   "signInGuide.codeLabel": "登入頁給的代碼",
   "signInGuide.sendCode": "送出代碼",
@@ -15946,6 +15946,7 @@
   "signInGuide.close": "關閉",
   "signInGuide.hintNeeded": "{arg0} 需要重新登入才能回覆。",
   "signInGuide.hintSignedIn": "已重新登入，可以重送剛才的訊息。",
+  "signInGuide.hintSignedInContinues": "已重新登入。{arg0} 會自己接著回覆剛才的訊息；沒有的話，再送一次就好。",
   "signInGuide.resend": "重送剛才的訊息",
   "signInGuide.reopen": "重新登入",
   "signInGuide.status": "需要登入 · 重新登入後才能繼續"

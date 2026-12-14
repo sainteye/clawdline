@@ -15934,7 +15934,7 @@
   "signInGuide.stepDevice": "Open the address it shows, sign in, and enter the one-time code. A phone works too.",
   "signInGuide.stepBack": "Come back to this Session and send your message again.",
   "signInGuide.openPage": "Open sign-in page",
-  "signInGuide.draftInPrompt": "The Session's input box has text in it, so /login was not typed. Clear it in the terminal first, or type /login anyway.",
+  "signInGuide.draftInPrompt": "The Session's input box may have text in it, so /login was not typed. Clear it in the terminal (or type /login there yourself); once it is empty, a button types /login for you.",
   "signInGuide.typeLogin": "Type /login",
   "signInGuide.codeLabel": "Code from the sign-in page",
   "signInGuide.sendCode": "Send code",
@@ -15946,6 +15946,7 @@
   "signInGuide.close": "Close",
   "signInGuide.hintNeeded": "{arg0} needs you to sign in again before it can answer.",
   "signInGuide.hintSignedIn": "Signed in. You can send your last message again.",
+  "signInGuide.hintSignedInContinues": "Signed in. {arg0} picks up your last message by itself; if it does not, send it again.",
   "signInGuide.resend": "Send last message again",
   "signInGuide.reopen": "Sign in",
   "signInGuide.status": "Needs sign-in · sign in to continue"

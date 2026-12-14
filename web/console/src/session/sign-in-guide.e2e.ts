@@ -368,11 +368,11 @@ for (const [name, width, height, mobile] of [["phone", 390, 844, true], ["deskto
       await tab.wait("the guide closes when the CLI says it signed in", `!document.querySelector("dialog.sign-in-guide")`)
       assert.deepEqual(inputs.slice(3), [{ text: "fixture-code#state" }, { key: "enter" }, { key: "enter" }])
       assert.equal(typedLogin(), 1)
-      await tab.wait("the Session offers to send the last message again", `!!document.querySelector(".sign-in-hint .chip.primary")`)
-      await tab.shot(`sign-in-guide-${name}-resend`)
-      await tab.click(".sign-in-hint .chip.primary")
-      await tab.wait("the hint goes once the message is sent", `!document.querySelector(".sign-in-hint")`)
-      assert.deepEqual(sends, ["幫我看一下這個錯誤"], "the last message is sent once")
+      // Claude Code answers the failed message itself once signed in, so nothing is sent from here.
+      await tab.wait("the Session says Claude Code carries on", `!!document.querySelector(".sign-in-hint") && !document.querySelector(".sign-in-hint .chip.primary")`)
+      await tab.shot(`sign-in-guide-${name}-signed-in`)
+      await settle()
+      assert.deepEqual(sends, [], "no second copy of the message")
     } finally {
       await tab.close()
     }
@@ -486,7 +486,7 @@ test("an old success above the prompt neither stalls nor closes the sign-in", as
   } finally { await tab.close() }
 })
 
-test("a /login the screen refused can be typed again by the person", async () => {
+test("a /login the screen refused is typed again once the screen is read again", async () => {
   reset()
   refuseLogin = true
   const tab = await guideTab(1280)
@@ -495,10 +495,24 @@ test("a /login the screen refused can be typed again by the person", async () =>
     assert.deepEqual(inputs, [])
     refuseLogin = false
     await tab.click(".sign-in-guide [role=alert] button")
-    await tab.wait("a button types /login again", `!!document.querySelector(".sign-in-guide-actions button")`)
-    await tab.click(".sign-in-guide-actions button")
     await tab.wait("the CLI asks how to sign in", CHOOSE)
-    assert.deepEqual(inputs, [{ text: "/login" }, { key: "enter" }])
+    assert.deepEqual(inputs, [{ text: "/login" }, { key: "enter" }], "typed once, after nothing had been written")
+  } finally { await tab.close() }
+})
+
+test("over a prompt whose /login may have been written, only the person's press types it again", async () => {
+  reset()
+  const tab = await guideTab(1280)
+  try {
+    await tab.wait("choose", CHOOSE)
+    await tab.click(".sign-in-guide .native-terminal-keys button:nth-child(4)")
+    await tab.wait("a button types /login again", `!!document.querySelector(".sign-in-guide-actions button")`)
+    await settle()
+    assert.equal(typedLogin(), 1, "not by itself")
+    assert.equal(await tab.run(`!!document.querySelector(".sign-in-guide-actions .sign-in-guide-note")`), false, "an empty prompt is not called a draft")
+    await tab.click(".sign-in-guide-actions button")
+    await tab.wait("the CLI asks again", CHOOSE)
+    assert.equal(typedLogin(), 2)
   } finally { await tab.close() }
 })
 
@@ -511,8 +525,8 @@ test("a code is taken only when the CLI asks for it", async () => {
   } finally { await tab.close() }
 })
 
-test("the last message is sent again once per failure, across a reload", async () => {
-  reset()
+test("where the CLI does not carry on, the last message is sent again once per failure, across a reload", async () => {
+  reset("antigravity")
   const tab = await guideTab(390)
   try {
     await tab.wait("choose", CHOOSE)
@@ -521,6 +535,7 @@ test("the last message is sent again once per failure, across a reload", async (
     await tab.run(`(()=>{const field=document.querySelector('.sign-in-guide-code input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'fixture-code');field.dispatchEvent(new Event('input',{bubbles:true}))})()`)
     await tab.click(".sign-in-guide-code button[type=submit]")
     await tab.wait("resend button", `!!document.querySelector(".sign-in-hint .chip.primary")`)
+    await tab.shot("sign-in-guide-resend")
     await tab.click(".sign-in-hint .chip.primary")
     for (const deadline = Date.now() + 8_000; sends.length < 1 && Date.now() < deadline;) await new Promise((r) => setTimeout(r, 100))
     assert.equal(sends.length, 1)

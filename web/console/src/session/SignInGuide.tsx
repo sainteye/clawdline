@@ -7,7 +7,7 @@ import { hardware, useNativeTerminal } from "./NativeTerminalPanel.js"
 import { assistantLabel } from "./antigravity-ui.js"
 import { deliverUntilSeen, pendingSends } from "./send.js"
 import { sharedTranscripts } from "./transcript-share.js"
-import { SignInEpisodes, asksForCode, guideTypesLogin, lastUserText, promptIsEmpty, shellLoginCommand, signInAddress, signInStage } from "./sign-in-guide.js"
+import { SignInEpisodes, asksForCode, continuesAfterSignIn, guideTypesLogin, promptHasDraft, lastUserText, promptIsEmpty, shellLoginCommand, signInAddress, signInStage } from "./sign-in-guide.js"
 import "./native-terminal.css"
 import "./sign-in-guide.css"
 
@@ -57,12 +57,15 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
   // the frame it was typed against, so a screen that moved refuses it.
   const typeLogin = async () => {
     signInEpisodes.mark(key, { typed: true })
-    if (await terminal.input({ text: "/login" }) === "took") await terminal.input({ key: "enter" })
+    const typed = await terminal.input({ text: "/login" })
+    // Nothing was written: the next empty prompt may take it by itself again.
+    if (typed === "refused") signInEpisodes.mark(key, { typed: false })
+    if (typed === "took") await terminal.input({ key: "enter" })
   }
   // Each screen the CLI draws decides the next automatic step: /login typed by
   // itself once per failure into an empty prompt, and the CLI's own success
-  // closes the guide. After that, a refused /login is typed again only by the
-  // person's press, against a prompt read as empty.
+  // closes the guide. A /login that may have been written is typed again only
+  // by the person's press, against a prompt read as empty.
   const seen = (next: { text: string; styled?: string }) => {
     latest.current = next.text
     const stage = signInStage(next.text)
@@ -85,7 +88,7 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
   const empty = types && !!terminal.frame && stage === "other" && promptIsEmpty(text, terminal.frame?.styled)
   const [code, setCode] = useState("")
   const [copied, setCopied] = useState(false)
-  const draftInPrompt = types && !!terminal.frame && stage === "other" && !empty
+  const draftInPrompt = types && !!terminal.frame && stage === "other" && promptHasDraft(text, terminal.frame?.styled)
   const name = assistantLabel(row.assistant)
 
   useEffect(() => {
@@ -186,10 +189,11 @@ export function SignInHint({ row, signedIn, onOpen, onSent }: { row: SessionRow;
     const conversation = typeof row.sessionId === "string" ? row.sessionId : undefined
     void deliverUntilSeen(pendingSends.add(row.id, text, [], Date.now(), false, conversation))
   }
-  const canResend = signedIn && !!lastUserText(sharedTranscripts.get(row.id)?.entries)
+  const continues = continuesAfterSignIn(row.assistant)
+  const canResend = signedIn && !continues && !!lastUserText(sharedTranscripts.get(row.id)?.entries)
   return (
     <div className="sign-in-hint" role="status">
-      <span>{signedIn ? word("hintSignedIn") : say("hintNeeded", name)}</span>
+      <span>{!signedIn ? say("hintNeeded", name) : continues ? say("hintSignedInContinues", name) : word("hintSignedIn")}</span>
       {canResend && <button className="chip primary" type="button" onClick={resend}>{word("resend")}</button>}
       {!signedIn && <button className="chip" type="button" onClick={onOpen}>{word("reopen")}</button>}
     </div>
