@@ -90,6 +90,12 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
   const [copied, setCopied] = useState(false)
   const draftInPrompt = types && !!terminal.frame && stage === "other" && promptHasDraft(text, terminal.frame?.styled)
   const name = assistantLabel(row.assistant)
+  const screenRef = useRef<HTMLPreElement>(null)
+  // The CLI draws its current step at the bottom; keep that in view.
+  useEffect(() => {
+    const screen = screenRef.current
+    if (screen) screen.scrollTop = screen.scrollHeight
+  }, [text])
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null
@@ -141,7 +147,7 @@ export function SignInGuide({ row, onClose, onSignedIn, onOpenTerminal }: {
           {draftInPrompt && <span className="sign-in-guide-note">{word("draftInPrompt")}</span>}
           {empty && signInEpisodes.get(key)?.typed && <button className="chip" type="button" disabled={terminal.busy || terminal.blocked} onClick={() => void typeLogin()}>{word("typeLogin")}</button>}
         </div>
-        <pre className="native-terminal-grid sign-in-guide-screen" tabIndex={0} aria-label={catalogWord("nativeTerminal", "screen")}
+        <pre ref={screenRef} className="native-terminal-grid sign-in-guide-screen" tabIndex={0} aria-label={catalogWord("nativeTerminal", "screen")}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
             const pressed = event.key === "Tab" && event.shiftKey ? "shift+tab" : hardware[event.key]

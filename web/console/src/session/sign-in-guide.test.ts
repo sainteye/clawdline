@@ -117,6 +117,9 @@ test("a screen without an input line is not called a draft", () => {
   const opening = ["❯ hello", "  ⎿  Not logged in · Please run /login", "", "❯ /login", RULE, "  Login", "", "  · Opening browser to sign in…"].join("\n")
   assert.equal(signInStage(opening), "other")
   assert.equal(promptHasDraft(opening), false)
+  // Seen live: history from an earlier sign-in above the current dialog.
+  const history = ["❯ /login", "  ⎿  Login successful", "", "❯ hello", "  ⎿  Not logged in · Please run /login", "", "❯ /login", "▔".repeat(40), "  Login", "", "  · Opening browser to sign in…"].join("\n")
+  assert.equal(signInStage(history), "other", "an earlier success above the dialog is history")
   assert.equal(promptHasDraft(screen("❯ an unfinished thought")), true)
   assert.equal(promptHasDraft(screen("❯ ")), false)
 })
