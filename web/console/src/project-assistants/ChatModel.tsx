@@ -104,13 +104,13 @@ function ModelDialog({bot, source, opener, enabled, w, save, onClose}: {
       {!enabled ? <p role="status">{w.cannotEdit}</p> :
         fromCatalog ? <CatalogModelSelect agent={baseline.agent} models={catalogs.get(baseline.agent)} retry={catalogs.retry} value={choice} onChange={setChoice} w={w} disabled={saving||blocked}/> :
         pending ? <p role="status">{w.nativeLoading}</p> :
-        catalogError ? <div><p role="status">{configurationError(catalogError,w,field)}</p>
+        catalogError ? <div><p role="status">{configurationError(catalogError,w,field,baseline.agent)}</p>
           {retryableSourceError(catalogError)&&<button type="button" onClick={retry}>{w.nativeRetry}</button>}
         </div> : model ? <AgentModelSelect model={model} value={choice} onChange={setChoice} w={w} disabled={saving||blocked}
           defaultLabel={defaultName?w.nativeDefaultCurrent.replace("{name}",defaultName):w.nativeDefault}/>
           : <p role="status">{w.nativeNoModels}</p>}
       <p className="pa-approval-detail">{w.nativeNextTurn}</p>
-      {error&&<p role="alert">{settingsSaveFailure(error,w,conflictText)}</p>}
+      {error&&<p role="alert">{settingsSaveFailure(error,w,conflictText,baseline.agent)}</p>}
       {conflict&&<div className="pa-settings-conflict-actions">
         {rebased&&<button type="button" disabled={saving} onClick={()=>void saveChoice(true)}>{w.settingsConflictKeepMine}</button>}
         <button type="button" disabled={saving} onClick={loadLatest}>{w.settingsConflictLoadLatest}</button>

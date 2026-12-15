@@ -62,6 +62,7 @@ type projectAssistantServer struct {
 	beforeViewPublish   func()
 	firstRun            sync.Mutex
 	firstRunStatus      func(context.Context, pa.Agent) (string, error)
+	firstRunReadiness   func(context.Context, []pa.Agent) projectassistantacp.LocalReadiness
 	routineWebhook      RoutineWebhookPort
 	secretHandoffs      app.SecretHandoffMemory
 	nativeLoginProfiles bool

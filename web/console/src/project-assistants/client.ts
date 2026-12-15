@@ -68,7 +68,7 @@ export interface SourceClient {
   readonly discoverySource?:DiscoverySource
   beginReadObservation?(mode: BotReadMode, start: number, interactionID?: string): BotReadObservation | undefined
   canFirstRun?(): boolean
-  firstRun?(signal: AbortSignal): Promise<W.ProjectAssistantFirstRun>
+  firstRun?(signal: AbortSignal, options?: { includeAll?: boolean }): Promise<W.ProjectAssistantFirstRun>
  canReactions?():boolean
  react?(request:W.ProjectAssistantReactRequest,signal:AbortSignal):Promise<W.ProjectAssistantReceiptResponse>
  /** The machine's Bots tower floor placements (API 97). */

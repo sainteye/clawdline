@@ -84,7 +84,9 @@ import { WorkingTransition } from "./WorkingTransition"
 import { ChatJump, followAfterResize, useUnseen } from "./ChatJump"
 import { ThreadBrief } from "./ThreadBrief"
 import { ThreadLiveProgress } from "./ThreadProgress"
-import { botWorkspaceName, providerSetupFailure, readOnlyReason, settingsReadOnlyReason } from "./source-errors"
+import { botWorkspaceName, readOnlyReason, settingsReadOnlyReason } from "./source-errors"
+import { setupFailureGuidance } from "./bot-setup-guidance"
+import { SetupGuidanceActions } from "./BotPrerequisites"
 import { RestartControls, TurnInterruption } from "./TurnInterruption"
 import { RuleList } from "./RuleList"
 import { BotManage } from "./BotManage"
@@ -165,8 +167,8 @@ function memoryReceiptRenderer(memory:ReadonlyMap<string,ChatPermissionCard>,nam
   }
 }
 
-function ChatErrorLine({error,errorField,pendingCleanup,memoryError,checkingUpdates,retry,release,releaseRiskID,busy,enabled,w}:{
-  error:string;errorField?:string;pendingCleanup?:boolean;memoryError:ChatLineFailure|null;checkingUpdates:boolean;retry:()=>void
+function ChatErrorLine({agent,error,errorField,pendingCleanup,memoryError,checkingUpdates,retry,release,releaseRiskID,busy,enabled,w}:{
+  agent:W.ProjectAssistantAgent;error:string;errorField?:string;pendingCleanup?:boolean;memoryError:ChatLineFailure|null;checkingUpdates:boolean;retry:()=>void
   release:()=>void;releaseRiskID:string;busy:boolean;enabled:boolean;w:Words
 }) {
   const effectiveError=error||(pendingCleanup?"pa_capacity_full":"")
@@ -178,9 +180,11 @@ function ChatErrorLine({error,errorField,pendingCleanup,memoryError,checkingUpda
   const cleanup=effectiveError==="pa_capacity_full"&&field==="owned_cleanup"
   const settlement=effectiveError==="pa_capacity_full"&&field==="steering_settlement"
   const reconnecting=!cleanup&&!settlement&&passingOffline(code,field)
+  const setup=field==="read_deadline"||field==="inspect_interrupted_turn"||cleanup||settlement?undefined:setupFailureGuidance({agent,code,field,w})
+  const text=field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:setup?.message??(cleanup?w.sendCleanupPending:settlement?w.steerSettlementFull:reconnecting?w.offlineReconnecting:failureSentence({code},{sentence:w.unavailable}))
   return <div className="pa-chat-error" role="alert" data-tone={reconnecting?"reconnecting":undefined}>
     <span className="pa-chat-error-mark" aria-hidden="true"/>
-    <span className="pa-chat-error-text">{field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:providerSetupFailure(field,w)??(cleanup?w.sendCleanupPending:settlement?w.steerSettlementFull:code==="cli_not_installed"?w.setup_cli_not_installed:code==="provider_version_unsupported"?w.setup_version_unsupported:reconnecting?w.offlineReconnecting:failureSentence({code},{sentence:w.unavailable}))}</span>
+    <span className="pa-chat-error-text">{text}{setup&&<SetupGuidanceActions guidance={setup} w={w}/>}</span>
     <button type="button" className="pa-chat-error-action" onClick={retry} disabled={checkingUpdates} aria-busy={checkingUpdates||undefined}>{memoryError||reconnecting||field==="read_deadline"?w.retry:w.refresh}</button>
     {cleanup&&<button type="button" className="pa-pill" title={w.releaseUnconfirmedRisk} aria-describedby={releaseRiskID} onClick={release} disabled={busy||!enabled} aria-busy={busy||undefined}>{w.releaseUnconfirmed}</button>}
     {cleanup&&<small id={releaseRiskID} className="pa-chat-error-risk">{w.releaseUnconfirmedRisk}</small>}
@@ -553,7 +557,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     </header>}
     {find}
     <BotEngineLimitStatus limit={bot.engine_limit} head={head} thread={!!thread} w={w} language={language}/>
-    <ChatErrorLine error={error} errorField={errorField} pendingCleanup={hasPendingCleanup(pendingRows)} memoryError={memoryError} checkingUpdates={checkingUpdates}
+    <ChatErrorLine agent={bot.agent} error={error} errorField={errorField} pendingCleanup={hasPendingCleanup(pendingRows)} memoryError={memoryError} checkingUpdates={checkingUpdates}
       retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>
     {decisionHandled&&<div className="pa-decision-handled" role="status"><span>{w.decisionHandled}</span>
       <button type="button" className="pa-pill" onClick={dismissDecisionHandled}>{w.decisionHandledDismiss}</button></div>}
@@ -591,7 +595,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
         {permissionMore&&<button className="pa-pill" onClick={()=>void collection("permissions",permissionMore).catch(readFailed)}>{w.more}</button>}
       </section>}
       {visibleInterruptions.map(turn=>
-        <TurnInterruption key={turn.id} turn={turn} w={w}
+        <TurnInterruption key={turn.id} turn={turn} agent={bot.agent} w={w}
           onProgress={turn===restartInterruption&&messages.some(message=>message.id===turn.message_id)?()=>viewHandoffHistory(turn.message_id):undefined}/>)}
       <FallbackProgress primary={bot.agent} turn={activeTurn??turns.find(t=>t.attempts?.length)} w={w}/>
       {/* A thread's working row is its progress card, collapsed like the Bot chat's and growing with the timeline when opened. */}

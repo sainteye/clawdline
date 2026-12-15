@@ -14,8 +14,8 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// This reads only the local default logins. In particular, it does not start
-// an ACP adapter, install dependencies or ask a model to check credentials.
+// This reads only local prerequisites and default logins. In particular, it does
+// not start an ACP adapter, install dependencies or ask a model to check credentials.
 func (s *botHTTP) projectAssistantFirstRun(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	a := httptransport.AccessOf(r)
@@ -36,34 +36,26 @@ func (s *botHTTP) projectAssistantFirstRun(w http.ResponseWriter, r *http.Reques
 		paWriteHTTPFailure(w, err)
 		return
 	}
-	probe := s.projectAssistants.firstRunStatus
-	nativeACP := s.projectAssistants.nativeACP
-	if probe == nil && nativeACP {
-		probe = func(ctx context.Context, agent pa.Agent) (string, error) {
-			native := projectassistantacp.InstalledLoginNative{ShellEnv: s.botShellEnv}
-			return native.Status(ctx, agent, nil)
-		}
-	}
 	agents := []pa.Agent{pa.ClaudeCode, pa.Codex}
-	rows := make([]contract.ProjectAssistantFirstRunAgent, len(agents))
-	var workers sync.WaitGroup
-	for i, agent := range agents {
-		workers.Go(func() {
-			row := contract.ProjectAssistantFirstRunAgent{Agent: contract.ProjectAssistantAgent(agent)}
-			if (!nativeACP || !projectassistantacp.SupportsInstalledAdapters()) && s.projectAssistants.firstRunStatus == nil {
-				row.State = contract.ProjectAssistantFirstRunStateUnsupported
-			} else {
-				row.State = firstRunAgentState(r.Context(), agent, probe)
-			}
-			rows[i] = row
-		})
+	if r.URL.Query().Get("include") == "all" {
+		agents = []pa.Agent{pa.ClaudeCode, pa.Codex, pa.Grok, pa.Gemini}
 	}
-	workers.Wait()
+	var response contract.ProjectAssistantFirstRun
+	switch {
+	case s.projectAssistants.firstRunReadiness != nil:
+		response = wireLocalReadiness(s.projectAssistants.firstRunReadiness(r.Context(), agents))
+	case s.projectAssistants.firstRunStatus != nil:
+		response = legacyFirstRunReadiness(r.Context(), agents, s.projectAssistants.firstRunStatus)
+	case !s.projectAssistants.nativeACP || !projectassistantacp.SupportsInstalledAdapters():
+		response = unsupportedFirstRunReadiness(agents)
+	default:
+		response = wireLocalReadiness(projectassistantacp.ProbeLocalReadiness(r.Context(), s.botShellEnv, agents))
+	}
 	if !s.validBotSetupAccess(r, a) {
 		paWriteHTTPFailure(w, paHTTPFailure(pa.Revoked, "first_run_local"))
 		return
 	}
-	httptransport.WriteJSON(w, contract.ProjectAssistantFirstRun{Agents: rows})
+	httptransport.WriteJSON(w, response)
 }
 
 func (s *botHTTP) validBotSetupAccess(r *http.Request, a httptransport.RequestAccess) bool {
@@ -73,6 +65,97 @@ func (s *botHTTP) validBotSetupAccess(r *http.Request, a httptransport.RequestAc
 	verdict := a.Revalidate()
 	return verdict.Allowed && verdict.Caps.Has(auth.Send) &&
 		(verdict.Local || httptransport.LoopbackHost(r.Host) && httptransport.LoopbackPeer(r.RemoteAddr))
+}
+
+func wirePrerequisiteCheck(c projectassistantacp.PrerequisiteCheck) *contract.ProjectAssistantPrerequisiteCheck {
+	return &contract.ProjectAssistantPrerequisiteCheck{
+		Status:          contract.ProjectAssistantPrerequisiteStatus(c.Status),
+		DetectedVersion: c.DetectedVersion,
+		MinimumVersion:  c.MinimumVersion,
+	}
+}
+
+func wireLocalReadiness(r projectassistantacp.LocalReadiness) contract.ProjectAssistantFirstRun {
+	rows := make([]contract.ProjectAssistantFirstRunAgent, len(r.Agents))
+	for i, item := range r.Agents {
+		row := contract.ProjectAssistantFirstRunAgent{
+			Agent:        contract.ProjectAssistantAgent(item.Agent),
+			State:        summarizeFirstRunState(item.RequiresNode, r.Node, item.CLI, item.SignIn),
+			RequiresNode: item.RequiresNode,
+			Cli:          wirePrerequisiteCheck(item.CLI),
+		}
+		if item.SignIn != nil {
+			row.SignIn = wirePrerequisiteCheck(*item.SignIn)
+		}
+		rows[i] = row
+	}
+	out := contract.ProjectAssistantFirstRun{Agents: rows}
+	if r.Node.Status != "" {
+		out.Node = wirePrerequisiteCheck(r.Node)
+	}
+	return out
+}
+
+func summarizeFirstRunState(requiresNode bool, node, cli projectassistantacp.PrerequisiteCheck, signIn *projectassistantacp.PrerequisiteCheck) contract.ProjectAssistantFirstRunState {
+	if cli.Status == projectassistantacp.PrereqUnsupported || (requiresNode && node.Status == projectassistantacp.PrereqUnsupported) {
+		return contract.ProjectAssistantFirstRunStateUnsupported
+	}
+	if requiresNode && (node.Status == projectassistantacp.PrereqMissing || node.Status == projectassistantacp.PrereqMissingNPM || node.Status == projectassistantacp.PrereqTooOld) {
+		return contract.ProjectAssistantFirstRunStateNeedsNode
+	}
+	if cli.Status == projectassistantacp.PrereqMissing || cli.Status == projectassistantacp.PrereqTooOld {
+		return contract.ProjectAssistantFirstRunStateNeedsAgent
+	}
+	if cli.Status == projectassistantacp.PrereqUnknown || (requiresNode && node.Status == projectassistantacp.PrereqUnknown) {
+		return contract.ProjectAssistantFirstRunStateUnknown
+	}
+	if signIn != nil {
+		switch signIn.Status {
+		case projectassistantacp.PrereqReady:
+			return contract.ProjectAssistantFirstRunStateReady
+		case projectassistantacp.PrereqNeedsSignIn:
+			return contract.ProjectAssistantFirstRunStateNeedsSignIn
+		default:
+			return contract.ProjectAssistantFirstRunStateUnknown
+		}
+	}
+	if cli.Status == projectassistantacp.PrereqReady {
+		return contract.ProjectAssistantFirstRunStateReady
+	}
+	return contract.ProjectAssistantFirstRunStateUnknown
+}
+
+func unsupportedFirstRunReadiness(agents []pa.Agent) contract.ProjectAssistantFirstRun {
+	rows := make([]contract.ProjectAssistantFirstRunAgent, len(agents))
+	for i, agent := range agents {
+		requiresNode := agent == pa.ClaudeCode || agent == pa.Codex
+		rows[i] = contract.ProjectAssistantFirstRunAgent{
+			Agent:        contract.ProjectAssistantAgent(agent),
+			State:        contract.ProjectAssistantFirstRunStateUnsupported,
+			RequiresNode: requiresNode,
+			Cli:          &contract.ProjectAssistantPrerequisiteCheck{Status: contract.ProjectAssistantPrerequisiteStatusUnsupported},
+		}
+	}
+	return contract.ProjectAssistantFirstRun{
+		Node:   &contract.ProjectAssistantPrerequisiteCheck{Status: contract.ProjectAssistantPrerequisiteStatusUnsupported, MinimumVersion: projectassistantacp.MinimumNodeVersion},
+		Agents: rows,
+	}
+}
+
+func legacyFirstRunReadiness(ctx context.Context, agents []pa.Agent, probe func(context.Context, pa.Agent) (string, error)) contract.ProjectAssistantFirstRun {
+	rows := make([]contract.ProjectAssistantFirstRunAgent, len(agents))
+	var workers sync.WaitGroup
+	for i, agent := range agents {
+		workers.Go(func() {
+			rows[i] = contract.ProjectAssistantFirstRunAgent{
+				Agent:        contract.ProjectAssistantAgent(agent),
+				RequiresNode: agent == pa.ClaudeCode || agent == pa.Codex,
+				State:        firstRunAgentState(ctx, agent, probe),
+			}
+		})
+	}
+	workers.Wait()
+	return contract.ProjectAssistantFirstRun{Agents: rows}
 }
 
 func firstRunAgentState(ctx context.Context, agent pa.Agent, probe func(context.Context, pa.Agent) (string, error)) contract.ProjectAssistantFirstRunState {

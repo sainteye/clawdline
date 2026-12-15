@@ -887,15 +887,19 @@ export interface ProjectAssistantFence {
 }
 
 /**
- * Local-owner readiness for the lead Bot's default provider accounts, without
+ * Local-owner readiness for Bot runtimes and default provider accounts, without
  * starting a model turn.
  */
 export interface ProjectAssistantFirstRun {
   agents: ProjectAssistantFirstRunAgent[]
+  node?: ProjectAssistantPrerequisiteCheck
 }
 
 export interface ProjectAssistantFirstRunAgent {
   agent: ProjectAssistantAgent
+  cli?: ProjectAssistantPrerequisiteCheck
+  requires_node?: boolean
+  sign_in?: ProjectAssistantPrerequisiteCheck
   state: ProjectAssistantFirstRunState
 }
 
@@ -1537,6 +1541,23 @@ export type ProjectAssistantPermissionState =
   | "unknown"
 
 export const ProjectAssistantPermissionStateValues: readonly ProjectAssistantPermissionState[] = ["pending", "answered", "expired", "cancelled", "unknown"] as const
+
+export interface ProjectAssistantPrerequisiteCheck {
+  detected_version?: string
+  minimum_version?: string
+  status: ProjectAssistantPrerequisiteStatus
+}
+
+export type ProjectAssistantPrerequisiteStatus =
+    "ready"
+  | "missing"
+  | "missing_npm"
+  | "too_old"
+  | "needs_sign_in"
+  | "unsupported"
+  | "unknown"
+
+export const ProjectAssistantPrerequisiteStatusValues: readonly ProjectAssistantPrerequisiteStatus[] = ["ready", "missing", "missing_npm", "too_old", "needs_sign_in", "unsupported", "unknown"] as const
 
 export type ProjectAssistantProjectKind =
     "repository"

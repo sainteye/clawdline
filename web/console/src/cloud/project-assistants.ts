@@ -340,9 +340,10 @@ export class ProjectAssistantSourceClient implements SourceClient {
   canFirstRun() {
     return this.grant.accountKey === "local" && (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_FIRST_RUN_API_LEVEL
   }
-  firstRun(signal: AbortSignal) {
+  firstRun(signal: AbortSignal, options?: { includeAll?: boolean }) {
     if (!this.canFirstRun()) throw failure("pa_unsupported")
-    return this.request<W.ProjectAssistantFirstRun>(base + "/first-run", signal, undefined, "GET", true, PROJECT_ASSISTANTS_FIRST_RUN_API_LEVEL)
+    const query = options?.includeAll ? "?include=all" : ""
+    return this.request<W.ProjectAssistantFirstRun>(base + "/first-run" + query, signal, undefined, "GET", true, PROJECT_ASSISTANTS_FIRST_RUN_API_LEVEL)
   }
   async status(s: AbortSignal): Promise<W.ProjectAssistantSourcesResponse> {
     // An unavailable source is a typed status, never an authoritative empty roster.

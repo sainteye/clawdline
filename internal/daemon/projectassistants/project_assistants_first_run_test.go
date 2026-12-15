@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -74,5 +75,82 @@ func TestProjectAssistantFirstRunChecksLocalLoginsOnly(t *testing.T) {
 	}
 	if f.providerCalls.Load() != 0 {
 		t.Fatal("checking sign-in initialized a model provider")
+	}
+}
+
+func TestProjectAssistantFirstRunStructuredReadinessAndIncludeAll(t *testing.T) {
+	f := newPAServerFixture(t, false)
+	f.s.projectAssistants.firstRunReadiness = func(_ context.Context, agents []pa.Agent) projectassistantacp.LocalReadiness {
+		out := projectassistantacp.LocalReadiness{
+			Node: projectassistantacp.PrerequisiteCheck{
+				Status:          projectassistantacp.PrereqTooOld,
+				DetectedVersion: "20.11.0",
+				MinimumVersion:  projectassistantacp.MinimumNodeVersion,
+			},
+			Agents: make([]projectassistantacp.AgentReadiness, 0, len(agents)),
+		}
+		for _, agent := range agents {
+			switch agent {
+			case pa.ClaudeCode:
+				signIn := projectassistantacp.PrerequisiteCheck{Status: projectassistantacp.PrereqReady}
+				out.Agents = append(out.Agents, projectassistantacp.AgentReadiness{
+					Agent:        pa.ClaudeCode,
+					RequiresNode: true,
+					CLI:          projectassistantacp.PrerequisiteCheck{Status: projectassistantacp.PrereqReady, DetectedVersion: "2.1.330", MinimumVersion: projectassistantacp.MinimumClaudeCLIVersion},
+					SignIn:       &signIn,
+				})
+			case pa.Codex:
+				out.Agents = append(out.Agents, projectassistantacp.AgentReadiness{
+					Agent:        pa.Codex,
+					RequiresNode: true,
+					CLI:          projectassistantacp.PrerequisiteCheck{Status: projectassistantacp.PrereqTooOld, DetectedVersion: "0.160.0", MinimumVersion: projectassistantacp.MinimumCodexCLIVersion},
+				})
+			case pa.Grok:
+				out.Agents = append(out.Agents, projectassistantacp.AgentReadiness{
+					Agent:        pa.Grok,
+					RequiresNode: false,
+					CLI:          projectassistantacp.PrerequisiteCheck{Status: projectassistantacp.PrereqMissing},
+				})
+			case pa.Gemini:
+				out.Agents = append(out.Agents, projectassistantacp.AgentReadiness{
+					Agent:        pa.Gemini,
+					RequiresNode: false,
+					CLI:          projectassistantacp.PrerequisiteCheck{Status: projectassistantacp.PrereqReady, DetectedVersion: "1.9.0"},
+				})
+			}
+		}
+		return out
+	}
+	if err := f.s.StartProjectAssistants(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/v1/project-assistants/first-run?include=all", nil)
+	req.Host = "localhost"
+	req.RemoteAddr = "127.0.0.1:44000"
+	req.Header.Set("Authorization", "Bearer "+f.lan)
+	res := httptest.NewRecorder()
+	f.h.ServeHTTP(res, req)
+	paServerOK(t, res)
+	var got contract.ProjectAssistantFirstRun
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode structured first-run: %v %s", err, res.Body)
+	}
+	if got.Node == nil || got.Node.Status != contract.ProjectAssistantPrerequisiteStatusTooOld || got.Node.DetectedVersion != "20.11.0" || got.Node.MinimumVersion != projectassistantacp.MinimumNodeVersion {
+		t.Fatalf("node = %+v", got.Node)
+	}
+	if len(got.Agents) != 4 {
+		t.Fatalf("include=all agents = %d, want 4", len(got.Agents))
+	}
+	if got.Agents[0].State != contract.ProjectAssistantFirstRunStateNeedsNode || got.Agents[0].Cli == nil || got.Agents[0].Cli.DetectedVersion != "2.1.330" {
+		t.Fatalf("claude row = %+v", got.Agents[0])
+	}
+	if got.Agents[1].State != contract.ProjectAssistantFirstRunStateNeedsNode || got.Agents[1].Cli == nil || got.Agents[1].Cli.Status != contract.ProjectAssistantPrerequisiteStatusTooOld {
+		t.Fatalf("codex row = %+v", got.Agents[1])
+	}
+	if got.Agents[2].State != contract.ProjectAssistantFirstRunStateNeedsAgent || got.Agents[2].RequiresNode {
+		t.Fatalf("grok row = %+v", got.Agents[2])
+	}
+	if got.Agents[3].State != contract.ProjectAssistantFirstRunStateReady || got.Agents[3].RequiresNode {
+		t.Fatalf("gemini row = %+v", got.Agents[3])
 	}
 }

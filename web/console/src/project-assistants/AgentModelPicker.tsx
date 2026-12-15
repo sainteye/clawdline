@@ -80,7 +80,7 @@ export function AgentModelPicker({agent,agents,onAgent,agentEditable,discovery,m
   const agentOptions:PaOption[]=agents.map(a=>({value:a,label:agentName(a),icon:<AgentMark agent={a} size={16}/>}))
   const setOption=(id:string,next:string)=>{const options={...value.options};if(next)options[id]=next;else delete options[id];onChange({...value,options})}
   const failure=error&&<div className="pa-agent-picker-error">
-    <p role="status">{configurationError(error,w,field)} <small>({error})</small></p>
+    <p role="status">{configurationError(error,w,field,agent)} <small>({error})</small></p>
     {(error!=="pa_auth_rejected"||(field==="grok_login"||field==="gemini_login"))&&retryableSourceError(error)&&<button type="button" onClick={retry}>{w.nativeRetry}</button>}
     {(value.model||Object.keys(value.options).length>0)&&<button type="button" onClick={()=>onChange({model:"",options:{}})}>{w.nativeDefault}</button>}
   </div>

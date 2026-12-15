@@ -26,11 +26,11 @@ import {botToolSelection} from "./bot-tools"
 import {BotToolsSettings,useBotToolsDraft} from "./BotToolsSettings"
 
 
-export function settingsSaveFailure({code,field}:{code:string;field?:string},w:Words,conflict=w.fallbackSaveStale):string {
+export function settingsSaveFailure({code,field}:{code:string;field?:string},w:Words,conflict=w.fallbackSaveStale,agent?:W.ProjectAssistantAgent):string {
   if(code==="pa_outcome_unknown")return w.fallbackSaveUnknown
   if(code==="pa_stale_version")return conflict
   if(code==="pa_stale_generation")return w.fallbackSaveStale
-  const detail=providerSetupFailure(field,w)??(code==="pa_capacity_full"?configurationError(code,w,field):botFailureText(code,w))
+  const detail=providerSetupFailure(field,w,agent,code)??(code==="pa_capacity_full"?configurationError(code,w,field,agent):botFailureText(code,w))
   return `${detail} (${code})`
 }
 
@@ -209,7 +209,7 @@ function BotSettingsForm({bot,onSave,onClose,w,enabled,reason="",rules,manage,da
     <button type="button" role="switch" className="pa-switch" aria-checked={on} aria-label={title} disabled={disabled} onClick={()=>change(!on)}><span/></button>
   </div>
   const savebar=<footer className="pa-toolbar pa-settings-savebar" hidden={embedded&&!dirty&&!busy&&!error&&!unknown&&!check}>
-    {error&&<p className="pa-settings-save-error" role="alert">{unknown&&onCheck?w.settingsSaveUnknownCheck:changedElsewhere&&(rebased||onCheck)?conflictText:settingsSaveFailure(error,w)}</p>}
+    {error&&<p className="pa-settings-save-error" role="alert">{unknown&&onCheck?w.settingsSaveUnknownCheck:changedElsewhere&&(rebased||onCheck)?conflictText:settingsSaveFailure(error,w,undefined,agent)}</p>}
     {changedElsewhere&&(rebased||onCheck)&&<div className="pa-settings-conflict-actions">
       <button type="button" className="pa-settings-save" disabled={busy||resolving||!enabled} onClick={()=>void resolve(true)}>{w.settingsConflictKeepMine}</button>
       {onCheck&&<button type="button" disabled={busy||resolving} aria-busy={resolving||undefined} onClick={()=>void resolve(false)}>{w.settingsConflictLoadLatest}</button>}

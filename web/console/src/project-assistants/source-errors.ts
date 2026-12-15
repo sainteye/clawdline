@@ -1,5 +1,6 @@
-import type { ProjectAssistantEngineLimit } from "@clawdline/contract"
+import type { ProjectAssistantAgent, ProjectAssistantEngineLimit } from "@clawdline/contract"
 import { agentName } from "./fallback-settings.ts"
+import { setupFailureGuidance } from "./bot-setup-guidance.ts"
 /**
  * A machine whose daemon has no Bots (an older version answers unsupported)
  * or has them turned off is not a failure to read it: the roster leaves it
@@ -71,6 +72,8 @@ export function botFailureText(code: string, w: Record<string, string>): string 
   if (code === "pa_scope_denied" || code === "pa_not_found") return w.failProject
   const limit = engineLimitLabel(code,w)
   if (limit) return limit
+  if (code === "cli_not_installed") return w.setup_cli_not_installed || w.failGeneric
+  if (code === "provider_version_unsupported") return w.setup_version_unsupported || w.failGeneric
   if (code === "pa_outcome_unknown" || code === "execution_effect_unknown") return w.failUnknown
   // refusal-ok: an unrecognised code still shows beside this sentence in small print.
   return w.failGeneric
@@ -91,19 +94,11 @@ export function engineLimitText(limit:ProjectAssistantEngineLimit|undefined,w:Re
   return {title,reset}
 }
 
-export function providerSetupFailure(field: string | undefined, w: Record<string,string>): string | undefined {
-  switch (field) {
-    case "gemini_cli": return w.geminiInstall
-    case "gemini_login": return w.geminiLogin
-    case "gemini_settings": return w.geminiSettings
-    case "grok_cli": return w.grokInstall
-    case "grok_login":
-    case "grok_auth_mode_unsupported": return w.grokLogin
-    case "grok_account_restricted": return w.grokAccountRestricted
-  }
+export function providerSetupFailure(field: string | undefined, w: Record<string,string>, agent?: ProjectAssistantAgent, code?: string): string | undefined {
+  return setupFailureGuidance({ agent, code, field, w })?.message
 }
 
-export function botTurnReason(field:string|undefined,w:Record<string,string>):string|undefined {
+export function botTurnReason(field:string|undefined,w:Record<string,string>,agent?:ProjectAssistantAgent,code?:string):string|undefined {
   const fields:Record<string,string>={
     prompt_timeout:"failTimeout",prompt_stopped:"failStopped",acp_eof:"failConnection",
     native_update:"failNativeUpdate",prompt_result:"failResponse",prompt_max_tokens:"failOutputLimit",prompt_max_turn_requests:"failStepLimit",
@@ -111,13 +106,13 @@ export function botTurnReason(field:string|undefined,w:Record<string,string>):st
     provider_usage_limit:"failUsage",provider_out_of_credits:"failCredits",provider_rate_limited:"failRate",
     provider_overloaded:"failOverloaded",provider_signed_out:"failSignedOut",provider_model_missing:"failModel",
   }
-  return providerSetupFailure(field,w)??w[fields[field??""]]
+  return providerSetupFailure(field,w,agent,code)??w[fields[field??""]]
 }
 
 /** A terminal turn explains the interruption even when its effects are unknown. */
-export function botTurnOutcome(turn:{state:string;failure_code:string;failure_field?:string},w:Record<string,string>):string {
+export function botTurnOutcome(turn:{state:string;failure_code:string;failure_field?:string},w:Record<string,string>,agent?:ProjectAssistantAgent):string {
   if(!turn.failure_code)return w[turn.state]??w.failed
-  const reason=botTurnReason(turn.failure_field,w)
+  const reason=botTurnReason(turn.failure_field,w,agent,turn.failure_code)
   if(turn.state==="unknown"){
     const limit=engineLimitLabel(turn.failure_code,w)
     return limit?[limit,w.engineLimitPartial].join(" "):[reason,w.turnUnknownNext].filter(Boolean).join(" ")

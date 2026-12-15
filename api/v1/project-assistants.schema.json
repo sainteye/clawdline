@@ -9,19 +9,37 @@
       "type": "string",
       "enum": ["ready", "needs_agent", "needs_node", "needs_sign_in", "unsupported", "unknown"]
     },
+    "ProjectAssistantPrerequisiteStatus": {
+      "type": "string",
+      "enum": ["ready", "missing", "missing_npm", "too_old", "needs_sign_in", "unsupported", "unknown"]
+    },
+    "ProjectAssistantPrerequisiteCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "$ref": "#/$defs/ProjectAssistantPrerequisiteStatus" },
+        "detected_version": { "type": "string" },
+        "minimum_version": { "type": "string" }
+      }
+    },
     "ProjectAssistantFirstRunAgent": {
       "type": "object",
       "required": ["agent", "state"],
       "properties": {
         "agent": { "$ref": "#/$defs/ProjectAssistantAgent" },
-        "state": { "$ref": "#/$defs/ProjectAssistantFirstRunState" }
+        "state": { "$ref": "#/$defs/ProjectAssistantFirstRunState" },
+        "requires_node": { "type": "boolean" },
+        "cli": { "$ref": "#/$defs/ProjectAssistantPrerequisiteCheck" },
+        "sign_in": { "$ref": "#/$defs/ProjectAssistantPrerequisiteCheck" }
       }
     },
     "ProjectAssistantFirstRun": {
-      "description": "Local-owner readiness for the lead Bot's default provider accounts, without starting a model turn.",
+      "description": "Local-owner readiness for Bot runtimes and default provider accounts, without starting a model turn.",
       "type": "object",
       "required": ["agents"],
       "properties": {
+        "node": { "$ref": "#/$defs/ProjectAssistantPrerequisiteCheck" },
         "agents": { "type": "array", "items": { "$ref": "#/$defs/ProjectAssistantFirstRunAgent" } }
       }
     },

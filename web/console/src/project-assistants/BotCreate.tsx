@@ -15,6 +15,7 @@ import { MachineChoiceDialog } from "../ui/MachineChoiceDialog.js"
 import { focusModalContainer } from "../modal-focus.js"
 
 import { BotProjectPicker, useCreateProjectCatalog } from "./BotProjectPicker"
+import { BotPrerequisites } from "./BotPrerequisites"
 
 type CreateOperation = "create" | "check"
 
@@ -131,6 +132,7 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
       <AppearancePicker value={appearance} onChange={setAppearance} w={w}/>
       <BotProjectPicker picker={picker} w={w} signal={lifetime} locked={!!pending.current}/>
       <div className="pa-field" role="radiogroup" aria-label={w.agent}><span>{w.agent}</span><div className="pa-agent-choices">{(own?.agents??["claude","codex"]).map(a=><button key={a} type="button" role="radio" aria-checked={agent===a} className="pa-agent-choice" disabled={!own?.agents.includes(a)} onClick={()=>{setAgent(a);setMode(undefined)}}><AgentMark agent={a}/><span>{agentName(a)}</span></button>)}</div>{agent==="grok"&&<small className="pa-approval-detail">{w.grokUsesExistingLogin}</small>}{agent==="antigravity"&&<small className="pa-approval-detail">{w.geminiUsesExistingLogin}</small>}</div>
+      <BotPrerequisites source={source} agent={agent} w={w}/>
       <details className="pa-create-more" open={!!instructions||undefined}><summary><span>{w.createMore}</span><small>{w.createMoreHint}</small><ChevronIcon className="pa-settings-chevron"/></summary>
         <div className="pa-create-more-body">
           <ApprovalSelect agent={agent} policy={policy} mode={mode} w={w} onChange={id=>{const next=withApproval(id);setPolicy(next.permission_policy);setMode(next.mode)}}/>

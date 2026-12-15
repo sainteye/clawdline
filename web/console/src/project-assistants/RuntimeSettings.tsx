@@ -55,8 +55,8 @@ export function useBotConfiguration(source:SourceClient|undefined,bot:W.ProjectA
   }
 }
 
-export function configurationError(code:string,w:Words,field?:string):string{
-  const setup=providerSetupFailure(field,w)
+export function configurationError(code:string,w:Words,field?:string,agent?:W.ProjectAssistantAgent):string{
+  const setup=providerSetupFailure(field,w,agent,code)
   if(setup)return setup
   if(code==="pa_capacity_full")return field&&field!=="configuration_discovery"?w.failFull:w.nativeBusy
   if(code==="pa_auth_rejected")return w.loginUnavailable

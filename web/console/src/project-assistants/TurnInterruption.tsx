@@ -1,11 +1,14 @@
 import { useRef, useState } from "react"
-import type { ProjectAssistantReadTurnSummary } from "@clawdline/contract"
+import type { ProjectAssistantAgent, ProjectAssistantReadTurnSummary } from "@clawdline/contract"
 import { botFailureText, botTurnReason, engineLimitLabel } from "./source-errors"
+import { setupFailureGuidance } from "./bot-setup-guidance"
+import { SetupGuidanceActions } from "./BotPrerequisites"
 import type { Words } from "./words"
 import type { resumeInterruptedTurn } from "./chat-turn-controls"
 
-export function TurnInterruption({turn,w,onProgress}: {
+export function TurnInterruption({turn,agent,w,onProgress}: {
   turn: ProjectAssistantReadTurnSummary
+  agent?: ProjectAssistantAgent
   w: Words
   onProgress?: () => void
 }) {
@@ -22,12 +25,14 @@ export function TurnInterruption({turn,w,onProgress}: {
     </details>
   </div>
   const limit=engineLimitLabel(turn.failure_code,w)
-  const title=limit??botTurnReason(turn.failure_field,w)??(unknown?w.turnUnconfirmed:botFailureText(turn.failure_code,w))
+  const setup=limit?undefined:setupFailureGuidance({agent,code:turn.failure_code,field:turn.failure_field,w})
+  const title=limit??setup?.message??botTurnReason(turn.failure_field,w,agent,turn.failure_code)??(unknown?w.turnUnconfirmed:botFailureText(turn.failure_code,w))
   return <div className="pa-interruption">
     <div className="pa-interruption-copy" role="status">
       <span className="pa-interruption-icon" aria-hidden="true">!</span>
       <div>
         <strong>{title}</strong>
+        {setup&&<SetupGuidanceActions guidance={setup} w={w}/>}
         {unknown&&<p>{limit?w.engineLimitPartial:w.turnRepliesKept}</p>}
       </div>
     </div>

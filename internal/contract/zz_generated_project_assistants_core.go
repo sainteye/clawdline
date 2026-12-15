@@ -791,15 +791,19 @@ type ProjectAssistantFence struct {
 	Project        ProjectAssistantProjectScope `json:"project"`
 }
 
-// Local-owner readiness for the lead Bot's default provider accounts, without
+// Local-owner readiness for Bot runtimes and default provider accounts, without
 // starting a model turn.
 type ProjectAssistantFirstRun struct {
-	Agents []ProjectAssistantFirstRunAgent `json:"agents"`
+	Agents []ProjectAssistantFirstRunAgent    `json:"agents"`
+	Node   *ProjectAssistantPrerequisiteCheck `json:"node,omitempty"`
 }
 
 type ProjectAssistantFirstRunAgent struct {
-	Agent ProjectAssistantAgent         `json:"agent"`
-	State ProjectAssistantFirstRunState `json:"state"`
+	Agent        ProjectAssistantAgent              `json:"agent"`
+	Cli          *ProjectAssistantPrerequisiteCheck `json:"cli,omitempty"`
+	RequiresNode bool                               `json:"requires_node,omitempty"`
+	SignIn       *ProjectAssistantPrerequisiteCheck `json:"sign_in,omitempty"`
+	State        ProjectAssistantFirstRunState      `json:"state"`
 }
 
 type ProjectAssistantFirstRunState string
@@ -1394,6 +1398,27 @@ const (
 
 // ProjectAssistantPermissionStateValues is every value the contract allows, in contract order.
 var ProjectAssistantPermissionStateValues = []ProjectAssistantPermissionState{ProjectAssistantPermissionStatePending, ProjectAssistantPermissionStateAnswered, ProjectAssistantPermissionStateExpired, ProjectAssistantPermissionStateCancelled, ProjectAssistantPermissionStateUnknown}
+
+type ProjectAssistantPrerequisiteCheck struct {
+	DetectedVersion string                             `json:"detected_version,omitempty"`
+	MinimumVersion  string                             `json:"minimum_version,omitempty"`
+	Status          ProjectAssistantPrerequisiteStatus `json:"status"`
+}
+
+type ProjectAssistantPrerequisiteStatus string
+
+const (
+	ProjectAssistantPrerequisiteStatusReady       ProjectAssistantPrerequisiteStatus = "ready"
+	ProjectAssistantPrerequisiteStatusMissing     ProjectAssistantPrerequisiteStatus = "missing"
+	ProjectAssistantPrerequisiteStatusMissingNpm  ProjectAssistantPrerequisiteStatus = "missing_npm"
+	ProjectAssistantPrerequisiteStatusTooOld      ProjectAssistantPrerequisiteStatus = "too_old"
+	ProjectAssistantPrerequisiteStatusNeedsSignIn ProjectAssistantPrerequisiteStatus = "needs_sign_in"
+	ProjectAssistantPrerequisiteStatusUnsupported ProjectAssistantPrerequisiteStatus = "unsupported"
+	ProjectAssistantPrerequisiteStatusUnknown     ProjectAssistantPrerequisiteStatus = "unknown"
+)
+
+// ProjectAssistantPrerequisiteStatusValues is every value the contract allows, in contract order.
+var ProjectAssistantPrerequisiteStatusValues = []ProjectAssistantPrerequisiteStatus{ProjectAssistantPrerequisiteStatusReady, ProjectAssistantPrerequisiteStatusMissing, ProjectAssistantPrerequisiteStatusMissingNpm, ProjectAssistantPrerequisiteStatusTooOld, ProjectAssistantPrerequisiteStatusNeedsSignIn, ProjectAssistantPrerequisiteStatusUnsupported, ProjectAssistantPrerequisiteStatusUnknown}
 
 type ProjectAssistantProjectKind string
 
