@@ -163,7 +163,7 @@ web/console/src/project-assistants/ExchangePanel.tsx	4	0	1
 web/console/src/project-assistants/GroupMessageRow.tsx	1	0	0
 web/console/src/project-assistants/GroupRoom.tsx	7	0	1
 web/console/src/project-assistants/Groups.tsx	8	0	2
-web/console/src/project-assistants/ImageViewer.tsx	4	0	0
+web/console/src/project-assistants/ImageViewer.tsx	3	0	0
 web/console/src/project-assistants/LibraryPrune.tsx	2	0	0
 web/console/src/project-assistants/LibraryThumb.tsx	2	0	0
 web/console/src/project-assistants/LoginProfiles.tsx	3	0	1

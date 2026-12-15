@@ -13,6 +13,7 @@ import type {CachedArtifactAsset} from "./output-cache"
 import {loadViewerContent,resolveFullArtifact,type ViewerValue} from "./output-viewer-load"
 import {openArtifactTab} from "./artifact-export"
 import {DocumentSkeleton} from "./PaLoading"
+import {ImageZoomStage} from "../ui/ImageZoomStage"
 import type {LibraryItem} from "./library-items"
 import type {Words} from "./words"
 
@@ -25,9 +26,9 @@ function downloadViewerBlob(blob:Blob,name:string,asHTML:boolean) {
   const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name.replace(/[\/\\]/g,"_")+(asHTML?".html":"");a.click();setTimeout(()=>URL.revokeObjectURL(url),0)
 }
 
-function LibraryPicture({url,alt}:{url:string;alt:string}) {
+function LibraryPicture({url,alt,w,onClose}:{url:string;alt:string;w:Words;onClose:()=>void}) {
   const [broken,setBroken]=useState(false)
-  return broken?null:<img className="pa-library-picture" alt={alt} src={url} onError={()=>setBroken(true)}/>
+  return broken?<p role="alert">{w.pictureUnavailable}</p>:<ImageZoomStage url={url} alt={alt} imgClassName="pa-library-picture" onClose={onClose} onError={()=>setBroken(true)}/>
 }
 
 /** Shared transfer/view UI for chat outputs and every library item. */
@@ -91,7 +92,8 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
     w={w} access={artifactComposer} onClose={onClose} save={save} openTab={openTab} refresh={()=>setAttempt(n=>n+1)}
     rename={value?.output&&source.renameArtifact&&source.canRenameArtifact?.()===true?<ArtifactRename titleIcon={<ArtifactIcon size={17}/>} source={source} message={message} output={value.output} w={w} onRenamed={()=>{setAttempt(n=>n+1);onRenamed?.()}}/>:undefined}
     state={loading||unavailable}/>
-  return <div className="pa-output-scrim" {...backdrop}><div ref={panel} className="pa-output-overlay" data-markdown={markdownFile||undefined} role="dialog" aria-modal="true" aria-label={value?.name??name}>
+  const isPicture=!markdownFile&&!value?.pdfURL&&!!value?.pictureURL&&!value?.links.length
+  return <div className="pa-output-scrim" {...backdrop}><div ref={panel} className="pa-output-overlay" data-markdown={markdownFile||undefined} data-picture={isPicture||undefined} role="dialog" aria-modal="true" aria-label={value?.name??name}>
     <header><h3 title={value?.name??name}>{value?.name??name}</h3>
       {markdownFile&&<button type="button" disabled={!value} onClick={save}>{w.downloadFile}</button>}
       <button type="button" ref={close} onClick={onClose}>{w.close}</button>
@@ -104,6 +106,6 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
       {value.pdfURL&&<a href={value.pdfURL} target="_blank" rel="noopener noreferrer" onClick={event=>{if(source.current?.()===false)event.preventDefault()}}>{w.openPDF}</a>}
       <button type="button" onClick={save}>{w.downloadFile}</button></div>
       {value.pdfURL&&navigator.pdfViewerEnabled&&<iframe className="pa-pdf-frame" title={value.name} src={value.pdfURL} referrerPolicy="no-referrer"/>}
-      {value.pictureURL&&<LibraryPicture key={value.pictureURL} url={value.pictureURL} alt={value.name}/>} {!!value.links.length&&<details><summary>{w.artifactLinks}</summary>{value.links.map(h=><p key={h}><a href={h} target="_blank" rel="noopener noreferrer">{h}</a></p>)}</details>}</>)}
+      {value.pictureURL&&<LibraryPicture key={value.pictureURL} url={value.pictureURL} alt={value.name} w={w} onClose={onClose}/>} {!!value.links.length&&<details><summary>{w.artifactLinks}</summary>{value.links.map(h=><p key={h}><a href={h} target="_blank" rel="noopener noreferrer">{h}</a></p>)}</details>}</>)}
   </div></div>
 }

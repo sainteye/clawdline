@@ -331,6 +331,7 @@
 .project-assistants .pa-voice .voice-engine-picker { width:auto;min-height:32px;margin:0;padding:4px 24px 4px 8px;border-radius:7px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2399999f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 7px center / 12px;font:12px/1.4 var(--mono);color:var(--dim); }
 .project-assistants .pa-message-pictures { display:flex;gap:8px;flex-wrap:wrap;margin:4px 0; }
 .project-assistants .pa-mine .pa-message-pictures { justify-content:flex-end; }
+.project-assistants .pa-message-pictures .pa-picture-open { display:block;padding:0;border:0;background:none;border-radius:12px;cursor:zoom-in; }
 .project-assistants .pa-message-pictures img { max-width:220px;max-height:220px;border-radius:12px;border:1px solid var(--pa-line);display:block; }
 .project-assistants .pa-picture-missing { font-size:12px;color:var(--pa-dim);border:1px dashed var(--pa-line);border-radius:8px;padding:6px 10px; }
 
@@ -496,13 +497,6 @@
 .pa-image-viewer{position:absolute;inset:0;display:flex;flex-direction:column;background:#000;color:#fff}
 .pa-image-viewer>header{display:flex;align-items:center;gap:8px;padding:max(12px,env(safe-area-inset-top)) 16px 12px}
 .pa-image-viewer>header h3{flex:1;min-width:0;margin:0;font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* The picture zooms by transform inside the stage; the stage keeps every touch for it, so the page never pans or zooms. */
-.pa-image-viewer-stage{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden;margin-bottom:env(safe-area-inset-bottom);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-.pa-image-viewer-stage img{display:block;max-width:100%;max-height:100%;transform-origin:center;cursor:zoom-in}
-.pa-image-viewer-stage img[data-animate]{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
-.pa-image-viewer-stage[data-zoomed] img{cursor:grab}
-.pa-image-viewer-stage[data-zoomed]:active img{cursor:grabbing}
-@media (prefers-reduced-motion:reduce){.pa-image-viewer-stage img[data-animate]{transition:none}}
 .pa-image-viewer-spinner{width:24px;height:24px}
 .pa-output-scrim { position: fixed; inset: 0; z-index: 1500; background: #0009; }
 .pa-output-overlay{position:absolute;inset:12px;display:flex;flex-direction:column;gap:12px;padding:0 16px 16px;background:var(--pa-bg,#080808);color:inherit;border:1px solid var(--pa-line,#303033);overflow:hidden auto}
@@ -518,7 +512,9 @@
 .pa-library-group{margin-bottom:1.5rem}
 .pa-library-group>h3{font-size:.9rem;opacity:.75}
 .pa-library-actions{display:flex;gap:.5rem;flex-wrap:wrap}
-.pa-library-picture{max-width:100%;max-height:70vh;object-fit:contain;align-self:center}
+.pa-output-overlay[data-picture]{overflow:hidden}
+.pa-output-overlay[data-picture]>.pa-library-actions{flex:none}
+.pa-output-overlay[data-picture]>.pa-image-viewer-stage{margin-inline:-16px;margin-bottom:-16px;background:#000}
 /* Loading placeholders. Bots time their own 150ms wait (PaLoading.tsx), so the shared
    CSS arrival delay is turned off here; the bars use the dark Bots surfaces. */
 .project-assistants .loading-skeleton,.project-assistants .pa-skeleton { --line:var(--pa-line); --card-hi:#232326; }
@@ -573,9 +569,12 @@
 .project-assistants .pa-artifact-rename input { width:100%; }
 .project-assistants .pa-output-overlay header { flex-wrap:wrap; }
 .project-assistants .pa-output-overlay[data-markdown] { white-space:normal; }
-.project-assistants .pa-output-overlay[data-markdown] > header { flex-wrap:nowrap; }
-.project-assistants .pa-output-overlay[data-markdown] > header h3 { flex:1; min-width:0; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
-.project-assistants .pa-output-overlay[data-markdown] > header button { flex:none; white-space:nowrap; }
+.project-assistants .pa-output-overlay[data-markdown] > header,
+.project-assistants .pa-output-overlay[data-picture] > header { flex-wrap:nowrap; }
+.project-assistants .pa-output-overlay[data-markdown] > header h3,
+.project-assistants .pa-output-overlay[data-picture] > header h3 { flex:1; min-width:0; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.project-assistants .pa-output-overlay[data-markdown] > header button,
+.project-assistants .pa-output-overlay[data-picture] > header button { flex:none; white-space:nowrap; }
 .project-assistants .pa-markdown-preview { width:min(100%, 72ch); margin:0 auto; padding:8px 0 24px; font-size:16px; user-select:text; }
 .project-assistants .pa-markdown-preview .pa-markdown h3 { font-size:1.5em; }
 .project-assistants .pa-markdown-preview .pa-markdown h4 { font-size:1.25em; }

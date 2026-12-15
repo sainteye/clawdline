@@ -10,6 +10,7 @@ import {InputCard} from "./InputCard"
 import {ArtifactIcon,type ArtifactComposerAccess} from "./ArtifactWorkspace"
 import {OutputCard} from "./OutputCard"
 import {OutputViewer} from "./OutputViewer"
+import {ImagePreviewDialog} from "./ImageViewer"
 import { BotMessageMarkdown } from "./BotMessageMarkdown"
 import { richText } from "../lib/markdown.ts"
 import { compactedNoticeText } from "./notice-text"
@@ -226,7 +227,7 @@ export function ChatRows({afterWork,onOpenBot,renderExchangeDecision,renderExcha
   </Fragment>:<Fragment key={JSON.stringify([item.kind,item.id])}><article data-arrival={arrivals?.has(item.id)||undefined} onAnimationEnd={e=>{if(e.animationName==="pa-bubble-enter")onArrivalEnd?.(item.id)}} data-message-id={item.id} data-message-seq={item.message.seq} onClick={copyCodeFromMessage} tabIndex={0} onKeyDown={(e:React.KeyboardEvent)=>{if((e.key==="Enter"||e.key===" ")&&e.target===e.currentTarget){e.preventDefault();e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")?.click()}}} onContextMenu={e=>{e.preventDefault();e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")?.click()}} className={`pa-message ${item.message.kind==="user"?"pa-mine":""} ${item.message.kind!=="notice"?"":supplementOf(item.message)?"pa-supplement":"pa-notice"} ${item.groupStart?"pa-group-start":""}`}>
     <div className="pa-message-bubble">
       <SupplementSpeaker message={item.message} w={w}/>
-      <PeerNoteSource message={item.message} messages={messages} exchanges={exchanges} scope={exchangeScope} participants={participants} source={source} words={exchangeWord} onOpen={setExchange}/>{source&&item.message.files?.map(file=><InputCard key={file.id} message={item.message} file={file} source={source} w={w}/>)}{item.message.quote_message_id&&<blockquote>{systemNotices.get(item.message.quote_message_id)??byID.get(item.message.quote_message_id)?.message?.text??w.quoteMissing}</blockquote>}{(item.message.attachments?.length??0)>0&&<div className="pa-message-pictures">{item.message.attachments!.map(a=><BotPicture key={a.id} id={a.id} deleted={a.deleted} localURL={attachmentURL?.(a.id)??null} source={source} botKey={botKey} w={w}/>)}</div>}{item.message.output&&source&&<OutputCard artifactComposer={artifactComposer} message={item.message.output.artifact_id?(artifacts.get(item.message.output.artifact_id)??item.message):item.message} source={source} w={w}/>}
+      <PeerNoteSource message={item.message} messages={messages} exchanges={exchanges} scope={exchangeScope} participants={participants} source={source} words={exchangeWord} onOpen={setExchange}/>{source&&item.message.files?.map(file=><InputCard key={file.id} message={item.message} file={file} source={source} w={w}/>)}{item.message.quote_message_id&&<blockquote>{systemNotices.get(item.message.quote_message_id)??byID.get(item.message.quote_message_id)?.message?.text??w.quoteMissing}</blockquote>}{(item.message.attachments?.length??0)>0&&<div className="pa-message-pictures">{item.message.attachments!.map(a=><BotPicture key={a.id} id={a.id} mediaType={a.media_type} deleted={a.deleted} localURL={attachmentURL?.(a.id)??null} source={source} botKey={botKey} w={w}/>)}</div>}{item.message.output&&source&&<OutputCard artifactComposer={artifactComposer} message={item.message.output.artifact_id?(artifacts.get(item.message.output.artifact_id)??item.message):item.message} source={source} w={w}/>}
       {item.message.text&&!item.message.output&&(
         item.message.kind==="assistant"?<BotMessageMarkdown text={item.message.text} w={w}/>:
           foldedMessageBody(item.message,w)??<p>{item.dispatch?peerDispatchNoticeText(item.dispatch,w):item.message.kind==="notice"&&item.message.text.startsWith("[Clawdline restarted")?w.resumedNotice:compactedNoticeText(item.message,w)??<BotMentionText text={item.message.text} candidates={mentions}/>}</p>
@@ -277,10 +278,19 @@ function useExchangeParticipants(source:SourceClient|undefined,roster:readonly W
   return loaded
 }
 
+const PICTURE_EXTENSIONS:Record<string,string>={"image/png":"png","image/jpeg":"jpg","image/gif":"gif","image/webp":"webp"}
+function pictureMediaType(blobType?:string,declared?:string,url?:string):string {
+  if(blobType)return blobType
+  if(declared)return declared
+  const match=url?.match(/^data:([^;,]+)/i)
+  return match?match[1].toLowerCase():""
+}
+
 /** Each mounted picture owns its request; a source change discards late bytes. */
-export function BotPicture({id,deleted=false,localURL,source,botKey,w}:{id:string;deleted?:boolean;localURL:string|null;source?:SourceClient;botKey?:W.ProjectAssistantBotKey;w:Words}){
-  const [result,setResult]=useState<{source:SourceClient;id:string;machine:string;bot:string;url?:string;error?:string}|null>(null)
+export function BotPicture({id,mediaType,deleted=false,localURL,source,botKey,w}:{id:string;mediaType?:string;deleted?:boolean;localURL:string|null;source?:SourceClient;botKey?:W.ProjectAssistantBotKey;w:Words}){
+  const [result,setResult]=useState<{source:SourceClient;id:string;machine:string;bot:string;url?:string;mediaType?:string;error?:string}|null>(null)
   const [attempt,setAttempt]=useState(0)
+  const [openURL,setOpenURL]=useState<string|null>(null)
   const machine=botKey?.machine_id??"",bot=botKey?.bot_id??""
   // effect-exception(object-url): Owns and revokes the picture's object URL.
   useEffect(()=>{
@@ -288,14 +298,24 @@ export function BotPicture({id,deleted=false,localURL,source,botKey,w}:{id:strin
     const controller=new AbortController();let objectURL:string|undefined
     setResult(null)
     void source.attachment({machine_id:machine,bot_id:bot},id,controller.signal).then(blob=>{
-      if(!controller.signal.aborted){objectURL=URL.createObjectURL(blob);setResult({source,id,machine,bot,url:objectURL})}
+      if(!controller.signal.aborted){objectURL=URL.createObjectURL(blob);setResult({source,id,machine,bot,url:objectURL,mediaType:blob.type})}
     },error=>{if(!controller.signal.aborted)setResult({source,id,machine,bot,error:errorCode(error)})})
     return()=>{controller.abort();if(objectURL)URL.revokeObjectURL(objectURL)}
   },[deleted,localURL,source,machine,bot,id,attempt])
   const current=result?.source===source&&result?.id===id&&result?.machine===machine&&result?.bot===bot?result:null
   const url=localURL??current?.url
+  const activeURL=deleted?null:(url??null)
+  if(openURL!==null&&openURL!==activeURL)setOpenURL(null)
+  const open=openURL!==null&&openURL===activeURL
+  const mime=pictureMediaType(current?.mediaType,mediaType,url)
+  const ext=PICTURE_EXTENSIONS[mime]??"bin"
+  const save=()=>{
+    if(!url||source?.current?.()===false)return
+    const a=document.createElement("a")
+    a.href=url;a.download=`${id.replace(/[\/\\]/g,"_")}.${ext}`;a.click()
+  }
   if(deleted)return <span className="pa-picture-missing pa-file-deleted" role="status">{w.fileDeleted}</span>
-  return url?<a href={url} target="_blank" rel="noreferrer"><img src={url} alt={w.picture} loading="lazy"/></a>:<span className="pa-picture-missing" role="status">{current?.error?<>{w.pictureUnavailable} ({current.error}) <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></>:source?.attachment?w.pictureLoading:w.picture}</span>
+  return url?<><button type="button" className="pa-picture-open" aria-label={w.picture} onClick={()=>setOpenURL(url)}><img src={url} alt={w.picture} loading="lazy"/></button>{open&&<ImagePreviewDialog title={w.picture} url={url} w={w} canDownload={true} onDownload={save} onClose={()=>setOpenURL(null)}/>}</>:<span className="pa-picture-missing" role="status">{current?.error?<>{w.pictureUnavailable} ({current.error}) <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></>:source?.attachment?w.pictureLoading:w.picture}</span>
 }
 
 /** A message shown folded: a decision card's answer, or a held work review. */

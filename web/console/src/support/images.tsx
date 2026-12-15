@@ -3,6 +3,7 @@ import { SUPPORT_UI_LIMITS as L, requestKey, SupportFailure } from "./api.js"
 import { supportWord as w } from "./words.js"
 import type { SupportImage } from "./model.js"
 import { ControlIcon } from "../ui/ControlIcon.js"
+import { ImageZoomStage } from "../ui/ImageZoomStage.js"
 
 type Call = <T>(path: string, method?: string, body?: unknown, key?: string) => Promise<T>
 type Item = { key: string; preview: string; blob?: Blob; image?: SupportImage }
@@ -86,5 +87,5 @@ export function SupportImageGallery({images,origin,question,admin,community=fals
   const [open,setOpen]=useState<string|null>(null),dialog=useRef<HTMLDialogElement>(null)
   useEffect(()=>{const node=dialog.current;if(open&&node){node.showModal();return()=>node.close()}},[open])
   if(!images.length)return null
-  return <><div className="help-message-images">{images.map((image,index)=>{const src=origin+(community?"/v1/community/topics/":(admin?"/su":"")+"/v1/support/questions/")+encodeURIComponent(question)+"/images/"+encodeURIComponent(image.id);return <a key={image.id} href={src} target="_blank" rel="noopener noreferrer" onClick={e=>{e.preventDefault();setOpen(src)}}><img src={src} alt={w("imageNumber",{number:String(index+1)})} loading="lazy"/></a>})}</div>{open?<dialog ref={dialog} className="help-image-overlay" aria-label={w("imagePreview")} onCancel={e=>{e.preventDefault();setOpen(null)}} onClick={e=>{if(e.target===e.currentTarget)setOpen(null)}}><button autoFocus className="help-btn" type="button" onClick={()=>setOpen(null)}>{w("closeImage")}</button><img src={open} alt={w("imagePreview")}/></dialog>:null}</>
+  return <><div className="help-message-images">{images.map((image,index)=>{const src=origin+(community?"/v1/community/topics/":(admin?"/su":"")+"/v1/support/questions/")+encodeURIComponent(question)+"/images/"+encodeURIComponent(image.id);return <a key={image.id} href={src} target="_blank" rel="noopener noreferrer" onClick={e=>{e.preventDefault();setOpen(src)}}><img src={src} alt={w("imageNumber",{number:String(index+1)})} loading="lazy"/></a>})}</div>{open?<dialog ref={dialog} className="help-image-overlay" aria-label={w("imagePreview")} onCancel={e=>{e.preventDefault();setOpen(null)}} onClick={e=>{if(e.target===e.currentTarget)setOpen(null)}}><div className="help-image-overlay-head"><button autoFocus className="help-btn" type="button" onClick={()=>setOpen(null)}>{w("closeImage")}</button></div><ImageZoomStage url={open} alt={w("imagePreview")} onClose={()=>setOpen(null)}/></dialog>:null}</>
 }

@@ -266,7 +266,7 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
             replyLabel={groupWord("groupReply")} onReply={canReply?()=>replyTo(line):undefined} onReactionChanged={()=>void refresh.current()}
             header={!person&&!continued&&<div className="pa-room-author">{member&&<BotAvatar appearance={member.appearance} size={28}/>}<strong style={member?{color:member.appearance.color}:undefined}>{shownAuthor}</strong></div>}>
             {line.quote?<blockquote data-quote-seq={line.quote.seq}><strong>{author(line.quote.author)}</strong><p>{line.quote.text}{line.quote.truncated?"…":""}</p></blockquote>:line.reply_to_author&&<div className="pa-room-context">{groupWord("groupReplyTo")} {author(line.reply_to_author)}</div>}
-            {(line.attachments?.length??0)>0&&<div className="pa-message-pictures">{line.attachments!.map(a=><BotPicture key={a.id} id={a.id} localURL={source.attachmentURL?.(group.key,a.id)??null} source={source} botKey={group.key} w={w}/>)}</div>}
+            {(line.attachments?.length??0)>0&&<div className="pa-message-pictures">{line.attachments!.map(a=><BotPicture key={a.id} id={a.id} mediaType={a.media_type} localURL={source.attachmentURL?.(group.key,a.id)??null} source={source} botKey={group.key} w={w}/>)}</div>}
             {line.text&&<GroupMessageText line={line} members={candidates} w={w}/>}
           </GroupMessageRow>
         </Fragment>
