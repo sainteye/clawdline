@@ -129,8 +129,8 @@ func TestSyncCloudSubsystemsPreservesDisabledPeerContractAndWiresIngress(t *test
 	}
 	httptransport.SetCloudLine(dir, enabledLink)
 	syncCloudSubsystems(enabledLink, enabledEnroll, cloudSvc, srv, nil)
-	if watching, known := cloudSvc.MayHaveSessionViewer("sess-1", time.Minute); !known || !watching {
-		t.Fatalf("enabled disconnected Link MayHaveSessionViewer = (%v, %v), want (true, true)", watching, known)
+	if watching, known := cloudSvc.MayHaveSessionViewer("sess-1", time.Minute); watching || known {
+		t.Fatalf("enabled disconnected Link MayHaveSessionViewer = (%v, %v), want unknown viewer evidence", watching, known)
 	}
 	if taskR := cloudSvc.CapacityMeasures()[capacity.CloudTaskListReread](); !taskR.Known {
 		t.Fatalf("enabled Link task list reading = %+v, want Known=true", taskR)
