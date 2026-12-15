@@ -2,7 +2,6 @@ package projectassistantacp
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"sync"
@@ -158,8 +157,6 @@ func probeNodeInDirs(ctx context.Context, home, account string, dirs []string) n
 		bestNoNPMReadyVersion string
 		bestNoNPMOldVersion   string
 		bestNoNPMDir          string
-		foundNoNPM            bool
-		foundUnreadable       bool
 	)
 	for _, d := range dirs {
 		if ctx.Err() != nil {
@@ -172,37 +169,29 @@ func probeNodeInDirs(ctx context.Context, home, account string, dirs []string) n
 		_, hasNPM := executable(filepath.Join(d, "npm"))
 		v, err := probeVersion(ctx, nodePath, env(d))
 		if err != nil {
-			if !hasNPM {
-				foundNoNPM = true
-				if bestNoNPMDir == "" {
-					bestNoNPMDir = d
-				}
-			} else {
-				foundUnreadable = true
-			}
 			continue
 		}
+		resolvedDir := filepath.Dir(nodePath)
 		if hasNPM {
 			if versionAtLeast(v, MinimumNodeVersion) {
 				return nodeProbeResult{
 					Check:   PrerequisiteCheck{Status: PrereqReady, DetectedVersion: v, MinimumVersion: MinimumNodeVersion},
-					NodeDir: filepath.Dir(nodePath),
+					NodeDir: resolvedDir,
 				}
 			}
 			if newerVersion(v, bestOldVersion) == v {
 				bestOldVersion = v
-				bestOldDir = filepath.Dir(nodePath)
+				bestOldDir = resolvedDir
 			}
 			continue
 		}
-		foundNoNPM = true
 		if bestNoNPMDir == "" {
-			bestNoNPMDir = filepath.Dir(nodePath)
+			bestNoNPMDir = resolvedDir
 		}
 		if versionAtLeast(v, MinimumNodeVersion) {
 			if newerVersion(v, bestNoNPMReadyVersion) == v {
 				bestNoNPMReadyVersion = v
-				bestNoNPMDir = filepath.Dir(nodePath)
+				bestNoNPMDir = resolvedDir
 			}
 		} else {
 			bestNoNPMOldVersion = newerVersion(v, bestNoNPMOldVersion)
@@ -224,13 +213,6 @@ func probeNodeInDirs(ctx context.Context, home, account string, dirs []string) n
 			Check:   PrerequisiteCheck{Status: PrereqTooOld, DetectedVersion: bestNoNPMOldVersion, MinimumVersion: MinimumNodeVersion},
 			NodeDir: bestNoNPMDir,
 		}
-	case foundNoNPM:
-		return nodeProbeResult{
-			Check:   PrerequisiteCheck{Status: PrereqMissingNPM, MinimumVersion: MinimumNodeVersion},
-			NodeDir: bestNoNPMDir,
-		}
-	case foundUnreadable:
-		return nodeProbeResult{Check: PrerequisiteCheck{Status: PrereqUnknown, MinimumVersion: MinimumNodeVersion}}
 	default:
 		return nodeProbeResult{Check: PrerequisiteCheck{Status: PrereqMissing, MinimumVersion: MinimumNodeVersion}}
 	}
@@ -349,28 +331,18 @@ func probeCLISignIn(ctx context.Context, home, account string, agent pa.Agent, c
 	if err != nil {
 		return PrerequisiteCheck{Status: PrereqUnknown}
 	}
-	if agent == pa.ClaudeCode {
-		var v struct {
-			LoggedIn *bool `json:"loggedIn"`
-		}
-		if json.Unmarshal(data, &v) != nil || v.LoggedIn == nil {
-			return PrerequisiteCheck{Status: PrereqUnknown}
-		}
-		if *v.LoggedIn && exit == 0 {
-			return PrerequisiteCheck{Status: PrereqReady}
-		}
-		if !*v.LoggedIn {
-			return PrerequisiteCheck{Status: PrereqNeedsSignIn}
-		}
+	status, err := parseCLILoginStatus(agent, data, exit)
+	if err != nil {
 		return PrerequisiteCheck{Status: PrereqUnknown}
 	}
-	if exit == 0 {
+	switch status {
+	case "signed_in":
 		return PrerequisiteCheck{Status: PrereqReady}
-	}
-	if exit == 1 {
+	case "signed_out":
 		return PrerequisiteCheck{Status: PrereqNeedsSignIn}
+	default:
+		return PrerequisiteCheck{Status: PrereqUnknown}
 	}
-	return PrerequisiteCheck{Status: PrereqUnknown}
 }
 
 func probeExternalCLIReadiness(ctx context.Context, agent pa.Agent, resolver *antigravity.Resolver) AgentReadiness {

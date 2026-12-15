@@ -93,4 +93,14 @@ exit 2
 	if got.Agents[2].RequiresNode || got.Agents[2].CLI.Status != PrereqMissing {
 		t.Fatalf("grok readiness = %+v", got.Agents[2])
 	}
+
+	// 4. An unreadable Node executable (fails --version) matches findToolsFor
+	// and reports missing rather than staying silently unknown.
+	brokenNode := filepath.Join(root, "node-broken")
+	fakeCLIScript(t, brokenNode, "node", "exit 1\n")
+	fakeTool(t, brokenNode, "npm", "10.0.0")
+	got = probeLocalReadinessInDirs(ctx, root, "person", []string{brokenNode}, []pa.Agent{pa.ClaudeCode}, nil, nil)
+	if got.Node.Status != PrereqMissing {
+		t.Fatalf("unreadable node = %+v, want missing to match runtime findToolsFor", got.Node)
+	}
 }

@@ -119,6 +119,10 @@ func (n InstalledLoginNative) Status(ctx context.Context, agent pa.Agent, env []
 	if e != nil {
 		return "unknown", e
 	}
+	return parseCLILoginStatus(agent, data, exit)
+}
+
+func parseCLILoginStatus(agent pa.Agent, data []byte, exit int) (string, error) {
 	if agent == pa.ClaudeCode {
 		var v struct {
 			LoggedIn *bool `json:"loggedIn"`
