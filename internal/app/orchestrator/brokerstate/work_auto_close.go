@@ -19,9 +19,29 @@ func WorkAutoCloseChildSettledLanding(r Record) bool {
 	}
 }
 
+// ChildExplicitCloseSettledLanding reports whether a dispatcher-initiated child
+// close has a settled landing obligation. Only failed children may rely on
+// LandingAbandoned; successful children still require landed or nothing_to_land.
+func ChildExplicitCloseSettledLanding(r Record) bool {
+	if WorkAutoCloseChildSettledLanding(r) {
+		return true
+	}
+	return r.State == model.StateFailure && r.Landing != nil && r.Landing.State == model.LandingAbandoned
+}
+
 func (r Record) ChildCloseSettled() bool {
-	return r.State == model.StateSuccess && r.Result != nil && r.Result.Status == "success" &&
-		r.WorkCloseReviewSettled() && WorkAutoCloseChildSettledLanding(r) && !r.Landing.At.IsZero()
+	if r.Result == nil || r.Landing == nil || r.Landing.At.IsZero() {
+		return false
+	}
+	switch r.State {
+	case model.StateSuccess:
+		return r.Result.Status == "success" && r.WorkCloseReviewSettled() && WorkAutoCloseChildSettledLanding(r)
+	case model.StateFailure:
+		return ChildExplicitCloseSettledLanding(r) && (r.AssistantReview == nil ||
+			(r.AssistantReview.EndReason != "" && r.AssistantReview.Pending == "" && !r.AssistantReview.DeliveryUnknown))
+	default:
+		return false
+	}
 }
 
 func (r Record) WorkCloseReportAt() time.Time {

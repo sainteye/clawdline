@@ -1158,3 +1158,373 @@ func TestIntSessAmendedLandedChildCanCloseAfterItsReply(t *testing.T) {
 		t.Fatalf("queued child close did not complete: pending %t, closes %d, err %v (last refusal %q)", record.ChildCloseScheduled(), p.closeCalls, err, intSessAutoCloseReason(t, s, "session.auto_close_refused", p.s.ID))
 	}
 }
+
+func TestIntSessBotCloseFailedChild(t *testing.T) {
+	setup := func(t *testing.T, resetBase bool) (*Server, *intSessPane, string, string, string, pa.Fence, pa.AssistantExecutionActor) {
+		t.Helper()
+		s, p, repo, w, base := intSessAutoCloseFixture(t)
+		s.broker.Bots.BotHost = &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{OnCloseBotChild: func(ctx context.Context, r brokerstate.Record) error {
+			return closeBotChild(s, ctx, r)
+		}}
+		if resetBase {
+			intSessAutoCloseGit(t, w, "reset", "--hard", base)
+		}
+		fence := pa.Fence{
+			Key: pa.BotKey{MachineID: "m", BotID: "fixture-bot"}, ConversationID: "chat", BindingID: "bind", Generation: 1,
+			Project: pa.ProjectScope{MachineID: "m", ProjectID: "proj", CanonicalID: "canon", Kind: pa.RepositoryProject},
+		}
+		actor := intSessExplicitCloseActor(t, s, repo, fence)
+		return s, p, repo, w, base, fence, actor
+	}
+
+	assertBranchExists := func(t *testing.T, s *Server, repo string) {
+		t.Helper()
+		exists, known := s.broker.Ledger.Resources.Git.BranchExists(t.Context(), repo, intSessAutoCloseBranch)
+		if !known || !exists {
+			t.Fatalf("branch %s existence = (%v, %v), want preserved", intSessAutoCloseBranch, exists, known)
+		}
+	}
+
+	t.Run("read-only child reporting failure with ready closes terminal and removes worktree", func(t *testing.T) {
+		s, p, repo, w, base, fence, actor := setup(t, true)
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State, r.Landing = model.StateBriefed, nil
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Read-only check failed.", Close: &session.ReportClose{Decision: "ready"}}
+			r.Worktree.Head = base
+		})
+		link, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		if err != nil {
+			t.Fatalf("AssistantCloseWork: %v", err)
+		}
+		if link.State != pa.WorkFailed || link.Landing != string(model.LandingNothingToLand) || link.CloseBlocker != "" {
+			t.Fatalf("link = %+v, want failed + nothing_to_land + empty close_blocker", link)
+		}
+		if p.closeCalls != 1 {
+			t.Fatalf("close calls = %d, want 1", p.closeCalls)
+		}
+		if _, err := os.Stat(w); !os.IsNotExist(err) {
+			t.Fatalf("worktree %s still exists after close: err=%v", w, err)
+		}
+		assertBranchExists(t, s, repo)
+	})
+
+	t.Run("failed child with declared claims and clean empty branch closes as nothing_to_land", func(t *testing.T) {
+		s, p, repo, w, base, fence, actor := setup(t, true)
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State, r.Landing = model.StateBriefed, nil
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Blocked before editing."}
+			r.Worktree.Head = base
+		})
+		link, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		if err != nil {
+			t.Fatalf("AssistantCloseWork: %v", err)
+		}
+		if link.Landing != string(model.LandingNothingToLand) || link.CloseBlocker != "" || p.closeCalls != 1 {
+			t.Fatalf("link=%+v closes=%d, want nothing_to_land and 1 close", link, p.closeCalls)
+		}
+		if _, err := os.Stat(w); !os.IsNotExist(err) {
+			t.Fatalf("worktree %s still exists after close: err=%v", w, err)
+		}
+		assertBranchExists(t, s, repo)
+	})
+
+	t.Run("terminal failed child already marked nothing_to_land closes on retry", func(t *testing.T) {
+		s, p, repo, w, base, fence, actor := setup(t, true)
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State = model.StateFailure
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt, EndReason: botsvc.ReviewClosed}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Failed.", Close: &session.ReportClose{Decision: "ready"}}
+			r.Worktree.Head = base
+			r.Landing = &brokerstate.Landing{State: model.LandingNothingToLand, At: r.FinishedAt, Note: "manual nothing_to_land"}
+		})
+		link, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		if err != nil {
+			t.Fatalf("AssistantCloseWork: %v", err)
+		}
+		if link.CloseBlocker != "" || p.closeCalls != 1 {
+			t.Fatalf("link=%+v closes=%d, want empty close_blocker and 1 close", link, p.closeCalls)
+		}
+		if _, err := os.Stat(w); !os.IsNotExist(err) {
+			t.Fatalf("worktree %s still exists after close: err=%v", w, err)
+		}
+		assertBranchExists(t, s, repo)
+	})
+
+	t.Run("failed child with unlanded commit refuses until recorded abandoned then closes and preserves branch", func(t *testing.T) {
+		s, p, repo, w, base, fence, actor := setup(t, false)
+		commit := intSessAutoCloseGit(t, w, "rev-parse", "HEAD")
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State, r.Landing = model.StateBriefed, nil
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Tests failed after commit.", Close: &session.ReportClose{Decision: "ready"}}
+		})
+		_, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		var refusal *pa.Failure
+		if !errors.As(err, &refusal) || refusal.Code != pa.ReadOnly || refusal.Field != "work_commit_not_on_target" {
+			t.Fatalf("close with unlanded commit = %v, want work_commit_not_on_target", err)
+		}
+		if p.closeCalls != 0 {
+			t.Fatalf("unlanded failed child closed prematurely: %d", p.closeCalls)
+		}
+		if _, err := os.Stat(w); err != nil {
+			t.Fatalf("unlanded worktree removed prematurely: %v", err)
+		}
+		if _, err := s.broker.Maintenance.ApplyLanding(t.Context(), c.id, brokerstate.LandingRequest{
+			State: string(model.LandingAbandoned), Note: "discard failed attempt", Machine: true,
+		}); err != nil {
+			t.Fatalf("ApplyLanding abandoned: %v", err)
+		}
+		link, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		if err != nil {
+			t.Fatalf("AssistantCloseWork after abandoned: %v", err)
+		}
+		if link.Landing != string(model.LandingAbandoned) || link.CloseBlocker != "" || p.closeCalls != 1 {
+			t.Fatalf("after abandoned: link=%+v closes=%d", link, p.closeCalls)
+		}
+		if _, err := os.Stat(w); !os.IsNotExist(err) {
+			t.Fatalf("worktree %s still exists after abandoned close: err=%v", w, err)
+		}
+		assertBranchExists(t, s, repo)
+		if got := intSessAutoCloseGit(t, repo, "rev-parse", intSessAutoCloseBranch); got != commit {
+			t.Fatalf("preserved branch commit = %s, want %s", got, commit)
+		}
+	})
+
+	t.Run("abandoned failed child with dirty checkout refuses close", func(t *testing.T) {
+		s, p, repo, w, base, fence, actor := setup(t, false)
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State = model.StateFailure
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt, EndReason: botsvc.ReviewClosed}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Failed.", Close: &session.ReportClose{Decision: "ready"}}
+			r.Landing = &brokerstate.Landing{State: model.LandingAbandoned, DeliveryHead: r.Worktree.Head, At: r.FinishedAt, Note: "abandoned"}
+		})
+		if err := os.WriteFile(filepath.Join(w, "uncommitted.txt"), []byte("keep\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		var refusal *pa.Failure
+		if !errors.As(err, &refusal) || refusal.Code != pa.ReadOnly || refusal.Field != "work_checkout_dirty" {
+			t.Fatalf("dirty abandoned close = %v, want work_checkout_dirty", err)
+		}
+		if p.closeCalls != 0 {
+			t.Fatalf("dirty abandoned child closed: %d", p.closeCalls)
+		}
+		if _, err := os.Stat(w); err != nil {
+			t.Fatalf("dirty worktree removed: %v", err)
+		}
+	})
+
+	t.Run("viewer-deferred close of failed child finishes and removes worktree after viewer leaves", func(t *testing.T) {
+		s, p, repo, w, base, fence, actor := setup(t, true)
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State, r.Landing = model.StateBriefed, nil
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Failed.", Close: &session.ReportClose{Decision: "ready"}}
+			r.Worktree.Head = base
+		})
+		viewWorkSession(s, p.s.ID, time.Now())
+		link, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		if err != nil || !link.CloseScheduled || p.closeCalls != 0 {
+			t.Fatalf("deferred close = %+v %v, closes=%d", link, err, p.closeCalls)
+		}
+		s.intSessSweeps().SweepAutoClose(t.Context(), time.Now().Add(3*time.Minute), false)
+		if p.closeCalls != 1 {
+			t.Fatalf("scheduled failed child close did not run after viewer left: closes=%d refusal=%q",
+				p.closeCalls, intSessAutoCloseReason(t, s, "session.auto_close_refused", p.s.ID))
+		}
+		if _, err := os.Stat(w); !os.IsNotExist(err) {
+			t.Fatalf("worktree %s still exists after scheduled close: err=%v", w, err)
+		}
+		assertBranchExists(t, s, repo)
+	})
+
+	t.Run("background auto-close does not silently close unreviewed failed child", func(t *testing.T) {
+		s, p, repo, w, base, fence, _ := setup(t, true)
+		intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State = model.StateFailure
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Failed.", Close: &session.ReportClose{Decision: "ready"}}
+			r.Worktree.Head = base
+			r.Landing = &brokerstate.Landing{State: model.LandingNothingToLand, At: r.FinishedAt}
+		})
+		s.intSessSweeps().SweepAutoClose(t.Context(), time.Now().Add(intSessWorkAutoCloseIdleLimit), false)
+		if p.closeCalls != 0 {
+			t.Fatalf("background auto-close closed unscheduled failed child: %d", p.closeCalls)
+		}
+		if _, err := os.Stat(w); err != nil {
+			t.Fatalf("background auto-close removed worktree: %v", err)
+		}
+	})
+
+	t.Run("open file descriptor in worktree keeps checkout and records kept receipt", func(t *testing.T) {
+		s, p, repo, w, base, fence, actor := setup(t, true)
+		tracked := filepath.Join(w, "open.txt")
+		if err := os.WriteFile(tracked, []byte("tracked\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		intSessAutoCloseGit(t, w, "add", "open.txt")
+		intSessAutoCloseGit(t, w, "commit", "-m", "Tracked file")
+		intSessAutoCloseGit(t, repo, "merge", "--ff-only", intSessAutoCloseBranch)
+		head := intSessAutoCloseGit(t, w, "rev-parse", "HEAD")
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State, r.Landing = model.StateBriefed, nil
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"open.txt"}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Failed after commit.", Close: &session.ReportClose{Decision: "ready"}}
+			r.Worktree.Head = head
+		})
+		f, err := os.Open(tracked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0); err != nil {
+			t.Fatalf("AssistantCloseWork with open file: %v", err)
+		}
+		if p.closeCalls != 1 {
+			t.Fatalf("terminal close calls = %d, want 1", p.closeCalls)
+		}
+		if _, err := os.Stat(w); err != nil {
+			t.Fatalf("worktree removed while tracked file descriptor was open: %v", err)
+		}
+		row, err := s.broker.Ledger.Store.Handovers.ReclaimOf(t.Context(), c.id, resourcesvc.ReclaimWorktree)
+		if err != nil || row.Outcome != resourcesvc.ReclaimKept {
+			t.Fatalf("reclaim receipt = %+v err=%v, want kept", row, err)
+		}
+	})
+
+	t.Run("successful child marked abandoned does not enter unscheduled background auto-close", func(t *testing.T) {
+		s, p, repo, w, base, fence, _ := setup(t, false)
+		intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State = model.StateSuccess
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt, EndReason: botsvc.ReviewClosed}
+			r.Result = &taskdir.Result{Status: "success", ReportRound: 1, Summary: "Done.", Close: &session.ReportClose{Decision: "ready"}}
+			r.Landing = &brokerstate.Landing{State: model.LandingAbandoned, DeliveryHead: r.Worktree.Head, At: r.FinishedAt, Note: "abandoned"}
+		})
+		s.intSessSweeps().SweepAutoClose(t.Context(), time.Now().Add(intSessWorkAutoCloseIdleLimit), false)
+		if p.closeCalls != 0 {
+			t.Fatalf("background auto-close closed successful abandoned child: %d", p.closeCalls)
+		}
+	})
+
+	t.Run("legacy abandoned receipt without delivery head refuses until re-recorded and post-abandon commit refuses", func(t *testing.T) {
+		s, p, repo, w, base, fence, actor := setup(t, false)
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State = model.StateFailure
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt, EndReason: botsvc.ReviewClosed}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Failed.", Close: &session.ReportClose{Decision: "ready"}}
+			r.Landing = &brokerstate.Landing{State: model.LandingAbandoned, At: r.FinishedAt, Note: "legacy abandoned"}
+		})
+		_, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		var refusal *pa.Failure
+		if !errors.As(err, &refusal) || refusal.Field != "work_landing_unknown" {
+			t.Fatalf("legacy abandoned without delivery head = %v, want work_landing_unknown", err)
+		}
+		if _, err := s.broker.Maintenance.ApplyLanding(t.Context(), c.id, brokerstate.LandingRequest{
+			State: string(model.LandingAbandoned), Note: "legacy abandoned", Machine: true,
+		}); err != nil {
+			t.Fatalf("re-applying abandoned: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(w, "extra.txt"), []byte("after abandon\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		intSessAutoCloseGit(t, w, "add", "extra.txt")
+		intSessAutoCloseGit(t, w, "commit", "-m", "Commit after abandon")
+		_, err = s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		if !errors.As(err, &refusal) || refusal.Field != "work_branch_moved" {
+			t.Fatalf("post-abandon commit close = %v, want work_branch_moved", err)
+		}
+		if _, err := s.broker.Maintenance.ApplyLanding(t.Context(), c.id, brokerstate.LandingRequest{
+			State: string(model.LandingAbandoned), Note: "discard extra commit too", Machine: true,
+		}); err != nil {
+			t.Fatalf("re-recording abandoned for new head: %v", err)
+		}
+		if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0); err != nil {
+			t.Fatalf("AssistantCloseWork after re-recording abandoned: %v", err)
+		}
+		if p.closeCalls != 1 {
+			t.Fatalf("close calls = %d, want 1", p.closeCalls)
+		}
+		row, err := s.broker.Ledger.Store.Handovers.ReclaimOf(t.Context(), c.id, resourcesvc.ReclaimWorktree)
+		if err != nil || row.Outcome != resourcesvc.ReclaimRemoved {
+			t.Fatalf("reclaim receipt = %+v err=%v, want removed", row, err)
+		}
+	})
+
+	t.Run("auto-close disabled scheduled close and review-timed-out failed close clear close blocker", func(t *testing.T) {
+		s, p, repo, w, base, fence, actor := setup(t, true)
+		disabled := false
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State = model.StateFailure
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{}
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence, AutoClose: &disabled}
+			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt, EndReason: botsvc.ReviewTimeout}
+			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Failed.", Close: &session.ReportClose{Decision: "ready"}}
+			r.Worktree.Head = base
+			r.Landing = &brokerstate.Landing{State: model.LandingNothingToLand, At: r.FinishedAt}
+		})
+		viewWorkSession(s, p.s.ID, time.Now())
+		link, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+		if err != nil || !link.CloseScheduled || link.CloseBlocker != "" {
+			t.Fatalf("scheduled close with auto_close=false and review timeout = %+v %v", link, err)
+		}
+		rec, _, err := s.broker.Ledger.Record(t.Context(), c.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if blocker := orchestrator.WorkAutoCloseChildBlocker(rec); blocker != "" {
+			t.Fatalf("scheduled failed child blocker = %q, want empty", blocker)
+		}
+		s.intSessSweeps().SweepAutoClose(t.Context(), time.Now().Add(3*time.Minute), false)
+		if p.closeCalls != 1 {
+			t.Fatalf("scheduled close did not execute: %d", p.closeCalls)
+		}
+	})
+
+	t.Run("bot worktree reclaim dry-run matches apply when primary branch switches away from main", func(t *testing.T) {
+		s, p, repo, w, base, fence, _ := setup(t, false)
+		intSessAutoCloseGit(t, repo, "merge", "--ff-only", intSessAutoCloseBranch)
+		intSessAutoCloseGit(t, repo, "checkout", "-b", "other-line")
+		past := time.Now().Add(-48 * time.Hour)
+		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+			r.State = model.StateSuccess
+			r.FinishedAt = past
+			r.ChildTerminalID = "%gone"
+			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+			r.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", Repo: repo, Commit: r.Worktree.Head, DeliveryHead: r.Worktree.Head, At: past}
+		})
+		s.broker.Host.Live = func(context.Context) []session.Session { return nil }
+		s.broker.Beat.Reading = func(context.Context) session.Inventory {
+			return session.Inventory{Complete: true, Sources: map[string]bool{"tmux": true}, Sessions: []session.Session{{ID: "%other", Backend: session.BackendTmux}}}
+		}
+		dry, err := s.broker.Maintenance.Reclaim(t.Context(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range dry.Decisions {
+			if d.Task == c.id && d.Subject == resourcesvc.ReclaimWorktree && d.Outcome != resourcesvc.ReclaimKept {
+				t.Fatalf("dry-run decision = %+v, want kept to match apply proof", d)
+			}
+		}
+	})
+}

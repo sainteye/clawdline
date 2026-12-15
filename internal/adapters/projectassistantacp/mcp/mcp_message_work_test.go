@@ -20,7 +20,12 @@ type messageWorkTestTools struct {
 }
 
 func (t messageWorkTestTools) CloseWork(_ context.Context, id string, round int) (pa.WorkLink, error) {
-	*t.closed = append(*t.closed, fmt.Sprintf("%s/%d", id, round))
+	if failure := t.failures[id]; failure != nil {
+		return pa.WorkLink{}, failure
+	}
+	if t.closed != nil {
+		*t.closed = append(*t.closed, fmt.Sprintf("%s/%d", id, round))
+	}
 	return pa.WorkLink{TaskID: id, State: pa.WorkCompleted, ReportRound: round}, nil
 }
 
@@ -149,6 +154,33 @@ func TestOwnedMCPMessageWorkExplainsHowToRecover(t *testing.T) {
 	} {
 		_, body := f.post(t, mcpCall("message_work", map[string]any{"task_id": tc.id, "text": "Check this.", "idempotency_key": "k"}), nil)
 		for _, want := range tc.want {
+			if !bytes.Contains(body, []byte(want)) {
+				t.Errorf("%s: missing %q in %s", tc.id, want, body)
+			}
+		}
+	}
+}
+
+func TestOwnedMCPMessageWorkCloseUnlandedCommitExplainsNextSteps(t *testing.T) {
+	f := newMCPFixture(t, messageWorkTestTools{failures: map[string]*pa.Failure{
+		"unmerged": {Code: pa.ReadOnly, Field: "work_commit_not_on_target"},
+		"pending":  {Code: pa.ReadOnly, Field: "work_landing_pending"},
+		"moved":    {Code: pa.ReadOnly, Field: "work_branch_moved"},
+		"unknown":  {Code: pa.ReadOnly, Field: "work_landing_unknown"},
+	}})
+	f.initialize(t)
+	for _, tc := range []struct {
+		id    string
+		field string
+		want  []string
+	}{
+		{"unmerged", "work_commit_not_on_target", []string{"clawdline task land", "abandoned", "branch stays preserved", "記錄放棄", "分支仍會保留", "Root Session"}},
+		{"pending", "work_landing_pending", []string{"clawdline task land", "abandoned", "branch stays preserved", "記錄放棄", "分支仍會保留"}},
+		{"moved", "work_branch_moved", []string{"clawdline task land", "abandoned", "nothing_to_land", "記錄放棄", "分支仍會保留"}},
+		{"unknown", "work_landing_unknown", []string{"clawdline task land", "abandoned", "記錄放棄", "分支仍會保留"}},
+	} {
+		_, body := f.post(t, mcpCall("message_work", map[string]any{"task_id": tc.id, "close": true}), nil)
+		for _, want := range append([]string{`"isError":true`, `\"field\":\"` + tc.field + `\"`}, tc.want...) {
 			if !bytes.Contains(body, []byte(want)) {
 				t.Errorf("%s: missing %q in %s", tc.id, want, body)
 			}

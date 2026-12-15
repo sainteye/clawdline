@@ -76,6 +76,7 @@ type WorkActions interface {
 	ProveWorkAutoCloseChild(context.Context, brokerstate.Record) string
 	ProveWorkAutoCloseRoot(context.Context, model.RootAssignment, session.Session, string, string, string) string
 	RecordWorkerReminder(context.Context, botsvc.WorkerReminder) error
+	RemoveClosedBotChildWorktree(context.Context, brokerstate.Record)
 	RunRecorded(context.Context, []int64) []outboxsvc.Result
 	SettleIntegratedWorkReview(context.Context, brokerstate.Record) string
 	WhoAmI(context.Context, string) (orchestrator.Identity, error)

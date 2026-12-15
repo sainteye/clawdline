@@ -44,17 +44,24 @@ func WorkAutoCloseChildBlocker(r brokerstate.Record) string {
 	if r.Result == nil || !session.ReportCloseAllowsCheck(r.Result.CloseDecision()) {
 		return ""
 	}
+	if r.ChildCloseScheduled() {
+		if !brokerstate.ChildExplicitCloseSettledLanding(r) {
+			return "work_landing_pending"
+		}
+		return ""
+	}
 	switch {
 	case r.AssistantOwner != nil && r.AssistantOwner.AutoClose != nil && !*r.AssistantOwner.AutoClose:
 		return "work_auto_close_disabled"
-	case r.Result.Status != "success":
-		return "work_report_unsuccessful"
 	case r.AwaitingDispatcher() || !r.WorkCloseReviewSettled():
+		if r.Result.Status != "success" {
+			return "work_report_unsuccessful"
+		}
 		if WorkAutoCloseReadOnlyReady(r) {
 			return ""
 		}
 		return "work_report_dispatcher_pending"
-	case !brokerstate.WorkAutoCloseChildSettledLanding(r):
+	case !brokerstate.ChildExplicitCloseSettledLanding(r):
 		return "work_landing_pending"
 	default:
 		return ""
@@ -62,8 +69,16 @@ func WorkAutoCloseChildBlocker(r brokerstate.Record) string {
 }
 
 func WorkAutoCloseChildReady(r brokerstate.Record) bool {
-	return r.BotWorker() && (r.ChildCloseScheduled() || (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
-		r.Result != nil && session.ReportCloseAllowsCheck(r.Result.CloseDecision())) && r.ChildCloseSettled()
+	if !r.BotWorker() || !r.ChildCloseSettled() {
+		return false
+	}
+	if r.ChildCloseScheduled() {
+		return true
+	}
+	return (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
+		r.State == model.StateSuccess &&
+		r.Result != nil && r.Result.Status == "success" &&
+		session.ReportCloseAllowsCheck(r.Result.CloseDecision())
 }
 
 func (b *Broker) RequestBotChildClose(ctx context.Context, expected brokerstate.Record) error {
@@ -121,6 +136,39 @@ func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r brokerstate.Reco
 		}
 		return b.proveChildCheckoutOrRemoved(ctx, w.Repository, w.Path, target, w.Base)
 	}
+	if landing.State == model.LandingAbandoned {
+		if r.State != model.StateFailure {
+			return "work_landing_pending"
+		}
+		expectedHead := landing.DeliveryHead
+		if expectedHead == "" {
+			if w.Base == "" {
+				return "work_landing_unknown"
+			}
+			if !w.Detached {
+				if w.Branch == "" {
+					return "work_landing_unknown"
+				}
+				head := b.Maintenance.DeliveryHead(ctx, w)
+				if !head.Known {
+					return "work_branch_unreadable"
+				}
+				if head.Commit != "" && head.Commit != w.Base {
+					return "work_landing_unknown"
+				}
+			}
+			expectedHead = w.Base
+		}
+		if !w.Detached {
+			if w.Branch == "" {
+				return "work_landing_unknown"
+			}
+			if _, code := b.proveChildBranch(ctx, w, expectedHead); code != "" {
+				return code
+			}
+		}
+		return b.proveAbandonedCheckoutOrRemoved(ctx, w.Repository, w.Path, expectedHead)
+	}
 	if landing.State != model.LandingLanded {
 		return "work_landing_pending"
 	}
@@ -162,6 +210,37 @@ func (b *Broker) proveChildCheckoutOrRemoved(ctx context.Context, repo, path, ta
 		return "work_checkout_unknown"
 	}
 	return b.proveCleanTargetCheckout(ctx, repo, path, target, expectedHead, commits...)
+}
+
+func (b *Broker) proveAbandonedCheckoutOrRemoved(ctx context.Context, repo, path, expectedHead string) string {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return ""
+	} else if err != nil {
+		return "work_checkout_unknown"
+	}
+	g := b.Ledger.Resources.Git
+	gotRepo, err := g.Toplevel(ctx, path)
+	if err != nil || gotRepo != repo {
+		return "work_checkout_unknown"
+	}
+	clean, known := g.CleanForClose(ctx, path)
+	if !known {
+		return "work_checkout_unknown"
+	}
+	if !clean {
+		return "work_checkout_dirty"
+	}
+	head, err := g.ResolveCommit(ctx, path, "HEAD")
+	if err != nil || head != expectedHead {
+		return "work_checkout_head_changed"
+	}
+	return ""
+}
+
+// RemoveClosedBotChildWorktree runs the shared worktree reclamation safeguards
+// immediately after the dispatcher closes a settled Bot child Session.
+func (b *Broker) RemoveClosedBotChildWorktree(ctx context.Context, r brokerstate.Record) {
+	b.Maintenance.RemoveBotWorktreeNow(ctx, r)
 }
 
 // ProveWorkAutoCloseRoot checks the Root's Project checkout and any delivery

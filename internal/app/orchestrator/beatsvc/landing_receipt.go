@@ -234,10 +234,9 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 		}
 		next.At = b.tasks.Now()
 	case model.LandingAbandoned:
-		if settled && next.SameAs(*prev) {
-			return r, nil
+		if done, err := b.prepareAbandonedLanding(ctx, r, prev, settled, next, &head); err != nil || done {
+			return r, err
 		}
-		next.At = b.tasks.Now()
 	case model.LandingPending:
 		if prev != nil && next.SameAs(*prev) {
 			return r, nil
@@ -293,6 +292,22 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 }
 
 // landingKey is a landing's identity, for noticing that it moved.
+func (b *Maintenance) prepareAbandonedLanding(ctx context.Context, r brokerstate.Record, prev *brokerstate.Landing, settled bool, next *brokerstate.Landing, head *brokerstate.BranchHead) (bool, error) {
+	if r.Worktree != nil && !r.Worktree.Detached && b.tasks.Resources.Git != nil {
+		*head = b.DeliveryHead(ctx, r.Worktree)
+		if !head.Known {
+			return false, model.Refuse(http.StatusServiceUnavailable, "branch_unreadable",
+				"Git could not read the task's delivery branch to record the abandoned commit; retry when the repository is readable.")
+		}
+		next.DeliveryHead = head.Commit
+	}
+	if settled && next.SameAs(*prev) && prev.DeliveryHead == next.DeliveryHead {
+		return true, nil
+	}
+	next.At = b.tasks.Now()
+	return false, nil
+}
+
 func landingKey(l *brokerstate.Landing) string {
 	if l == nil {
 		return ""

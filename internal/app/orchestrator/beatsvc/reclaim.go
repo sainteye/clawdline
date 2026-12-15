@@ -633,11 +633,11 @@ func (b *Maintenance) reclaimCheckout(ctx context.Context, rd brokerstate.Readin
 
 	onBranch := tipErr == nil && tip == snap.Head
 	if r.BotWorker() {
-		if snap.Dirty() || !onBranch || r.Landing == nil || r.Landing.Target != "main" ||
-			r.Landing.DeliveryHead != snap.Head || !b.landedOnTarget(ctx, r, snap.Head, evidence) {
+		reason, ok := b.botWorktreeReclaimReason(ctx, r, snap, onBranch, evidence)
+		if !ok {
 			return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, "bot_worktree_not_landed_clean", evidence)
 		}
-		decision.Reason = resourcesvc.WhyLanded
+		decision.Reason = reason
 		if dryRun {
 			decision.Outcome = resourcesvc.ReclaimWouldRemove
 			return decision

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -177,8 +178,17 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		}
 	}
 	closed := func(r brokerstate.Record) bool {
-		return r.State.Terminal() && r.Result != nil && r.Result.ReportRound == round &&
-			(r.AssistantReview != nil && r.AssistantReview.EndReason == botsvc.ReviewClosed || r.CanAmendWorkClose())
+		if !r.State.Terminal() || r.Result == nil || r.Result.ReportRound != round {
+			return false
+		}
+		if r.AssistantReview != nil && r.AssistantReview.EndReason == botsvc.ReviewClosed {
+			return true
+		}
+		if r.CanAmendWorkClose() {
+			return true
+		}
+		return r.BotWorker() && r.State == model.StateFailure &&
+			(r.AssistantReview == nil || (r.AssistantReview.Pending == "" && !r.AssistantReview.DeliveryUnknown))
 	}
 	if closed(r) {
 		return b.tryCloseSettledBotChild(ctx, r)
@@ -326,10 +336,11 @@ func isBotCancelledReplay(r brokerstate.Record, by, key string) bool {
 }
 
 // tryCloseSettledBotChild checks whether a dispatcher-closed child is already
-// landed or wrote nothing, and asks the audited closer to close its Session
-// without waiting for the idle sweep. Unlanded or dirty worktrees remain open.
+// landed, abandoned, or wrote nothing, asks the audited closer to close its
+// Session without waiting for the idle sweep, and removes its clean managed
+// worktree. Unlanded or dirty worktrees remain open.
 func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r brokerstate.Record) (pa.WorkLink, error) {
-	if !r.BotWorker() || r.State != model.StateSuccess {
+	if !r.BotWorker() || (r.State != model.StateSuccess && r.State != model.StateFailure) {
 		return AssistantWorkSnapshotOf(r).Link, nil
 	}
 	if r.Landing != nil && r.Landing.State == model.LandingPending {
@@ -356,14 +367,19 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r brokerstate.Reco
 			}
 		}
 	}
-	if r.Landing != nil && r.Landing.State == model.LandingPending &&
+	canAutoNothingToLand := r.Result != nil && (r.State == model.StateFailure ||
+		(r.Result.Status == "success" && session.ReportCloseAllowsCheck(r.Result.CloseDecision())))
+	if (r.Landing == nil || r.Landing.State == model.LandingPending) &&
 		b.Ledger.Resources.Git != nil && r.Worktree != nil &&
-		r.Result != nil && r.Result.Status == "success" &&
-		session.ReportCloseAllowsCheck(r.Result.CloseDecision()) &&
+		canAutoNothingToLand &&
 		b.Maintenance.NothingToLandRefusal(ctx, r) == "" {
+		note := "dispatcher closed without repository changes"
+		if r.State == model.StateFailure {
+			note = "dispatcher closed failed task without repository changes"
+		}
 		if landed, err := b.Maintenance.ApplyLanding(ctx, r.ID, brokerstate.LandingRequest{
 			State:   string(model.LandingNothingToLand),
-			Note:    "dispatcher closed without repository changes",
+			Note:    note,
 			Machine: true,
 		}); err == nil {
 			r = landed
@@ -374,12 +390,18 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r brokerstate.Reco
 	if closeBotChild == nil || r.ChildTerminalID == "" || r.ChildConversationID == "" {
 		return link, nil
 	}
-	if !brokerstate.WorkAutoCloseChildSettledLanding(r) {
+	if !brokerstate.ChildExplicitCloseSettledLanding(r) {
 		field := "work_landing_pending"
 		if r.Worktree != nil && b.Ledger.Resources.Git != nil {
 			if target, code := b.workAutoCloseTarget(ctx, r.Worktree.Repository); code == "" {
-				if code := b.proveCleanTargetCheckout(ctx, r.Worktree.Repository, r.Worktree.Path, target, ""); code != "" {
-					field = code
+				if _, statErr := os.Stat(r.Worktree.Path); statErr == nil {
+					if code := b.proveCleanTargetCheckout(ctx, r.Worktree.Repository, r.Worktree.Path, target, ""); code != "" {
+						field = code
+					}
+				} else if errors.Is(statErr, os.ErrNotExist) && r.Worktree.Head != "" {
+					if code := proveCommitsOnTarget(ctx, b.Ledger.Resources.Git, r.Worktree.Repository, target, r.Worktree.Head); code != "" {
+						field = code
+					}
 				}
 			}
 		}
@@ -392,6 +414,7 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r brokerstate.Reco
 		var refusal *botsvc.BotRootCloseRefusal
 		if errors.As(err, &refusal) && refusal.Code == "close_scheduled" {
 			link.CloseScheduled = true
+			link.CloseBlocker = ""
 			return link, nil
 		}
 		if errors.As(err, &refusal) && refusal.Field != "" {
@@ -405,6 +428,8 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r brokerstate.Reco
 		}
 		link.CloseScheduled = false
 	}
+	link.CloseBlocker = ""
+	b.RemoveClosedBotChildWorktree(ctx, r)
 
 	return link, nil
 }

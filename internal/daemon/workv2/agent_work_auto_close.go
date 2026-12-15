@@ -380,6 +380,9 @@ func (s *automaticClose) tryWorkAutoClose(ctx context.Context, c workAutoCloseCa
 			if err := s.ports.Broker.Actions.ClearBotChildClose(context.WithoutCancel(ctx), c.id, c.ready); err != nil {
 				log.Printf("session auto-close: queued child receipt unavailable: %v", err)
 			}
+			if rec, _, err := s.ports.Broker.Ledger.Record(context.WithoutCancel(ctx), c.id); err == nil {
+				s.ports.Broker.Actions.RemoveClosedBotChildWorktree(context.WithoutCancel(ctx), rec)
+			}
 		}
 	}
 	if err := s.ports.Close.RecordAuditedRootClosure(ctx, audit, closed, method); err != nil {
