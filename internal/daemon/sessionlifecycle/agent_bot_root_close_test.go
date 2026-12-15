@@ -182,7 +182,12 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, model.Roo
 			Git:                        func() daemonports.WorkCloseGit { return f.broker.Ledger.Resources.Git },
 		},
 	})
-	f.runtime.RootCloseReport = work.RootCloseReport
+	hooks := work.TransportHooks()
+	f.runtime.RootCloseReport = hooks.RootCloseReport
+	f.runtime.WorkAutoCloseViewer = hooks.WorkAutoCloseViewer
+	f.runtime.RefreshWorkViewer = hooks.RefreshWorkViewer
+	f.runtime.WorkViewerChanged = hooks.WorkViewerChanged
+	f.runtime.RecordRootClosure = f.broker.Beat.RecordRootClosure
 	return f, work, a
 }
 
@@ -233,6 +238,7 @@ func TestABotClosesItsRootOnlyWhenTheAuditSaysSafe(t *testing.T) {
 func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 	for _, tc := range []struct {
 		name, field string
+		cleared     bool
 		change      func(*testing.T, *closeFixture, model.RootAssignment)
 	}{
 		{name: "closes once idle"},
@@ -251,12 +257,12 @@ func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 				return report, at, code
 			}
 		}},
-		{name: "following run invalidates request", change: func(t *testing.T, f *closeFixture, _ model.RootAssignment) {
+		{name: "a new run without Bot input invalidates the request", cleared: true, change: func(t *testing.T, f *closeFixture, _ model.RootAssignment) {
 			if err := f.store.Append(t.Context(), ledger.Event{Kind: app.EventRunLatest, Subject: f.row.ConversationID, Payload: []byte(`{}`)}); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{name: "Bot input invalidates the finished report", change: continueBotCloseRoot},
+		{name: "Bot input clears an earlier explicit request", cleared: true, change: continueBotCloseRoot},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, work, a := newBotCloseFixture(t)
@@ -290,7 +296,7 @@ func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.change != nil {
+			if tc.cleared {
 				if stored.Closure != nil || len(f.closed) != 0 || botsvc.AssistantRootLink(stored).CloseScheduled {
 					t.Fatalf("superseded Root closed or still scheduled: %+v", stored)
 				}
@@ -298,6 +304,110 @@ func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 				t.Fatalf("queued close did not finish: %+v, closed %+v", stored.Closure, f.closed)
 			}
 		})
+	}
+}
+
+func TestBotRootViewerDefersExplicitClose(t *testing.T) {
+	f, work, a := newBotCloseFixture(t)
+	a = reportBotRootReady(t, f, f.row.CWD, a)
+	viewedAt := time.Now()
+	work.TransportHooks().ViewSession(f.row.ID, viewedAt)
+	if code, field := botRootRefusal(f.CloseBotRoot(t.Context(), a)); code != "close_scheduled" || field != "" {
+		t.Fatalf("close with a viewer = %q %q, want a scheduled close", code, field)
+	}
+	work.SweepAutoClose(t.Context(), viewedAt, false)
+	if len(f.closed) != 0 {
+		t.Fatal("closed while the console viewer held its lease")
+	}
+	work.SweepAutoClose(t.Context(), viewedAt.Add(3*time.Minute), true)
+	if len(f.closed) != 1 {
+		t.Fatal("did not close after the console viewer's lease expired")
+	}
+}
+
+func TestBotRootLegacyCloseWaitsForTheViewer(t *testing.T) {
+	f, work, a := newBotCloseFixture(t)
+	a = reportBotRootReady(t, f, f.row.CWD, a)
+	events, err := f.store.LatestEvents(t.Context(), daemonports.EventSessionDelivered, []string{f.row.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report daemonports.WorkRootCloseReport
+	if err := json.Unmarshal(events[f.row.ID].Payload, &report); err != nil {
+		t.Fatal(err)
+	}
+	report.ID, report.Close = "", session.ReportClose{Unstated: true}
+	payload, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Append(t.Context(), ledger.Event{Kind: daemonports.EventSessionDelivered, Subject: f.row.ID, Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	a, err = f.broker.Coordination.UpdateAssignment(t.Context(), a.ID, "test.legacy", func(a *model.RootAssignment) {
+		a.BotOwner.DeliveryID, a.BotOwner.DeliveryClose = "", report.Close
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	work.TransportHooks().ViewSession(f.row.ID, now)
+	if code, _ := botRootRefusal(f.CloseBotRoot(t.Context(), a)); code != "close_scheduled" {
+		t.Fatalf("legacy close with a viewer = %q", code)
+	}
+	stored, err := f.broker.Coordination.RootAssignmentByID(t.Context(), a.ID)
+	if err != nil || !botsvc.AssistantRootLink(stored).CloseScheduled {
+		t.Fatalf("legacy queued close was not visible: %+v, %v", stored.BotOwner, err)
+	}
+	work.SweepAutoClose(t.Context(), now.Add(3*time.Minute), true)
+	if len(f.closed) != 1 {
+		t.Fatal("legacy report did not close after the view expired")
+	}
+}
+
+func TestBotRootReadOnlyFollowUpCanCloseWithEarlierReport(t *testing.T) {
+	f, _, a := newBotCloseFixture(t)
+	a = reportBotRootReady(t, f, f.row.CWD, a)
+	continueBotCloseRoot(t, f, a)
+	f.row.Activity = session.Activity{At: time.Now().Add(time.Second), Reason: session.ActivityRead}
+	current, err := f.broker.Coordination.RootAssignmentByID(t.Context(), a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := f.row.CWD
+	draft := filepath.Join(t.TempDir(), "follow-up")
+	closeGit(t, repo, "worktree", "add", "-b", "follow-up", draft)
+	closeGit(t, draft, "commit", "--allow-empty", "-m", "Unlanded new work")
+	f.row.CWD = draft
+	if code, field := botRootRefusal(f.CloseBotRoot(t.Context(), current)); code != "close_blocked" || field != "work_commit_not_on_target" {
+		t.Fatalf("close after unlanded follow-up = %q %q", code, field)
+	}
+	f.row.CWD = repo
+	if err := f.CloseBotRoot(t.Context(), current); err != nil || len(f.closed) != 1 {
+		t.Fatalf("close after read-only follow-up = %v, close calls %d", err, len(f.closed))
+	}
+}
+
+func TestBotCancelAuditsTheTmuxExecutionBeforeStoppingIt(t *testing.T) {
+	f, _, a := newBotCloseFixture(t)
+	a = reportBotRootReady(t, f, f.row.CWD, a)
+	replaced := a
+	replaced.ID = "another-root"
+	if code, _ := botRootRefusal(f.CancelBotRoot(t.Context(), replaced, "Synthetic cancellation")); code != "close_not_proven" || len(f.closed) != 0 {
+		t.Fatalf("cancel of a replacement = %q, close calls %d", code, len(f.closed))
+	}
+	original := f.row.ConversationID
+	f.row.ConversationID = "replacement-conversation"
+	if code, _ := botRootRefusal(f.CancelBotRoot(t.Context(), a, "Synthetic cancellation")); code != "close_not_proven" || len(f.closed) != 0 {
+		t.Fatalf("cancel after conversation replacement = %q, close calls %d", code, len(f.closed))
+	}
+	f.row.ConversationID = original
+	if err := f.CancelBotRoot(t.Context(), a, "Synthetic cancellation"); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := f.broker.Coordination.RootAssignmentByID(t.Context(), a.ID)
+	if err != nil || stored.Closure == nil || !stored.Closure.Forced || stored.Closure.Method != "cancelled" || len(f.closed) != 1 {
+		t.Fatalf("cancel receipt = %+v, close calls %d, error %v", stored.Closure, len(f.closed), err)
 	}
 }
 

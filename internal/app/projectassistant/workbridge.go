@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -28,6 +27,7 @@ import (
 
 // WorkBrokerLedger reads task records for work bridge sync and reminders.
 type WorkBrokerLedger interface {
+	RootSweepJournal() botsvc.RootSweepJournal
 	Record(ctx context.Context, id string) (brokerstate.Record, string, error)
 }
 
@@ -379,39 +379,6 @@ func (b *BrokerWorkBridge) SyncRootDelivery(ctx context.Context, d botsvc.Assist
 	return link, nil
 }
 
-// SyncWorkCloseBlocked appends a receipt-backed notice in the original Bot
-// conversation. Rechecking the same blocker does not queue a new model turn.
-func (b *BrokerWorkBridge) SyncWorkCloseBlocked(ctx context.Context, d botsvc.WorkCloseBlocked) error {
-	link := d.Link
-	unlock := b.lockProjection(link.Fence.Key)
-	defer unlock()
-	export, err := b.o.Repository.Export(ctx, link.Fence.Key)
-	if err != nil {
-		return err
-	}
-	if export.Bot.Project != link.Fence.Project || export.Conversation.ID != link.Fence.ConversationID {
-		return bridgeFailure(pa.ScopeDenied, "work_projection")
-	}
-	command := bridgeCommand(link.Fence.Key, "bridge-work-close-blocked-"+d.ID, d)
-	conversation := export.Conversation
-	conversation.LastMessageSeq++
-	message := pa.Message{ID: "work-close-blocked-" + d.ID, Fence: link.Fence, TurnID: link.TurnID,
-		Seq: conversation.LastMessageSeq, Kind: pa.WorkMessage, At: d.At,
-		Work: &pa.WorkEvent{TaskID: link.TaskID, Kind: pa.WorkEventCloseBlocked, Title: link.Title, Round: link.ReportRound,
-			State: link.State, CloseBlocker: d.Code, Close: link.Close},
-		Text: productcopy.Format(b.productLanguage(), "bot.work.close_notice", map[string]string{"id": link.TaskID, "task": fmt.Sprintf("%q", link.TaskID), "code": d.Code})}
-	for _, old := range export.Messages {
-		if old.ID == message.ID {
-			return nil
-		}
-	}
-	_, err = b.commit(ctx, export.Bot, Mutation{Command: command, Conversation: &conversation, Messages: []pa.Message{message},
-		Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: message.ID},
-		Events:  []pa.Event{{ID: "close-blocked", Fence: message.Fence, Kind: pa.MessageCreated, Message: &message}},
-	})
-	return err
-}
-
 func (b *BrokerWorkBridge) productLanguage() string {
 	if b.o.ProductLanguage != nil {
 		return b.o.ProductLanguage()
@@ -495,7 +462,12 @@ func (b *BrokerWorkBridge) syncOwnerRootTerminal(ctx context.Context, a model.Ro
 		}
 	}
 	if previous != nil && (previous.State == pa.WorkCompleted || previous.State == pa.WorkLanded) {
-		return *previous, nil
+		link := *previous
+		if a.Closure != nil && botsvc.ActionableWorkCloseBlocker(link.CloseBlocker) {
+			link.CloseBlocker = ""
+			return link, b.persistExportLinkWithKey(ctx, export, link.Fence, link, "", nil, "bridge-root-closed-"+a.ID)
+		}
+		return link, nil
 	}
 	link := botsvc.AssistantRootLink(a)
 	result := ""
@@ -877,6 +849,10 @@ func (b *BrokerWorkBridge) persistLink(ctx context.Context, owner pa.Fence, link
 }
 
 func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export, owner pa.Fence, link pa.WorkLink, result string, peer *peerWorkProjection) error {
+	return b.persistExportLinkWithKey(ctx, export, owner, link, result, peer, "")
+}
+
+func (b *BrokerWorkBridge) persistExportLinkWithKey(ctx context.Context, export Export, owner pa.Fence, link pa.WorkLink, result string, peer *peerWorkProjection, key string) error {
 	link = withPeerDispatchExchange(link, export.Turns)
 	if export.Bot.Project != owner.Project || export.Bot.ConversationID != owner.ConversationID {
 		return bridgeFailure(pa.ScopeDenied, "work_projection")
@@ -887,6 +863,13 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 			previous = &export.WorkLinks[i]
 			break
 		}
+	}
+	// A normal work projection can refresh landing and review details without
+	// changing the current delivery's close observation.
+	if key == "" && previous != nil && botsvc.ActionableWorkCloseBlocker(previous.CloseBlocker) &&
+		previous.WorkerTerminal == link.WorkerTerminal && previous.ResultMessageID == link.ResultMessageID &&
+		link.State != pa.WorkExecuting && link.State != pa.WorkFailed {
+		link.CloseBlocker = previous.CloseBlocker
 	}
 	hasResultMessage := result == "" || link.ResultMessageID == ""
 	if !hasResultMessage {
@@ -911,6 +894,9 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 	command.IdempotencyKey += "-" + command.ContentHash
 	if previous != nil {
 		command.IdempotencyKey += "-" + bridgeCommand(owner.Key, "", *previous).ContentHash[:16]
+	}
+	if key != "" {
+		command.IdempotencyKey = key
 	}
 	if sameLink && !hasResultMessage {
 		command.IdempotencyKey += "-result"

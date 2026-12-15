@@ -165,3 +165,28 @@ func TestWorkAutoCloseSettlesOnlyAnIntegratedReviewedRound(t *testing.T) {
 		t.Fatal("settled reviewed Session was not subsequently closed")
 	}
 }
+
+func TestWorkAutoCloseBoundsUnknownViewerWithoutIgnoringPresentViewer(t *testing.T) {
+	f, p, repo, w, base := newCloseSweepFixture(t)
+	sweepGit(t, repo, "merge", "--ff-only", resourcesvc.BranchName(sweepTaskID))
+	seedSweepTask(t, f, p, repo, w, base, func(r *brokerstate.Record) {
+		r.Landing = &brokerstate.Landing{State: model.LandingLanded, Target: "main", Repo: repo, DeliveryHead: r.Worktree.Head, Commit: r.Worktree.Head, At: r.FinishedAt}
+	})
+	refusal := "terminal_viewer_unknown"
+	f.runtime.Close.ExternalViewerRefusal = func(context.Context, session.Session, time.Duration) string { return refusal }
+	now := time.Now()
+	f.SweepAutoClose(t.Context(), now.Add(workAutoCloseIdleLimit), false)
+	if p.closed != 0 {
+		t.Fatal("closed before giving the unknown viewer time to be observed")
+	}
+	refusal = "terminal_viewer_present"
+	f.SweepAutoClose(t.Context(), now.Add(workAutoCloseIdleLimit+2*workAutoCloseViewLeaseLimit), false)
+	if p.closed != 0 {
+		t.Fatal("closed with confirmed native viewer")
+	}
+	refusal = "terminal_viewer_unknown"
+	f.SweepAutoClose(t.Context(), now.Add(workAutoCloseIdleLimit+2*workAutoCloseViewLeaseLimit), false)
+	if p.closed != 1 {
+		t.Fatal("indefinite viewer uncertainty kept completed work open")
+	}
+}

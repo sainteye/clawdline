@@ -76,7 +76,9 @@ func AssistantRootLink(a model.RootAssignment) pa.WorkLink {
 		link.State = pa.WorkCompleted
 		link = RootDeliveryLink(link, a.BotOwner.DeliveryID, session.EffectiveReportClose(a.BotOwner.DeliveryClose), a.BotOwner.DeliveryReportFiles...)
 		link.FinishedAt = time.Unix(a.BotOwner.DeliveredAt, 0).UTC()
-		link.CloseScheduled = a.Closure == nil && a.BotOwner.CloseRequestedFor != "" && a.BotOwner.CloseRequestedFor == a.BotOwner.DeliveryID
+		link.CloseScheduled = a.Closure == nil && a.BotOwner.CloseRequestedFor != "" &&
+			(a.BotOwner.CloseRequestedFor == a.BotOwner.DeliveryID ||
+				a.BotOwner.DeliveryID == "" && strings.HasPrefix(a.BotOwner.CloseRequestedFor, "legacy:"))
 	} else if a.State != model.AssignmentFailed && a.Closure != nil {
 		link.State = pa.WorkUnknown
 		if a.Closure.ClosedAt > 0 {

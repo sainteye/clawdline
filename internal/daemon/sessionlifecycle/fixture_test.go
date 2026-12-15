@@ -111,6 +111,10 @@ func (a testCloseActions) CloseAudited(ctx context.Context, target session.Sessi
 	return a.close(ctx, target, false)
 }
 
+func (a testCloseActions) CancelAudited(ctx context.Context, target session.Session) (session.Session, error) {
+	return a.close(ctx, target, true)
+}
+
 func (a testCloseActions) ClosePinned(ctx context.Context, id string, force bool, pid int, started time.Time) (session.Session, error) {
 	return a.close(ctx, session.Session{ID: id, PID: pid, ExpectedStart: started}, force)
 }

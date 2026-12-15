@@ -16,7 +16,7 @@ type intProvPublishStub struct {
 
 func (p *intProvPublishStub) TaskListChanged()                                          { p.told++ }
 func (p *intProvPublishStub) TaskListReading() capacity.Reading                         { return capacity.Reading{Known: true} }
-func (p *intProvPublishStub) MayHaveSessionViewer(string, time.Duration) bool           { return false }
+func (p *intProvPublishStub) SessionViewer(string, time.Duration) (bool, bool)          { return false, true }
 func (p *intProvPublishStub) ProbeSessionViewer(context.Context, string, time.Duration) {}
 
 // The broker's signal reaches the wired Cloud publish service, and a daemon

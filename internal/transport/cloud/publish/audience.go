@@ -124,37 +124,44 @@ func (p *Publisher) richRowWindow(ch string, direct bool) time.Duration {
 	return window
 }
 
-// MayHaveSessionViewer reports whether a native terminal or Cloud viewer may be
-// watching id, protecting Sessions from automatic closure.
+// MayHaveSessionViewer also protects against missing evidence for callers that
+// do not have an explicit grace period.
 func (p *Publisher) MayHaveSessionViewer(id string, maxAge time.Duration) bool {
-	if p.ConnectionState != nil {
-		enabled, connected := p.ConnectionState()
-		if !enabled {
-			return false
-		}
-		if !connected {
-			return true
-		}
-	}
-	if p.WatchesTerminal != nil && p.WatchesTerminal(id) {
-		return true
-	}
-	return p.mayHaveRichViewer(id, maxAge)
+	watching, known := p.SessionViewer(id, maxAge)
+	return watching || !known
 }
 
-func (p *Publisher) mayHaveRichViewer(id string, maxAge time.Duration) bool {
+// SessionViewer distinguishes a target viewer from unavailable evidence.
+func (p *Publisher) SessionViewer(id string, maxAge time.Duration) (watching, known bool) {
+	enabled, connected := true, true
+	if p.ConnectionState != nil {
+		enabled, connected = p.ConnectionState()
+	}
+	if !enabled {
+		return false, true
+	}
+	if p.WatchesTerminal != nil && p.WatchesTerminal(id) {
+		return true, true
+	}
 	direct := p.DirectWatching != nil && p.DirectWatching()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.audience.restate {
-		return true
-	}
 	now := p.now()
 	channel := "s/" + cloudops.ChannelSegment(p.MachineID) + "/" + cloudops.ChannelSegment(id)
-	if receipt, seen := p.audience.richAudiences[channel]; seen && now.Sub(receipt.at) <= maxAge {
-		return receipt.fanout != 0
+	receipt, seen := p.audience.richAudiences[channel]
+	fresh := seen && now.Sub(receipt.at) <= maxAge
+	if fresh && receipt.fanout > 0 {
+		return true, true
 	}
-	return direct || p.audience.emptyAt.IsZero() || !p.audience.emptyAt.After(p.audience.viewerAt) || now.Sub(p.audience.emptyAt) > Heartbeat+UnwatchedProbe
+	if !connected || p.audience.restate {
+		return false, false
+	}
+	if fresh {
+		return false, true
+	}
+	empty := !direct && !p.audience.emptyAt.IsZero() && p.audience.emptyAt.After(p.audience.viewerAt) &&
+		now.Sub(p.audience.emptyAt) <= Heartbeat+UnwatchedProbe
+	return false, empty
 }
 
 // ProbeSessionViewer refreshes one Session's rich-row audience receipt when

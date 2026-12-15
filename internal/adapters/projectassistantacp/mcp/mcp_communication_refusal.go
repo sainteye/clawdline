@@ -18,7 +18,7 @@ func communicationRefusal(code, field string) (reason, next string) {
 		return "There is unfinished work or an active command. / 仍有未完成的工作或執行中的指令。", "Use work_status to check the work and wait for it to finish before closing. / 用 work_status 查看狀態，等工作結束後再關閉。"
 	case "work_acceptance_pending_or_unknown", "completion_unacknowledged":
 		return "Acceptance or an acknowledgement is still pending. / 仍有待驗收或待簽收事項。", "Complete the outstanding acceptance or ask the Session to acknowledge its child result before closing. / 請先完成驗收，或請工作階段簽收子任務成果再關閉。"
-	case "cloud_viewer_present_or_unknown", "terminal_viewer_present_or_unknown", "console_viewer_present_or_unknown", "terminal_viewer_unknown":
+	case "cloud_viewer_present", "terminal_viewer_present", "console_viewer_present", "cloud_viewer_unknown", "terminal_viewer_unknown", "console_viewer_unknown":
 		return "A person may be viewing this Session. / 可能有人正在查看工作階段。", "Wait until viewing ends and close again. / 等對方看完後再關閉。"
 	case "work_report_dispatcher_pending", "work_review_pending":
 		return "The dispatcher has not received or reviewed the current delivery. / 派工者尚未收到或覆核這一份交付。", "Check work_status after the report reaches the dispatcher. / 等派工者收到回報後，再查看 work_status。"

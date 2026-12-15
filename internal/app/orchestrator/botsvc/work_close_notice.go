@@ -20,31 +20,87 @@ type CloseNoticeJournal interface {
 
 const EffectWorkCloseBlocked = "bot.work.auto_close_blocked"
 const EventWorkCloseRefused = "session.auto_close_refused"
+const eventWorkCloseResolved = "session.auto_close_resolved"
 
-// RecordWorkCloseBlocked keeps the refusal and its Bot notice together. The
-// sweep is the sole writer. A repeated diagnosis has a stable message ID even
-// if another blocker was observed in between or the daemon restarted.
+// ActionableWorkCloseBlocker identifies the few close blockers a person can
+// resolve. Other close refusals are still recorded for diagnosis.
+func ActionableWorkCloseBlocker(code string) bool {
+	switch code {
+	case "work_checkout_dirty", "work_acceptance_pending", "work_commit_not_on_target":
+		return true
+	default:
+		return false
+	}
+}
+
+// VisibleCode is the current state published to the work card.
+func (d WorkCloseBlocked) VisibleCode() string {
+	if ActionableWorkCloseBlocker(d.Code) {
+		return d.Code
+	}
+	return ""
+}
+
+// LatestWorkCloseNotice is the current close observation for a terminal. Read
+// it when applying the effect so delayed deliveries cannot revive stale cards.
+func LatestWorkCloseNotice(ctx context.Context, journal CloseNoticeJournal, terminal string) (WorkCloseBlocked, error) {
+	refused, err := journal.LatestEvents(ctx, EventWorkCloseRefused, []string{terminal})
+	if err != nil {
+		return WorkCloseBlocked{}, err
+	}
+	event := refused[terminal]
+	resolved, err := journal.LatestEvents(ctx, eventWorkCloseResolved, []string{terminal})
+	if err != nil {
+		return WorkCloseBlocked{}, err
+	}
+	if resolved[terminal].Seq > event.Seq {
+		event = resolved[terminal]
+	}
+	var previous WorkCloseBlocked
+	if event.Seq != 0 {
+		err = json.Unmarshal(event.Payload, &previous)
+	}
+	return previous, err
+}
+
+// RecordWorkCloseBlocked keeps the observation and its optional projection
+// change together. An empty code records successful closure.
 func RecordWorkCloseBlocked(ctx context.Context, journal CloseNoticeJournal, now func() time.Time, terminal, conversation, reportID, code string, link pa.WorkLink) error {
-	id := uuid.NewSHA1(uuid.NameSpaceURL, []byte(link.ID+"\x00"+conversation+"\x00"+reportID+"\x00"+code)).String()
-	events, err := journal.LatestEvents(ctx, EventWorkCloseRefused, []string{terminal})
+	previous, err := LatestWorkCloseNotice(ctx, journal, terminal)
 	if err != nil {
 		return err
 	}
-	var previous WorkCloseBlocked
-	if json.Unmarshal(events[terminal].Payload, &previous) == nil && previous.ID == id {
+	sameWork := previous.Link.ID == link.ID && previous.Conversation == conversation
+	if sameWork && previous.ReportID == reportID && previous.Code == code {
 		return nil
 	}
-	d := WorkCloseBlocked{ID: id, Link: link, Conversation: conversation, Code: code, At: now()}
+	if code == "" && !sameWork {
+		return nil
+	}
+	d := WorkCloseBlocked{ID: uuid.NewString(), Link: link, Terminal: terminal, Conversation: conversation, ReportID: reportID, Code: code, At: now()}
 	raw, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
+	kind := EventWorkCloseRefused
+	if code == "" {
+		kind = eventWorkCloseResolved
+	}
 	var effects []ledger.Effect
-	if link.Fence.Key.BotID != "" && link.CloseBlocker != code {
+	if link.Fence.Key.BotID != "" && (ActionableWorkCloseBlocker(code) || sameWork && ActionableWorkCloseBlocker(previous.Code)) {
 		effects = append(effects, ledger.Effect{Kind: EffectWorkCloseBlocked, Subject: link.ID, Payload: raw})
 	}
-	_, err = journal.AppendWithEffects(ctx, ledger.Event{Kind: EventWorkCloseRefused, Subject: terminal, Payload: raw}, effects...)
+	_, err = journal.AppendWithEffects(ctx, ledger.Event{Kind: kind, Subject: terminal, Payload: raw}, effects...)
 	return err
+}
+
+// ResolveWorkCloseNotice clears a card when a dispatcher closes a Session.
+func ResolveWorkCloseNotice(ctx context.Context, journal CloseNoticeJournal, now func() time.Time, terminal, workID, conversation string) error {
+	previous, err := LatestWorkCloseNotice(ctx, journal, terminal)
+	if err != nil || previous.Link.ID != workID || previous.Conversation != conversation || previous.Code == "" {
+		return err
+	}
+	return RecordWorkCloseBlocked(ctx, journal, now, terminal, conversation, previous.ReportID, "", previous.Link)
 }
 
 func RunWorkCloseBlocked[R any](ctx context.Context, b *Service[R], now func() time.Time, e ledger.Effect) outboxsvc.Result {

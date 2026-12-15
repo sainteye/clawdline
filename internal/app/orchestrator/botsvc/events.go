@@ -90,6 +90,8 @@ type AssistantRootClosure struct {
 
 type WorkCloseBlocked struct {
 	ID           string      `json:"id"`
+	Terminal     string      `json:"terminal,omitempty"`
+	ReportID     string      `json:"report_id,omitempty"`
 	Link         pa.WorkLink `json:"link"`
 	Conversation string      `json:"conversation"`
 	Code         string      `json:"reason"`

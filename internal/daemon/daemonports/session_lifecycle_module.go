@@ -57,6 +57,7 @@ type SessionLifecycleActions interface {
 }
 
 type SessionLifecycleCloseActions interface {
+	CancelAudited(context.Context, session.Session) (session.Session, error)
 	Close(context.Context, string, bool) (session.Session, error)
 	CloseAudited(context.Context, session.Session) (session.Session, error)
 	ClosePinned(context.Context, string, bool, int, time.Time) (session.Session, error)
@@ -75,6 +76,7 @@ type SessionLifecycleLedger interface {
 	Authenticate(context.Context, string, string) (brokerstate.Record, string, error)
 	LiveTasks(context.Context) ([]brokerstate.Record, error)
 	RootCloseJournal() botsvc.RootCloseJournal
+	RootSweepJournal() botsvc.RootSweepJournal
 	Now() time.Time
 }
 

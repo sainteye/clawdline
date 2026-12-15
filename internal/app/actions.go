@@ -823,12 +823,6 @@ func (a Actions) ClosePinned(ctx context.Context, id string, force bool, pid int
 	return a.close(ctx, id, force, pid, started, nil)
 }
 
-// CloseAudited pins the close to the Session whose current conversation and
-// execution were checked by the delegating authority.
-func (a Actions) CloseAudited(ctx context.Context, audited session.Session) (session.Session, error) {
-	return a.close(ctx, audited.ID, false, 0, time.Time{}, &audited)
-}
-
 func (a Actions) close(ctx context.Context, id string, force bool, pid int, started time.Time, audited *session.Session) (session.Session, error) {
 	s, err := a.Find(ctx, id)
 	if err != nil {

@@ -177,10 +177,10 @@ func (b *Coordination) StopChildBeforeCancel(ctx context.Context, r brokerstate.
 // CancelRootAssignment is the shared Root cancellation path used by both MCP
 // message_work(cancel=true) and CLI `clawdline task cancel`.
 func (b *Coordination) CancelRootAssignment(ctx context.Context, a orchmodel.RootAssignment, reason string) (updated orchmodel.RootAssignment, replayed bool, err error) {
-	if a.State == orchmodel.AssignmentFailed && a.Closure != nil && a.Closure.Method == "cancelled" {
+	if a.Closure != nil && (a.Closure.Method == "cancelled" || a.BotOwner != nil && a.BotOwner.DeliveredAt > 0) {
 		return a, true, nil
 	}
-	if a.Closure != nil || a.State == orchmodel.AssignmentFailed || (a.BotOwner != nil && a.BotOwner.DeliveredAt > 0) {
+	if a.Closure != nil || a.State == orchmodel.AssignmentFailed {
 		return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.Expired, "work_finished")
 	}
 	if a.Executor == nil || a.Executor.TerminalID == "" {
@@ -207,37 +207,24 @@ func (b *Coordination) CancelRootAssignment(ctx context.Context, a orchmodel.Roo
 		return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.Unsupported, "root_cancel")
 	}
 	if err := cancelBotRoot(ctx, a, reason); err != nil {
-		if closed, readErr := b.RootAssignmentByID(ctx, a.ID); readErr == nil && closed.State == orchmodel.AssignmentFailed && closed.Closure != nil && closed.Closure.Method == "cancelled" {
+		if closed, readErr := b.RootAssignmentByID(ctx, a.ID); readErr == nil && closed.Closure != nil {
 			return closed, true, nil
 		}
 		var refusal *botsvc.BotRootCloseRefusal
-		if errors.As(err, &refusal) && refusal.Code == "session_not_found" {
-			res, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *orchmodel.RootAssignment) {
-				if x.Closure != nil {
-					return
-				}
-				x.State = orchmodel.AssignmentFailed
-				x.Failure = "cancelled: " + reason
-				x.Closure = &orchmodel.RootAssignmentClosure{TerminalID: a.Executor.TerminalID, Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.tasks.Now().Unix()}
-			})
-			if recErr == nil {
-				return res, false, nil
-			}
+		if !errors.As(err, &refusal) || refusal.Code != "session_not_found" {
+			return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_cancel")
 		}
-		return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_cancel")
 	}
 	res, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *orchmodel.RootAssignment) {
-		if x.State == orchmodel.AssignmentFailed && x.Closure != nil && x.Closure.Method == "cancelled" {
+		if x.Closure != nil && x.Closure.Method != "cancelled" {
 			return
 		}
-		x.State = orchmodel.AssignmentFailed
-		x.Failure = "cancelled: " + reason
+		if x.BotOwner == nil || x.BotOwner.DeliveredAt == 0 {
+			x.State = orchmodel.AssignmentFailed
+			x.Failure = "cancelled: " + reason
+		}
 		if x.Closure == nil {
-			x.Closure = &orchmodel.RootAssignmentClosure{TerminalID: a.Executor.TerminalID, Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.tasks.Now().Unix()}
-		} else {
-			x.Closure.Method = "cancelled"
-			x.Closure.Forced = true
-			x.Closure.Safe = false
+			x.Closure = &orchmodel.RootAssignmentClosure{TerminalID: a.Executor.TerminalID, Method: "cancelled", Forced: true, ClosedAt: b.tasks.Now().Unix()}
 		}
 	})
 	if recErr != nil {

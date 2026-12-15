@@ -107,7 +107,7 @@ func CloseRoot[R any](ctx context.Context, b *Service[R], roots RootClosePorts, 
 	return AssistantRootLink(closed), nil
 }
 
-func ChangeRootCloseRequest(ctx context.Context, journal RootCloseJournal, now func() time.Time, id, reportID string, inputRevision *int64) error {
+func ChangeRootCloseRequest(ctx context.Context, journal RootCloseJournal, now func() time.Time, id, reportID string, expected *model.RootBotOwner) error {
 	_, err := journal.UpdateOpened(ctx, ledger.TableRootAssignments, id, func(row ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		var a model.RootAssignment
 		if err := json.Unmarshal(row.Record, &a); err != nil {
@@ -117,8 +117,11 @@ func ChangeRootCloseRequest(ctx context.Context, journal RootCloseJournal, now f
 			return nil, nil, nil
 		}
 		kind := "root_assignment.close_request_settled"
-		if inputRevision != nil {
-			if a.BotOwner == nil || reportID == "" || a.BotOwner.DeliveryID != reportID || a.BotOwner.WorkInputRevision != *inputRevision {
+		if expected != nil {
+			if a.BotOwner == nil || reportID == "" || a.BotOwner.Fence != expected.Fence ||
+				a.BotOwner.DeliveryID != expected.DeliveryID || a.BotOwner.DeliveredAt != expected.DeliveredAt ||
+				(expected.DeliveryID != "" && expected.DeliveryID != reportID) ||
+				a.BotOwner.WorkInputRevision != expected.WorkInputRevision {
 				return nil, nil, &BotRootCloseRefusal{Code: "close_not_proven"}
 			}
 			if a.BotOwner.CloseRequestedFor == reportID {
@@ -147,10 +150,10 @@ func CancelRoot[R any](ctx context.Context, b *Service[R], cancel RootCanceller,
 	if a.BotOwner == nil || !OwnsCancel(&model.AssistantOwner{Fence: a.BotOwner.Fence}, actor) {
 		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
-	if a.State == model.AssignmentFailed && a.Closure != nil && a.Closure.Method == "cancelled" {
+	if a.Closure != nil && (a.Closure.Method == "cancelled" || a.BotOwner.DeliveredAt > 0) {
 		return AssistantRootLink(a), nil
 	}
-	if a.Closure != nil || a.State == model.AssignmentFailed || a.BotOwner.DeliveredAt > 0 {
+	if a.Closure != nil || a.State == model.AssignmentFailed {
 		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
 	}
 	if err := b.RecheckTurn(ctx, actor); err != nil {

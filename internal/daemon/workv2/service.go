@@ -177,11 +177,5 @@ func (s *automaticClose) refreshWorkViewer(ctx context.Context, row session.Sess
 
 // WorkAutoCloseViewer checks both external and local viewers before Session close.
 func (s *automaticClose) WorkAutoCloseViewer(ctx context.Context, row session.Session) string {
-	if code := s.ports.Close.ExternalViewerRefusal(ctx, row, workAutoCloseViewLeaseLimit); code != "" {
-		return code
-	}
-	if s.workClose.viewed(row.ID, time.Now()) {
-		return "console_viewer_present_or_unknown"
-	}
-	return ""
+	return s.workClose.viewerRefusal(ctx, s.ports.Close, row, time.Now(), time.Time{})
 }

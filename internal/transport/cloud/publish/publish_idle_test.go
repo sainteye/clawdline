@@ -253,3 +253,17 @@ func TestResetGenerationClearsStaleAudienceAndCacheAcrossRotation(t *testing.T) 
 		}
 	}
 }
+
+func TestSessionViewerKeepsPositiveEvidenceDuringRestate(t *testing.T) {
+	now := time.Now()
+	p := &Publisher{Descriptor: Descriptor{MachineID: "machine"}, Now: func() time.Time { return now }}
+	p.RichRowAcked("s/machine/target", 1, 1)
+	p.Seen("a-second-device")
+	if watching, known := p.SessionViewer("target", time.Minute); !watching || !known {
+		t.Fatalf("fresh target audience during restate = %t %t, want confirmed viewer", watching, known)
+	}
+	now = now.Add(2 * time.Minute)
+	if watching, known := p.SessionViewer("target", time.Minute); watching || known {
+		t.Fatalf("expired target audience during restate = %t %t, want unknown", watching, known)
+	}
+}

@@ -77,10 +77,28 @@ func (w *workAutoClose) view(id string, now time.Time) {
 	w.viewers[id] = until
 }
 
-func (w *workAutoClose) viewed(id string, now time.Time) bool {
+func (w *workAutoClose) viewer(id string, now time.Time) (watching, overflow bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.overflowUntil.After(now) || w.viewers[id].After(now)
+	return w.viewers[id].After(now), w.overflowUntil.After(now)
+}
+
+func (w *workAutoClose) viewerRefusal(ctx context.Context, close daemonports.WorkCloseRuntime, row session.Session, now, reportAt time.Time) string {
+	watching, overflow := w.viewer(row.ID, now)
+	if watching {
+		return "console_viewer_present"
+	}
+	code := close.ExternalViewerRefusal(ctx, row, workAutoCloseViewLeaseLimit)
+	if code == "" && overflow {
+		code = "console_viewer_unknown"
+	}
+	// The sweep has already attempted a target-specific probe. Give unknown
+	// presence another lease window past the ordinary post-delivery grace.
+	if daemonports.CloseViewerUnknown(code) && !reportAt.IsZero() &&
+		!now.Before(reportAt.Add(workAutoCloseIdleLimit).Add(workAutoCloseViewLeaseLimit)) {
+		return ""
+	}
+	return code
 }
 
 func (w *workAutoClose) viewerReading() capacity.Reading {
@@ -167,7 +185,7 @@ func (s *automaticClose) SweepAutoClose(ctx context.Context, now time.Time, fall
 		c := candidates[(first+i)%len(candidates)]
 		row := live[c.terminal]
 		if !c.explicit && (now.Sub(c.ready) < workAutoCloseIdleLimit ||
-			(fallback && (!row.Activity.Known() || now.Sub(row.Activity.At) < workAutoCloseIdleLimit))) {
+			(row.Activity.Known() && now.Sub(row.Activity.At) < workAutoCloseIdleLimit)) {
 			continue
 		}
 		s.workClose.cursor = c.id
@@ -240,24 +258,25 @@ func (s *automaticClose) workAutoCloseCandidates(ctx context.Context, live map[s
 		}
 		report := reports[row.ID]
 		var delivery daemonports.WorkRootCloseIdentity
-		if json.Unmarshal(report.Payload, &delivery) != nil || delivery.Conversation != row.ConversationID ||
-			!session.ReportCloseAllowsCheck(delivery.Close) {
+		if json.Unmarshal(report.Payload, &delivery) != nil || delivery.Conversation != row.ConversationID {
+			continue
+		}
+		key := delivery.CloseKey(report.Seq)
+		explicit := a.BotOwner.CloseRequestedFor == key
+		legacy := explicit && delivery.ID == "" && delivery.Close.Unstated
+		if (!legacy && !session.ReportCloseAllowsCheck(delivery.Close)) || (!explicit && a.BotOwner.AutoClose != nil && !*a.BotOwner.AutoClose) {
 			continue
 		}
 		link := botsvc.RootDeliveryLink(botsvc.AssistantRootLink(a), delivery.ID, delivery.Close)
-		explicit := a.BotOwner.CloseRequestedFor != "" && a.BotOwner.CloseRequestedFor == delivery.ID
-		if !explicit && a.BotOwner.AutoClose != nil && !*a.BotOwner.AutoClose {
-			continue
-		}
 		out = append(out, workAutoCloseCandidate{id: a.ID, terminal: row.ID, conversation: row.ConversationID,
-			root: true, explicit: explicit, ready: report.At, reportID: delivery.ID, link: link})
+			root: true, explicit: explicit, ready: report.At, reportID: key, link: link})
 	}
 	return out, nil
 }
 
 func rootCloseEnabled(a model.RootAssignment) bool {
 	return a.BotOwner.AutoClose == nil || *a.BotOwner.AutoClose ||
-		(a.BotOwner.CloseRequestedFor != "" && a.BotOwner.CloseRequestedFor == a.BotOwner.DeliveryID)
+		a.BotOwner.CloseRequestedFor != ""
 }
 
 func (w *workAutoClose) reviewed(ctx context.Context, link pa.WorkLink, requested bool) bool {
@@ -330,13 +349,13 @@ func (s *automaticClose) tryWorkAutoClose(ctx context.Context, c workAutoCloseCa
 		if code := c.refusal(next); code != "" {
 			return app.Refusal{Code: code}
 		}
-		if code := s.WorkAutoCloseViewer(ctx, next.Target); code != "" {
+		if code := s.workClose.viewerRefusal(ctx, s.ports.Close, next.Target, now, c.ready); code != "" {
 			return app.Refusal{Code: code}
 		}
 		if code := s.workAutoCloseProof(ctx, c, next.Target, now); code != "" {
 			return app.Refusal{Code: code}
 		}
-		if code := s.WorkAutoCloseViewer(ctx, next.Target); code != "" {
+		if code := s.workClose.viewerRefusal(ctx, s.ports.Close, next.Target, now, c.ready); code != "" {
 			return app.Refusal{Code: code}
 		}
 		payload["pid"] = next.Target.PID
@@ -367,6 +386,7 @@ func (s *automaticClose) tryWorkAutoClose(ctx context.Context, c workAutoCloseCa
 		record("session.root_close_receipt_failed", "close_receipt_failed")
 	}
 	record("session.auto_closed", "landed_and_safe")
+	recordWorkAutoCloseNotice(ctx, s.ports.Broker.Ledger, c, "")
 }
 
 func (c workAutoCloseCandidate) refusal(audit daemonports.WorkCloseAudit) string {
@@ -389,8 +409,11 @@ func (c workAutoCloseCandidate) refusal(audit daemonports.WorkCloseAudit) string
 
 func (s *automaticClose) workAutoCloseProof(ctx context.Context, c workAutoCloseCandidate, row session.Session, now time.Time) string {
 	acceptance, err := s.ports.Store.Work.Items.WorkV2PendingAcceptanceForSessions(ctx, []string{c.conversation})
-	if _, pending := acceptance[c.conversation]; err != nil || pending {
-		return "work_acceptance_pending_or_unknown"
+	if err != nil {
+		return "work_acceptance_unknown"
+	}
+	if _, pending := acceptance[c.conversation]; pending {
+		return "work_acceptance_pending"
 	}
 	runs, err := s.ports.Store.LatestEvents(ctx, app.EventRunLatest, []string{c.conversation})
 	if err != nil {
@@ -420,11 +443,11 @@ func (s *automaticClose) workAutoCloseProof(ctx context.Context, c workAutoClose
 		(c.explicit && a.BotOwner.CloseRequestedFor != c.reportID) {
 		return "work_assignment_changed"
 	}
-	delivery, reportAt, code := s.RootCloseReport(ctx, a, row, run.Seq, false)
+	delivery, reportAt, code := s.RootCloseReport(ctx, a, row, run.Seq, c.explicit)
 	if code != "" {
 		return code
 	}
-	if delivery.ID != c.reportID || (!c.explicit && now.Sub(reportAt) < workAutoCloseIdleLimit) {
+	if delivery.CloseKey(delivery.Seq) != c.reportID || (!c.explicit && now.Sub(reportAt) < workAutoCloseIdleLimit) {
 		return "work_report_changed_or_in_grace"
 	}
 	if !c.explicit && !s.workClose.reviewed(ctx, botsvc.AssistantRootLink(a), false) {
@@ -453,24 +476,18 @@ func (s *automaticClose) RootCloseReport(ctx context.Context, a model.RootAssign
 		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_unreadable"
 	}
 	report := reports[row.ID]
-	if report.Seq == 0 || runSeq > report.Seq {
+	if report.Seq == 0 {
 		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_missing_or_superseded"
 	}
 	var delivery daemonports.WorkRootCloseReport
-	if json.Unmarshal(report.Payload, &delivery) != nil || delivery.Terminal != row.ID ||
-		delivery.Conversation != row.ConversationID || delivery.Assistant != string(row.Assistant) ||
-		delivery.At < max(a.BriefedAt, row.ExpectedStart.Unix()) {
+	if json.Unmarshal(report.Payload, &delivery) != nil || !delivery.MatchesExecution(row, a.BriefedAt) {
 		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
 	}
-	if delivery.WorkInputRevision != a.BotOwner.WorkInputRevision {
+	// Once a follow-up is idle, the same execution can reuse its delivery.
+	// The caller must still prove that the live checkout is clean and landed.
+	followedUp := delivery.WorkInputRevision < a.BotOwner.WorkInputRevision
+	if delivery.WorkInputRevision > a.BotOwner.WorkInputRevision || runSeq > report.Seq {
 		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_missing_or_superseded"
-	}
-	if !delivery.ProcessStart.IsZero() {
-		if delivery.PID != row.PID || !delivery.ProcessStart.Equal(row.ExpectedStart) {
-			return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
-		}
-	} else if delivery.At <= row.ExpectedStart.Unix() {
-		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
 	}
 	legacy := allowLegacyIdle && delivery.ID == "" && delivery.Close.Unstated
 	if !legacy && (delivery.ID == "" || !session.ReportCloseAllowsCheck(delivery.Close)) {
@@ -480,6 +497,17 @@ func (s *automaticClose) RootCloseReport(ctx context.Context, a model.RootAssign
 		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_dispatcher_pending"
 	}
 	delivery.Seq = report.Seq
+	if followedUp {
+		inputs, err := s.ports.Store.LatestEvents(ctx, "root_assignment.work_input", []string{a.ID})
+		input := inputs[a.ID]
+		if err != nil || input.Seq <= report.Seq {
+			return daemonports.WorkRootCloseReport{}, time.Time{}, "work_activity_unreadable"
+		}
+		if row.State != session.StateIdle || s.ports.Broker.Ledger.Now().Sub(input.At) < workAutoCloseIdleLimit &&
+			(!row.Activity.Known() || !row.Activity.At.After(input.At)) {
+			return delivery, report.At, "work_follow_up_pending"
+		}
+	}
 	return delivery, report.At, ""
 }
 
@@ -500,7 +528,13 @@ func (s *automaticClose) workAutoCloseRefused(ctx context.Context, c workAutoClo
 			}
 		}
 	}
-	if err := botsvc.RecordWorkCloseBlocked(outcome, s.ports.Broker.Ledger.RootSweepJournal(), s.ports.Broker.Ledger.Now, c.terminal, c.conversation, c.reportID, code, c.link); err != nil {
-		log.Printf("session auto-close: refusal receipt unavailable: %v", err)
+	recordWorkAutoCloseNotice(outcome, s.ports.Broker.Ledger, c, code)
+}
+
+func recordWorkAutoCloseNotice(ctx context.Context, journal daemonports.WorkLedger, c workAutoCloseCandidate, code string) {
+	outcome, cancel := context.WithTimeout(context.WithoutCancel(ctx), daemonports.CloseBudget)
+	defer cancel()
+	if err := botsvc.RecordWorkCloseBlocked(outcome, journal.RootSweepJournal(), journal.Now, c.terminal, c.conversation, c.reportID, code, c.link); err != nil {
+		log.Printf("session auto-close: observation receipt unavailable: %v", err)
 	}
 }

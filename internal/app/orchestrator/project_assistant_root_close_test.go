@@ -316,3 +316,40 @@ func TestRootExecutorMatchesOwnedACPAfterRestartAndSavedHistory(t *testing.T) {
 		t.Fatal("reused tmux pane started after briefing window must not match")
 	}
 }
+
+func TestBotCancelCanCloseAReportedRootAfterAuditedCloseRefuses(t *testing.T) {
+	b, ctx, q, _ := assistantRootFixture(t)
+	a, _, err := b.DispatchAssistantRoot(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err = b.Coordination.UpdateAssignment(ctx, a.ID, "test.delivery", func(a *model.RootAssignment) {
+		a.BotOwner.DeliveredAt = a.BriefedAt
+		a.BotOwner.DeliveryID = "delivery"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := testBotHost(b)
+	host.OnCloseBotRoot = func(context.Context, model.RootAssignment) error {
+		return &botsvc.BotRootCloseRefusal{Code: "close_blocked", Field: "work_report_keep"}
+	}
+	cancelled := 0
+	host.OnCancelBotRoot = func(context.Context, model.RootAssignment, string) error {
+		cancelled++
+		return nil
+	}
+	if _, err := b.AssistantCloseWork(ctx, q.Actor, a.ID, 0); pa.Code(err) != pa.ReadOnly {
+		t.Fatalf("close refusal = %v", err)
+	}
+	for range 2 {
+		link, err := b.AssistantCancelWork(ctx, q.Actor, a.ID, "End the completed Session.", "")
+		if err != nil || link.State != pa.WorkCompleted || link.RootReportID != "delivery" {
+			t.Fatalf("cancel after refused close = %+v, %v", link, err)
+		}
+	}
+	stored, err := b.Coordination.RootAssignmentByID(ctx, a.ID)
+	if err != nil || stored.Closure == nil || stored.Closure.Method != "cancelled" || cancelled != 1 {
+		t.Fatalf("close receipt = %+v, calls = %d, err = %v", stored.Closure, cancelled, err)
+	}
+}

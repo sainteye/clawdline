@@ -2,7 +2,7 @@ import type * as W from "@clawdline/contract"
 import { ChevronIcon } from "../ui/ChevronIcon.js"
 import { useNow } from "../reads/hooks.js"
 import { WorkIcon } from "./WorkIcon"
-import { hashParts, workLinkTone, type WorkEventView, type WorkTone } from "./work-event"
+import { hashParts, workCloseAttention, workLinkTone, type WorkEventView, type WorkTone } from "./work-event"
 import { workFollowUpLabel } from "./dispatched-work"
 import { sessionReportLine } from "./session-report"
 import { elapsed } from "./working"
@@ -71,6 +71,7 @@ export function WorkTaskRow({ work, review, onOpen, w }: {
   work: W.ProjectAssistantWorkLink; review?: string; onOpen?: () => void; w: Words
 }) {
   const tone = workLinkTone(work)
+  const closeAttention = workCloseAttention(work.close_blocker, w)
   const running = tone === "running" || tone === "queued" || tone === "review"
   const now = useNow(1000, running && !!work.started_at)
   const time = running ? elapsed(work.started_at, now) : ""
@@ -82,6 +83,7 @@ export function WorkTaskRow({ work, review, onOpen, w }: {
       {time && <time className="pa-work-elapsed">{time}</time>}
       {onOpen && <ChevronIcon direction="right"/>}
     </span>
+    {closeAttention && <span className="pa-work-event-summary" role="status">{closeAttention}</span>}
     {review && <span className="pa-work-event-summary" role="status">{review}</span>}
     {tone === "done" && <Chips commit={work.landing_commit || work.delivery_commit} files={[]} w={w}/>}
   </>

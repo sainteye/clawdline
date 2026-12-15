@@ -24,7 +24,7 @@ func rootDeliveryPending(state string) bool {
 // launch identity the close route verified before taking the terminal away.
 // The store update and its event are one transaction; a repeat writes neither.
 func (b *Service) RecordRootClosure(ctx context.Context, id string, closed session.Session, method string, forced bool) error {
-	if method != "close" && method != "archive" && method != "scheduled" && method != "automatic" {
+	if method != "close" && method != "archive" && method != "scheduled" && method != "automatic" && !(method == "cancelled" && forced) {
 		return errors.New("root closure has no verified close method")
 	}
 	return b.recordRootClosure(ctx, id, closed, method, forced, 0)
@@ -41,7 +41,7 @@ func (b *Service) recordRootClosure(ctx context.Context, id string, closed sessi
 			if err := json.Unmarshal(o.Record, &a); err != nil {
 				return nil, nil, nil, err
 			}
-			if a.State != model.AssignmentBriefed || a.Executor == nil || a.Executor.TerminalID != closed.ID ||
+			if (a.State != model.AssignmentBriefed && method != "cancelled") || a.Executor == nil || a.Executor.TerminalID != closed.ID ||
 				a.Executor.Backend != string(closed.Backend) || a.Assistant != string(closed.Assistant) {
 				return nil, nil, nil, errors.New("closed Session is not the Root Assignment executor")
 			}

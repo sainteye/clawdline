@@ -1,11 +1,13 @@
 package orchestrator
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func codingToCodex(c *botsvc.AssistantCurrent) {
@@ -27,13 +29,24 @@ func TestBotDispatchRuleStartsTheRulesAgentWithItsEffort(t *testing.T) {
 	}
 }
 
+func useClaudeDispatchTerminal(t *testing.T, b *Broker) {
+	t.Helper()
+	b.Host.Live = func(context.Context) []session.Session {
+		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantClaude}}
+	}
+	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) {
+		return screen(t, "claude-composer"), id == "%80"
+	}
+}
+
 func TestBotDispatchWithoutRulesStaysOnClaude(t *testing.T) {
 	b, ctx, c, q, _ := assistantBrokerFixture(t)
 	c.Assistant = "claude"
+	useClaudeDispatchTerminal(t, b)
 	q.Choice = pa.DispatchChoice{Kind: "coding"}
 	out, err := b.DispatchAssistant(ctx, q)
 	if err != nil || out.Record.Assistant != "claude" || out.Record.ReasoningEffort != "" {
-		t.Fatalf("no-rule dispatch = %+v, %v", out.Record.Assistant, err)
+		t.Fatalf("no-rule dispatch = %s %s (%s), %v", out.Record.Assistant, out.Record.State, out.Record.Verdict, err)
 	}
 }
 
@@ -46,10 +59,11 @@ func TestBotDispatchExplicitAgentBeatsTheRuleAndBadValuesAreRefused(t *testing.T
 	if !errors.As(err, &f) || f.Field != "dispatch_agent" || f.Allowed != "claude, codex" {
 		t.Fatalf("unavailable agent = %v %+v", err, f)
 	}
+	useClaudeDispatchTerminal(t, b)
 	q.Choice = pa.DispatchChoice{Kind: "coding", Agent: "claude"}
 	out, err := b.DispatchAssistant(ctx, q)
 	if err != nil || out.Record.Assistant != "claude" {
-		t.Fatalf("explicit agent = %v, %v", out.Record.Assistant, err)
+		t.Fatalf("explicit agent = %s %s (%s), %v", out.Record.Assistant, out.Record.State, out.Record.Verdict, err)
 	}
 }
 
@@ -97,10 +111,11 @@ func TestBotDispatchWithRulesMustNameAKind(t *testing.T) {
 	if _, err = b.DispatchAssistant(ctx, q); !errors.As(err, &f) || f.Field != "dispatch_kind" {
 		t.Fatalf("unlisted kind = %v", err)
 	}
+	useClaudeDispatchTerminal(t, b)
 	q.Choice = pa.DispatchChoice{Kind: "設計版面"}
 	out, err := b.DispatchAssistant(ctx, q)
 	if err != nil || out.Record.Assistant != "claude" {
-		t.Fatalf("design kind = %v, %v", out.Record.Assistant, err)
+		t.Fatalf("design kind = %s %s (%s), %v", out.Record.Assistant, out.Record.State, out.Record.Verdict, err)
 	}
 }
 

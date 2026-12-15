@@ -3,6 +3,7 @@ package daemonports
 import (
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -110,6 +111,26 @@ type WorkRootCloseIdentity struct {
 	WorkInputRevision int64               `json:"work_input_revision,omitempty"`
 }
 
+// CloseKey identifies both current delivery receipts and older ledger-only reports.
+func (d WorkRootCloseIdentity) CloseKey(seq int64) string {
+	if d.ID != "" {
+		return d.ID
+	}
+	return "legacy:" + strconv.FormatInt(seq, 10)
+}
+
+// MatchesExecution pins a report to the live conversation and the process that wrote it.
+func (d WorkRootCloseIdentity) MatchesExecution(row session.Session, briefedAt int64) bool {
+	if d.Terminal != row.ID || d.Conversation != row.ConversationID || d.Assistant != string(row.Assistant) ||
+		d.At < max(briefedAt, row.ExpectedStart.Unix()) {
+		return false
+	}
+	if !d.ProcessStart.IsZero() {
+		return d.PID == row.PID && d.ProcessStart.Equal(row.ExpectedStart)
+	}
+	return d.At > row.ExpectedStart.Unix()
+}
+
 type WorkRootCloseReport struct {
 	WorkRootCloseIdentity
 	Seq      int64  `json:"-"`
@@ -144,6 +165,17 @@ const (
 )
 
 func ExecutionPinned(row session.Session) bool { return executionPinned(row) }
+
+// CloseViewerUnknown reports a missing viewer observation, rather than a live viewer.
+func CloseViewerUnknown(code string) bool {
+	return code == "cloud_viewer_unknown" || code == "terminal_viewer_unknown" || code == "console_viewer_unknown"
+}
+
+// CloseViewerDeferred identifies a close the sweep should retry as presence changes.
+func CloseViewerDeferred(code string) bool {
+	return CloseViewerUnknown(code) || code == "console_viewer_present" ||
+		code == "cloud_viewer_present" || code == "terminal_viewer_present"
+}
 
 func CountedCapacityReading(n int64, err error, note string) capacity.Reading {
 	return countedCapacityReading(n, err, note)

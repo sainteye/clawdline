@@ -218,15 +218,18 @@ func (a *workAssembly) refreshAutoCloseViewer(ctx context.Context, row session.S
 }
 
 func (a *workAssembly) externalViewerRefusal(ctx context.Context, row session.Session, lease time.Duration) string {
+	cloudUnknown := false
 	if a.ext != nil && a.ext.cloudPublish != nil {
-		if watching, known := a.ext.cloudPublish.MayHaveSessionViewer(row.ID, lease); !known || watching {
-			return "cloud_viewer_present_or_unknown"
+		watching, known := a.ext.cloudPublish.MayHaveSessionViewer(row.ID, lease)
+		if watching {
+			return "cloud_viewer_present"
 		}
+		cloudUnknown = !known
 	} else if line, ok := httptransport.RegisteredCloudLine(a.host.config().Dir); ok && !httptransport.CloudRuntimeBlocked(line) {
-		if st := line.Status(); st.Enabled && st.Configured {
-			return "cloud_viewer_present_or_unknown"
-		}
+		st := line.Status()
+		cloudUnknown = st.Enabled && st.Configured
 	}
+	terminalKnown := false
 	for _, host := range a.host.sessionProviders().TerminalHosts() {
 		if host.Name() != string(row.Backend) {
 			continue
@@ -235,13 +238,21 @@ func (a *workAssembly) externalViewerRefusal(ctx context.Context, row session.Se
 			SessionAttached(context.Context, session.Session) (bool, bool)
 		}); ok {
 			attached, known := presence.SessionAttached(ctx, row)
-			if !known || attached {
-				return "terminal_viewer_present_or_unknown"
+			if attached {
+				return "terminal_viewer_present"
 			}
-			return ""
+			terminalKnown = known
 		}
+		break
 	}
-	return "terminal_viewer_unknown"
+	switch {
+	case cloudUnknown:
+		return "cloud_viewer_unknown"
+	case !terminalKnown:
+		return "terminal_viewer_unknown"
+	default:
+		return ""
+	}
 }
 
 func (a *workAssembly) settleAwaitedAssignments(ctx context.Context) {

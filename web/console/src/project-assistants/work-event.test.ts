@@ -1,7 +1,7 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-import {hashParts, workEventOf, workLinkTone} from "./work-event.ts"
+import {hashParts, workCloseAttention, workEventOf, workLinkTone} from "./work-event.ts"
 import {words} from "./words.ts"
 
 const w=words("zh-Hant")
@@ -28,12 +28,17 @@ test("an older report without an event is recovered from its id, and only the la
 test("reminders and refused closes read as what happened, not as the Bot's instructions", ()=>{
   const reminder=workEventOf(message("work-child-reminder-task-r1-1","請先以 work_status 查看…",{task_id:"task",kind:"reminder",round:1,reminder:"stuck"}),new Map([["task",link()]]),w)!
   assert.deepEqual([reminder.tone,reminder.label,reminder.summary],["reminder","看起來卡住了","Clawdline 已提醒 Bot 去查看。"])
-  const legacy=workEventOf(message("work-close-blocked-x","Automatic close blocked for task task. / 任務 task 無法自動關閉。\nClose blocker / 關閉阻擋原因: work_landing_pending\n…"),new Map(),w)!
-  assert.deepEqual([legacy.tone,legacy.taskID,legacy.summary],["blocked","task","還有提交沒合併到主線，Session 先保留。"])
-  const unknown=workEventOf(message("work-close-blocked-y","x",{task_id:"task",kind:"close_blocked",close_blocker:"session_busy"}),new Map(),w)!
-  assert.equal(unknown.summary,"Clawdline 無法自動關閉這個 Session（session_busy）。")
-  const family=workEventOf(message("work-close-blocked-z","x",{task_id:"task",kind:"close_blocked",close_blocker:"work_report_execution_unknown"}),new Map(),w)!
-  assert.equal(family.summary,"無法確認這份回報屬於這一次執行，Session 先保留。")
+})
+
+test("only current actionable close state appears on the task card", ()=>{
+  const legacy=message("work-close-blocked-x","old blocker")
+  const structured=message("work-close-blocked-z","old blocker",{task_id:"task",kind:"close_blocked",close_blocker:"work_report_execution_unknown"})
+  assert.equal(workEventOf(legacy,new Map(),w),undefined)
+  assert.equal(workEventOf(structured,new Map(),w),undefined)
+  assert.equal(workCloseAttention("cloud_viewer_present",w),"")
+  assert.equal(workCloseAttention("work_checkout_dirty",w),"請開啟 Session，提交或備份尚未提交的變更，再關閉。")
+  assert.equal(workCloseAttention("work_acceptance_pending",w),"請完成看板驗收，Clawdline 會再嘗試關閉 Session。")
+  assert.equal(workCloseAttention(undefined,w),"")
 })
 
 test("a result that never started names why", ()=>{

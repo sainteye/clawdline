@@ -69,8 +69,8 @@ func (c intSessAutoCloseCloud) TaskListChanged() {}
 func (c intSessAutoCloseCloud) TaskListReading() capacity.Reading {
 	return capacity.Reading{Known: true}
 }
-func (c intSessAutoCloseCloud) MayHaveSessionViewer(id string, _ time.Duration) bool {
-	return c.watchedSession == id
+func (c intSessAutoCloseCloud) SessionViewer(id string, _ time.Duration) (bool, bool) {
+	return c.watchedSession == id, true
 }
 func (c intSessAutoCloseCloud) ProbeSessionViewer(context.Context, string, time.Duration) {}
 
@@ -196,8 +196,8 @@ func TestIntSessWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		{name: "local console", want: "console_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *intSessPane, _ string) {
-			viewWorkSession(s, p.s.ID, time.Now())
+		{name: "local console", want: "console_viewer_present", merge: true, change: func(_ *testing.T, s *Server, p *intSessPane, _ string) {
+			viewWorkSession(s, p.s.ID, time.Now().Add(intSessWorkAutoCloseIdleLimit))
 		}},
 		{name: "cloud disabled real link", want: "landed_and_safe", merge: true, change: func(t *testing.T, s *Server, _ *intSessPane, _ string) {
 			link, _, err := cloudwiring.OpenLink(cloudtransport.LinkOptions{Dir: t.TempDir()})
@@ -226,7 +226,7 @@ func TestIntSessWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 			s.ext.cloudPublish = cloudhttp.New(cloudhttp.Options{StateDir: s.cfg.Dir})
 			t.Cleanup(func() { httptransport.SetCloudLine(s.cfg.Dir, nil) })
 		}},
-		{name: "cloud phone", want: "cloud_viewer_present_or_unknown", merge: true, change: func(t *testing.T, s *Server, p *intSessPane, _ string) {
+		{name: "cloud phone", want: "cloud_viewer_present", merge: true, change: func(t *testing.T, s *Server, p *intSessPane, _ string) {
 			cloudSvc := cloudhttp.New(cloudhttp.Options{StateDir: s.cfg.Dir})
 			cloudSvc.SetPublishService(intSessAutoCloseCloud{watchedSession: p.s.ID})
 			s.ext.cloudPublish = cloudSvc
@@ -238,10 +238,10 @@ func TestIntSessWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 			s.ext.cloudPublish = cloudSvc
 			t.Cleanup(func() { cloudSvc.SetPublishService(nil) })
 		}},
-		{name: "native attachment", want: "terminal_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *intSessPane, _ string) {
+		{name: "native attachment", want: "terminal_viewer_present", merge: true, change: func(_ *testing.T, s *Server, p *intSessPane, _ string) {
 			intSessAutoCloseBind(s, intSessAutoClosePane{intSessPane: p, attached: true})
 		}},
-		{name: "native viewer unknown", want: "terminal_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *intSessPane, _ string) {
+		{name: "native viewer unknown", want: "terminal_viewer_unknown", merge: true, change: func(_ *testing.T, s *Server, p *intSessPane, _ string) {
 			intSessAutoCloseBind(s, intSessAutoClosePane{intSessPane: p, unknown: true})
 		}},
 		{name: "review pending", want: "work_review_pending", merge: true, change: func(_ *testing.T, s *Server, _ *intSessPane, _ string) {
@@ -304,8 +304,12 @@ func TestIntSessWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 					s.broker.RecoverEffects(t.Context())
 					s.intSessSweeps().SweepAutoClose(t.Context(), time.Now().Add(intSessWorkAutoCloseIdleLimit), false)
 					s.broker.RecoverEffects(t.Context())
-					if len(notices) != 1 || notices[0].Code != tc.want {
-						t.Fatalf("Bot notices: %+v, want one notice of %q", notices, tc.want)
+					if botsvc.ActionableWorkCloseBlocker(tc.want) {
+						if len(notices) != 1 || notices[0].Code != tc.want {
+							t.Fatalf("Bot notices: %+v, want one notice of %q", notices, tc.want)
+						}
+					} else if len(notices) != 0 {
+						t.Fatalf("a passive wait posted Bot notices: %+v", notices)
 					}
 				}
 			}
@@ -504,7 +508,7 @@ func TestIntSessWorkAutoCloseGitCost(t *testing.T) {
 			trace := filepath.Join(t.TempDir(), "git.jsonl")
 			t.Setenv("GIT_TRACE2_EVENT", trace)
 			if tc.view {
-				viewWorkSession(s, p.s.ID, time.Now())
+				viewWorkSession(s, p.s.ID, time.Now().Add(intSessWorkAutoCloseIdleLimit))
 				defer viewWorkSession(s, p.s.ID, time.Now().Add(-intSessWorkAutoCloseIdleLimit))
 			}
 			start := time.Now()
@@ -876,10 +880,10 @@ func (c *intSessAutoCloseProbingCloud) TaskListReading() capacity.Reading {
 	return capacity.Reading{Known: true}
 }
 
-func (c *intSessAutoCloseProbingCloud) MayHaveSessionViewer(_ string, _ time.Duration) bool {
+func (c *intSessAutoCloseProbingCloud) SessionViewer(_ string, _ time.Duration) (bool, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.watching
+	return c.watching, true
 }
 
 func (c *intSessAutoCloseProbingCloud) ProbeSessionViewer(_ context.Context, id string, _ time.Duration) {
@@ -944,14 +948,9 @@ func TestIntSessWorkAutoCloseProbesStaleCloudViewerBeforeClosing(t *testing.T) {
 					r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
 					r.Result = &taskdir.Result{Status: "success", ReportRound: 1, Summary: "Done.", Close: &session.ReportClose{Decision: "ready"}}
 				})
-				_, err = s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1)
-				if tc.wantClose == 0 {
-					var refusal *pa.Failure
-					if !errors.As(err, &refusal) || refusal.Field != "cloud_viewer_present_or_unknown" {
-						t.Fatalf("close refusal = %v, want active viewer", err)
-					}
-				} else if err != nil {
-					t.Fatalf("AssistantCloseWork: %v", err)
+				link, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1)
+				if err != nil || link.CloseScheduled != (tc.wantClose == 0) {
+					t.Fatalf("AssistantCloseWork scheduled=%t, error=%v", link.CloseScheduled, err)
 				}
 			} else {
 				intSessAutoCloseInsertTask(t, s, p, repo, w, base, nil)

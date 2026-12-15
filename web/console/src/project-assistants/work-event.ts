@@ -31,11 +31,7 @@ function parseID(message: W.ProjectAssistantMessage): Parsed | undefined {
   if (m) return { task_id: m[1]!, kind: "reminder", round: Number(m[2]) }
   m = /^work-root-reminder-(.+)-[0-9a-f]+$/.exec(id)
   if (m) return { task_id: m[1]!, kind: "reminder" }
-  if (id.startsWith("work-close-blocked-")) {
-    const task = /task (\S+)\. \//.exec(message.text)?.[1] ?? ""
-    const code = /Close blocker \/ [^:]+: (\S+)/.exec(message.text)?.[1] ?? ""
-    return { task_id: task, kind: "close_blocked", close_blocker: code }
-  }
+  if (id.startsWith("work-close-blocked-")) return { task_id: "", kind: "close_blocked" }
   m = /^work-result-(.+)$/.exec(id)
   if (m) return { task_id: m[1]!, kind: "result" }
   // An unrecognised work message is still a work event, just one without a task to gather it under.
@@ -50,22 +46,14 @@ export function legacyWorkSummary(text: string): string {
 
 const successful = (status: string) => /^(success|ok|done)$/i.test(status.trim())
 
-// The daemon's blocker codes come in families; each family has one plain sentence.
-const blockerFamilies: [RegExp, keyof Words][] = [
-  [/^work_landing_/, "workCloseBlockedFamily_landing"],
-  [/^work_(checkout_|commit_not_on_target)/, "workCloseBlockedFamily_checkout"],
-  [/^work_review_/, "workCloseBlockedFamily_review"],
-  [/^work_acceptance_/, "workCloseBlockedFamily_acceptance"],
-  [/^work_(session_replaced|assignment_changed|task_changed)$/, "workCloseBlockedFamily_changed"],
-  [/^work_(execution_not_idle_or_unknown|activity_unreadable)$/, "workCloseBlockedFamily_activity"],
-  [/^work_report_/, "workCloseBlockedFamily_report"],
-]
-
-function closeBlockedLine(code: string, w: Words): string {
-  const key = `workCloseBlocked_${code}` as keyof Words
-  if (code && key in w) return w[key]
-  const family = blockerFamilies.find(([pattern]) => pattern.test(code))
-  return family ? w[family[1]] : w.workCloseBlockedOther.replace("{code}", code || "–")
+/** Only the current, actionable close state belongs on the task card. */
+export function workCloseAttention(code: string | undefined, w: Words): string {
+  switch (code) {
+    case "work_checkout_dirty": return w.workCloseBlockedFamily_checkout
+    case "work_acceptance_pending": return w.workCloseBlockedFamily_acceptance
+    case "work_commit_not_on_target": return w.workCloseBlockedFamily_landing
+    default: return ""
+  }
 }
 
 /**
@@ -76,7 +64,7 @@ function closeBlockedLine(code: string, w: Words): string {
 export function workEventOf(message: W.ProjectAssistantMessage, links: ReadonlyMap<string, W.ProjectAssistantWorkLink>, w: Words): WorkEventView | undefined {
   if (message.kind !== "work") return undefined
   const event: Partial<W.ProjectAssistantWorkEvent> | undefined = message.work ?? parseID(message)
-  if (!event?.kind) return undefined
+  if (!event?.kind || event.kind === "close_blocked") return undefined
   const link = event.task_id ? links.get(event.task_id) : undefined
   const legacy = !message.work
   const round = Number(event.round ?? 0)
@@ -114,14 +102,10 @@ export function workEventOf(message: W.ProjectAssistantMessage, links: ReadonlyM
       summary = w.workReminderNote
       break
     }
-    case "close_blocked":
-      tone = "blocked"; label = w.workCloseBlocked
-      summary = closeBlockedLine(event.close_blocker ?? "", w)
-      break
   }
   const files = (event.report_files ?? []).map(file => file.name)
   const close = event.close
-  const keep = close && close.decision === "keep" && event.kind !== "close_blocked" ? close.reason || w.workKeepSession : ""
+  const keep = close && close.decision === "keep" ? close.reason || w.workKeepSession : ""
   return { taskID: event.task_id ?? "", panel: event.task_id || "message:" + message.id, kind: event.kind, title, round, tone, label, summary, commit: event.commit ?? "", files, keep }
 }
 

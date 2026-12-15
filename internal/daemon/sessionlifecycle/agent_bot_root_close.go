@@ -2,8 +2,9 @@ package sessionlifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"strconv"
+	"log"
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
@@ -16,8 +17,7 @@ import (
 
 // CloseBotRoot is the broker's CloseBotRoot: a Bot closing a Root it opened
 // with message_work close. It is the ordinary agent close: the same audit,
-// additionally verifies the current Root delivery and Git state. Only a
-// Session with its final reply still in progress can be queued.
+// additionally verifies the current Root delivery and Git state.
 func (s *Service) CloseBotRoot(ctx context.Context, a model.RootAssignment) error {
 	if a.Executor == nil || a.Executor.TerminalID == "" {
 		return &botsvc.BotRootCloseRefusal{Code: "session_not_found"}
@@ -34,22 +34,29 @@ func (s *Service) CloseBotRoot(ctx context.Context, a model.RootAssignment) erro
 	if audit.RootAssignment != a.ID {
 		return &botsvc.BotRootCloseRefusal{Code: "session_not_found"}
 	}
+	if !daemonports.ExecutionPinned(audit.Target) {
+		return &botsvc.BotRootCloseRefusal{Code: "close_not_proven"}
+	}
 	if audit.State != string(contract.CloseabilityStateSafe) && !onlyTerminalWorking(audit) {
 		return botCloseAuditRefusal(audit)
 	}
 	reportID, field := s.explicitBotRootCloseProof(ctx, a, audit.Target)
-	if field != "" {
+	if field != "" && field != "work_follow_up_pending" {
 		return &botsvc.BotRootCloseRefusal{Code: "close_blocked", Field: field}
 	}
-	if onlyTerminalWorking(audit) {
-		if err := botsvc.ChangeRootCloseRequest(ctx, s.runtime.Broker.Ledger.RootCloseJournal(), s.runtime.Broker.Ledger.Now, a.ID, reportID, &a.BotOwner.WorkInputRevision); err != nil {
+	queue := func() error {
+		if err := botsvc.ChangeRootCloseRequest(ctx, s.runtime.Broker.Ledger.RootCloseJournal(), s.runtime.Broker.Ledger.Now, a.ID, reportID, a.BotOwner); err != nil {
 			return err
 		}
 		s.runtime.WorkViewerChanged()
 		return &botsvc.BotRootCloseRefusal{Code: "close_scheduled"}
 	}
+	if onlyTerminalWorking(audit) || field == "work_follow_up_pending" {
+		return queue()
+	}
 	ctx, more := context.WithTimeout(ctx, daemonports.CloseBudget)
 	defer more()
+	s.runtime.RefreshWorkViewer(ctx, audit.Target)
 	guarded := app.WithOperationCheck(ctx, func() error {
 		next, refusal := s.agentAuditClose(ctx, caller, terminal)
 		if refusal != nil && refusal.code == "session_not_found" {
@@ -67,15 +74,21 @@ func (s *Service) CloseBotRoot(ctx context.Context, a model.RootAssignment) erro
 		if field != "" {
 			return app.Refusal{Code: "close_blocked", Detail: field}
 		}
-		if id != reportID {
+		if id != reportID || current.BotOwner.WorkInputRevision != a.BotOwner.WorkInputRevision {
 			return app.Refusal{Code: "close_not_proven"}
 		}
-		return nil
+		if code := s.runtime.WorkAutoCloseViewer(ctx, next.Target); code != "" {
+			return app.Refusal{Code: code}
+		}
+		return ctx.Err()
 	})
 	closed, err := s.runtime.CloseActions(caller).CloseAudited(guarded, audit.Target)
 	if err != nil {
 		var r app.Refusal
 		if errors.As(err, &r) {
+			if daemonports.CloseViewerDeferred(r.Code) || (r.Code == "close_blocked" && r.Detail == "work_follow_up_pending") {
+				return queue()
+			}
 			switch r.Code {
 			case "close_not_proven", "session_not_found":
 				return &botsvc.BotRootCloseRefusal{Code: r.Code}
@@ -85,7 +98,11 @@ func (s *Service) CloseBotRoot(ctx context.Context, a model.RootAssignment) erro
 		}
 		return err
 	}
-	return s.runtime.RecordAuditedRootClosure(ctx, audit, closed, "close")
+	if err := s.runtime.RecordAuditedRootClosure(ctx, audit, closed, "close"); err != nil {
+		return err
+	}
+	s.resolveBotWorkCloseNotice(ctx, a.ID, closed)
+	return nil
 }
 
 func (s *Service) explicitBotRootCloseProof(ctx context.Context, a model.RootAssignment, row session.Session) (string, string) {
@@ -101,14 +118,13 @@ func (s *Service) explicitBotRootCloseProof(ctx context.Context, a model.RootAss
 		return "", "work_activity_unreadable"
 	}
 	delivery, _, code := s.runtime.RootCloseReport(ctx, a, row, runs[row.ConversationID].Seq, row.State == session.StateIdle)
-	if code != "" {
+	if code != "" && code != "work_follow_up_pending" {
 		return "", code
 	}
-	id := delivery.ID
-	if id == "" {
-		id = "legacy:" + strconv.FormatInt(delivery.Seq, 10)
+	if field := s.runtime.Broker.Close.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence); field != "" {
+		return "", field
 	}
-	return id, s.runtime.Broker.Close.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
+	return delivery.CloseKey(delivery.Seq), code
 }
 
 func botCloseAuditRefusal(audit agentCloseAudit) *botsvc.BotRootCloseRefusal {
@@ -126,7 +142,7 @@ func botCloseAuditRefusal(audit agentCloseAudit) *botsvc.BotRootCloseRefusal {
 
 // CancelBotRoot stops a running Root opened by a Bot via message_work cancel.
 // It verifies the terminal still belongs to this exact Root Assignment, then
-// pins the process identity on ClosePinned so a reused terminal is never stopped.
+// pins the conversation and process in the terminal write lane.
 func (s *Service) CancelBotRoot(ctx context.Context, a model.RootAssignment, _ string) error {
 	if a.Executor == nil || a.Executor.TerminalID == "" {
 		return &botsvc.BotRootCloseRefusal{Code: "session_not_found"}
@@ -140,12 +156,24 @@ func (s *Service) CancelBotRoot(ctx context.Context, a model.RootAssignment, _ s
 	if refusal != nil {
 		return &botsvc.BotRootCloseRefusal{Code: refusal.code}
 	}
-	if audit.RootAssignment != a.ID {
-		return &botsvc.BotRootCloseRefusal{Code: "session_not_found"}
+	if audit.RootAssignment != a.ID || !daemonports.ExecutionPinned(audit.Target) {
+		return &botsvc.BotRootCloseRefusal{Code: "close_not_proven"}
 	}
 	ctx, more := context.WithTimeout(ctx, daemonports.CloseBudget)
 	defer more()
-	closed, err := s.runtime.CloseActions(caller).ClosePinned(ctx, audit.Target.ID, true, audit.Target.PID, audit.Target.ExpectedStart)
+	guarded := app.WithOperationCheck(ctx, func() error {
+		next, refusal := s.agentAuditClose(ctx, caller, terminal)
+		if refusal != nil || next.RootAssignment != a.ID || next.Version != audit.Version {
+			return app.Refusal{Code: "close_not_proven"}
+		}
+		current, err := s.runtime.Broker.Coordination.RootAssignmentByID(ctx, a.ID)
+		if err != nil || current.Closure != nil || current.BotOwner == nil || a.BotOwner == nil ||
+			current.BotOwner.Fence != a.BotOwner.Fence || !s.cancelMatchesRootDelivery(ctx, current, next.Target) {
+			return app.Refusal{Code: "close_not_proven"}
+		}
+		return ctx.Err()
+	})
+	closed, err := s.runtime.CloseActions(caller).CancelAudited(guarded, audit.Target)
 	if err != nil {
 		var r app.Refusal
 		if errors.As(err, &r) && (r.Code == "close_not_proven" || r.Code == "session_not_found") {
@@ -153,7 +181,22 @@ func (s *Service) CancelBotRoot(ctx context.Context, a model.RootAssignment, _ s
 		}
 		return err
 	}
-	return s.runtime.RecordRootClosure(ctx, a.ID, closed, "cancelled", true)
+	if err := s.runtime.RecordRootClosure(ctx, a.ID, closed, "cancelled", true); err != nil {
+		return err
+	}
+	s.resolveBotWorkCloseNotice(ctx, a.ID, closed)
+	return nil
+}
+
+func (s *Service) cancelMatchesRootDelivery(ctx context.Context, a model.RootAssignment, row session.Session) bool {
+	if a.BotOwner.DeliveredAt == 0 {
+		return true
+	}
+	reports, err := s.runtime.Store.LatestEvents(ctx, daemonports.EventSessionDelivered, []string{row.ID})
+	var delivery daemonports.WorkRootCloseIdentity
+	return err == nil && json.Unmarshal(reports[row.ID].Payload, &delivery) == nil &&
+		delivery.ID == a.BotOwner.DeliveryID && delivery.At == a.BotOwner.DeliveredAt &&
+		delivery.MatchesExecution(row, a.BriefedAt)
 }
 
 // CloseBotChild is the broker's CloseBotChild: a Bot closing a settled child
@@ -209,9 +252,6 @@ func (s *Service) CloseBotChild(ctx context.Context, r brokerstate.Record) error
 			next.State != string(contract.CloseabilityStateSafe) || next.Target.State != session.StateIdle || !daemonports.ExecutionPinned(next.Target) {
 			return app.Refusal{Code: "close_not_proven", Detail: "The Session changed since it was read."}
 		}
-		if code := s.runtime.WorkAutoCloseViewer(ctx, next.Target); code != "" {
-			return app.Refusal{Code: code}
-		}
 		latest, _, err := s.runtime.Broker.Ledger.Record(ctx, r.ID)
 		if err != nil {
 			return app.Refusal{Code: "work_task_changed"}
@@ -222,20 +262,40 @@ func (s *Service) CloseBotChild(ctx context.Context, r brokerstate.Record) error
 		if code := s.explicitChildCloseProof(ctx, latest, next.Target); code != "" {
 			return app.Refusal{Code: code}
 		}
+		if code := s.runtime.WorkAutoCloseViewer(ctx, next.Target); code != "" {
+			return app.Refusal{Code: code}
+		}
 		return ctx.Err()
 	})
-	if _, err := s.runtime.CloseActions(caller).CloseAudited(guarded, audit.Target); err != nil {
+	closed, err := s.runtime.CloseActions(caller).CloseAudited(guarded, audit.Target)
+	if err != nil {
 		s.runtime.WorkViewerChanged()
 		var refusal app.Refusal
 		if errors.As(err, &refusal) {
+			if daemonports.CloseViewerDeferred(refusal.Code) {
+				if err := s.runtime.Broker.Close.RequestBotChildClose(ctx, r); err != nil {
+					return err
+				}
+				return &botsvc.BotRootCloseRefusal{Code: "close_scheduled"}
+			}
 			return &botsvc.BotRootCloseRefusal{Code: "close_blocked", Field: refusal.Code}
 		}
 		return err
 	}
+	s.resolveBotWorkCloseNotice(ctx, r.ID, closed)
 	s.RecordCloseEvent(context.WithoutCancel(ctx), "session.bot_closed", terminal, map[string]any{
 		"work_id": r.ID, "conversation": r.ChildConversationID, "reason": "dispatcher_closed_safe",
 	})
 	return nil
+}
+
+func (s *Service) resolveBotWorkCloseNotice(ctx context.Context, id string, closed session.Session) {
+	outcome, cancel := context.WithTimeout(context.WithoutCancel(ctx), daemonports.CloseBudget)
+	defer cancel()
+	ledger := s.runtime.Broker.Ledger
+	if err := botsvc.ResolveWorkCloseNotice(outcome, ledger.RootSweepJournal(), ledger.Now, closed.ID, id, closed.ConversationID); err != nil {
+		log.Printf("session close: could not clear the Bot's close card: %v", err)
+	}
 }
 
 func (s *Service) explicitChildCloseProof(ctx context.Context, r brokerstate.Record, row session.Session) string {

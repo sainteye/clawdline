@@ -155,6 +155,19 @@ decide the rest:
 - Text is at most `bots.work_message_bytes` (8,192 UTF-8 bytes), refused
   before acceptance with `pa_capacity_full`/`text`.
 
+For a reported Root, an owning dispatcher can use `close: true` after a
+follow-up in the same execution. The latest delivery still governs the close
+decision. Clawdline rechecks the live checkout and landing before closing.
+A working Session or an active viewer can yield `close_scheduled: true`. The
+sweep checks again when the Session is idle and viewer leases have passed.
+Missing viewer evidence defers closure through the ordinary delivery grace
+and one additional viewer lease interval. Positive viewer evidence still
+defers closure after that interval.
+
+The originally dispatching Bot can also use `cancel: true` with a reason if
+audited close refuses. This explicitly stops the pinned execution and retains
+its report and Git commits. The receipt records a forced cancellation.
+
 Delivery is the same durable outbox effect as `clawdline send`: the intent is
 recorded under a receipt, then one `<clawdline-message>` envelope line is typed
 into the worker's composer at once. A worker that is busy reads it at its next

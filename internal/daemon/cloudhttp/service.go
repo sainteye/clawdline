@@ -35,7 +35,7 @@ type Enrollment struct {
 type PublishService interface {
 	TaskListChanged()
 	TaskListReading() capacity.Reading
-	MayHaveSessionViewer(id string, maxAge time.Duration) bool
+	SessionViewer(id string, maxAge time.Duration) (bool, bool)
 	ProbeSessionViewer(ctx context.Context, id string, maxAge time.Duration)
 }
 
@@ -160,11 +160,10 @@ func (s *Service) TaskListChanged() {
 
 // MayHaveSessionViewer reports whether a Cloud viewer may be watching id.
 // Disabled, unconfigured, or update-gated lines report (false, true); an
-// enabled, configured line with no wired publisher (reload or wire failure)
-// fails closed with (true, true).
+// enabled, configured line with no wired publisher reports unknown.
 func (s *Service) MayHaveSessionViewer(id string, maxAge time.Duration) (bool, bool) {
 	if pub := s.publishService(); pub != nil {
-		return pub.MayHaveSessionViewer(id, maxAge), true
+		return pub.SessionViewer(id, maxAge)
 	}
 	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if !ok || httptransport.CloudRuntimeBlocked(line) {
@@ -174,7 +173,7 @@ func (s *Service) MayHaveSessionViewer(id string, maxAge time.Duration) (bool, b
 	if !st.Enabled || !st.Configured {
 		return false, true
 	}
-	return true, true
+	return false, false
 }
 
 // ProbeSessionViewer refreshes one Session's rich-row audience receipt when a
