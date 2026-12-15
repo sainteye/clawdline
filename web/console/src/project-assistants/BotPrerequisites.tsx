@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type * as W from "@clawdline/contract"
 import { identityOf, useRead } from "../reads/hooks.js"
 import type { SourceClient } from "./client"
@@ -7,12 +7,18 @@ import type { Words } from "./words"
 import { assessAgentPrerequisites, type PrereqChecklistItem, type SetupGuidance } from "./bot-setup-guidance"
 
 export function CopyCommand({ command, copyLabel, copiedLabel }: { command: string; copyLabel: string; copiedLabel: string }) {
-  const [copied, setCopied] = useState(false)
+  // Tracks which command was copied, so switching agents never shows a stale "Copied".
+  const [copied, setCopied] = useState("")
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(""), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
   return <span className="pa-setup-cmd">
     <code>{command}</code>
-    {typeof navigator !== "undefined" && navigator.clipboard && <button type="button" className="pa-setup-copy" onClick={() => {
-      void navigator.clipboard.writeText(command).then(() => setCopied(true)).catch(() => setCopied(false))
-    }}>{copied ? copiedLabel : copyLabel}</button>}
+    {typeof navigator !== "undefined" && navigator.clipboard && <button type="button" className="pa-setup-copy" aria-live="polite" onClick={() => {
+      void navigator.clipboard.writeText(command).then(() => setCopied(command)).catch(() => setCopied(""))
+    }}>{copied === command ? copiedLabel : copyLabel}</button>}
   </span>
 }
 
@@ -56,6 +62,18 @@ export function BotPrerequisites({ source, agent, w }: { source: SourceClient | 
   const readiness = probe.status === "ready" ? probe.data : null
   const assessment = assessAgentPrerequisites(readiness, agent, w)
   const scopeKey = `${source ? identityOf(source) : ""}:${agent}`
+  const recheck = () => {
+    setSawIssueKey(scopeKey)
+    setRevision(n => n + 1)
+  }
+  // The person usually fixes a problem in a terminal; check again when they come back.
+  const watchReturn = !!readiness && assessment.hasIssue && !assessment.unsupported && !checking
+  useEffect(() => {
+    if (!watchReturn) return
+    const onFocus = () => recheck()
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  })
 
   if (!active || !readiness) return null
   if (!assessment.hasIssue) {
@@ -66,17 +84,14 @@ export function BotPrerequisites({ source, agent, w }: { source: SourceClient | 
     </div>
   }
 
-  const recheck = () => {
-    setSawIssueKey(scopeKey)
-    setRevision(n => n + 1)
+  if (assessment.unsupported) {
+    return <section className="pa-prereq-panel" aria-label={w.prereqHeading.replace("{agent}", agentName(agent))}>
+      <p className="pa-prereq-title">{w.setupPlatformUnsupported.replace("{agent}", agentName(agent))}</p>
+    </section>
   }
 
   return <section className="pa-prereq-panel" aria-label={w.prereqHeading.replace("{agent}", agentName(agent))}>
-    <p className="pa-prereq-title">
-      {assessment.unsupported
-        ? w.setupPlatformUnsupported.replace("{agent}", agentName(agent))
-        : w.prereqHeading.replace("{agent}", agentName(agent))}
-    </p>
+    <p className="pa-prereq-title">{w.prereqHeading.replace("{agent}", agentName(agent))}</p>
     <ul className="pa-prereq-list">
       {assessment.items.map(item => <PrereqRow key={item.id} item={item} w={w} />)}
     </ul>

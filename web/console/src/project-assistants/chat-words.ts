@@ -561,7 +561,7 @@ export const chatWordsZhHant: Record<keyof typeof chatWordsEn, string> = {
   "setupCopiedCommand": "已複製",
   "setupOpenNodeGuide": "前往下載 Node.js",
   "setupOpenAgentGuide": "{cli} 安裝說明",
-  "prereqHeading": "{agent} 在這台電腦還有環境需求尚未完成",
+  "prereqHeading": "{agent} 在這台電腦還差幾個步驟才能回覆",
   "prereqAllReady": "{agent} 在這台電腦的環境檢查已通過。",
   "prereqChecking": "檢查中…",
   "prereqCreateStillAllowed": "你仍可先建立這個 Bot，完成上述步驟後即可開始對話。",

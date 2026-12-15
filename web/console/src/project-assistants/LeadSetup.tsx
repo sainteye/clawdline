@@ -55,7 +55,7 @@ function Step({ row, node, w, choose, choosing }: {
   const cli = assessment.items.find(item => item.id === "cli")
   const signIn = assessment.items.find(item => item.id === "sign_in")
 
-  if (row.state === "needs_sign_in" || signIn?.command && cli?.tone === "ready") {
+  if (row.state === "needs_sign_in" || row.sign_in?.status === "needs_sign_in" && cli?.tone === "ready") {
     const command = signIn?.command ?? (row.agent === "codex" ? "codex login" : "claude auth login")
     return <div className="pa-lead-step">
       <p>{w.leadSignInAgent.replace("{agent}", name)}</p>

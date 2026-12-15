@@ -300,6 +300,7 @@
   background: color-mix(in srgb, currentColor 10%, transparent);
   font-size: 12px;
   word-break: break-all;
+  user-select: all;
 }
 .project-assistants .pa-setup-copy,
 .project-assistants .pa-prereq-recheck {

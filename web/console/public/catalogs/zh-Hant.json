@@ -13076,7 +13076,7 @@
   "projectAssistants.setupCopiedCommand": "已複製",
   "projectAssistants.setupOpenNodeGuide": "前往下載 Node.js",
   "projectAssistants.setupOpenAgentGuide": "{cli} 安裝說明",
-  "projectAssistants.prereqHeading": "{agent} 在這台電腦還有環境需求尚未完成",
+  "projectAssistants.prereqHeading": "{agent} 在這台電腦還差幾個步驟才能回覆",
   "projectAssistants.prereqAllReady": "{agent} 在這台電腦的環境檢查已通過。",
   "projectAssistants.prereqChecking": "檢查中…",
   "projectAssistants.prereqCreateStillAllowed": "你仍可先建立這個 Bot，完成上述步驟後即可開始對話。",
