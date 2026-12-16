@@ -414,7 +414,7 @@ func prepareMutation(ctx context.Context, o RuntimeOptions, bot pa.Bot, m Mutati
 
 func checkPlainMessageFence(ctx context.Context, repo Repository, submission Submission, current pa.Fence) error {
 	m := submission.Message
-	plainText := submission.SessionRelay || (!submission.Notice && submission.AuthorityCheck != nil)
+	plainText := submission.SessionRelay != nil || (!submission.Notice && submission.AuthorityCheck != nil)
 	if !plainText || submission.Network != nil || submission.Room != nil ||
 		m.Handoff != nil || len(m.Attachments) > 0 || len(m.UploadIDs) > 0 {
 		return pa.CheckSendFence(m.Fence, current)

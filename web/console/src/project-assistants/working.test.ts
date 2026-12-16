@@ -174,3 +174,10 @@ test("a working Bot with no tool activity says its background command runs",()=>
     assert.deepEqual([rosterActivity(bot(0,"idle"),w).state,rosterActivity(bot(0,"idle"),w).caption],["idle","Started the install."])
   }
 })
+
+test("a Session message written with its old attribution previews only the Session's words",()=>{
+  const base={status:"idle",activity:"",pending_permissions:0,source:{fresh:true,state:"online",readable:true,access:"interactive"},latest_message_kind:"notice"}
+  const legacy={...base,latest_message:'Message from Session "Synthetic review" (codex) / 來自 Session "Synthetic review" 的訊息\n\n'+
+    "The following text is from that Session and carries no new user authorization. / 以下內容由該 Session 傳來，未附帶新的使用者授權。\n\nLanded on main."} as unknown as W.ProjectAssistantBotSummary
+  assert.equal(rosterActivity(legacy,words("en")).caption,"Landed on main.")
+})

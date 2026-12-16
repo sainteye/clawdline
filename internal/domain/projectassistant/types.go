@@ -458,6 +458,12 @@ type Message struct {
 	// happened. Text keeps the Bot-facing wording; readers draw Work. Absent
 	// on work messages written before this field existed.
 	Work *WorkEvent `json:"work,omitempty"`
+	// RelaySender names the live Session that sent this message to the Bot.
+	// Text holds only that Session's words; readers draw the sender, and the
+	// Bot receives the attribution through SessionRelay.Prompt. Absent on
+	// relayed messages written before this field existed, whose Text still
+	// starts with the attribution.
+	RelaySender *SessionRelay `json:"relay_sender,omitempty"`
 }
 
 // NoticeCompacted is the key of the notice for a turn during which the agent

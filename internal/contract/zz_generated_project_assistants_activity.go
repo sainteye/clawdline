@@ -269,10 +269,16 @@ type ProjectAssistantMessage struct {
 	PeerExchangeID string                          `json:"peer_exchange_id,omitempty"`
 	QuoteMessageID string                          `json:"quote_message_id"`
 	Reactions      []ProjectAssistantReactionActor `json:"reactions,omitempty"`
-	Seq            int64                           `json:"seq"`
-	Text           string                          `json:"text"`
-	TurnID         string                          `json:"turn_id"`
-	Work           *ProjectAssistantWorkEvent      `json:"work,omitempty"`
+
+	// The live Session that sent this message to the Bot. text holds only that
+	// Session's words; the Bot receives the attribution separately. Absent on relayed
+	// messages written before this field existed, whose text still starts with the
+	// attribution.
+	RelaySender *ProjectAssistantSessionRelay `json:"relay_sender,omitempty"`
+	Seq         int64                         `json:"seq"`
+	Text        string                        `json:"text"`
+	TurnID      string                        `json:"turn_id"`
+	Work        *ProjectAssistantWorkEvent    `json:"work,omitempty"`
 }
 
 type ProjectAssistantMessageKind string

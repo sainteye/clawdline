@@ -1602,6 +1602,16 @@ type ProjectAssistantSecretHandoffSubmission struct {
 	Value   string                  `json:"value"`
 }
 
+// The sender of a Session-to-Bot message, as the machine's Session inventory
+// named it when the message was accepted. terminal_id and conversation_id open
+// that Session.
+type ProjectAssistantSessionRelay struct {
+	Assistant      string `json:"assistant,omitempty"`
+	ConversationID string `json:"conversation_id,omitempty"`
+	Label          string `json:"label"`
+	TerminalID     string `json:"terminal_id,omitempty"`
+}
+
 // Codync outline vocabulary. Global entry is always blob/#e39567; it never
 // identifies the selected Bot.
 type ProjectAssistantShape string

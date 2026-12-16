@@ -345,6 +345,7 @@ func (ar *attemptRunner) readAttemptInputLocked(ctx context.Context, a *runtimeA
 	if input == nil {
 		return runtimeFailure(pa.NotFound, "queued_message")
 	}
+	input.Text = pa.PromptText(*input)
 	if input.Fence.Key != a.key || input.Fence.Project != bot.Project || input.Fence.ConversationID != c.ID || input.Kind != pa.UserMessage && input.Kind != pa.NoticeMessage {
 		return runtimeFailure(pa.ScopeDenied, "queued_message")
 	}

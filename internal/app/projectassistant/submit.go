@@ -377,7 +377,7 @@ func (st *submitState) acknowledgeUnknown(waiting int) error {
 				st.acknowledge = append(st.acknowledge, t)
 			}
 		}
-	case review, s.SessionRelay:
+	case review, s.SessionRelay != nil:
 		// A dispatched task's review waits behind the unknown turn; the
 		// person or a declined restart continuation releases the queue.
 	case waiting == 0:
@@ -439,7 +439,7 @@ func (sc *submissionCoordinator) admitSubmissionLocked(ctx context.Context, a *r
 			return err
 		}
 	}
-	if s.SessionRelay && st.bot.Hidden {
+	if s.SessionRelay != nil && st.bot.Hidden {
 		return runtimeFailure(pa.NotFound, "recipient_bot")
 	}
 	if len(st.files) > 0 && st.bot.Instructions.Revision != st.owner.Revision {
@@ -488,7 +488,7 @@ func (sc *submissionCoordinator) commitSubmissionLocked(ctx context.Context, a *
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	message := pa.Message{ID: turn.MessageID, Fence: fence, TurnID: turn.ID, Kind: kind, Text: s.Message.Text, QuoteMessageID: s.Message.QuoteMessageID, At: sc.o.Clock(), Attachments: s.Message.Attachments, Files: st.files}
+	message := pa.Message{ID: turn.MessageID, Fence: fence, TurnID: turn.ID, Kind: kind, Text: s.Message.Text, QuoteMessageID: s.Message.QuoteMessageID, At: sc.o.Clock(), Attachments: s.Message.Attachments, Files: st.files, RelaySender: s.SessionRelay}
 	if s.Decision != nil {
 		message.DecisionReply = pa.NewDecisionReply(*s.Decision)
 	}
