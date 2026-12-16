@@ -1159,10 +1159,27 @@ func TestIntSessAmendedLandedChildCanCloseAfterItsReply(t *testing.T) {
 	}
 }
 
+type intSessWorktreeUse struct {
+	resourcesvc.ResourceFSPort
+	path     string
+	presence string
+}
+
+func (f *intSessWorktreeUse) UsePresence(ctx context.Context, path string) string {
+	if path == f.path {
+		return f.presence
+	}
+	return f.ResourceFSPort.UsePresence(ctx, path)
+}
+
 func TestIntSessBotCloseFailedChild(t *testing.T) {
 	setup := func(t *testing.T, resetBase bool) (*Server, *intSessPane, string, string, string, pa.Fence, pa.AssistantExecutionActor) {
 		t.Helper()
 		s, p, repo, w, base := intSessAutoCloseFixture(t)
+		// A runner may hide another process's descriptors. This fixture
+		// controls the use evidence, while the adapter tests cover its read.
+		resourceFS := s.broker.ResourceService().FS
+		s.broker.ResourceService().FS = &intSessWorktreeUse{ResourceFSPort: resourceFS, path: w, presence: "absent"}
 		s.broker.Bots.BotHost = &botsvc.BotLifecycleHostFuncs[brokerstate.Record]{OnCloseBotChild: func(ctx context.Context, r brokerstate.Record) error {
 			return closeBotChild(s, ctx, r)
 		}}
@@ -1371,43 +1388,47 @@ func TestIntSessBotCloseFailedChild(t *testing.T) {
 		}
 	})
 
-	t.Run("open file descriptor in worktree keeps checkout and records kept receipt", func(t *testing.T) {
-		s, p, repo, w, base, fence, actor := setup(t, true)
-		tracked := filepath.Join(w, "open.txt")
-		if err := os.WriteFile(tracked, []byte("tracked\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		intSessAutoCloseGit(t, w, "add", "open.txt")
-		intSessAutoCloseGit(t, w, "commit", "-m", "Tracked file")
-		intSessAutoCloseGit(t, repo, "merge", "--ff-only", intSessAutoCloseBranch)
-		head := intSessAutoCloseGit(t, w, "rev-parse", "HEAD")
-		c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
-			r.State, r.Landing = model.StateBriefed, nil
-			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"open.txt"}
-			r.AssistantOwner = &model.AssistantOwner{Fence: fence}
-			r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
-			r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Failed after commit.", Close: &session.ReportClose{Decision: "ready"}}
-			r.Worktree.Head = head
+	for _, evidence := range []struct {
+		presence string
+		reason   string
+	}{
+		{"present", resourcesvc.WhyOwnerPresent},
+		{"unknown", resourcesvc.WhyOwnerUnknown},
+	} {
+		t.Run(evidence.presence+" worktree use keeps checkout and records kept receipt", func(t *testing.T) {
+			s, p, repo, w, base, fence, actor := setup(t, true)
+			tracked := filepath.Join(w, "open.txt")
+			if err := os.WriteFile(tracked, []byte("tracked\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			intSessAutoCloseGit(t, w, "add", "open.txt")
+			intSessAutoCloseGit(t, w, "commit", "-m", "Tracked file")
+			intSessAutoCloseGit(t, repo, "merge", "--ff-only", intSessAutoCloseBranch)
+			head := intSessAutoCloseGit(t, w, "rev-parse", "HEAD")
+			c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *brokerstate.Record) {
+				r.State, r.Landing = model.StateBriefed, nil
+				r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"open.txt"}
+				r.AssistantOwner = &model.AssistantOwner{Fence: fence}
+				r.AssistantReview = &model.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+				r.Result = &taskdir.Result{Status: "failure", ReportRound: 1, Summary: "Failed after commit.", Close: &session.ReportClose{Decision: "ready"}}
+				r.Worktree.Head = head
+			})
+			s.broker.ResourceService().FS.(*intSessWorktreeUse).presence = evidence.presence
+			if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0); err != nil {
+				t.Fatalf("AssistantCloseWork with worktree use evidence: %v", err)
+			}
+			if p.closeCalls != 1 {
+				t.Fatalf("terminal close calls = %d, want 1", p.closeCalls)
+			}
+			if _, err := os.Stat(w); err != nil {
+				t.Fatalf("worktree removed with unresolved use: %v", err)
+			}
+			row, err := s.broker.Ledger.Store.Handovers.ReclaimOf(t.Context(), c.id, resourcesvc.ReclaimWorktree)
+			if err != nil || row.Outcome != resourcesvc.ReclaimKept || row.Reason != evidence.reason {
+				t.Fatalf("reclaim receipt = %+v err=%v, want kept with %s", row, err, evidence.reason)
+			}
 		})
-		f, err := os.Open(tracked)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0); err != nil {
-			t.Fatalf("AssistantCloseWork with open file: %v", err)
-		}
-		if p.closeCalls != 1 {
-			t.Fatalf("terminal close calls = %d, want 1", p.closeCalls)
-		}
-		if _, err := os.Stat(w); err != nil {
-			t.Fatalf("worktree removed while tracked file descriptor was open: %v", err)
-		}
-		row, err := s.broker.Ledger.Store.Handovers.ReclaimOf(t.Context(), c.id, resourcesvc.ReclaimWorktree)
-		if err != nil || row.Outcome != resourcesvc.ReclaimKept {
-			t.Fatalf("reclaim receipt = %+v err=%v, want kept", row, err)
-		}
-	})
+	}
 
 	t.Run("successful child marked abandoned does not enter unscheduled background auto-close", func(t *testing.T) {
 		s, p, repo, w, base, fence, _ := setup(t, false)
