@@ -2,6 +2,7 @@ import type * as W from "@clawdline/contract"
 import { botFailureText } from "./source-errors.ts"
 import { sessionReportLine } from "./session-report.ts"
 import { compactedNoticeText, legacyMemoryProposalTitle } from "./notice-text.ts"
+import { sessionRelayOf } from "./session-relay.ts"
 import type { Words } from "./words"
 
 export type BotMood = "idle" | "working" | "needsInput" | "waitingOnWork"
@@ -109,7 +110,8 @@ export function rosterActivity(item: W.ProjectAssistantBotSummary, w: Record<str
   const legacyMemory=state==="needsInput"&&(item.pending_decision_kind==="memory_save"||
     (!item.pending_decision_kind&&item.activity.startsWith("Asks: ")&&legacyMemoryProposalTitle(item.activity.slice(6))))
   const shown = live&&!legacyMemory ? state : "idle"
-  let caption = compactedNoticeText({kind:item.latest_message_kind,text:item.latest_message,notice:item.latest_message_notice}, w) ?? item.latest_message
+  let caption = compactedNoticeText({kind:item.latest_message_kind,text:item.latest_message,notice:item.latest_message_notice}, w)
+    ?? (item.latest_message_kind==="notice"?sessionRelayOf({kind:"notice",text:item.latest_message}):null)?.text ?? item.latest_message
   if (item.latest_message_kind === "work" && item.latest_message) caption = w.sessionReportPreview.replace("{summary}", sessionReportLine(item.latest_message))
   if (shown === "needsInput") {
     const activity=item.activity

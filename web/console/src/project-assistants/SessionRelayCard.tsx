@@ -19,7 +19,7 @@ export function SessionRelayCard({ sender, text, botKey, onOpen, w }: {
   return <>
     <div className="pa-session-relay-head">
       <span className="pa-session-relay-from">
-        <span className="pa-session-relay-name">{sender.label}</span>
+        <span className="pa-session-relay-name" title={sender.label}>{sender.label}</span>
         {sender.assistant && <span className="pa-session-relay-agent">{assistantLabel(sender.assistant)}</span>}
       </span>
       {destination && <button type="button" className="pa-session-relay-open" aria-label={w.sessionRelayOpenNamed.replace("{name}", () => sender.label)}

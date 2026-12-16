@@ -1,5 +1,5 @@
 import type * as W from "@clawdline/contract"
-import type {WorkDestination} from "./work-destination"
+import type {WorkDestination} from "./work-destination.ts"
 
 export type SessionRelaySender = Pick<W.ProjectAssistantSessionRelay,"label"|"assistant"|"conversation_id"|"terminal_id">
 
