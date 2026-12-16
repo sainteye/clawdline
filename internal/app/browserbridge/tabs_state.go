@@ -216,6 +216,34 @@ func (b *Bridge) Quiet(now time.Time, quiet time.Duration) bool {
 func (b *Bridge) ForgetAll() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.forgetAllLocked()
+	b.saveTabs()
+}
+
+// ForgetInactiveTabs drops remembered tabs and receipts after the caller
+// proves the Chrome profile is no longer running. A host that reconnected
+// before this lock was taken keeps its state.
+func (b *Bridge) ForgetInactiveTabs() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.hostConnected() || len(b.inflight) != 0 || len(b.queue) != 0 {
+		return nil
+	}
+	if b.stateErr != nil {
+		return b.stateErr
+	}
+	if len(b.owner)+len(b.person)+len(b.opens.unclaimed)+len(b.opens.sent)+len(b.scopedTabs)+len(b.closing) == 0 {
+		return nil
+	}
+	b.forgetAllLocked()
+	clear(b.opens.pending)
+	clear(b.opens.sent)
+	clear(b.scopedTabs)
+	clear(b.closing)
+	return b.saveTabs()
+}
+
+func (b *Bridge) forgetAllLocked() {
 	for tab := range b.owner {
 		b.forgetLocked(tab)
 	}
@@ -223,7 +251,6 @@ func (b *Bridge) ForgetAll() {
 		b.forgetLocked(tab)
 	}
 	clear(b.opens.unclaimed)
-	b.saveTabs()
 }
 
 // ForgetClosedTabs asks Chrome which tracked tab IDs still exist and forgets
