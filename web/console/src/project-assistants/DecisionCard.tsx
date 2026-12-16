@@ -190,21 +190,8 @@ export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,ask
       <p>{decision.request}</p>
     </details>}
     {offer&&state==="pending"&&!sent&&<small className="pa-decision-note">{w.decisionSuggested} · {w.decisionSendsAs}</small>}
-    {offer&&<div className="pa-permission-options" data-settled={settled||undefined}>
-      {offer.options.map(option=>{const mark=optionState(option.id)
-        return <button key={option.id} type="button" data-option-kind="decision" data-choice={mark} aria-pressed={settled?mark==="chosen":mark==="chosen"||undefined} disabled={settled||!enabled||locked} onClick={()=>void send(option)}>
-          <span className="pa-decision-mark" aria-hidden="true">{mark==="chosen"?(busy?<span className="pa-decision-spinner"/>:"✓"):null}</span>
-          <span className="pa-decision-label">{option.label}</span>
-          {mark==="chosen"&&busy&&<span className="pa-visually-hidden">{w.decisionSending}</span>}
-        </button>})}
-      {settled?reply?.text&&<div className="pa-decision-own-answer" data-choice="chosen">
-        <span className="pa-decision-mark" aria-hidden="true">✓</span>
-        <span><small>{w.decisionYourReply}</small><span>{reply.text}</span></span>
-      </div>:<>
-        {!own&&<button type="button" className="pa-decision-own" data-choice={choice&&choice.phase!=="failed"?"other":undefined} disabled={!enabled||locked} onClick={()=>setOwn(true)}><span>{w.decisionOwn}</span></button>}
-        <button type="button" className="pa-decision-own pa-decision-dismiss" data-choice={choice&&choice.phase!=="failed"?"other":undefined} disabled={!enabled||locked} title={w.decisionDismissText} onClick={()=>void send(null,w.decisionDismissText)}><span>{w.decisionDismiss}</span></button>
-      </>}
-    </div>}
+    {offer&&<DecisionOptions options={offer.options} settled={settled} reply={reply} own={own} enabled={enabled} locked={locked} busy={busy}
+      pressed={!!choice&&choice.phase!=="failed"} optionState={optionState} onSend={send} onOwn={()=>setOwn(true)} w={w}/>}
     {offer&&state==="pending"&&!sent&&own&&<form className="pa-decision-form" onSubmit={e=>{e.preventDefault();const text=draft.trim();if(text)void send(null,text)}}>
       <textarea value={draft} autoFocus rows={2} disabled={!enabled||locked} aria-invalid={tooLong||undefined} aria-label={w.decisionOwnPlaceholder.replace("{name}",askerName)} placeholder={w.decisionOwnPlaceholder.replace("{name}",askerName)} onChange={e=>{setDraft(e.target.value);if(error?.kind==="tooLong")setError(null)}}/>
       {tooLong&&<small className="pa-decision-too-long" role="status">{w.decisionFailTooLong.replace("{n}",String(draftBytes)).replace("{limit}",String(DECISION_ANSWER_BYTES))}</small>}
@@ -222,6 +209,37 @@ export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,ask
       {error.retry&&!checking&&choice&&choice.option!==null&&<button type="button" className="pa-pill" disabled={!enabled||busy} onClick={()=>{const o=offer?.options.find(x=>x.id===choice.option);if(o)void send(o)}}>{w.decisionRetry}</button>}
     </div>}
   </section>
+}
+
+/** The suggested replies: pressable while the question waits, read-only with the chosen one marked once settled. */
+function DecisionOptions({options,settled,reply,own,enabled,locked,busy,pressed,optionState,onSend,onOwn,w}:{
+  options:readonly W.ProjectAssistantPermissionOption[]
+  settled:boolean
+  reply:{option:string|null;text:string}|undefined
+  own:boolean;enabled:boolean;locked:boolean;busy:boolean
+  /** A reply was pressed and has not failed, so the other actions step back. */
+  pressed:boolean
+  optionState:(id:string|null)=>"chosen"|"other"|undefined
+  onSend:(option:W.ProjectAssistantPermissionOption|null,text?:string)=>Promise<void>
+  onOwn:()=>void
+  w:Words
+}) {
+  const rest=pressed?"other":undefined
+  return <div className="pa-permission-options" data-settled={settled||undefined}>
+    {options.map(option=>{const mark=optionState(option.id)
+      return <button key={option.id} type="button" data-option-kind="decision" data-choice={mark} aria-pressed={settled?mark==="chosen":mark==="chosen"||undefined} disabled={settled||!enabled||locked} onClick={()=>void onSend(option)}>
+        <span className="pa-decision-mark" aria-hidden="true">{mark==="chosen"?(busy?<span className="pa-decision-spinner"/>:"✓"):null}</span>
+        <span className="pa-decision-label">{option.label}</span>
+        {mark==="chosen"&&busy&&<span className="pa-visually-hidden">{w.decisionSending}</span>}
+      </button>})}
+    {settled?reply?.text&&<div className="pa-decision-own-answer" data-choice="chosen">
+      <span className="pa-decision-mark" aria-hidden="true">✓</span>
+      <span><small>{w.decisionYourReply}</small><span>{reply.text}</span></span>
+    </div>:<>
+      {!own&&<button type="button" className="pa-decision-own" data-choice={rest} disabled={!enabled||locked} onClick={onOwn}><span>{w.decisionOwn}</span></button>}
+      <button type="button" className="pa-decision-own pa-decision-dismiss" data-choice={rest} disabled={!enabled||locked} title={w.decisionDismissText} onClick={()=>void onSend(null,w.decisionDismissText)}><span>{w.decisionDismiss}</span></button>
+    </>}
+  </div>
 }
 
 /**
