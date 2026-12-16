@@ -1327,11 +1327,15 @@ type ProjectAssistantPermissionDiff struct {
 }
 
 type ProjectAssistantPermissionOffer struct {
-	Action    *ProjectAssistantPermissionAction `json:"action,omitempty"`
-	Decision  *ProjectAssistantDecisionRequest  `json:"decision,omitempty"`
-	ExpiresAt string                            `json:"expires_at"`
-	Fence     ProjectAssistantFence             `json:"fence"`
-	ID        string                            `json:"id"`
+	Action *ProjectAssistantPermissionAction `json:"action,omitempty"`
+
+	// When the person's answer was accepted; absent for an unanswered offer and for
+	// one answered before this was recorded.
+	AnsweredAt string                           `json:"answered_at,omitempty"`
+	Decision   *ProjectAssistantDecisionRequest `json:"decision,omitempty"`
+	ExpiresAt  string                           `json:"expires_at"`
+	Fence      ProjectAssistantFence            `json:"fence"`
+	ID         string                           `json:"id"`
 
 	// Empty for a native tool permission; "decision" for ask_person; "secret_handoff"
 	// for request_secret.

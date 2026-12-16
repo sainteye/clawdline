@@ -205,7 +205,7 @@ func answerDecision(ctx context.Context, s *Service, c pa.Command, answer pa.Per
 		return pa.Receipt{}, err
 	}
 	resolved := offer
-	resolved.State, resolved.SelectedOptionID = pa.PermissionResolved, answer.OptionID
+	resolved.State, resolved.SelectedOptionID, resolved.AnsweredAt = pa.PermissionResolved, answer.OptionID, s.opts.Clock()
 	d := *offer.Decision
 	d.AnswerText = text
 	resolved.Decision = &d
@@ -272,9 +272,9 @@ func answerMemoryProposal(ctx context.Context, s *Service, c pa.Command, answer 
 	if _, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
-	resolved := offer
-	resolved.State, resolved.SelectedOptionID = pa.PermissionResolved, answer.OptionID
 	now := s.opts.Clock()
+	resolved := offer
+	resolved.State, resolved.SelectedOptionID, resolved.AnsweredAt = pa.PermissionResolved, answer.OptionID, now
 	next := bot
 	next.Version++
 	next.UpdatedAt = now

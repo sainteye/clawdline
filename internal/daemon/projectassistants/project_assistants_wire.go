@@ -291,6 +291,11 @@ func paWirePermissionOffer(value pa.PermissionOffer) (contract.ProjectAssistantP
 	out.ExpiresAt = convertedExpiresAt
 	out.State = contract.ProjectAssistantPermissionState(value.State)
 	out.SelectedOptionID = value.SelectedOptionID
+	if !value.AnsweredAt.IsZero() {
+		if out.AnsweredAt, err = paWireTime(value.AnsweredAt); err != nil {
+			return out, err
+		}
+	}
 	out.Kind = value.Kind
 	if d := value.Decision; d != nil {
 		out.Decision = &contract.ProjectAssistantDecisionRequest{

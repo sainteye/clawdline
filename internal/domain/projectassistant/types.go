@@ -570,6 +570,9 @@ type PermissionOffer struct {
 	ExpiresAt        time.Time       `json:"expires_at"`
 	State            PermissionState `json:"state"`
 	SelectedOptionID string          `json:"selected_option_id"`
+	// AnsweredAt is when the person's answer was accepted. It is zero for an
+	// offer nobody answered and for one answered before it was recorded.
+	AnsweredAt time.Time `json:"answered_at,omitzero"`
 	// Kind is empty for a native tool permission, DecisionOfferKind for
 	// ask_person, and SecretHandoffOfferKind for request_secret.
 	Kind          string                `json:"kind,omitempty"`

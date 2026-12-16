@@ -341,6 +341,7 @@ func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error
 	// never an automatic repeat of a native permission response.
 	p.State = pa.PermissionUnknown
 	p.SelectedOptionID = q.Answer.OptionID
+	p.AnsweredAt = r.o.Clock()
 	receipt, err := mutateBot(ctx, r.o, bot, Mutation{Command: q.Command, Permissions: []pa.PermissionOffer{p}, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: p.ID}, Events: []pa.Event{{Fence: p.Fence, Kind: pa.PermissionAnswered, Permission: &p}}})
 	if err != nil {
 		return pa.Receipt{}, err

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -74,5 +75,23 @@ func TestProjectAssistantRosterPublishesBackgroundWorkSeparatelyFromChat(t *test
 	}
 	if got := read(nil).BackgroundWork; got != nil {
 		t.Fatalf("Board work should not become background Bot activity: %+v", got)
+	}
+}
+
+func TestProjectAssistantPermissionPublishesWhenItWasAnswered(t *testing.T) {
+	at := time.Date(2026, 12, 16, 9, 30, 0, 0, time.UTC)
+	answered, err := paWirePermissionOffer(pa.PermissionOffer{State: pa.PermissionResolved, SelectedOptionID: "allow", AnsweredAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answered.AnsweredAt != "2026-12-16T09:30:00Z" {
+		t.Fatalf("answered_at = %q", answered.AnsweredAt)
+	}
+	pending, err := paWirePermissionOffer(pa.PermissionOffer{State: pa.PermissionPending})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.AnsweredAt != "" {
+		t.Fatalf("an unanswered offer published answered_at %q", pending.AnsweredAt)
 	}
 }

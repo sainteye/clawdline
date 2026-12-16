@@ -276,7 +276,7 @@ func (r *Engine) answerSourcePermission(ctx context.Context, a *runtimeActor, bo
 			selected = option
 		}
 	}
-	offer.State, offer.SelectedOptionID = pa.PermissionResolved, selected.ID
+	offer.State, offer.SelectedOptionID, offer.AnsweredAt = pa.PermissionResolved, selected.ID, r.o.Clock()
 	var decisionErr error
 	if entry.teamDecision != nil {
 		decisionErr = entry.teamDecision(ctx, selected.Allow, q.Source)
