@@ -327,7 +327,7 @@ func (sc *steerCoordinator) checkSteerTargetLocked(ctx context.Context, a *runti
 	if err != nil {
 		return pa.Turn{}, "", nil, err
 	}
-	if pa.RestartReadOnlyTurn(active) || pa.RestartSourceTurn(active) != "" {
+	if pa.RestartReadOnlyTurn(active) {
 		return pa.Turn{}, pa.SteerFallbackScope, runtimeFailure(pa.ReadOnly, "restart_continuation"), nil
 	}
 	switch {
@@ -337,18 +337,77 @@ func (sc *steerCoordinator) checkSteerTargetLocked(ctx context.Context, a *runti
 		return pa.Turn{}, pa.SteerFallbackTurnEnded, nil, nil
 	case t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID || t.Hops > active.Hops):
 		return pa.Turn{}, pa.SteerFallbackScope, nil, nil
-	case active.RoutineRunID != "" || active.Origin == pa.CompactOrigin:
+	case active.Origin == pa.CompactOrigin:
 		return pa.Turn{}, pa.SteerFallbackScope, nil, nil
 	case active.MainPeerRequest && !pa.DirectUserTurn(t) && !t.ExchangeSupplement:
+		return pa.Turn{}, pa.SteerFallbackScope, nil, nil
+	}
+	isolatedRoutine, err := sc.activeTurnIsolatedRoutineLocked(ctx, a.key, active)
+	if err != nil {
+		return pa.Turn{}, "", nil, err
+	}
+	if isolatedRoutine {
 		return pa.Turn{}, pa.SteerFallbackScope, nil, nil
 	}
 	// The agent belongs to the running chat. Do not inject input across the
 	// boundaries the regular prompt and transcript paths enforce.
 	if (t.Room == nil) != (active.Room == nil) || t.Room != nil && t.Room.Group != active.Room.Group ||
-		active.Network != nil && t.Network == nil {
+		active.Network != nil || t.Network != nil {
 		return pa.Turn{}, pa.SteerFallbackScope, runtimeFailure(pa.ScopeDenied, "send_now_scope"), nil
 	}
 	return active, "", nil, nil
+}
+
+// activeTurnIsolatedRoutineLocked reports whether active is a routine running
+// in an isolated SessionSlot separate from the main conversation. A follow-up
+// routine shares the main session (SessionSlot == "") and can take steered
+// chat follow-ups without losing them from the main session history.
+func (sc *steerCoordinator) activeTurnIsolatedRoutineLocked(ctx context.Context, key pa.BotKey, active pa.Turn) (bool, error) {
+	if active.RoutineRunID == "" {
+		return false, nil
+	}
+	if active.Fence.BindingID == "" {
+		return true, nil
+	}
+	binding, err := sc.o.Repository.Binding(ctx, key, active.Fence.BindingID)
+	if err != nil {
+		if pa.Code(err) == pa.NotFound {
+			return true, nil
+		}
+		return false, err
+	}
+	return binding.SessionSlot != "", nil
+}
+
+func (sc *steerCoordinator) queuedMessageLocked(ctx context.Context, queued pa.Turn) (*pa.Message, error) {
+	export, err := sc.o.Repository.Export(ctx, queued.Fence.Key)
+	if err != nil {
+		return nil, err
+	}
+	for i := range export.Messages {
+		if export.Messages[i].ID == queued.MessageID {
+			m := export.Messages[i]
+			return &m, nil
+		}
+	}
+	return nil, runtimeFailure(pa.NotFound, "send_now_message")
+}
+
+// isSecretHandoffReplyLocked reports whether msg replies to a persisted
+// non-question decision offer (such as a secret handoff) that must keep its
+// own standalone turn across all steering paths.
+func (sc *steerCoordinator) isSecretHandoffReplyLocked(ctx context.Context, key pa.BotKey, msg *pa.Message) (bool, error) {
+	if msg == nil || msg.DecisionReply == nil || msg.DecisionReply.OfferID == "" {
+		return false, nil
+	}
+	offer, err := sc.o.Repository.Permission(ctx, key, msg.DecisionReply.OfferID)
+	if err != nil {
+		if pa.Code(err) == pa.NotFound {
+			return true, nil
+		}
+		return false, err
+	}
+	return offer.Kind != pa.DecisionOfferKind, nil
 }
 
 func (sc *steerCoordinator) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, command pa.Command, t pa.Turn, m *pa.Message, check func(context.Context) error) (pa.Receipt, error) {
@@ -380,12 +439,25 @@ func (sc *steerCoordinator) steerQueuedLocked(ctx context.Context, a *runtimeAct
 	if fallback != "" {
 		return staysQueued(fallback)
 	}
+	msg := m
+	if msg == nil {
+		if msg, err = sc.queuedMessageLocked(ctx, t); err != nil {
+			return pa.Receipt{}, err
+		}
+	}
+	secretHandoff, err := sc.isSecretHandoffReplyLocked(ctx, a.key, msg)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	if secretHandoff {
+		return staysQueued(pa.SteerFallbackScope)
+	}
 	running := active.ID
 	steerer, ok := a.sessionState.handle().(SteeringSession)
 	if !ok || !steerer.SupportsSteering(false) {
 		return refused(pa.SteerFallbackAgentUnsupported, runtimeFailure(pa.Unsupported, SteeringField))
 	}
-	input, err := sc.steeringInput(ctx, t, active, m)
+	input, err := sc.steeringInput(ctx, t, active, msg)
 	if err != nil {
 		return pa.Receipt{}, err
 	}

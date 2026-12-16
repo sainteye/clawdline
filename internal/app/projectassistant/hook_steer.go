@@ -33,9 +33,12 @@ func (sc *steerCoordinator) pullHookSteer(ctx context.Context, a *runtimeActor) 
 	if err != nil {
 		return nil, err
 	}
-	if active.State != pa.TurnRunning || pa.RestartReadOnlyTurn(active) || pa.RestartSourceTurn(active) != "" ||
-		active.RoutineRunID != "" || active.Origin == pa.CompactOrigin {
+	if active.State != pa.TurnRunning || pa.RestartReadOnlyTurn(active) || active.Origin == pa.CompactOrigin {
 		return nil, nil
+	}
+	isolatedRoutine, err := sc.activeTurnIsolatedRoutineLocked(ctx, a.key, active)
+	if err != nil || isolatedRoutine {
+		return nil, err
 	}
 	export, err := sc.o.Repository.Export(ctx, a.key)
 	if err != nil {
@@ -68,6 +71,10 @@ func (sc *steerCoordinator) pullHookSteer(ctx context.Context, a *runtimeActor) 
 			// stop here to preserve FIFO ordering and leave them queued.
 			break
 		}
+		secretHandoff, err := sc.isSecretHandoffReplyLocked(ctx, a.key, msg)
+		if err != nil || secretHandoff {
+			break
+		}
 		input, err := sc.steeringInput(ctx, t, active, msg)
 		if err != nil || len(input.Images) > 0 {
 			break
@@ -97,7 +104,7 @@ func hookSteerTurnEligible(t, active pa.Turn, explicitSendNow bool) bool {
 		return false
 	}
 	if (t.Room == nil) != (active.Room == nil) || (t.Room != nil && t.Room.Group != active.Room.Group) ||
-		(active.Network != nil && t.Network == nil) {
+		active.Network != nil || t.Network != nil {
 		return false
 	}
 	if explicitSendNow {

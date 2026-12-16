@@ -53,6 +53,13 @@ type routineIsolationSession struct {
 	prompt    app.PromptRequest
 	promptCtx context.Context
 	reply     chan app.PromptResult
+	steered   atomic.Int32
+}
+
+func (s *routineIsolationSession) SupportsSteering(bool) bool { return true }
+func (s *routineIsolationSession) Steer(_ context.Context, _ app.PromptRequest) (app.SteerOutcome, error) {
+	s.steered.Add(1)
+	return app.SteerJoined, nil
 }
 
 func (s *routineIsolationSession) SessionID() string {
@@ -483,5 +490,210 @@ func TestIsolatedRoutineReplyIsDeliveredToNextResumedAndFreshMainTurns(t *testin
 		t.Fatalf("fresh handoff opening lost routine report or main chat: %q", opening)
 	}
 	fresh.reply <- app.PromptResult{FinalText: "短報提到的是 clawdline metrics work。"}
+	f.idle(t)
+}
+
+func TestFollowUpRoutineAllowsSteerWhileIsolatedRoutineQueues(t *testing.T) {
+	f := newRoutineIsolationFixture(t)
+	f.main(t)
+
+	fence := func(t *testing.T) pa.Fence {
+		t.Helper()
+		x := f.export(t)
+		return pa.Fence{Key: f.b.Key, Project: f.b.Project, ConversationID: f.b.ConversationID, BindingID: x.Conversation.BindingID, Generation: x.Conversation.Generation}
+	}
+	turnByID := func(t *testing.T, id string) pa.Turn {
+		t.Helper()
+		turn, err := f.s.Turn(context.Background(), f.b.Key, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return turn
+	}
+	scheduleFollowUp := func(t *testing.T, id string) {
+		t.Helper()
+		d := pa.Routine{
+			ID: id, Key: f.b.Key, Project: f.b.Project, ConversationID: f.b.ConversationID,
+			Name: id, Title: id, Instruction: "Check " + id, TimeoutSeconds: 3600,
+			Enabled: true, DefinitionVersion: 1, Version: 1, FollowUp: true, MemoryRevision: 1,
+		}
+		d, err := pa.SetRoutineSchedule(d, pa.Routine{}, []pa.RoutineTrigger{{Type: "once", At: f.now.UnixMilli()}}, f.now.Add(-time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.commit(t, "save-"+id, app.Mutation{Routine: &d})
+	}
+
+	// 1. Real follow-up routine runs on main session (SessionSlot == "", Resume == true).
+	scheduleFollowUp(t, "followup-steer")
+	f.tick(t)
+	fs := f.receive(t)
+	if !fs.open.Resume || fs.open.Binding.SessionSlot != "" || fs.prompt.Turn.RoutineRunID == "" {
+		t.Fatalf("expected main-session follow-up routine, got open=%+v turn=%+v", fs.open, fs.prompt.Turn)
+	}
+
+	// Auto-steer into the running follow-up routine succeeds.
+	autoRec, err := f.r.Submit(context.Background(), app.Submission{
+		Command:        routineIsolationCommand(f.b.Key, pa.SendOperation, "auto-steer-fu"),
+		Message:        pa.SendMessage{Fence: fence(t), Text: "adjust follow-up task"},
+		Feature:        pa.FeatureState{Enabled: true},
+		Source:         f.source(),
+		AuthorityCheck: func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turn := turnByID(t, autoRec.ResourceID); fs.steered.Load() != 1 || turn.State != pa.TurnSucceeded || turn.JoinedTurnID != fs.prompt.Turn.ID {
+		t.Fatalf("auto-steer during follow-up = state:%s joined:%q fallback:%q steered=%d", turn.State, turn.JoinedTurnID, turn.SteerFallback, fs.steered.Load())
+	}
+
+	// Queued network request must be refused on manual SendNow during the follow-up routine.
+	netRec, err := f.r.Submit(context.Background(), app.Submission{
+		Command: routineIsolationCommand(f.b.Key, pa.SendOperation, "net-during-fu"),
+		Message: pa.SendMessage{Fence: fence(t), Text: "peer network request"},
+		Feature: pa.FeatureState{Enabled: true},
+		Source:  f.source(),
+		Notice:  true,
+		Network: &pa.NetworkWork{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.r.SendNow(context.Background(), app.SendNowRequest{
+		Command: routineIsolationCommand(f.b.Key, pa.SendNowOperation, "now-net-fu"),
+		Fence:   fence(t),
+		TurnID:  netRec.ResourceID,
+	}); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("manual SendNow on queued network turn during follow-up = %v, want pa.ScopeDenied", err)
+	}
+
+	// Queued secret handoff reply must stay standalone on auto-steer and manual SendNow.
+	secOffer := pa.PermissionOffer{
+		ID:              "secret-fu-1",
+		Fence:           fence(t),
+		NativeRequestID: "secret-native-fu-1",
+		State:           pa.PermissionResolved,
+		ExpiresAt:       f.now.Add(time.Hour),
+		Kind:            pa.SecretHandoffOfferKind,
+		SecretHandoff:   &pa.SecretHandoffRequest{Label: "API Key", Reason: "Deploy", Status: pa.SecretHandoffStatusReceived},
+	}
+	secRec, err := f.r.Submit(context.Background(), app.Submission{
+		Command:        routineIsolationCommand(f.b.Key, pa.SendOperation, "secret-during-fu"),
+		Message:        pa.SendMessage{Fence: fence(t), Text: "secret handed off"},
+		Feature:        pa.FeatureState{Enabled: true},
+		Source:         f.source(),
+		Decision:       &secOffer,
+		AuthorityCheck: func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turn := turnByID(t, secRec.ResourceID); fs.steered.Load() != 1 || turn.State != pa.TurnQueued {
+		t.Fatalf("secret handoff auto-steered into follow-up: %+v steered=%d", turn, fs.steered.Load())
+	}
+	if rec, err := f.r.SendNow(context.Background(), app.SendNowRequest{
+		Command: routineIsolationCommand(f.b.Key, pa.SendNowOperation, "now-secret-fu"),
+		Fence:   fence(t),
+		TurnID:  secRec.ResourceID,
+	}); err != nil || rec.State != pa.EffectAccepted {
+		t.Fatalf("manual SendNow on secret handoff = %+v %v", rec, err)
+	}
+	if turn := turnByID(t, secRec.ResourceID); fs.steered.Load() != 1 || turn.State != pa.TurnQueued || turn.SteerFallback != pa.SteerFallbackScope {
+		t.Fatalf("secret handoff after SendNow = %+v steered=%d, want queued/scope", turn, fs.steered.Load())
+	}
+
+	// Unqueue the synthetic empty network turn so only the follow-up and secret handoff run.
+	if _, err := f.r.Stop(context.Background(), app.StopRequest{
+		Command: routineIsolationCommand(f.b.Key, pa.StopOperation, "unqueue-net-fu"),
+		Fence:   fence(t),
+		TurnID:  netRec.ResourceID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fs.reply <- app.PromptResult{FinalText: "follow-up adjusted"}
+	f.receive(t).reply <- app.PromptResult{FinalText: "secret handled"}
+	f.idle(t)
+
+	// 2. Queue-mode Bot allows explicit manual SendNow into a real follow-up routine.
+	bot, err := f.s.Bot(context.Background(), f.b.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot.ReplyInput = pa.ReplyInputQueue
+	bot.Version++
+	f.commit(t, "set-queue-mode", app.Mutation{Bot: &bot})
+
+	f.now = f.now.Add(time.Minute)
+	scheduleFollowUp(t, "followup-manual-sendnow")
+	f.tick(t)
+	fs2 := f.receive(t)
+	qRec, err := f.r.Submit(context.Background(), app.Submission{
+		Command:        routineIsolationCommand(f.b.Key, pa.SendOperation, "queued-for-sendnow"),
+		Message:        pa.SendMessage{Fence: fence(t), Text: "send now into follow-up"},
+		Feature:        pa.FeatureState{Enabled: true},
+		Source:         f.source(),
+		AuthorityCheck: func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turn := turnByID(t, qRec.ResourceID); turn.State != pa.TurnQueued || fs2.steered.Load() != 0 {
+		t.Fatalf("queue-mode message should wait before SendNow: %+v steered=%d", turn, fs2.steered.Load())
+	}
+	nowRec, err := f.r.SendNow(context.Background(), app.SendNowRequest{
+		Command: routineIsolationCommand(f.b.Key, pa.SendNowOperation, "now-fu-2"),
+		Fence:   fence(t),
+		TurnID:  qRec.ResourceID,
+	})
+	if err != nil || nowRec.State != pa.EffectDelivered {
+		t.Fatalf("manual SendNow into follow-up = %+v %v", nowRec, err)
+	}
+	if turn := turnByID(t, qRec.ResourceID); fs2.steered.Load() != 1 || turn.State != pa.TurnSucceeded || turn.JoinedTurnID != fs2.prompt.Turn.ID {
+		t.Fatalf("turn after manual SendNow into follow-up = %+v steered=%d", turn, fs2.steered.Load())
+	}
+	fs2.reply <- app.PromptResult{FinalText: "follow-up done"}
+	f.idle(t)
+
+	// 3. Real isolated scheduled routine (FollowUp == false, SessionSlot != "") keeps messages queued with SteerFallbackScope.
+	bot, err = f.s.Bot(context.Background(), f.b.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot.ReplyInput = pa.ReplyInputSteer
+	bot.Version++
+	f.commit(t, "set-steer-mode", app.Mutation{Bot: &bot})
+
+	f.now = f.now.Add(time.Minute)
+	f.schedule(t, "isolated-scheduled", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
+	f.tick(t)
+	rs := f.receive(t)
+	if rs.open.Binding.SessionSlot != "routine-"+rs.prompt.Turn.RoutineRunID || rs.open.Resume {
+		t.Fatalf("expected isolated routine session, got open=%+v", rs.open)
+	}
+	isoRec, err := f.r.Submit(context.Background(), app.Submission{
+		Command:        routineIsolationCommand(f.b.Key, pa.SendOperation, "during-isolated"),
+		Message:        pa.SendMessage{Fence: fence(t), Text: "waits for main session"},
+		Feature:        pa.FeatureState{Enabled: true},
+		Source:         f.source(),
+		AuthorityCheck: func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turn := turnByID(t, isoRec.ResourceID); rs.steered.Load() != 0 || turn.State != pa.TurnQueued || turn.SteerFallback != pa.SteerFallbackScope {
+		t.Fatalf("auto-steer during isolated routine = %+v steered=%d, want queued/scope", turn, rs.steered.Load())
+	}
+	if rec, err := f.r.SendNow(context.Background(), app.SendNowRequest{
+		Command: routineIsolationCommand(f.b.Key, pa.SendNowOperation, "now-isolated"),
+		Fence:   fence(t),
+		TurnID:  isoRec.ResourceID,
+	}); err != nil || rec.State != pa.EffectAccepted {
+		t.Fatalf("manual SendNow during isolated routine = %+v %v", rec, err)
+	}
+	if turn := turnByID(t, isoRec.ResourceID); rs.steered.Load() != 0 || turn.State != pa.TurnQueued || turn.SteerFallback != pa.SteerFallbackScope {
+		t.Fatalf("manual SendNow during isolated routine = %+v steered=%d, want queued/scope", turn, rs.steered.Load())
+	}
+	rs.reply <- app.PromptResult{FinalText: "isolated done"}
+	f.receive(t).reply <- app.PromptResult{FinalText: "main chat done"}
 	f.idle(t)
 }

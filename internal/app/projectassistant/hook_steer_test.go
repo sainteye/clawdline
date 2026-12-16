@@ -166,3 +166,153 @@ func TestHookSteerSkipsPeerDecisionTurns(t *testing.T) {
 		t.Fatal("own-chat decision turn should be eligible for hook steering")
 	}
 }
+
+func TestHookSteerAllowsManualResumeAndGuardsBoundaries(t *testing.T) {
+	t.Run("real manual resume allows auto and queue-mode hook steer", func(t *testing.T) {
+		for _, mode := range []pa.ReplyInput{pa.ReplyInputSteer, pa.ReplyInputQueue} {
+			t.Run(string(mode), func(t *testing.T) {
+				f := newRuntimeFixture(t)
+				f.store.mu.Lock()
+				f.store.bot.ReplyInput = mode
+				f.store.mu.Unlock()
+				var sess *hookSteerTestSession
+				f.provider.wrap = func(s *runtimeSession) ProviderSession {
+					sess = &hookSteerTestSession{runtimeSession: s}
+					return sess
+				}
+				orig, err := f.submit(t, "orig", "orig-1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				receivePrompt(t, f.provider)
+				closeWithLegacyRestart(t, f, orig.ResourceID, RestartConfirmedField)
+
+				restarted, err := NewRuntime(f.r.o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = restarted.Close(context.Background()) })
+				cmd := runtimeCommand(f.key, pa.SendOperation, pa.RestartContinuationPrefix+orig.ResourceID, orig.ResourceID)
+				if _, err := restarted.Submit(t.Context(), Submission{
+					Command: cmd, Message: pa.SendMessage{Fence: f.fence(), Text: resumePrompt},
+					Feature: pa.FeatureState{Enabled: true}, Source: f.source, Notice: true,
+					RestartSource: orig.ResourceID, AuthorityCheck: func(context.Context) error { return nil },
+				}); err != nil {
+					t.Fatal(err)
+				}
+				manual := receivePrompt(t, f.provider)
+
+				second, err := restarted.Submit(t.Context(), personFollowUp(f, "s1", "follow-up text"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == pa.ReplyInputQueue {
+					if pulled, err := sess.pull(t.Context()); err != nil || len(pulled) != 0 {
+						t.Fatalf("queue mode should not auto-pull, got %+v err=%v", pulled, err)
+					}
+					if _, err := restarted.SendNow(t.Context(), SendNowRequest{
+						Command: pa.Command{Key: f.key, Operation: pa.SendNowOperation, IdempotencyKey: "hook-now-1", ContentHash: strings.Repeat("d", 64)},
+						Fence:   f.fence(),
+						TurnID:  second.ResourceID,
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				pulled, err := sess.pull(t.Context())
+				if err != nil || len(pulled) != 1 || pulled[0].Text != "follow-up text" {
+					t.Fatalf("pulled = %+v err=%v, want follow-up text", pulled, err)
+				}
+				turn := f.turn(t, second.ResourceID)
+				if turn.State != pa.TurnSucceeded || turn.JoinedTurnID != manual.Turn.ID {
+					t.Fatalf("steered turn = state:%s joined:%q, want succeeded/%s", turn.State, turn.JoinedTurnID, manual.Turn.ID)
+				}
+				f.provider.session().reply <- PromptResult{FinalText: "done"}
+			})
+		}
+	})
+
+	t.Run("real automatic read-only restart blocks hook steer", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		var sess *hookSteerTestSession
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			sess = &hookSteerTestSession{runtimeSession: s}
+			return sess
+		}
+		orig, err := f.submit(t, "orig", "orig-ro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+		closeWithLegacyRestart(t, f, orig.ResourceID, RestartConfirmedField)
+
+		restarted, err := NewRuntime(f.r.o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = restarted.Close(context.Background()) })
+		if err := restarted.ResumeInterrupted(t.Context(), f.key); err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+		second, err := restarted.Submit(t.Context(), personFollowUp(f, "s-ro", "blocked text"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pulled, err := sess.pull(t.Context()); err != nil || len(pulled) != 0 {
+			t.Fatalf("read-only restart pulled %+v err=%v, want 0", pulled, err)
+		}
+		if turn := f.turn(t, second.ResourceID); turn.State != pa.TurnQueued {
+			t.Fatalf("turn state = %s, want queued", turn.State)
+		}
+		f.provider.session().reply <- PromptResult{FinalText: "done"}
+		receivePrompt(t, f.provider)
+		f.provider.session().reply <- PromptResult{FinalText: "done2"}
+	})
+
+	t.Run("hook steer never claims secret handoff replies or queued network turns", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		var sess *hookSteerTestSession
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			sess = &hookSteerTestSession{runtimeSession: s}
+			return sess
+		}
+		if _, err := f.submit(t, "first", "first"); err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+
+		secSub := personFollowUp(f, "secret-hook", "Claim secret")
+		secSub.Decision = &pa.PermissionOffer{
+			ID:            "secret-hook-offer",
+			Fence:         f.fence(),
+			State:         pa.PermissionResolved,
+			Kind:          pa.SecretHandoffOfferKind,
+			SecretHandoff: &pa.SecretHandoffRequest{Label: "Token", Reason: "Test", Status: pa.SecretHandoffStatusReceived},
+		}
+		secRec, err := f.r.Submit(t.Context(), secSub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Even after manual SendNow, hook pull must never claim a secret handoff reply.
+		if _, err := f.r.SendNow(t.Context(), SendNowRequest{
+			Command: pa.Command{Key: f.key, Operation: pa.SendNowOperation, IdempotencyKey: "hook-now-sec", ContentHash: strings.Repeat("e", 64)},
+			Fence:   f.fence(),
+			TurnID:  secRec.ResourceID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if pulled, err := sess.pull(t.Context()); err != nil || len(pulled) != 0 {
+			t.Fatalf("hook pull claimed secret handoff reply: %+v err=%v", pulled, err)
+		}
+
+		// A queued network turn must also never be eligible for hook steering.
+		active := pa.Turn{ID: "running", State: pa.TurnRunning}
+		netQueued := pa.Turn{ID: "net-q", State: pa.TurnQueued, Origin: pa.NetworkRequestOrigin, Network: &pa.NetworkWork{}}
+		if hookSteerTurnEligible(netQueued, active, false) || hookSteerTurnEligible(netQueued, active, true) {
+			t.Fatal("queued network turn must never be eligible for hook steering")
+		}
+		f.provider.session().reply <- PromptResult{FinalText: "done1"}
+		receivePrompt(t, f.provider)
+		f.provider.session().reply <- PromptResult{FinalText: "done2"}
+	})
+}

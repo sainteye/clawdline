@@ -1008,3 +1008,238 @@ func TestSubmitPreCommitCancellationReturnsNotSentNotOutcomeUnknown(t *testing.T
 		t.Fatalf("replay after receipt read recovery = %+v want %+v err=%v", replayed, receipt, err)
 	}
 }
+
+func TestSteerDuringManualResumeAndRoutines(t *testing.T) {
+	startManualResume := func(t *testing.T, replyInput pa.ReplyInput) (*runtimeFixture, *Engine, *atomic.Int32, PromptRequest) {
+		t.Helper()
+		f := newRuntimeFixture(t)
+		f.store.mu.Lock()
+		f.store.bot.ReplyInput = replyInput
+		f.store.mu.Unlock()
+		native := &atomic.Int32{}
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			return &steerSession{runtimeSession: s, native: native, outcome: SteerJoined}
+		}
+		orig, err := f.submit(t, "original work", "orig-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+		closeWithLegacyRestart(t, f, orig.ResourceID, RestartConfirmedField)
+
+		restarted, err := NewRuntime(f.r.o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = restarted.Close(context.Background()) })
+		cmd := runtimeCommand(f.key, pa.SendOperation, pa.RestartContinuationPrefix+orig.ResourceID, orig.ResourceID)
+		manualReceipt, err := restarted.Submit(t.Context(), Submission{
+			Command:        cmd,
+			Message:        pa.SendMessage{Fence: f.fence(), Text: resumePrompt},
+			Feature:        pa.FeatureState{Enabled: true},
+			Source:         f.source,
+			Notice:         true,
+			RestartSource:  orig.ResourceID,
+			AuthorityCheck: func(context.Context) error { return nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		manual := receivePrompt(t, f.provider)
+		if manual.Turn.ID != manualReceipt.ResourceID || !manual.Turn.ManualResume || pa.RestartReadOnlyTurn(manual.Turn) {
+			t.Fatalf("expected real ManualResume turn, got %+v", manual.Turn)
+		}
+		return f, restarted, native, manual
+	}
+
+	t.Run("real manual resume allows automatic steering", func(t *testing.T) {
+		f, restarted, native, manual := startManualResume(t, pa.ReplyInputSteer)
+		second, err := restarted.Submit(t.Context(), personFollowUp(f, "second", "new instruction during manual resume"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := f.turn(t, second.ResourceID)
+		if native.Load() != 1 || turn.State != pa.TurnSucceeded || turn.JoinedTurnID != manual.Turn.ID {
+			t.Fatalf("steer during manual resume = state:%s joined:%q fallback:%q native=%d", turn.State, turn.JoinedTurnID, turn.SteerFallback, native.Load())
+		}
+		f.provider.session().reply <- PromptResult{FinalText: "done"}
+	})
+
+	t.Run("real manual resume allows queue-mode manual SendNow", func(t *testing.T) {
+		f, restarted, native, manual := startManualResume(t, pa.ReplyInputQueue)
+		second, err := restarted.Submit(t.Context(), personFollowUp(f, "second-q", "manual send now during manual resume"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if turn := f.turn(t, second.ResourceID); turn.State != pa.TurnQueued || native.Load() != 0 {
+			t.Fatalf("queue-mode follow-up should start queued, got %+v native=%d", turn, native.Load())
+		}
+		rec, err := restarted.SendNow(t.Context(), SendNowRequest{
+			Command: pa.Command{Key: f.key, Operation: pa.SendNowOperation, IdempotencyKey: "now-manual", ContentHash: strings.Repeat("c", 64)},
+			Fence:   f.fence(),
+			TurnID:  second.ResourceID,
+		})
+		if err != nil || rec.State != pa.EffectDelivered {
+			t.Fatalf("manual SendNow during manual resume = %+v %v", rec, err)
+		}
+		turn := f.turn(t, second.ResourceID)
+		if native.Load() != 1 || turn.State != pa.TurnSucceeded || turn.JoinedTurnID != manual.Turn.ID {
+			t.Fatalf("turn after manual SendNow = state:%s joined:%q fallback:%q native=%d", turn.State, turn.JoinedTurnID, turn.SteerFallback, native.Load())
+		}
+		f.provider.session().reply <- PromptResult{FinalText: "done"}
+	})
+
+	t.Run("real automatic read-only restart continuation refuses steering", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		native := &atomic.Int32{}
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			return &steerSession{runtimeSession: s, native: native, outcome: SteerJoined}
+		}
+		orig, err := f.submit(t, "original work", "orig-ro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+		closeWithLegacyRestart(t, f, orig.ResourceID, RestartConfirmedField)
+
+		restarted, err := NewRuntime(f.r.o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = restarted.Close(context.Background()) })
+		if err := restarted.ResumeInterrupted(t.Context(), f.key); err != nil {
+			t.Fatal(err)
+		}
+		resumed := receivePrompt(t, f.provider)
+		if !pa.RestartReadOnlyTurn(resumed.Turn) {
+			t.Fatalf("expected automatic read-only restart continuation, got %+v", resumed.Turn)
+		}
+
+		second, err := restarted.Submit(t.Context(), personFollowUp(f, "second-ro", "blocked during readonly recovery"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := f.turn(t, second.ResourceID)
+		if native.Load() != 0 || turn.State != pa.TurnQueued || turn.SteerFallback != pa.SteerFallbackScope {
+			t.Fatalf("auto steer during read-only restart = %+v native=%d, want queued/scope", turn, native.Load())
+		}
+		_, err = restarted.SendNow(t.Context(), SendNowRequest{
+			Command: pa.Command{Key: f.key, Operation: pa.SendNowOperation, IdempotencyKey: "now-ro", ContentHash: strings.Repeat("d", 64)},
+			Fence:   f.fence(),
+			TurnID:  second.ResourceID,
+		})
+		if pa.Code(err) != pa.ReadOnly {
+			t.Fatalf("manual SendNow during read-only restart = %v, want pa.ReadOnly", err)
+		}
+		f.provider.session().reply <- PromptResult{FinalText: "inspected"}
+		receivePrompt(t, f.provider)
+		f.provider.session().reply <- PromptResult{FinalText: "handled queued"}
+	})
+
+	t.Run("activeTurnIsolatedRoutineLocked fails closed on empty or missing binding", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		sc := f.r.steer
+		if iso, err := sc.activeTurnIsolatedRoutineLocked(t.Context(), f.key, pa.Turn{ID: "t1"}); err != nil || iso {
+			t.Fatalf("non-routine turn = (%v, %v), want (false, nil)", iso, err)
+		}
+		if iso, err := sc.activeTurnIsolatedRoutineLocked(t.Context(), f.key, pa.Turn{ID: "t2", RoutineRunID: "r1"}); err != nil || !iso {
+			t.Fatalf("empty BindingID routine = (%v, %v), want (true, nil)", iso, err)
+		}
+		missingFence := f.fence()
+		missingFence.BindingID = "missing-binding"
+		if iso, err := sc.activeTurnIsolatedRoutineLocked(t.Context(), f.key, pa.Turn{ID: "t3", RoutineRunID: "r2", Fence: missingFence}); err != nil || !iso {
+			t.Fatalf("missing binding routine = (%v, %v), want (true, nil)", iso, err)
+		}
+		f.store.mu.Lock()
+		f.store.bindings["b-main"] = pa.ExecutionBinding{Fence: pa.Fence{Key: f.key, BindingID: "b-main"}, SessionSlot: ""}
+		f.store.bindings["b-iso"] = pa.ExecutionBinding{Fence: pa.Fence{Key: f.key, BindingID: "b-iso"}, SessionSlot: "routine-r3"}
+		f.store.mu.Unlock()
+		mainFence := f.fence()
+		mainFence.BindingID = "b-main"
+		if iso, err := sc.activeTurnIsolatedRoutineLocked(t.Context(), f.key, pa.Turn{ID: "t4", RoutineRunID: "r3", Fence: mainFence}); err != nil || iso {
+			t.Fatalf("main-session routine = (%v, %v), want (false, nil)", iso, err)
+		}
+		isoFence := f.fence()
+		isoFence.BindingID = "b-iso"
+		if iso, err := sc.activeTurnIsolatedRoutineLocked(t.Context(), f.key, pa.Turn{ID: "t5", RoutineRunID: "r3", Fence: isoFence}); err != nil || !iso {
+			t.Fatalf("isolated routine = (%v, %v), want (true, nil)", iso, err)
+		}
+	})
+
+	t.Run("queued network turn is refused on manual SendNow", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		native := &atomic.Int32{}
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			return &steerSession{runtimeSession: s, native: native, outcome: SteerJoined}
+		}
+		if _, err := f.submit(t, "first", "first"); err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+
+		netSub := Submission{
+			Command: pa.Command{Key: f.key, Operation: pa.SendOperation, IdempotencyKey: "net-1", ContentHash: strings.Repeat("e", 64)},
+			Message: pa.SendMessage{Fence: f.fence(), Text: "remote bot request"},
+			Feature: pa.FeatureState{Enabled: true},
+			Source:  f.source,
+			Notice:  true,
+			Network: &pa.NetworkWork{},
+		}
+		netRec, err := f.r.Submit(t.Context(), netSub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.r.SendNow(t.Context(), SendNowRequest{
+			Command: pa.Command{Key: f.key, Operation: pa.SendNowOperation, IdempotencyKey: "now-net", ContentHash: strings.Repeat("f", 64)},
+			Fence:   f.fence(),
+			TurnID:  netRec.ResourceID,
+		})
+		if code, field := failureField(err); code != pa.ScopeDenied || field != "send_now_scope" {
+			t.Fatalf("manual SendNow on queued network turn = code:%s field:%q err:%v, want scope_denied/send_now_scope", code, field, err)
+		}
+		if turn := f.turn(t, netRec.ResourceID); native.Load() != 0 || turn.State != pa.TurnQueued {
+			t.Fatalf("queued network turn = %+v native=%d, want queued/0", turn, native.Load())
+		}
+		if _, err := f.r.Stop(t.Context(), StopRequest{
+			Command: pa.Command{Key: f.key, Operation: pa.StopOperation, IdempotencyKey: "unqueue-net", ContentHash: strings.Repeat("9", 64)},
+			Fence:   f.fence(),
+			TurnID:  netRec.ResourceID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		f.provider.session().reply <- PromptResult{FinalText: "first done"}
+	})
+
+	t.Run("secret handoff reply stays standalone on auto-steer and manual SendNow", func(t *testing.T) {
+		f, restarted, native, _ := startManualResume(t, pa.ReplyInputSteer)
+		sub := personFollowUp(f, "secret-handoff-offer-1", "Secret delivered for claim")
+		sub.Decision = &pa.PermissionOffer{
+			ID:            "secret-offer-1",
+			Fence:         f.fence(),
+			State:         pa.PermissionResolved,
+			Kind:          pa.SecretHandoffOfferKind,
+			SecretHandoff: &pa.SecretHandoffRequest{Label: "API Key", Reason: "Deploy", Status: pa.SecretHandoffStatusReceived},
+		}
+		secRec, err := restarted.Submit(t.Context(), sub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if turn := f.turn(t, secRec.ResourceID); native.Load() != 0 || turn.State != pa.TurnQueued || turn.JoinedTurnID != "" {
+			t.Fatalf("secret handoff auto-steered unexpectedly: %+v native=%d", turn, native.Load())
+		}
+		nowRec, err := restarted.SendNow(t.Context(), SendNowRequest{
+			Command: pa.Command{Key: f.key, Operation: pa.SendNowOperation, IdempotencyKey: "now-secret", ContentHash: strings.Repeat("a", 64)},
+			Fence:   f.fence(),
+			TurnID:  secRec.ResourceID,
+		})
+		if err != nil || nowRec.State != pa.EffectAccepted {
+			t.Fatalf("manual SendNow on secret handoff = %+v %v", nowRec, err)
+		}
+		if turn := f.turn(t, secRec.ResourceID); native.Load() != 0 || turn.State != pa.TurnQueued || turn.SteerFallback != pa.SteerFallbackScope {
+			t.Fatalf("secret handoff after manual SendNow = %+v native=%d, want queued/scope", turn, native.Load())
+		}
+		f.provider.session().reply <- PromptResult{FinalText: "manual done"}
+		receivePrompt(t, f.provider)
+		f.provider.session().reply <- PromptResult{FinalText: "secret claimed"}
+	})
+}
