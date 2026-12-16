@@ -1303,6 +1303,10 @@
         "selected_option_id": {
           "type": "string"
         },
+        "answered_at": {
+          "type": "string",
+          "description": "When the person's answer was accepted; absent for an unanswered offer and for one answered before this was recorded."
+        },
         "action": {
           "$ref": "#/$defs/ProjectAssistantPermissionAction"
         }

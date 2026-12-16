@@ -94,6 +94,9 @@ func TestSourcePermissionChoicesCommitBeforeDeliveryAndNeverReachTheProvider(t *
 			if choice.err != nil || choice.option.ID != selected || err != nil || stored.State != pa.PermissionResolved || stored.SelectedOptionID != selected {
 				t.Fatalf("choice preceded its durable fact: %+v %+v %v", choice, stored, err)
 			}
+			if stored.AnsweredAt.IsZero() {
+				t.Fatalf("the answered permission did not record when it was answered: %+v", stored)
+			}
 			select {
 			case <-f.provider.session().answered:
 				t.Fatal("a source-owned choice was sent as a vendor permission RPC")

@@ -112,3 +112,21 @@ func TestDecisionAcceptsALongTypedAnswer(t *testing.T) {
 		t.Fatalf("answer text changed: %d bytes", len(got))
 	}
 }
+
+func TestAnsweredDecisionKeepsItsQuestionAndRecordsWhenItWasAnswered(t *testing.T) {
+	f, repo := newDecisionFixture(t)
+	press := pa.PermissionAnswer{Fence: repo.offer.Fence, OfferID: repo.offer.ID, OptionID: "reply-2"}
+	if _, err := f.answer(context.Background(), "press", press); err != nil {
+		t.Fatal(err)
+	}
+	got := f.runtime.submissions[0].Decision
+	if got.State != pa.PermissionResolved || got.SelectedOptionID != "reply-2" {
+		t.Fatalf("answered card state = %+v", got)
+	}
+	if got.Decision == nil || got.Decision.Question != "Roll out now?" || len(got.Options) != 2 || got.Options[0].Label != "Yes" {
+		t.Fatalf("the answered card lost its question or options: %+v", got)
+	}
+	if !got.AnsweredAt.Equal(f.s.opts.Clock()) {
+		t.Fatalf("answered at %v, want the service clock %v", got.AnsweredAt, f.s.opts.Clock())
+	}
+}

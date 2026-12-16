@@ -87,7 +87,8 @@ test("an answered card shows the Bot working, then finished, in both languages",
     assert.ok(busy.includes(working),language);assert.ok(!busy.includes(done),language)
     const finished=render("done")
     assert.ok(finished.includes(done),language);assert.ok(!finished.includes(working),language)
-    assert.ok(finished.includes(language==="en"?"You replied: Ship it today":"你已回覆：Ship it today"),language)
+    assert.match(finished,/class="pa-decision-own-answer" data-choice="chosen">(?:(?!<\/div>).)*Ship it today/,language)
+    assert.ok(finished.includes(words(language).answered),language)
     const quiet=render()
     assert.ok(!quiet.includes(working)&&!quiet.includes(done),"without an observed turn the card claims neither")
   }

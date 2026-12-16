@@ -99,10 +99,10 @@ async function check(out) {
     press(host, options[1].label)
     await until(() => host.querySelector(".pa-decision[aria-busy='true']"), "busy")
     if (![...host.querySelectorAll(".pa-decision button")].every(b => b.disabled)) throw new Error("buttons stay enabled while waiting")
-    if (host.textContent.includes(w.decisionAnswered.replace("{text}", options[1].label))) throw new Error("answered before the answer landed")
+    if (host.querySelector(".pa-decision .pa-permission-state")?.textContent.includes(w.answered)) throw new Error("answered before the answer landed")
     if (JSON.stringify(log) !== JSON.stringify([{ answer: "wait", text: null }])) throw new Error(JSON.stringify(log))
     window.__decision.release()
-    await until(() => host.textContent.includes(w.decisionAnswered.replace("{text}", options[1].label)), "answered")
+    await until(() => { const chosen = host.querySelector('.pa-decision:not([aria-busy]) button[data-choice="chosen"]'); return chosen?.disabled && chosen.textContent.includes(options[1].label) && [...host.querySelectorAll('.pa-decision button[data-option-kind]')].length === options.length }, "answered")
     root.unmount(); host.remove()
   })
   await step("a custom reply centers its sending indicator until the answer lands", async () => {
@@ -127,7 +127,7 @@ async function check(out) {
     if (Math.abs(center(spinner) - center(text)) > 1 || text.left - indicatorEdge < 4) throw new Error("spinner is out of line with the sending label")
     if (JSON.stringify(log) !== JSON.stringify([{ answer: null, text: "Ship after the smoke test" }])) throw new Error(JSON.stringify(log))
     window.__decision.release()
-    await until(() => host.textContent.includes(w.decisionAnswered.replace("{text}", "Ship after the smoke test")), "answered text")
+    await until(() => host.querySelector(".pa-decision:not([aria-busy]) .pa-decision-own-answer")?.textContent.includes("Ship after the smoke test"), "answered text")
     root.unmount(); host.remove()
   })
   await step("an answered card shows the Bot working, then finished, and claims neither without a turn", async () => {
@@ -136,7 +136,10 @@ async function check(out) {
       await until(() => host.querySelector(".pa-decision"), "card")
       if (!host.textContent.includes(shown.replace("{name}", "Beacon"))) throw new Error(followUp + ": missing " + shown)
       if (host.textContent.includes(hidden.replace("{name}", "Beacon"))) throw new Error(followUp + ": also shows " + hidden)
-      if (host.querySelectorAll(".pa-decision button").length) throw new Error("answered card still offers choices")
+      const kept = [...host.querySelectorAll(".pa-decision button[data-option-kind]")]
+      if (kept.length !== options.length) throw new Error("answered card lost its options")
+      if (kept.some(b => !b.disabled)) throw new Error("answered card still offers choices")
+      if (host.querySelector(".pa-decision-own, .pa-decision-dismiss")) throw new Error("answered card still offers its own-reply actions")
       root.unmount(); host.remove()
     }
     const { host, root } = mount(<Beacon answered/>)

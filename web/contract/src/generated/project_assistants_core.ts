@@ -1475,6 +1475,12 @@ export interface ProjectAssistantPermissionDiff {
 
 export interface ProjectAssistantPermissionOffer {
   action?: ProjectAssistantPermissionAction
+
+  /**
+   * When the person's answer was accepted; absent for an unanswered offer and for
+   * one answered before this was recorded.
+   */
+  answered_at?: string
   decision?: ProjectAssistantDecisionRequest
   expires_at: string
   fence: ProjectAssistantFence

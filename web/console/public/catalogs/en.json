@@ -12224,6 +12224,7 @@
   "projectAssistants.createSubmit": "Create",
   "projectAssistants.decisionActivity": "Asks: {question}",
   "projectAssistants.decisionAnswered": "You replied: {text}",
+  "projectAssistants.decisionYourReply": "Your reply",
   "projectAssistants.decisionBadge": "Needs your decision",
   "projectAssistants.decisionChosen": "Selected",
   "projectAssistants.decisionContext": "Request from {name}",

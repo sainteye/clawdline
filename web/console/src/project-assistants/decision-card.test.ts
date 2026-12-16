@@ -83,11 +83,43 @@ test("the go-to shortcut opens the Bot the question is waiting in",async()=>{
   assert.equal(React.Children.toArray(none.props.children).some(child=>React.isValidElement(child)&&child.type==="button"),false,"no shortcut when the Bot cannot be opened")
 })
 
-test("an answered decision shows the person's reply and no longer offers choices",async()=>{
+const settled=(state:W.ProjectAssistantPermissionState,extra:Partial<W.ProjectAssistantPermissionOffer>={},answer="")=>({...offer(state,answer),...extra}) as W.ProjectAssistantPermissionOffer
+const choiceOf=(html:string,label:string)=>html.match(new RegExp(`<button[^>]*data-choice="(chosen|other)"[^>]*>(?:(?!</button>).)*${label}`))?.[1]
+
+test("an answered decision keeps its question and every option, and marks the one the person chose",async()=>{
   const {DecisionCard,words}=await load()
-  const html=renderToStaticMarkup(React.createElement(DecisionCard,{summary:summary("answered"),offer:offer("answered","Wait for QA"),enabled:true,onAnswer:async()=>assert.fail("rendering answered"),askerName:"Beacon",w:words("en")}))
-  assert.match(html,/You replied: Wait for QA/)
-  assert.doesNotMatch(html,/Ship it today|Reply yourself/)
+  const html=renderToStaticMarkup(React.createElement(DecisionCard,{summary:summary("answered"),offer:settled("answered",{selected_option_id:"wait",answered_at:"2026-12-16T09:30:00Z"},"Wait for QA"),
+    enabled:true,onAnswer:async()=>assert.fail("rendering answered"),askerName:"Beacon",language:"en",w:words("en")}))
+  assert.match(html,/Ship the release\?/)
+  assert.match(html,/Atlas asks whether to ship/)
+  assert.equal(choiceOf(html,"Wait for QA"),"chosen")
+  assert.equal(choiceOf(html,"Ship it today"),"other")
+  assert.doesNotMatch(html,/<button(?![^>]*disabled)[^>]*data-option-kind/,"an answered card cannot be pressed again")
+  assert.doesNotMatch(html,/Reply yourself|No need/)
+  assert.match(html,/<time[^>]*dateTime="2026-12-16T09:30:00Z"/)
+  assert.match(html,/Answered/)
+})
+
+test("a typed answer is shown as the chosen reply while the suggestions stay visible",async()=>{
+  const {DecisionCard,words}=await load(),w=words("zh-Hant")
+  const html=renderToStaticMarkup(React.createElement(DecisionCard,{summary:summary("answered"),offer:settled("answered",{answered_at:"2026-12-16T09:30:00Z"},"Let us wait until Friday"),
+    enabled:true,onAnswer:async()=>assert.fail("rendering answered"),askerName:"Beacon",language:"zh-Hant",w}))
+  assert.equal(choiceOf(html,"Ship it today"),"other")
+  assert.equal(choiceOf(html,"Wait for QA"),"other")
+  assert.match(html,/data-choice="chosen"[^>]*>(?:(?!<\/div>).)*Let us wait until Friday/)
+  assert.match(html,new RegExp(w.decisionYourReply))
+})
+
+test("a withdrawn or expired decision keeps its question and options and says why it closed",async()=>{
+  const {DecisionCard,words}=await load(),w=words("en")
+  for(const [state,extra,text] of [["cancelled",{decision:{...offer().decision!,withdrawn_reason:""}},w.decisionWithdrawn],["expired",{},w.decisionExpired]] as const){
+    const html=renderToStaticMarkup(React.createElement(DecisionCard,{summary:summary(state),offer:settled(state,extra),enabled:true,onAnswer:async()=>assert.fail("rendering closed"),askerName:"Beacon",language:"en",w}))
+    assert.match(html,/Ship the release\?/,state)
+    assert.match(html,/Ship it today/,state);assert.match(html,/Wait for QA/,state)
+    assert.doesNotMatch(html,/<button(?![^>]*disabled)[^>]*data-option-kind/,state)
+    assert.ok(html.includes(text),state)
+    assert.doesNotMatch(html,/data-choice="chosen"/,state)
+  }
 })
 
 test("memory proposals use localized controls and show the confirmed detail while the summary catches up",async()=>{
