@@ -6,6 +6,7 @@ import {agentName} from "./fallback-settings"
 import {errorCode} from "./client"
 import {permissionState,samePermission,type PermissionStatus} from "./view-state"
 import type { Words } from "./words"
+import {AnsweredAt} from "./DecisionCard"
 
 // The tower answers offers too, so the identity and expiry rules live in view-state.
 export {permissionState,samePermission}
@@ -26,7 +27,7 @@ function permissionOptionLabel(option:W.ProjectAssistantPermissionOption,w:Words
   return w[option.kind]
 }
 
-export function PermissionCard({summary,offer:loaded,enabled,onDetail,onAnswer,context,machine,startExpanded,onExpandedChange,w}: {summary?:W.ProjectAssistantReadPermissionSummary;offer?:W.ProjectAssistantPermissionOffer;enabled:boolean;context?:string;machine?:string;onDetail?:()=>Promise<boolean>;onAnswer:(offer:W.ProjectAssistantPermissionOffer,option:W.ProjectAssistantPermissionOption)=>Promise<void>;startExpanded?:boolean;onExpandedChange?:(open:boolean)=>void;w:Words}) {
+export function PermissionCard({summary,offer:loaded,enabled,onDetail,onAnswer,context,machine,startExpanded,onExpandedChange,language,w}: {summary?:W.ProjectAssistantReadPermissionSummary;offer?:W.ProjectAssistantPermissionOffer;enabled:boolean;context?:string;machine?:string;onDetail?:()=>Promise<boolean>;onAnswer:(offer:W.ProjectAssistantPermissionOffer,option:W.ProjectAssistantPermissionOption)=>Promise<void>;startExpanded?:boolean;onExpandedChange?:(open:boolean)=>void;language?:string;w:Words}) {
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),pending=useRef(false)
   const offer=loaded&&(!summary||samePermission(summary,loaded))?loaded:undefined
   const kind=offer?.action?.tool_kind??summary?.tool_kind??""
@@ -48,8 +49,9 @@ export function PermissionCard({summary,offer:loaded,enabled,onDetail,onAnswer,c
     finally{reading.current=false}
   }
   // effect-exception(other): Asks the parent's onDetail to install the offer in the parent's state; the effect only starts it when the card needs it.
+  // A settled request reads its offer too, so its options and the chosen one stay on the card.
   useEffect(()=>{
-    if((expanded||team)&&state==="pending"&&!offer&&detailState==="idle")void load()
+    if(!offer&&detailState==="idle"&&(state==="pending"?expanded||team:!!state&&!team))void load()
   },[expanded,team,state,offer,detailState])
   if(!value)return null
   const action=offer?.action,title=action?.title??summary?.title??""
@@ -61,7 +63,7 @@ export function PermissionCard({summary,offer:loaded,enabled,onDetail,onAnswer,c
   const missingContent=!!offer&&state==="pending"&&!team&&!title.trim()&&!hasDetail
   return <section className={team?"pa-card pa-permission pa-team-proposal":"pa-card pa-permission"} data-permission-id={value.id} aria-label={team?actionHeading(kind,w):w.permission} tabIndex={team?-1:undefined} aria-busy={busy||undefined} data-state={state}>{team?
       <TeamProposalSummary heading={actionHeading(kind,w)} title={title} proposal={proposal} context={context} machine={machine} status={status} pending={state==="pending"} w={w}/>:
-      <><h3>{actionHeading(kind,w)}{state==="pending"&&<span className="pa-permission-dot" aria-hidden="true"/>}</h3>{title&&<p className="pa-permission-title" style={kind==="dispatch_project"?{fontFamily:"inherit"}:undefined}>{title}</p>}{context&&<small className="pa-permission-source">{context}</small>}<p className="pa-permission-state" role="status">{status}</p></>}
+      <><h3>{actionHeading(kind,w)}{state==="pending"&&<span className="pa-permission-dot" aria-hidden="true"/>}</h3>{title&&<p className="pa-permission-title" style={kind==="dispatch_project"?{fontFamily:"inherit"}:undefined}>{title}</p>}{context&&<small className="pa-permission-source">{context}</small>}<p className="pa-permission-state" role="status">{status}{(state==="answered"||state==="unknown")&&<AnsweredAt at={offer?.answered_at} language={language}/>}</p></>}
     {kind==="source_command"&&<p className="pa-approval-detail">{w.permissionSourceAuthority}</p>}
     {missingContent&&<p className="pa-approval-detail" role="status">{w.permissionContentMissing}</p>}
     {canExpand&&<details className="pa-permission-detail" open={expanded} onToggle={event=>{
@@ -80,7 +82,7 @@ export function PermissionCard({summary,offer:loaded,enabled,onDetail,onAnswer,c
     {team&&!offer&&state==="pending"&&<p className="pa-team-loading" role={detailState==="failed"?"alert":"status"}>{detailState==="failed"?<>{w.unavailable}{detailError&&` (${detailError})`} <button type="button" onClick={()=>void load()}>{w.retry}</button></>:w.loading}</p>}
     {offer&&(!team||state==="pending")&&<div className="pa-permission-options" style={team?undefined:{background:"none",borderRadius:0,overflow:"visible"}}>{sortedOptions(offer.options).map(option=>{
       const label=team?(option.allow?(kind==="team_create"?w.teamApproveCreate:w.teamApproveUpdate):w.reject_once):permissionOptionLabel(option,w,kind,title),selected=offer.selected_option_id===option.id
-      return <button key={option.id} type="button" data-option-kind={option.kind} data-selected={selected||undefined} disabled={!enabled||busy||state!=="pending"} onClick={async()=>{if(!enabled||pending.current||permissionCardState(value,summary)!=="pending")return;pending.current=true;setBusy(true);setError("");try{await onAnswer(offer,option)}catch(error){setError(errorCode(error))}finally{pending.current=false;setBusy(false)}}}><span>{selected&&<span aria-hidden="true">✓ </span>}{label}</span>{!team&&option.label&&option.label!==label&&<small>{option.label}</small>}</button>
+      return <button key={option.id} type="button" data-option-kind={option.kind} data-selected={selected||undefined} data-choice={state!=="pending"&&!team?(selected?"chosen":"other"):undefined} aria-pressed={state!=="pending"&&!team?selected:undefined} disabled={!enabled||busy||state!=="pending"} onClick={async()=>{if(!enabled||pending.current||permissionCardState(value,summary)!=="pending")return;pending.current=true;setBusy(true);setError("");try{await onAnswer(offer,option)}catch(error){setError(errorCode(error))}finally{pending.current=false;setBusy(false)}}}><span>{selected&&<span aria-hidden="true">✓ </span>}{label}</span>{!team&&option.label&&option.label!==label&&<small>{option.label}</small>}</button>
     })}</div>}{error&&state==="pending"&&<p role="alert">{error==="pa_outcome_unknown"?w.unknown:`${w.permissionAnswerFailed} (${error})`}</p>}</section>
 }
 

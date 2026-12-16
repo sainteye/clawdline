@@ -10,6 +10,7 @@ import type { Words } from "./words"
 import type {DecisionFollowUp} from "./decision-focus"
 import {DECISION_TRACE_SLOW_MS,newDecisionAttempt} from "./decision-trace"
 import {traceDecision} from "./decision-trace-send"
+import {chatTimeFormat} from "./chat-time"
 
 /** The daemon's bound on a typed answer, MaxDecisionAnswerBytes (512 KiB minus the quoted question). */
 export const DECISION_ANSWER_BYTES=512*1024-16*1024
@@ -99,7 +100,7 @@ function useDecisionDetail(summary:W.ProjectAssistantReadPermissionSummary,choic
 // A question a Bot asked with ask_person. The suggested replies are the
 // Bot's words; pressing one sends that full text as the person's own message
 // in this chat, so the card shows exactly what will be sent.
-export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,askerName,requesterName,followUp,highlight,botID="",w}:{
+export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,askerName,requesterName,followUp,highlight,botID="",language,w}:{
   summary:W.ProjectAssistantReadPermissionSummary
   offer?:W.ProjectAssistantPermissionOffer
   enabled:boolean
@@ -113,6 +114,8 @@ export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,ask
   highlight?:boolean
   /** Names the Bot in this card's send-path trace. */
   botID?:string
+  /** Formats the answered time; the browser's locale when absent. */
+  language?:string
   w:Words
 }) {
   const [busy,setBusy]=useState(false),[error,setError]=useState<DecisionFailure|null>(null),[own,setOwn]=useState(false),[draft,setDraft]=useState("")
@@ -169,13 +172,16 @@ export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,ask
     state={state} selected={selected} choice={choice} enabled={enabled} busy={busy} checking={checking} error={error}
     detailIssue={detailIssue} retryDetail={retryDetail}
     askerName={askerName} requesterName={requesterName} onSend={option=>void send(option)} highlight={highlight} w={w}/>
-  const answered=decision?.answer_text||offer?.options.find(o=>o.id===offer.selected_option_id)?.label
   const sent=state==="pending"&&choice?.phase==="sent"
   const locked=busy||sent
-  const status=state==="answered"?(answered?w.decisionAnswered.replace("{text}",answered):""):state==="expired"?w.decisionExpired:state==="pending"?"":state==="unknown"?w.unknown:decision?.withdrawn_reason?w.decisionWithdrawnReason.replace("{reason}",decision.withdrawn_reason):w.decisionWithdrawn
+  // Once sent or settled the card stays whole and read-only: the question,
+  // every suggestion and the reply the person gave remain visible.
+  const settled=state!=="pending"||sent
+  const reply=settled?settledReply(state,offer,choice):undefined
+  const status=state==="answered"?w.answered:state==="expired"?w.decisionExpired:state==="pending"?"":state==="unknown"?w.unknown:decision?.withdrawn_reason?w.decisionWithdrawnReason.replace("{reason}",decision.withdrawn_reason):w.decisionWithdrawn
   // Right after the press the reply is "sent" before any turn is observed.
   const progress=state==="answered"?followUp:sent?followUp??"working":undefined
-  const optionState=(id:string|null)=>choice&&choice.option===id&&choice.phase!=="failed"?"chosen":choice&&choice.phase!=="failed"?"other":undefined
+  const optionState=(id:string|null)=>settled?(reply&&reply.option===id?"chosen":"other"):choice&&choice.option===id&&choice.phase!=="failed"?"chosen":choice&&choice.phase!=="failed"?"other":undefined
   return <section className="pa-card pa-permission pa-decision" id={`pa-decision-${summary.id}`} data-permission-id={summary.id} data-state={state} data-reply={state==="pending"?choice?.phase:undefined} data-follow-up={progress} data-focused={highlight||undefined} tabIndex={highlight?-1:undefined} aria-label={w.decisionTitle} aria-busy={busy||undefined}>
     <h3>{w.decisionTitle}{state==="pending"&&!sent&&<span className="pa-permission-dot" aria-hidden="true"/>}</h3>
     <p className="pa-decision-question">{decision?.question??summary.title}</p>
@@ -183,37 +189,62 @@ export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,ask
       <summary>{w.decisionContext.replace("{name}",requesterName||decision.source_bot_id||"")}</summary>
       <p>{decision.request}</p>
     </details>}
-    {(status||sent&&choice)&&<p className={`pa-permission-state${progress?" pa-decision-sent":""}`} role="status">
-      <span>{sent&&choice?w.decisionAnswered.replace("{text}",choice.text):status}</span>
+    {offer&&state==="pending"&&!sent&&<small className="pa-decision-note">{w.decisionSuggested} · {w.decisionSendsAs}</small>}
+    {offer&&<div className="pa-permission-options" data-settled={settled||undefined}>
+      {offer.options.map(option=>{const mark=optionState(option.id)
+        return <button key={option.id} type="button" data-option-kind="decision" data-choice={mark} aria-pressed={settled?mark==="chosen":mark==="chosen"||undefined} disabled={settled||!enabled||locked} onClick={()=>void send(option)}>
+          <span className="pa-decision-mark" aria-hidden="true">{mark==="chosen"?(busy?<span className="pa-decision-spinner"/>:"✓"):null}</span>
+          <span className="pa-decision-label">{option.label}</span>
+          {mark==="chosen"&&busy&&<span className="pa-visually-hidden">{w.decisionSending}</span>}
+        </button>})}
+      {settled?reply?.text&&<div className="pa-decision-own-answer" data-choice="chosen">
+        <span className="pa-decision-mark" aria-hidden="true">✓</span>
+        <span><small>{w.decisionYourReply}</small><span>{reply.text}</span></span>
+      </div>:<>
+        {!own&&<button type="button" className="pa-decision-own" data-choice={choice&&choice.phase!=="failed"?"other":undefined} disabled={!enabled||locked} onClick={()=>setOwn(true)}><span>{w.decisionOwn}</span></button>}
+        <button type="button" className="pa-decision-own pa-decision-dismiss" data-choice={choice&&choice.phase!=="failed"?"other":undefined} disabled={!enabled||locked} title={w.decisionDismissText} onClick={()=>void send(null,w.decisionDismissText)}><span>{w.decisionDismiss}</span></button>
+      </>}
+    </div>}
+    {offer&&state==="pending"&&!sent&&own&&<form className="pa-decision-form" onSubmit={e=>{e.preventDefault();const text=draft.trim();if(text)void send(null,text)}}>
+      <textarea value={draft} autoFocus rows={2} disabled={!enabled||locked} aria-invalid={tooLong||undefined} aria-label={w.decisionOwnPlaceholder.replace("{name}",askerName)} placeholder={w.decisionOwnPlaceholder.replace("{name}",askerName)} onChange={e=>{setDraft(e.target.value);if(error?.kind==="tooLong")setError(null)}}/>
+      {tooLong&&<small className="pa-decision-too-long" role="status">{w.decisionFailTooLong.replace("{n}",String(draftBytes)).replace("{limit}",String(DECISION_ANSWER_BYTES))}</small>}
+      <button type="submit" className="pa-pill" data-choice={optionState(null)} aria-busy={sendingOwnReply||undefined} disabled={!enabled||locked||!draft.trim()||tooLong}>
+        <ActionProgress busy={sendingOwnReply} label={w.decisionSending}>{w.decisionSend}</ActionProgress>
+      </button>
+    </form>}
+    {(status||sent)&&<p className={`pa-permission-state${progress?" pa-decision-sent":""}`} role="status">
+      <span>{sent?w.answered:status}{(state==="answered"||state==="unknown")&&<AnsweredAt at={offer?.answered_at} language={language}/>}</span>
       {progress==="working"&&<span className="pa-decision-working"><span className="pa-decision-spinner" aria-hidden="true"/>{w.decisionSentWorking.replace("{name}",askerName)}</span>}
       {progress==="done"&&<span className="pa-decision-done"><span className="pa-decision-mark" aria-hidden="true">✓</span>{w.decisionDone.replace("{name}",askerName)}</span>}
     </p>}
-    {offer&&state==="pending"&&!sent&&<>
-      <small className="pa-decision-note">{w.decisionSuggested} · {w.decisionSendsAs}</small>
-      <div className="pa-permission-options">
-        {offer.options.map(option=>{const mark=optionState(option.id)
-          return <button key={option.id} type="button" data-option-kind="decision" data-choice={mark} aria-pressed={mark==="chosen"||undefined} disabled={!enabled||locked} onClick={()=>void send(option)}>
-            <span className="pa-decision-mark" aria-hidden="true">{mark==="chosen"?(busy?<span className="pa-decision-spinner"/>:"✓"):null}</span>
-            <span>{option.label}</span>
-            {mark==="chosen"&&busy&&<span className="pa-visually-hidden">{w.decisionSending}</span>}
-          </button>})}
-        {!own&&<button type="button" className="pa-decision-own" data-choice={choice&&choice.phase!=="failed"?"other":undefined} disabled={!enabled||locked} onClick={()=>setOwn(true)}><span>{w.decisionOwn}</span></button>}
-        <button type="button" className="pa-decision-own pa-decision-dismiss" data-choice={choice&&choice.phase!=="failed"?"other":undefined} disabled={!enabled||locked} title={w.decisionDismissText} onClick={()=>void send(null,w.decisionDismissText)}><span>{w.decisionDismiss}</span></button>
-      </div>
-      {own&&<form className="pa-decision-form" onSubmit={e=>{e.preventDefault();const text=draft.trim();if(text)void send(null,text)}}>
-        <textarea value={draft} autoFocus rows={2} disabled={!enabled||locked} aria-invalid={tooLong||undefined} aria-label={w.decisionOwnPlaceholder.replace("{name}",askerName)} placeholder={w.decisionOwnPlaceholder.replace("{name}",askerName)} onChange={e=>{setDraft(e.target.value);if(error?.kind==="tooLong")setError(null)}}/>
-        {tooLong&&<small className="pa-decision-too-long" role="status">{w.decisionFailTooLong.replace("{n}",String(draftBytes)).replace("{limit}",String(DECISION_ANSWER_BYTES))}</small>}
-        <button type="submit" className="pa-pill" data-choice={optionState(null)} aria-busy={sendingOwnReply||undefined} disabled={!enabled||locked||!draft.trim()||tooLong}>
-          <ActionProgress busy={sendingOwnReply} label={w.decisionSending}>{w.decisionSend}</ActionProgress>
-        </button>
-      </form>}
-    </>}
     {error&&state==="pending"&&!(error.kind==="tooLong"&&tooLong)&&<div className="pa-decision-failed" role="alert" data-failure={error.kind} aria-busy={checking||undefined}>
       <p>{checking&&<span className="pa-decision-spinner" aria-hidden="true"/>}{decisionFailureText(error,w,checking,draftBytes)}</p>
       {error.retry&&!checking&&choice&&choice.option!==null&&<button type="button" className="pa-pill" disabled={!enabled||busy} onClick={()=>{const o=offer?.options.find(x=>x.id===choice.option);if(o)void send(o)}}>{w.decisionRetry}</button>}
     </div>}
   </section>
 }
+
+/**
+ * The reply an answered card shows: the suggested option the person pressed,
+ * or the words they typed. A page that just sent its reply knows it before
+ * the server's answer arrives.
+ */
+function settledReply(state:W.ProjectAssistantPermissionState,offer:W.ProjectAssistantPermissionOffer|undefined,choice:DecisionChoice|null):{option:string|null;text:string}|undefined {
+  if(state!=="answered"&&state!=="unknown"&&state!=="pending")return
+  const pressed=choice?.phase==="sent"?choice:null
+  const option=offer?.options.find(o=>o.id===(offer.selected_option_id||pressed?.option))
+  if(option)return {option:option.id,text:""}
+  const text=offer?.decision?.answer_text||(pressed&&pressed.option===null?pressed.text:"")
+  return text?{option:null,text}:undefined
+}
+
+/** When the person answered, as a machine-readable time and the reader's local clock. */
+export function AnsweredAt({at,language}:{at?:string;language?:string}) {
+  const date=at?new Date(at):undefined
+  if(!date||!Number.isFinite(date.getTime()))return null
+  return <> · <time dateTime={at}>{chatTimeFormat(language??navigatorLanguage()).format(date)}</time></>
+}
+const navigatorLanguage=()=>typeof navigator==="undefined"?"en":navigator.language
 
 // A short fact the Bot proposed to remember while answering another Bot.
 // Only Save writes it, as the person's own memory entry; the card offers no

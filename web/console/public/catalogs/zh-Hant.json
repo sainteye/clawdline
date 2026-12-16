@@ -12224,6 +12224,7 @@
   "projectAssistants.createSubmit": "建立",
   "projectAssistants.decisionActivity": "詢問：{question}",
   "projectAssistants.decisionAnswered": "你已回覆：{text}",
+  "projectAssistants.decisionYourReply": "你的回覆",
   "projectAssistants.decisionBadge": "需要你決定",
   "projectAssistants.decisionChosen": "已選",
   "projectAssistants.decisionContext": "{name} 的請求",

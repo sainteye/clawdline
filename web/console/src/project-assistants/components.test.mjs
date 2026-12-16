@@ -34,6 +34,21 @@ test("permission options keep the persistent grants and disable them in history"
   assert.equal((html.match(/disabled=""/g)||[]).length,3)
   assert.match(html,/Always allow/)
 })
+test("an answered permission keeps its request and every option, and marks the chosen one with its time",async()=>{
+  const s=fixtureSource(),page=await s.events({key:s.bots[1].key,after_seq:0,page_size:256},new AbortController().signal),pending=page.items[0].permission
+  const reject=pending.options.find(o=>o.kind==="reject_once")
+  const offer={...pending,state:"answered",selected_option_id:reject.id,answered_at:"2026-12-16T09:30:00Z",action:{tool_kind:"execute",title:"npm test -- synthetic",detail:"npm test -- synthetic",diffs:[],shortened:false}}
+  const summary={id:offer.id,fence:offer.fence,turn_id:offer.turn_id,state:"answered",expires_at:offer.expires_at,detail_cursor:"d",title:offer.action.title,tool_kind:offer.action.tool_kind}
+  const html=render(PermissionCard,{summary,offer,enabled:true,onAnswer:()=>assert.fail("answered card pressed"),language:"en",w:words("en")})
+  assert.ok(html.includes(offer.action.title.replace(/&/g,"&amp;").replace(/</g,"&lt;")))
+  const buttons=[...html.matchAll(/<button[^>]*data-option-kind="([^"]+)"[^>]*>/g)]
+  assert.equal(buttons.length,pending.options.length,"every option stays on the card")
+  for(const [tag,kind] of buttons){
+    assert.match(tag,/disabled=""/,kind)
+    assert.match(tag,kind==="reject_once"?/data-choice="chosen"/:/data-choice="other"/,kind)
+  }
+  assert.match(html,/<time[^>]*dateTime="2026-12-16T09:30:00Z"/)
+})
 test("reading, selecting and metadata creation do not start a scripted model",async()=>{
   const log=[],s=fixtureSource("one",log),signal=new AbortController().signal
   await s.status(signal);await s.projects({machine_id:"one",cursor:"",page_size:100},signal);const page=await s.list({machine_id:"one",query:"",cursor:"",page_size:100},signal)
