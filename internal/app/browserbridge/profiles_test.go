@@ -420,3 +420,100 @@ func TestClosedSessionChoiceIsRemovedWithoutClosingItsTabs(t *testing.T) {
 		t.Fatal("closed Session retained explicit choice")
 	}
 }
+
+func TestClosedSessionsReleaseBrowserSlots(t *testing.T) {
+	h, err := OpenProfiles(t.TempDir(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := profilesPolicy()
+	lifetime, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	for n := 0; n <= MaxSessionBrowsers; n++ {
+		owner := fmt.Sprint("closed-", n)
+		if _, err := h.DoScoped(t.Context(), lifetime, owner, "read", nil, policy, "native"); err != NativeTools {
+			t.Fatalf("Session %d could not select a browser: %v", n, err)
+		}
+		if err := h.ForgetClosedSession(owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.SelectionCount(); got != 0 {
+		t.Fatalf("closed Sessions occupy %d slots", got)
+	}
+}
+
+func TestPruneSessionChoicesPersistsOnlyLiveSelections(t *testing.T) {
+	dir := t.TempDir()
+	h, err := OpenProfiles(dir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := profilesPolicy()
+	for n := 0; n < MaxSessionBrowsers; n++ {
+		if _, err := h.DoSession(t.Context(), fmt.Sprint(n), "read", nil, policy, "native", true); err != NativeTools {
+			t.Fatal(err)
+		}
+	}
+	h, err = OpenProfiles(dir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, scoped, _ := h.ScopedStatus("0", policy)
+	if scoped.SessionChoiceAvailable {
+		t.Fatal("a saved choice must not bypass the scoped-choice limit")
+	}
+	_, full, _ := h.SelectedStatus("next", policy)
+	if full.SessionChoicesUsed != MaxSessionBrowsers || full.SessionChoiceAvailable {
+		t.Fatalf("full registry reported an available slot: %+v", full)
+	}
+	if err := h.PruneSessionChoices(func(owners []string) map[string]bool {
+		absent := map[string]bool{}
+		for _, owner := range owners {
+			if owner != "0" {
+				absent[owner] = true
+			}
+		}
+		return absent
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h, err = OpenProfiles(dir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, recovered, _ := h.SelectedStatus("next", policy)
+	if recovered.SessionChoicesUsed != 1 || !recovered.SessionChoiceAvailable {
+		t.Fatalf("sweep did not persist the recovered capacity: %+v", recovered)
+	}
+	profilesHost(t, h, "user_chrome", nil)
+	if _, err := h.DoSession(t.Context(), "next", "open", json.RawMessage(`{"url":"https://example.com"}`), policy, "user_chrome", true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChoiceSweepRetainsRecreatedChoice(t *testing.T) {
+	h, err := OpenProfiles("", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recreate := func() {
+		t.Helper()
+		if _, err := h.DoSession(t.Context(), "owner", "read", nil, profilesPolicy(), "native", true); err != NativeTools {
+			t.Fatal(err)
+		}
+	}
+	recreate()
+	if err := h.PruneSessionChoices(func([]string) map[string]bool {
+		if err := h.ForgetClosedSession("owner"); err != nil {
+			t.Fatal(err)
+		}
+		recreate()
+		return map[string]bool{"owner": true}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.SelectionCount(); got != 1 {
+		t.Fatalf("old liveness evidence removed a recreated choice: %d", got)
+	}
+}

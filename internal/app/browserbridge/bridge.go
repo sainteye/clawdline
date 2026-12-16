@@ -287,14 +287,17 @@ func (b *Bridge) ProbeSetupHost(ctx context.Context, info HostInfo) bool {
 
 // Status is what the console and `clawdline browser status` show.
 type Status struct {
-	Connected  bool      `json:"connected"`
-	Host       HostInfo  `json:"host"`
-	Stopped    bool      `json:"stopped"`
-	StateError bool      `json:"state_error"`
-	PersonTabs []int     `json:"person_tabs"`
-	Pending    int       `json:"pending"`
-	Tabs       []TabInfo `json:"tabs"`
-	Muted      []string  `json:"muted"`
+	SessionChoicesUsed     int       `json:"session_choices_used"`
+	SessionChoicesLimit    int       `json:"session_choices_limit"`
+	SessionChoiceAvailable bool      `json:"session_choice_available"`
+	Connected              bool      `json:"connected"`
+	Host                   HostInfo  `json:"host"`
+	Stopped                bool      `json:"stopped"`
+	StateError             bool      `json:"state_error"`
+	PersonTabs             []int     `json:"person_tabs"`
+	Pending                int       `json:"pending"`
+	Tabs                   []TabInfo `json:"tabs"`
+	Muted                  []string  `json:"muted"`
 }
 
 // TabInfo is one tab a Session has used: the console finds a Session's tab here.

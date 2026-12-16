@@ -33,10 +33,13 @@ type BrowserResult struct {
 
 // BrowserStatus reports only the current owner's selected browser and tabs.
 type BrowserStatus struct {
-	Mode      string       `json:"browser_mode"`
-	Connected bool         `json:"connected"`
-	Stopped   bool         `json:"stopped"`
-	Tabs      []BrowserTab `json:"tabs"`
+	SessionChoicesUsed  int          `json:"session_choices_used"`
+	SessionChoicesLimit int          `json:"session_choices_limit"`
+	CanOpen             bool         `json:"can_open"`
+	Mode                string       `json:"browser_mode"`
+	Connected           bool         `json:"connected"`
+	Stopped             bool         `json:"stopped"`
+	Tabs                []BrowserTab `json:"tabs"`
 }
 
 type BrowserTab struct {

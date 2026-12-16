@@ -14,14 +14,21 @@ import (
 
 // BrowserOwnerBot looks up a current tab owner for new-site notices.
 func (s *runtimeState) BrowserOwnerBot(ctx context.Context, owner string) (projectassistanthost.BrowserOwnerBot, bool, error) {
+	current, err := s.BrowserChoiceOwners(ctx, []string{owner})
+	bot, found := current[owner]
+	return bot, found, err
+}
+
+// BrowserChoiceOwners reads the current Bot owners once for browser upkeep.
+func (s *runtimeState) BrowserChoiceOwners(ctx context.Context, owners []string) (map[string]projectassistanthost.BrowserOwnerBot, error) {
 	p := &s.projectAssistants
 	p.mu.RLock()
 	h := p.host
 	p.mu.RUnlock()
 	if h == nil {
-		return projectassistanthost.BrowserOwnerBot{}, false, nil
+		return nil, errors.New("Bot host unavailable")
 	}
-	return h.BrowserOwnerBot(ctx, owner)
+	return h.BrowserChoiceOwners(ctx, owners)
 }
 
 // projectAssistantBrowser gives Host-bound Bot turns the same browser engine
@@ -34,13 +41,21 @@ func (s *hostRuntime) projectAssistantBrowser() *projectassistanthost.BrowserAcc
 		return nil
 	}
 	return &projectassistanthost.BrowserAccess{
-		Status: func(ctx context.Context, owner string) (app.BrowserStatus, error) {
+		Status: func(ctx context.Context, owner string, scoped bool) (app.BrowserStatus, error) {
 			policy, err := svc.Policy()
 			if err != nil {
 				return app.BrowserStatus{}, browserFailure(browserbridge.StateWriteFailed)
 			}
-			mode, status, _ := svc.Profiles().SelectedStatus(owner, policy)
+			profiles := svc.Profiles()
+			read := profiles.SelectedStatus
+			if scoped {
+				read = profiles.ScopedStatus
+			}
+			mode, status, readiness := read(owner, policy)
 			out := app.BrowserStatus{Mode: mode, Connected: status.Connected, Stopped: status.Stopped, Tabs: []app.BrowserTab{}}
+			out.SessionChoicesUsed = status.SessionChoicesUsed
+			out.SessionChoicesLimit = status.SessionChoicesLimit
+			out.CanOpen = readiness[mode].Ready && status.SessionChoiceAvailable && !status.Stopped && !status.StateError
 			for _, tab := range status.Tabs {
 				if tab.Conversation != owner {
 					continue
@@ -80,6 +95,9 @@ func browserFailure(err error) error {
 		return &app.BrowserFailure{Code: string(arg.Code), Field: arg.Field, Message: arg.Field + ": " + arg.Message}
 	}
 	if refusal, ok := browserbridge.IsRefusal(err); ok {
+		if refusal == browserbridge.SessionChoicesFull {
+			return &app.BrowserFailure{Code: string(refusal), Message: browserbridge.SessionChoicesFullMessage}
+		}
 		if refusal == browserbridge.AgentTabsFull {
 			return &app.BrowserFailure{Code: string(refusal), Message: "Use navigate with an existing tab, or close a tab you finished using before opening another."}
 		}

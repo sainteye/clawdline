@@ -62,7 +62,7 @@ func TestEveryNativeWorkToolStopsBeforeEffectWhenJournalFails(t *testing.T) {
 			var browserCalls atomic.Int32
 			n := startNative(t, func(f *hostFixture) {
 				f.o.Browser = &BrowserAccess{
-					Status: func(context.Context, string) (app.BrowserStatus, error) {
+					Status: func(context.Context, string, bool) (app.BrowserStatus, error) {
 						browserCalls.Add(1)
 						return app.BrowserStatus{}, nil
 					},

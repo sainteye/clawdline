@@ -15,7 +15,7 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 		h := &Host{}
 		if hasBrowser {
 			h.o.Browser = &BrowserAccess{
-				Status: func(context.Context, string) (app.BrowserStatus, error) { return app.BrowserStatus{}, nil },
+				Status: func(context.Context, string, bool) (app.BrowserStatus, error) { return app.BrowserStatus{}, nil },
 				Command: func(context.Context, string, app.BrowserCommand) (app.BrowserResult, error) {
 					return app.BrowserResult{}, nil
 				},

@@ -290,7 +290,7 @@ func writeBrowserError(w http.ResponseWriter, err error) {
 		case browserbridge.NativeTools:
 			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "Use this agent's native browser tools. If they are unavailable, consult the browser priority and automatic-selection switches before choosing another browser.")
 		case browserbridge.SessionChoicesFull:
-			httptransport.WriteRefusal(w, http.StatusTooManyRequests, string(refusal), "The saved Session browser-choice limit has been reached. Existing Sessions and tabs are retained; no new choice was saved.")
+			httptransport.WriteRefusal(w, http.StatusTooManyRequests, string(refusal), browserbridge.SessionChoicesFullMessage)
 		case browserbridge.SessionBusy:
 			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "This Session still has a browser operation in progress. Wait for its result before choosing another browser.")
 		case browserbridge.WrongMode:
@@ -465,7 +465,9 @@ func (s *Service) browserStatusRoute(w http.ResponseWriter, r *http.Request) {
 	if conversation != "" {
 		personOpen = s.Profiles().PersonOpenMode(conversation, policy)
 	}
-	reply := map[string]any{"ok": true, "mode": mode, "enabled": mode != "native" && profiles[mode].Ready, "person_open": personOpen, "extension_version": bundled, "person_navigate": true, "browser_policy": policy, "profiles": statusProfiles, "notify_new_site": s.browserSetting("browser_notify_new_site"), "status": st}
+	enabled := mode != "native" && profiles[mode].Ready
+	canOpen := enabled && st.SessionChoiceAvailable && !st.Stopped && !st.StateError
+	reply := map[string]any{"ok": true, "mode": mode, "enabled": enabled, "can_open": canOpen, "person_open": personOpen, "extension_version": bundled, "person_navigate": true, "browser_policy": policy, "profiles": statusProfiles, "notify_new_site": s.browserSetting("browser_notify_new_site"), "status": st}
 	if target.named() {
 		// The view is published only while the same person still reaches
 		// the same owner.
