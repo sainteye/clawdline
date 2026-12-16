@@ -49,6 +49,16 @@ func TestLinuxProcessUseIncludesExecutableAndClosedDescriptorMappings(t *testing
 	if err := os.WriteFile(maps, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	fd := filepath.Join(pid, "fd", "3")
+	if err := os.Symlink(filepath.Join(managed, "open file"), fd); err != nil {
+		t.Fatal(err)
+	}
+	if got := useProcessPresence(context.Background(), managed, proc); got != "present" {
+		t.Fatal("open file descriptor was missed", got)
+	}
+	if err := os.Remove(fd); err != nil {
+		t.Fatal(err)
+	}
 	if got := useProcessPresence(context.Background(), managed, proc); got != "absent" {
 		t.Fatal("complete empty reading was not recognized", got)
 	}
