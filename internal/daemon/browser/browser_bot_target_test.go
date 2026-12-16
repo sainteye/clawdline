@@ -179,7 +179,14 @@ func newBotTargetFixture(t *testing.T) *botTargetFixture {
 	a, b := makeBot(f.key, "project-a", "Synthetic Bot"), makeBot(f.keyB, "project-b", "Synthetic Bot B")
 	f.convA, f.projectA = a.ConversationID, a.Project
 	f.convB, f.projectB = b.ConversationID, b.Project
-	s.BindRuntime(Runtime{Broker: broker, OwnerBot: botHost.BrowserOwnerBot, BotTarget: botHost.BrowserTarget})
+	s.BindRuntime(Runtime{Broker: broker, BotTarget: botHost.BrowserTarget,
+		BotChoiceOwners: botHost.BrowserChoiceOwners,
+		OwnerBot: func(ctx context.Context, owner string) (projectassistanthost.BrowserOwnerBot, bool, error) {
+			current, err := botHost.BrowserChoiceOwners(ctx, []string{owner})
+			bot, found := current[owner]
+			return bot, found, err
+		},
+	})
 
 	if _, err := f.s.settings.Set(map[string]any{"browser_policy": json.RawMessage(`{"order":["isolated","native","user_chrome"],"automatic":{"native":false,"isolated":true,"user_chrome":false}}`)}); err != nil {
 		t.Fatal(err)

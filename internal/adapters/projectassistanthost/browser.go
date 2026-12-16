@@ -15,7 +15,7 @@ import (
 // engine. Host calls it only from a bound tool of the current turn and passes
 // an owner it derived itself; there is no route, token or BotID entry point.
 type BrowserAccess struct {
-	Status        func(ctx context.Context, owner string) (app.BrowserStatus, error)
+	Status        func(ctx context.Context, owner string, scoped bool) (app.BrowserStatus, error)
 	Command       func(ctx context.Context, owner string, command app.BrowserCommand) (app.BrowserResult, error)
 	ScopedCommand func(ctx, lifetime context.Context, owner string, command app.BrowserCommand) (app.BrowserResult, error)
 }
@@ -100,8 +100,8 @@ func (w NativeWork) BrowserStatus(ctx context.Context) (app.BrowserStatus, error
 	if e = s.journal(ctx, "browserStatus"); e != nil {
 		return app.BrowserStatus{}, e
 	}
-	browser, owner, _ := w.browserTarget()
-	return browser.Status(ctx, owner)
+	browser, owner, scoped := w.browserTarget()
+	return browser.Status(ctx, owner, scoped)
 }
 
 func (w NativeWork) BrowserCommand(ctx context.Context, command app.BrowserCommand) (app.BrowserResult, error) {

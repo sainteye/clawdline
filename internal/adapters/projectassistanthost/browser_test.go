@@ -117,7 +117,7 @@ func browserFixture(t *testing.T) (*hostFixture, *browserbridge.Profiles, *scrip
 	}
 	policy := browserpolicy.Policy{Order: []string{browserpolicy.Isolated, browserpolicy.UserChrome, browserpolicy.Native}, Automatic: map[string]bool{browserpolicy.Isolated: true, browserpolicy.UserChrome: false, browserpolicy.Native: false}}
 	f.o.Browser = &BrowserAccess{
-		Status: func(ctx context.Context, owner string) (app.BrowserStatus, error) {
+		Status: func(ctx context.Context, owner string, _ bool) (app.BrowserStatus, error) {
 			mode, st, _ := profiles.SelectedStatus(owner, policy)
 			out := app.BrowserStatus{Mode: mode, Connected: st.Connected, Tabs: []app.BrowserTab{}}
 			for _, tab := range st.Tabs {

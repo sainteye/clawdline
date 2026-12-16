@@ -19,13 +19,14 @@ type Config struct {
 
 // Broker coordinates task admission, observation and delivery on one machine.
 type Broker struct {
-	Ledger       *brokerstate.TaskLedger
-	Host         *brokerstate.SessionHost
-	Dispatch     *dispatchsvc.Service
-	Coordination *dispatchsvc.Coordination
-	Beat         *beatsvc.Service
-	Maintenance  *beatsvc.Maintenance
-	Bots         *botsvc.Service[brokerstate.Record]
+	ForgetClosedBrowserSession func(string)
+	Ledger                     *brokerstate.TaskLedger
+	Host                       *brokerstate.SessionHost
+	Dispatch                   *dispatchsvc.Service
+	Coordination               *dispatchsvc.Coordination
+	Beat                       *beatsvc.Service
+	Maintenance                *beatsvc.Maintenance
+	Bots                       *botsvc.Service[brokerstate.Record]
 }
 
 func New(cfg Config) *Broker {

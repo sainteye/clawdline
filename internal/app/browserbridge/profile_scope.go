@@ -10,6 +10,8 @@ const (
 	SessionChoicesFull      Refusal = "browser_session_limit"
 )
 
+const SessionChoicesFullMessage = "All browser-choice slots are occupied by saved Session or Bot choices and active Bot executions. Clawdline clears choices after Sessions close and after it verifies that old Sessions or Bot conversations are gone. Reuse a Session that already has a choice, or close a finished Session and retry after cleanup."
+
 func (b *Bridge) Mode() string { b.mu.Lock(); defer b.mu.Unlock(); return b.mode }
 
 func (b *Bridge) SessionBusy(conversation string) error {

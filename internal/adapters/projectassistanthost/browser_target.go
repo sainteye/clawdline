@@ -2,6 +2,7 @@ package projectassistanthost
 
 import (
 	"context"
+	"errors"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -91,26 +92,25 @@ type BrowserOwnerBot struct {
 	Name           string
 }
 
-// BrowserOwnerBot finds the stored Bot on this machine whose current
-// conversation and forget epoch derive owner. false means no current Bot
-// does: the Bot was deleted, forgotten or moved to another conversation after
-// its command, and the notice must not guess one. It reads each Bot row and
-// its memory frontier once, page by page, and holds no lock while reading.
-func (h *Host) BrowserOwnerBot(ctx context.Context, owner string) (BrowserOwnerBot, bool, error) {
-	if len(owner) <= len(BrowserOwnerPrefix) || owner[:len(BrowserOwnerPrefix)] != BrowserOwnerPrefix {
-		return BrowserOwnerBot{}, false, nil
-	}
+// BrowserChoiceOwners resolves candidate persisted owners using one Bot registry
+// walk. A missing store cannot prove that an owner has gone away.
+func (h *Host) BrowserChoiceOwners(ctx context.Context, owners []string) (map[string]BrowserOwnerBot, error) {
 	h.mu.Lock()
 	st := h.store
 	h.mu.Unlock()
 	if st == nil {
-		return BrowserOwnerBot{}, false, nil
+		return nil, errors.New("Bot store unavailable")
 	}
+	pending := make(map[string]bool, len(owners))
+	for _, owner := range owners {
+		pending[owner] = true
+	}
+	found := make(map[string]BrowserOwnerBot, len(owners))
 	query := pa.ListBots{MachineID: h.o.MachineID, PageSize: pa.MaxPageRows}
-	for {
+	for len(pending) != 0 {
 		page, err := st.List(ctx, query)
 		if err != nil {
-			return BrowserOwnerBot{}, false, err
+			return nil, err
 		}
 		for _, item := range page.Items {
 			bot := item.Bot
@@ -119,18 +119,24 @@ func (h *Host) BrowserOwnerBot(ctx context.Context, owner string) (BrowserOwnerB
 			}
 			memory, err := st.Current(ctx, bot.Key)
 			if err != nil {
-				return BrowserOwnerBot{}, false, err
+				return nil, err
 			}
 			if memory.ForgottenThrough < 0 {
 				continue
 			}
-			if BrowserOwner(pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID}, memory.ForgottenThrough) == owner {
-				return BrowserOwnerBot{Key: bot.Key, ConversationID: bot.ConversationID, Name: bot.Name}, true, nil
+			owner := BrowserOwner(pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID}, memory.ForgottenThrough)
+			if pending[owner] {
+				found[owner] = BrowserOwnerBot{Key: bot.Key, ConversationID: bot.ConversationID, Name: bot.Name}
+				delete(pending, owner)
+				if len(pending) == 0 {
+					break
+				}
 			}
 		}
 		if page.NextCursor == "" {
-			return BrowserOwnerBot{}, false, nil
+			break
 		}
 		query.Cursor = page.NextCursor
 	}
+	return found, nil
 }

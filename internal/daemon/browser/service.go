@@ -25,20 +25,24 @@ type BrokerPort interface {
 
 // Runtime supplies the Session and Bot authorities used by browser requests.
 type Runtime struct {
-	Store     *store.Store
-	Broker    BrokerPort
-	BotTarget func(context.Context, string, string, bool) (projectassistanthost.BrowserTarget, error)
-	OwnerBot  func(context.Context, string) (projectassistanthost.BrowserOwnerBot, bool, error)
+	BotChoiceOwners func(context.Context, []string) (map[string]projectassistanthost.BrowserOwnerBot, error)
+	ReadSessions    func(context.Context) session.Inventory
+	Store           *store.Store
+	Broker          BrokerPort
+	BotTarget       func(context.Context, string, string, bool) (projectassistanthost.BrowserTarget, error)
+	OwnerBot        func(context.Context, string) (projectassistanthost.BrowserOwnerBot, bool, error)
 }
 
 // Service owns the browser profiles and their HTTP handlers.
 type Service struct {
-	store     *store.Store
-	cfg       config.Config
-	settings  *nextconfig.File
-	broker    BrokerPort
-	botTarget func(context.Context, string, string, bool) (projectassistanthost.BrowserTarget, error)
-	ownerBot  func(context.Context, string) (projectassistanthost.BrowserOwnerBot, bool, error)
+	botChoiceOwners func(context.Context, []string) (map[string]projectassistanthost.BrowserOwnerBot, error)
+	readSessions    func(context.Context) session.Inventory
+	store           *store.Store
+	cfg             config.Config
+	settings        *nextconfig.File
+	broker          BrokerPort
+	botTarget       func(context.Context, string, string, bool) (projectassistanthost.BrowserTarget, error)
+	ownerBot        func(context.Context, string) (projectassistanthost.BrowserOwnerBot, bool, error)
 
 	browserMu       sync.Mutex
 	browserProfiles *browserbridge.Profiles
@@ -57,6 +61,8 @@ func New(cfg config.Config) *Service {
 // BindRuntime attaches live authorities before the daemon serves requests.
 func (s *Service) BindRuntime(runtime Runtime) {
 	s.broker = runtime.Broker
+	s.readSessions = runtime.ReadSessions
+	s.botChoiceOwners = runtime.BotChoiceOwners
 	s.store = runtime.Store
 	s.botTarget = runtime.BotTarget
 	s.ownerBot = runtime.OwnerBot

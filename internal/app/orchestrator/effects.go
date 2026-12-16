@@ -227,7 +227,11 @@ func (b *Broker) runCloseChild(ctx context.Context, e ledger.Effect) outboxsvc.R
 		}
 	}
 	if c.Backend == "owned" {
-		return b.Dispatch.RunCloseOwnedChild(ctx, e, c)
+		result := b.Dispatch.RunCloseOwnedChild(ctx, e, c)
+		if result.State == ledger.EffectDone && result.Outcome == "closed" {
+			b.forgetClosedChildBrowser(ctx, e.Subject, c)
+		}
+		return result
 	}
 	if c.WorkConversation != "" {
 		target, ok := b.Host.SessionByTerminal(ctx, c.Pane)
@@ -280,6 +284,9 @@ func (b *Broker) runCloseChild(ctx context.Context, e ledger.Effect) outboxsvc.R
 			res.State = ledger.EffectUnknown
 		}
 	}
+	if closed && err == nil {
+		b.forgetClosedChildBrowser(ctx, e.Subject, c)
+	}
 	payload, _ := json.Marshal(body)
 	res.Events = []ledger.Event{{Kind: "task.child.closed", Subject: e.Subject, Payload: payload}}
 	return res
@@ -292,3 +299,14 @@ var (
 	heldReasonLanguage = outboxsvc.HeldReasonLanguage
 	heldReason         = outboxsvc.HeldReason
 )
+
+func (b *Broker) forgetClosedChildBrowser(ctx context.Context, task string, c brokerstate.CloseChildEffect) {
+	if b.ForgetClosedBrowserSession == nil {
+		return
+	}
+	row, _, err := b.Ledger.Record(ctx, task)
+	if err == nil && row.ChildTerminalID == c.Pane && row.ChildConversationID != "" &&
+		(c.WorkConversation == "" || c.WorkConversation == row.ChildConversationID) {
+		b.ForgetClosedBrowserSession(row.ChildConversationID)
+	}
+}

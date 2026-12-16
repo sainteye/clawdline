@@ -110,7 +110,7 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 	if !errors.As(err, &typed) || typed.Code != string(browserbridge.Disabled) {
 		t.Fatalf("a disabled browser by name: %v", err)
 	}
-	status, err := access.Status(t.Context(), owner)
+	status, err := access.Status(t.Context(), owner, false)
 	if err != nil || status.Mode != "isolated" || len(status.Tabs) != 1 || status.Tabs[0].Tab != 41 {
 		t.Fatalf("status = %+v %v", status, err)
 	}
