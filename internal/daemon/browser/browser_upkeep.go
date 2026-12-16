@@ -2,8 +2,10 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 
 	"syscall"
@@ -45,6 +47,7 @@ func (s *Service) StartBrowserUpkeep(ctx context.Context) {
 	s.pruneBrowserFiles(time.Now())
 	lastFilePrune := time.Now()
 	go func() {
+		s.refreshBrowserTabs(ctx)
 		tick := time.NewTicker(browserUpkeepTick)
 		defer tick.Stop()
 		for {
@@ -52,7 +55,7 @@ func (s *Service) StartBrowserUpkeep(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				s.Profiles().RefreshOpenTabs(ctx)
+				s.refreshBrowserTabs(ctx)
 				browserlaunch.ReapOrphanedTestBrowsers()
 				now := time.Now()
 				if now.Sub(lastFilePrune) >= time.Hour {
@@ -63,6 +66,21 @@ func (s *Service) StartBrowserUpkeep(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+func (s *Service) refreshBrowserTabs(ctx context.Context) {
+	profiles := s.Profiles()
+	if s.cfg.Dir != "" && (runtime.GOOS == "darwin" || runtime.GOOS == "linux") {
+		lock := filepath.Join(browserlaunch.ProfileDir(s.cfg.Dir), "SingletonLock")
+		if _, err := os.Lstat(lock); errors.Is(err, os.ErrNotExist) {
+			if bridge, err := profiles.Channel(browserpolicy.Isolated); err == nil {
+				if err := bridge.ForgetInactiveTabs(); err != nil {
+					log.Printf("browser: could not forget tabs from exited test Chrome: %v", err)
+				}
+			}
+		}
+	}
+	profiles.RefreshOpenTabs(ctx)
 }
 
 func (s *Service) pruneBrowserFiles(now time.Time) {
