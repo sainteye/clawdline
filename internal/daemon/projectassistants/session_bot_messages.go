@@ -119,7 +119,7 @@ func (s *botHTTP) sessionBotMessages(w http.ResponseWriter, r *http.Request) {
 		label = sender.ID
 	}
 	receipt, err := host.SendSessionMessage(ctx, project, body.Bot, key, app.SessionMessage{
-		ConversationID: sender.ConversationID, Assistant: string(sender.Assistant), Label: label, Text: body.Text,
+		ConversationID: sender.ConversationID, TerminalID: sender.ID, Assistant: string(sender.Assistant), Label: label, Text: body.Text,
 	})
 	if err != nil {
 		paWriteHTTPFailure(w, err)

@@ -1122,6 +1122,10 @@
         },
         "work": {
           "$ref": "#/$defs/ProjectAssistantWorkEvent"
+        },
+        "relay_sender": {
+          "$ref": "#/$defs/ProjectAssistantSessionRelay",
+          "description": "The live Session that sent this message to the Bot. text holds only that Session's words; the Bot receives the attribution separately. Absent on relayed messages written before this field existed, whose text still starts with the attribution."
         }
       },
       "required": [
@@ -1133,6 +1137,28 @@
         "text",
         "quote_message_id",
         "at"
+      ]
+    },
+    "ProjectAssistantSessionRelay": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The sender of a Session-to-Bot message, as the machine's Session inventory named it when the message was accepted. terminal_id and conversation_id open that Session.",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "assistant": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
       ]
     },
     "ProjectAssistantPermissionOption": {

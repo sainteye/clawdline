@@ -243,6 +243,9 @@ func paWireMessage(value pa.Message) (contract.ProjectAssistantMessage, error) {
 	out.PeerExchangeID = value.PeerExchangeID
 	out.Notice = paWireNotice(value.Notice)
 	out.Work = paWireWorkEvent(value.Work)
+	if r := value.RelaySender; r != nil {
+		out.RelaySender = &contract.ProjectAssistantSessionRelay{Label: r.Label, Assistant: r.Assistant, ConversationID: r.ConversationID, TerminalID: r.TerminalID}
+	}
 	if d := value.DecisionReply; d != nil {
 		out.DecisionReply = &contract.ProjectAssistantDecisionReply{OfferID: d.OfferID, Question: d.Question, Answer: d.Answer, SourceBotID: d.SourceBotID}
 	}

@@ -43,7 +43,8 @@ func TestSessionBotMessagesUseTheBotsChatAndReceipt(t *testing.T) {
 		return paServerProvider{open: func(context.Context, app.OpenRequest) (app.ProviderSession, error) {
 			return &fallbackHTTPSession{send: func(q app.PromptRequest) (app.PendingPrompt, error) {
 				sends.Add(1)
-				if !strings.Contains(q.Text, `Message from Session "Synthetic review"`) ||
+				if !strings.Contains(q.Text, `Message from Session "Synthetic review" (claude)`) ||
+					!strings.Contains(q.Text, "carries no new user authorization") ||
 					!strings.Contains(q.Text, "The old branch was superseded.\nKeep the current branch.") {
 					t.Errorf("wrong attributed prompt: %q", q.Text)
 				}
@@ -148,6 +149,18 @@ func TestSessionBotMessagesUseTheBotsChatAndReceipt(t *testing.T) {
 	if sends.Load() != 1 || x.Turns[0].ID != receipt.TurnID || pa.DirectUserTurn(x.Turns[0]) ||
 		len(x.Messages) != 2 || x.Messages[0].Kind != pa.NoticeMessage || x.Messages[1].Kind != pa.AssistantMessage {
 		t.Fatalf("expected one attributed Bot turn and reply, got %d sends, %d turns and %d messages", sends.Load(), len(x.Turns), len(x.Messages))
+	}
+	// The chat keeps the Session's own words; the sender is a record beside
+	// them, which the wire carries for the console to draw and link.
+	relayed := x.Messages[0]
+	want := pa.SessionRelay{Label: "Synthetic review", Assistant: "claude", ConversationID: "synthetic-sender", TerminalID: "%8"}
+	if relayed.Text != "The old branch was superseded.\nKeep the current branch." || relayed.RelaySender == nil || *relayed.RelaySender != want {
+		t.Fatalf("relayed message text %q, sender %+v", relayed.Text, relayed.RelaySender)
+	}
+	wire, err := paWireMessage(relayed)
+	if err != nil || wire.RelaySender == nil || wire.RelaySender.Label != want.Label || wire.RelaySender.TerminalID != want.TerminalID ||
+		wire.RelaySender.ConversationID != want.ConversationID || wire.RelaySender.Assistant != want.Assistant {
+		t.Fatalf("wire sender %+v, %v", wire.RelaySender, err)
 	}
 }
 

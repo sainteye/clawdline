@@ -124,7 +124,7 @@ func promptQuoteText(export Export, message pa.Message, fence pa.Fence) (*Prompt
 		}
 		return &PromptQuote{MessageID: message.ID, Text: text}, nil
 	}
-	text := message.Text
+	text := pa.PromptText(message)
 	if text == "" {
 		for i, file := range message.Files {
 			if i > 0 {

@@ -32,8 +32,10 @@ type Submission struct {
 	// resume prompt after a restart; it is shown as a notice, not as the
 	// person's words.
 	Notice bool
-	// SessionRelay waits behind any unresolved turn without acknowledging it.
-	SessionRelay bool
+	// SessionRelay names the live Session that sent the message. It waits
+	// behind any unresolved turn without acknowledging it, and the message
+	// records the sender apart from its text.
+	SessionRelay *pa.SessionRelay
 	// RestartSource is the original turn this host-only notice continues.
 	RestartSource string
 	LeadCall      bool

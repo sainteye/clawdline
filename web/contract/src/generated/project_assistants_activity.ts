@@ -2,7 +2,7 @@
 
 import type { SessionReportClose } from "./common.ts"
 import type { BrokerSpawnFailureReason } from "./orchestrator.ts"
-import type { ProjectAssistantActiveModel, ProjectAssistantAgent, ProjectAssistantAppearance, ProjectAssistantAttachment, ProjectAssistantBot, ProjectAssistantBotKey, ProjectAssistantBotSummary, ProjectAssistantCommand, ProjectAssistantContextUsage, ProjectAssistantConversation, ProjectAssistantEffectState, ProjectAssistantEngineLimit, ProjectAssistantExchange, ProjectAssistantFailure, ProjectAssistantFence, ProjectAssistantHandoffRef, ProjectAssistantInputFile, ProjectAssistantInstructions, ProjectAssistantMemoryRevision, ProjectAssistantNoticeRef, ProjectAssistantPermissionOffer, ProjectAssistantPermissionState, ProjectAssistantProjectScope, ProjectAssistantSourceStatus } from "./project_assistants_core.ts"
+import type { ProjectAssistantActiveModel, ProjectAssistantAgent, ProjectAssistantAppearance, ProjectAssistantAttachment, ProjectAssistantBot, ProjectAssistantBotKey, ProjectAssistantBotSummary, ProjectAssistantCommand, ProjectAssistantContextUsage, ProjectAssistantConversation, ProjectAssistantEffectState, ProjectAssistantEngineLimit, ProjectAssistantExchange, ProjectAssistantFailure, ProjectAssistantFence, ProjectAssistantHandoffRef, ProjectAssistantInputFile, ProjectAssistantInstructions, ProjectAssistantMemoryRevision, ProjectAssistantNoticeRef, ProjectAssistantPermissionOffer, ProjectAssistantPermissionState, ProjectAssistantProjectScope, ProjectAssistantSessionRelay, ProjectAssistantSourceStatus } from "./project_assistants_core.ts"
 
 export interface ProjectAssistantAttemptFact {
   agent: ProjectAssistantAgent
@@ -351,6 +351,14 @@ export interface ProjectAssistantMessage {
   peer_exchange_id?: string
   quote_message_id: string
   reactions?: ProjectAssistantReactionActor[]
+
+  /**
+   * The live Session that sent this message to the Bot. text holds only that
+   * Session's words; the Bot receives the attribution separately. Absent on relayed
+   * messages written before this field existed, whose text still starts with the
+   * attribution.
+   */
+  relay_sender?: ProjectAssistantSessionRelay
   seq: number
   text: string
   turn_id: string

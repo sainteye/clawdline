@@ -1762,6 +1762,18 @@ export interface ProjectAssistantSecretHandoffSubmission {
 }
 
 /**
+ * The sender of a Session-to-Bot message, as the machine's Session inventory named
+ * it when the message was accepted. terminal_id and conversation_id open that
+ * Session.
+ */
+export interface ProjectAssistantSessionRelay {
+  assistant?: string
+  conversation_id?: string
+  label: string
+  terminal_id?: string
+}
+
+/**
  * Codync outline vocabulary. Global entry is always blob/#e39567; it never
  * identifies the selected Bot.
  */
