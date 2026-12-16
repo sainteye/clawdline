@@ -1,3 +1,4 @@
+import { BrowserTabLimitSetting } from "./BrowserTabLimitSetting.js"
 import { BrowserPolicyRows } from "./BrowserPolicyRows.js"
 import type { SessionRow } from "@clawdline/contract"
 import { useEffect, useRef, useState, type ReactNode } from "react"
@@ -140,7 +141,7 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
   const [auditOpen, setAuditOpen] = useState(false)
   const [readError, setReadError] = useState("")
   const [said, setSaid] = useState("")
-  const [busy, setBusy] = useState<SettingKey | "policy" | "stop" | null>(null)
+  const [busy, setBusy] = useState<SettingKey | "limit" | "policy" | "stop" | null>(null)
   const [retry, setRetry] = useState(0)
   const [conversation, setConversation] = useState("")
   const [site, setSite] = useState("")
@@ -181,29 +182,18 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
     if (auditRead.data) setKnown((before) => withKnown(before, auditRead.data?.rows))
   }, [auditRead.data])
 
-  const save = async (key: SettingKey) => {
-    if (!settings || busy) return
+  const saveChromeChange = async (change: Partial<ChromeSettings>, key: SettingKey | "policy" | "limit") => {
+    if (!settings || busy) return false
     const started = ++generation.current
     setBusy(key); setSaid("")
     try {
-      const saved = await writeChromeSettings({ [key]: !settings[key] })
-      if (started === generation.current) { setSettings(saved); setSaid(nextWord("browserSettingsSaved")) }
+      const saved = await writeChromeSettings(change)
+      if (started !== generation.current) return false
+      setSettings(saved); setSaid(nextWord("browserSettingsSaved"))
+      return true
     } catch (error) {
       if (started === generation.current) setSaid(failed("browserSettingsSaveFailed", error))
-    } finally {
-      if (started === generation.current) setBusy(null)
-    }
-  }
-
-  const savePolicy = async (browser_policy: BrowserPolicy) => {
-    if (!settings || busy) return
-    const started = ++generation.current
-    setBusy("policy"); setSaid("")
-    try {
-      const saved = await writeChromeSettings({ browser_policy })
-      if (started === generation.current) { setSettings(saved); setSaid(nextWord("browserSettingsSaved")) }
-    } catch (error) {
-      if (started === generation.current) setSaid(failed("browserSettingsSaveFailed", error))
+      return false
     } finally { if (started === generation.current) setBusy(null) }
   }
 
@@ -245,7 +235,10 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
   return <div className="block settings-workflow settings-browser" id="settings-browser" aria-busy={busy !== null}>
     <b>{nextWord("browserSettingsTitle")}</b>
     <p className="say">{nextWord("browserSettingsIntro")}</p>
-    <BrowserPolicyRows policy={policy} profiles={status?.profiles} wanted={status?.extension_version} busy={busy !== null} supported={!!settings?.browser_policy} onChange={value => void savePolicy(value)} />
+    <BrowserPolicyRows policy={policy} profiles={status?.profiles} wanted={status?.extension_version} busy={busy !== null} supported={!!settings?.browser_policy} onChange={value => void saveChromeChange({ browser_policy: value }, "policy")} />
+
+    <BrowserTabLimitSetting limit={settings?.browser_open_tab_limit} busy={busy !== null}
+      onSave={value => saveChromeChange({ browser_open_tab_limit: value }, "limit")} />
 
     {switches.map(({ key, title, help }) => {
       const id = "browser-setting-" + key
@@ -259,7 +252,7 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
           <Switch labelledBy={id + "-title"} describedBy={id + "-help"} id={id}
             on={settings?.[key] === true} disabled={!available || busy !== null}
             stateText={settings ? nextWord(settings[key] ? "browserSettingsOn" : "browserSettingsOff") : nextWord("browserSettingsLoading")}
-            onToggle={() => void save(key)} />
+            onToggle={() => void saveChromeChange({ [key]: !settings?.[key] }, key)} />
         </div>
       </div>
     })}

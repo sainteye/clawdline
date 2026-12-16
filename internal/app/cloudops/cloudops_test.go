@@ -1131,9 +1131,9 @@ func TestEveryOperationIsAnsweredAsItself(t *testing.T) {
 		session: machine, name: "read:req-chrome-settings", method: "GET", path: "/v1/browser/settings",
 	}, {
 		word:    "chrome-settings-update",
-		body:    map[string]any{"type": "chrome-settings-update", "session": machine, "request": "req-chrome-settings-write", "changes": map[string]any{"browser_enabled": true}},
+		body:    map[string]any{"type": "chrome-settings-update", "session": machine, "request": "req-chrome-settings-write", "changes": map[string]any{"browser_open_tab_limit": 8}},
 		session: machine, name: "action:req-chrome-settings-write", method: "POST", path: "/v1/browser/settings",
-		body2: `{"browser_enabled":true}`,
+		body2: `{"browser_open_tab_limit":8}`,
 	}, {
 		word:    "chrome-stop",
 		body:    map[string]any{"type": "chrome-stop", "session": machine, "request": "req-chrome-stop", "stopped": true},

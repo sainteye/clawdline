@@ -17,6 +17,9 @@ import (
 const TabsFile = "browser-tabs.json"
 
 type tabsState struct {
+	SentOpens map[string]string    `json:"sent_opens,omitempty"`
+	Unclaimed map[int]string       `json:"unclaimed,omitempty"`
+	Explicit  map[int]bool         `json:"explicit,omitempty"`
 	Mode      string               `json:"mode,omitempty"`
 	Closing   map[int]string       `json:"closing,omitempty"`
 	Uploading map[int]string       `json:"uploading,omitempty"`
@@ -36,7 +39,7 @@ func (b *Bridge) saveTabs() (err error) {
 	if b.tabsPath == "" {
 		return nil
 	}
-	st := tabsState{Mode: b.mode, Closing: b.closing, Uploading: b.uploadSent, Scoped: b.scopedTabs, Shared: b.sharedTabs, Stopped: b.stopped, Owner: map[string]string{}, Current: b.current, Person: []int{}, Muted: []string{}}
+	st := tabsState{SentOpens: b.opens.sent, Unclaimed: b.opens.unclaimed, Explicit: b.explicitTabs, Mode: b.mode, Closing: b.closing, Uploading: b.uploadSent, Scoped: b.scopedTabs, Shared: b.sharedTabs, Stopped: b.stopped, Owner: map[string]string{}, Current: b.current, Person: []int{}, Muted: []string{}}
 	for t, c := range b.owner {
 		st.Owner[strconv.Itoa(t)] = c
 	}
@@ -97,6 +100,12 @@ func (b *Bridge) loadTabs(path string) (err error) {
 		}
 		b.scopedTabs[id] = tab
 	}
+	for id, owner := range st.SentOpens {
+		if id == "" || owner == "" {
+			return StateWriteFailed
+		}
+		b.opens.sent[id], b.opens.pending[id] = owner, owner
+	}
 	b.stopped = st.Stopped
 	if st.Mode == "user_chrome" {
 		b.mode = st.Mode
@@ -109,6 +118,16 @@ func (b *Bridge) loadTabs(path string) (err error) {
 	for k, c := range st.Owner {
 		if t, err := strconv.Atoi(k); err == nil && t > 0 && c != "" {
 			b.owner[t] = c
+		}
+	}
+	for tab, owner := range st.Unclaimed {
+		if tab > 0 && owner != "" && b.owner[tab] == "" {
+			b.opens.unclaimed[tab] = owner
+		}
+	}
+	for tab, explicit := range st.Explicit {
+		if explicit && b.owner[tab] != "" {
+			b.explicitTabs[tab] = true
 		}
 	}
 	for tab, anchor := range st.Shared {
@@ -153,6 +172,8 @@ func (b *Bridge) forgetLocked(tab int) {
 	delete(b.closing, tab)
 	c, anchor := b.owner[tab], b.sharedTabs[tab]
 	delete(b.owner, tab)
+	delete(b.explicitTabs, tab)
+	delete(b.opens.unclaimed, tab)
 	delete(b.sharedTabs, tab)
 	delete(b.person, tab)
 	delete(b.controlEpoch, tab)
@@ -201,11 +222,12 @@ func (b *Bridge) ForgetAll() {
 	for tab := range b.person {
 		b.forgetLocked(tab)
 	}
+	clear(b.opens.unclaimed)
 	b.saveTabs()
 }
 
-// ForgetClosedTabs asks the extension which tabs its agent window still
-// has and forgets every remembered tab that is gone, takeovers included. A
+// ForgetClosedTabs asks Chrome which tracked tab IDs still exist and forgets
+// the ones that are gone, takeovers included. A
 // Chrome that was restarted leaves its old tabs in the saved state; without
 // this, a takeover of a tab that no longer exists kept the test Chrome from
 // ever counting as quiet (2026-11-15). A refused or unanswered listing
@@ -220,7 +242,43 @@ func (b *Bridge) ForgetClosedTabs(ctx context.Context) error {
 		b.mu.Unlock()
 		return QueueFull
 	}
+	checked := map[int]string{}
+	anchors := map[int]int{}
+	for tab, owner := range b.owner {
+		checked[tab], anchors[tab] = owner, b.sharedTabs[tab]
+	}
+	for tab := range b.person {
+		checked[tab], anchors[tab] = b.owner[tab], b.sharedTabs[tab]
+	}
+	for tab := range b.opens.unclaimed {
+		checked[tab], anchors[tab] = "", 0
+	}
+	opens := map[string]bool{}
+	if b.host.OpenInventory == "1" {
+		for id := range b.opens.sent {
+			if b.waiting[id] == nil {
+				opens[id] = false
+			}
+		}
+		for id, attempt := range b.scopedTabs {
+			if attempt.Tab == 0 && b.waiting[id] == nil {
+				opens[id] = true
+			}
+		}
+	}
+	if len(checked) == 0 && len(opens) == 0 {
+		b.mu.Unlock()
+		return nil
+	}
 	c := Command{ID: newID(), Op: "tabs"}
+	if b.host.TabGroups == "1" {
+		c.Op = "owned_tabs"
+		c.Args, _ = json.Marshal(anchors)
+	}
+	if len(opens) != 0 {
+		c.Op = "inspect_tabs"
+		c.Args, _ = json.Marshal(map[string]any{"tabs": anchors, "opens": opens})
+	}
 	ch := make(chan Result, 1)
 	b.waiting[c.ID] = ch
 	b.queue = append(b.queue, c)
@@ -244,11 +302,12 @@ func (b *Bridge) ForgetClosedTabs(ctx context.Context) error {
 		return Refusal(res.Error)
 	}
 	var listed struct {
-		Tabs []struct {
+		Opens map[string]int `json:"opens"`
+		Tabs  []struct {
 			Tab int `json:"tab"`
 		} `json:"tabs"`
 	}
-	if json.Unmarshal(res.Value, &listed) != nil {
+	if json.Unmarshal(res.Value, &listed) != nil || listed.Tabs == nil {
 		return BadRequest
 	}
 	live := map[int]bool{}
@@ -256,15 +315,29 @@ func (b *Bridge) ForgetClosedTabs(ctx context.Context) error {
 		live[t.Tab] = true
 	}
 	changed := false
-	for tab := range b.owner {
-		if !live[tab] && b.closing[tab] == "" {
+	for tab, owner := range checked {
+		if !live[tab] && b.owner[tab] == owner && b.closing[tab] == "" {
 			b.forgetLocked(tab)
 			changed = true
 		}
 	}
-	for tab := range b.person {
-		if !live[tab] && b.closing[tab] == "" {
-			b.forgetLocked(tab)
+	if b.reconcileOpenAttemptsLocked(opens, listed.Opens) {
+		changed = true
+	}
+	if changed {
+		return b.saveTabs()
+	}
+	return nil
+}
+
+// Only a tab already bound to the same owner and profile inherits a legacy grant.
+func (b *Bridge) migrateTabGrants(choices map[string]SessionBrowser) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	changed := false
+	for tab, owner := range b.owner {
+		if choice := choices[owner]; choice.Explicit && choice.Mode == b.mode && !b.explicitTabs[tab] {
+			b.explicitTabs[tab] = true
 			changed = true
 		}
 	}

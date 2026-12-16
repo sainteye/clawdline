@@ -25,7 +25,7 @@ func TestBrowserSettingsAreTwoSwitchesOffByDefault(t *testing.T) {
 		return answer.Code, got
 	}
 	code, got := send(f.send, "GET", "")
-	if code != 200 || got["browser_enabled"] != false || got["browser_notify_new_site"] != false || len(got) != 4 || got["browser_mode"] != "native" {
+	if code != 200 || got["browser_enabled"] != false || got["browser_notify_new_site"] != false || len(got) != 5 || got["browser_mode"] != "native" {
 		t.Fatalf("a new machine: %d %v", code, got)
 	}
 	probe, cancelProbe := context.WithCancel(t.Context())
@@ -59,6 +59,35 @@ func TestBrowserSettingsAreTwoSwitchesOffByDefault(t *testing.T) {
 	if answer.Code != 403 || !s.browserSetting("browser_enabled") {
 		t.Fatalf("the machine token wrote the switch: %d %s", answer.Code, answer.Body)
 	}
+}
+
+func TestBrowserTabLimitSettingsRoundTrip(t *testing.T) {
+	s := newTestBrowser(t)
+	f := newBrowserFixture(t, s)
+	check := func(token, method, body string, code int, want int) {
+		t.Helper()
+		answer := (call{method: method, path: "/v1/browser/settings", body: body,
+			headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json", actorHeader: actorDevice}}).do(f.h)
+		if answer.Code != code {
+			t.Fatalf("%s %s: %d %s, want %d", method, body, answer.Code, answer.Body, code)
+		}
+		if code == http.StatusOK {
+			var got struct {
+				Limit int `json:"browser_open_tab_limit"`
+			}
+			if err := json.Unmarshal(answer.Body.Bytes(), &got); err != nil || got.Limit != want {
+				t.Fatalf("%s: %s, want limit %d", method, answer.Body, want)
+			}
+		}
+	}
+	check(f.read, "GET", "", 200, 16)
+	check(f.send, "POST", `{"browser_open_tab_limit":6}`, 200, 6)
+	check(f.read, "GET", "", 200, 6)
+	check(f.read, "POST", `{"browser_open_tab_limit":7}`, 403, 0)
+	for _, invalid := range []string{"0", "-1", "1.5", "null", `"6"`} {
+		check(f.send, "POST", `{"browser_open_tab_limit":`+invalid+`}`, 400, 0)
+	}
+	check(f.read, "GET", "", 200, 6)
 }
 
 func TestTheBrowserAuditFiltersBySiteAndTime(t *testing.T) {

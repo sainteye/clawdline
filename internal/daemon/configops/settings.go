@@ -42,7 +42,7 @@ var browserSettings = map[string]bool{
 	"claude_auto_compact_window": true, "iterm_scan": true, "iterm_integration": true, "session_auto_discovery": true, "gemini_step_explanations": true, "session_todo_auto_take": true, "grok_full_permission": true, "codex_permission_mode": true, "warm_shells": true, "bot_decision_items": true,
 	"setup_mode": true, "setup_completed_at": true, "setup_app_device": true, "setup_skipped": true,
 	// The browser setup guide (web/console/src/session/BrowserSetup.tsx).
-	"browser_policy": true, "browser_mode": true, "browser_enabled": true, "browser_notify_new_site": true,
+	"browser_policy": true, "browser_mode": true, "browser_enabled": true, "browser_notify_new_site": true, "browser_open_tab_limit": true,
 }
 
 // settingsRoute reads or changes this app's settings file.

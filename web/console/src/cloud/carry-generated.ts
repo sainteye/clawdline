@@ -53,8 +53,7 @@ export const CARRIED = {
   // The Browser block's selected mode, its legacy enabled projection, and the
   // new-site notification.
   "chrome-settings": "GET /v1/browser/settings",
-  // Change the browser mode or notification setting, and no other machine
-  // setting.
+  // Change browser priority, notifications, or the concurrent tab limit.
   "chrome-settings-update": "POST /v1/browser/settings",
   // The browser setup guide (`session/BrowserSetup.tsx`): whether a Chromium
   // was found, its profile, and whether the extension is connected.

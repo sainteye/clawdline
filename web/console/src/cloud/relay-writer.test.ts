@@ -155,6 +155,7 @@ class FakeClient implements CloudWriteClient {
     const args: unknown[] = [machine, word, body, kind]
     if (timeoutMs !== undefined) args.push(timeoutMs)
     return this.act("_machineRequest", args,
+      word === "chrome-settings" ? this.machineAnswer ?? { ok: true } :
       word === "schedule-run" ? { ok: true, task_id: "t-1" } :
       word === "intents" ? { draft: { place_id: "p1", kind: "work", title: "Voice draft" }, ms: 7 } :
       word === "documents" ? { documents: [{ scope: "project", path: "demo.md", bytes: 7, modified: 1 }] } :
@@ -3779,6 +3780,22 @@ test("preparing the current extension carries only an explicit press and returns
   assert.equal((await reader.fetch("/v1/browser/prepare?directory=other", post({}))).status, 501)
   assert.equal((await reader.fetch("/v1/browser/prepare", post({ directory: "other" }))).status, 501)
   assert.equal(client.calls.length, count, "unsupported path/body never reaches the machine")
+})
+
+test("browser tab limit can be read and updated through Cloud", async () => {
+  const client = new FakeClient()
+  const { reader } = seam(client)
+  client.machineAnswer = { browser_open_tab_limit: 16 }
+  const read = await reader.fetch("/v1/browser/settings")
+  assert.equal(read.status, 200)
+  assert.deepEqual(await json(read), { browser_open_tab_limit: 16 })
+  assert.deepEqual(client.calls.pop()?.slice(0, 5), ["_machineRequest", "mac-a", "chrome-settings", {}, "read"])
+  client.machineAnswer = { browser_open_tab_limit: 8 }
+  const change = { browser_open_tab_limit: 8 }
+  const write = await reader.fetch("/v1/browser/settings", post(change, { "Idempotency-Key": "browser-tab-limit-1" }))
+  assert.equal(write.status, 200)
+  assert.deepEqual(await json(write), change)
+  assert.deepEqual(client.calls.pop(), ["_machineRequestAs", "browser-tab-limit-1", "mac-a", "chrome-settings-update", { changes: change }, "action"])
 })
 
 test("browser policy carries independent switches and profile-scoped reads over Cloud", async () => {

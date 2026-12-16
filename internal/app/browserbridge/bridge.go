@@ -110,11 +110,12 @@ type Command struct {
 
 // Result is the host's answer to one command.
 type Result struct {
-	ID    string          `json:"id"`
-	OK    bool            `json:"ok"`
-	Value json.RawMessage `json:"value,omitempty"`
-	Error string          `json:"error,omitempty"`
-	Group *tabGroupChange `json:"tab_group,omitempty"`
+	OpenMissing bool            `json:"open_missing,omitempty"`
+	ID          string          `json:"id"`
+	OK          bool            `json:"ok"`
+	Value       json.RawMessage `json:"value,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	Group       *tabGroupChange `json:"tab_group,omitempty"`
 	// Facts the extension reports for the audit, never shown to the agent.
 	URL      string `json:"url,omitempty"`
 	Target   string `json:"target,omitempty"`
@@ -132,10 +133,11 @@ type Activity struct {
 
 // HostInfo is what the host says about itself when it polls.
 type HostInfo struct {
-	Mode    string `json:"mode,omitempty"`
-	Version string `json:"version"`
-	Browser string `json:"browser,omitempty"`
-	Profile string `json:"profile,omitempty"`
+	OpenInventory string `json:"open_inventory,omitempty"`
+	Mode          string `json:"mode,omitempty"`
+	Version       string `json:"version"`
+	Browser       string `json:"browser,omitempty"`
+	Profile       string `json:"profile,omitempty"`
 	// Folder is "stable" when Chrome loaded the stable extension folder,
 	// which picks up new releases at Chrome's next start, or "revision" for
 	// an older one-off folder (extension 0.4.0 or later says which).
@@ -180,10 +182,12 @@ type NewSite struct {
 
 // Bridge is safe for concurrent use.
 type Bridge struct {
-	mu       sync.Mutex
-	queue    []Command
-	waiting  map[string]chan Result
-	inflight map[string]string
+	opens        openTracking
+	explicitTabs map[int]bool
+	mu           sync.Mutex
+	queue        []Command
+	waiting      map[string]chan Result
+	inflight     map[string]string
 	// withheld marks waiting commands Poll dropped because their caller was
 	// cancelled first. It is a subset of waiting and bounded by it.
 	withheld        map[string]bool
@@ -229,6 +233,8 @@ func New(onSite func(NewSite)) *Bridge {
 		uploading:    map[string]uploadPreparation{},
 		uploadSent:   map[int]string{},
 		inflight:     map[string]string{},
+		opens:        openTracking{pending: map[string]string{}, sent: map[string]string{}, unclaimed: map[int]string{}},
+		explicitTabs: map[int]bool{},
 		withheld:     map[string]bool{},
 		mode:         "isolated",
 		closing:      map[int]string{},
@@ -287,17 +293,17 @@ func (b *Bridge) ProbeSetupHost(ctx context.Context, info HostInfo) bool {
 
 // Status is what the console and `clawdline browser status` show.
 type Status struct {
-	SessionChoicesUsed     int       `json:"session_choices_used"`
-	SessionChoicesLimit    int       `json:"session_choices_limit"`
-	SessionChoiceAvailable bool      `json:"session_choice_available"`
-	Connected              bool      `json:"connected"`
-	Host                   HostInfo  `json:"host"`
-	Stopped                bool      `json:"stopped"`
-	StateError             bool      `json:"state_error"`
-	PersonTabs             []int     `json:"person_tabs"`
-	Pending                int       `json:"pending"`
-	Tabs                   []TabInfo `json:"tabs"`
-	Muted                  []string  `json:"muted"`
+	OpenTabs         int       `json:"open_tabs"`
+	OpenTabLimit     int       `json:"open_tab_limit"`
+	OpenTabAvailable bool      `json:"open_tab_available"`
+	Connected        bool      `json:"connected"`
+	Host             HostInfo  `json:"host"`
+	Stopped          bool      `json:"stopped"`
+	StateError       bool      `json:"state_error"`
+	PersonTabs       []int     `json:"person_tabs"`
+	Pending          int       `json:"pending"`
+	Tabs             []TabInfo `json:"tabs"`
+	Muted            []string  `json:"muted"`
 }
 
 // TabInfo is one tab a Session has used: the console finds a Session's tab here.
@@ -819,7 +825,7 @@ func (b *Bridge) RecentActivity(conversation string, limit int) []Activity {
 	return out
 }
 
-func (b *Bridge) run(ctx context.Context, conversation, op string, args json.RawMessage, admitted func(), person, strict bool, lifetime context.Context, files uploadSource) (value json.RawMessage, err error) {
+func (b *Bridge) run(ctx context.Context, conversation, op string, args json.RawMessage, admitted func(), person, strict, explicit bool, lifetime context.Context, files uploadSource) (value json.RawMessage, err error) {
 	if !agentOps[op] || conversation == "" || len(args) > MaxArgBytes || (person && op != "open") || (strict && op == "tabs") || (lifetime != nil && op == "release") {
 		return nil, BadRequest
 	}
@@ -891,6 +897,9 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	ch := make(chan Result, 1)
 	b.waiting[c.ID] = ch
 	b.inflight[c.ID] = conversation
+	if op == "open" {
+		b.opens.pending[c.ID] = conversation
+	}
 	b.queue = append(b.queue, c)
 	b.signal()
 	b.mu.Unlock()
@@ -909,21 +918,15 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		res = Result{ID: c.ID, Error: string(TimedOut)}
 	}
 	b.mu.Lock()
-	delete(b.waiting, c.ID)
-	delete(b.inflight, c.ID)
-	unsent := b.withheld[c.ID]
-	delete(b.withheld, c.ID)
-	for _, queued := range b.queue {
-		if queued.ID == c.ID {
-			unsent = true
-			break
-		}
-	}
+	unsent := b.releaseAgentWaitLocked(c)
 	if op == "close" && unsent && b.closing[tab] == c.ID {
 		delete(b.closing, tab)
 		b.saveTabs()
 	}
 	b.dropQueued(c.ID)
+	if unsent || (b.opens.sent[c.ID] == "" && res.ID == c.ID && res.Error != string(TimedOut)) {
+		delete(b.opens.pending, c.ID)
+	}
 	retainUpload = !unsent && !knownUnattached(res.Error)
 	// An owned caller learns that its command never left the daemon. Once a
 	// host took it, the effect may have happened and the result stays a timeout.
@@ -931,7 +934,7 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		res = Result{ID: c.ID, Tab: tab, Error: string(Cancelled)}
 	}
 	res = b.checkAgentResultLocked(op, c, scope, res)
-	res = b.applyAgentTabResultLocked(conversation, op, c, res, person, currentAtStart)
+	res = b.applyAgentTabResultLocked(conversation, op, c, res, person, explicit, currentAtStart)
 	b.mu.Unlock()
 	if !res.OK && tab != 0 && res.Error == tabClosedMessage {
 		b.Forget(tab)
@@ -1043,6 +1046,9 @@ func (b *Bridge) Poll(ctx context.Context, info HostInfo) []Command {
 				continue
 			}
 		}
+		if !b.admitManagedOpen(c) {
+			continue
+		}
 		out = append(out, c)
 	}
 	b.queue = kept
@@ -1111,6 +1117,7 @@ func (b *Bridge) deliver(r Result) error {
 			break
 		}
 	}
+	persistErr = errors.Join(persistErr, b.settleOpenLocked(r, scoped))
 	ch := b.waiting[r.ID]
 	b.mu.Unlock()
 	if cleanup.Owner != "" {

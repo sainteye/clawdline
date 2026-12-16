@@ -180,7 +180,6 @@ func newBotTargetFixture(t *testing.T) *botTargetFixture {
 	f.convA, f.projectA = a.ConversationID, a.Project
 	f.convB, f.projectB = b.ConversationID, b.Project
 	s.BindRuntime(Runtime{Broker: broker, BotTarget: botHost.BrowserTarget,
-		BotChoiceOwners: botHost.BrowserChoiceOwners,
 		OwnerBot: func(ctx context.Context, owner string) (projectassistanthost.BrowserOwnerBot, bool, error) {
 			current, err := botHost.BrowserChoiceOwners(ctx, []string{owner})
 			bot, found := current[owner]

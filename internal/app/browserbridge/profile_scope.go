@@ -7,10 +7,7 @@ const (
 	ExtensionReloadRequired Refusal = "browser_extension_reload_required"
 	NativeTools             Refusal = "browser_native_tools"
 	SessionBusy             Refusal = "browser_session_busy"
-	SessionChoicesFull      Refusal = "browser_session_limit"
 )
-
-const SessionChoicesFullMessage = "All browser-choice slots are occupied by saved Session or Bot choices and active Bot executions. Clawdline clears choices after Sessions close and after it verifies that old Sessions or Bot conversations are gone. Reuse a Session that already has a choice, or close a finished Session and retry after cleanup."
 
 func (b *Bridge) Mode() string { b.mu.Lock(); defer b.mu.Unlock(); return b.mode }
 
@@ -44,7 +41,7 @@ func (b *Bridge) OwnerOf(tab int) string { b.mu.Lock(); defer b.mu.Unlock(); ret
 func (b *Bridge) knowsResult(id string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, ok := b.waiting[id]; ok {
+	if _, ok := b.waiting[id]; ok || b.opens.sent[id] != "" {
 		return true
 	}
 	if _, ok := b.scopedTabs[strings.TrimPrefix(id, scopedClosePrefix)]; ok {

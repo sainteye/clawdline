@@ -815,13 +815,12 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 		t.Fatalf("native host received %v for the control turn", ops)
 	}
 
-	// 3. A remembered browser never falls through to another one after a
-	// possibly executed action; naming a browser that was never set up, and a
-	// fresh Bot under a native-first policy, refuse with their typed codes.
-	// None of them reaches the host.
+	// 3. With all previous tabs closed, automatic selection follows the latest
+	// policy. Explicitly naming that unavailable Chrome and choosing native
+	// tools also produce typed replies without reaching a Chrome host.
 	userChrome := `{"order":["user_chrome","isolated","native"],"automatic":{"native":false,"isolated":false,"user_chrome":true}}`
 	for _, c := range []struct{ bot, policy, prompt, code string }{
-		{"browser-bot", userChrome, "browser-probe-remembered", "browser_disabled"},
+		{"browser-bot", userChrome, "browser-probe-remembered", "browser_setup_required"},
 		{"browser-bot", userChrome, "browser-probe-user-chrome", "browser_setup_required"},
 		{"browser-fresh", `{"order":["native","isolated","user_chrome"],"automatic":{"native":true,"isolated":true,"user_chrome":false}}`, "browser-probe-native", "browser_native_tools"},
 	} {

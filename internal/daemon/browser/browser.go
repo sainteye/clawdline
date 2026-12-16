@@ -82,7 +82,9 @@ func (s *Service) SetSettings(f *nextconfig.File, changes map[string]any) (nextc
 	if _, ok := changes["browser_enabled"]; ok {
 		return s.setBrowserPolicySettings(f, changes)
 	}
-	return f.Set(changes)
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	return s.writeSettingsLocked(f, changes)
 }
 
 func (s *Service) browserMode() string {
@@ -271,6 +273,11 @@ func (s *Service) browserCommandRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeBrowserError(w http.ResponseWriter, err error) {
+	var full *browserbridge.OpenTabsFull
+	if errors.As(err, &full) {
+		httptransport.WriteRefusal(w, http.StatusTooManyRequests, "browser_open_tab_limit", full.Error())
+		return
+	}
 	// A refused argument names its field; a missing label keeps the page's words.
 	var arg *browserbridge.ArgError
 	if errors.As(err, &arg) {
@@ -289,8 +296,6 @@ func writeBrowserError(w http.ResponseWriter, err error) {
 			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "Chrome is connected and needs a newer Clawdline extension. Follow the extension update steps in Settings, Chrome.")
 		case browserbridge.NativeTools:
 			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "Use this agent's native browser tools. If they are unavailable, consult the browser priority and automatic-selection switches before choosing another browser.")
-		case browserbridge.SessionChoicesFull:
-			httptransport.WriteRefusal(w, http.StatusTooManyRequests, string(refusal), browserbridge.SessionChoicesFullMessage)
 		case browserbridge.SessionBusy:
 			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "This Session still has a browser operation in progress. Wait for its result before choosing another browser.")
 		case browserbridge.WrongMode:
@@ -466,7 +471,7 @@ func (s *Service) browserStatusRoute(w http.ResponseWriter, r *http.Request) {
 		personOpen = s.Profiles().PersonOpenMode(conversation, policy)
 	}
 	enabled := mode != "native" && profiles[mode].Ready
-	canOpen := enabled && st.SessionChoiceAvailable && !st.Stopped && !st.StateError
+	canOpen := enabled && st.OpenTabAvailable && !st.Stopped && !st.StateError
 	reply := map[string]any{"ok": true, "mode": mode, "enabled": enabled, "can_open": canOpen, "person_open": personOpen, "extension_version": bundled, "person_navigate": true, "browser_policy": policy, "profiles": statusProfiles, "notify_new_site": s.browserSetting("browser_notify_new_site"), "status": st}
 	if target.named() {
 		// The view is published only while the same person still reaches
@@ -881,7 +886,7 @@ func (s *Service) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		changes := make(map[string]any, len(body))
 		for name, raw := range body {
-			if name != "browser_policy" && name != "browser_mode" && name != "browser_enabled" && name != "browser_notify_new_site" {
+			if name != "browser_policy" && name != "browser_mode" && name != "browser_enabled" && name != "browser_notify_new_site" && name != "browser_open_tab_limit" {
 				httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Not a browser setting key: "+name)
 				return
 			}
@@ -901,6 +906,15 @@ func (s *Service) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				changes[name] = mode
+				continue
+			}
+			if name == "browser_open_tab_limit" {
+				var limit int64
+				if json.Unmarshal(raw, &limit) != nil || limit < 1 || limit > 1<<31-1 {
+					httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_browser_open_tab_limit", "Enter a positive whole number of tabs.")
+					return
+				}
+				changes[name] = limit
 				continue
 			}
 			var on bool
@@ -933,5 +947,5 @@ func (s *Service) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
 		daemonports.WriteSettingsFailure(w, f, err)
 		return
 	}
-	httptransport.WriteJSON(w, map[string]any{"browser_policy": policy, "browser_mode": values.BrowserMode(), "browser_enabled": enabled, "browser_notify_new_site": notify})
+	httptransport.WriteJSON(w, map[string]any{"browser_policy": policy, "browser_mode": values.BrowserMode(), "browser_enabled": enabled, "browser_notify_new_site": notify, "browser_open_tab_limit": openTabLimit(values)})
 }

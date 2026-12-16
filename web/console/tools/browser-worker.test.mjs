@@ -217,6 +217,11 @@ test("a replacement worker counts an open whose Chrome reply was lost", async ()
     }},
     tabs: {
       onRemoved: listener,
+      get: async id => {
+        const tab = tabs.find(tab => tab.id === id)
+        if (!tab) throw new Error("missing tab")
+        return tab
+      },
       query: async () => [...tabs],
       create: ({url}) => {
         tabs.push({id: 47, pendingUrl: url})
@@ -235,6 +240,10 @@ test("a replacement worker counts an open whose Chrome reply was lost", async ()
   await boundary
   await assert.rejects(getRun()({...command, id:"two"}), /browser_tab_limit/)
   assert.equal(tabs.length, 1)
+  const inventory = await getRun()({op:"inspect_tabs", args:{opens:{one:false, never:false}}})
+  assert.equal(inventory.value.opens.one, 47)
+  assert.equal(inventory.value.opens.never, 0)
+
 })
 
 const browser = process.env.CLAWDLINE_BROWSER_E2E_CHROMIUM

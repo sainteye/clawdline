@@ -1528,6 +1528,10 @@
     "Note": true
   },
   {
+    "Name": "browser.open_tabs",
+    "Known": true
+  },
+  {
     "Name": "browser.pending_commands",
     "Known": true,
     "Note": true
@@ -1545,10 +1549,6 @@
     "Name": "browser.scoped_tabs",
     "Known": true,
     "Note": true
-  },
-  {
-    "Name": "browser.session_choices",
-    "Known": true
   },
   {
     "Name": "browser.shot_retention_seconds",

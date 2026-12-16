@@ -314,11 +314,11 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `browser.host_message_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.keyboard_pending_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.keyboard_pending_edits` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `browser.open_tabs` | 16 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `browser.pending_commands` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `browser.profile_state_bytes` | 65536 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.result_bytes` | 6291456 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.scoped_tabs` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
-| `browser.session_choices` | 256 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `browser.shot_retention_seconds` | 86400 | `seconds` | `expire` | `diagnostics` | — |
 | `browser.stdin_text_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.upload_preparations` | 4 | `rows` | `refuse` | `diagnostics, sender` | — |

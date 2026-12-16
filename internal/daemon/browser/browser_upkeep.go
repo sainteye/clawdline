@@ -5,16 +5,12 @@ import (
 	"log"
 	"os"
 	"runtime"
-	"strings"
 
-	"github.com/sainteye/clawdline/internal/app/browserbridge"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"syscall"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/browserlaunch"
 	"github.com/sainteye/clawdline/internal/domain/browserpolicy"
-	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // Extension upkeep (docs/browser.md, "Updating the extension"). Chrome reads
@@ -51,13 +47,12 @@ func (s *Service) StartBrowserUpkeep(ctx context.Context) {
 	go func() {
 		tick := time.NewTicker(browserUpkeepTick)
 		defer tick.Stop()
-		s.pruneSessionChoices(ctx)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				s.pruneSessionChoices(ctx)
+				s.Profiles().RefreshOpenTabs(ctx)
 				browserlaunch.ReapOrphanedTestBrowsers()
 				now := time.Now()
 				if now.Sub(lastFilePrune) >= time.Hour {
@@ -135,80 +130,4 @@ func (s *Service) relaunchStaleTestChrome(now time.Time) {
 		return
 	}
 	log.Printf("browser: relaunched the test Chrome to load extension %s (was %s)", want, st.Host.Version)
-}
-
-func (s *Service) pruneSessionChoices(ctx context.Context) {
-	if s.readSessions == nil {
-		return
-	}
-	err := s.Profiles().PruneSessionChoices(func(owners []string) map[string]bool {
-		inventory := s.readSessions(ctx)
-		if ctx.Err() != nil {
-			return nil
-		}
-		live := make(map[string]bool)
-		present := make(map[string]bool)
-		unbound := make(map[string]bool)
-		for _, row := range inventory.Sessions {
-			live[row.ConversationID] = true
-			present[row.ID] = true
-			if row.IsAssistant() && row.ConversationID == "" {
-				unbound[session.OwningSource(row)] = true
-			}
-		}
-		absent := make(map[string]bool)
-		var bots []string
-		for _, owner := range owners {
-			if strings.HasPrefix(owner, browserbridge.BotOwnerPrefix) {
-				bots = append(bots, owner)
-				continue
-			}
-			if live[owner] {
-				continue
-			}
-			if (inventory.Complete && len(unbound) == 0) || s.finishedChildGone(ctx, owner, inventory, present, unbound) {
-				absent[owner] = true
-			}
-		}
-		if len(bots) != 0 && s.botChoiceOwners != nil {
-			if current, err := s.botChoiceOwners(ctx, bots); err == nil {
-				for _, owner := range bots {
-					if _, exists := current[owner]; !exists {
-						absent[owner] = true
-					}
-				}
-			}
-		}
-		if ctx.Err() != nil {
-			return nil
-		}
-		return absent
-	})
-	if err != nil {
-		log.Printf("browser: could not prune old Session choices: %v", err)
-	}
-}
-
-// A child record names the terminal that owned the conversation. An unrelated
-// scanner outage does not invalidate a complete reading of that terminal's
-// source. Open tasks and terminals with an unbound conversation are retained.
-func (s *Service) finishedChildGone(ctx context.Context, owner string, inventory session.Inventory, present, unbound map[string]bool) bool {
-	if s.store == nil {
-		return false
-	}
-	rows, err := s.store.Tasks.Broker.BrokerTasksForWorker(ctx, owner)
-	if err != nil || len(rows) == 0 {
-		return false
-	}
-	for _, row := range rows {
-		task, err := brokerstate.Decode(row.Record)
-		if err != nil || !task.State.Terminal() || task.ChildTerminalID == "" || present[task.ChildTerminalID] {
-			return false
-		}
-		source := session.OwningSource(session.Session{Backend: session.Backend(task.ChildBackend), ID: task.ChildTerminalID})
-		if proved, _ := inventory.ProvesAbsence(source); !proved || unbound[""] || unbound[source] {
-			return false
-		}
-	}
-	return true
 }
