@@ -6147,6 +6147,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "browser.open_tabs",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 16,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/browserbridge.DefaultOpenTabLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "browser.pending_commands",
     "Class": "buffer",
     "Unit": "rows",
@@ -6223,26 +6243,6 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/app/browserbridge.MaxScopedTabs"
-    ]
-  },
-  {
-    "Register": "daemon",
-    "Name": "browser.session_choices",
-    "Class": "idempotency",
-    "Unit": "rows",
-    "Limit": 256,
-    "WarnAt": 0,
-    "AtLimit": "refuse",
-    "Deviation": "",
-    "Told": [
-      "diagnostics",
-      "sender"
-    ],
-    "EvictedBy": "daemon",
-    "Projects": false,
-    "QuietRecovery": false,
-    "Sources": [
-      "internal/app/browserbridge.MaxSessionBrowsers"
     ]
   },
   {

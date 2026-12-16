@@ -4,7 +4,7 @@ package capacity
 const (
 	BrowserUploadPreparations = "browser.upload_preparations"
 	BrowserUploadRetention    = "browser.upload_retention_seconds"
-	BrowserSessionChoices     = "browser.session_choices"
+	BrowserOpenTabs           = "browser.open_tabs"
 	BrowserProfileStateBytes  = "browser.profile_state_bytes"
 	BrowserCloseReceipts      = "browser.close_receipt_rows"
 	BrowserCloseReceiptBytes  = "browser.close_receipt_bytes"
@@ -27,8 +27,7 @@ const (
 // browserBounds is every registered row named browser.*.
 func browserBounds() []Entry {
 	return []Entry{
-		// Durable choice receipts prevent a later action from being treated as a new selection.
-		{Name: BrowserSessionChoices, Class: Idempotency, Unit: Rows, Limit: 256, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/app/browserbridge.MaxSessionBrowsers"}},
+		{Name: BrowserOpenTabs, Class: Buffer, Unit: Rows, Limit: 16, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/app/browserbridge.DefaultOpenTabLimit"}},
 		{Name: BrowserProfileStateBytes, Class: Idempotency, Unit: Bytes, Limit: 64 << 10, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/app/browserbridge.MaxProfileStateBytes"}},
 		{Name: BrowserCloseReceipts, Class: Buffer, Unit: Rows, Limit: 32, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,

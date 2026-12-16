@@ -39,7 +39,7 @@ let usualHost: { version?: string; folder?: string } | undefined = undefined
 let usualConnected = false
 let legacyStatus = false
 let connects = 0
-const initialSettings = () => ({ browser_mode:"native", browser_enabled: false, browser_notify_new_site: false, browser_policy: { order:["native","isolated","user_chrome"], automatic:{native:true,isolated:false,user_chrome:false} } })
+const initialSettings = () => ({ browser_mode:"native", browser_enabled: false, browser_notify_new_site: false, browser_open_tab_limit: 16, browser_policy: { order:["native","isolated","user_chrome"], automatic:{native:true,isolated:false,user_chrome:false} } })
 let settings = initialSettings()
 let usualReady = false
 let launches = 0
@@ -95,7 +95,7 @@ function fixture(): Server {
     if (path === "/v1/browser/settings") {
       if (req.method === "POST") {
         const b = await body(req)
-        for (const k of Object.keys(b)) if (k !== "browser_policy" && k !== "browser_notify_new_site") return json(res, 400, { error: "bad_request", detail: "Not a browser setting key: " + k })
+        for (const k of Object.keys(b)) if (k !== "browser_policy" && k !== "browser_notify_new_site" && k !== "browser_open_tab_limit") return json(res, 400, { error: "bad_request", detail: "Not a browser setting key: " + k })
         settings = { ...settings, ...b }
       }
       return json(res, 200, settings)
@@ -228,6 +228,18 @@ for (const [name, width, height, ui] of [["desktop", 1280, 900, "zh-Hant"], ["ph
       await new Promise(resolve => setTimeout(resolve, 200))
       assert.equal((await (await fetch(origin + "/__fixture/log")).json()).queries.length,0,"Settings never reads activity before opening it")
       assert.equal(await run(`document.querySelector('.browser-audit-dialog') === null`),true)
+      await until(`document.getElementById("browser-open-tab-limit")?.value === "16"`)
+      await run(`document.getElementById("browser-open-tab-limit").focus()`)
+      await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: 4, commands: ["selectAll"] }, id)
+      await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: 4 }, id)
+      await browser.send("Input.insertText", { text: "8" }, id)
+      assert.equal(await run(`document.getElementById("browser-open-tab-limit").value`), "8")
+      await until(`!document.querySelector(".browser-tab-limit-controls button").disabled`)
+      await run(`document.querySelector(".browser-tab-limit-controls button").click()`)
+      await until(`document.getElementById("browser-open-tab-limit").value === "8" && document.querySelector(".browser-tab-limit-controls button").disabled && document.getElementById("settings-browser").innerText.includes(${JSON.stringify(ui === "en" ? "Saved." : "已儲存。")})`)
+      assert.equal((await (await fetch(origin + "/__fixture/log")).json()).settings.browser_open_tab_limit, 8)
+      assert.ok(await run(`document.getElementById("browser-open-tab-limit").getBoundingClientRect().height >= 44`))
+      await shot("tab-limit", ".browser-tab-limit-controls")
       const order = () => run(`[...document.querySelectorAll('.browser-policy-list > li')].map(e => e.dataset.browser)`)
       assert.deepEqual(await order(),["native","isolated","user_chrome"])
       assert.equal(await run(`document.getElementById('browser-policy-user_chrome').disabled`),true,"unconfigured Chrome cannot be automatically enabled")

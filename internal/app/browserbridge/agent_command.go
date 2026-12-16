@@ -20,7 +20,7 @@ func (b *Bridge) Do(ctx context.Context, conversation, op string, args json.RawM
 // waiting for a host. This gives profile selection and in-flight bookkeeping
 // one order without holding the selector lock across a long poll.
 func (b *Bridge) DoWithAdmission(ctx context.Context, conversation, op string, args json.RawMessage, release func()) (json.RawMessage, error) {
-	return b.runWithAdmission(ctx, nil, conversation, op, args, false, release, uploadSource{})
+	return b.runWithAdmission(ctx, nil, conversation, op, args, false, false, release, uploadSource{})
 }
 
 // DoOwnedWithAdmission is DoWithAdmission for an owner that may act only on
@@ -31,14 +31,14 @@ func (b *Bridge) DoOwnedWithAdmission(ctx context.Context, owner, op string, arg
 }
 
 func (b *Bridge) doOwnedWithAdmission(ctx context.Context, owner, op string, args json.RawMessage, lifetime context.Context, release func()) (json.RawMessage, error) {
-	return b.runWithAdmission(ctx, lifetime, owner, op, args, true, release, uploadSource{})
+	return b.runWithAdmission(ctx, lifetime, owner, op, args, true, false, release, uploadSource{})
 }
 
-func (b *Bridge) runWithAdmission(ctx, lifetime context.Context, owner, op string, args json.RawMessage, strict bool, release func(), files uploadSource) (json.RawMessage, error) {
+func (b *Bridge) runWithAdmission(ctx, lifetime context.Context, owner, op string, args json.RawMessage, strict, explicit bool, release func(), files uploadSource) (json.RawMessage, error) {
 	var once sync.Once
 	unlock := func() { once.Do(release) }
 	defer unlock()
-	return b.run(ctx, owner, op, args, unlock, false, strict, lifetime, files)
+	return b.run(ctx, owner, op, args, unlock, false, strict, explicit, lifetime, files)
 }
 
 // PersonOpenWithAdmission opens a new tab for a Session at the person's own
@@ -64,7 +64,7 @@ func (b *Bridge) PersonOpenWithAdmission(ctx context.Context, conversation, addr
 }
 
 func (b *Bridge) do(ctx context.Context, conversation, op string, args json.RawMessage, admitted func(), person bool) (json.RawMessage, error) {
-	return b.run(ctx, conversation, op, args, admitted, person, false, nil, uploadSource{})
+	return b.run(ctx, conversation, op, args, admitted, person, false, person, nil, uploadSource{})
 }
 
 func (b *Bridge) checkCommandLifetimeLocked(ctx, lifetime context.Context, op string, strict, editing bool) error {
@@ -170,10 +170,14 @@ func (b *Bridge) checkAgentResultLocked(op string, c Command, scope commandTabSt
 	return res
 }
 
-func (b *Bridge) applyAgentTabResultLocked(conversation, op string, c Command, res Result, person bool, currentAtStart int) Result {
+func (b *Bridge) applyAgentTabResultLocked(conversation, op string, c Command, res Result, person, explicit bool, currentAtStart int) Result {
 	if res.OK && res.Tab != 0 && c.Op != scopedOpenOp && c.Op != scopedCloseOp {
 		if op == "open" {
+			delete(b.opens.unclaimed, res.Tab)
 			b.owner[res.Tab] = conversation
+			if explicit {
+				b.explicitTabs[res.Tab] = true
+			}
 			if person {
 				b.person[res.Tab] = true
 				b.controlEpoch[res.Tab]++
@@ -183,6 +187,7 @@ func (b *Bridge) applyAgentTabResultLocked(conversation, op string, c Command, r
 			b.forgetLocked(res.Tab)
 		} else if op == "release" || op == "close" {
 			delete(b.owner, res.Tab)
+			delete(b.explicitTabs, res.Tab)
 			if op == "close" {
 				delete(b.uploadSent, res.Tab)
 				delete(b.person, res.Tab)
@@ -206,4 +211,18 @@ func (b *Bridge) applyAgentTabResultLocked(conversation, op string, c Command, r
 		}
 	}
 	return res
+}
+
+func (b *Bridge) releaseAgentWaitLocked(c Command) bool {
+	delete(b.waiting, c.ID)
+	delete(b.inflight, c.ID)
+	unsent := b.withheld[c.ID]
+	delete(b.withheld, c.ID)
+	for _, queued := range b.queue {
+		if queued.ID == c.ID {
+			unsent = true
+			break
+		}
+	}
+	return unsent
 }

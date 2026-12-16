@@ -15,7 +15,7 @@ import { BrowserComposer, type BrowserKeyboardHandle, type PageField } from "./B
 import type { InputReceipt } from "./browser-keyboard.js"
 import { webAddress } from "./browser-address.js"
 import { extensionCurrent } from "./browser-extension.js"
-import { catalogWord } from "../catalog.js"
+import { catalogFormat, catalogWord } from "../catalog.js"
 import { visibleInterval } from "./screen-runtime.ts"
 import { useBrowserActivityFeed } from "./BrowserActivity.js"
 import "./browser-panel.css"
@@ -42,7 +42,7 @@ import { ControlIcon } from "../ui/ControlIcon.js"
  */
 
 type TabInfo = { browser_mode?: string; tab: number; conversation: string; person: boolean; current: boolean }
-type Status = { owner?: string; mode?: string; enabled: boolean; person_open?: string; person_navigate?: boolean; status: { connected: boolean; stopped: boolean; state_error?: boolean; tabs: TabInfo[]; muted?: string[]; host?: { version?: string; editing?: string } } }
+type Status = { owner?: string; mode?: string; enabled: boolean; person_open?: string; person_navigate?: boolean; status: { connected: boolean; stopped: boolean; state_error?: boolean; open_tabs?: number; open_tab_limit?: number; open_tab_available?: boolean; tabs: TabInfo[]; muted?: string[]; host?: { version?: string; editing?: string } } }
 type Activity = { at: number; op: string; site?: string; url?: string; target?: string; text_length?: number; password?: boolean; ok: boolean; thumb: string }
 
 const OP_WORD: Record<string, Parameters<typeof nextWord>[0]> = {
@@ -341,7 +341,7 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
     // Chrome is connected, even when the agent's own selection is native
     // tools or its switch is off (the daemon's person_open).
     if (!tab && status.person_open && !status.status.stopped) {
-      return <BrowserOpenCard call={call} writable={writable} reason={reason} describe={describe} conversation={conversation} assistant={name} bot={!!target} onOpened={(phone) => { wantPhone.current = phone; setStatusTick((n) => n + 1) }} />
+      return <BrowserOpenCard occupancy={status.status} call={call} writable={writable} reason={reason} describe={describe} conversation={conversation} assistant={name} bot={!!target} onOpened={(phone) => { wantPhone.current = phone; setStatusTick((n) => n + 1) }} />
     }
     // Not connected, or browser use switched off: one card and one main
     // action. Setup happens only on the computer, so through Cloud the main
@@ -372,7 +372,7 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
         </div>
       )
     }
-    if (!tab) return <BrowserOpenCard call={call} writable={writable} reason={reason} describe={describe} conversation={conversation} assistant={name} bot={!!target} onOpened={(phone) => { wantPhone.current = phone; setStatusTick((n) => n + 1) }} />
+    if (!tab) return <BrowserOpenCard occupancy={status.status} call={call} writable={writable} reason={reason} describe={describe} conversation={conversation} assistant={name} bot={!!target} onOpened={(phone) => { wantPhone.current = phone; setStatusTick((n) => n + 1) }} />
     return (
       <div className="browser-stage">
         {status.status.state_error && <div className="screen-note err" role="alert">{nextWord("browserStateUnsaved")}</div>}
@@ -481,7 +481,7 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
  * agent waits until they hand it back (POST /v1/browser/open; through Cloud,
  * chrome-tab-open).
  */
-function BrowserOpenCard({ conversation, assistant, onOpened, call = defaultCall, writable = true, reason = "", describe = said, bot = false }: { conversation: string; assistant: string; bot?: boolean; onOpened: (phone: boolean) => void; call?: BrowserCall; writable?: boolean; reason?: string; describe?: (error: unknown, lead: "browserPanelReadFailed" | "browserPanelActFailed") => string }) {
+function BrowserOpenCard({ conversation, assistant, onOpened, call = defaultCall, writable = true, reason = "", describe = said, bot = false, occupancy }: { occupancy: Status["status"]; conversation: string; assistant: string; bot?: boolean; onOpened: (phone: boolean) => void; call?: BrowserCall; writable?: boolean; reason?: string; describe?: (error: unknown, lead: "browserPanelReadFailed" | "browserPanelActFailed") => string }) {
   const [text, setText] = useState("")
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState("")
@@ -500,6 +500,9 @@ function BrowserOpenCard({ conversation, assistant, onOpened, call = defaultCall
     } finally {
       setOpening(false)
     }
+  }
+  if (occupancy.open_tab_available === false) {
+    return <div className="screen-note" role="status">{catalogFormat("next", "browserPanelTabLimit", [occupancy.open_tabs, occupancy.open_tab_limit])}</div>
   }
   return (
     <div className="browser-card-wrap">

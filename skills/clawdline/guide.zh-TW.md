@@ -1505,8 +1505,8 @@ clawdline browser --help
 - `browser_disabled`：這種瀏覽器的自動選用已關閉。只有使用者明確指定，才能在本次 Session 使用 `--explicit`。
 - `browser_native_tools`：使用實際可用的原生工具；daemon 尚未執行瀏覽器操作。
 - `browser_tab_limit`：用 `navigate` 重複使用已開的分頁，或關閉用完的分頁。
+- `browser_open_tab_limit`：這台機器的 Clawdline 分頁達到同時開啟上限。拒絕訊息會列出分頁數與所屬 Session。關閉不用的分頁，或到「設定 → Chrome」調高上限。
 - `browser_session_busy` 或 `browser_tab_closing`：等待已接受的操作完成，不可換瀏覽器重做。
-- `browser_session_limit`：瀏覽器選擇名額由已儲存的 Session 或 Bot 選擇，以及執行中的 Bot 工作佔用。可在瀏覽器狀態查看用量，沿用已有選擇的 Session，或關閉已結束的 Session，等自動回收後再試。
 - 頁面需要使用者本人時——登入、CAPTCHA、付款，或任何有後果的確認——建立一則便條
   （`clawdline guide note`）請使用者接手 Chrome 分頁，然後等待。
 - 絕對不要在對話裡要密碼。機密用 Secret Handoff，並用

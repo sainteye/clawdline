@@ -34,6 +34,7 @@
 | `browser_chromium_missing` | `internal/daemon/browser/browser_launch.go` |
 | `browser_connect_failed` | `internal/daemon/browser/browser_launch.go` |
 | `browser_launch_failed` | `internal/daemon/browser/browser_launch.go` |
+| `browser_open_tab_limit` | `internal/daemon/browser/browser.go` |
 | `browser_page_error` | `internal/daemon/browser/browser.go` |
 | `browser_prepare_failed` | `internal/daemon/browser/browser_launch.go` |
 | `browser_resume_person_only` | `internal/daemon/browser/browser.go` |
@@ -135,6 +136,7 @@
 | `internal` | `internal/daemon/browser/browser.go`, `internal/daemon/configops/push.go`, `internal/daemon/daemonports/orchestrator_module.go`, `internal/daemon/daemonports/session_action_ports.go`, `internal/daemon/orchestratorhttp/tracks.go`, `internal/daemon/sessions/terminals.go`, `internal/daemon/workv2/board.go`, `internal/transport/http/auth.go` |
 | `invalid_audience_selector` | `internal/daemon/workv2/board.go` |
 | `invalid_body` | `internal/daemon/voicecopilot/copilot_decide.go`, `internal/daemon/voicecopilot/copilot_journal.go`, `internal/daemon/voicecopilot/copilot_live.go`, `internal/daemon/voicecopilot/copilot_question.go`, `internal/daemon/voicecopilot/copilot_recap.go`, `internal/daemon/workv2/proposals.go` |
+| `invalid_browser_open_tab_limit` | `internal/daemon/browser/browser.go` |
 | `invalid_command` | `internal/daemon/workv2/board.go`, `internal/daemon/workv2/work.go` |
 | `invalid_cursor` | `internal/daemon/orchestratorhttp/tracks.go`, `internal/daemon/sessionlifecycle/agents.go`, `internal/daemon/sessions/transcript.go`, `internal/daemon/squadhttp/squad_events.go` |
 | `invalid_deployment_policy` | `internal/domain/work/v2.go` |

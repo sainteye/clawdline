@@ -21,6 +21,9 @@ func (s *Service) browsersLocked() *browserbridge.Profiles {
 		if err != nil {
 			log.Printf("browser: profile state could not be opened: %v", err)
 		}
+		if current, err := s.settings.Read(); err == nil {
+			profiles.SetOpenTabLimit(openTabLimit(current))
+		}
 		s.browserProfiles = profiles
 	}
 	return s.browserProfiles
@@ -103,5 +106,20 @@ func (s *Service) setBrowserPolicySettings(f *nextconfig.File, changes map[strin
 			return current, browserbridge.SetupRequired
 		}
 	}
-	return f.Set(changes)
+	return s.writeSettingsLocked(f, changes)
+}
+
+func openTabLimit(values nextconfig.Values) int {
+	if value, ok := values.Number("browser_open_tab_limit"); ok && value >= 1 && value <= 1<<31-1 && value == float64(int(value)) {
+		return int(value)
+	}
+	return browserbridge.DefaultOpenTabLimit
+}
+
+func (s *Service) writeSettingsLocked(f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
+	values, err := f.Set(changes)
+	if err == nil && s.browserProfiles != nil {
+		s.browserProfiles.SetOpenTabLimit(openTabLimit(values))
+	}
+	return values, err
 }

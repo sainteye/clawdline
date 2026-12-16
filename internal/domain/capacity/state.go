@@ -131,6 +131,8 @@ type Counters struct {
 // Reading is one measurement of one row. A measurement must be cheap: a stat,
 // an indexed count, a length — never a whole file read for its line count.
 type Reading struct {
+	// ConfiguredLimit is a positive limit owned and enforced by the measured feature.
+	ConfiguredLimit int64
 	// Known is false when the row could not be measured, and Err says why.
 	Known bool
 	Used  int64
@@ -258,6 +260,10 @@ func NewTracker() *Tracker { return &Tracker{rows: map[string]*track{}} }
 // rest are counted as suppressed), and one event per counter that moved since
 // the last reading.
 func (t *Tracker) Observe(res Resolved, r Reading, now time.Time) (Status, []Event) {
+	if r.ConfiguredLimit > 0 {
+		res.Limit = r.ConfiguredLimit
+		res.Overridden = res.Limit != res.Entry.Limit
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	e := res.Entry

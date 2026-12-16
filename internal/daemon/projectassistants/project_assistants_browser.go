@@ -19,7 +19,7 @@ func (s *runtimeState) BrowserOwnerBot(ctx context.Context, owner string) (proje
 	return bot, found, err
 }
 
-// BrowserChoiceOwners reads the current Bot owners once for browser upkeep.
+// BrowserChoiceOwners resolves the requested owners against current Bot conversations.
 func (s *runtimeState) BrowserChoiceOwners(ctx context.Context, owners []string) (map[string]projectassistanthost.BrowserOwnerBot, error) {
 	p := &s.projectAssistants
 	p.mu.RLock()
@@ -53,9 +53,8 @@ func (s *hostRuntime) projectAssistantBrowser() *projectassistanthost.BrowserAcc
 			}
 			mode, status, readiness := read(owner, policy)
 			out := app.BrowserStatus{Mode: mode, Connected: status.Connected, Stopped: status.Stopped, Tabs: []app.BrowserTab{}}
-			out.SessionChoicesUsed = status.SessionChoicesUsed
-			out.SessionChoicesLimit = status.SessionChoicesLimit
-			out.CanOpen = readiness[mode].Ready && status.SessionChoiceAvailable && !status.Stopped && !status.StateError
+			out.OpenTabs, out.OpenTabLimit = status.OpenTabs, status.OpenTabLimit
+			out.CanOpen = readiness[mode].Ready && status.OpenTabAvailable && !status.Stopped && !status.StateError
 			for _, tab := range status.Tabs {
 				if tab.Conversation != owner {
 					continue
@@ -90,14 +89,15 @@ func (s *hostRuntime) projectAssistantBrowserCommand(ctx, lifetime context.Conte
 
 // browserFailure keeps the engine's typed code for the Bot, as the CLI route does.
 func browserFailure(err error) error {
+	var full *browserbridge.OpenTabsFull
+	if errors.As(err, &full) {
+		return &app.BrowserFailure{Code: "browser_open_tab_limit", Message: full.Error()}
+	}
 	var arg *browserbridge.ArgError
 	if errors.As(err, &arg) {
 		return &app.BrowserFailure{Code: string(arg.Code), Field: arg.Field, Message: arg.Field + ": " + arg.Message}
 	}
 	if refusal, ok := browserbridge.IsRefusal(err); ok {
-		if refusal == browserbridge.SessionChoicesFull {
-			return &app.BrowserFailure{Code: string(refusal), Message: browserbridge.SessionChoicesFullMessage}
-		}
 		if refusal == browserbridge.AgentTabsFull {
 			return &app.BrowserFailure{Code: string(refusal), Message: "Use navigate with an existing tab, or close a tab you finished using before opening another."}
 		}

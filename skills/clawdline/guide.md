@@ -1739,8 +1739,8 @@ Before opening another tab, reuse one you already own with `clawdline browser na
 - `browser_disabled`: this browser's automatic switch is off. Only the person's explicit request permits `--explicit` for this Session.
 - `browser_native_tools`: use your available native tools; this refusal did not execute a browser action.
 - `browser_tab_limit`: reuse a tab with `navigate`, or close a tab you finished using.
+- `browser_open_tab_limit`: this machine has reached its concurrent Clawdline tab limit across Chrome profiles. Check the open count and owning Sessions in the refusal. Close unused tabs or raise the limit in Settings → Chrome.
 - `browser_session_busy` or `browser_tab_closing`: wait for the admitted operation; do not switch to replay it.
-- `browser_session_limit`: all browser-choice slots are occupied by saved Session or Bot choices and active Bot executions. Check usage in browser status. Reuse a Session with a choice, or close a finished Session and retry after automatic cleanup.
 - When a page needs the person — sign-in, CAPTCHA, payment, or any confirmation with
   consequences — create a note (`clawdline guide note`) asking them to take over the Chrome tab,
   and wait.

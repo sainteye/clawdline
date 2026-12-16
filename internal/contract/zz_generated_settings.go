@@ -69,11 +69,15 @@ type SettingsRequest struct {
 	Backdrop *float64 `json:"backdrop"`
 
 	// Whether new Bot-dispatched children can stay open between reports.
-	BotWorkContinuation  *bool                   `json:"bot_work_continuation"`
-	BrowserEnabled       *bool                   `json:"browser_enabled"`
-	BrowserMode          *string                 `json:"browser_mode"`
-	BrowserNotifyNewSite *bool                   `json:"browser_notify_new_site"`
-	BrowserPolicy        *BrowserSelectionPolicy `json:"browser_policy"`
+	BotWorkContinuation  *bool   `json:"bot_work_continuation"`
+	BrowserEnabled       *bool   `json:"browser_enabled"`
+	BrowserMode          *string `json:"browser_mode"`
+	BrowserNotifyNewSite *bool   `json:"browser_notify_new_site"`
+
+	// Maximum simultaneous Clawdline Chrome tabs across profiles on the machine. The
+	// default is 16.
+	BrowserOpenTabLimit *int64                  `json:"browser_open_tab_limit"`
+	BrowserPolicy       *BrowserSelectionPolicy `json:"browser_policy"`
 
 	// 0 to 1.
 	CardOpacity *float64 `json:"card_opacity"`
@@ -332,11 +336,15 @@ type SettingsSnapshot struct {
 
 	// Whether new Bot-dispatched children can stay open between reports. Defaults to
 	// false.
-	BotWorkContinuation  *bool                   `json:"bot_work_continuation"`
-	BrowserEnabled       *bool                   `json:"browser_enabled"`
-	BrowserMode          *string                 `json:"browser_mode"`
-	BrowserNotifyNewSite *bool                   `json:"browser_notify_new_site"`
-	BrowserPolicy        *BrowserSelectionPolicy `json:"browser_policy"`
+	BotWorkContinuation  *bool   `json:"bot_work_continuation"`
+	BrowserEnabled       *bool   `json:"browser_enabled"`
+	BrowserMode          *string `json:"browser_mode"`
+	BrowserNotifyNewSite *bool   `json:"browser_notify_new_site"`
+
+	// Maximum simultaneous Clawdline Chrome tabs across profiles on the machine. The
+	// default is 16.
+	BrowserOpenTabLimit *int64                  `json:"browser_open_tab_limit"`
+	BrowserPolicy       *BrowserSelectionPolicy `json:"browser_policy"`
 
 	// The bar card's opacity.
 	CardOpacity *float64 `json:"card_opacity"`

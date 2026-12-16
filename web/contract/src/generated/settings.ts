@@ -101,6 +101,12 @@ export interface SettingsRequest {
   browser_enabled: boolean | null
   browser_mode: string | null
   browser_notify_new_site: boolean | null
+
+  /**
+   * Maximum simultaneous Clawdline Chrome tabs across profiles on the machine. The
+   * default is 16.
+   */
+  browser_open_tab_limit: number | null
   browser_policy: BrowserSelectionPolicy | null
 
   /**
@@ -512,6 +518,12 @@ export interface SettingsSnapshot {
   browser_enabled: boolean | null
   browser_mode: string | null
   browser_notify_new_site: boolean | null
+
+  /**
+   * Maximum simultaneous Clawdline Chrome tabs across profiles on the machine. The
+   * default is 16.
+   */
+  browser_open_tab_limit: number | null
   browser_policy: BrowserSelectionPolicy | null
 
   /**

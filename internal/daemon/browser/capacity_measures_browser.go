@@ -7,18 +7,15 @@ import (
 // CapacityMeasures returns the readings for the browser capacity area.
 func (s *Service) CapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
+		capacity.BrowserOpenTabs: func() capacity.Reading {
+			count, limit := s.Profiles().OpenTabUsage()
+			return capacity.Reading{Known: true, Used: int64(count), ConfiguredLimit: int64(limit)}
+		},
 		capacity.BrowserUploadPreparations: func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: int64(s.Profiles().UploadPreparations()), Note: "largest per-profile count of file snapshots being prepared"}
 		},
 		capacity.BrowserUploadRetention: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "retention window for snapshots available to the browser"}
-		},
-		capacity.BrowserSessionChoices: func() capacity.Reading {
-			h := s.Profiles()
-			if h.StateError() {
-				return capacity.Unmeasured("browser selection state is not readable")
-			}
-			return capacity.Reading{Known: true, Used: int64(h.SelectionCount())}
 		},
 		capacity.BrowserProfileStateBytes: func() capacity.Reading {
 			size, err := s.Profiles().StateBytes()

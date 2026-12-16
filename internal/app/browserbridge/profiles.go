@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"maps"
 	"mime/multipart"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"sync"
 
@@ -20,8 +18,6 @@ import (
 )
 
 const (
-	// MaxSessionBrowsers bounds remembered Session browser selections.
-	MaxSessionBrowsers = 256
 	// MaxProfileStateBytes bounds the profile selector's persisted state.
 	MaxProfileStateBytes = MaxArgBytes
 )
@@ -36,7 +32,7 @@ type profilesState struct {
 	Version  int                       `json:"version"`
 	Primary  string                    `json:"primary"`
 	Stopped  bool                      `json:"stopped"`
-	Selected map[string]SessionBrowser `json:"selected"`
+	Selected map[string]SessionBrowser `json:"selected,omitempty"`
 }
 
 type ProfileReadiness struct {
@@ -50,22 +46,22 @@ type ProfileReadiness struct {
 // and test Chrome are different tabs. The selector fence orders Session mode
 // changes with command admission; host waits never hold that fence.
 type Profiles struct {
-	mu                sync.Mutex
-	channels          map[string]*Bridge
-	primary           string
-	selected          map[string]SessionBrowser
-	scoped            map[string]SessionBrowser
-	scopeStops        map[string]func() bool
-	selectionRevision uint64
-	stopped           bool
-	path              string
-	err               error
-	writeFailed       bool
+	openTabLimit int
+	mu           sync.Mutex
+	channels     map[string]*Bridge
+	primary      string
+	selected     map[string]SessionBrowser
+	scoped       map[string]SessionBrowser
+	scopeStops   map[string]func() bool
+	stopped      bool
+	path         string
+	err          error
+	writeFailed  bool
 }
 
 // OpenProfiles retains the legacy journal and control-state files in place.
-// Only the other profile uses a new directory. No old bytes are copied or
-// rewritten as a migration, and no Chrome installation is performed here.
+// Only the other profile uses a new directory. A legacy selection can
+// grant access to its existing tabs before the selector history is removed.
 func OpenProfiles(dir string, onSite func(NewSite), legacy *Bridge) (*Profiles, error) {
 	h := &Profiles{channels: map[string]*Bridge{}, selected: map[string]SessionBrowser{}, scoped: map[string]SessionBrowser{}, scopeStops: map[string]func() bool{}}
 	if legacy == nil {
@@ -80,28 +76,18 @@ func OpenProfiles(dir string, onSite func(NewSite), legacy *Bridge) (*Profiles, 
 	h.primary = legacy.Mode()
 	h.channels[h.primary] = legacy
 	h.stopped = legacy.Status().Stopped
+	var legacyChoices map[string]SessionBrowser
 	if dir != "" {
 		h.path = filepath.Join(dir, "browser-profiles.json")
 		if raw, err := readProfileState(h.path); err == nil {
 			var saved profilesState
 			decoder := json.NewDecoder(bytes.NewReader(raw))
 			decoder.DisallowUnknownFields()
-			if len(raw) > MaxProfileStateBytes || decoder.Decode(&saved) != nil || decoder.Decode(new(any)) != io.EOF || saved.Version != 1 || saved.Primary != h.primary || len(saved.Selected) > MaxSessionBrowsers {
+			if len(raw) > MaxProfileStateBytes || decoder.Decode(&saved) != nil || decoder.Decode(new(any)) != io.EOF || saved.Version != 1 || saved.Primary != h.primary {
 				h.err = StateWriteFailed
 			} else {
-				for conversation, choice := range saved.Selected {
-					if conversation == "" || len(conversation) > 128 || !browserpolicy.ValidMode(choice.Mode) {
-						h.err = StateWriteFailed
-						break
-					}
-				}
-				if h.err == nil {
-					h.selected = saved.Selected
-					if h.selected == nil {
-						h.selected = map[string]SessionBrowser{}
-					}
-					h.stopped = saved.Stopped
-				}
+				h.stopped = saved.Stopped
+				legacyChoices = saved.Selected
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
 			h.err = err
@@ -137,6 +123,16 @@ func OpenProfiles(dir string, onSite func(NewSite), legacy *Bridge) (*Profiles, 
 		h.channels[mode] = b
 	}
 	for _, b := range h.channels {
+		if h.err == nil && len(legacyChoices) != 0 {
+			if err := b.migrateTabGrants(legacyChoices); err != nil {
+				h.err = err
+			}
+		}
+	}
+	if h.err == nil && len(legacyChoices) != 0 {
+		h.err = h.save()
+	}
+	for _, b := range h.channels {
 		b.SetEnabled(h.err == nil)
 		if h.stopped || h.err != nil {
 			b.pauseProfile()
@@ -146,11 +142,10 @@ func OpenProfiles(dir string, onSite func(NewSite), legacy *Bridge) (*Profiles, 
 }
 
 func (h *Profiles) save() error {
-	h.selectionRevision++
 	if h.path == "" {
 		return nil
 	}
-	raw, err := json.Marshal(profilesState{Version: 1, Primary: h.primary, Stopped: h.stopped, Selected: h.selected})
+	raw, err := json.Marshal(profilesState{Version: 1, Primary: h.primary, Stopped: h.stopped})
 	if err != nil || len(raw) > MaxProfileStateBytes {
 		return StateWriteFailed
 	}
@@ -199,73 +194,12 @@ func (h *Profiles) ForgetClosedSession(conversation string) error {
 	if h.err != nil {
 		return StateWriteFailed
 	}
-	previous, exists := h.selected[conversation]
-	if _, scoped := h.scoped[conversation]; !exists && !scoped {
-		return nil
-	}
-	for _, b := range h.channels {
-		if err := b.SessionBusy(conversation); err != nil {
-			return err
-		}
-	}
-	if exists {
-		delete(h.selected, conversation)
-		if err := h.save(); err != nil {
-			h.selected[conversation] = previous
-			h.err, h.writeFailed = err, true
-			return StateWriteFailed
-		}
-	}
+	delete(h.selected, conversation)
 	// If cancellation already scheduled its callback, let that callback
 	// finish its cleanup without deleting a later choice for the same owner.
 	if stop := h.scopeStops[conversation]; stop != nil && stop() {
 		delete(h.scopeStops, conversation)
 		delete(h.scoped, conversation)
-	}
-	return nil
-}
-
-// PruneSessionChoices reads liveness outside the profile lock and commits the
-// sweep only if the saved choices stayed unchanged during that read.
-func (h *Profiles) PruneSessionChoices(absent func([]string) map[string]bool) error {
-	h.mu.Lock()
-	before := maps.Clone(h.selected)
-	revision := h.selectionRevision
-	h.mu.Unlock()
-	if len(before) == 0 {
-		return nil
-	}
-	stale := absent(slices.Collect(maps.Keys(before)))
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.err != nil {
-		return StateWriteFailed
-	}
-	if revision != h.selectionRevision {
-		return nil
-	}
-	for owner, missing := range stale {
-		if _, exists := h.selected[owner]; !missing || !exists {
-			continue
-		}
-		busy := false
-		for _, b := range h.channels {
-			if b.SessionBusy(owner) != nil {
-				busy = true
-				break
-			}
-		}
-		if !busy {
-			delete(h.selected, owner)
-		}
-	}
-	if len(before) == len(h.selected) {
-		return nil
-	}
-	if err := h.save(); err != nil {
-		h.selected = before
-		h.err, h.writeFailed = err, true
-		return StateWriteFailed
 	}
 	return nil
 }
@@ -286,6 +220,9 @@ func (h *Profiles) selection(conversation string, policy browserpolicy.Policy) S
 	if choice, ok := h.scoped[conversation]; ok {
 		return choice
 	}
+	if choice, ok := h.ownedSelection(conversation, policy); ok {
+		return choice
+	}
 	// Skip a disconnected Chrome only before this Session has admitted work.
 	// Remembered choices never fall through after a possibly executed action.
 	for _, mode := range policy.Order {
@@ -303,12 +240,45 @@ func (h *Profiles) selection(conversation string, policy browserpolicy.Policy) S
 	return SessionBrowser{Mode: firstAutomatic(policy)}
 }
 
+// Owned Chrome tabs already carry the owner's identity and profile. Use that
+// binding to resume a Session after an upgrade drops legacy choice history.
+func (h *Profiles) ownedSelection(conversation string, policy browserpolicy.Policy) (SessionBrowser, bool) {
+	if conversation == "" {
+		return SessionBrowser{}, false
+	}
+	var fallback SessionBrowser
+	for _, mode := range policy.Order {
+		if b := h.channels[mode]; b != nil {
+			owned, explicit := b.ownedTabGrant(conversation)
+			if explicit {
+				return SessionBrowser{Mode: mode, Explicit: true}, true
+			}
+			if owned && fallback.Mode == "" {
+				fallback.Mode = mode
+			}
+		}
+	}
+	return fallback, fallback.Mode != ""
+}
+
+func (b *Bridge) ownedTabGrant(conversation string) (owned, explicit bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for tab, owner := range b.owner {
+		if owner == conversation {
+			owned = true
+			explicit = explicit || b.explicitTabs[tab]
+		}
+	}
+	return
+}
+
 func (h *Profiles) DoSession(ctx context.Context, conversation, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit bool) (json.RawMessage, error) {
 	return h.doSession(ctx, conversation, op, args, policy, requested, explicit, false, nil, uploadSource{})
 }
 
 // DoOwned runs one command for a Host-derived owner that is not a terminal
-// Session (a Bot). It obeys the same policy, saved choice, stop, person
+// Session (a Bot). It obeys the same policy, tab ownership, stop, person
 // control, queue and audit as DoSession, but never takes an explicit choice
 // from its caller, acts only on tabs this owner opened or was given in the chosen profile,
 // and never hands a host the command of a caller cancelled first.
@@ -340,6 +310,9 @@ func (h *Profiles) DoBot(ctx, lifetime context.Context, owner, op string, args j
 }
 
 func (h *Profiles) doSession(ctx context.Context, conversation, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit, strict bool, lifetime context.Context, files uploadSource) (json.RawMessage, error) {
+	if op == "open" {
+		h.refreshIfFull(ctx)
+	}
 	h.mu.Lock()
 	if h.err != nil {
 		h.mu.Unlock()
@@ -406,9 +379,11 @@ func (h *Profiles) doSession(ctx context.Context, conversation, op string, args 
 			return nil, NativeTools
 		}
 	}
-	if !exists && len(h.selected)+len(h.scoped) >= MaxSessionBrowsers {
-		h.mu.Unlock()
-		return nil, SessionChoicesFull
+	if op == "open" && b != nil {
+		if err := h.checkOpenTabLimit(); err != nil {
+			h.mu.Unlock()
+			return nil, err
+		}
 	}
 	if lifetime != nil {
 		h.scoped[conversation] = choice
@@ -425,25 +400,14 @@ func (h *Profiles) doSession(ctx context.Context, conversation, op string, args 
 				}
 			})
 		}
-	} else if !exists || previous != choice {
+	} else if choice.Explicit && requested != "" {
 		h.selected[conversation] = choice
-		if err := h.save(); err != nil {
-			if exists {
-				h.selected[conversation] = previous
-			} else {
-				delete(h.selected, conversation)
-			}
-			h.err = err
-			h.writeFailed = true
-			h.mu.Unlock()
-			return nil, StateWriteFailed
-		}
 	}
 	if choice.Mode == browserpolicy.Native {
 		h.mu.Unlock()
 		return nil, NativeTools
 	}
-	return b.runWithAdmission(ctx, lifetime, conversation, op, args, strict, h.mu.Unlock, files)
+	return b.runWithAdmission(ctx, lifetime, conversation, op, args, strict, choice.Explicit, h.mu.Unlock, files)
 }
 
 // SelectedStatus is the current Session's channel, with mode-tagged tabs.
@@ -464,13 +428,9 @@ func (h *Profiles) selectedStatus(conversation string, policy browserpolicy.Poli
 	defer h.mu.Unlock()
 	selected := h.selection(conversation, policy)
 	st := Status{Stopped: h.stopped, StateError: h.err != nil, PersonTabs: []int{}, Tabs: []TabInfo{}, Muted: []string{}}
-	st.SessionChoicesUsed = len(h.selected) + len(h.scoped)
-	st.SessionChoicesLimit = MaxSessionBrowsers
-	_, remembered := h.selected[conversation]
-	if scoped {
-		_, remembered = h.scoped[conversation]
-	}
-	st.SessionChoiceAvailable = remembered || st.SessionChoicesUsed < st.SessionChoicesLimit
+	open, pending, _ := h.openTabCounts()
+	st.OpenTabs, st.OpenTabLimit = open, h.effectiveOpenTabLimit()
+	st.OpenTabAvailable = open+pending < st.OpenTabLimit
 	ready := map[string]ProfileReadiness{}
 	for _, mode := range []string{browserpolicy.Isolated, browserpolicy.UserChrome} {
 		b := h.channels[mode]
@@ -720,12 +680,6 @@ func (h *Profiles) SetMutedFor(t PersonTarget, conversation string, muted bool) 
 	return nil
 }
 
-func (h *Profiles) SelectionCount() int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.selected) + len(h.scoped)
-}
-
 func (h *Profiles) ScopedTabCount() int {
 	count := 0
 	for _, b := range h.channels {
@@ -790,6 +744,9 @@ func (h *Profiles) personOpenModeLocked(conversation string, policy browserpolic
 	if choice, ok := h.selected[conversation]; ok && choice.Mode != browserpolicy.Native && usable(choice.Mode) {
 		return choice.Mode
 	}
+	if choice, ok := h.ownedSelection(conversation, policy); ok && usable(choice.Mode) {
+		return choice.Mode
+	}
 	for _, mode := range policy.Order {
 		if mode != browserpolicy.Native && usable(mode) {
 			return mode
@@ -806,26 +763,24 @@ func (h *Profiles) PersonOpenMode(conversation string, policy browserpolicy.Poli
 	if h.err != nil || h.stopped || !policy.Valid() {
 		return ""
 	}
-	if _, exists := h.selected[conversation]; !exists && len(h.selected)+len(h.scoped) >= MaxSessionBrowsers {
-		return ""
-	}
 	return h.personOpenModeLocked(conversation, policy)
 }
 
 // PersonOpen opens a Session's tab at the person's request in the profile
-// personOpenModeLocked names. The choice is saved for the Session as an
-// explicit one, so the agent continues in the same profile after hand back
+// personOpenModeLocked names. The tab carries an explicit grant for the
+// Session, so the agent continues in the same profile after hand back
 // even when automatic selection would have chosen native tools.
 func (h *Profiles) PersonOpen(ctx context.Context, conversation, address, layout string, policy browserpolicy.Policy) (json.RawMessage, error) {
 	return h.PersonOpenFor(ctx, PersonTarget{}, conversation, address, layout, policy)
 }
 
 // PersonOpenFor is PersonOpen after the target's admission check, which runs
-// under the selector fence before the choice is saved or the open admitted.
+// under the selector fence before the open is admitted.
 func (h *Profiles) PersonOpenFor(ctx context.Context, t PersonTarget, conversation, address, layout string, policy browserpolicy.Policy) (json.RawMessage, error) {
 	if !webURL(address) || (layout != "" && layout != "mobile" && layout != "desktop") {
 		return nil, BadRequest
 	}
+	h.refreshIfFull(ctx)
 	h.mu.Lock()
 	if h.err != nil {
 		h.mu.Unlock()
@@ -848,8 +803,11 @@ func (h *Profiles) PersonOpenFor(ctx context.Context, t PersonTarget, conversati
 		h.mu.Unlock()
 		return nil, SetupRequired
 	}
+	if err := h.checkOpenTabLimit(); err != nil {
+		h.mu.Unlock()
+		return nil, err
+	}
 	b := h.channels[mode]
-	choice := SessionBrowser{Mode: mode, Explicit: true}
 	previous, exists := h.selected[conversation]
 	if exists && previous.Mode != mode {
 		// Never change a Session's browser under an admitted operation.
@@ -860,24 +818,7 @@ func (h *Profiles) PersonOpenFor(ctx context.Context, t PersonTarget, conversati
 			}
 		}
 	}
-	if !exists && len(h.selected)+len(h.scoped) >= MaxSessionBrowsers {
-		h.mu.Unlock()
-		return nil, SessionChoicesFull
-	}
-	if !exists || previous != choice {
-		h.selected[conversation] = choice
-		if err := h.save(); err != nil {
-			if exists {
-				h.selected[conversation] = previous
-			} else {
-				delete(h.selected, conversation)
-			}
-			h.err = err
-			h.writeFailed = true
-			h.mu.Unlock()
-			return nil, StateWriteFailed
-		}
-	}
+	delete(h.selected, conversation)
 	return b.PersonOpenWithAdmission(ctx, conversation, address, layout, h.mu.Unlock)
 }
 
@@ -912,7 +853,7 @@ func (h *Profiles) StateBytes() (int64, error) {
 		return 0, h.err
 	}
 	if h.path == "" {
-		raw, err := json.Marshal(profilesState{Version: 1, Primary: h.primary, Stopped: h.stopped, Selected: h.selected})
+		raw, err := json.Marshal(profilesState{Version: 1, Primary: h.primary, Stopped: h.stopped})
 		return int64(len(raw)), err
 	}
 	info, err := os.Stat(h.path)

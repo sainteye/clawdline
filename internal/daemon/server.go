@@ -236,12 +236,10 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		broker.ForgetClosedBrowserSession = browser.ForgetClosedSession
 	}
 	browser.BindRuntime(browserhttp.Runtime{
-		BotChoiceOwners: bots.BrowserChoiceOwners,
-		ReadSessions:    srv.freshReading,
-		Store:           srv.store,
-		Broker:          browserBroker,
-		BotTarget:       bots.ResolveBrowserBotTarget,
-		OwnerBot:        bots.BrowserOwnerBot,
+		Store:     srv.store,
+		Broker:    browserBroker,
+		BotTarget: bots.ResolveBrowserBotTarget,
+		OwnerBot:  bots.BrowserOwnerBot,
 	})
 	observe.BindRuntime(observability.Runtime{
 		Performance:   srv.APIPerformanceRuntime,

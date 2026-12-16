@@ -159,12 +159,19 @@ func (b *Bridge) settleScopedClose(r Result, id string, tab scopedTab, automatic
 			}
 		}
 	}
+	unclaimed := b.opens.unclaimed[tab.Tab]
+	if unclaimed == tab.Owner {
+		delete(b.opens.unclaimed, tab.Tab)
+	}
 	delete(b.scopedTabs, id)
 	if b.saveTabs() == nil {
 		if automatic {
 			return r, true, tab, nil
 		}
 		return r, true, scopedTab{}, nil
+	}
+	if unclaimed == tab.Owner {
+		b.opens.unclaimed[tab.Tab] = unclaimed
 	}
 	b.scopedTabs[id] = tab
 	if owned {
@@ -176,6 +183,13 @@ func (b *Bridge) settleScopedClose(r Result, id string, tab scopedTab, automatic
 }
 
 func (b *Bridge) deliverScopedOpen(r Result, id string, tab scopedTab) (Result, bool, scopedTab, error) {
+	if !r.OK && r.OpenMissing && tab.Tab == 0 {
+		delete(b.scopedTabs, id)
+		if err := b.saveTabs(); err != nil {
+			b.scopedTabs[id] = tab
+			return Result{ID: r.ID, Error: string(StateWriteFailed)}, true, scopedTab{}, err
+		}
+	}
 	if !r.OK || tab.Tab != 0 {
 		return r, true, scopedTab{}, nil
 	}

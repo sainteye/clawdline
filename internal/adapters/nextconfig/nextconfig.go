@@ -682,6 +682,8 @@ var Settables = []Settable{
 	{Name: "browser_mode", Kind: "string", Choices: []string{BrowserModeNative, BrowserModeUserChrome, BrowserModeIsolated}, Refusal: "invalid_browser_mode", Because: "native, user_chrome or isolated"},
 	// One notification each time a Session starts operating a new site; absent is off.
 	{Name: "browser_notify_new_site", Kind: "bool"},
+	{Name: "browser_open_tab_limit", Kind: "int", Min: 1, Max: 1<<31 - 1,
+		Refusal: "invalid_browser_open_tab_limit", Because: "a positive whole number of tabs"},
 	{Name: "space_saving_images", Kind: "bool"},
 	{Name: "tool_library_suggestions_enabled", Kind: "bool"},
 	// The console's setup wizard (web/console/src/setup): `local` is the

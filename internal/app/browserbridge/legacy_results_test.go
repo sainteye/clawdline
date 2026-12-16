@@ -79,7 +79,7 @@ func TestLateLegacyResultIsAcknowledgedWithoutRestoringTimedOutPage(t *testing.T
 		t.Fatalf("late legacy result was not acknowledged: %v", err)
 	}
 	_, status, _ := h.SelectedStatus("one", profilesPolicy())
-	if len(status.Tabs) != 0 || status.Pending != 0 {
+	if len(status.Tabs) != 0 || status.Pending != 0 || status.OpenTabs != 1 {
 		t.Fatalf("late content restored an unconfirmed page: %+v", status)
 	}
 }

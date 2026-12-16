@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,12 @@ func profilesPolicy() browserpolicy.Policy {
 
 func profilesHost(t *testing.T, h *Profiles, mode string, handle func(Command) Result) *Bridge {
 	t.Helper()
+	return profilesHostWithInfo(t, h, HostInfo{Mode: mode, Version: "fixture", ManagedTabs: "1"}, handle)
+}
+
+func profilesHostWithInfo(t *testing.T, h *Profiles, info HostInfo, handle func(Command) Result) *Bridge {
+	t.Helper()
+	mode := info.Mode
 	b, err := h.Channel(mode)
 	if err != nil {
 		t.Fatal(err)
@@ -27,13 +34,13 @@ func profilesHost(t *testing.T, h *Profiles, mode string, handle func(Command) R
 	ctx, cancel := context.WithCancel(context.Background())
 	probe, doneProbe := context.WithCancel(ctx)
 	doneProbe()
-	b.Poll(probe, HostInfo{Mode: mode, Version: "fixture", ManagedTabs: "1"})
+	b.Poll(probe, info)
 	done := make(chan struct{})
 	next := 9
 	go func() {
 		defer close(done)
 		for {
-			commands := b.Poll(ctx, HostInfo{Mode: mode, Version: "fixture", ManagedTabs: "1"})
+			commands := b.Poll(ctx, info)
 			if ctx.Err() != nil {
 				return
 			}
@@ -244,41 +251,37 @@ func TestAnAdmittedPhoneReadPreventsChangingItsSessionBrowser(t *testing.T) {
 	}
 }
 
-func TestSessionChoiceCapacityRefusesWithoutEvictingExistingChoices(t *testing.T) {
+func TestManyHistoricalBrowserChoicesDoNotBlockChromeOpen(t *testing.T) {
 	h, err := OpenProfiles("", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy := profilesPolicy()
-	for n := 0; n < MaxSessionBrowsers; n++ {
-		if _, err := h.DoSession(context.Background(), fmt.Sprint("c", n), "read", nil, policy, "native", true); err != NativeTools {
+	for n := 0; n < 256; n++ {
+		if _, err := h.DoSession(t.Context(), fmt.Sprint("historical-", n), "read", nil, policy, "native", true); err != NativeTools {
 			t.Fatalf("choice %d: %v", n, err)
 		}
 	}
-	if _, err := h.DoSession(context.Background(), "overflow", "read", nil, policy, "native", true); err != SessionChoicesFull {
-		t.Fatalf("overflow: %v", err)
-	}
-	if h.SelectionCount() != MaxSessionBrowsers {
-		t.Fatal("capacity changed existing choices")
-	}
-	if choice := h.selected["c0"]; choice.Mode != "native" || !choice.Explicit {
-		t.Fatal("old explicit choice evicted")
+	profilesHost(t, h, "isolated", nil)
+	if _, err := h.DoSession(t.Context(), "new-session", "open", json.RawMessage(`{"url":"https://example.com"}`), policy, "isolated", true); err != nil {
+		t.Fatalf("historical choices blocked a new tab: %v", err)
 	}
 }
 
-func TestFailedSelectorPersistenceAdmitsNoPageCommand(t *testing.T) {
-	h, err := OpenProfiles("", nil, nil)
+func TestLegacyBrowserChoicesDoNotSurviveUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "browser-profiles.json")
+	raw := []byte(`{"version":1,"primary":"isolated","stopped":false,"selected":{"historical":{"mode":"user_chrome","explicit":true}}}`)
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := OpenProfiles(dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := profilesHost(t, h, "isolated", nil)
-	h.path = filepath.Join(t.TempDir(), "missing", "state.json")
-	_, err = h.DoSession(context.Background(), "one", "open", json.RawMessage(`{"url":"https://example.com"}`), profilesPolicy(), "isolated", true)
-	if err != StateWriteFailed {
-		t.Fatalf("failed state was accepted: %v", err)
-	}
-	if len(b.Status().Tabs) != 0 || h.SelectionCount() != 0 {
-		t.Fatal("failed selector save changed a page or choice")
+	mode, _, _ := h.SelectedStatus("historical", profilesPolicy())
+	if mode != "native" {
+		t.Fatalf("legacy history selected %s", mode)
 	}
 }
 
@@ -390,130 +393,153 @@ func TestFailedProfileStopCanBeSavedAgainWithoutResuming(t *testing.T) {
 	}
 }
 
-func TestClosedSessionChoiceIsRemovedWithoutClosingItsTabs(t *testing.T) {
-	h, err := OpenProfiles(t.TempDir(), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := profilesHost(t, h, "isolated", nil)
-	policy := profilesPolicy()
-	if _, err := h.DoSession(t.Context(), "one", "open", json.RawMessage(`{"url":"https://example.com"}`), policy, "isolated", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.SetPersonControl("isolated", 9, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.ForgetClosedSession("one"); err != PersonControlling {
-		t.Fatalf("active takeover lost its choice: %v", err)
-	}
-	if err := h.SetPersonControl("isolated", 9, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.ForgetClosedSession("one"); err != nil {
-		t.Fatal(err)
-	}
-	if h.SelectionCount() != 0 || len(b.Status().Tabs) != 1 {
-		t.Fatal("closed choice cleanup removed a tab or retained the choice")
-	}
-	mode, _, _ := h.SelectedStatus("one", policy)
-	if mode != "native" {
-		t.Fatal("closed Session retained explicit choice")
-	}
-}
-
-func TestClosedSessionsReleaseBrowserSlots(t *testing.T) {
-	h, err := OpenProfiles(t.TempDir(), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy := profilesPolicy()
-	lifetime, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	for n := 0; n <= MaxSessionBrowsers; n++ {
-		owner := fmt.Sprint("closed-", n)
-		if _, err := h.DoScoped(t.Context(), lifetime, owner, "read", nil, policy, "native"); err != NativeTools {
-			t.Fatalf("Session %d could not select a browser: %v", n, err)
-		}
-		if err := h.ForgetClosedSession(owner); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := h.SelectionCount(); got != 0 {
-		t.Fatalf("closed Sessions occupy %d slots", got)
-	}
-}
-
-func TestPruneSessionChoicesPersistsOnlyLiveSelections(t *testing.T) {
-	dir := t.TempDir()
-	h, err := OpenProfiles(dir, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy := profilesPolicy()
-	for n := 0; n < MaxSessionBrowsers; n++ {
-		if _, err := h.DoSession(t.Context(), fmt.Sprint(n), "read", nil, policy, "native", true); err != NativeTools {
-			t.Fatal(err)
-		}
-	}
-	h, err = OpenProfiles(dir, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, scoped, _ := h.ScopedStatus("0", policy)
-	if scoped.SessionChoiceAvailable {
-		t.Fatal("a saved choice must not bypass the scoped-choice limit")
-	}
-	_, full, _ := h.SelectedStatus("next", policy)
-	if full.SessionChoicesUsed != MaxSessionBrowsers || full.SessionChoiceAvailable {
-		t.Fatalf("full registry reported an available slot: %+v", full)
-	}
-	if err := h.PruneSessionChoices(func(owners []string) map[string]bool {
-		absent := map[string]bool{}
-		for _, owner := range owners {
-			if owner != "0" {
-				absent[owner] = true
-			}
-		}
-		return absent
-	}); err != nil {
-		t.Fatal(err)
-	}
-	h, err = OpenProfiles(dir, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, recovered, _ := h.SelectedStatus("next", policy)
-	if recovered.SessionChoicesUsed != 1 || !recovered.SessionChoiceAvailable {
-		t.Fatalf("sweep did not persist the recovered capacity: %+v", recovered)
-	}
-	profilesHost(t, h, "user_chrome", nil)
-	if _, err := h.DoSession(t.Context(), "next", "open", json.RawMessage(`{"url":"https://example.com"}`), policy, "user_chrome", true); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestChoiceSweepRetainsRecreatedChoice(t *testing.T) {
+func TestMachineTabLimitSpansChromeProfilesAndRecoversAfterClose(t *testing.T) {
 	h, err := OpenProfiles("", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	recreate := func() {
-		t.Helper()
-		if _, err := h.DoSession(t.Context(), "owner", "read", nil, profilesPolicy(), "native", true); err != NativeTools {
-			t.Fatal(err)
-		}
-	}
-	recreate()
-	if err := h.PruneSessionChoices(func([]string) map[string]bool {
-		if err := h.ForgetClosedSession("owner"); err != nil {
-			t.Fatal(err)
-		}
-		recreate()
-		return map[string]bool{"owner": true}
-	}); err != nil {
+	profilesHost(t, h, "isolated", nil)
+	profilesHost(t, h, "user_chrome", nil)
+	h.SetOpenTabLimit(1)
+	policy := profilesPolicy()
+	args := json.RawMessage(`{"url":"https://example.com"}`)
+	if _, err := h.DoSession(t.Context(), "first", "open", args, policy, "isolated", true); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.SelectionCount(); got != 1 {
-		t.Fatalf("old liveness evidence removed a recreated choice: %d", got)
+	_, status, _ := h.SelectedStatus("second", policy)
+	if status.OpenTabs != 1 || status.OpenTabLimit != 1 || status.OpenTabAvailable {
+		t.Fatalf("wrong status at the machine limit: %+v", status)
+	}
+	_, err = h.DoSession(t.Context(), "second", "open", args, policy, "user_chrome", true)
+	var full *OpenTabsFull
+	if !errors.As(err, &full) || len(full.Owners) != 1 || full.Owners[0] != "first (1)" {
+		t.Fatalf("open at limit: %v", err)
+	}
+	if _, err := h.DoSession(t.Context(), "first", "close", nil, policy, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.DoSession(t.Context(), "second", "open", args, policy, "user_chrome", true); err != nil {
+		t.Fatalf("closing a tab did not restore capacity: %v", err)
+	}
+}
+
+func TestLostOpenReceiptIsReconciledAfterRestart(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		t.Run(fmt.Sprint("open=", live), func(t *testing.T) {
+			dir := t.TempDir()
+			h, err := OpenProfiles(dir, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.SetOpenTabLimit(1)
+			b, _ := h.Channel("isolated")
+			info := HostInfo{Mode: "isolated", Version: "fixture", ManagedTabs: "1", TabGroups: "1", OpenInventory: "1"}
+			probe, stop := context.WithCancel(t.Context())
+			stop()
+			b.Poll(probe, info)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			policy := profilesPolicy()
+			args := json.RawMessage(`{"url":"https://example.com"}`)
+			go func() {
+				_, err := h.DoSession(ctx, "first", "open", args, policy, "isolated", true)
+				done <- err
+			}()
+			waitQueued(t, b, 1)
+			commands := b.Poll(probe, info)
+			if len(commands) != 1 {
+				t.Fatalf("expected an admitted open, got %+v", commands)
+			}
+			cancel()
+			if err := <-done; err != TimedOut {
+				t.Fatalf("lost open = %v", err)
+			}
+
+			restarted, err := OpenProfiles(dir, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			restarted.SetOpenTabLimit(1)
+			var actual atomic.Int64
+			if live {
+				actual.Store(42)
+			}
+			profilesHostWithInfo(t, restarted, info, func(c Command) Result {
+				tab := int(actual.Load())
+				var tabs []map[string]int
+				if tab != 0 {
+					tabs = []map[string]int{{"tab": tab}}
+				} else {
+					tabs = []map[string]int{}
+				}
+				value, _ := json.Marshal(map[string]any{"tabs": tabs, "opens": map[string]int{commands[0].ID: tab}})
+				return Result{ID: c.ID, OK: true, Value: value}
+			})
+			profilesHost(t, restarted, "user_chrome", nil)
+			_, err = restarted.DoSession(t.Context(), "second", "open", args, policy, "user_chrome", true)
+			if live {
+				var full *OpenTabsFull
+				if !errors.As(err, &full) || full.Open != 1 || full.Pending != 0 {
+					t.Fatalf("live lost open must still occupy capacity: %v", err)
+				}
+				_, status, _ := restarted.SelectedStatus("first", policy)
+				if len(status.Tabs) != 0 {
+					t.Fatalf("an unconfirmed tab acquired owner access: %+v", status)
+				}
+				actual.Store(0)
+				_, err = restarted.DoSession(t.Context(), "second", "open", args, policy, "user_chrome", true)
+			}
+			if err != nil {
+				t.Fatalf("absent tab still consumes capacity: %v", err)
+			}
+		})
+	}
+}
+
+func TestUpgradePreservesExplicitGrantForExistingTab(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"browser-profiles.json": `{"version":1,"primary":"isolated","stopped":false,"selected":{"existing":{"mode":"isolated","explicit":true}}}`,
+		TabsFile:                `{"mode":"isolated","owner":{"42":"existing"},"current":{"existing":42},"person":[],"muted":[]}`,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := OpenProfiles(dir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "browser-profiles.json"))
+	if err != nil || bytes.Contains(raw, []byte("selected")) {
+		t.Fatalf("legacy selector history remains: %s, %v", raw, err)
+	}
+	profilesHost(t, h, "isolated", nil)
+	if _, err := h.DoSession(t.Context(), "existing", "close", nil, profilesPolicy(), "", false); err != nil {
+		t.Fatalf("existing explicitly granted tab cannot be closed: %v", err)
+	}
+}
+
+func TestDefiniteScopedOpenFailureReleasesMachineCapacity(t *testing.T) {
+	h, err := OpenProfiles("", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.SetOpenTabLimit(1)
+	b, _ := h.Channel("isolated")
+	lifetime, end := context.WithCancel(t.Context())
+	defer end()
+	caller, open := startScopedOpen(t, b, t.Context(), lifetime)
+	if err := b.Deliver([]Result{{ID: open.ID, Error: "creation refused", OpenMissing: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-caller; err == nil {
+		t.Fatal("expected open failure")
+	}
+	_, status, _ := h.SelectedStatus("next", profilesPolicy())
+	if !status.OpenTabAvailable {
+		t.Fatalf("failed open still consumes capacity: %+v", status)
 	}
 }

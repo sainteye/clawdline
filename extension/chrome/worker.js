@@ -33,7 +33,8 @@ function setState(next) {
 // registered worker after the folder's manifest changes (2026-11-15), so the
 // hello reports the code's version, not the manifest's. A test keeps it equal
 // to manifest.json.
-const WORKER_VERSION = "0.6.1"
+const WORKER_VERSION = "0.6.2"
+const activeOpenIDs = new Set()
 const replayGroups = watchControlGroups(event => port?.postMessage({ results: [event] }), detachTab)
 
 let loadedFolderKind = "revision"
@@ -60,7 +61,7 @@ function connect() {
   // releases at Chrome's next start, an older one-off folder needs a one-time
   // move. The folder is read once, before the first connection (a second,
   // later hello never reached the daemon on 2026-11-15).
-  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", editing: "1", upload_paths: "1", tab_groups: "1", managed_tabs: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
+  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", editing: "1", upload_paths: "1", tab_groups: "1", managed_tabs: "1", open_inventory: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
   port.onMessage.addListener(onHostMessage)
   port.onDisconnect.addListener(() => {
     const error = chrome.runtime.lastError ? chrome.runtime.lastError.message : ""
@@ -111,6 +112,8 @@ async function onHostMessage(msg) {
 
 async function answerCommand(c, scopeKey) {
   let result
+  const opening = c.op === "open" || c.op === "open_scoped"
+  if (opening) activeOpenIDs.add(c.id)
   const current = c.tab ? tabCommands.get(c.tab) : null
   const viewer = c.person && c.op === "screenshot"
   const closing = c.op === "close" || c.op === "close_scoped"
@@ -134,7 +137,12 @@ async function answerCommand(c, scopeKey) {
     let url = ""
     if (tab && !c.group_anchor) url = (await chrome.tabs.get(tab).catch(() => ({}))).url || ""
     result = { id: c.id, ok: false, error: String(e && e.message || e).slice(0, 500), tab, url }
+    if (opening && (scopeKey || c.open_budget)) {
+      const effect = await inspectOpen(c.id, Boolean(scopeKey)).catch(() => undefined)
+      if (effect === 0) result.open_missing = true
+    }
   } finally {
+    if (opening) activeOpenIDs.delete(c.id)
     if (active) {
       active.delete(c.id)
       if (c.op === "upload") active.delete("upload")
@@ -191,7 +199,7 @@ async function openManagedTab(c) {
       }
     }
     if (missing.length) await chrome.storage.session.remove(missing)
-    if (occupied.size >= limit) throw new Error("browser_tab_limit")
+    if (limit > 0 && occupied.size >= limit) throw new Error("browser_tab_limit")
     return await openTab(c.args.url, c.args.viewport, scopeKey, owner)
   } finally {
     openingOwners.delete(owner)
@@ -536,6 +544,27 @@ async function removeTab(tab) {
 
 // ---- commands ----
 
+async function inspectOpen(id, scoped) {
+  const key = scoped ? "scoped-tab-" + id : managedOpenPrefix + id
+  const { [key]: entry } = await chrome.storage.session.get(key)
+  const tab = scoped ? entry : entry?.tab
+  if (Number.isInteger(tab)) return (await chrome.tabs.get(tab).catch(() => null)) ? tab : 0
+  const marker = scopedTabURL(key)
+  const staged = (await chrome.tabs.query({})).filter(tab => tab.url === marker || tab.pendingUrl === marker)
+  if (staged.length === 1) return staged[0].id
+  if (staged.length === 0 && entry === undefined) return 0
+  return undefined
+}
+
+async function inspectOwnedTabs(anchors) {
+  const tabs = await Promise.all(Object.entries(anchors).map(async ([id, anchor]) => {
+    const tab = Number(id)
+    const info = await chrome.tabs.get(tab).catch(() => null)
+    if (info && (!anchor || await isSharedWith(tab, anchor))) return { tab, url: info.url, title: info.title }
+  }))
+  return tabs.filter(Boolean)
+}
+
 async function run(c, scopeKey) {
   const a = c.args || {}
   if (c.op === "close_scoped") {
@@ -556,13 +585,15 @@ async function run(c, scopeKey) {
     try { await ensureAttached(tab); picture = await thumb(tab) } catch {}
     return { tab, url, thumb: picture, value: { tab, url, title: t.title } }
   }
-  if (c.op === "owned_tabs") {
-    const tabs = await Promise.all(Object.entries(a).map(async ([id, anchor]) => {
-      const tab = Number(id)
-      const info = await chrome.tabs.get(tab).catch(() => null)
-      if (info && (!anchor || await isSharedWith(tab, anchor))) return { tab, url: info.url, title: info.title }
-    }))
-    return { value: { tabs: tabs.filter(Boolean) } }
+  if (c.op === "owned_tabs") return { value: { tabs: await inspectOwnedTabs(a) } }
+  if (c.op === "inspect_tabs") {
+    const opens = {}
+    for (const [id, scoped] of Object.entries(a.opens || {})) {
+      if (activeOpenIDs.has(id)) continue
+      const tab = await inspectOpen(id, scoped)
+      if (tab !== undefined) opens[id] = tab
+    }
+    return { value: { tabs: await inspectOwnedTabs(a.tabs || {}), opens } }
   }
   if (c.op === "tabs") {
     const w = await agentWindow()
