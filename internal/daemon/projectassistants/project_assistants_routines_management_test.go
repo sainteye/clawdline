@@ -494,3 +494,121 @@ func TestProjectAssistantRoutineHumanReplyPacksWholeResults(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectAssistantRoutineWorkerReadViewValidatesInConsole(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal("Node is required for console readView verification", err)
+	}
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _, server := newRoutineHumanFixture(t)
+	base := "/v1/project-assistants/" + f.key.BotID + "/routines"
+	page := routineHumanPage(t, f, server, "", "", 100)
+	save := contract.ProjectAssistantRoutineSaveRequest{
+		Command: f.command(pa.EditOperation, "console-view-save"), Fence: page.Fence,
+		Name: "Isolated audit", Instruction: "Check security status",
+		Triggers: []contract.ProjectAssistantRoutineTrigger{{Type: "interval", Seconds: 3600}}, TimeoutSeconds: 3600, Enabled: true,
+	}
+	status, raw := routineHumanTCP(t, f, server, "POST", base, f.local, save)
+	if status != 200 {
+		t.Fatalf("save %d %s", status, raw)
+	}
+	paServerOK(t, f.send(t, f.local, "console-view-main"))
+	routineHumanIdle(t, f)
+	page = routineHumanPage(t, f, server, "", "", 100)
+	d := page.Definitions[0]
+	viewPath := func(botID, convID, mode, epoch string, afterSeq int64) string {
+		q := url.Values{
+			"machine_id": {f.key.MachineID}, "conversation_id": {convID}, "mode": {mode},
+			"source_epoch": {epoch}, "cursor": {""}, "after_seq": {fmt.Sprint(afterSeq)},
+			"page_size": {"24"}, "team_cards": {"true"}, "defer_trace_count": {"true"},
+		}
+		if mode == "snapshot" {
+			q.Set("exchange_excerpts", "true")
+		}
+		return "/v1/project-assistants/" + url.PathEscape(botID) + "/view?" + q.Encode()
+	}
+	status, beforeRaw := routineHumanTCP(t, f, server, "GET", viewPath(f.key.BotID, page.Fence.ConversationID, "snapshot", "", 0), f.local, nil)
+	if status != 200 {
+		t.Fatalf("before snapshot %d %s", status, beforeRaw)
+	}
+	var beforeSnap contract.ProjectAssistantReadViewResponse
+	if err = json.Unmarshal(beforeRaw, &beforeSnap); err != nil {
+		t.Fatal(err)
+	}
+	trigger := contract.ProjectAssistantRoutineActionRequest{Command: f.command(pa.EditOperation, "console-view-run"), Fence: page.Fence, ID: d.ID, ExpectedRevision: d.Version}
+	status, raw = routineHumanTCP(t, f, server, "POST", base+"/"+d.ID+"/runs", f.local, trigger)
+	if status != 200 {
+		t.Fatalf("run %d %s", status, raw)
+	}
+	until := time.Now().Add(15 * time.Second)
+	for {
+		page = routineHumanPage(t, f, server, d.ID, "", 100)
+		if len(page.Runs) == 1 && page.Runs[0].State == "succeeded" {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("isolated routine did not complete: %+v", page)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	runID := page.Runs[0].ID
+	status, snapRaw := routineHumanTCP(t, f, server, "GET", viewPath(f.key.BotID, page.Fence.ConversationID, "snapshot", "", 0), f.local, nil)
+	if status != 200 {
+		t.Fatalf("parent snapshot %d %s", status, snapRaw)
+	}
+	var snap contract.ProjectAssistantReadViewResponse
+	if err = json.Unmarshal(snapRaw, &snap); err != nil {
+		t.Fatal(err)
+	}
+	wantTaskID := pa.RoutineBackgroundTaskID(runID)
+	wantWorkerID := "thread-" + wantTaskID
+	if len(snap.Head.BackgroundTasks) != 1 || snap.Head.BackgroundTasks[0].ID != wantTaskID ||
+		snap.Head.BackgroundTasks[0].OriginMessageID != "" || snap.Head.BackgroundTasks[0].Worker == nil ||
+		snap.Head.BackgroundTasks[0].Worker.BotID != wantWorkerID {
+		t.Fatalf("unexpected parent background_tasks: %+v", snap.Head.BackgroundTasks)
+	}
+	status, eventsRaw := routineHumanTCP(t, f, server, "GET", viewPath(f.key.BotID, page.Fence.ConversationID, "events", snap.SourceEpoch, beforeSnap.Head.EventFrontier), f.local, nil)
+	if status != 200 {
+		t.Fatalf("parent events %d %s", status, eventsRaw)
+	}
+	var events contract.ProjectAssistantReadViewResponse
+	if err = json.Unmarshal(eventsRaw, &events); err != nil {
+		t.Fatal(err)
+	}
+	if len(events.Items) == 0 {
+		t.Fatalf("expected mirrored routine events after frontier %d, got none", beforeSnap.Head.EventFrontier)
+	}
+	status, workerRaw := routineHumanTCP(t, f, server, "GET", viewPath(wantWorkerID, wantTaskID, "snapshot", "", 0), f.local, nil)
+	if status != 200 {
+		t.Fatalf("worker snapshot %d %s", status, workerRaw)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"parentKey": f.key, "parentProject": snap.Head.Project, "parentConv": page.Fence.ConversationID,
+		"workerKey": contract.ProjectAssistantBotKey{MachineID: f.key.MachineID, BotID: wantWorkerID}, "workerConv": wantTaskID,
+		"sourceEpoch": snap.SourceEpoch, "afterSeq": beforeSnap.Head.EventFrontier,
+		"parentSnapshot": json.RawMessage(snapRaw), "parentEvents": json.RawMessage(eventsRaw), "workerSnapshot": json.RawMessage(workerRaw),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `
+import { pathToFileURL } from "node:url"
+import { readFileSync } from "node:fs"
+const { readView } = await import(pathToFileURL(process.argv[1] + "/web/console/src/project-assistants/read-views.ts"))
+const d = JSON.parse(readFileSync(0, "utf8"))
+readView(d.parentSnapshot, { key: d.parentKey, conversation_id: d.parentConv, mode: "snapshot", source_epoch: "", cursor: "", after_seq: 0, page_size: 24, team_cards: true, defer_trace_count: true, exchange_excerpts: true }, { key: d.parentKey, project: d.parentProject, conversation_id: d.parentConv })
+readView(d.parentEvents, { key: d.parentKey, conversation_id: d.parentConv, mode: "events", source_epoch: d.sourceEpoch, cursor: "", after_seq: d.afterSeq, page_size: 24, team_cards: true, defer_trace_count: true }, { key: d.parentKey, project: d.parentProject, conversation_id: d.parentConv })
+readView(d.workerSnapshot, { key: d.workerKey, conversation_id: d.workerConv, mode: "snapshot", source_epoch: "", cursor: "", after_seq: 0, page_size: 24, team_cards: true, defer_trace_count: true, exchange_excerpts: true }, { key: d.workerKey, project: d.parentProject, conversation_id: d.workerConv })
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "--input-type=module", "-e", script, root)
+	cmd.Stdin = bytes.NewReader(payload)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("console readView rejected routine worker view: %v\n%s", err, out)
+	}
+}

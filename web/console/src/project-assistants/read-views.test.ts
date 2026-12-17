@@ -389,3 +389,21 @@ test("snapshot active_work_links accepts bounded active links and rejects inacti
   rejects(b=>{b.snapshot!.active_work_links=[makeLink("dup"),makeLink("dup")]})
   rejects(b=>{b.snapshot!.active_work_links=Array.from({length:6},(_,i)=>makeLink(`w${i}`))})
 })
+test("head background_tasks accepts routine workers with empty origin_message_id and still rejects non-string or foreign workers",()=>{
+  const routineTasks:W.ProjectAssistantBackgroundTaskSummary[]=[
+    {id:"routine-run-wait",title:"Queued audit",state:"waiting",origin_message_id:""},
+    {id:"routine-run-live",title:"Active audit",state:"active",origin_message_id:"",worker:{machine_id:key.machine_id,bot_id:"thread-routine-run-live"},started_at:"2026-12-17T09:00:00Z"},
+    {id:"routine-run-perm",title:"Approval audit",state:"waiting_permission",origin_message_id:"",worker:{machine_id:key.machine_id,bot_id:"thread-routine-run-perm"},started_at:"2026-12-17T09:00:00Z"},
+    {id:"routine-run-1",title:"Nightly audit",state:"succeeded",origin_message_id:"",worker:{machine_id:key.machine_id,bot_id:"thread-routine-run-1"},started_at:"2026-12-17T09:00:00Z",ended_at:"2026-12-17T09:01:00Z"},
+  ]
+  for(const mode of ["snapshot","events"] as const){
+    const ok=answer(mode)
+    ok.head.background_tasks=routineTasks
+    assert.deepEqual(readView(ok,request(mode),fence).head.background_tasks,routineTasks)
+  }
+  const routineTask=routineTasks[3]!
+  for(const bad of [undefined,null,42,{}]){
+    rejects(b=>{b.head.background_tasks=[{...routineTask,origin_message_id:bad as never}]})
+  }
+  rejects(b=>{b.head.background_tasks=[{...routineTask,worker:{machine_id:key.machine_id,bot_id:"thread-other"}}]},"pa_scope_denied")
+})
