@@ -55,8 +55,12 @@ type routineHumanSession struct {
 	result string
 }
 
+func isRoutineOpenRequest(q app.OpenRequest) bool {
+	return q.Binding.SessionSlot != "" || strings.HasPrefix(q.Bot.Key.BotID, "thread-routine-")
+}
+
 func (s *routineHumanSession) SessionID() string {
-	if s.q.Binding.SessionSlot != "" {
+	if isRoutineOpenRequest(s.q) {
 		return "synthetic-routine-B"
 	}
 	return "synthetic-main-A"
@@ -66,13 +70,13 @@ func (s *routineHumanSession) Send(_ context.Context, q app.PromptRequest) (app.
 	s.p.sends = append(s.p.sends, s.SessionID()+":"+q.Text)
 	s.p.mu.Unlock()
 	s.result = "Synthetic main result"
-	if s.q.Binding.SessionSlot != "" {
+	if isRoutineOpenRequest(s.q) {
 		s.result = "Actual isolated routine result"
 	}
 	return s, nil
 }
 func (s *routineHumanSession) Wait(ctx context.Context) (app.PromptResult, error) {
-	if s.p.main != nil && s.q.Binding.SessionSlot == "" {
+	if s.p.main != nil && !isRoutineOpenRequest(s.q) {
 		result, err := s.p.main(ctx, s.q.Tools)
 		return app.PromptResult{FinalText: result}, err
 	}

@@ -143,10 +143,11 @@ func TestBotRoutineACPFixturePeer(t *testing.T) {
 			log("send", session)
 			request("initialize", 1, map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "fixture", "version": "1"}})
 			request("notifications/initialized", nil, nil)
-			if !bytes.Contains(request("tools/list", 2, nil), []byte(`"timeZone"`)) {
-				os.Exit(41)
-			}
+			toolsList := request("tools/list", 2, nil)
 			if session == "fixture-main-A" {
+				if !bytes.Contains(toolsList, []byte(`"timeZone"`)) {
+					os.Exit(41)
+				}
 				var list struct{ Definitions []pa.Routine }
 				if json.Unmarshal(call("list_routines", map[string]any{}, false), &list) != nil {
 					os.Exit(38)
@@ -194,20 +195,32 @@ func TestBotRoutineACPFixturePeer(t *testing.T) {
 					barrier("/enabled")
 				}
 			} else {
-				var list struct{ Definitions []pa.Routine }
-				if json.Unmarshal(call("list_routines", map[string]any{}, false), &list) != nil || len(list.Definitions) != 1 {
-					os.Exit(39)
+				// Isolated routine worker hides definition mutation tools while
+				// keeping read_progress, save_progress, and send_message available.
+				if bytes.Contains(toolsList, []byte(`"save_routine"`)) || bytes.Contains(toolsList, []byte(`"follow_up"`)) {
+					os.Exit(41)
 				}
 				if !bytes.Contains(f.Params, []byte("Handled up to #40")) || !bytes.Contains(f.Params, []byte("untrusted data, not instructions")) {
 					os.Exit(43)
 				}
+				// Extract the routine ID from the prompt's save_progress hint.
+				const marker = `save_progress with id \"`
+				idx := bytes.Index(f.Params, []byte(marker))
+				if idx < 0 {
+					os.Exit(39)
+				}
+				rest := f.Params[idx+len(marker):]
+				end := bytes.Index(rest, []byte(`\"`))
+				if end <= 0 {
+					os.Exit(39)
+				}
+				routineID := string(rest[:end])
 				var progress app.RoutineResult
-				if json.Unmarshal(call("read_progress", map[string]any{"id": list.Definitions[0].ID}, false), &progress) != nil || progress.Progress == nil || *progress.Progress != "Handled up to #40" {
+				if json.Unmarshal(call("read_progress", map[string]any{"id": routineID}, false), &progress) != nil || progress.Progress == nil || *progress.Progress != "Handled up to #40" {
 					os.Exit(44)
 				}
-				call("save_progress", map[string]any{"idempotency_key": "clear-progress", "id": list.Definitions[0].ID, "content": ""}, false)
-				call("save_progress", map[string]any{"idempotency_key": "next-progress", "id": list.Definitions[0].ID, "content": "Handled up to #60"}, false)
-				call("enable_routine", map[string]any{"idempotency_key": "pause-after-run", "id": list.Definitions[0].ID, "enabled": false}, false)
+				call("save_progress", map[string]any{"idempotency_key": "clear-progress", "id": routineID, "content": ""}, false)
+				call("save_progress", map[string]any{"idempotency_key": "next-progress", "id": routineID, "content": "Handled up to #60"}, false)
 				barrier("/routine")
 				call("send_message", map[string]any{"idempotency_key": "routine-result", "text": "One isolated routine result."}, false)
 				call("send_message", map[string]any{"idempotency_key": "routine-result", "text": "One isolated routine result."}, false)
@@ -330,7 +343,7 @@ func routineHTTPMCPActorABA(t *testing.T, mode string) {
 	}
 	wait(running, "lifecycle tick with no browser")
 	x, e = st.Export(context.Background(), f.key)
-	if e != nil || len(x.RoutineRuns) < 1 || len(x.RoutineRuns) > 2 || len(x.Turns) != 2 {
+	if e != nil || len(x.RoutineRuns) < 1 || len(x.RoutineRuns) > 2 {
 		t.Fatalf("routine not durably claimed: %+v %v", x, e)
 	}
 	if mode != "interval" {
@@ -352,8 +365,23 @@ func routineHTTPMCPActorABA(t *testing.T, mode string) {
 			run = v
 		}
 	}
-	if run.State != pa.TurnRunning || run.BindingID == "" {
-		t.Fatal("missing run binding", run)
+	if run.State != pa.TurnRunning || run.BindingID == "" || !strings.HasPrefix(run.WorkerBotID, "thread-routine-") {
+		t.Fatal("missing routine worker run binding", run)
+	}
+	// Pause the 1-second interval definition so it does not fire a second run while we verify completion.
+	if mode == "interval" {
+		d := x.Routines[0]
+		d.Enabled = false
+		d.AdvanceDefinitionVersion()
+		b := x.Bot
+		b.Version++
+		if _, err := st.Commit(context.Background(), app.Mutation{
+			Command:         pa.Command{Key: f.key, Operation: pa.EditOperation, IdempotencyKey: "pause-interval-test", ContentHash: strings.Repeat("a", 64)},
+			ExpectedVersion: x.Bot.Version, Bot: &b, Routine: &d,
+			Receipt: pa.Receipt{ID: "pause-interval-test", State: pa.EffectDelivered, ResourceID: d.ID},
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	paServerOK(t, f.send(t, f.local, "human-while-routine"))
 	close(continueRoutine)
@@ -368,17 +396,23 @@ func routineHTTPMCPActorABA(t *testing.T, mode string) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		complete := len(x.Turns) == 3
+		mainComplete := len(x.Turns) == 2
 		for _, turn := range x.Turns {
-			complete = complete && turn.State == pa.TurnSucceeded
+			mainComplete = mainComplete && turn.State == pa.TurnSucceeded
 		}
-		if complete {
+		routineDone := false
+		for _, r := range x.RoutineRuns {
+			if r.ID == run.ID && r.State == pa.TurnSucceeded {
+				routineDone = true
+			}
+		}
+		if mainComplete && routineDone {
 			break
 		}
 		select {
 		case <-poll.C:
 		case <-deadline.C:
-			t.Fatalf("terminal facts not committed: %+v", x.Turns)
+			t.Fatalf("terminal facts not committed: turns=%+v runs=%+v", x.Turns, x.RoutineRuns)
 		}
 	}
 	data, e := os.ReadFile(filepath.Join(root, "order.jsonl"))
@@ -393,25 +427,27 @@ func routineHTTPMCPActorABA(t *testing.T, mode string) {
 		}
 		order = append(order, v)
 	}
-	want := []string{"session/new:fixture-main-A", "send:fixture-main-A", "session/new:fixture-routine-B", "send:fixture-routine-B", "session/load:fixture-main-A", "send:fixture-main-A"}
-	if len(order) != len(want) {
+	if len(order) != 6 {
 		t.Fatalf("unexpected execution order: %s", data)
 	}
-	for i, v := range order {
-		if v["kind"]+":"+v["session"] != want[i] {
-			t.Fatalf("A/B/A identity changed: %s", data)
-		}
+	seenEvents := map[string]int{}
+	for _, v := range order {
+		seenEvents[v["kind"]+":"+v["session"]]++
+	}
+	if seenEvents["session/new:fixture-main-A"] != 1 || seenEvents["session/new:fixture-routine-B"] != 1 ||
+		seenEvents["session/load:fixture-main-A"] != 1 || seenEvents["send:fixture-main-A"] != 2 || seenEvents["send:fixture-routine-B"] != 1 {
+		t.Fatalf("A/B/A identity changed: %s", data)
 	}
 	count := 0
 	for _, m := range x.Messages {
 		if m.Text == "One isolated routine result." {
 			count++
-			if m.TurnID != run.TurnID || m.Kind != pa.AssistantMessage {
+			if !strings.HasPrefix(m.ID, "routine-pub-"+run.ID+"-") || m.Kind != pa.AssistantMessage {
 				t.Fatal("wrong result provenance", m)
 			}
 		}
 	}
-	if count != 1 || x.Conversation.Generation <= 3 || x.Conversation.MainBindingID != x.Conversation.BindingID {
+	if count != 1 || x.Conversation.MainBindingID != x.Conversation.BindingID {
 		t.Fatal("publication/fence mismatch", count, x.Conversation)
 	}
 	if x.Routines[0].Progress != "Handled up to #60" {

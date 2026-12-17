@@ -69,7 +69,7 @@ func (h *Host) tickBackgroundTasks(ctx context.Context) {
 		for _, worker := range queue.Workers {
 			h.recoverBackgroundWorker(ctx, runtime, worker)
 		}
-		for range pa.MaxBackgroundThreads {
+		for range pa.MaxBackgroundThreads + pa.MaxRoutineBackgroundThreads {
 			worker, err := h.store.StartBackgroundTask(ctx, queue.Owner, h.o.Clock())
 			if err != nil {
 				log.Printf("bots: background task start: %s", pa.Code(err))

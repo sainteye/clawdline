@@ -1132,6 +1132,16 @@
     "Note": true
   },
   {
+    "Name": "bots.routine_background_threads",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.routine_background_waiting",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.routine_coalesced_count",
     "Known": true,
     "Note": true
@@ -1218,6 +1228,11 @@
   },
   {
     "Name": "bots.routine_progress_tokens",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.routine_retained_workers",
     "Known": true,
     "Note": true
   },

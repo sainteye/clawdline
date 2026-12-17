@@ -124,9 +124,16 @@ func admitRoutineDelivery(ctx context.Context, s *Service, repo RoutineHookRepos
 	if plan.Busy {
 		return RoutineDeliveryResult{}, serviceFailure(pa.CapacityFull, "routine_busy")
 	}
-	for _, turn := range x.Turns {
-		if turn.State == pa.TurnUnknown {
+	for _, run := range x.RoutineRuns {
+		if run.RoutineID == d.ID && run.State == pa.TurnUnknown {
 			return RoutineDeliveryResult{}, serviceFailure(pa.OutcomeUnknown, "routine_unknown")
+		}
+	}
+	if _, hasTaskStore := s.opts.Repository.(routineTaskStore); !hasTaskStore {
+		for _, turn := range x.Turns {
+			if turn.State == pa.TurnUnknown {
+				return RoutineDeliveryResult{}, serviceFailure(pa.OutcomeUnknown, "routine_unknown")
+			}
 		}
 	}
 	current, currentSecret, err := repo.RoutineHook(ctx, id)

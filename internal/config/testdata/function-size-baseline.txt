@@ -22,8 +22,7 @@ internal/adapters/codegraph/build.go	Builder.build	101	29
 internal/adapters/codegraph/view.go	View	118	28
 internal/adapters/memory/import.go	ReadClaude	125	41
 internal/adapters/projectassistantstore/export.go	Store.Restore	144	64
-internal/adapters/projectassistantstore/routines.go	applyRoutines	139	56
-internal/adapters/projectassistantstore/routines_human.go	ViewStore.ReadRoutines	109	34
+internal/adapters/projectassistantstore/routines.go	applyRoutines	139	55
 internal/adapters/projects/launch.go	Admit	93	42
 internal/adapters/squadfiles/launch.go	PublishFor	105	32
 internal/adapters/store/events_retention.go	Store.pruneEvents	110	27

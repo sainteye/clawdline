@@ -239,8 +239,8 @@ func TestIsolatedRoutineReceivesBotAndSharedMemoryOpening(t *testing.T) {
 
 	routineSession := fixtureReceive(t, f.p.sessions)
 	routinePrompt := fixtureReceive(t, f.p.sent)
-	if routineSession.q.Resume || routineSession.q.Binding.SessionSlot == "" {
-		t.Fatalf("expected isolated routine session, got resume=%v slot=%q", routineSession.q.Resume, routineSession.q.Binding.SessionSlot)
+	if routineSession.q.Resume || !strings.HasPrefix(routineSession.q.Bot.Key.BotID, "thread-routine-") || routineSession.q.Binding.SessionSlot != "" {
+		t.Fatalf("expected isolated routine worker session, got bot=%s resume=%v slot=%q", routineSession.q.Bot.Key.BotID, routineSession.q.Resume, routineSession.q.Binding.SessionSlot)
 	}
 	if !routinePrompt.OpeningMemory || routinePrompt.Handoff != nil {
 		t.Fatalf("isolated routine missing OpeningMemory flag: openingMemory=%v handoff=%v", routinePrompt.OpeningMemory, routinePrompt.Handoff != nil)
@@ -254,7 +254,7 @@ func TestIsolatedRoutineReceivesBotAndSharedMemoryOpening(t *testing.T) {
 	}
 	routineSession.reply <- app.PromptResult{FinalText: "Hourly check complete."}
 	fixtureEventually(t, func() bool {
-		turn, err := f.h.store.Turn(ctx, bot.Key, routinePrompt.Turn.ID)
+		turn, err := f.h.store.Turn(ctx, routineSession.q.Bot.Key, routinePrompt.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
 }

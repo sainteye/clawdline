@@ -234,6 +234,8 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `bots.roster_seconds` | 3600 | `seconds` | `disconnect` | `diagnostics, sender` | — |
 | `bots.roster_subs` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.roster_wakes` | 1 | `rows` | `coalesce` | `diagnostics` | — |
+| `bots.routine_background_threads` | 2 | `rows` | `coalesce` | `diagnostics, sender` | — |
+| `bots.routine_background_waiting` | 20 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.routine_coalesced_count` | 1048576 | `rows` | `coalesce` | `diagnostics, sender` | — |
 | `bots.routine_coalesced_event_bytes` | 131072 | `bytes` | `coalesce` | `diagnostics, sender` | — |
 | `bots.routine_coalesced_events` | 9 | `rows` | `coalesce` | `diagnostics, sender` | — |
@@ -252,6 +254,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `bots.routine_pending` | 1 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.routine_preview_field_bytes` | 1024 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.routine_progress_tokens` | 2000 | `tokens` | `refuse` | `diagnostics, sender` | — |
+| `bots.routine_retained_workers` | 30 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `bots.routine_retry_attempts` | 3 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.routine_retry_delay_seconds` | 900 | `seconds` | `refuse` | `diagnostics, sender` | — |
 | `bots.routine_tick_ms` | 1000 | `milliseconds` | `coalesce` | `diagnostics` | — |

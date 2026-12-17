@@ -743,7 +743,7 @@ func commonFlowAgent(t *testing.T, root string, agent pa.Agent, p *commonFlowPro
 		run := x.RoutineRuns[0]
 		found := 0
 		for _, m := range x.Messages {
-			if m.TurnID == run.TurnID && m.Text == stem+"-routine" {
+			if (m.TurnID == run.TurnID || m.ID == "background-report-"+run.TurnID) && m.Text == stem+"-routine" {
 				found++
 			}
 		}
@@ -759,7 +759,7 @@ func commonFlowAgent(t *testing.T, root string, agent pa.Agent, p *commonFlowPro
 				if q.Bot.Key == b.Key && q.Binding.SessionSlot == "" && mainID == "" {
 					mainID, _ = c.Result.(string)
 				}
-				if q.Binding.SessionSlot != "" && q.Bot.Key == b.Key {
+				if (q.Binding.SessionSlot != "" && q.Bot.Key == b.Key) || q.Bot.Key.BotID == run.WorkerBotID {
 					if q.Resume || mainID == "" || c.Result == mainID {
 						return errors.New("routine resumed main native session")
 					}

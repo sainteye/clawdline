@@ -105,7 +105,7 @@ func (s *Store) AdmitBackgroundTask(ctx context.Context, command pa.Command, tas
 func checkBackgroundWaiting(ctx context.Context, tx *sql.Tx, key pa.BotKey) error {
 	var waiting int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM project_assistant_background_tasks
-		WHERE machine=? AND bot=? AND state='waiting'`, key.MachineID, key.BotID).Scan(&waiting); err != nil {
+		WHERE machine=? AND bot=? AND state='waiting' AND json_extract(CAST(data AS TEXT),'$.routine') IS NULL`, key.MachineID, key.BotID).Scan(&waiting); err != nil {
 		return err
 	}
 	if waiting >= pa.MaxBackgroundPending {
@@ -181,45 +181,77 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 	if parent.BackgroundOwner != nil {
 		return pa.BotKey{}, nil
 	}
+	// Try routine workers first (independent concurrency budget and no head-of-line
+	// coupling with parent chat activity or delegated background tasks).
+	if worker, mutated, err := startRoutineBackgroundTaskTx(ctx, tx, parent, now); err != nil {
+		return pa.BotKey{}, err
+	} else if worker.BotID != "" {
+		return worker, s.commitRoster(ctx, tx, key.MachineID)
+	} else if mutated {
+		if err = s.commitRoster(ctx, tx, key.MachineID); err != nil {
+			return pa.BotKey{}, err
+		}
+		return pa.BotKey{}, nil
+	}
 	var active int
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM project_assistant_background_tasks
-		WHERE machine=? AND bot=? AND state='active'`, key.MachineID, key.BotID).Scan(&active); err != nil {
+		WHERE machine=? AND bot=? AND state='active' AND json_extract(CAST(data AS TEXT),'$.routine') IS NULL`, key.MachineID, key.BotID).Scan(&active); err != nil {
 		return pa.BotKey{}, err
 	}
 	if active >= parent.Bot.BackgroundConcurrency() {
 		return pa.BotKey{}, nil
 	}
-	var id, existingWorker string
-	err = tx.QueryRowContext(ctx, `SELECT task,worker FROM project_assistant_background_tasks
-		WHERE machine=? AND bot=? AND state='waiting'
+	type waitingCand struct {
+		id     string
+		worker string
+	}
+	candRows, err := tx.QueryContext(ctx, `SELECT task,worker FROM project_assistant_background_tasks
+		WHERE machine=? AND bot=? AND state='waiting' AND json_extract(CAST(data AS TEXT),'$.routine') IS NULL
 		AND (?='' OR (json_extract(CAST(data AS TEXT),'$.exchange_id') IS NOT NULL AND coalesce(json_extract(CAST(data AS TEXT),'$.origin_turn_id'),'')=''))
-		ORDER BY order_id LIMIT 1`, key.MachineID, key.BotID, parent.Conversation.ActiveTurnID).Scan(&id, &existingWorker)
-	if errors.Is(err, sql.ErrNoRows) {
-		return pa.BotKey{}, nil
-	}
+		ORDER BY order_id`, key.MachineID, key.BotID, parent.Conversation.ActiveTurnID)
 	if err != nil {
 		return pa.BotKey{}, err
 	}
-	task, err := readBackgroundTask(ctx, tx, key, id)
-	if err != nil {
+	var cands []waitingCand
+	for candRows.Next() {
+		var c waitingCand
+		if err = candRows.Scan(&c.id, &c.worker); err != nil {
+			candRows.Close()
+			return pa.BotKey{}, err
+		}
+		cands = append(cands, c)
+	}
+	err = candRows.Err()
+	candRows.Close()
+	if err != nil || len(cands) == 0 {
 		return pa.BotKey{}, err
 	}
-	if task.Fence.Key != parent.Bot.Key || task.Fence.Project != parent.Bot.Project ||
-		task.Fence.ConversationID != parent.Conversation.ID {
-		return pa.BotKey{}, failure(pa.ScopeDenied, "background_parent")
+	for _, cand := range cands {
+		task, err := readBackgroundTask(ctx, tx, key, cand.id)
+		if err != nil {
+			return pa.BotKey{}, err
+		}
+		if task.Fence.Key != parent.Bot.Key || task.Fence.Project != parent.Bot.Project ||
+			task.Fence.ConversationID != parent.Conversation.ID {
+			return pa.BotKey{}, failure(pa.ScopeDenied, "background_parent")
+		}
+		worker, err := startBackgroundWorker(ctx, tx, parent, task, cand.worker, now)
+		if err != nil {
+			return pa.BotKey{}, err
+		}
+		if worker.BotID == "" {
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET state='active', worker=?, started_at=coalesce(started_at,?)
+			WHERE machine=? AND bot=? AND task=?`, worker.BotID, now, key.MachineID, key.BotID, task.ID); err != nil {
+			return pa.BotKey{}, err
+		}
+		if err = noteBackgroundOwner(ctx, tx, key); err != nil {
+			return pa.BotKey{}, err
+		}
+		return worker, s.commitRoster(ctx, tx, key.MachineID)
 	}
-	worker, err := startBackgroundWorker(ctx, tx, parent, task, existingWorker, now)
-	if err != nil || worker.BotID == "" {
-		return worker, err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET state='active', worker=?, started_at=coalesce(started_at,?)
-		WHERE machine=? AND bot=? AND task=?`, worker.BotID, now, key.MachineID, key.BotID, task.ID); err != nil {
-		return pa.BotKey{}, err
-	}
-	if err = noteBackgroundOwner(ctx, tx, key); err != nil {
-		return pa.BotKey{}, err
-	}
-	return worker, s.commitRoster(ctx, tx, key.MachineID)
+	return pa.BotKey{}, nil
 }
 
 func startBackgroundWorker(ctx context.Context, tx *sql.Tx, parent aggregate, task pa.BackgroundTask, existing string, now time.Time) (pa.BotKey, error) {
@@ -408,16 +440,35 @@ func projectBackgroundTurn(ctx context.Context, tx *sql.Tx, a aggregate, m app.M
 		}
 		return nil
 	}
+	id := a.Conversation.ID
+	match := []any{owner.MachineID, owner.BotID, id, a.Bot.Key.BotID}
+	task, taskErr := readBackgroundTask(ctx, tx, owner, id)
+	isRoutineWorker := taskErr == nil && task.Routine != nil
+	if isRoutineWorker && len(m.Messages) > 0 && (m.Turn == nil || m.Turn.State == pa.TurnRunning || m.Turn.State == pa.TurnWaitingPermission) {
+		if err := mirrorRoutinePublicationTx(ctx, tx, owner, task, m.Messages); err != nil {
+			return err
+		}
+	}
 	if m.Turn == nil {
 		return notifyActivity()
 	}
-	id := a.Conversation.ID
-	match := []any{owner.MachineID, owner.BotID, id, a.Bot.Key.BotID}
+	if isRoutineWorker && m.RoutineNotStarted && m.RoutineRun != nil && m.RoutineRun.State == pa.TurnQueued {
+		// Release the active routine slot during pre-send NotBefore backoff;
+		// StartBackgroundTask re-admits the worker once NotBefore elapses.
+		if _, err := tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks
+			SET state='waiting', ended_at=NULL
+			WHERE machine=? AND bot=? AND task=? AND worker=? AND state='active'`, match...); err != nil {
+			return err
+		}
+		return noteBackgroundOwner(ctx, tx, owner)
+	}
 	switch m.Turn.State {
 	case pa.TurnAccepted, pa.TurnQueued:
+		// Only reopen terminal worker threads; never bypass StartBackgroundTask
+		// for tasks currently in state='waiting' (including NotBefore backoffs).
 		result, err := tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks
 			SET state='active', started_at=?, ended_at=NULL
-			WHERE machine=? AND bot=? AND task=? AND worker=? AND state<>'active'`, append([]any{a.Bot.UpdatedAt}, match...)...)
+			WHERE machine=? AND bot=? AND task=? AND worker=? AND state IN ('succeeded','failed','cancelled','unknown')`, append([]any{a.Bot.UpdatedAt}, match...)...)
 		if err != nil {
 			return err
 		}
@@ -433,10 +484,12 @@ func projectBackgroundTurn(ctx context.Context, tx *sql.Tx, a aggregate, m app.M
 	default:
 		return notifyActivity()
 	}
-	for _, turn := range a.Turns {
-		switch turn.State {
-		case pa.TurnQueued, pa.TurnAccepted, pa.TurnRunning, pa.TurnWaitingPermission:
-			return notifyActivity()
+	if m.Turn.State != pa.TurnUnknown {
+		for _, turn := range a.Turns {
+			switch turn.State {
+			case pa.TurnQueued, pa.TurnAccepted, pa.TurnRunning, pa.TurnWaitingPermission:
+				return notifyActivity()
+			}
 		}
 	}
 	state := m.Turn.State
@@ -460,13 +513,30 @@ func projectBackgroundTurn(ctx context.Context, tx *sql.Tx, a aggregate, m app.M
 	if m.Turn.PeerWorkID == id {
 		return projectPeerBackgroundResult(ctx, tx, owner, *m.Turn, m.Messages, a.Bot.UpdatedAt)
 	}
-	if state != pa.TurnSucceeded || m.Turn.Origin == pa.BotRequestOrigin || m.Turn.Origin == pa.BotReplyOrigin {
-		return nil
+	if state == pa.TurnSucceeded && m.Turn.Origin != pa.BotRequestOrigin && m.Turn.Origin != pa.BotReplyOrigin {
+		skipFallback := false
+		if isRoutineWorker && m.Turn.RoutineRunID != "" {
+			mirrored, err := routineAlreadyMirroredTx(ctx, tx, owner, m.Turn.RoutineRunID)
+			if err != nil {
+				return err
+			}
+			skipFallback = mirrored
+		}
+		if !skipFallback {
+			for i := len(a.Messages) - 1; i >= 0; i-- {
+				message := a.Messages[i]
+				if message.Kind == pa.AssistantMessage && message.TurnID == m.Turn.ID && message.Text != "" && message.Output == nil {
+					if err = publishBackgroundReport(ctx, tx, owner, id, *m.Turn, message); err != nil {
+						return err
+					}
+					break
+				}
+			}
+		}
 	}
-	for i := len(a.Messages) - 1; i >= 0; i-- {
-		message := a.Messages[i]
-		if message.Kind == pa.AssistantMessage && message.TurnID == m.Turn.ID && message.Text != "" && message.Output == nil {
-			return publishBackgroundReport(ctx, tx, owner, id, *m.Turn, message)
+	if isRoutineWorker && state != pa.TurnUnknown {
+		if err = pruneRetainedRoutineWorkersTx(ctx, tx, owner); err != nil {
+			return err
 		}
 	}
 	return nil

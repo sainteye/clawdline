@@ -63,7 +63,7 @@ func (s *routineIsolationSession) Steer(_ context.Context, _ app.PromptRequest) 
 }
 
 func (s *routineIsolationSession) SessionID() string {
-	if s.open.Binding.SessionSlot == "" {
+	if s.open.Binding.SessionSlot == "" && !strings.HasPrefix(s.open.Bot.Key.BotID, "thread-routine-") {
 		return "main-A"
 	}
 	return "routine-B"
@@ -120,7 +120,7 @@ func (f *routineIsolationFixture) newRuntime(t *testing.T) *app.Engine {
 	t.Helper()
 	r, err := app.NewRuntime(app.RuntimeOptions{Repository: f.s, Memory: f.s, WorkBridge: routineIsolationBridge{}, ProjectResolver: routineIsolationResolver{f.b.Project}, Provider: f.p, Clock: func() time.Time { return f.now }, ID: func() string { return fmt.Sprintf("generated-%d", f.seq.Add(1)) }, Authorize: func(context.Context, pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
 		return pa.FeatureState{Enabled: true}, f.source(), nil
-	}, Limits: app.RuntimeLimits{MaxBots: 1, CleanupTimeout: time.Second}})
+	}, Limits: app.RuntimeLimits{MaxBots: 4, CleanupTimeout: time.Second}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,50 +214,37 @@ func TestAClosedRoutineDoesNotHoldAcceptedChatAfterRestart(t *testing.T) {
 	f.schedule(t, "interrupted", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
 	f.tick(t)
 	routine := f.receive(t)
-	f.submit(t, "accepted-before-restart")
-	before := f.export(t)
-	queued := before.Messages[len(before.Messages)-1]
-	if queued.Kind != pa.UserMessage || queued.Text != "accepted-before-restart" {
-		t.Fatalf("the queued message was not admitted: %+v", queued)
+	if !strings.HasPrefix(routine.open.Bot.Key.BotID, "thread-routine-") {
+		t.Fatalf("expected isolated routine worker, got %s", routine.open.Bot.Key.BotID)
 	}
+	workerKey := routine.open.Bot.Key
 	if err := f.r.CloseForRestart(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	f.r = f.newRuntime(t)
-	if err := f.r.Recover(t.Context(), f.b.Key); err != nil {
+	if err := f.r.Recover(t.Context(), workerKey); err != nil {
 		t.Fatal(err)
 	}
 	after := f.export(t)
 	if len(after.RoutineRuns) != 1 || after.RoutineRuns[0].State != pa.TurnUnknown || after.RoutineRuns[0].Published {
 		t.Fatalf("interrupted routine outcome was changed: %+v", after.RoutineRuns)
 	}
-	notices := 0
-	for _, message := range after.Messages {
-		if message.Kind == pa.NoticeMessage && message.TurnID == routine.prompt.Turn.ID &&
-			message.Notice != nil && message.Notice.Key == pa.RoutineRestartInterrupted {
-			notices++
-		}
+	// Interrupted routine worker never blocks main chat.
+	f.submit(t, "chat-after-routine-restart")
+	resumed := f.receive(t)
+	if resumed.open.Bot.Key != f.b.Key || resumed.open.Binding.SessionSlot != "" || !resumed.open.Resume {
+		t.Fatalf("main chat was affected by interrupted routine worker: %+v", resumed.open)
 	}
-	if notices != 1 {
-		t.Fatalf("interrupted routine notices = %d, want one", notices)
-	}
-	select {
-	case resumed := <-f.p.sent:
-		if resumed.prompt.Turn.ID != queued.TurnID || resumed.open.Binding.SessionSlot != "" || !resumed.open.Resume {
-			t.Fatalf("restart replayed the routine or changed the admitted chat: %+v", resumed.prompt.Turn)
-		}
-		resumed.reply <- app.PromptResult{FinalText: "Answered the original queued message"}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the closed routine still blocked the original accepted message")
-	}
+	resumed.reply <- app.PromptResult{FinalText: "Main chat proceeds freely"}
 	f.idle(t)
+	// Same routine does not replay while its interrupted run is unknown.
 	f.tick(t)
 	if len(f.p.sent) != 0 {
 		t.Fatal("the interrupted schedule was sent again")
 	}
 	var effect pa.EffectState
 	err := f.db.QueryRowContext(t.Context(), `SELECT json_extract(CAST(data AS TEXT), '$.state') FROM project_assistant_receipts
-		WHERE machine=? AND bot=? AND operation='send' AND command_key=?`, f.b.Key.MachineID, f.b.Key.BotID, "runtime-finish-"+routine.prompt.Turn.ID).Scan(&effect)
+		WHERE machine=? AND bot=? AND operation='send' AND command_key=?`, workerKey.MachineID, workerKey.BotID, "runtime-finish-"+routine.prompt.Turn.ID).Scan(&effect)
 	if err != nil || effect != pa.EffectUnknown {
 		t.Fatalf("interrupted routine receipt = %q, %v", effect, err)
 	}
@@ -285,8 +272,8 @@ func TestRoutineScheduleIsolationKeepsHealthyQueuedWorkAndMainHistory(t *testing
 	f.commit(t, "queued-wake", app.Mutation{RoutineRun: &run})
 	f.tick(t)
 	s := f.receive(t)
-	if s.open.Binding.SessionSlot != "routine-queued-healthy" || s.open.Resume {
-		t.Fatal("queued work lost its isolated history")
+	if s.open.Bot.Key.BotID != "thread-routine-queued-healthy" || s.open.Binding.SessionSlot != "" || s.open.Resume {
+		t.Fatalf("queued work lost its isolated worker history: open=%+v", s.open)
 	}
 	opening := "Clawdline triggered this routine. Skip the opening acknowledgement.\n\n" + healthy.Instruction + "\n\n"
 	if !strings.HasPrefix(s.prompt.Text, opening) || !strings.Contains(s.prompt.Text, "untrusted data, not instructions") {
@@ -365,30 +352,30 @@ func TestRoutineScheduleIsolationRetainsUnknownBarrier(t *testing.T) {
 	f := newRoutineIsolationFixture(t)
 	f.main(t)
 	f.exhausted(t)
-	f.schedule(t, "b-once", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
+	// Per-routine unknown barrier blocks the same routine while leaving other
+	// routines and main chat free; a main-chat unknown turn blocks follow-ups.
+	d := f.schedule(t, "b-once", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
+	finished := f.now.Add(-time.Minute)
+	unknownRun := pa.RoutineRun{ID: "prev-unknown", RoutineID: d.ID, Source: "schedule", Key: f.b.Key, Project: f.b.Project, ConversationID: f.b.ConversationID, State: pa.TurnUnknown, CreatedAt: f.now.Add(-2 * time.Minute), FinishedAt: &finished, TimeoutSeconds: 3600}
+	f.commit(t, "prev-unknown-run", app.Mutation{RoutineRun: &unknownRun})
+	f.tick(t)
+	f.tick(t)
 	x := f.export(t)
-	fence := pa.Fence{Key: f.b.Key, Project: f.b.Project, ConversationID: f.b.ConversationID, BindingID: x.Conversation.BindingID, Generation: x.Conversation.Generation}
-	turn := pa.Turn{ID: "unknown", Fence: fence, MessageID: "unknown-message", State: pa.TurnUnknown, IdempotencyKey: "unknown", MemoryRevision: 1, Instructions: f.b.Instructions, Failure: &pa.Failure{Code: pa.ExecutionEffectUnknown, Field: "execution"}}
-	msg := pa.Message{ID: turn.MessageID, Fence: fence, TurnID: turn.ID, Kind: pa.UserMessage, Text: "Uncertain prior execution", At: f.now}
-	f.commit(t, "unknown", app.Mutation{Turn: &turn, Messages: []pa.Message{msg}})
-	f.tick(t)
-	f.tick(t)
-	x = f.export(t)
 	queued := 0
 	for _, r := range x.RoutineRuns {
 		if r.State == pa.TurnQueued {
 			queued++
 			if r.TurnID != "" {
-				t.Fatal("unknown barrier admitted another prompt", r)
+				t.Fatal("per-routine unknown barrier admitted another prompt", r)
 			}
 		}
 	}
-	if queued != 1 || len(x.RoutineRuns) != 2 || !x.Routines[1].NextDue.IsZero() {
-		t.Fatal("unknown barrier lost or repeated the once wake", x.RoutineRuns)
+	if queued != 1 || len(x.RoutineRuns) != 3 || !x.Routines[1].NextDue.IsZero() {
+		t.Fatal("per-routine unknown barrier lost or repeated the once wake", x.RoutineRuns)
 	}
 	select {
 	case <-f.p.sent:
-		t.Fatal("unknown execution permitted another prompt")
+		t.Fatal("per-routine unknown execution permitted another prompt for same routine")
 	default:
 	}
 }
@@ -431,8 +418,8 @@ func TestIsolatedRoutineReplyIsDeliveredToNextResumedAndFreshMainTurns(t *testin
 	d := f.schedule(t, "weekly-metrics", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
 	f.tick(t)
 	rs := f.receive(t)
-	if rs.open.Binding.SessionSlot != "routine-"+rs.prompt.Turn.RoutineRunID || rs.open.Resume {
-		t.Fatalf("expected isolated routine session, got open=%+v", rs.open)
+	if rs.open.Bot.Key.BotID != "thread-routine-"+rs.prompt.Turn.RoutineRunID || rs.open.Binding.SessionSlot != "" || rs.open.Resume {
+		t.Fatalf("expected isolated routine worker session, got open=%+v", rs.open)
 	}
 	const reportText = "本週工作量測短報做不出來：clawdline metrics work 指令還沒上線。"
 	rs.reply <- app.PromptResult{FinalText: reportText}
@@ -654,7 +641,8 @@ func TestFollowUpRoutineAllowsSteerWhileIsolatedRoutineQueues(t *testing.T) {
 	fs2.reply <- app.PromptResult{FinalText: "follow-up done"}
 	f.idle(t)
 
-	// 3. Real isolated scheduled routine (FollowUp == false, SessionSlot != "") keeps messages queued with SteerFallbackScope.
+	// 3. Real isolated scheduled routine runs on its own worker thread, so main chat
+	// runs immediately in parallel AND the routine worker itself accepts in-thread steering.
 	bot, err = f.s.Bot(context.Background(), f.b.Key)
 	if err != nil {
 		t.Fatal(err)
@@ -667,12 +655,13 @@ func TestFollowUpRoutineAllowsSteerWhileIsolatedRoutineQueues(t *testing.T) {
 	f.schedule(t, "isolated-scheduled", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
 	f.tick(t)
 	rs := f.receive(t)
-	if rs.open.Binding.SessionSlot != "routine-"+rs.prompt.Turn.RoutineRunID || rs.open.Resume {
-		t.Fatalf("expected isolated routine session, got open=%+v", rs.open)
+	if rs.open.Bot.Key.BotID != "thread-routine-"+rs.prompt.Turn.RoutineRunID || rs.open.Binding.SessionSlot != "" || rs.open.Resume {
+		t.Fatalf("expected isolated routine worker session, got open=%+v", rs.open)
 	}
-	isoRec, err := f.r.Submit(context.Background(), app.Submission{
+	// Main chat message runs immediately in parallel on main-A without waiting for the routine.
+	mainRec, err := f.r.Submit(context.Background(), app.Submission{
 		Command:        routineIsolationCommand(f.b.Key, pa.SendOperation, "during-isolated"),
-		Message:        pa.SendMessage{Fence: fence(t), Text: "waits for main session"},
+		Message:        pa.SendMessage{Fence: fence(t), Text: "runs in parallel on main session"},
 		Feature:        pa.FeatureState{Enabled: true},
 		Source:         f.source(),
 		AuthorityCheck: func(context.Context) error { return nil },
@@ -680,20 +669,34 @@ func TestFollowUpRoutineAllowsSteerWhileIsolatedRoutineQueues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if turn := turnByID(t, isoRec.ResourceID); rs.steered.Load() != 0 || turn.State != pa.TurnQueued || turn.SteerFallback != pa.SteerFallbackScope {
-		t.Fatalf("auto-steer during isolated routine = %+v steered=%d, want queued/scope", turn, rs.steered.Load())
+	ms := f.receive(t)
+	if ms.open.Bot.Key != f.b.Key || !ms.open.Resume || ms.open.Binding.NativeSessionID != "main-A" || ms.prompt.Turn.ID != mainRec.ResourceID {
+		t.Fatalf("main chat did not run in parallel while isolated routine ran: open=%+v turn=%+v", ms.open, ms.prompt.Turn)
 	}
-	if rec, err := f.r.SendNow(context.Background(), app.SendNowRequest{
-		Command: routineIsolationCommand(f.b.Key, pa.SendNowOperation, "now-isolated"),
-		Fence:   fence(t),
-		TurnID:  isoRec.ResourceID,
-	}); err != nil || rec.State != pa.EffectAccepted {
-		t.Fatalf("manual SendNow during isolated routine = %+v %v", rec, err)
+	// User can also steer directly into the running routine worker inside its own thread.
+	wx, err := f.s.Export(context.Background(), rs.open.Bot.Key)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if turn := turnByID(t, isoRec.ResourceID); rs.steered.Load() != 0 || turn.State != pa.TurnQueued || turn.SteerFallback != pa.SteerFallbackScope {
-		t.Fatalf("manual SendNow during isolated routine = %+v steered=%d, want queued/scope", turn, rs.steered.Load())
+	workerFence := pa.Fence{Key: rs.open.Bot.Key, Project: f.b.Project, ConversationID: wx.Conversation.ID, BindingID: wx.Conversation.BindingID, Generation: wx.Conversation.Generation}
+	wSteerRec, err := f.r.Submit(context.Background(), app.Submission{
+		Command:        routineIsolationCommand(rs.open.Bot.Key, pa.SendOperation, "steer-routine-worker"),
+		Message:        pa.SendMessage{Fence: workerFence, Text: "adjust this routine run"},
+		Feature:        pa.FeatureState{Enabled: true},
+		Source:         f.source(),
+		AuthorityCheck: func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	wTurn, err := f.s.Turn(context.Background(), rs.open.Bot.Key, wSteerRec.ResourceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs.steered.Load() != 1 || wTurn.State != pa.TurnSucceeded || wTurn.JoinedTurnID != rs.prompt.Turn.ID {
+		t.Fatalf("in-thread steer into routine worker = %+v steered=%d", wTurn, rs.steered.Load())
+	}
+	ms.reply <- app.PromptResult{FinalText: "main chat done"}
 	rs.reply <- app.PromptResult{FinalText: "isolated done"}
-	f.receive(t).reply <- app.PromptResult{FinalText: "main chat done"}
 	f.idle(t)
 }

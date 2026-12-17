@@ -158,25 +158,11 @@ func (s *ViewStore) ReadRoutines(ctx context.Context, q app.RoutineQuery) (app.R
 			if run.Key != q.Key || run.Project != q.Project || run.ConversationID != q.ConversationID || run.RoutineID != q.RoutineID {
 				return out, failure(pa.ScopeDenied, "routine_run_owner")
 			}
-			if run.TurnID != "" {
-				var text, failed sql.NullString
-				err = tx.QueryRowContext(ctx, viewAggregateSQL+`SELECT
- (SELECT json_extract(m.value,'$.text') FROM fact_messages m WHERE json_extract(m.value,'$.turn_id')=? AND json_extract(m.value,'$.kind')='assistant' AND `+viewFenceSQL("m.value", false)+` ORDER BY json_extract(m.value,'$.seq') DESC LIMIT 1),
- (SELECT json_extract(t.value,'$.failure') FROM fact_turns t WHERE t.key=? AND `+viewFenceSQL("t.value", false)+`) FROM a`, q.Key.MachineID, q.Key.BotID, run.TurnID, run.TurnID).Scan(&text, &failed)
-				if err != nil {
-					return out, err
-				}
-				used += len(text.String) + len(failed.String)
-				if used > vq.ByteLimit {
-					return out, failure(pa.CapacityFull, "routine_page_bytes")
-				}
-				result.Result = text.String
-				if failed.Valid && failed.String != "null" {
-					if err = json.Unmarshal([]byte(failed.String), &result.Failure); err != nil {
-						return out, err
-					}
-				}
+			text, runFailure, err := readRoutineRunOutcomeTx(ctx, tx, q.Key, run, &used, vq.ByteLimit)
+			if err != nil {
+				return out, err
 			}
+			result.Result, result.Failure = text, runFailure
 			out.Runs = append(out.Runs, result)
 			id = run.ID
 		}

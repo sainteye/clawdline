@@ -800,7 +800,8 @@ func sameExecutionConfig(a, b pa.Bot) bool {
 // in the future, so future-scheduled routine turns never head-of-line block
 // ready work-result reviews or direct user turns.
 func routineNotDueSet(repo Repository, clock func() time.Time, key pa.BotKey) (map[string]bool, bool) {
-	x, err := repo.Export(context.Background(), key)
+	ownerKey := routineOwnerKey(context.Background(), repo, key)
+	x, err := repo.Export(context.Background(), ownerKey)
 	if err != nil {
 		return nil, false
 	}

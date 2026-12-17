@@ -117,6 +117,8 @@ type RoutineRun struct {
 	Key            BotKey            `json:"key"`
 	Project        ProjectScope      `json:"project"`
 	ConversationID string            `json:"conversation_id"`
+	TaskID         string            `json:"task_id,omitempty"`
+	WorkerBotID    string            `json:"worker_bot_id,omitempty"`
 	TurnID         string            `json:"turn_id,omitempty"`
 	BindingID      string            `json:"binding_id,omitempty"`
 	State          TurnState         `json:"state"`

@@ -345,8 +345,8 @@ func TestRoutineBrowserToolsAreVisibleAndCallable(t *testing.T) {
 			main.reply <- app.PromptResult{}
 			run := fixtureReceive(t, f.p.sessions)
 			prompt := fixtureReceive(t, f.p.sent)
-			if run.q.Binding.SessionSlot == "" {
-				t.Fatal("test did not start an isolated routine")
+			if !strings.HasPrefix(run.q.Bot.Key.BotID, "thread-routine-") || run.q.Binding.SessionSlot != "" {
+				t.Fatalf("test did not start an isolated routine worker: open=%+v", run.q)
 			}
 			for _, name := range []string{"browser_status", "browser_command"} {
 				if !run.q.Tools.(interface{ ToolVisible(string) bool }).ToolVisible(name) {
@@ -388,7 +388,7 @@ func TestRoutineBrowserToolsAreVisibleAndCallable(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = service.Stop(ctx, app.StopRequest{Command: pa.Command{Key: b.Key, Operation: pa.StopOperation, IdempotencyKey: "stop-browser"}, Fence: prompt.Turn.Fence, TurnID: prompt.Turn.ID}); err != nil {
+				if _, err = service.Stop(ctx, app.StopRequest{Command: pa.Command{Key: run.q.Bot.Key, Operation: pa.StopOperation, IdempotencyKey: "stop-browser"}, Fence: prompt.Turn.Fence, TurnID: prompt.Turn.ID}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -400,7 +400,7 @@ func TestRoutineBrowserToolsAreVisibleAndCallable(t *testing.T) {
 				t.Fatalf("cleanup changed the main tab or left the routine tab behind: %v", chrome.ops)
 			}
 			fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-			stored, err := f.h.store.Turn(ctx, b.Key, prompt.Turn.ID)
+			stored, err := f.h.store.Turn(ctx, run.q.Bot.Key, prompt.Turn.ID)
 			want := pa.TurnUnknown
 			if end == "success" {
 				want = pa.TurnSucceeded

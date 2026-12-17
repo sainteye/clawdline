@@ -141,7 +141,8 @@ func (p *routineHookRetryProvider) Capabilities(ctx context.Context, b pa.Bot) (
 }
 func (p *routineHookRetryProvider) Open(ctx context.Context, q app.OpenRequest, sink func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
 	session, err := p.base.Open(ctx, q, sink)
-	if err == nil && q.Binding.SessionSlot != "" && p.calls.Add(1) == 1 {
+	isRoutine := q.Binding.SessionSlot != "" || strings.HasPrefix(q.Bot.Key.BotID, "thread-routine-")
+	if err == nil && isRoutine && p.calls.Add(1) == 1 {
 		return session, &app.PreSendRefusal{Failure: &app.ProviderFailure{Reason: app.ProviderRateLimited, Cause: &pa.Failure{Code: pa.CapacityFull, Field: "qualified_synthetic_refusal"}}}
 	}
 	return session, err
@@ -207,7 +208,7 @@ func (p *routineHookUnknownProvider) Capabilities(ctx context.Context, b pa.Bot)
 	return p.base.Capabilities(ctx, b)
 }
 func (p *routineHookUnknownProvider) Open(ctx context.Context, q app.OpenRequest, sink func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
-	if q.Binding.SessionSlot == "" {
+	if q.Binding.SessionSlot == "" && !strings.HasPrefix(q.Bot.Key.BotID, "thread-routine-") {
 		return p.base.Open(ctx, q, sink)
 	}
 	p.calls.Add(1)
@@ -612,7 +613,7 @@ func TestRoutineHookTCPLifecycleKeepsMainRunMain(t *testing.T) {
 	routineHumanIdle(t, f)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.opens) != 3 || p.opens[0].Binding.SessionSlot != "" || p.opens[1].Binding.SessionSlot == "" || p.opens[2].Binding.SessionSlot != "" || !p.opens[2].Resume {
+	if len(p.opens) != 3 || p.opens[0].Binding.SessionSlot != "" || !strings.HasPrefix(p.opens[1].Bot.Key.BotID, "thread-routine-") || p.opens[1].Resume || p.opens[2].Binding.SessionSlot != "" || !p.opens[2].Resume {
 		t.Fatalf("lost isolation: %+v", p.opens)
 	}
 	if !strings.Contains(p.sends[1], "untrusted quoted JSON data") || !strings.Contains(p.sends[1], "synthetic event") || !strings.Contains(p.sends[1], "9007199254740993") {

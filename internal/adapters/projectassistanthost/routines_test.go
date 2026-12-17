@@ -69,23 +69,22 @@ func TestRoutineCompletionRetryKeepsOneResultWithoutAnotherPrompt(t *testing.T) 
 	if pa.Code(e) != pa.IdempotencyConflict {
 		t.Fatalf("action was absent from the durable command identity: %v", e)
 	}
+	main.reply <- app.PromptResult{}
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 	if e = f.h.engine.Routines.TickRoutines(context.Background(), b.Key); e != nil {
 		t.Fatal(e)
 	}
-	main.reply <- app.PromptResult{}
 	routine := fixtureReceive(t, f.p.sessions)
 	fixtureReceive(t, f.p.sent)
-	if routine.q.Binding.SessionSlot == "" || routine.q.Resume {
-		t.Fatal("routine used main history")
+	if !strings.HasPrefix(routine.q.Bot.Key.BotID, "thread-routine-") || routine.q.Binding.SessionSlot != "" || routine.q.Resume {
+		t.Fatalf("routine did not run on isolated worker thread: open=%+v", routine.q)
 	}
+	workerKey := routine.q.Bot.Key
 	x, e := f.h.store.Export(context.Background(), b.Key)
 	if e != nil || len(x.RoutineRuns) != 1 {
 		t.Fatal(x.RoutineRuns, e)
 	}
 	run := x.RoutineRuns[0]
-	if _, e = f.send(t, b, "queued-human"); e != nil {
-		t.Fatal(e)
-	}
 	sql := fmt.Sprintf(`CREATE TRIGGER fail_routine_terminal BEFORE INSERT ON project_assistant_receipts WHEN NEW.command_key='runtime-finish-%s' BEGIN SELECT RAISE(ABORT,'fixture terminal failure'); END`, run.TurnID)
 	if _, e = f.o.Database.Exec(sql); e != nil {
 		t.Fatal(e)
@@ -94,7 +93,7 @@ func TestRoutineCompletionRetryKeepsOneResultWithoutAnotherPrompt(t *testing.T) 
 	// Usage can be unknown while a normal read holds the actor lock. The
 	// public recovery refusal proves that the failed terminal commit actually
 	// retained its owner before the fixture removes the injected SQL failure.
-	fixtureEventually(t, func() bool { return pa.Code(f.h.Recover(context.Background(), b.Key)) == pa.ExecutionEffectUnknown })
+	fixtureEventually(t, func() bool { return pa.Code(f.h.Recover(context.Background(), workerKey)) == pa.ExecutionEffectUnknown })
 	if f.p.opens.Load() != 2 {
 		t.Fatal("failed terminal save replayed a prompt")
 	}
@@ -112,13 +111,20 @@ func TestRoutineCompletionRetryKeepsOneResultWithoutAnotherPrompt(t *testing.T) 
 	for _, m := range x.Messages {
 		if m.Text == "One durable routine result." {
 			count++
-			if m.TurnID != run.TurnID {
-				t.Fatal("result changed turn")
-			}
 		}
 	}
-	if count != 1 || len(x.RoutineRuns) != 1 || x.RoutineRuns[0].State != pa.TurnSucceeded {
-		t.Fatal("terminal retry lost or duplicated outcome", count, x.RoutineRuns)
+	wx, e := f.h.store.Export(context.Background(), workerKey)
+	if e != nil {
+		t.Fatal(e)
+	}
+	workerCount := 0
+	for _, m := range wx.Messages {
+		if m.Text == "One durable routine result." && m.TurnID == run.TurnID {
+			workerCount++
+		}
+	}
+	if count != 1 || workerCount != 1 || len(x.RoutineRuns) != 1 || x.RoutineRuns[0].State != pa.TurnSucceeded {
+		t.Fatal("terminal retry lost or duplicated outcome", count, workerCount, x.RoutineRuns)
 	}
 	f.enable(t)
 	if f.p.opens.Load() != 2 {
@@ -230,8 +236,8 @@ func TestRoutineOnceAdmissionRollsBackAndDoesNotReplay(t *testing.T) {
 	if !strings.HasPrefix(prompt.Text, "Clawdline triggered this routine. Skip the opening acknowledgement.\n\n"+request.Instruction) {
 		t.Fatalf("routine could be mistaken for a direct user task: %q", prompt.Text)
 	}
-	if routine.q.Resume || routine.q.Binding.SessionSlot == "" {
-		t.Fatal("once used main session")
+	if routine.q.Resume || !strings.HasPrefix(routine.q.Bot.Key.BotID, "thread-routine-") || routine.q.Binding.SessionSlot != "" {
+		t.Fatalf("once did not run on isolated worker thread: open=%+v", routine.q)
 	}
 	routine.reply <- app.PromptResult{FinalText: "Once completed."}
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
@@ -388,7 +394,7 @@ func TestPeerRequestCreatesRoutineOnTheRecipientBot(t *testing.T) {
 	})
 	run := fixtureReceive(t, f.p.sessions)
 	runPrompt := fixtureReceive(t, f.p.sent)
-	if run.q.Bot.Key != recipient.Key || run.q.Binding.SessionSlot == "" ||
+	if !strings.HasPrefix(run.q.Bot.Key.BotID, "thread-routine-") || run.q.Binding.SessionSlot != "" ||
 		runPrompt.Turn.RoutineRunID == "" || !strings.Contains(runPrompt.Text, request.Instruction) {
 		t.Fatalf("scheduler did not launch the recipient's routine: %+v", runPrompt)
 	}

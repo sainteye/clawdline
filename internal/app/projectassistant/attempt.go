@@ -33,16 +33,17 @@ type attemptStart struct {
 	handoffCheck func(context.Context) error
 	routineRun   *pa.RoutineRun
 
-	isolatedRoutine bool
-	resume          bool
-	fromAgent       pa.Agent
-	resumedFrom     string
-	carryKind       string
-	carryAfter      int64
-	memoryChanged   bool
-	compacted       bool
-	roleChanged     bool
-	priorUsage      pa.ContextSample
+	isolatedRoutine     bool
+	isolatedRoutineSlot bool
+	resume              bool
+	fromAgent           pa.Agent
+	resumedFrom         string
+	carryKind           string
+	carryAfter          int64
+	memoryChanged       bool
+	compacted           bool
+	roleChanged         bool
+	priorUsage          pa.ContextSample
 	// charterVersion and charterText are the Project's team charter as this
 	// attempt read it; charterChanged says a resumed session heard another
 	// version and its next prompt carries this one once.
@@ -388,19 +389,34 @@ func (ar *attemptRunner) readAttemptInputLocked(ctx context.Context, a *runtimeA
 		return err
 	}
 	isolatedRoutine := t.RoutineRunID != ""
+	isolatedRoutineSlot := false
 	if t.RoutineRunID != "" {
-		if !s.caps.Resume {
+		ownerKey := routineOwnerKey(ctx, ar.o.Repository, a.key)
+		ownerExport := export
+		if ownerKey != a.key {
+			var e error
+			if ownerExport, e = ar.o.Repository.Export(ctx, ownerKey); e != nil {
+				return e
+			}
+		} else if !s.caps.Resume {
 			return runtimeFailure(pa.ResumeUnsupported, "routine_main_session")
 		}
-		d, run, e := routineForTurn(export, t)
+		d, run, e := routineForTurnOwner(ownerExport, t, ownerKey, a.key)
 		if e != nil {
 			return e
 		}
 		if run.State != pa.TurnQueued {
 			return runtimeFailure(pa.OutcomeUnknown, "routine_run")
 		}
-		input.Text = routinePrompt(d, s.current, run)
+		memForRoutine := s.current
+		if ownerKey != a.key {
+			memForRoutine = ownerExport.Memory
+		}
+		input.Text = routinePrompt(d, memForRoutine, run)
+		// Isolated routines always open without a conversation handoff; only
+		// legacy in-parent runs use a separate SessionSlot on the parent Bot.
 		isolatedRoutine = !d.FollowUp
+		isolatedRoutineSlot = isolatedRoutine && ownerKey == a.key
 		run.Instruction = d.Instruction
 		run.TimeoutSeconds = d.TimeoutSeconds
 		s.routineRun = &run
@@ -454,7 +470,7 @@ func (ar *attemptRunner) readAttemptInputLocked(ctx context.Context, a *runtimeA
 	if isolatedRoutine && (binding.Agent != s.effective.Agent || binding.Revoked) {
 		return runtimeFailure(pa.Unsupported, "routine_effective_agent")
 	}
-	s.input, s.quote, s.binding, s.isolatedRoutine = input, quote, binding, isolatedRoutine
+	s.input, s.quote, s.binding, s.isolatedRoutine, s.isolatedRoutineSlot = input, quote, binding, isolatedRoutine, isolatedRoutineSlot
 	return nil
 }
 
@@ -566,7 +582,7 @@ func (ar *attemptRunner) commitAttemptStartLocked(ctx context.Context, a *runtim
 	resumedBindingID := c.BindingID
 	c.Generation++
 	c.BindingID = ar.o.ID()
-	if s.isolatedRoutine {
+	if s.isolatedRoutineSlot {
 		binding.SessionSlot = "routine-" + t.RoutineRunID
 	} else {
 		binding.SessionSlot = ""

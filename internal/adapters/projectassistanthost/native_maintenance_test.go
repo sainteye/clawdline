@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -697,7 +698,7 @@ func TestHostNativeMaintenanceHistoryKeepsIsolatedRoutineAvailable(t *testing.T)
 	}
 	main.reply <- app.PromptResult{FinalText: "main done"}
 	isolated := fixtureReceive(t, f.p.sessions)
-	if isolated.q.Resume || isolated.q.Binding.SessionSlot == "" || isolated.q.Binding.NativeSessionID != "" {
+	if isolated.q.Resume || !strings.HasPrefix(isolated.q.Bot.Key.BotID, "thread-routine-") || isolated.q.Binding.SessionSlot != "" || isolated.q.Binding.NativeSessionID != "" {
 		t.Fatal("independent routine reused protected main history", isolated.q)
 	}
 	fixtureReceive(t, f.p.sent)

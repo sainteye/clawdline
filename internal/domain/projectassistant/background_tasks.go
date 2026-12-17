@@ -9,9 +9,12 @@ import (
 )
 
 const (
-	MaxBackgroundPending     = 20
-	DefaultBackgroundThreads = 3
-	MaxBackgroundThreads     = 6
+	MaxBackgroundPending        = 20
+	DefaultBackgroundThreads    = 3
+	MaxBackgroundThreads        = 6
+	MaxRoutineBackgroundThreads = 2
+	MaxRoutineBackgroundPending = 20
+	MaxRetainedRoutineWorkers   = 30
 )
 
 // BackgroundConcurrency uses Codync's default for older saved Bots.
@@ -30,8 +33,23 @@ type DiscoveryTask struct {
 	Path    string              `json:"path"`
 }
 
+// RoutineTask links a background worker thread to an isolated routine run
+// owned by its parent Bot. Schedule, timeout, retry and event state remain
+// authoritative on the parent's Routine and RoutineRun records.
+type RoutineTask struct {
+	RoutineID    string `json:"routine_id"`
+	RoutineRunID string `json:"routine_run_id"`
+}
+
+// RoutineBackgroundTaskID deterministically names the background task for an
+// isolated routine run so admission and worker lookup are idempotent.
+func RoutineBackgroundTaskID(runID string) string {
+	return "routine-" + runID
+}
+
 type BackgroundTask struct {
 	Discovery       *DiscoveryTask `json:"discovery,omitempty"`
+	Routine         *RoutineTask   `json:"routine,omitempty"`
 	ID              string         `json:"id"`
 	Fence           Fence          `json:"fence"`
 	OriginTurnID    string         `json:"origin_turn_id"`

@@ -293,7 +293,11 @@ pendingTurns:
 			continue
 		}
 		if field == RestartField && t.State == pa.TurnQueued && t.RoutineRunID != "" {
-			for _, run := range x.RoutineRuns {
+			runs, runsErr := routineRunsForQuiesce(ctx, repo, key, x)
+			if runsErr != nil {
+				return runsErr
+			}
+			for _, run := range runs {
 				if run.ID == t.RoutineRunID && run.TurnID == t.ID && run.State == pa.TurnQueued && (t.StartedAt == nil || run.NotStartedProved) {
 					continue pendingTurns
 				}
@@ -361,7 +365,11 @@ func quiesceTurn(ctx context.Context, repo Repository, clock func() time.Time, i
 	}
 	var run *pa.RoutineRun
 	if t.RoutineRunID != "" {
-		for _, v := range x.RoutineRuns {
+		runs, runsErr := routineRunsForQuiesce(ctx, repo, key, x)
+		if runsErr != nil {
+			return runsErr
+		}
+		for _, v := range runs {
 			if v.ID == t.RoutineRunID {
 				copy := v
 				copy.State = state
@@ -385,6 +393,21 @@ func quiesceTurn(ctx context.Context, repo Repository, clock func() time.Time, i
 	}
 	_, err := repo.Commit(ctx, m)
 	return err
+}
+
+func routineRunsForQuiesce(ctx context.Context, repo Repository, key pa.BotKey, x Export) ([]pa.RoutineRun, error) {
+	ownerKey := routineOwnerKey(ctx, repo, key)
+	if ownerKey == key {
+		return x.RoutineRuns, nil
+	}
+	ownerExport, err := repo.Export(ctx, ownerKey)
+	if err != nil {
+		if pa.Code(err) == pa.NotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return ownerExport.RoutineRuns, nil
 }
 
 func interruptedPermission(turn pa.Turn, offers []pa.PermissionOffer) bool {

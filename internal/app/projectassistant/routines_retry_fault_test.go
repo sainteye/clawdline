@@ -51,7 +51,11 @@ func TestAFailedRoutineRetryWriteNeverReplaysTheRoutine(t *testing.T) {
 		t.Fatalf("hits %d, runs %+v", faulty.hits.Load(), x.RoutineRuns)
 	}
 	run := x.RoutineRuns[0]
-	turn, err := f.s.Turn(context.Background(), f.b.Key, run.TurnID)
+	turnKey := f.b.Key
+	if run.WorkerBotID != "" {
+		turnKey = pa.BotKey{MachineID: f.b.Key.MachineID, BotID: run.WorkerBotID}
+	}
+	turn, err := f.s.Turn(context.Background(), turnKey, run.TurnID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -457,6 +457,9 @@ func (w NativeWork) Routines(ctx context.Context, request app.RoutineRequest) (a
 		return app.RoutineResult{}, failure(pa.Disabled, "routine_tools")
 	}
 	s := w.scope
+	if s.taskOwner.BotID != "" && s.turn.RoutineRunID != "" && request.Action != "read_progress" && request.Action != "save_progress" {
+		return app.RoutineResult{}, failure(pa.ScopeDenied, "routine_worker_scope")
+	}
 	if pa.IsPeerRequest(s.turn.Origin) && !s.peerRoutineAvailable(request.Action) {
 		return app.RoutineResult{}, failure(pa.ScopeDenied, "bot_request_tools")
 	}
@@ -832,6 +835,13 @@ func (w NativeWork) WorkReceipt(ctx context.Context, idempotencyKey string) (app
 }
 
 func (s *toolScope) hideRoutineTools(tools *NativeWork, hide func(...string)) {
+	if s.taskOwner.BotID != "" && s.turn.RoutineRunID != "" {
+		// An isolated routine worker may read and update only its own routine's
+		// progress note; definition mutations and follow_up stay on the parent Bot.
+		hide("save_routine", "delete_routine", "enable_routine", "test_run_routine", "list_routines",
+			"routine_hook", "routine_webhook_status", "rotate_routine_hook", "follow_up", "cancel_follow_up")
+		return
+	}
 	if !tools.caps.routines || pa.IsPeerRequest(s.turn.Origin) {
 		hide("delete_routine", "test_run_routine", "save_progress", "read_progress",
 			"routine_hook", "routine_webhook_status", "rotate_routine_hook", "follow_up", "cancel_follow_up")
@@ -870,7 +880,7 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	if turn.Origin == pa.NetworkRequestOrigin {
 		hide("send_file", "publish_artifact")
 	}
-	if turn.Room != nil || (q.Bot.Hidden && !pa.IsPeerRequest(turn.Origin)) || turn.Origin == pa.NetworkRequestOrigin {
+	if turn.Room != nil || (q.Bot.Hidden && !pa.IsPeerRequest(turn.Origin) && turn.RoutineRunID == "") || turn.Origin == pa.NetworkRequestOrigin {
 		hide("notify_person")
 	}
 	if turn.Origin == pa.NetworkRequestOrigin {
@@ -880,7 +890,7 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	if turn.Origin == pa.NetworkRequestOrigin {
 		hide("message_bot")
 	}
-	if !s.c.DispatchAllowed && !s.c.ProjectDispatchAllowed && !s.c.ProjectDispatchAskable || turn.Origin == pa.NetworkRequestOrigin {
+	if !s.c.DispatchAllowed && !s.c.ProjectDispatchAllowed && !s.c.ProjectDispatchAskable || turn.Origin == pa.NetworkRequestOrigin || (s.taskOwner.BotID != "" && turn.RoutineRunID != "") {
 		hide("dispatch_work", "list_projects")
 	}
 	if (pa.IsPeerRequest(turn.Origin) || s.taskOwner.BotID != "") && !tools.memoryCard {

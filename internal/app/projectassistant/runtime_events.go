@@ -68,7 +68,7 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	if err != nil {
 		return err
 	}
-	if e.ForPerson && (e.Message == "" || e.Output != nil || t.Room != nil || bot.Hidden && !pa.IsPeerRequest(t.Origin)) {
+	if e.ForPerson && (e.Message == "" || e.Output != nil || t.Room != nil || bot.Hidden && !pa.IsPeerRequest(t.Origin) && t.RoutineRunID == "") {
 		// A room or a hidden background worker has no chat the person reads.
 		return runtimeFailure(pa.ScopeDenied, "notify_person_scope")
 	}

@@ -4560,6 +4560,46 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.routine_background_threads",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 2,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxRoutineBackgroundThreads"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.routine_background_waiting",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 20,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxRoutineBackgroundPending"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.routine_coalesced_count",
     "Class": "buffer",
     "Unit": "rows",
@@ -4917,6 +4957,25 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/projectassistant.MaxRoutineProgressTokens"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.routine_retained_workers",
+    "Class": "observation",
+    "Unit": "rows",
+    "Limit": 30,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxRetainedRoutineWorkers"
     ]
   },
   {

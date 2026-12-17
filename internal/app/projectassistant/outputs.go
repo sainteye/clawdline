@@ -2,6 +2,7 @@ package projectassistant
 
 import (
 	"context"
+	"strings"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -19,6 +20,7 @@ type OutputLookup interface {
 type OutputRead struct {
 	Output    pa.Output
 	MessageID string
+	BlobKey   pa.BotKey
 	Source    pa.SourceStatus
 	Check     func(context.Context) error
 }
@@ -101,7 +103,11 @@ func (s *Service) Output(ctx context.Context, key pa.BotKey, conversation, messa
 		}
 		return ctx.Err()
 	}
-	return OutputRead{Output: resolved, MessageID: messageID, Source: a.Source, Check: check}, check(ctx)
+	blobKey := key
+	if ownerKey := routineOwnerKey(ctx, s.opts.Repository, key); ownerKey != key && strings.HasPrefix(conversation, "routine-") {
+		blobKey = ownerKey
+	}
+	return OutputRead{Output: resolved, MessageID: messageID, BlobKey: blobKey, Source: a.Source, Check: check}, check(ctx)
 }
 
 // PublishedOutputs is shared by the execution-bound list tool and library projections.

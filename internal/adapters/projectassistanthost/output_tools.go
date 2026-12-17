@@ -98,7 +98,13 @@ func (w NativeWork) PublishOutput(ctx context.Context, id string, request app.Ou
 		defer done()
 		return c.Err()
 	}
-	out, e := h.o.Outputs.Snapshot(ctx, q.Bot.Key, q.Directory, request.Path, request.HTML, check)
+	blobKey := q.Bot.Key
+	if s.taskOwner.BotID != "" && turn.RoutineRunID != "" {
+		// Store routine worker output blobs under the parent Bot so mirrored
+		// cards in the main chat resolve natively and survive worker pruning.
+		blobKey = s.taskOwner
+	}
+	out, e := h.o.Outputs.Snapshot(ctx, blobKey, q.Directory, request.Path, request.HTML, check)
 	if e != nil {
 		return out, e
 	}
@@ -117,7 +123,7 @@ func (w NativeWork) PublishOutput(ctx context.Context, id string, request app.Ou
 					return
 				}
 			}
-			_ = h.o.Outputs.Discard(q.Bot.Key, out)
+			_ = h.o.Outputs.Discard(blobKey, out)
 		}
 	}()
 	out.ID, out.Name = outputID, name
@@ -128,7 +134,7 @@ func (w NativeWork) PublishOutput(ctx context.Context, id string, request app.Ou
 		if e = pa.CheckPeerPicture(turn, out); e != nil {
 			return pa.Output{}, e
 		}
-		_, mediaType, err := h.o.Outputs.Picture(ctx, q.Bot.Key, out)
+		_, mediaType, err := h.o.Outputs.Picture(ctx, blobKey, out)
 		if err != nil {
 			return pa.Output{}, err
 		}

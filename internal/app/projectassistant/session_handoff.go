@@ -417,6 +417,9 @@ func continuationBindingAllowed(x Export, turn pa.Turn, source pa.Turn, nonUserS
 }
 
 func continuationCandidateForMessage(x Export, turn pa.Turn, memory pa.MemoryRevision, m pa.Message, outsideOf *pa.ExecutionBinding) (continuationCandidate, bool, error) {
+	if m.TurnID == "" && m.Kind == pa.AssistantMessage {
+		return routineWorkerContinuationCandidate(x, turn, memory, m)
+	}
 	var source *pa.Turn
 	for j := range x.Turns {
 		if x.Turns[j].ID == m.TurnID {
@@ -508,6 +511,56 @@ func continuationCandidateForMessage(x Export, turn pa.Turn, memory pa.MemoryRev
 		state = pa.TurnUnknown
 	}
 	return continuationCandidate{msg: m, source: *source, origin: nonUserSource, label: label, state: state, text: text, trunc: shortened}, true, nil
+}
+
+// routineWorkerContinuationCandidate includes reports and mirrored explicit
+// messages delivered into the parent chat by an isolated routine worker thread
+// so the next resumed or fresh main session sees what the routine reported.
+func routineWorkerContinuationCandidate(x Export, turn pa.Turn, memory pa.MemoryRevision, m pa.Message) (continuationCandidate, bool, error) {
+	var matched *pa.RoutineRun
+	if runID, ok := strings.CutPrefix(m.ID, "background-report-routine-turn-"); ok && runID != "" {
+		for i := range x.RoutineRuns {
+			if x.RoutineRuns[i].ID == runID && x.RoutineRuns[i].WorkerBotID != "" {
+				matched = &x.RoutineRuns[i]
+				break
+			}
+		}
+	} else if strings.HasPrefix(m.ID, "routine-pub-") {
+		for i := range x.RoutineRuns {
+			if x.RoutineRuns[i].WorkerBotID != "" && strings.HasPrefix(m.ID, "routine-pub-"+x.RoutineRuns[i].ID+"-") {
+				matched = &x.RoutineRuns[i]
+				break
+			}
+		}
+	}
+	if matched == nil {
+		return continuationCandidate{}, false, nil
+	}
+	if !strings.HasPrefix(m.ID, "routine-pub-") && matched.State != pa.TurnSucceeded {
+		return continuationCandidate{}, false, nil
+	}
+	quote, err := resolvePromptQuote(x, m.ID, turn.Fence, memory)
+	if pa.Code(err) == pa.ContextStale {
+		return continuationCandidate{}, false, nil
+	}
+	if err != nil {
+		return continuationCandidate{}, false, err
+	}
+	if quote == nil || strings.TrimSpace(quote.Text) == "" {
+		return continuationCandidate{}, false, nil
+	}
+	text, shortened := trimContinuationText(quote.Text)
+	label := ""
+	for _, d := range x.Routines {
+		if d.ID == matched.RoutineID {
+			if trimmed := strings.TrimSpace(d.Name); trimmed != "" && utf8.ValidString(trimmed) {
+				label, _ = trimContinuationText(trimmed)
+			}
+			break
+		}
+	}
+	source := pa.Turn{ID: matched.TurnID, RoutineRunID: matched.ID, State: pa.TurnSucceeded, MemoryRevision: matched.MemoryRevision}
+	return continuationCandidate{msg: m, source: source, origin: "routine", label: label, state: pa.TurnSucceeded, text: text, trunc: shortened}, true, nil
 }
 
 func budgetContinuationCandidates(candidates []continuationCandidate) []SessionContinuation {

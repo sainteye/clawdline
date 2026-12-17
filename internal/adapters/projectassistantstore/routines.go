@@ -144,6 +144,11 @@ func applyRoutines(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation)
 				return err
 			}
 		}
+		if d.Deleted || !d.Enabled {
+			if err = cancelWaitingRoutineTasksTx(ctx, tx, d.Key, d.ID, a.Bot.UpdatedAt); err != nil {
+				return err
+			}
+		}
 	}
 	if m.RoutineRun != nil {
 		r := *m.RoutineRun
@@ -173,8 +178,9 @@ func applyRoutines(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation)
 			return failure(pa.Invalid, "routine_run_started")
 		}
 
-		if r.ID == "" || !owner(r.Key, r.Project, r.ConversationID) {
-			return failure(pa.ScopeDenied, "routine_run_owner")
+		routineOwner, isWorkerRun, err := resolveRoutineRunOwnerTx(ctx, tx, a, r)
+		if err != nil {
+			return err
 		}
 		var raw []byte
 		if err := tx.QueryRowContext(ctx, `SELECT data FROM project_assistant_routines WHERE machine=? AND bot=? AND id=?`, r.Key.MachineID, r.Key.BotID, r.RoutineID).Scan(&raw); err != nil {
@@ -187,7 +193,7 @@ func applyRoutines(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation)
 		if (r.State == pa.TurnQueued || r.State == pa.TurnRunning && m.Turn != nil && m.Turn.StartedAt != nil) && (d.Deleted || !d.Enabled && r.Source != "test") {
 			return failure(pa.Revoked, "routine_paused")
 		}
-		if (r.State == pa.TurnQueued || r.State == pa.TurnRunning) && (r.Source == "webhook" || d.FollowUp) && r.MemoryRevision < a.Memory.ForgottenThrough {
+		if (r.State == pa.TurnQueued || r.State == pa.TurnRunning) && (r.Source == "webhook" || d.FollowUp) && r.MemoryRevision < routineOwner.Memory.ForgottenThrough {
 			return failure(pa.ContextStale, "routine_event_forgotten")
 		}
 		if (r.Source == "follow_up") != d.FollowUp {
@@ -202,17 +208,8 @@ func applyRoutines(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation)
 				return failure(pa.CapacityFull, "routine_pending")
 			}
 		}
-		if r.TurnID != "" {
-			t, ok := a.Turns[r.TurnID]
-			if !ok || t.RoutineRunID != r.ID || t.Fence.Key != r.Key {
-				return failure(pa.ScopeDenied, "routine_turn")
-			}
-		}
-		if r.BindingID != "" {
-			b, ok := a.Bindings[r.BindingID]
-			if !ok || !d.FollowUp && b.SessionSlot != "routine-"+r.ID || d.FollowUp && b.SessionSlot != "" {
-				return failure(pa.ScopeDenied, "routine_slot")
-			}
+		if err = validateRoutineRunTurnAndBinding(a, d, r, isWorkerRun); err != nil {
+			return err
 		}
 		err = tx.QueryRowContext(ctx, `SELECT data FROM project_assistant_routine_runs WHERE machine=? AND bot=? AND id=?`, r.Key.MachineID, r.Key.BotID, r.ID).Scan(&raw)
 		if err != nil && err != sql.ErrNoRows {
@@ -233,7 +230,7 @@ func applyRoutines(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation)
 			if old.RetryCount != r.RetryCount && !retryNotStarted {
 				return failure(pa.ScopeDenied, "routine_retry_count")
 			}
-			if old.Source != r.Source || old.MemoryRevision != r.MemoryRevision || !old.CreatedAt.Equal(r.CreatedAt) || old.State != pa.TurnQueued && (old.Instruction != r.Instruction || old.TimeoutSeconds != r.TimeoutSeconds) || old.RoutineID != r.RoutineID || old.Key != r.Key || old.Project != r.Project || old.ConversationID != r.ConversationID || old.TurnID != "" && old.TurnID != r.TurnID || old.BindingID != "" && old.BindingID != r.BindingID && !(old.State == pa.TurnQueued && old.NotStartedProved) || old.State != r.State && !pa.CanTransition(old.State, r.State) && !retryNotStarted {
+			if old.Source != r.Source || old.MemoryRevision != r.MemoryRevision || !old.CreatedAt.Equal(r.CreatedAt) || old.State != pa.TurnQueued && (old.Instruction != r.Instruction || old.TimeoutSeconds != r.TimeoutSeconds) || old.RoutineID != r.RoutineID || old.Key != r.Key || old.Project != r.Project || old.ConversationID != r.ConversationID || old.TurnID != "" && old.TurnID != r.TurnID || old.WorkerBotID != "" && old.WorkerBotID != r.WorkerBotID || old.TaskID != "" && old.TaskID != r.TaskID || old.BindingID != "" && old.BindingID != r.BindingID && !(old.State == pa.TurnQueued && old.NotStartedProved) || old.State != r.State && !pa.CanTransition(old.State, r.State) && !retryNotStarted {
 				return failure(pa.StaleVersion, "routine_run")
 			}
 		}

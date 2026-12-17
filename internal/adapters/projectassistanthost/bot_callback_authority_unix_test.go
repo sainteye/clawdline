@@ -308,7 +308,7 @@ func TestHostBotCallbackInRoutineTurn(t *testing.T) {
 		t.Fatalf("routine callback refused: %v", err)
 	}
 	routineSession.reply <- app.PromptResult{FinalText: "Routine done"}
-	finishCallbackReview(t, f, ids, b.Key, callback.Record.ID)
+	finishCallbackReview(t, f, ids, routineSession.q.Bot.Key, callback.Record.ID)
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 }
 

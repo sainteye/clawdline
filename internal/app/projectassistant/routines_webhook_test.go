@@ -22,7 +22,8 @@ func (p *routineRetryProvider) Capabilities(ctx context.Context, b pa.Bot) (pa.C
 	return p.base.Capabilities(ctx, b)
 }
 func (p *routineRetryProvider) Open(ctx context.Context, q app.OpenRequest, sink func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
-	if q.Binding.SessionSlot != "" && (p.opens.Add(1) == 1 || p.mode == "qualified-always") {
+	isRoutine := q.Binding.SessionSlot != "" || strings.HasPrefix(q.Bot.Key.BotID, "thread-routine-")
+	if isRoutine && (p.opens.Add(1) == 1 || p.mode == "qualified-always") {
 		cause := &app.ProviderFailure{Reason: app.ProviderRateLimited, Cause: &pa.Failure{Code: pa.CapacityFull, Field: "synthetic_refusal"}}
 		switch p.mode {
 		case "qualified", "qualified-always":
@@ -113,7 +114,7 @@ func installRoutineRetryProvider(t *testing.T, f *routineIsolationFixture, mode 
 	var err error
 	f.r, err = app.NewRuntime(app.RuntimeOptions{Repository: f.s, Memory: f.s, WorkBridge: routineIsolationBridge{}, ProjectResolver: routineIsolationResolver{f.b.Project}, Provider: p, Clock: func() time.Time { return f.now }, ID: func() string { return fmt.Sprintf("retry-generated-%d", f.seq.Add(1)) }, Authorize: func(context.Context, pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
 		return pa.FeatureState{Enabled: true}, f.source(), nil
-	}, Limits: app.RuntimeLimits{MaxBots: 1, PromptTimeout: time.Second, CleanupTimeout: time.Second}})
+	}, Limits: app.RuntimeLimits{MaxBots: 4, PromptTimeout: time.Second, CleanupTimeout: time.Second}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,16 +137,17 @@ func TestRoutineRetryRequiresQualifiedNoEffectAndRetainsIdentity(t *testing.T) {
 		t.Fatal("qualified refusal lost safe wait", run)
 	}
 	turnID, runID := run.TurnID, run.ID
-	turn, err := f.s.Turn(context.Background(), f.b.Key, turnID)
+	workerKey := pa.BotKey{MachineID: f.b.Key.MachineID, BotID: run.WorkerBotID}
+	turn, err := f.s.Turn(context.Background(), workerKey, turnID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := turn.IdempotencyKey
 	// Restart retains an explicitly proved, not-yet-retried queue entry.
-	if err = app.QuiesceHistoryFor(context.Background(), f.s, func() time.Time { return f.now }, func() string { return fmt.Sprintf("shutdown-%d", f.seq.Add(1)) }, f.b.Key, app.RestartField); err != nil {
+	if err = app.QuiesceHistoryFor(context.Background(), f.s, func() time.Time { return f.now }, func() string { return fmt.Sprintf("shutdown-%d", f.seq.Add(1)) }, workerKey, app.RestartField); err != nil {
 		t.Fatal(err)
 	}
-	retained, err := f.s.Turn(context.Background(), f.b.Key, turnID)
+	retained, err := f.s.Turn(context.Background(), workerKey, turnID)
 	if err != nil || retained.State != pa.TurnQueued {
 		t.Fatal("restart discarded proved unstarted work", retained, err)
 	}
@@ -157,7 +159,7 @@ func TestRoutineRetryRequiresQualifiedNoEffectAndRetainsIdentity(t *testing.T) {
 	f.now = f.now.Add(2 * time.Hour)
 	f.tick(t)
 	s := f.receive(t)
-	if s.open.Binding.Agent != f.b.Agent || s.open.Binding.SessionSlot != "routine-"+runID {
+	if s.open.Binding.Agent != f.b.Agent || s.open.Bot.Key != workerKey || s.open.Binding.SessionSlot != "" {
 		t.Fatal("retry changed owner", s.open)
 	}
 	s.reply <- app.PromptResult{FinalText: "one result"}
@@ -166,7 +168,7 @@ func TestRoutineRetryRequiresQualifiedNoEffectAndRetainsIdentity(t *testing.T) {
 	if len(x.RoutineRuns) != 1 || x.RoutineRuns[0].ID != runID || x.RoutineRuns[0].TurnID != turnID || x.RoutineRuns[0].State != pa.TurnSucceeded {
 		t.Fatal("safe retry duplicated work", x.RoutineRuns)
 	}
-	turn, err = f.s.Turn(context.Background(), f.b.Key, turnID)
+	turn, err = f.s.Turn(context.Background(), workerKey, turnID)
 	if err != nil || turn.IdempotencyKey != key {
 		t.Fatal("retry changed logical key", turn, err)
 	}
@@ -267,7 +269,7 @@ func TestRoutineFollowUpIsRefusedInsideIsolatedRun(t *testing.T) {
 	f.schedule(t, "isolated", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
 	f.tick(t)
 	s := f.receive(t)
-	_, err := f.r.Routines.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic status pending", IdempotencyKey: "forbidden"})
+	_, err := f.r.Routines.Routine(context.Background(), s.open.Binding.Fence, s.prompt.Turn.ID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic status pending", IdempotencyKey: "forbidden"})
 	if pa.Code(err) != pa.ScopeDenied {
 		t.Fatal("isolated run set a main follow-up", err)
 	}

@@ -45,7 +45,11 @@ func (h *projectAssistantHTTP) readOutput(r *http.Request, route paHTTPRoute) (a
 	if err != nil {
 		return nil, err
 	}
-	data, err := h.options.Outputs.Chunk(r.Context(), key, result.Output, offset)
+	blobKey := result.BlobKey
+	if blobKey.BotID == "" {
+		blobKey = key
+	}
+	data, err := h.options.Outputs.Chunk(r.Context(), blobKey, result.Output, offset)
 	if err != nil {
 		return nil, err
 	}

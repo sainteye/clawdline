@@ -149,11 +149,12 @@ func (ar *attemptRunner) nextQueuedTurnLocked(a *runtimeActor) (turn *pa.Turn, c
 func (ar *attemptRunner) turnPromptContext(lifetime context.Context, turn pa.Turn) (context.Context, context.CancelFunc, error) {
 	timeout := ar.o.Limits.PromptTimeout
 	if turn.RoutineRunID != "" {
-		x, err := ar.o.Repository.Export(lifetime, turn.Fence.Key)
+		ownerKey := routineOwnerKey(lifetime, ar.o.Repository, turn.Fence.Key)
+		x, err := ar.o.Repository.Export(lifetime, ownerKey)
 		if err != nil {
 			return nil, nil, err
 		}
-		d, _, err := routineForTurn(x, turn)
+		d, _, err := routineForTurnOwner(x, turn, ownerKey, turn.Fence.Key)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -178,7 +178,13 @@ func (ar *attemptRunner) collectFinishMessages(a *runtimeActor, bot pa.Bot, expo
 			}
 		}
 		if t.RoutineRunID != "" {
-			for _, run := range export.RoutineRuns {
+			runs := export.RoutineRuns
+			if ownerKey := routineOwnerKey(context.Background(), ar.o.Repository, bot.Key); ownerKey != bot.Key {
+				if ownerExport, err := ar.o.Repository.Export(context.Background(), ownerKey); err == nil {
+					runs = ownerExport.RoutineRuns
+				}
+			}
+			for _, run := range runs {
 				if run.ID == t.RoutineRunID && pa.IsLeadCheckIn(run.RoutineID) && len(explicit) == 0 && pa.IsRoomPass(text) {
 					silentRoutine = true
 					break
@@ -238,7 +244,15 @@ func (ar *attemptRunner) resolveFinishRoutine(ctx context.Context, key pa.BotKey
 	if t.RoutineRunID == "" {
 		return nil, nil, nil
 	}
-	if export.Bot.Key == (pa.BotKey{}) {
+	ownerKey := routineOwnerKey(ctx, ar.o.Repository, key)
+	ownerExport := export
+	if ownerKey != key {
+		loaded, err := ar.o.Repository.Export(ctx, ownerKey)
+		if err != nil {
+			return nil, nil, err
+		}
+		ownerExport = &loaded
+	} else if export.Bot.Key == (pa.BotKey{}) {
 		loaded, err := ar.o.Repository.Export(ctx, key)
 		if err != nil {
 			return nil, nil, err
@@ -246,7 +260,7 @@ func (ar *attemptRunner) resolveFinishRoutine(ctx context.Context, key pa.BotKey
 		*export = loaded
 	}
 	var run *pa.RoutineRun
-	for _, v := range export.RoutineRuns {
+	for _, v := range ownerExport.RoutineRuns {
 		if v.ID == t.RoutineRunID {
 			copy := v
 			copy.State = state
@@ -316,8 +330,11 @@ func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, 
 	}
 	failure := ar.finishFailure(a, t, state, cause)
 	chatState := state
-	if failure != nil && failure.Field == pa.RoutineRestartInterrupted {
-		// The process is closed. The routine and its receipt still own the unknown effect.
+	if failure != nil && failure.Field == pa.RoutineRestartInterrupted && routineOwnerKey(ctx, ar.o.Repository, a.key) == a.key {
+		// On main conversation (legacy/follow-up), the process is closed while
+		// the routine and its receipt keep the unknown effect so chat stays unblocked.
+		// On a routine worker thread, keep chatState as TurnUnknown so the worker
+		// task settles as unknown, releases its slot, and stays unprunable.
 		chatState = pa.TurnFailed
 	}
 	if t, err = t.Finish(chatState, failure); err != nil {

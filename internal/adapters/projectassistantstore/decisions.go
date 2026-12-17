@@ -86,7 +86,22 @@ func (s *Store) OfferDecision(ctx context.Context, fence pa.Fence, turnID string
 		d.ExchangeID, d.SourceBotID = x.ID, x.Source.Key.BotID
 		d.Request = pa.ClipUTF8(x.Request, pa.MaxDecisionRequestQuoteBytes)
 	} else if a.Bot.Hidden {
-		return pa.PermissionOffer{}, failure(pa.ScopeDenied, "decision_owner")
+		if a.BackgroundOwner != nil && t.RoutineRunID != "" {
+			if q.Memory != "" {
+				parent, err := load(ctx, tx, *a.BackgroundOwner)
+				if err != nil {
+					return pa.PermissionOffer{}, err
+				}
+				if parent.Bot.Hidden {
+					return pa.PermissionOffer{}, failure(pa.ScopeDenied, "decision_owner")
+				}
+				owner = parent
+			}
+			// Non-memory ask_person stays on the routine worker thread itself so
+			// the person answers directly in that thread's conversation.
+		} else {
+			return pa.PermissionOffer{}, failure(pa.ScopeDenied, "decision_owner")
+		}
 	}
 	if q.Memory != "" {
 		// A memory card never holds the exchange open: the reply goes back

@@ -17,6 +17,22 @@ type routinePool interface {
 	authorized(context.Context, pa.BotKey, pa.ProjectScope) error
 	setProject(*runtimeActor, pa.ProjectScope)
 	kickLocked(*runtimeActor)
+	Recover(context.Context, pa.BotKey) error
+}
+
+type routineTaskStore interface {
+	backgroundOwnership
+	AdmitRoutineTask(context.Context, pa.Command, string, time.Time) (pa.BackgroundTask, error)
+	StartRoutineBackgroundTask(context.Context, pa.BotKey, time.Time) (pa.BotKey, error)
+}
+
+func routineOwnerKey(ctx context.Context, repo Repository, key pa.BotKey) pa.BotKey {
+	if own, ok := repo.(backgroundOwnership); ok {
+		if owner, err := own.BackgroundOwner(ctx, key); err == nil && owner.BotID != "" {
+			return owner
+		}
+	}
+	return key
 }
 
 // RoutineService owns Bot routine tools, delegated routine creation/pausing,
@@ -29,6 +45,11 @@ type RoutineService struct {
 // Routine changes enter only through an execution-bound host capability. This
 // method rechecks its full fence under the same actor lock as chat admission.
 func (rs *RoutineService) Routine(ctx context.Context, f pa.Fence, turnID string, q RoutineRequest) (RoutineResult, error) {
+	if ownerKey := routineOwnerKey(ctx, rs.o.Repository, f.Key); ownerKey != f.Key {
+		if turn, err := rs.o.Repository.Turn(ctx, f.Key, turnID); err == nil && turn.RoutineRunID != "" {
+			return rs.routineFromWorker(ctx, ownerKey, f, turnID, q)
+		}
+	}
 	a, err := rs.pool.acquire(f.Key)
 	if err != nil {
 		return RoutineResult{}, err
@@ -144,6 +165,127 @@ func (rs *RoutineService) Routine(ctx context.Context, f pa.Fence, turnID string
 	if err == nil && q.Action == "rotate_hook" {
 		return rs.routineHookResult(ctx, f, rec.ResourceID)
 	}
+	return routineWriteResult(q, rec.ResourceID), err
+}
+
+// routineFromWorker handles read_progress and save_progress invoked by an
+// isolated routine worker thread. Worker actor validation runs first and
+// releases worker.mu before acquiring parent.mu, keeping actor locks non-nested.
+func (rs *RoutineService) routineFromWorker(ctx context.Context, ownerKey pa.BotKey, f pa.Fence, turnID string, q RoutineRequest) (RoutineResult, error) {
+	if q.Action != "read_progress" && q.Action != "save_progress" {
+		return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_worker_scope")
+	}
+	var runID string
+	var workerMemRev int64
+	if err := func() error {
+		wa, err := rs.pool.acquire(f.Key)
+		if err != nil {
+			return err
+		}
+		defer rs.pool.release(wa)
+		wa.mu.Lock()
+		defer wa.mu.Unlock()
+		wbot, err := rs.o.Repository.Bot(ctx, f.Key)
+		if err != nil {
+			return err
+		}
+		wx, err := rs.o.Repository.Export(ctx, f.Key)
+		if err != nil {
+			return err
+		}
+		if err = pa.CheckFence(f, currentFence(wbot, wx.Conversation)); err != nil {
+			return err
+		}
+		if wx.Conversation.ActiveTurnID != turnID || wa.turnID != turnID {
+			return runtimeFailure(pa.StaleGeneration, "routine_tool_turn")
+		}
+		for _, turn := range wx.Turns {
+			if turn.ID == turnID {
+				runID = turn.RoutineRunID
+				break
+			}
+		}
+		if runID == "" {
+			return runtimeFailure(pa.ScopeDenied, "routine_worker_scope")
+		}
+		for _, binding := range wx.Bindings {
+			if binding.Fence == f {
+				workerMemRev = binding.MemoryRevision
+				break
+			}
+		}
+		return nil
+	}(); err != nil {
+		return RoutineResult{}, err
+	}
+
+	a, err := rs.pool.acquire(ownerKey)
+	if err != nil {
+		return RoutineResult{}, err
+	}
+	defer rs.pool.release(a)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	bot, err := rs.o.Repository.Bot(ctx, ownerKey)
+	if err != nil {
+		return RoutineResult{}, err
+	}
+	if err = rs.pool.authorized(ctx, ownerKey, bot.Project); err != nil {
+		return RoutineResult{}, err
+	}
+	x, err := rs.o.Repository.Export(ctx, ownerKey)
+	if err != nil {
+		return RoutineResult{}, err
+	}
+	var run pa.RoutineRun
+	for _, r := range x.RoutineRuns {
+		if r.ID == runID {
+			run = r
+			break
+		}
+	}
+	if run.ID == "" || run.WorkerBotID != f.Key.BotID || run.TurnID != turnID || q.ID != run.RoutineID {
+		return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_worker_scope")
+	}
+	parentFence := currentFence(bot, x.Conversation)
+	if q.Action == "read_progress" {
+		for _, d := range x.Routines {
+			if d.ID == q.ID && !d.Deleted && d.Key == ownerKey && d.Project == bot.Project && d.ConversationID == x.Conversation.ID {
+				if current, e := rs.o.Memory.Current(ctx, ownerKey); e != nil {
+					return RoutineResult{}, e
+				} else if current.Revision != x.Memory.Revision {
+					return RoutineResult{}, runtimeFailure(pa.ContextStale, "routine_progress_read")
+				}
+				return RoutineResult{ID: d.ID, Progress: &d.Progress, Tokens: pa.EstimateRoutineProgressTokens(d.Progress), MaxTokens: pa.MaxRoutineProgressTokens}, nil
+			}
+		}
+		return RoutineResult{}, runtimeFailure(pa.NotFound, "routine")
+	}
+	if workerMemRev < x.Memory.ForgottenThrough {
+		return RoutineResult{}, runtimeFailure(pa.ContextStale, "routine_progress_forgotten")
+	}
+	if q.IdempotencyKey == "" || len(q.IdempotencyKey) > pa.MaxNameRunes {
+		return RoutineResult{}, runtimeFailure(pa.Invalid, "routine_command")
+	}
+	payload := struct {
+		Action  string
+		Request RoutineRequest
+	}{q.Action, q}
+	cmd := runtimeCommand(ownerKey, pa.EditOperation, "routine-"+turnID+"-"+q.IdempotencyKey, payload)
+	if prior, e := replayCommand(ctx, rs.o.Repository, cmd, pa.EditOperation); e != nil {
+		return RoutineResult{}, e
+	} else if prior != nil {
+		return routineWriteResult(q, prior.ResourceID), nil
+	}
+	m, err := prepareRoutineMutation(parentFence, q, cmd, x.Routines, x.RoutineRuns, rs.o.Clock(), rs.o.ID, rs.newRoutineRun)
+	if err != nil {
+		return RoutineResult{}, err
+	}
+	m.Routine.ProgressRevision = x.Memory.Revision
+	if err = rs.pool.authorized(ctx, ownerKey, bot.Project); err != nil {
+		return RoutineResult{}, err
+	}
+	rec, err := mutateBot(ctx, *rs.o, bot, m)
 	return routineWriteResult(q, rec.ResourceID), err
 }
 
@@ -263,56 +405,136 @@ func routineFollowUpWaiting(d pa.Routine, runs []pa.RoutineRun) bool {
 // TickRoutines advances one Bot under its existing actor; there is no new
 // provider or goroutine per definition. Unknown execution is a durable barrier.
 func (rs *RoutineService) TickRoutines(ctx context.Context, key pa.BotKey) error {
-	a, err := rs.pool.acquire(key)
-	if err != nil {
-		return err
-	}
-	defer rs.pool.release(a)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	bot, err := rs.o.Repository.Bot(ctx, key)
-	if err != nil {
-		return err
-	}
-	if err = rs.pool.authorized(ctx, key, bot.Project); err != nil {
-		return err
-	}
-	x, err := rs.o.Repository.Export(ctx, key)
-	if err != nil {
-		return err
-	}
-	now := rs.o.Clock()
-	x, bot, err = rs.advanceDueRoutinesLocked(ctx, key, bot, x, now)
-	if err != nil {
-		return err
-	}
-	pending, err := rs.o.Repository.PendingTurns(ctx, key)
-	if err != nil {
-		return err
-	}
-	for _, t := range pending {
-		if t.State == pa.TurnUnknown {
+	taskRepo, hasTaskStore := rs.o.Repository.(routineTaskStore)
+	var startIsolatedWorkers bool
+	if err := func() error {
+		a, err := rs.pool.acquire(key)
+		if err != nil {
+			return err
+		}
+		defer rs.pool.release(a)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		bot, err := rs.o.Repository.Bot(ctx, key)
+		if err != nil {
+			return err
+		}
+		if err = rs.pool.authorized(ctx, key, bot.Project); err != nil {
+			return err
+		}
+		x, err := rs.o.Repository.Export(ctx, key)
+		if err != nil {
+			return err
+		}
+		now := rs.o.Clock()
+		x, bot, err = rs.advanceDueRoutinesLocked(ctx, key, bot, x, now)
+		if err != nil {
+			return err
+		}
+		if hasTaskStore {
+			if err = rs.admitIsolatedRoutineRunsLocked(ctx, taskRepo, bot, x, now); err != nil {
+				return err
+			}
+			startIsolatedWorkers = true
+		}
+		pending, err := rs.o.Repository.PendingTurns(ctx, key)
+		if err != nil {
+			return err
+		}
+		for _, t := range pending {
+			if t.State == pa.TurnUnknown {
+				return nil
+			}
+			// Retain one coalesced wake, but never queue another routine turn
+			// behind an active one. A paused definition can cancel that wake.
+			if t.RoutineRunID != "" {
+				for _, run := range x.RoutineRuns {
+					if run.ID == t.RoutineRunID && run.NotBefore.After(now) {
+						return nil
+					}
+				}
+				if t.State == pa.TurnQueued && !a.working {
+					rs.pool.setProject(a, bot.Project)
+					rs.pool.kickLocked(a)
+				}
+				return nil
+			}
+		}
+		if len(pending) >= pa.MaxAutomationBacklog {
 			return nil
 		}
-		// Retain one coalesced wake, but never queue another routine turn
-		// behind an active one. A paused definition can cancel that wake.
-		if t.RoutineRunID != "" {
-			for _, run := range x.RoutineRuns {
-				if run.ID == t.RoutineRunID && run.NotBefore.After(now) {
+		return rs.admitNextRoutineRunLocked(ctx, a, bot, x, now, hasTaskStore)
+	}(); err != nil {
+		return err
+	}
+	if startIsolatedWorkers {
+		now := rs.o.Clock()
+		for range pa.MaxRoutineBackgroundThreads {
+			worker, err := taskRepo.StartRoutineBackgroundTask(ctx, key, now)
+			if err != nil || worker.BotID == "" {
+				return err
+			}
+			if err = rs.pool.Recover(ctx, worker); err != nil {
+				if pa.Code(err) == pa.CapacityFull {
 					return nil
 				}
+				return err
 			}
-			if t.State == pa.TurnQueued && !a.working {
-				rs.pool.setProject(a, bot.Project)
-				rs.pool.kickLocked(a)
-			}
-			return nil
 		}
 	}
-	if len(pending) >= pa.MaxAutomationBacklog {
-		return nil
+	return nil
+}
+
+// admitIsolatedRoutineRunsLocked enqueues ready non-follow-up routine runs as
+// routine background tasks, decoupled from parent main-chat PendingTurns.
+func (rs *RoutineService) admitIsolatedRoutineRunsLocked(ctx context.Context, taskRepo routineTaskStore, bot pa.Bot, x Export, now time.Time) error {
+	key := bot.Key
+	defs := make(map[string]pa.Routine, len(x.Routines))
+	for _, d := range x.Routines {
+		defs[d.ID] = d
 	}
-	return rs.admitNextRoutineRunLocked(ctx, a, bot, x, now)
+	blockedRoutine := map[string]bool{}
+	for _, run := range x.RoutineRuns {
+		if run.State == pa.TurnRunning || run.State == pa.TurnUnknown || (run.State == pa.TurnQueued && run.TurnID != "") {
+			blockedRoutine[run.RoutineID] = true
+		}
+	}
+	for _, run := range x.RoutineRuns {
+		if run.State != pa.TurnQueued || run.TurnID != "" || run.TaskID != "" {
+			continue
+		}
+		d := defs[run.RoutineID]
+		if d.FollowUp {
+			continue
+		}
+		if d.Deleted || !d.Enabled && run.Source != "test" || run.Source == "webhook" && run.MemoryRevision < x.Memory.ForgottenThrough {
+			run.State = pa.TurnCancelled
+			run.NotStartedProved = false
+			at := now
+			run.FinishedAt = &at
+			run.Published = true
+			if _, err := mutateBot(ctx, *rs.o, bot, Mutation{Command: runtimeCommand(key, pa.EditOperation, "routine-cancel-"+run.ID, run.ID), RoutineRun: &run, Receipt: pa.Receipt{State: pa.EffectFailed, ResourceID: run.ID}}); err != nil {
+				return err
+			}
+			if reloaded, err := rs.o.Repository.Bot(ctx, key); err == nil {
+				bot = reloaded
+			}
+			continue
+		}
+		if run.NotBefore.After(now) || blockedRoutine[d.ID] {
+			continue
+		}
+		cmd := runtimeCommand(key, pa.DispatchOperation, "routine-worker-admit-"+run.ID, run.ID)
+		if _, err := taskRepo.AdmitRoutineTask(ctx, cmd, run.ID, now); err != nil {
+			code := pa.Code(err)
+			if code == pa.CapacityFull || code == pa.StaleVersion || code == pa.Revoked || code == pa.ContextStale {
+				continue
+			}
+			return err
+		}
+		blockedRoutine[d.ID] = true
+	}
+	return nil
 }
 
 func (rs *RoutineService) advanceDueRoutinesLocked(ctx context.Context, key pa.BotKey, bot pa.Bot, x Export, now time.Time) (Export, pa.Bot, error) {
@@ -374,10 +596,10 @@ func (rs *RoutineService) advanceDueRoutinesLocked(ctx context.Context, key pa.B
 	return x, bot, nil
 }
 
-func (rs *RoutineService) admitNextRoutineRunLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, x Export, now time.Time) error {
+func (rs *RoutineService) admitNextRoutineRunLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, x Export, now time.Time, followUpOnly bool) error {
 	key := a.key
 	for _, run := range x.RoutineRuns {
-		if run.State != pa.TurnQueued || run.TurnID != "" || run.NotBefore.After(now) {
+		if run.State != pa.TurnQueued || run.TurnID != "" || run.TaskID != "" || run.NotBefore.After(now) {
 			continue
 		}
 		var d pa.Routine
@@ -386,6 +608,9 @@ func (rs *RoutineService) admitNextRoutineRunLocked(ctx context.Context, a *runt
 				d = def
 				break
 			}
+		}
+		if followUpOnly && !d.FollowUp {
+			continue
 		}
 		if d.Deleted || !d.Enabled && run.Source != "test" || (run.Source == "webhook" || d.FollowUp) && run.MemoryRevision < x.Memory.ForgottenThrough {
 			run.State = pa.TurnCancelled
@@ -420,20 +645,32 @@ func (rs *RoutineService) admitNextRoutineRunLocked(ctx context.Context, a *runt
 	return nil
 }
 func routineForTurn(x Export, t pa.Turn) (pa.Routine, pa.RoutineRun, error) {
+	return routineForTurnOwner(x, t, t.Fence.Key, t.Fence.Key)
+}
+
+func routineForTurnOwner(ownerExport Export, t pa.Turn, ownerKey, workerKey pa.BotKey) (pa.Routine, pa.RoutineRun, error) {
 	var run pa.RoutineRun
-	for _, v := range x.RoutineRuns {
+	for _, v := range ownerExport.RoutineRuns {
 		if v.ID == t.RoutineRunID {
 			run = v
 			break
 		}
 	}
-	for _, d := range x.Routines {
-		if d.ID == run.RoutineID && d.Key == t.Fence.Key && d.Project == t.Fence.Project && d.ConversationID == t.Fence.ConversationID && !d.Deleted && (d.Enabled || run.Source == "test") {
-			if (run.Source == "webhook" || d.FollowUp) && run.MemoryRevision < x.Memory.ForgottenThrough {
-				return d, run, runtimeFailure(pa.ContextStale, "routine_event_forgotten")
-			}
-			return d, run, nil
+	for _, d := range ownerExport.Routines {
+		if d.ID != run.RoutineID || d.Key != ownerKey || d.Project != t.Fence.Project || d.Deleted || (!d.Enabled && run.Source != "test") {
+			continue
 		}
+		if workerKey != ownerKey {
+			if d.FollowUp || run.WorkerBotID != workerKey.BotID || run.TurnID != t.ID {
+				continue
+			}
+		} else if d.ConversationID != t.Fence.ConversationID {
+			continue
+		}
+		if (run.Source == "webhook" || d.FollowUp) && run.MemoryRevision < ownerExport.Memory.ForgottenThrough {
+			return d, run, runtimeFailure(pa.ContextStale, "routine_event_forgotten")
+		}
+		return d, run, nil
 	}
 	return pa.Routine{}, run, runtimeFailure(pa.Revoked, "routine_paused")
 }
@@ -528,8 +765,16 @@ func (rs *RoutineService) retryRoutineNotStartedLocked(ctx context.Context, a *r
 	if err != nil {
 		return false, err
 	}
+	ownerKey := routineOwnerKey(ctx, rs.o.Repository, a.key)
+	ownerExport := x
+	if ownerKey != a.key {
+		ownerExport, err = rs.o.Repository.Export(ctx, ownerKey)
+		if err != nil {
+			return false, err
+		}
+	}
 	var run pa.RoutineRun
-	for _, v := range x.RoutineRuns {
+	for _, v := range ownerExport.RoutineRuns {
 		if v.ID == t.RoutineRunID {
 			run = v
 			break
@@ -538,10 +783,10 @@ func (rs *RoutineService) retryRoutineNotStartedLocked(ctx context.Context, a *r
 	if run.ID == "" || run.State != pa.TurnRunning || run.Source == "follow_up" || run.RetryCount >= pa.MaxRoutineRetryAttempts || len(t.Attempts) != 0 {
 		return false, nil
 	}
-	if _, _, err = routineForTurn(x, t); err != nil {
+	if _, _, err = routineForTurnOwner(ownerExport, t, ownerKey, a.key); err != nil {
 		return false, err
 	}
-	if err = rs.pool.authorized(ctx, a.key, x.Bot.Project); err != nil {
+	if err = rs.pool.authorized(ctx, ownerKey, ownerExport.Bot.Project); err != nil {
 		return false, err
 	}
 	delays := [...]time.Duration{time.Minute, 5 * time.Minute, time.Duration(pa.MaxRoutineRetryDelaySeconds) * time.Second}
