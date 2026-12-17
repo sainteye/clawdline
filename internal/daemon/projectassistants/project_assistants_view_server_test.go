@@ -536,6 +536,23 @@ func TestProjectAssistantViewServerRecoversFromInterruptedReads(t *testing.T) {
 	}
 }
 
+// assertViewReaderIdle verifies that the readView handler has already released
+// its SQL read transaction before beforeViewPublish runs. Because the shared
+// query-only pool is also used by Host startup background scans on busy CI
+// runners, a transient non-zero InUse from another goroutine clears quickly,
+// whereas a transaction held on the handler's own goroutine can never clear
+// before beforeViewPublish returns.
+func assertViewReaderIdle(t *testing.T, pool *sql.DB, msg string) {
+	t.Helper()
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for pool.Stats().InUse != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal(msg)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestProjectAssistantViewServerDiscardsPackedBytesAfterAuthorityChanges(t *testing.T) {
 	for _, change := range []string{"revoked", "downgraded", "expired", "reader", "account", "machine", "disabled", "shutdown"} {
 		t.Run(change, func(t *testing.T) {
@@ -547,9 +564,7 @@ func TestProjectAssistantViewServerDiscardsPackedBytesAfterAuthorityChanges(t *t
 			called := 0
 			f.s.projectAssistants.beforeViewPublish = func() {
 				called++
-				if f.s.Store.ProjectAssistantReader().Stats().InUse != 0 {
-					t.Fatal("SQL read transaction survived into response publication")
-				}
+				assertViewReaderIdle(t, f.s.Store.ProjectAssistantReader(), "SQL read transaction survived into response publication")
 				pinned := adaptercloud.NewPinnedStore(filepath.Join(f.s.cfg.Dir, cloudkeys.DirName))
 				switch change {
 				case "revoked":

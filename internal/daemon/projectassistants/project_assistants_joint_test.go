@@ -354,9 +354,7 @@ func TestProjectAssistantJointCapturedSourceAndRealReadViews(t *testing.T) {
 				}
 			case "revoke_after_pack":
 				j.f.s.projectAssistants.beforeViewPublish = func() {
-					if j.f.s.Store.ProjectAssistantReader().Stats().InUse != 0 {
-						t.Fatal("SQL reader held at publication")
-					}
+					assertViewReaderIdle(t, j.f.s.Store.ProjectAssistantReader(), "SQL reader held at publication")
 					if _, revokeErr := adaptercloud.NewPinnedStore(filepath.Join(j.f.s.cfg.Dir, cloudkeys.DirName)).Revoke("owner", time.Now()); revokeErr != nil {
 						t.Fatal(revokeErr)
 					}
