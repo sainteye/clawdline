@@ -560,28 +560,51 @@ func (ar *attemptRunner) chooseAttemptBindingLocked(ctx context.Context, s *atte
 // commitAttemptStartLocked mints the attempt's binding and fence and records
 // the turn as running, against the current Bot and conversation.
 func (ar *attemptRunner) commitAttemptStartLocked(ctx context.Context, a *runtimeActor, s *attemptStart) error {
+	baseBot, baseConv, baseTurn, baseBinding := s.bot, s.conversation, s.turn, s.binding
+	var baseRoutineRun *pa.RoutineRun
+	if s.routineRun != nil {
+		copyRun := *s.routineRun
+		baseRoutineRun = &copyRun
+	}
+	bindingID := ar.o.ID()
+	for {
+		err := ar.commitAttemptStartOnceLocked(ctx, a, s, baseBot, baseConv, baseTurn, baseBinding, baseRoutineRun, bindingID)
+		if collaborationAggregateConflict(err) && ctx.Err() == nil {
+			continue
+		}
+		return err
+	}
+}
+
+func (ar *attemptRunner) commitAttemptStartOnceLocked(ctx context.Context, a *runtimeActor, s *attemptStart, baseBot pa.Bot, baseConv pa.Conversation, baseTurn pa.Turn, baseBinding pa.ExecutionBinding, baseRoutineRun *pa.RoutineRun, bindingID string) error {
 	// Preparation can block on capability, memory or history reads. Authority
 	// checked before those reads does not authorize a later execution start.
-	if err := ar.pool.authorized(ctx, a.key, s.bot.Project); err != nil {
+	if err := ar.pool.authorized(ctx, a.key, baseBot.Project); err != nil {
 		return err
 	}
 	// Preparation can take seconds, and the Bot's version also moves for
-	// writes that do not concern this start, such as a reader's position.
-	// Start from the current Bot and conversation when nothing this turn
-	// depends on has changed; anything that has stays a stale refusal.
-	bot, c, err := currentForStart(ctx, ar.o.Repository, a.key, s.bot, s.conversation)
+	// writes that do not concern this start, such as a reader's position or a
+	// background routine worker mirroring its result. Start from the current
+	// Bot and conversation when nothing this turn depends on has changed;
+	// anything that has stays a stale refusal.
+	bot, c, err := currentForStart(ctx, ar.o.Repository, a.key, baseBot, baseConv)
 	if err != nil {
 		return err
 	}
 	if c.MainBindingID == "" {
 		c.MainBindingID = c.BindingID
 	}
-	t, binding := s.turn, s.binding
+	t, binding := baseTurn, baseBinding
+	var routineRun *pa.RoutineRun
+	if baseRoutineRun != nil {
+		copyRun := *baseRoutineRun
+		routineRun = &copyRun
+	}
 	// Every start mints a new binding ID; the previous turn of the resumed
 	// session ran under the one being replaced here.
 	resumedBindingID := c.BindingID
 	c.Generation++
-	c.BindingID = ar.o.ID()
+	c.BindingID = bindingID
 	if s.isolatedRoutineSlot {
 		binding.SessionSlot = "routine-" + t.RoutineRunID
 	} else {
@@ -640,7 +663,7 @@ func (ar *attemptRunner) commitAttemptStartLocked(ctx context.Context, a *runtim
 	if pa.HasFallbacks(bot) || t.RestartAttempts > 0 {
 		t.Attempts = append(slices.Clone(t.Attempts), openingAttempt(s, bot, t))
 	}
-	s.bot, s.conversation, s.turn, s.binding = bot, c, t, binding
+	s.bot, s.conversation, s.turn, s.binding, s.routineRun = bot, c, t, binding, routineRun
 	cmd := runtimeCommand(a.key, pa.SendOperation, "runtime-start-"+t.ID+"-"+binding.Fence.BindingID, t)
 	if s.routineRun != nil {
 		s.routineRun.State = pa.TurnRunning

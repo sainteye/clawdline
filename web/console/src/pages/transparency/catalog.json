@@ -5808,7 +5808,7 @@
     "internal/app/orchestrator/work_auto_close.go": "760cbc0758c6eb091f0f35cb5d81077fc4a41ad9ee2f19166e8955127186d306",
     "internal/app/owned_context.go": "e509fed28f92238ee7095e992f4e99ea8fb6c5ba86d9060c3b7bfa8644c05bfd",
     "internal/app/projectassistant/artifact_titles.go": "4b0da5ac93a2133884b62814fc1d9ec28b8ca9c050b7fa9dd1e6866971551597",
-    "internal/app/projectassistant/attempt.go": "014b53fe76bf375c2dad5f35483f96dadc856cb14ef77c3226458972c3536b58",
+    "internal/app/projectassistant/attempt.go": "c0e04d1e78f2e6d23eb9c7b8c9d796dee55e046d26c55b82a6bd5a6db0fb2e57",
     "internal/app/projectassistant/collaboration.go": "a9d63513d1409f54afc875238ea89fe20d5c39de143e2118c80b358f4281f673",
     "internal/app/projectassistant/configuration.go": "a11820f594a8d55aa2adeabb315d54b0676c64cbf3178515071e4fda6d7405c3",
     "internal/app/projectassistant/decisions.go": "b69409d193588f57606d8ae944816dafba7c6cc94727d332955ec43222f58351",
@@ -6012,5 +6012,5 @@
     "en": "f4c9a3dc95777a1f015e52e4d5b4391134c1477eeb13667a156caa4899ccb6df",
     "zh-Hant": "a7ef1621fe9ec50c48eaed51f6eebed1e84c67a51530d8fb4e7ce832045d2e3b"
   },
-  "reviewedCommit": "d5cea88727041a70ba85d5eb447223373ea36b14"
+  "reviewedCommit": "99303be026818858599329296fed997e9f7e41b1"
 }

@@ -17,20 +17,21 @@ import (
 // shape. PA-03 integration must repeat these cases against its SQLite adapter.
 type runtimeStore struct {
 	Repository
-	mu          sync.Mutex
-	bot         pa.Bot
-	c           pa.Conversation
-	turns       map[string]pa.Turn
-	order       []string
-	bindings    map[string]pa.ExecutionBinding
-	messages    []pa.Message
-	permissions map[string]pa.PermissionOffer
-	receipts    map[string]pa.Receipt
-	events      []pa.Event
-	work        []pa.WorkLink
-	routineRuns []pa.RoutineRun
-	mutations   []Mutation
-	failCommit  bool
+	mu           sync.Mutex
+	bot          pa.Bot
+	c            pa.Conversation
+	turns        map[string]pa.Turn
+	order        []string
+	bindings     map[string]pa.ExecutionBinding
+	messages     []pa.Message
+	permissions  map[string]pa.PermissionOffer
+	receipts     map[string]pa.Receipt
+	events       []pa.Event
+	work         []pa.WorkLink
+	routineRuns  []pa.RoutineRun
+	mutations    []Mutation
+	failCommit   bool
+	beforeCommit func(m Mutation)
 }
 
 func clone[T any](v T) T             { b, _ := json.Marshal(v); var x T; _ = json.Unmarshal(b, &x); return x }
@@ -98,6 +99,9 @@ func (s *runtimeStore) Commit(_ context.Context, m Mutation) (pa.Receipt, error)
 	defer s.mu.Unlock()
 	if s.failCommit {
 		return pa.Receipt{}, runtimeFailure(pa.OutcomeUnknown, "injected_store_failure")
+	}
+	if s.beforeCommit != nil {
+		s.beforeCommit(m)
 	}
 	if x, ok := s.receipts[receiptKey(m.Command)]; ok {
 		if x.Command != m.Command {
@@ -1326,5 +1330,39 @@ func TestRuntimeAdmissionSurvivesAnUnrelatedBotWrite(t *testing.T) {
 	}
 	if q := receivePrompt(t, f.provider); q.Turn.ID != a.ResourceID {
 		t.Fatal("a different turn started")
+	}
+}
+
+// A concurrent unrelated Bot write (such as an isolated routine worker
+// mirroring a publication into the parent chat) can bump Bot.Version between
+// currentForStart and Commit; starting the turn must re-read and retry instead
+// of failing the queued user turn with pa_stale_version.
+func TestRuntimeStartRetriesConcurrentUnrelatedCommitVersionBump(t *testing.T) {
+	f := newRuntimeFixture(t)
+	var bumped atomic.Bool
+	f.store.beforeCommit = func(m Mutation) {
+		if strings.HasPrefix(m.Command.IdempotencyKey, "runtime-start-") && bumped.CompareAndSwap(false, true) {
+			f.store.bot.Version++
+			f.store.c.LastMessageSeq++
+			f.store.c.Version++
+		}
+	}
+	a, err := f.submit(t, "message while routine mirrors", "start-concurrent-bump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := receivePrompt(t, f.provider); q.Turn.ID != a.ResourceID {
+		t.Fatal("a different turn started")
+	}
+	awaitTurn(t, f, a.ResourceID, pa.TurnRunning)
+	if !bumped.Load() {
+		t.Fatal("concurrent version bump hook did not fire")
+	}
+	c, err := f.store.Conversation(context.Background(), f.key, f.store.bot.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.LastMessageSeq < 2 {
+		t.Fatalf("retry lost concurrent LastMessageSeq bump: got %d", c.LastMessageSeq)
 	}
 }
