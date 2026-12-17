@@ -4,6 +4,8 @@ import { plainPreview } from "./BotRow"
 import { richText } from "../lib/markdown.ts"
 import { ThinkingOrb } from "./ThinkingOrb"
 import type { Words } from "./words"
+import { internalTrace } from "./chat-traces"
+export { internalTrace }
 
 type Summary=ProjectAssistantReadTraceSummary
 
@@ -86,7 +88,6 @@ export function Trace({summaries,details,incomplete=false,more=false,inline=fals
   </details>
 }
 
-export function internalTrace(category:string){return category==="tool_activity"||category==="no_visible_reply"||category==="bot_request"}
 export function workingCategory(category:string){
   return isNarration(category)||category==="thought"||category==="plan"||isTool(category)
 }

@@ -220,6 +220,7 @@ export function ChatRows({afterWork,onOpenBot,renderExchangeDecision,renderExcha
       {outgoing&&reference.outcome==="needs_person"&&<DecisionPointer name={name} w={w} onOpen={onOpenBot?()=>onOpenBot(reference.target.key):undefined}/>}
       {!outgoing&&renderExchangeDecision?.(reference.id)}
       {outgoing&&renderExchangeMemory?.(reference)}
+      {afterMessage?.(item.message)}
     </div>
   })():systemNotices.has(item.id)?<Fragment key={JSON.stringify([item.kind,item.id])}>
     <article className="pa-message pa-notice pa-system-notice" data-message-id={item.id} data-message-seq={item.message.seq}
