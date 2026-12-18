@@ -129,6 +129,16 @@ export async function readDetail(reader:ChatReader,held:CollectionRows,kind:"per
  * them. Each page and detail is checked against the epoch and fence it was
  * asked under; a rebuild clears all of it. `lent` is the chat's read engine.
  */
+/** Clears cached collection rows and details, marking permissions unread until reloaded. */
+export function resetCollections(held:Pick<CollectionRows,"permissionRows"|"traceRows"|"detailRows"|"setPermissions"|"setPermissionMore"|"setPermissionsRead"|"setTraceSummaries"|"setTraceMore"|"setDetails"|"requestedTraceReferences"|"setObservedBrowserTraces">,backgroundTraceReferences:{current:Map<string,string>}) {
+  held.setPermissions([]);held.permissionRows.current=[];held.setPermissionsRead(false)
+  held.requestedTraceReferences.current.clear();backgroundTraceReferences.current.clear()
+  held.setObservedBrowserTraces(()=>({}))
+  held.setTraceSummaries([]);held.traceRows.current=[]
+  held.setDetails({});held.detailRows.current={}
+  held.setPermissionMore("");held.setTraceMore("")
+}
+
 export function useChatCollections(lent:{current:ChatReader|null},source:SourceClient,recoveryRequired:boolean) {
   const [permissionsRead,setPermissionsRead]=useState(false)
   const [permissions,setPermissions]=useState<ChatPermissionSummary[]>([])
@@ -150,9 +160,9 @@ export function useChatCollections(lent:{current:ChatReader|null},source:SourceC
   const rows=useRef<CollectionRows>(null!)
   rows.current={permissionRows,traceRows,detailRows,setPermissions,setPermissionMore,setPermissionsRead,setTraceSummaries,setTraceMore,setDetails,
     collectionCursors,pendingCollections,requestedTraceReferences,setObservedBrowserTraces}
-  /** Forgets every row and detail, as a fence change or rebuild requires. */
+    /** Forgets every row and detail, as a fence change or rebuild requires. */
   const clear=useCallback(()=>{
-    setPermissions([]);permissionRows.current=[];requestedTraceReferences.current.clear();backgroundTraceReferences.current.clear();setObservedBrowserTraces({});setTraceSummaries([]);traceRows.current=[];setDetails({});detailRows.current={};setPermissionMore("");setTraceMore("")
+    resetCollections(rows.current,backgroundTraceReferences)
   },[])
   /** A fresh snapshot starts both collections from their first page. */
   const restartCursors=useCallback(()=>{collectionCursors.current={permissions:new Set(),traces:new Set()}},[])

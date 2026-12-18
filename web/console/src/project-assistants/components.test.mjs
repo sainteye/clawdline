@@ -12,7 +12,7 @@ globalThis.document??={getElementById:()=>null,querySelector:()=>null,querySelec
 // The composer shares the browser recorder; rendering does not open it.
 globalThis.location??=new URL("http://synthetic.invalid/")
 globalThis.window??={document:globalThis.document,location:globalThis.location,navigator:globalThis.navigator,matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){}}),addEventListener(){},removeEventListener(){}}
-const {outputFiles}=await build({stdin:{contents:'export {BackgroundList,BackgroundCapsule,BackgroundHandoff} from "./BackgroundTasks";export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,withPermissionRecovery} from "./Chat";export {Trace,internalTrace,visibleTrace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton,DocumentSkeleton,DocumentSkeletonView} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce} from "./UnsentRetry";export {ContextUsage} from "./ContextUsage";export {Composer} from "./Composer";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {default as BotTower} from "./tower/BotTower";export {TowerErrorPanel} from "./tower/TowerErrorPanel";export {towerBots,errorList} from "./tower/tower-state";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},define:{"import.meta.url":JSON.stringify(import.meta.url)}})
+const {outputFiles}=await build({stdin:{contents:'export {BackgroundList,BackgroundCapsule,BackgroundHandoff} from "./BackgroundTasks";export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,permissionSections,withPermissionRecovery} from "./Chat";export {Trace,internalTrace,visibleTrace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton,DocumentSkeleton,DocumentSkeletonView} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce} from "./UnsentRetry";export {ContextUsage} from "./ContextUsage";export {Composer} from "./Composer";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {default as BotTower} from "./tower/BotTower";export {TowerErrorPanel} from "./tower/TowerErrorPanel";export {towerBots,errorList} from "./tower/tower-state";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},define:{"import.meta.url":JSON.stringify(import.meta.url)}})
 const compiled={exports:{}}
 // The browser bridge owns singleton clocks. Keep their lifetime inside this SSR fixture.
 const importedTimers=[],nativeTimers={setTimeout:globalThis.setTimeout,setInterval:globalThis.setInterval}
@@ -20,7 +20,7 @@ for(const kind of Object.keys(nativeTimers))globalThis[kind]=(...args)=>{const t
 try{new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)}
 finally{Object.assign(globalThis,nativeTimers)}
 after(()=>{for(const timer of importedTimers)clearTimeout(timer)})
-const {BotTower,TowerErrorPanel,towerBots,errorList,BackgroundList,BackgroundCapsule,BackgroundHandoff,ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,withPermissionRecovery,Trace,internalTrace,visibleTrace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,DocumentSkeleton,DocumentSkeletonView,ContextUsage,Composer,assistantBadge}=compiled.exports
+const {BotTower,TowerErrorPanel,towerBots,errorList,BackgroundList,BackgroundCapsule,BackgroundHandoff,ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,permissionSections,withPermissionRecovery,Trace,internalTrace,visibleTrace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,DocumentSkeleton,DocumentSkeletonView,ContextUsage,Composer,assistantBadge}=compiled.exports
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props))
 const timeline=messages=>messages.map(message=>({id:message.id,kind:"message",anchor_message_seq:message.seq,observed_event_seq:0,message}))
 test("fixed global entry is bilingual and has no microphone or model side effect",()=>{
@@ -200,6 +200,54 @@ test("the waiting indicator retires known expired permissions even while the hea
   const detail=await source.view({...base,mode:"detail",source_epoch:snapshot.source_epoch,cursor:summary.detail_cursor,page_size:1},signal)
   const offer={...detail.items[0].permission,expires_at:new Date(deadline-2).toISOString()}
   assert.equal(pendingPermissionView(head,[{summary,offer}],deadline-1).count,0)
+})
+
+test("unclassified pending counts wait for the permissions collection so memory proposals never flash as approvals",()=>{
+  const fence={key:{machine_id:"m",bot_id:"b"},project:{machine_id:"m",project_id:"p",canonical_id:"c",kind:"repository"},conversation_id:"c",binding_id:"current",generation:2}
+  const now=Date.parse("2026-12-18T15:00:00Z")
+  const head={current_fence:fence,conversation:{active_turn_id:"t"},pending_permission_count:2}
+  const card=(id,extra={})=>({identity:id,offer:undefined,summary:{id,fence,turn_id:"",state:"pending",expires_at:"2026-12-19T15:00:00Z",detail_cursor:"d-"+id,anchor_message_seq:1,...extra}})
+  const mem1=card("m1",{tool_kind:"decision",decision_kind:"memory_save",title:"Save this to memory?"})
+  const mem2=card("m2",{tool_kind:"decision",decision_kind:"memory_save",title:"Save this to memory?"})
+  const memAnswered=card("m-old",{state:"answered",tool_kind:"decision",decision_kind:"memory_save",selected_option_id:"reply-memory-save"})
+  const approval=card("p1",{turn_id:"t",tool_kind:"bash",title:"Run tests"})
+  const inlineApproval=card("p-inline",{turn_id:"t",tool_kind:"decision",decision_kind:"question",title:"Pick one"})
+
+  // Before the permissions collection returns, pending_permission_count mixes memory proposals and approvals.
+  const unread=permissionSections([],[],2,head,false,false,now)
+  assert.equal(unread.pendingApprovals,0)
+  assert.equal(unread.showApprovalHeading,false)
+
+  // Once the two pending memory proposals load, neither counts as an approval.
+  const loadedMemory=permissionSections([mem1,mem2],[mem1,mem2],2,head,true,false,now)
+  assert.equal(loadedMemory.pendingMemory.length,2)
+  assert.equal(loadedMemory.pendingApprovals,0)
+  assert.equal(loadedMemory.showApprovalHeading,false)
+
+  // An event bump before the permissions refresh finishes must not flash a bare approval heading.
+  const bumpUnpaged=permissionSections([mem1,mem2],[mem1,mem2],3,head,true,false,now)
+  assert.equal(bumpUnpaged.pendingApprovals,0)
+  assert.equal(bumpUnpaged.showApprovalHeading,false)
+
+  // Same when another page exists only for answered memory history (pending rows precede answered rows).
+  const bumpHistoryPage=permissionSections([mem1,mem2,memAnswered],[mem1,mem2,memAnswered],3,head,true,true,now)
+  assert.equal(bumpHistoryPage.pendingApprovals,0)
+  assert.equal(bumpHistoryPage.showApprovalHeading,false)
+
+  // When a full pending page has more rows behind it, keep counting unloaded pending approvals.
+  const pagedPending=permissionSections([mem1,approval],[mem1,approval],3,head,true,true,now)
+  assert.equal(pagedPending.pendingApprovals,2)
+  assert.equal(pagedPending.showApprovalHeading,true)
+
+  // A full page of only memory proposals with a paged-out approval still reports the approval count.
+  const pagedAfterMemory=permissionSections([mem1,mem2],[mem1,mem2],3,head,true,true,now)
+  assert.equal(pagedAfterMemory.pendingApprovals,1)
+  assert.equal(pagedAfterMemory.showApprovalHeading,true)
+
+  // An inline approval rendered outside the section does not produce an empty section heading.
+  const inlineOnly=permissionSections([inlineApproval],[],1,head,true,false,now)
+  assert.equal(inlineOnly.pendingApprovals,1)
+  assert.equal(inlineOnly.showApprovalHeading,false)
 })
 
 test("a Bot row names its Project with its mark and says nothing internal",async()=>{

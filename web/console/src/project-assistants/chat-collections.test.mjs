@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
 
 const {outputFiles}=await build({
-  stdin:{contents:'export {readCollection,readDetail} from "./chat-collections";export {answerPermission} from "./chat-permission-answer";export {preflightWrite} from "./chat-preflight"',
+  stdin:{contents:'export {readCollection,readDetail,resetCollections} from "./chat-collections";export {answerPermission} from "./chat-permission-answer";export {preflightWrite} from "./chat-preflight"',
     resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},
   bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},
 })
 const compiled={exports:{}}
 new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
-const {readCollection,readDetail,answerPermission,preflightWrite}=compiled.exports
+const {readCollection,readDetail,resetCollections,answerPermission,preflightWrite}=compiled.exports
 
 const key={machine_id:"m",bot_id:"b"},project={kind:"personal"}
 const fence=(generation=1)=>({key,project,conversation_id:"c",binding_id:"x",generation})
@@ -214,4 +214,23 @@ test("preflightWrite keeps an in-flight decision answer alive when activeMutatio
   const nativeRun=await runCase(nativeOffer,nativeOption)
   await assert.rejects(nativeRun.pending,error=>error?.error?.code==="pa_outcome_unknown")
   assert.equal(nativeRun.wasAborted(),true,"in-flight native permission answer still aborts with view mutations")
+})
+
+test("resetCollections clears permissions and marks them unread for the next snapshot rebuild", async () => {
+  const {reader}=engine([page([item(summary("p1"))],{has_more:true,next_cursor:"k2"})])
+  const held=rows()
+  const background=new Map([["t1","ref1"]])
+  held.requestedTraceReferences.current.set("t1","ref1")
+  held.observed={t1:{turn_id:"t1"}}
+  assert.equal(await readCollection(reader,held,"permissions",""),true)
+  assert.equal(held.permissionsRead,true)
+  assert.equal(held.permissions.length,1)
+  resetCollections(held,{current:background})
+  assert.deepEqual(held.permissions,[])
+  assert.deepEqual(held.permissionRows.current,[])
+  assert.equal(held.permissionsRead,false)
+  assert.equal(held.permissionMore,"")
+  assert.equal(held.requestedTraceReferences.current.size,0)
+  assert.equal(background.size,0)
+  assert.deepEqual(held.observed,{})
 })
