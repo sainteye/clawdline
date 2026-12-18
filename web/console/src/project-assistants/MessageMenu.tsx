@@ -21,7 +21,7 @@ export function MessageMenu({open,anchor,label,onClose,children}:{open:boolean;a
   }
   place()
   const frame=requestAnimationFrame(()=>panel.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({preventScroll:true}))
-  const away=(e:PointerEvent)=>{if(!panel.current?.contains(e.target as Node)&&!anchor.current?.contains(e.target as Node))close.current(false)}
+  const away=(e:PointerEvent)=>{if(!panel.current?.contains(e.target as Node)&&!anchor.current?.contains(e.target as Node)){if(anchor.current&&e.target instanceof Element&&e.target.closest(".pa-message")?.contains(anchor.current))anchor.current.dataset.paDismissed="1";close.current(false)}}
   const keys=(e:KeyboardEvent)=>{
    if(e.isComposing||e.defaultPrevented)return
    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();close.current(true)}

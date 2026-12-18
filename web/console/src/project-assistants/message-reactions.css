@@ -31,11 +31,14 @@
 .project-assistants .pa-room-message:focus-visible>.pa-message-controls{opacity:1}
 .project-assistants .pa-room-person>.pa-reactions{justify-content:flex-end}
 @media(hover:hover) and (pointer:fine){
+ .project-assistants .pa-room-message>.pa-message-controls{bottom:0;pointer-events:none}
  .project-assistants .pa-room-message:hover>.pa-message-controls,
- .project-assistants .pa-room-message>.pa-message-controls:has([aria-expanded=true]){opacity:1}
- .project-assistants .pa-room-message>.pa-message-controls::before{content:"";position:absolute;inset-inline-end:100%;top:0;width:4px;height:100%}
- .project-assistants .pa-room-person>.pa-message-controls::before{inset-inline-end:auto;inset-inline-start:100%}
- .project-assistants .pa-room-message>.pa-message-controls button{width:32px;height:32px}
+ .project-assistants .pa-room-message>.pa-message-controls:has(button:focus-visible),
+ .project-assistants .pa-room-message:focus-visible>.pa-message-controls,
+ .project-assistants .pa-room-message>.pa-message-controls:has([aria-expanded=true]){opacity:1;pointer-events:auto}
+ .project-assistants .pa-room-message>.pa-message-controls::before{content:"";position:absolute;inset-inline-end:calc(100% - 2px);top:0;bottom:0;width:6px}
+ .project-assistants .pa-room-person>.pa-message-controls::before{inset-inline-end:auto;inset-inline-start:calc(100% - 2px)}
+ .project-assistants .pa-room-message>.pa-message-controls button{position:relative;z-index:1;width:32px;height:32px}
 }
 @media(pointer:coarse){
  .project-assistants .pa-room-bubble{touch-action:pan-y pinch-zoom;-webkit-touch-callout:none;user-select:none}

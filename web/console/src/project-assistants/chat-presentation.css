@@ -170,12 +170,9 @@
 .project-assistants .pa-chat-surface .pa-message.pa-mine.pa-message-open { background:transparent; }
 .project-assistants .pa-chat-surface .pa-message:focus-visible { outline:0; }
 .project-assistants .pa-chat-surface .pa-message:focus-visible>.pa-message-bubble { outline:2px solid #e39567;outline-offset:3px; }
-.project-assistants .pa-chat-surface .pa-message>.pa-message-controls { grid-row:1;grid-column:1;justify-self:end;align-self:end;display:flex;position:relative;width:0;height:0;margin:0; }
-.project-assistants .pa-chat-surface .pa-message.pa-mine>.pa-message-controls { justify-self:start; }
-.project-assistants .pa-chat-surface .pa-message-controls { --pa-action-size:32px; }
-.project-assistants .pa-chat-surface .pa-message-controls>button { position:relative;left:4px;bottom:var(--pa-action-size);flex:none;z-index:1;display:grid;place-items:center;width:var(--pa-action-size);height:var(--pa-action-size);padding:0;border:0;background:transparent;color:var(--pa-dim); }
-.project-assistants .pa-chat-surface .pa-mine>.pa-message-controls>button { left:auto;right:4px; }
-.project-assistants .pa-chat-surface .pa-mine>.pa-message-controls { direction:rtl; }
+.project-assistants .pa-chat-surface .pa-message>.pa-message-controls { grid-row:1/2;grid-column:1/2;position:absolute;top:0;bottom:0;left:100%;display:flex;align-items:flex-end;margin:0;padding-inline-start:4px;--pa-action-size:32px; }
+.project-assistants .pa-chat-surface .pa-message.pa-mine>.pa-message-controls { left:auto;right:100%;direction:rtl; }
+.project-assistants .pa-chat-surface .pa-message-controls>button { position:relative;flex:none;z-index:1;display:grid;place-items:center;width:var(--pa-action-size);height:var(--pa-action-size);padding:0;border:0;background:transparent;color:var(--pa-dim); }
 .project-assistants .pa-chat-surface .pa-message-controls>button:hover { color:var(--pa-ink,currentColor);background:var(--pa-card); }
 .project-assistants .pa-chat-surface .pa-message-controls>button.pa-message-shortcut { display:none; }
 .project-assistants .pa-chat-surface .pa-message>.pa-reactions { grid-row:2;grid-column:1;display:flex;margin:0;align-items:center;gap:4px; }
@@ -186,8 +183,7 @@
  .project-assistants .pa-chat-surface .pa-message:focus-visible>.pa-message-controls,
  .project-assistants .pa-chat-surface .pa-message-controls:has(:focus-visible),
  .project-assistants .pa-chat-surface .pa-message-controls:has([aria-expanded="true"]) { opacity:1;pointer-events:auto; }
- .project-assistants .pa-chat-surface .pa-message-controls::before { content:"";position:absolute;left:0;bottom:0;width:4px;height:var(--pa-action-size); }
- .project-assistants .pa-chat-surface .pa-mine>.pa-message-controls::before { left:auto;right:0; }
+ .project-assistants .pa-chat-surface .pa-message-controls::before { content:"";position:absolute;inset:0 -4px -6px -4px; }
  @container (min-width:700px) {
   .project-assistants .pa-chat-surface .pa-message,
   .project-assistants .pa-chat-surface .pa-exchange-card,
@@ -195,10 +191,18 @@
   .project-assistants .pa-chat-surface .pa-message-controls>button.pa-message-shortcut { display:grid; }
  }
 }
-@media(max-width:700px), (pointer:coarse) {
+@media(max-width:700px) and (hover:hover) and (pointer:fine) {
  .project-assistants .pa-chat-surface .pa-message,
  .project-assistants .pa-chat-surface .pa-exchange-card,
  .project-assistants .pa-chat-surface .pa-message.pa-mine { max-width:calc(100% - 48px); }
+}
+@media(hover:none), (pointer:coarse) {
+ .project-assistants .pa-chat-surface .pa-message>.pa-message-controls { left:auto;right:0;padding-inline-start:0;opacity:0;pointer-events:none; }
+ .project-assistants .pa-chat-surface .pa-message.pa-mine>.pa-message-controls { left:0;right:auto; }
+ .project-assistants .pa-chat-surface .pa-message:focus-visible>.pa-message-controls,
+ .project-assistants .pa-chat-surface .pa-message-controls:has(:focus-visible) { opacity:1;pointer-events:auto; }
+}
+@media(max-width:700px), (pointer:coarse) {
  .project-assistants .pa-chat-surface .pa-message-controls { --pa-action-size:44px; }
  .project-assistants .pa-chat-surface .pa-reaction-own { min-height:44px;min-width:44px; }
 }

@@ -18,7 +18,7 @@ import { BotMentionText, type BotMentionCandidate } from "./BotMentionField"
 import type {SourceClient} from "./client"
 import {errorCode} from "./client"
 import type * as W from "@clawdline/contract"
-import { Fragment, useCallback, useEffect, useState } from "react"
+import { Fragment, useCallback, useEffect, useRef, useState } from "react"
 import type React from "react"
 import { buildTimelineChat, peerDispatchNoticeText, workReviewHeldSummary, workReviewNotice, type ChatItem } from "./chat-items"
 import { chatTimeFormat } from "./chat-time"
@@ -155,6 +155,29 @@ function copyCodeFromMessage(e:React.MouseEvent) {
   }
 }
 
+const INTERACTIVE_BUBBLE_TARGET="a,button,input,textarea,select,label,summary,[role=button],[role=link],[contenteditable]"
+type MessageTap={id:string;pointer:string;wasOpen:boolean}
+const isTouchViewport=()=>typeof window!=="undefined"&&!!window.matchMedia?.("(hover:none), (pointer:coarse)").matches
+
+function recordMessagePointerDown(e:React.PointerEvent<HTMLElement>,id:string,tapRef:{current:MessageTap|null}) {
+  const trigger=e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")
+  const dismissed=trigger?.dataset.paDismissed==="1"
+  if(dismissed)delete trigger.dataset.paDismissed
+  tapRef.current={id,pointer:e.pointerType,wasOpen:dismissed||trigger?.getAttribute("aria-expanded")==="true"}
+}
+
+function handleMessageClick(e:React.MouseEvent<HTMLElement>,id:string,tapRef:{current:MessageTap|null}) {
+  copyCodeFromMessage(e)
+  const tap=tapRef.current;tapRef.current=null
+  const touchOnly=isTouchViewport()
+  const isTouch=tap?.id===id?tap.pointer==="touch"||tap.pointer==="pen"||touchOnly:touchOnly
+  if(!isTouch||e.defaultPrevented||(tap?.id===id&&tap.wasOpen))return
+  const target=e.target instanceof Element?e.target:null
+  if(!target?.closest(".pa-message-bubble")||target.closest(INTERACTIVE_BUBBLE_TARGET))return
+  if(window.getSelection?.()?.toString())return
+  e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")?.click()
+}
+
 export function ChatRows({afterWork,onOpenBot,renderExchangeDecision,renderExchangeMemory,renderExchangeWork,timeline,turns=[],onQuote,onOpenWork,w,language,attachmentURL,source,botKey,browserTraces=[],onOpenBrowser,dismissActionsKey,arrivals,onArrivalEnd,afterMessage,renderCommandLog,renderPermission,renderMemoryCard,roster,artifactComposer,mentions}: {mentions?:readonly BotMentionCandidate[];artifactComposer?:ArtifactComposerAccess;roster?:readonly W.ProjectAssistantBot[];dismissActionsKey?:string;browserTraces?:readonly W.ProjectAssistantTrace[];onOpenBrowser?:(opener:HTMLButtonElement)=>void;timeline:readonly W.ProjectAssistantReadViewItem[];turns?:readonly W.ProjectAssistantReadTurnSummary[];onOpenWork?:OpenWorkDestination;onQuote?:(m:W.ProjectAssistantMessage)=>void;w:Words;language:string;attachmentURL?:(id:string)=>string|null;source?:SourceClient;botKey?:W.ProjectAssistantBotKey;arrivals?:ReadonlySet<string>;onArrivalEnd?:(id:string)=>void;afterMessage?:(message:W.ProjectAssistantMessage)=>React.ReactNode;renderCommandLog?:(message:W.ProjectAssistantMessage)=>React.ReactNode;afterWork?:(work:W.ProjectAssistantWorkLink)=>React.ReactNode;renderPermission?:(offer:W.ProjectAssistantPermissionOffer)=>React.ReactNode;renderMemoryCard?:(id:string)=>React.ReactNode;onOpenBot?:(key:W.ProjectAssistantBotKey)=>void;renderExchangeDecision?:(exchangeID:string)=>React.ReactNode;renderExchangeMemory?:(exchange:W.ProjectAssistantExchange)=>React.ReactNode;renderExchangeWork?:(exchangeID:string,sender:W.ProjectAssistantBot|undefined,name:string)=>React.ReactNode}) {
   const messages=timeline.flatMap(row=>row.message?[row.message]:[])
   const byID=new Map(timeline.filter(row=>row.message).map(row=>[row.message!.id,row]))
@@ -193,6 +216,7 @@ export function ChatRows({afterWork,onOpenBot,renderExchangeDecision,renderExcha
   const selectedArtifact=openArtifact&&openArtifact.source===source&&openArtifact.revision===source?.authorizationRevision&&canOpenArtifact
     ?artifacts.get(openArtifact.id):undefined
   const [copied,setCopied]=useState<string|null>(null)
+  const tapRef=useRef<MessageTap|null>(null)
   const [exchange,setExchange]=useState<{message:W.ProjectAssistantMessage;source:SourceClient}|null>(null)
   const exchangeWord=exchangeWords(language)
   const exchangeScope=messages.find(m=>botKey&&sameBot(m.fence.key,botKey))?.fence
@@ -229,7 +253,7 @@ export function ChatRows({afterWork,onOpenBot,renderExchangeDecision,renderExcha
     </article>
     {afterMessage?.(item.message)}
   </Fragment>:(relay=>
-  <Fragment key={JSON.stringify([item.kind,item.id])}><article data-arrival={arrivals?.has(item.id)||undefined} onAnimationEnd={e=>{if(e.animationName==="pa-bubble-enter")onArrivalEnd?.(item.id)}} data-message-id={item.id} data-message-seq={item.message.seq} onClick={copyCodeFromMessage} tabIndex={0} onKeyDown={(e:React.KeyboardEvent)=>{if((e.key==="Enter"||e.key===" ")&&e.target===e.currentTarget){e.preventDefault();e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")?.click()}}} onContextMenu={e=>{e.preventDefault();e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")?.click()}} className={`pa-message ${item.message.kind==="user"?"pa-mine":""} ${item.message.kind!=="notice"?"":relay?"pa-session-relay":supplementOf(item.message)?"pa-supplement":"pa-notice"} ${item.groupStart?"pa-group-start":""}`}>
+  <Fragment key={JSON.stringify([item.kind,item.id])}><article data-arrival={arrivals?.has(item.id)||undefined} onAnimationEnd={e=>{if(e.animationName==="pa-bubble-enter")onArrivalEnd?.(item.id)}} data-message-id={item.id} data-message-seq={item.message.seq} onPointerDown={e=>recordMessagePointerDown(e,item.id,tapRef)} onClick={e=>handleMessageClick(e,item.id,tapRef)} tabIndex={0} onKeyDown={(e:React.KeyboardEvent)=>{if((e.key==="Enter"||e.key===" ")&&e.target===e.currentTarget){e.preventDefault();e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")?.click()}}} onContextMenu={e=>{e.preventDefault();e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")?.click()}} className={`pa-message ${item.message.kind==="user"?"pa-mine":""} ${item.message.kind!=="notice"?"":relay?"pa-session-relay":supplementOf(item.message)?"pa-supplement":"pa-notice"} ${item.groupStart?"pa-group-start":""}`}>
     <div className="pa-message-bubble">
       <SupplementSpeaker message={item.message} w={w}/>
       <PeerNoteSource message={item.message} messages={messages} exchanges={exchanges} scope={exchangeScope} participants={participants} source={source} words={exchangeWord} onOpen={setExchange}/>{source&&item.message.files?.map(file=><InputCard key={file.id} message={item.message} file={file} source={source} w={w}/>)}{item.message.quote_message_id&&<blockquote>{systemNotices.get(item.message.quote_message_id)??byID.get(item.message.quote_message_id)?.message?.text??w.quoteMissing}</blockquote>}{(item.message.attachments?.length??0)>0&&<div className="pa-message-pictures">{item.message.attachments!.map(a=><BotPicture key={a.id} id={a.id} mediaType={a.media_type} deleted={a.deleted} localURL={attachmentURL?.(a.id)??null} source={source} botKey={botKey} w={w}/>)}</div>}{item.message.output&&source&&<OutputCard artifactComposer={artifactComposer} message={item.message.output.artifact_id?(artifacts.get(item.message.output.artifact_id)??item.message):item.message} source={source} w={w}/>}

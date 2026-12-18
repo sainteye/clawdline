@@ -40,12 +40,28 @@ try{
      const row=page.locator('.pa-window .pa-mine').last(),trigger=row.locator('.pa-message-more')
      await row.scrollIntoViewIfNeeded();const geometry=()=>row.evaluate(node=>({bubble:node.querySelector('.pa-message-bubble').getBoundingClientRect().toJSON(),scroll:node.closest('.pa-chat-scroll').scrollTop,height:node.closest('.pa-chat-scroll').scrollHeight}))
      const before=await geometry()
+     const bubble=row.locator('.pa-message-bubble')
      if(width>=700){
       await page.mouse.move(0,0)
       assert.equal(await trigger.evaluate(node=>getComputedStyle(node).pointerEvents),'none','desktop message actions must wait for interaction')
+      const bBox=await bubble.boundingBox()
+      await page.mouse.move(bBox.x+bBox.width/2,bBox.y+Math.min(18,bBox.height/2))
+      await page.waitForFunction(node=>getComputedStyle(node).pointerEvents==='auto',await row.locator('.pa-message-controls').elementHandle())
+      const tBox=await trigger.boundingBox()
+      assert.ok(Math.abs((tBox.y+tBox.height)-(bBox.y+bBox.height))<=1.5,'desktop controls align with the bubble bottom, not the reactions row')
+      const startX=bBox.x+16,startY=bBox.y+Math.min(20,bBox.height/3),endX=tBox.x+tBox.width/2,endY=tBox.y+tBox.height/2
+      for(let i=1;i<=10;i++){
+       await page.mouse.move(startX+(endX-startX)*(i/10),startY+(endY-startY)*(i/10))
+       assert.equal(await trigger.evaluate(node=>getComputedStyle(node).pointerEvents),'auto','diagonal pointer move to controls dropped hover at step '+i)
+      }
+      await page.mouse.move(0,0)
+     }else{
+      assert.equal(await row.locator('.pa-message-controls').evaluate(node=>getComputedStyle(node).opacity),'0','mobile message actions stay hidden without an ellipsis button')
+      assert.equal(await row.locator('.pa-message-controls').evaluate(node=>getComputedStyle(node).pointerEvents),'none','mobile message controls ignore pointer hits when hidden')
      }
-     const openMenu=async()=>{if(width>=700)await row.hover();await click(trigger)}
+     const openMenu=async()=>{if(width>=700){await row.hover();await click(trigger)}else{await click(bubble)}}
      await openMenu();const menu=page.getByRole('menu',{name:word('messageActions'),exact:true});await menu.waitFor()
+     if(width<700){await click(bubble);await menu.waitFor({state:'detached'});await openMenu();await menu.waitFor()}
      const hits=await menu.evaluate(node=>[...node.querySelectorAll('button')].map(button=>{const rect=button.getBoundingClientRect(),hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);return {label:button.getAttribute('aria-label')||button.textContent,hit:hit?.tagName,hitClass:hit?.className,topmost:!!hit&&button.contains(hit),rect:rect.toJSON()}}))
      const opened=await geometry(),observation={tag,language,hostPresent:await page.locator('.pa-window').count(),hostLayer:await page.locator('.pa-window').evaluate(node=>getComputedStyle(node).zIndex),hits,before,opened};results.push(observation)
      await page.screenshot({path:path.join(artifacts,tag+'-opened.png')})
