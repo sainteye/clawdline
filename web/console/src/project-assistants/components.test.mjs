@@ -211,43 +211,67 @@ test("unclassified pending counts wait for the permissions collection so memory 
   const mem2=card("m2",{tool_kind:"decision",decision_kind:"memory_save",title:"Save this to memory?"})
   const memAnswered=card("m-old",{state:"answered",tool_kind:"decision",decision_kind:"memory_save",selected_option_id:"reply-memory-save"})
   const approval=card("p1",{turn_id:"t",tool_kind:"bash",title:"Run tests"})
-  const inlineApproval=card("p-inline",{turn_id:"t",tool_kind:"decision",decision_kind:"question",title:"Pick one"})
+  const decision=card("d1",{turn_id:"",tool_kind:"decision",decision_kind:"question",title:"Pick one"})
+  const inlineDecision=card("d-inline",{turn_id:"",tool_kind:"decision",decision_kind:"question",title:"Confirm"})
+  const inlineTeam=card("team-inline",{turn_id:"t",tool_kind:"team_create",title:"Create team"})
+  const decisionOffer={id:"d-new",fence,turn_id:"",state:"pending",expires_at:"2026-12-19T15:00:00Z",kind:"decision",decision:{question:"Continue?"}}
 
-  // Before the permissions collection returns, pending_permission_count mixes memory proposals and approvals.
-  const unread=permissionSections([],[],2,head,false,false,now)
+  // Before the permissions collection returns, an empty card list does not guess approvals from the mixed head.
+  const unread=permissionSections([],[],2,head,{coherent:false,now})
   assert.equal(unread.pendingApprovals,0)
   assert.equal(unread.showApprovalHeading,false)
+  assert.equal(unread.hasUnloadedPending,true)
+
+  // A fresh roster summary (which excludes memory proposals) still exposes a real pending approval before load.
+  const unreadReal=permissionSections([],[],2,head,{coherent:false,rosterPending:1,now})
+  assert.equal(unreadReal.pendingApprovals,1)
+  assert.equal(unreadReal.showApprovalHeading,false)
 
   // Once the two pending memory proposals load, neither counts as an approval.
-  const loadedMemory=permissionSections([mem1,mem2],[mem1,mem2],2,head,true,false,now)
+  const loadedMemory=permissionSections([mem1,mem2],[mem1,mem2],2,head,{coherent:true,now})
   assert.equal(loadedMemory.pendingMemory.length,2)
   assert.equal(loadedMemory.pendingApprovals,0)
   assert.equal(loadedMemory.showApprovalHeading,false)
 
-  // An event bump before the permissions refresh finishes must not flash a bare approval heading.
-  const bumpUnpaged=permissionSections([mem1,mem2],[mem1,mem2],3,head,true,false,now)
+  // A stale pending summary in the old collection is capped once a newer head drops to 0 or leaves only memory.
+  assert.equal(permissionSections([decision],[decision],0,{...head,pending_permission_count:0},{coherent:false,now}).pendingApprovals,0)
+  assert.equal(permissionSections([approval],[approval],0,{...head,pending_permission_count:0},{coherent:false,now}).pendingApprovals,0)
+  assert.equal(permissionSections([mem1,decision],[mem1,decision],1,{...head,pending_permission_count:1},{coherent:false,now}).pendingApprovals,0)
+
+  // An unclassified event bump before refresh does not flash a bare approval heading.
+  const bumpUnpaged=permissionSections([mem1,mem2],[mem1,mem2],3,head,{coherent:false,now})
   assert.equal(bumpUnpaged.pendingApprovals,0)
   assert.equal(bumpUnpaged.showApprovalHeading,false)
 
-  // Same when another page exists only for answered memory history (pending rows precede answered rows).
-  const bumpHistoryPage=permissionSections([mem1,mem2,memAnswered],[mem1,mem2,memAnswered],3,head,true,true,now)
+  // A typed non-memory decision offer received via events is counted immediately while refresh is in flight.
+  const bumpTypedDecision=permissionSections([mem1],[mem1],2,head,{coherent:false,eventApprovals:[decisionOffer],now})
+  assert.equal(bumpTypedDecision.pendingApprovals,1)
+
+  // When another page exists only for answered memory history (pending rows precede answered rows), do not extrapolate.
+  const bumpHistoryPage=permissionSections([mem1,mem2,memAnswered],[mem1,mem2,memAnswered],3,head,{hasMore:true,coherent:true,now})
   assert.equal(bumpHistoryPage.pendingApprovals,0)
   assert.equal(bumpHistoryPage.showApprovalHeading,false)
 
-  // When a full pending page has more rows behind it, keep counting unloaded pending approvals.
-  const pagedPending=permissionSections([mem1,approval],[mem1,approval],3,head,true,true,now)
+  // When a full pending page has reached priority 1 (approvals) at the same head frontier, extrapolate remaining rows.
+  const pagedPending=permissionSections([mem1,approval],[mem1,approval],3,head,{hasMore:true,coherent:true,now})
   assert.equal(pagedPending.pendingApprovals,2)
   assert.equal(pagedPending.showApprovalHeading,true)
 
-  // A full page of only memory proposals with a paged-out approval still reports the approval count.
-  const pagedAfterMemory=permissionSections([mem1,mem2],[mem1,mem2],3,head,true,true,now)
-  assert.equal(pagedAfterMemory.pendingApprovals,1)
-  assert.equal(pagedAfterMemory.showApprovalHeading,true)
+  // When a newer event frontier arrives over a paged approval list, do not extrapolate the unseen new row as an approval.
+  const pagedStaleFrontier=permissionSections([approval],[approval],3,head,{hasMore:true,coherent:false,now})
+  assert.equal(pagedStaleFrontier.pendingApprovals,1)
 
-  // An inline approval rendered outside the section does not produce an empty section heading.
-  const inlineOnly=permissionSections([inlineApproval],[],1,head,true,false,now)
-  assert.equal(inlineOnly.pendingApprovals,1)
-  assert.equal(inlineOnly.showApprovalHeading,false)
+  // A full page of only priority-0 memory proposals cannot prove the next page holds an approval.
+  const pagedMemoryOnly=permissionSections([mem1,mem2],[mem1,mem2],3,head,{hasMore:true,coherent:true,now})
+  assert.equal(pagedMemoryOnly.pendingApprovals,0)
+  assert.equal(pagedMemoryOnly.showApprovalHeading,false)
+
+  // Inline decisions (empty turn_id) and inline team approvals (active turn_id) do not render an empty section heading.
+  for(const inlineCard of [inlineDecision,inlineTeam]){
+    const inlineOnly=permissionSections([inlineCard],[],1,head,{coherent:true,now})
+    assert.equal(inlineOnly.pendingApprovals,1)
+    assert.equal(inlineOnly.showApprovalHeading,false)
+  }
 })
 
 test("a Bot row names its Project with its mark and says nothing internal",async()=>{

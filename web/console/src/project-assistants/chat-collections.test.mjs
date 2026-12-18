@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
 
 const {outputFiles}=await build({
-  stdin:{contents:'export {readCollection,readDetail,resetCollections} from "./chat-collections";export {answerPermission} from "./chat-permission-answer";export {preflightWrite} from "./chat-preflight"',
+  stdin:{contents:'export {readCollection,readDetail,resetCollections,applyPermissionEvent,refreshChatCollections} from "./chat-collections";export {answerPermission} from "./chat-permission-answer";export {preflightWrite} from "./chat-preflight"',
     resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},
   bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},
 })
 const compiled={exports:{}}
 new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
-const {readCollection,readDetail,resetCollections,answerPermission,preflightWrite}=compiled.exports
+const {readCollection,readDetail,resetCollections,applyPermissionEvent,refreshChatCollections,answerPermission,preflightWrite}=compiled.exports
 
 const key={machine_id:"m",bot_id:"b"},project={kind:"personal"}
 const fence=(generation=1)=>({key,project,conversation_id:"c",binding_id:"x",generation})
@@ -35,12 +35,14 @@ function engine(answers) {
 }
 function rows() {
   const held={
-    permissionRows:{current:[]},traceRows:{current:[]},detailRows:{current:{}},
+    permissionRows:{current:[]},pendingEventApprovalRows:{current:[]},traceRows:{current:[]},detailRows:{current:{}},
     collectionCursors:{current:{permissions:new Set(),traces:new Set()}},pendingCollections:{current:new Set()},
     requestedTraceReferences:{current:new Map()},observed:{},
   }
   Object.assign(held,{
     setPermissions:v=>{held.permissions=v},setPermissionMore:v=>{held.permissionMore=v},setPermissionsRead:v=>{held.permissionsRead=v},
+    setPermissionsFrontier:v=>{held.permissionsFrontier=v},setPermissionsFailed:v=>{held.permissionsFailed=v},
+    setPendingEventApprovals:v=>{held.pendingEventApprovals=v},
     setTraceSummaries:v=>{held.traces=v},setTraceMore:v=>{held.traceMore=v},setDetails:v=>{held.details=v},
     setObservedBrowserTraces:update=>{held.observed=update(held.observed)},
   })
@@ -224,13 +226,53 @@ test("resetCollections clears permissions and marks them unread for the next sna
   held.observed={t1:{turn_id:"t1"}}
   assert.equal(await readCollection(reader,held,"permissions",""),true)
   assert.equal(held.permissionsRead,true)
+  assert.equal(held.permissionsFrontier,5)
+  assert.equal(held.permissionsFailed,false)
   assert.equal(held.permissions.length,1)
   resetCollections(held,{current:background})
   assert.deepEqual(held.permissions,[])
   assert.deepEqual(held.permissionRows.current,[])
+  assert.deepEqual(held.pendingEventApprovalRows.current,[])
   assert.equal(held.permissionsRead,false)
+  assert.equal(held.permissionsFrontier,null)
+  assert.equal(held.permissionsFailed,false)
   assert.equal(held.permissionMore,"")
   assert.equal(held.requestedTraceReferences.current.size,0)
   assert.equal(background.size,0)
   assert.deepEqual(held.observed,{})
+})
+
+test("applyPermissionEvent tracks non-memory offers, ignores memory offers, and settles loaded summaries", async () => {
+  const held=rows()
+  const existing={...summary("d1",{turn_id:""}),anchor_message_seq:1}
+  held.permissionRows.current=[existing];held.permissions=[existing]
+  const memOffer={id:"m1",fence:fence(),turn_id:"",state:"pending",kind:"decision",decision:{question:"Save?",memory:"fact"}}
+  const questionOffer={id:"d2",fence:fence(),turn_id:"",state:"pending",kind:"decision",decision:{question:"Proceed?"}}
+
+  applyPermissionEvent(held,memOffer)
+  assert.deepEqual(held.pendingEventApprovalRows.current,[])
+
+  applyPermissionEvent(held,questionOffer)
+  assert.deepEqual(held.pendingEventApprovalRows.current.map(o=>o.id),["d2"])
+
+  applyPermissionEvent(held,{...questionOffer,state:"answered"})
+  assert.deepEqual(held.pendingEventApprovalRows.current,[])
+
+  applyPermissionEvent(held,{id:"d1",fence:fence(),turn_id:"",state:"answered",selected_option_id:"yes"})
+  assert.equal(held.permissionRows.current[0].state,"answered")
+  assert.equal(held.permissionRows.current[0].selected_option_id,"yes")
+})
+
+test("refreshChatCollections reports failed permissions reads and retries on the next refresh", async () => {
+  const pending=new Set(),busy=new Map(),errors=[]
+  let attempts=0
+  const run=async()=>{attempts++;if(attempts===1)throw new Error("boom")}
+  refreshChatCollections(["permissions"],pending,busy,run,()=>true,mode=>errors.push(mode))
+  await new Promise(r=>setTimeout(r,10))
+  assert.deepEqual(errors,["permissions"])
+  assert.equal(pending.has("permissions"),true)
+  refreshChatCollections([],pending,busy,run,()=>true,mode=>errors.push(mode))
+  await new Promise(r=>setTimeout(r,10))
+  assert.equal(attempts,2)
+  assert.equal(pending.has("permissions"),false)
 })

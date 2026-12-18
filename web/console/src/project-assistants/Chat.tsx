@@ -146,20 +146,42 @@ type ChatPermissionCard = {
   identity:string
 }
 
-export function permissionSections(cards:readonly ChatPermissionCard[],visible:readonly ChatPermissionCard[],pending:number,head:W.ProjectAssistantReadViewHead|null,permissionsRead=true,hasMorePermissions=false,now=Date.now()) {
+export interface PermissionSectionOptions {
+  hasMore?: boolean
+  coherent?: boolean
+  eventApprovals?: readonly W.ProjectAssistantPermissionOffer[]
+  rosterPending?: number
+  now?: number
+}
+
+function chatRosterPending(permissionsRead:boolean,summary:W.ProjectAssistantBotSummary,head:W.ProjectAssistantReadViewHead|null) {
+  return !permissionsRead&&liveActivity(summary.source)&&summary.version===head?.bot_version?summary.pending_permissions:0
+}
+
+function ChatPermissionsRetry({failed,unloaded,onRetry,w}:{failed:boolean;unloaded:boolean;onRetry:()=>void;w:Words}) {
+  return failed&&unloaded?<p className="pa-turn" role="status">{w.unavailable} <button type="button" className="pa-pill" onClick={onRetry}>{w.refresh}</button></p>:null
+}
+
+export function permissionSections(cards:readonly ChatPermissionCard[],visible:readonly ChatPermissionCard[],pending:number,head:W.ProjectAssistantReadViewHead|null,options:PermissionSectionOptions={}) {
+  const {hasMore=false,coherent=true,eventApprovals=[],rosterPending=0,now=Date.now()}=options
   const memory=cards.filter(({summary,offer})=>isMemoryProposal(summary,offer))
   const memoryIDs=new Set(memory.map(({summary})=>summary.id))
   const approvals=visible.filter(({summary})=>!memoryIDs.has(summary.id))
   const isPending=({summary,offer}:ChatPermissionCard)=>currentPermission(summary,head)&&permissionState(summary,now)==="pending"&&permissionState(offer??summary,now)==="pending"
   const pendingMemory=memoryCardsInSection(memory).filter(isPending)
   const memoryHistory=new Map(visible.filter(({summary,offer})=>memoryIDs.has(summary.id)&&(summary.state==="answered"||offer?.state==="answered")).map(card=>[card.summary.id,card]))
+  const loadedIDs=new Set(cards.map(({summary})=>summary.id))
   const loadedPendingApprovals=cards.filter(card=>!memoryIDs.has(card.summary.id)&&isPending(card)).length
-  // Head counts combine memory proposals and approvals; wait for the collection before
-  // attributing unloaded rows to approvals (pending rows always precede answered history).
-  const hasMorePending=hasMorePermissions&&cards.every(({summary})=>summary.state==="pending")
-  const pendingApprovals=!permissionsRead?0:hasMorePending?Math.max(0,pending-pendingMemory.length):loadedPendingApprovals
-  const showApprovalHeading=approvals.length>0||(permissionsRead&&hasMorePending&&pendingApprovals>loadedPendingApprovals)
-  return {pendingMemory,memoryHistory,approvals,pendingApprovals,showApprovalHeading}
+  const extraEventApprovals=eventApprovals.filter(offer=>!loadedIDs.has(offer.id)&&currentPermission(offer,head)&&permissionState(offer,now)==="pending").length
+  const remaining=Math.max(0,pending-pendingMemory.length)
+  // Head counts mix memory proposals (priority 0) and approvals (priority 1) before answered
+  // history (priority 2). Only extrapolate unseen rows when this page matches the current head
+  // frontier, is all pending, and has already reached priority 1 (so all memory rows are loaded).
+  const hasMorePending=coherent&&hasMore&&cards.length>0&&cards.every(({summary})=>summary.state==="pending")&&cards.some(card=>!memoryIDs.has(card.summary.id)&&card.summary.state==="pending")
+  const pendingApprovals=hasMorePending?remaining:Math.min(remaining,Math.max(loadedPendingApprovals+extraEventApprovals,rosterPending))
+  const showApprovalHeading=approvals.length>0||(hasMorePending&&pendingApprovals>loadedPendingApprovals)
+  const hasUnloadedPending=pending>cards.filter(({summary})=>summary.state==="pending").length
+  return {pendingMemory,memoryHistory,approvals,pendingApprovals,showApprovalHeading,hasUnloadedPending}
 }
 
 
@@ -250,8 +272,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   useEffect(()=>hostedConsole()?undefined:watchBotViewing(key.bot_id,scope.conversation_id,browserViewingPage(),localViewingReport),[key.bot_id,scope.conversation_id])
   const lent=useRef<ChatReader|null>(null)
   const collections=useChatCollections(lent,source,recoveryRequired)
-  const {permissionsRead,permissions,permissionRows,observedBrowserTraces,traceSummaries,details,permissionMore,traceMore,
-    collection,readTraceDetail,readTracePreview,readPermissionDetails}=collections
+  const {permissionsRead,permissionsFrontier,permissionsFailed,permissions,permissionRows,pendingEventApprovals,observedBrowserTraces,traceSummaries,details,permissionMore,traceMore,
+    collection,refreshCollections,readTraceDetail,readTracePreview,readPermissionDetails}=collections
   const [permissionTick,setPermissionTick]=useState(0)
   const collapsedPermissions=useRef(new Set<string>())
   // The journal identifies the previous send independently of the entry draft.
@@ -439,7 +461,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   useMessageFocus(focusMessage,!!data,scroll,followingRef,setFollowing,onMessageFocused)
   const inlineReview=timeline.find(({permission})=>permission&&currentPermission(permission,head)&&permissionState(permission)==="pending")?.permission
   const permissionNow=Date.now(),{count:pendingPermissionCount,nextDeadline}=pendingPermissionView(head,permissionCards,permissionNow)
-  const {pendingMemory,memoryHistory,approvals,pendingApprovals,showApprovalHeading}=permissionSections(permissionCards,sectionPermissions,pendingPermissionCount,head,permissionsRead,!!permissionMore,permissionNow)
+  const {pendingMemory,memoryHistory,approvals,pendingApprovals,showApprovalHeading,hasUnloadedPending}=permissionSections(permissionCards,sectionPermissions,pendingPermissionCount,head,{hasMore:!!permissionMore,coherent:permissionsFrontier===head?.event_frontier,eventApprovals:pendingEventApprovals,rosterPending:chatRosterPending(permissionsRead,summary,head),now:permissionNow})
   useEffect(()=>{
     if(!Number.isFinite(nextDeadline))return
     // setTimeout clamps at a signed 32-bit delay in the browser.
@@ -596,10 +618,10 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       })}
 
       {!thread&&!teamCards&&<TeamApprovals sources={[source]} bots={data?.conversation.active_turn_id?[bot]:[]}/>}
-      {(showApprovalHeading||!!permissionMore)&&<section className="pa-permissions">
+      {(showApprovalHeading||!!permissionMore||permissionsFailed&&hasUnloadedPending)&&<section className="pa-permissions">
         {showApprovalHeading&&<h3>{w.permission}{pendingApprovals>0&&` · ${pendingApprovals}`}</h3>}
         {approvals.map(item=><ChatApprovalRow key={item.identity} item={item} renderDecision={renderDecision} source={source} botKey={key} botName={bot.name} head={head} enabled={enabled} pendingPermissionCount={pendingPermissionCount} collapsedPermissions={collapsedPermissions} activeMutations={activeMutations} readPermissionDetails={readPermissionDetails} onAnswer={answer} onSecretDone={()=>{if(valid())void refresh(true)}} context={permissionContext} machine={permissionMachine} language={language} w={w}/>)}
-        {permissionMore&&<button className="pa-pill" onClick={()=>void collection("permissions",permissionMore).catch(readFailed)}>{w.more}</button>}
+        <ChatPermissionsRetry failed={permissionsFailed} unloaded={hasUnloadedPending} onRetry={()=>refreshCollections(["permissions"])} w={w}/>{permissionMore&&<button className="pa-pill" onClick={()=>void collection("permissions",permissionMore).catch(readFailed)}>{w.more}</button>}
       </section>}
       {visibleInterruptions.map(turn=>
         <TurnInterruption key={turn.id} turn={turn} agent={bot.agent} w={w}

@@ -16,25 +16,30 @@ function chatPermissionSummary(row:W.ProjectAssistantReadViewItem):ChatPermissio
   return {...row.permission_summary!,anchor_message_seq:row.anchor_message_seq}
 }
 
-function refreshChatCollections(modes: ChatCollection[], pending: Set<ChatCollection>,
-  busy: ReadonlyMap<string,AbortController>, collection: (mode:ChatCollection)=>Promise<unknown>, valid: ()=>boolean) {
+export function refreshChatCollections(modes: ChatCollection[], pending: Set<ChatCollection>,
+  busy: ReadonlyMap<string,AbortController>, collection: (mode:ChatCollection)=>Promise<unknown>, valid: ()=>boolean,
+  onError?: (mode:ChatCollection)=>void) {
   // Keep timeline reads moving even when an auxiliary projection is slow.
   for(const mode of modes)pending.add(mode)
   for(const mode of pending){
     if(busy.has(mode))continue
     pending.delete(mode)
-    void collection(mode).catch(()=>{if(valid())pending.add(mode)})
+    void collection(mode).catch(()=>{if(valid()){pending.add(mode);onError?.(mode)}})
   }
 }
 
 /** The collection rows and setters the two readers below write. */
 interface CollectionRows {
   permissionRows: {current:ChatPermissionSummary[]}
+  pendingEventApprovalRows?: {current:W.ProjectAssistantPermissionOffer[]}
   traceRows: {current:W.ProjectAssistantReadTraceSummary[]}
   detailRows: {current:Record<string,ChatDetail>}
   setPermissions: (rows:ChatPermissionSummary[])=>void
   setPermissionMore: (cursor:string)=>void
   setPermissionsRead: (read:boolean)=>void
+  setPermissionsFrontier?: (frontier:number|null)=>void
+  setPermissionsFailed?: (failed:boolean)=>void
+  setPendingEventApprovals?: (rows:W.ProjectAssistantPermissionOffer[])=>void
   setTraceSummaries: (rows:W.ProjectAssistantReadTraceSummary[])=>void
   setTraceMore: (cursor:string)=>void
   setDetails: (rows:Record<string,ChatDetail>)=>void
@@ -71,7 +76,12 @@ export async function readCollection(reader:ChatReader,held:CollectionRows,mode:
         rows.set(row.id,row)
       }
       const merged=[...rows.values()]
-      held.permissionRows.current=merged;held.setPermissions(merged);held.setPermissionMore(page.next_cursor);held.setPermissionsRead(true)
+      held.permissionRows.current=merged;held.setPermissions(merged);held.setPermissionMore(page.next_cursor)
+      held.setPermissionsRead(true);held.setPermissionsFrontier?.(page.head.event_frontier);held.setPermissionsFailed?.(false)
+      if(held.pendingEventApprovalRows&&held.setPendingEventApprovals){
+        const nextEvents=cursor?held.pendingEventApprovalRows.current.filter(offer=>!rows.has(offer.id)):[]
+        if(nextEvents.length!==held.pendingEventApprovalRows.current.length){held.pendingEventApprovalRows.current=nextEvents;held.setPendingEventApprovals(nextEvents)}
+      }
     }else{
       const added=page.items.map(row=>row.trace_summary!)
       const base=cursor?held.traceRows.current:[],ids=new Set(base.map(row=>row.id));if(added.some(row=>ids.has(row.id)))throw failure("pa_invalid");const rows=[...base,...added];held.traceRows.current=rows;held.setTraceSummaries(rows);held.setTraceMore(page.next_cursor)
@@ -123,15 +133,12 @@ export async function readDetail(reader:ChatReader,held:CollectionRows,kind:"per
   return false
 }
 
-/**
- * The chat's two bounded collections beside its timeline, permission
- * summaries and trace summaries, and the details read for single rows of
- * them. Each page and detail is checked against the epoch and fence it was
- * asked under; a rebuild clears all of it. `lent` is the chat's read engine.
- */
 /** Clears cached collection rows and details, marking permissions unread until reloaded. */
-export function resetCollections(held:Pick<CollectionRows,"permissionRows"|"traceRows"|"detailRows"|"setPermissions"|"setPermissionMore"|"setPermissionsRead"|"setTraceSummaries"|"setTraceMore"|"setDetails"|"requestedTraceReferences"|"setObservedBrowserTraces">,backgroundTraceReferences:{current:Map<string,string>}) {
-  held.setPermissions([]);held.permissionRows.current=[];held.setPermissionsRead(false)
+export function resetCollections(held:Pick<CollectionRows,"permissionRows"|"pendingEventApprovalRows"|"traceRows"|"detailRows"|"setPermissions"|"setPermissionMore"|"setPermissionsRead"|"setPermissionsFrontier"|"setPermissionsFailed"|"setPendingEventApprovals"|"setTraceSummaries"|"setTraceMore"|"setDetails"|"requestedTraceReferences"|"setObservedBrowserTraces">,backgroundTraceReferences:{current:Map<string,string>}) {
+  held.setPermissions([]);held.permissionRows.current=[]
+  held.setPermissionsRead(false);held.setPermissionsFrontier?.(null);held.setPermissionsFailed?.(false)
+  if(held.pendingEventApprovalRows){held.pendingEventApprovalRows.current=[]}
+  held.setPendingEventApprovals?.([])
   held.requestedTraceReferences.current.clear();backgroundTraceReferences.current.clear()
   held.setObservedBrowserTraces(()=>({}))
   held.setTraceSummaries([]);held.traceRows.current=[]
@@ -139,10 +146,52 @@ export function resetCollections(held:Pick<CollectionRows,"permissionRows"|"trac
   held.setPermissionMore("");held.setTraceMore("")
 }
 
+/** Applies a permission offer or settlement event before the next permissions page arrives. */
+export function applyPermissionEvent(held:Pick<CollectionRows,"permissionRows"|"pendingEventApprovalRows"|"detailRows"|"setPermissions"|"setPendingEventApprovals"|"setDetails">,permission:W.ProjectAssistantPermissionOffer) {
+  const isMemory=permission.kind==="decision"&&!!permission.decision?.memory
+  const events=held.pendingEventApprovalRows?.current??[]
+  if(permission.state==="pending"){
+    if(isMemory||!held.pendingEventApprovalRows||!held.setPendingEventApprovals)return
+    if(held.permissionRows.current.some(row=>samePermission(row,permission)))return
+    const next=[...events.filter(offer=>offer.id!==permission.id),permission]
+    held.pendingEventApprovalRows.current=next;held.setPendingEventApprovals(next)
+    return
+  }
+  if(held.pendingEventApprovalRows&&held.setPendingEventApprovals&&events.some(offer=>offer.id===permission.id)){
+    const next=events.filter(offer=>offer.id!==permission.id)
+    held.pendingEventApprovalRows.current=next;held.setPendingEventApprovals(next)
+  }
+  const index=held.permissionRows.current.findIndex(row=>samePermission(row,permission))
+  if(index>=0){
+    const current=held.permissionRows.current[index]
+    const selected=permission.selected_option_id||current.selected_option_id
+    if(current.state!==permission.state||current.selected_option_id!==selected){
+      const next=[...held.permissionRows.current]
+      next[index]={...current,state:permission.state,...(selected?{selected_option_id:selected}:{})}
+      held.permissionRows.current=next;held.setPermissions(next)
+    }
+  }
+  if(!held.detailRows.current[permission.id])return
+  const next={...held.detailRows.current},prior=next[permission.id]
+  if(permission.decision?.memory&&"fence" in prior&&samePermission(prior,permission))next[permission.id]=permission
+  else delete next[permission.id]
+  held.detailRows.current=next;held.setDetails(next)
+}
+
+/**
+ * The chat's two bounded collections beside its timeline, permission
+ * summaries and trace summaries, and the details read for single rows of
+ * them. Each page and detail is checked against the epoch and fence it was
+ * asked under; a rebuild clears all of it. `lent` is the chat's read engine.
+ */
 export function useChatCollections(lent:{current:ChatReader|null},source:SourceClient,recoveryRequired:boolean) {
   const [permissionsRead,setPermissionsRead]=useState(false)
+  const [permissionsFrontier,setPermissionsFrontier]=useState<number|null>(null)
+  const [permissionsFailed,setPermissionsFailed]=useState(false)
   const [permissions,setPermissions]=useState<ChatPermissionSummary[]>([])
   const permissionRows=useRef(permissions)
+  const [pendingEventApprovals,setPendingEventApprovals]=useState<W.ProjectAssistantPermissionOffer[]>([])
+  const pendingEventApprovalRows=useRef(pendingEventApprovals)
   const [observedBrowserTraces,setObservedBrowserTraces]=useState<Record<string,W.ProjectAssistantTrace>>({})
   const [traceSummaries,setTraceSummaries]=useState<W.ProjectAssistantReadTraceSummary[]>([])
   const traceRows=useRef(traceSummaries)
@@ -156,11 +205,11 @@ export function useChatCollections(lent:{current:ChatReader|null},source:SourceC
   const [permissionMore,setPermissionMore]=useState(""),[traceMore,setTraceMore]=useState("")
   const collectionCursors=useRef({permissions:new Set<string>(),traces:new Set<string>()})
   const pendingCollections=useRef(new Set<ChatCollection>())
-  permissionRows.current=permissions;traceRows.current=traceSummaries;detailRows.current=details
+  permissionRows.current=permissions;pendingEventApprovalRows.current=pendingEventApprovals;traceRows.current=traceSummaries;detailRows.current=details
   const rows=useRef<CollectionRows>(null!)
-  rows.current={permissionRows,traceRows,detailRows,setPermissions,setPermissionMore,setPermissionsRead,setTraceSummaries,setTraceMore,setDetails,
+  rows.current={permissionRows,pendingEventApprovalRows,traceRows,detailRows,setPermissions,setPermissionMore,setPermissionsRead,setPermissionsFrontier,setPermissionsFailed,setPendingEventApprovals,setTraceSummaries,setTraceMore,setDetails,
     collectionCursors,pendingCollections,requestedTraceReferences,setObservedBrowserTraces}
-    /** Forgets every row and detail, as a fence change or rebuild requires. */
+  /** Forgets every row and detail, as a fence change or rebuild requires. */
   const clear=useCallback(()=>{
     resetCollections(rows.current,backgroundTraceReferences)
   },[])
@@ -168,16 +217,9 @@ export function useChatCollections(lent:{current:ChatReader|null},source:SourceC
   const restartCursors=useCallback(()=>{collectionCursors.current={permissions:new Set(),traces:new Set()}},[])
   const setDetail=(id:string,value:ChatDetail)=>{const next={...detailRows.current,[id]:value};detailRows.current=next;setDetails(next)}
   const observeBrowserTrace=(trace:W.ProjectAssistantTrace)=>setObservedBrowserTraces(old=>({...old,[trace.turn_id]:trace}))
-  /** A permission settled by an event drops its pending detail, or keeps an answered memory decision's. */
-  const settlePermission=(permission:W.ProjectAssistantPermissionOffer)=>{
-    if(permission.state==="pending"||!detailRows.current[permission.id])return
-    const next={...detailRows.current},prior=next[permission.id]
-    if(permission.decision?.memory&&"fence" in prior&&samePermission(prior,permission))next[permission.id]=permission
-    else delete next[permission.id]
-    detailRows.current=next;setDetails(next)
-  }
+  const settlePermission=(permission:W.ProjectAssistantPermissionOffer)=>applyPermissionEvent(rows.current,permission)
   const collection=useCallback((mode:ChatCollection,cursor="")=>readCollection(lent.current!,rows.current,mode,cursor),[lent])
-  const refreshCollections=(modes:ChatCollection[])=>refreshChatCollections(modes,pendingCollections.current,lent.current!.collectionBusy.current,collection,lent.current!.valid)
+  const refreshCollections=(modes:ChatCollection[])=>refreshChatCollections(modes,pendingCollections.current,lent.current!.collectionBusy.current,collection,lent.current!.valid,mode=>{if(mode==="permissions")setPermissionsFailed(true)})
   const detail=(kind:"permission"|"trace",id:string,reference:string,quiet=false)=>readDetail(lent.current!,rows.current,kind,id,reference,quiet)
   const readTraceDetail=(row:W.ProjectAssistantReadTraceSummary)=>{
     if(requestedTraceReferences.current.get(row.id)===row.detail_cursor&&detailRows.current[row.id])return Promise.resolve(true)
@@ -219,6 +261,6 @@ export function useChatCollections(lent:{current:ChatReader|null},source:SourceC
     })
     return()=>{cancelled=true}
   },[traceSummaries,details,recoveryRequired,source])
-  return {permissionsRead,permissions,permissionRows,observedBrowserTraces,traceSummaries,traceRows,details,detailRows,permissionMore,traceMore,
+  return {permissionsRead,permissionsFrontier,permissionsFailed,permissions,permissionRows,pendingEventApprovals,observedBrowserTraces,traceSummaries,traceRows,details,detailRows,permissionMore,traceMore,
     clear,restartCursors,setDetail,observeBrowserTrace,settlePermission,collection,refreshCollections,readTraceDetail,readTracePreview,readPermissionDetails}
 }
