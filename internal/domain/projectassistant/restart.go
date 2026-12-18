@@ -19,6 +19,18 @@ func RestartableChatTurn(t Turn) bool {
 	return DirectUserTurn(t) || IsLeadCallTurn(t) || t.Origin == BotRequestOrigin || t.Origin == BotReplyOrigin
 }
 
+// RoutineUnknownTurnUnresolved reports whether a routine run's owning turn
+// still holds the per-routine unknown barrier. Settled turns (such as failed
+// after AcknowledgeUnknown) and prior worker turns recorded as TurnUnknown
+// with RoutineRestartInterrupted (confirmed closed on a planned restart) do
+// not block subsequent scheduled runs or webhooks.
+func RoutineUnknownTurnUnresolved(t Turn) bool {
+	if t.State != TurnUnknown {
+		return false
+	}
+	return t.Failure == nil || t.Failure.Field != RoutineRestartInterrupted
+}
+
 // RestartRecoveryQueued keeps the original admission and start time visible.
 func RestartRecoveryQueued(t Turn) bool {
 	return t.State == TurnQueued && t.RestartAttempts > 0

@@ -330,11 +330,10 @@ func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, 
 	}
 	failure := ar.finishFailure(a, t, state, cause)
 	chatState := state
-	if failure != nil && failure.Field == pa.RoutineRestartInterrupted && routineOwnerKey(ctx, ar.o.Repository, a.key) == a.key {
-		// On main conversation (legacy/follow-up), the process is closed while
-		// the routine and its receipt keep the unknown effect so chat stays unblocked.
-		// On a routine worker thread, keep chatState as TurnUnknown so the worker
-		// task settles as unknown, releases its slot, and stays unprunable.
+	if failure != nil && failure.Field == pa.RoutineRestartInterrupted {
+		// The process is closed. The routine run and its receipt still own the
+		// unknown effect, while the turn settles as failed so neither chat nor
+		// future scheduled runs of this routine stay permanently blocked.
 		chatState = pa.TurnFailed
 	}
 	if t, err = t.Finish(chatState, failure); err != nil {

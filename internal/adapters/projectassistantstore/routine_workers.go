@@ -192,21 +192,51 @@ func routineHasBlockingRunTx(ctx context.Context, tx *sql.Tx, key pa.BotKey, rou
 	if err != nil {
 		return false, err
 	}
-	defer rows.Close()
+	var unknownRuns []pa.RoutineRun
 	for rows.Next() {
 		var raw []byte
 		var r pa.RoutineRun
 		if err = rows.Scan(&raw); err != nil {
+			rows.Close()
 			return false, err
 		}
 		if err = json.Unmarshal(raw, &r); err != nil {
+			rows.Close()
 			return false, err
 		}
-		if r.State == pa.TurnRunning || r.State == pa.TurnUnknown || (r.State == pa.TurnQueued && r.TurnID != "") {
+		if r.State == pa.TurnRunning || (r.State == pa.TurnQueued && r.TurnID != "") || (r.State == pa.TurnUnknown && r.TurnID == "") {
+			rows.Close()
+			return true, nil
+		}
+		if r.State == pa.TurnUnknown {
+			unknownRuns = append(unknownRuns, r)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return false, err
+	}
+	rows.Close()
+	// RoutineRun.State stays TurnUnknown as immutable provenance; only an
+	// unresolved TurnUnknown on the owning parent or worker still blocks.
+	for _, r := range unknownRuns {
+		target := key
+		if r.WorkerBotID != "" {
+			target.BotID = r.WorkerBotID
+		}
+		var turn pa.Turn
+		err = loadFactMember(ctx, tx, target, factTurns, r.TurnID, &turn)
+		if errors.Is(err, sql.ErrNoRows) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if pa.RoutineUnknownTurnUnresolved(turn) {
 			return true, nil
 		}
 	}
-	return false, rows.Err()
+	return false, nil
 }
 
 func startRoutineBackgroundTaskTx(ctx context.Context, tx *sql.Tx, parent aggregate, now time.Time) (pa.BotKey, bool, error) {
@@ -554,12 +584,21 @@ func cancelWaitingRoutineTasksTx(ctx context.Context, tx *sql.Tx, key pa.BotKey,
 
 // pruneRetainedRoutineWorkersTx reclaims oldest terminal routine worker
 // aggregates beyond pa.MaxRetainedRoutineWorkers per parent Bot, skipping any
-// worker that still has unresolved unknown turns or pending permissions.
-// Parent routine_runs bookkeeping and parent-owned output blobs are preserved.
+// worker that still has unresolved unknown turns, pending permissions, or an
+// owning RoutineRun whose durable state is unknown (preserving its EffectUnknown
+// receipt and failure provenance). Parent routine_runs bookkeeping and
+// parent-owned output blobs are preserved.
 func pruneRetainedRoutineWorkersTx(ctx context.Context, tx *sql.Tx, owner pa.BotKey) error {
 	rows, err := tx.QueryContext(ctx, `SELECT task, worker FROM project_assistant_background_tasks
 		WHERE machine=? AND bot=? AND state IN ('succeeded','failed','cancelled')
 		AND json_extract(CAST(data AS TEXT),'$.routine') IS NOT NULL
+		AND NOT EXISTS (
+			SELECT 1 FROM project_assistant_routine_runs r
+			WHERE r.machine = project_assistant_background_tasks.machine
+			AND r.bot = project_assistant_background_tasks.bot
+			AND r.id = json_extract(CAST(project_assistant_background_tasks.data AS TEXT),'$.routine.routine_run_id')
+			AND r.state = 'unknown'
+		)
 		ORDER BY order_id DESC LIMIT -1 OFFSET ?`,
 		owner.MachineID, owner.BotID, pa.MaxRetainedRoutineWorkers)
 	if err != nil {

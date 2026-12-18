@@ -494,10 +494,41 @@ func (rs *RoutineService) admitIsolatedRoutineRunsLocked(ctx context.Context, ta
 		defs[d.ID] = d
 	}
 	blockedRoutine := map[string]bool{}
+	var unknownRuns []pa.RoutineRun
 	for _, run := range x.RoutineRuns {
-		if run.State == pa.TurnRunning || run.State == pa.TurnUnknown || (run.State == pa.TurnQueued && run.TurnID != "") {
+		if run.State == pa.TurnRunning || (run.State == pa.TurnQueued && run.TurnID != "") || (run.State == pa.TurnUnknown && run.TurnID == "") {
 			blockedRoutine[run.RoutineID] = true
+		} else if run.State == pa.TurnUnknown {
+			unknownRuns = append(unknownRuns, run)
 		}
+	}
+	var parentTurns map[string]pa.Turn
+	checkedUnknown := map[string]bool{}
+	isUnknownBlocked := func(routineID string) (bool, error) {
+		if blockedRoutine[routineID] {
+			return true, nil
+		}
+		if checkedUnknown[routineID] {
+			return false, nil
+		}
+		checkedUnknown[routineID] = true
+		for _, run := range unknownRuns {
+			if run.RoutineID != routineID {
+				continue
+			}
+			if run.WorkerBotID == "" && parentTurns == nil {
+				parentTurns = routineTurnsByID(x.Turns)
+			}
+			blocked, err := routineRunHasUnknownTurn(ctx, rs.o.Repository, parentTurns, run)
+			if err != nil {
+				return false, err
+			}
+			if blocked {
+				blockedRoutine[routineID] = true
+				return true, nil
+			}
+		}
+		return false, nil
 	}
 	for _, run := range x.RoutineRuns {
 		if run.State != pa.TurnQueued || run.TurnID != "" || run.TaskID != "" {
@@ -524,6 +555,11 @@ func (rs *RoutineService) admitIsolatedRoutineRunsLocked(ctx context.Context, ta
 		if run.NotBefore.After(now) || blockedRoutine[d.ID] {
 			continue
 		}
+		if blocked, err := isUnknownBlocked(d.ID); err != nil {
+			return err
+		} else if blocked {
+			continue
+		}
 		cmd := runtimeCommand(key, pa.DispatchOperation, "routine-worker-admit-"+run.ID, run.ID)
 		if _, err := taskRepo.AdmitRoutineTask(ctx, cmd, run.ID, now); err != nil {
 			code := pa.Code(err)
@@ -535,6 +571,44 @@ func (rs *RoutineService) admitIsolatedRoutineRunsLocked(ctx context.Context, ta
 		blockedRoutine[d.ID] = true
 	}
 	return nil
+}
+
+func routineTurnsByID(turns []pa.Turn) map[string]pa.Turn {
+	out := make(map[string]pa.Turn, len(turns))
+	for _, t := range turns {
+		out[t.ID] = t
+	}
+	return out
+}
+
+// routineRunHasUnknownTurn distinguishes an unresolved unknown execution from
+// immutable historical provenance: RoutineRun.State stays TurnUnknown even
+// after the turn is acknowledged or closed cleanly on a planned restart.
+// Missing TurnID or missing turn facts fail closed because unknown routine
+// workers are excluded from pruning.
+func routineRunHasUnknownTurn(ctx context.Context, repo Repository, parentTurns map[string]pa.Turn, run pa.RoutineRun) (bool, error) {
+	if run.State != pa.TurnUnknown {
+		return false, nil
+	}
+	if run.TurnID == "" {
+		return true, nil
+	}
+	if run.WorkerBotID == "" {
+		turn, ok := parentTurns[run.TurnID]
+		if !ok {
+			return true, nil
+		}
+		return pa.RoutineUnknownTurnUnresolved(turn), nil
+	}
+	workerKey := pa.BotKey{MachineID: run.Key.MachineID, BotID: run.WorkerBotID}
+	turn, err := repo.Turn(ctx, workerKey, run.TurnID)
+	if err != nil {
+		if pa.Code(err) == pa.NotFound {
+			return true, nil
+		}
+		return false, err
+	}
+	return pa.RoutineUnknownTurnUnresolved(turn), nil
 }
 
 func (rs *RoutineService) advanceDueRoutinesLocked(ctx context.Context, key pa.BotKey, bot pa.Bot, x Export, now time.Time) (Export, pa.Bot, error) {
