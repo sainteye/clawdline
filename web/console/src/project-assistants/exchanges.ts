@@ -1,6 +1,6 @@
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {failure} from "./client.ts"
+import {errorCode,failure} from "./client.ts"
 import {sameBot,sameConversation} from "./view-state.ts"
 
 import {readBotMetadata,readSource,readView} from "./read-views.ts"
@@ -35,10 +35,25 @@ export function exchangeBot(roster:readonly W.ProjectAssistantBot[]|undefined,pa
   return roster?.find(bot=>sameBot(bot.key,party.key)&&sameProject(bot.project,party.project))
 }
 
-export async function loadExchangeBot(source:SourceClient,party:Pick<ExchangeScope,"key"|"project">,signal:AbortSignal) {
+export async function loadExchangeBot(source:SourceClient,party:Pick<ExchangeScope,"key"|"project">&{conversation_id?:string},signal:AbortSignal) {
   const revision=source.authorizationRevision
   checkRead(source,party,revision,signal)
-  const reply=await source.get(party.key,signal)
+  let reply:W.ProjectAssistantGetResponse
+  try {
+    reply=await source.get(party.key,signal)
+  } catch(error) {
+    checkRead(source,party,revision,signal)
+    // Private background workers intentionally return pa_not_found on Get while remaining readable via View.
+    if(errorCode(error)!=="pa_not_found"||!text(party.conversation_id)||!source.view)throw error
+    const scope:ExchangeScope={key:party.key,project:party.project,conversation_id:party.conversation_id}
+    const query:W.ProjectAssistantReadViewRequest={key:scope.key,conversation_id:scope.conversation_id,mode:"snapshot",cursor:"",source_epoch:"",after_seq:0,page_size:1,...(source.canDeferTraceCount?.()===true?{defer_trace_count:true}:{})}
+    const answer=await source.view(query,signal)
+    checkRead(source,party,revision,signal)
+    requireExchangeSource(answer?.source,scope.key.machine_id)
+    const bot=readView(answer,query,scope).snapshot?.bot
+    if(!bot)throw failure("pa_invalid")
+    return bot
+  }
   checkRead(source,party,revision,signal)
   if(reply?.contract_version!=="project-assistants.v1"||!reply.bot)throw failure("pa_invalid")
   requireExchangeSource(reply.source,party.key.machine_id)

@@ -87,6 +87,28 @@ test("peer profile lookup accepts a new conversation in the recorded Project, an
   await assert.rejects(loadExchangeBot(f.source,{key:peer,project},signal()),e=>errorCode(e)==="pa_scope_denied")
 })
 
+test("peer profile lookup falls back to a snapshot view when Get returns pa_not_found for a background worker",async()=>{
+  const workerKey={...key,bot_id:"thread-task-1"},workerScope={key:workerKey,project,conversation_id:"task-1"}
+  const workerBot:W.ProjectAssistantBot={...own,...workerScope,name:"Owner Name",hidden:true}
+  const f=fixture()
+  f.source.get=async()=>{throw failure("pa_not_found")}
+  f.source.canDeferTraceCount=()=>true
+  Object.assign(f.value,{head:{...f.value.head,key:workerKey,project,current_fence:{...workerScope,binding_id:"",generation:0},conversation:{...f.value.head.conversation,key:workerKey,id:"task-1"}},items:[],has_more:false,next_cursor:"",snapshot:{bot:workerBot,pending_turns:[],queued_messages:[]}})
+  assert.deepEqual(await loadExchangeBot(f.source,workerScope,signal()),workerBot)
+  assert.deepEqual(f.calls.map(({key:k,conversation_id,mode,page_size,defer_trace_count})=>({k,conversation_id,mode,page_size,defer_trace_count})),
+    [{k:workerKey,conversation_id:"task-1",mode:"snapshot",page_size:1,defer_trace_count:true}])
+
+  // Without conversation_id, or on a foreign project, fallback rejects cleanly.
+  await assert.rejects(loadExchangeBot(f.source,{key:workerKey,project},signal()),e=>errorCode(e)==="pa_not_found")
+  await assert.rejects(loadExchangeBot(f.source,{...workerScope,project:targetProject},signal()),e=>errorCode(e)==="pa_scope_denied")
+
+  // Non-pa_not_found errors do not fall back to view.
+  f.calls.length=0
+  f.source.get=async()=>{throw failure("pa_offline")}
+  await assert.rejects(loadExchangeBot(f.source,workerScope,signal()),e=>errorCode(e)==="pa_offline")
+  assert.deepEqual(f.calls,[])
+})
+
 test("closing the panel or changing the grant discards a late page",async()=>{
   for(const kind of ["abort","revoke","revision"]){
     const f=fixture(),control=new AbortController(),read=f.source.view.bind(f.source);let release!:()=>void

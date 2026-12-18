@@ -281,8 +281,12 @@ export function ChatRows({afterWork,onOpenBot,renderExchangeDecision,renderExcha
 
 /** Resolve peers outside the loaded roster with one captured read in flight. */
 function useExchangeParticipants(source:SourceClient|undefined,roster:readonly W.ProjectAssistantBot[]|undefined,peers:readonly ExchangeScope[]) {
-  const missing=JSON.stringify(Array.from(new Set(peers.filter(peer=>!exchangeBot(roster,peer))
-    .map(({key,project})=>JSON.stringify({key,project})))).sort())
+  const missingByKey=new Map<string,ExchangeScope>()
+  for(const peer of peers){
+    if(exchangeBot(roster,peer))continue
+    missingByKey.set(JSON.stringify({key:peer.key,project:peer.project}),{key:peer.key,project:peer.project,conversation_id:peer.conversation_id})
+  }
+  const missing=JSON.stringify([...missingByKey.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([,party])=>party))
   const revision=source?.authorizationRevision
   const [result,setResult]=useState<{source:SourceClient;revision:string;bots:W.ProjectAssistantBot[]}|null>(null)
   const loaded=result&&result.source===source&&result.revision===revision&&source?.current?.()!==false?result.bots:[]
@@ -292,9 +296,8 @@ function useExchangeParticipants(source:SourceClient|undefined,roster:readonly W
     const control=new AbortController()
     const bots=[...loaded]
     void (async()=>{
-      for(const identity of JSON.parse(missing) as string[]){
+      for(const party of JSON.parse(missing) as ExchangeScope[]){
         if(control.signal.aborted||source.current?.()===false||source.authorizationRevision!==revision)return
-        const party=JSON.parse(identity) as Pick<ExchangeScope,"key"|"project">
         if(exchangeBot(bots,party))continue
         try {
           bots.push(await loadExchangeBot(source,party,control.signal))
