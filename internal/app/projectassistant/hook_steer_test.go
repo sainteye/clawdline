@@ -389,5 +389,117 @@ func TestQuotingSteeredFollowUpAfterForgetRespectsJoinedTurnRevision(t *testing.
 		t.Fatalf("prompt quote = %+v, want post-forget steered message", req.Quote)
 	}
 	f.provider.session().reply <- PromptResult{FinalText: "quoted-done"}
-	awaitTurn(t, f, quoted.ResourceID, pa.TurnSucceeded)
+	waitTurnRec := quoted.ResourceID
+	awaitTurn(t, f, waitTurnRec, pa.TurnSucceeded)
+}
+
+func TestRestartedHostTurnNeverPromotesPreForgetSteerAcrossForget(t *testing.T) {
+	t.Run("restart_across_forget_refuses_pre_forget_steer", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		var sess *hookSteerTestSession
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			sess = &hookSteerTestSession{runtimeSession: s}
+			return sess
+		}
+		host, err := f.submit(t, "host", "initial request")
+		if err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+		steered, err := f.r.Submit(t.Context(), personFollowUp(f, "steer-1", "pre-forget steered input"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pulled, err := sess.pull(t.Context()); err != nil || len(pulled) != 1 {
+			t.Fatalf("pull = %+v err=%v", pulled, err)
+		}
+		steeredTurn := f.turn(t, steered.ResourceID)
+
+		// Restart the daemon, advance the forget boundary past revision 1, and
+		// recover the host turn at revision 2 on the same Turn ID.
+		restarted := restartEngine(t, f.r, f.key, func() {
+			f.memory.mu.Lock()
+			f.memory.current.Revision = 2
+			f.memory.current.ForgottenThrough = 2
+			f.memory.snapshot = pa.ContextSnapshot{Memory: f.memory.current, ProvenanceComplete: true}
+			f.memory.mu.Unlock()
+		})
+		receivePrompt(t, f.provider)
+		f.provider.session().reply <- PromptResult{FinalText: "recovered"}
+		awaitTurn(t, f, host.ResourceID, pa.TurnSucceeded)
+
+		hostTurn := f.turn(t, host.ResourceID)
+		if hostTurn.RestartAttempts != 1 || hostTurn.MemoryRevision != 2 {
+			t.Fatalf("host turn after recovery = %+v, want RestartAttempts=1 MemoryRevision=2", hostTurn)
+		}
+		if _, err := restarted.Submit(t.Context(), Submission{
+			Command: pa.Command{Key: f.key, Operation: pa.SendOperation, IdempotencyKey: "quote-after-restart", ContentHash: strings.Repeat("a", 64)},
+			Message: pa.SendMessage{Fence: f.fence(), Text: "quoting old steer", QuoteMessageID: steeredTurn.MessageID},
+			Feature: pa.FeatureState{Enabled: true}, Source: f.source,
+		}); pa.Code(err) != pa.ContextStale {
+			t.Fatalf("quoting pre-forget steer after restart = %v, want pa_context_stale", err)
+		}
+		x, err := f.store.Export(t.Context(), f.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		probeTurn := pa.Turn{ID: "probe", Fence: f.fence(), MessageID: "probe-msg", State: pa.TurnRunning, MemoryRevision: 2, Instructions: x.Bot.Instructions}
+		x.Messages = append(x.Messages, pa.Message{ID: probeTurn.MessageID, TurnID: probeTurn.ID, Fence: probeTurn.Fence, Seq: int64(len(x.Messages) + 1), Kind: pa.UserMessage, Text: "next"})
+		h, err := newSessionHandoff(x, probeTurn, f.memory.snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range h.Continuation {
+			if q.MessageID == steeredTurn.MessageID {
+				t.Fatalf("pre-forget steer leaked into fresh handoff after host restart: %+v", h.Continuation)
+			}
+		}
+	})
+
+	t.Run("restart_without_crossing_forget_keeps_post_forget_steer", func(t *testing.T) {
+		f := newRuntimeFixture(t)
+		f.memory.mu.Lock()
+		f.memory.current.Revision = 3
+		f.memory.current.ForgottenThrough = 2
+		f.memory.snapshot = pa.ContextSnapshot{Memory: f.memory.current, ProvenanceComplete: true}
+		f.memory.mu.Unlock()
+		var sess *hookSteerTestSession
+		f.provider.wrap = func(s *runtimeSession) ProviderSession {
+			sess = &hookSteerTestSession{runtimeSession: s}
+			return sess
+		}
+		host, err := f.submit(t, "host-post", "post-forget request")
+		if err != nil {
+			t.Fatal(err)
+		}
+		receivePrompt(t, f.provider)
+		steered, err := f.r.Submit(t.Context(), personFollowUp(f, "steer-post", "post-forget steered input"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pulled, err := sess.pull(t.Context()); err != nil || len(pulled) != 1 {
+			t.Fatalf("pull = %+v err=%v", pulled, err)
+		}
+		steeredTurn := f.turn(t, steered.ResourceID)
+
+		restarted := restartEngine(t, f.r, f.key, nil)
+		receivePrompt(t, f.provider)
+		f.provider.session().reply <- PromptResult{FinalText: "recovered"}
+		awaitTurn(t, f, host.ResourceID, pa.TurnSucceeded)
+
+		quoted, err := restarted.Submit(t.Context(), Submission{
+			Command: pa.Command{Key: f.key, Operation: pa.SendOperation, IdempotencyKey: "quote-post-restart", ContentHash: strings.Repeat("b", 64)},
+			Message: pa.SendMessage{Fence: f.fence(), Text: "quoting post-forget steer", QuoteMessageID: steeredTurn.MessageID},
+			Feature: pa.FeatureState{Enabled: true}, Source: f.source,
+		})
+		if err != nil {
+			t.Fatalf("quoting post-forget steer after restart failed: %v", err)
+		}
+		req := receivePrompt(t, f.provider)
+		if req.Quote == nil || req.Quote.MessageID != steeredTurn.MessageID {
+			t.Fatalf("prompt quote = %+v, want %s", req.Quote, steeredTurn.MessageID)
+		}
+		f.provider.session().reply <- PromptResult{FinalText: "done"}
+		awaitTurn(t, f, quoted.ResourceID, pa.TurnSucceeded)
+	})
 }

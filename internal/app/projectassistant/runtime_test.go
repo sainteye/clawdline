@@ -163,11 +163,15 @@ func (s *runtimeStore) Export(context.Context, pa.BotKey) (Export, error) {
 	for _, id := range s.order {
 		turns = append(turns, clone(s.turns[id]))
 	}
+	var bindings []pa.ExecutionBinding
+	for _, b := range s.bindings {
+		bindings = append(bindings, clone(b))
+	}
 	var permissions []pa.PermissionOffer
 	for _, offer := range s.permissions {
 		permissions = append(permissions, clone(offer))
 	}
-	return Export{Bot: clone(s.bot), Conversation: s.c, Messages: clone(s.messages), WorkLinks: clone(s.work), Turns: turns, Permissions: permissions, RoutineRuns: clone(s.routineRuns)}, nil
+	return Export{Bot: clone(s.bot), Conversation: s.c, Messages: clone(s.messages), WorkLinks: clone(s.work), Turns: turns, Bindings: bindings, Permissions: permissions, RoutineRuns: clone(s.routineRuns)}, nil
 }
 
 type runtimeMemory struct {

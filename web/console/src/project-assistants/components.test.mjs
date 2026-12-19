@@ -12,7 +12,7 @@ globalThis.document??={getElementById:()=>null,querySelector:()=>null,querySelec
 // The composer shares the browser recorder; rendering does not open it.
 globalThis.location??=new URL("http://synthetic.invalid/")
 globalThis.window??={document:globalThis.document,location:globalThis.location,navigator:globalThis.navigator,matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){}}),addEventListener(){},removeEventListener(){}}
-const {outputFiles}=await build({stdin:{contents:'export {BackgroundList,BackgroundCapsule,BackgroundHandoff} from "./BackgroundTasks";export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,permissionSections,withPermissionRecovery} from "./Chat";export {Trace,internalTrace,visibleTrace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton,DocumentSkeleton,DocumentSkeletonView} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce} from "./UnsentRetry";export {ContextUsage} from "./ContextUsage";export {Composer} from "./Composer";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {default as BotTower} from "./tower/BotTower";export {TowerErrorPanel} from "./tower/TowerErrorPanel";export {towerBots,errorList} from "./tower/tower-state";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},define:{"import.meta.url":JSON.stringify(import.meta.url)}})
+const {outputFiles}=await build({stdin:{contents:'export {BackgroundList,BackgroundCapsule,BackgroundHandoff} from "./BackgroundTasks";export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,permissionSections,withPermissionRecovery} from "./Chat";export {Trace,internalTrace,visibleTrace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton,DocumentSkeleton,DocumentSkeletonView} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,persistedHeldFailure} from "./UnsentRetry";export {settledRetry,restoreSendDraft} from "./chat-send";export {createViewState,draftIdentity} from "./view-state";export {ContextUsage} from "./ContextUsage";export {Composer} from "./Composer";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {default as BotTower} from "./tower/BotTower";export {TowerErrorPanel} from "./tower/TowerErrorPanel";export {towerBots,errorList} from "./tower/tower-state";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},define:{"import.meta.url":JSON.stringify(import.meta.url)}})
 const compiled={exports:{}}
 // The browser bridge owns singleton clocks. Keep their lifetime inside this SSR fixture.
 const importedTimers=[],nativeTimers={setTimeout:globalThis.setTimeout,setInterval:globalThis.setInterval}
@@ -20,7 +20,7 @@ for(const kind of Object.keys(nativeTimers))globalThis[kind]=(...args)=>{const t
 try{new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)}
 finally{Object.assign(globalThis,nativeTimers)}
 after(()=>{for(const timer of importedTimers)clearTimeout(timer)})
-const {BotTower,TowerErrorPanel,towerBots,errorList,BackgroundList,BackgroundCapsule,BackgroundHandoff,ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,permissionSections,withPermissionRecovery,Trace,internalTrace,visibleTrace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,DocumentSkeleton,DocumentSkeletonView,ContextUsage,Composer,assistantBadge}=compiled.exports
+const {BotTower,TowerErrorPanel,towerBots,errorList,BackgroundList,BackgroundCapsule,BackgroundHandoff,ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,persistedHeldFailure,settledRetry,restoreSendDraft,createViewState,draftIdentity,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,permissionSections,withPermissionRecovery,Trace,internalTrace,visibleTrace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,DocumentSkeleton,DocumentSkeletonView,ContextUsage,Composer,assistantBadge}=compiled.exports
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props))
 const timeline=messages=>messages.map(message=>({id:message.id,kind:"message",anchor_message_seq:message.seq,observed_event_seq:0,message}))
 test("fixed global entry is bilingual and has no microphone or model side effect",()=>{
@@ -725,6 +725,50 @@ test("a held send offers Retry only where pressing it again can succeed",async()
     assert.ok(html.includes(lw.retryNextRemoveQuote),`${language}: tells the person to restore without the quote`)
     assert.ok(html.includes(">"+lw.restoreUnsentDraft+"<"),`${language}: offers Restore to composer`)
     assert.ok(!html.includes(">"+lw.retryUnsentSend+"<"),`${language}: does not offer hopeless Retry`)
+  }
+  // Restoring a held send after a stale-quote refusal drops the stale quote
+  // both before and after a full page reload, while non-quote refusals keep it.
+  {
+    const disk=new Map(),storage={getItem:k=>disk.get(k)??null,setItem:(k,v)=>disk.set(k,v),removeItem:k=>disk.delete(k)}
+    const key={machine_id:"m1",bot_id:"b1"},scope={key,project:{machine_id:"m1",project_id:"p1",canonical_id:"/repo",kind:"repository"},conversation_id:"conv-1",binding_id:"bind-1",generation:1}
+    const draftKey=draftIdentity("acct",key)
+    const makeHeld=(id)=>({intent:{command:{key,operation:"send",idempotency_key:id,content_hash:"h"},fence:scope,text:"draft body",quote_message_id:"old-quote"},receipt:null})
+    const staleOutcome=await retryOnce(async()=>{throw refusal("pa_context_stale","quote_memory_revision")},()=>null,()=>0)
+    const settledStale=settledRetry(makeHeld("k-stale"),staleOutcome)
+    assert.equal(settledStale.needsEdit,true)
+    assert.equal(settledStale.quoteStaleField,"quote_memory_revision")
+    const otherOutcome=await retryOnce(async()=>{throw refusal("pa_invalid","text")},()=>null,()=>0)
+    const settledOther=settledRetry(makeHeld("k-other"),otherOutcome)
+    assert.equal(settledOther.quoteStaleField,undefined)
+
+    const restoreCheck=(held,view)=>{
+      let text="",quote="unchanged"
+      const ctx={
+        assetKey:id=>id,
+        attachments:{composerState:{current:{quote:"",images:[],files:[]}},pausedAssets:{current:null},skipMissing:false,rememberFiles(){},setFileError(){},setFiles(){},setFilesLost(){},setImages(){},setRecovery(){},setRecoveryNotice(){}},
+        attachmentsFor:()=>"a",changeText:v=>{text=v},draftKey,flush(){},pausedKey:"paused",recoveryKey:"rec",scope,scroll:{current:null},
+        sendState:{get:()=>({busy:false,paused:false,pendingAttachments:{},recoveringID:""}),setPaused(){},setQuote:v=>{quote=v},setDraftDurable(){}},
+        valid:()=>true,view,
+      }
+      restoreSendDraft(ctx,held)
+      return {text,quote,storedQuote:view.quotes.get(draftKey)}
+    }
+
+    const liveView=createViewState(storage)
+    assert.deepEqual(restoreCheck(settledStale,liveView),{text:"draft body",quote:"",storedQuote:undefined},"live restore drops stale quote")
+    assert.deepEqual(restoreCheck(settledOther,liveView),{text:"draft body",quote:"old-quote",storedQuote:"old-quote"},"live restore keeps quote for non-quote refusal")
+
+    // Simulate a full reload (fresh ViewState; in-memory sendFailure WeakMap has no entry for the decoded row).
+    liveView.heldOutcomes.set(draftKey,settledStale)
+    const reloadedView=createViewState(storage)
+    const reloaded=reloadedView.heldOutcomes.get(draftKey)
+    const persisted=persistedHeldFailure(reloaded)
+    assert.equal(persisted?.code,"pa_context_stale")
+    assert.equal(persisted?.field,"quote_memory_revision")
+    const reloadedHTML=render(UnsentActions,{accepted:false,failure:persisted,restore:true,canRestore:true,canRetry:true,onRestore(){},onRetry(){},discard:"delete",onDiscard(){},w,language:"en"})
+    assert.ok(reloadedHTML.includes(w.retryReasonQuoteUnavailable),"reloaded row still shows stale-quote reason")
+    assert.ok(!reloadedHTML.includes(">"+w.retryUnsentSend+"<"),"reloaded row does not offer Retry")
+    assert.deepEqual(restoreCheck(reloaded,reloadedView),{text:"draft body",quote:"",storedQuote:undefined},"reloaded restore still drops stale quote")
   }
   assert.equal(retryAllowed(undefined),true,"an unconfirmed row with no failed retry can be retried")
 })

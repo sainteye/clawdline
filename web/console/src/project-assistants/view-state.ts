@@ -49,6 +49,9 @@ export interface ReadingPosition { top: number; following: boolean }
  * The host journal retains unobserved sends and their receipts by account and Bot.
  * The page's open requests can settle here while no Chat is mounted.
  */
+export type StaleQuoteField = "quote_memory_revision" | "forgotten_quote" | "quote_provenance"
+const staleQuoteFields = new Set<StaleQuoteField>(["quote_memory_revision", "forgotten_quote", "quote_provenance"])
+
 export interface HeldOutcome {
   intent: W.ProjectAssistantSendRequest; receipt: W.ProjectAssistantReceipt | null
   /** Pictures this send carried. Their data is never stored, so after a reload only the count remains. */
@@ -59,6 +62,7 @@ export interface HeldOutcome {
   restored?: boolean
   needsEdit?: boolean
   superseded?: boolean
+  quoteStaleField?: StaleQuoteField
 }
 /**
  * A held text larger than the source transcript budget
@@ -87,6 +91,7 @@ function decodeOutcome(v: unknown, draftKey: string): HeldOutcome | null {
   if (i.upload_ids !== undefined && (!Array.isArray(i.upload_ids) || !i.upload_ids.every((x: unknown) => str(x)))) return null
   if (o.files !== undefined && (!Array.isArray(o.files) || !o.files.every((x: unknown) => str(x)))) return null
   if (o.pictures !== undefined && (!Number.isInteger(o.pictures) || o.pictures < 0)) return null
+  if (o.quoteStaleField !== undefined && (!str(o.quoteStaleField) || !staleQuoteFields.has(o.quoteStaleField as StaleQuoteField))) return null
   const r = o.receipt
   if (r !== null) {
     if (!r || typeof r !== "object" || !r.command || r.command.idempotency_key !== c.idempotency_key) return null
@@ -94,13 +99,13 @@ function decodeOutcome(v: unknown, draftKey: string): HeldOutcome | null {
     // own source receipt until the matching message is actually observed.
     if (r.state !== "unknown" && (!admitted.has(r.state) || r.command.operation !== "send" || !r.command.key || !sameBot(r.command.key,c.key) || !str(r.command.content_hash) || !str(r.id) || !r.id || !str(r.resource_id) || !r.resource_id || !Number.isSafeInteger(r.event_seq) || r.event_seq < 0)) return null
   }
-  return { intent: i, receipt: r, ...(o.pictures ? { pictures: o.pictures } : {}), ...(o.files?.length ? { files: o.files } : {}), restored: true, ...(o.needsEdit === true ? { needsEdit: true } : {}), ...(o.superseded === true ? { superseded: true } : {}) }
+  return { intent: i, receipt: r, ...(o.pictures ? { pictures: o.pictures } : {}), ...(o.files?.length ? { files: o.files } : {}), restored: true, ...(o.needsEdit === true ? { needsEdit: true } : {}), ...(o.superseded === true ? { superseded: true } : {}), ...(o.quoteStaleField ? { quoteStaleField: o.quoteStaleField as StaleQuoteField } : {}) }
 }
 /** What storage keeps of a held send: its command, text, quote, upload references and receipt. No picture data, no credentials. */
 function encodeOutcome(o: HeldOutcome) {
   const { images, ...intent } = o.intent as W.ProjectAssistantSendRequest
   const pictures = o.pictures ?? images?.length ?? 0
-  return { intent, receipt: o.receipt, ...(pictures ? { pictures } : {}), ...(o.files?.length ? { files: o.files } : {}), ...(o.needsEdit ? { needsEdit: true } : {}), ...(o.superseded ? { superseded: true } : {}) }
+  return { intent, receipt: o.receipt, ...(pictures ? { pictures } : {}), ...(o.files?.length ? { files: o.files } : {}), ...(o.needsEdit ? { needsEdit: true } : {}), ...(o.superseded ? { superseded: true } : {}), ...(o.quoteStaleField ? { quoteStaleField: o.quoteStaleField } : {}) }
 }
 /**
  * The held sends for each account/Bot. The one in the box is `active`; the

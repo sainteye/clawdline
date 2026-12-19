@@ -240,7 +240,7 @@ func resumedSessionSeen(x Export, turn pa.Turn, binding pa.ExecutionBinding) int
 	}
 	seenTurns := map[string]bool{}
 	for _, t := range x.Turns {
-		if t.ID == turn.ID || t.State != pa.TurnSucceeded || t.Failure != nil || t.Room != nil || t.Origin == pa.CompactOrigin {
+		if t.ID == turn.ID || t.JoinedTurnID != "" || t.State != pa.TurnSucceeded || t.Failure != nil || t.Room != nil || t.Origin == pa.CompactOrigin {
 			continue
 		}
 		if sessionBindings[t.Fence.BindingID] == t.Fence {
@@ -248,9 +248,19 @@ func resumedSessionSeen(x Export, turn pa.Turn, binding pa.ExecutionBinding) int
 		}
 	}
 	// Messages steered into a running turn of this native session were already
-	// delivered to it even if their queued turn fence points at an earlier binding.
+	// delivered to it even if their queued turn fence points at an earlier
+	// binding; conversely, a message admitted under this session's fence but
+	// steered into another native session was never seen here.
 	for _, t := range x.Turns {
-		if t.ID != turn.ID && t.JoinedTurnID != "" && seenTurns[t.JoinedTurnID] && t.State == pa.TurnSucceeded && t.Failure == nil && t.Room == nil {
+		if t.ID == turn.ID || t.JoinedTurnID == "" || t.State != pa.TurnSucceeded || t.Failure != nil || t.Room != nil {
+			continue
+		}
+		prov, err := turnProvenance(x, t)
+		if err != nil {
+			continue
+		}
+		if prov.host.State == pa.TurnSucceeded && prov.host.Failure == nil && prov.host.Origin != pa.CompactOrigin &&
+			sessionBindings[prov.fence.BindingID] == prov.fence {
 			seenTurns[t.ID] = true
 		}
 	}
@@ -392,18 +402,18 @@ func selectContinuation(x Export, turn pa.Turn, memory pa.MemoryRevision, after,
 	return selected, recap, nil
 }
 
-func continuationBindingAllowed(x Export, turn pa.Turn, source pa.Turn, nonUserSource string, outsideOf *pa.ExecutionBinding) (bool, error) {
+func continuationBindingAllowed(x Export, turn pa.Turn, sourceFence pa.Fence, routineRunID string, nonUserSource string, outsideOf *pa.ExecutionBinding) (bool, error) {
 	slotAllowed := true
 	outsideSession := outsideOf == nil
 	for _, binding := range x.Bindings {
-		if binding.Fence.BindingID != source.Fence.BindingID {
+		if binding.Fence.BindingID != sourceFence.BindingID {
 			continue
 		}
 		if !sameSessionOwner(binding.Fence, turn.Fence) || !binding.Agent.Valid() {
 			return false, runtimeFailure(pa.ScopeDenied, "handoff_binding")
 		}
 		if nonUserSource == "routine" {
-			if binding.SessionSlot != "" && binding.SessionSlot != "routine-"+source.RoutineRunID {
+			if binding.SessionSlot != "" && binding.SessionSlot != "routine-"+routineRunID {
 				slotAllowed = false
 			}
 		} else if binding.SessionSlot != "" {
@@ -433,7 +443,7 @@ func continuationCandidateForMessage(x Export, turn pa.Turn, memory pa.MemoryRev
 	if source == nil || source.Room != nil {
 		return continuationCandidate{}, false, nil
 	}
-	provenance, err := turnProvenance(x.Turns, *source)
+	provenance, err := turnProvenance(x, *source)
 	if pa.Code(err) == pa.ContextStale {
 		return continuationCandidate{}, false, nil
 	}
@@ -451,11 +461,11 @@ func continuationCandidateForMessage(x Export, turn pa.Turn, memory pa.MemoryRev
 			return continuationCandidate{}, false, nil
 		}
 	}
-	allowed, err := continuationBindingAllowed(x, turn, provenance, nonUserSource, outsideOf)
+	allowed, err := continuationBindingAllowed(x, turn, provenance.fence, source.RoutineRunID, nonUserSource, outsideOf)
 	if err != nil || !allowed {
 		return continuationCandidate{}, false, err
 	}
-	unknown := turnEffectUnknown(*source) || turnEffectUnknown(provenance)
+	unknown := turnEffectUnknown(*source) || turnEffectUnknown(provenance.host)
 	if !isMain {
 		if source.State != pa.TurnSucceeded || source.Failure != nil {
 			return continuationCandidate{}, false, nil
@@ -518,7 +528,7 @@ func continuationCandidateForMessage(x Export, turn pa.Turn, memory pa.MemoryRev
 	if unknown {
 		state = pa.TurnUnknown
 	}
-	return continuationCandidate{msg: m, source: *source, memoryRevision: provenance.MemoryRevision, origin: nonUserSource, label: label, state: state, text: text, trunc: shortened}, true, nil
+	return continuationCandidate{msg: m, source: *source, memoryRevision: provenance.memoryRevision, origin: nonUserSource, label: label, state: state, text: text, trunc: shortened}, true, nil
 }
 
 // routineWorkerContinuationCandidate includes reports and mirrored explicit

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -92,9 +93,11 @@ func TestFreshContinuationProvenanceAndForget(t *testing.T) {
 }
 
 func TestFreshContinuationSteeredTurnProvenanceAndForget(t *testing.T) {
+	started := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	steeredFixture := func() (Export, pa.Turn, pa.ContextSnapshot) {
 		x, turn, filtered := continuationFixture()
 		old := x.Messages[0].Fence
+		x.Turns[0].StartedAt = &started
 		steered := pa.Turn{ID: "steered", MessageID: "follow-up", Fence: old, State: pa.TurnSucceeded, MemoryRevision: 0, Origin: pa.UserOrigin, JoinedTurnID: "prior"}
 		x.Turns = []pa.Turn{x.Turns[0], steered, turn}
 		x.Messages = []pa.Message{
@@ -118,6 +121,59 @@ func TestFreshContinuationSteeredTurnProvenanceAndForget(t *testing.T) {
 		}
 		if h.Continuation[1].MessageID != "follow-up" || h.Continuation[1].MemoryRevision != 2 {
 			t.Fatalf("steered continuation=%+v, want follow-up at revision 2", h.Continuation[1])
+		}
+		if _, err = h.Opening(turn, filtered); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("restarted_host_across_forget_omits_pre_forget_steer", func(t *testing.T) {
+		x, turn, filtered := steeredFixture()
+		preRestart := x.Messages[0].Fence
+		postRestart := preRestart
+		postRestart.BindingID = "post-restart"
+		postRestart.Generation = 2
+		x.Turns[0].Fence = postRestart
+		x.Turns[0].MemoryRevision = 2
+		x.Turns[0].RestartAttempts = 1
+		x.Turns[0].RestartFrom = preRestart
+		x.Bindings = []pa.ExecutionBinding{
+			{Fence: preRestart, Agent: pa.Codex, MemoryRevision: 1},
+			{Fence: postRestart, Agent: pa.Codex, MemoryRevision: 2},
+		}
+		filtered.Memory.ForgottenThrough = 2
+		h, err := newSessionHandoff(x, turn, filtered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range h.Continuation {
+			if q.MessageID == "follow-up" {
+				t.Fatalf("pre-forget steered follow-up leaked across restart+forget: %+v", h.Continuation)
+			}
+		}
+	})
+
+	t.Run("restarted_host_after_forget_keeps_steered_message", func(t *testing.T) {
+		x, turn, filtered := steeredFixture()
+		preRestart := x.Messages[0].Fence
+		postRestart := preRestart
+		postRestart.BindingID = "post-restart"
+		postRestart.Generation = 2
+		x.Turns[0].Fence = postRestart
+		x.Turns[0].MemoryRevision = 2
+		x.Turns[0].RestartAttempts = 1
+		x.Turns[0].RestartFrom = preRestart
+		x.Bindings = []pa.ExecutionBinding{
+			{Fence: preRestart, Agent: pa.Codex, MemoryRevision: 2},
+			{Fence: postRestart, Agent: pa.Codex, MemoryRevision: 2},
+		}
+		filtered.Memory.ForgottenThrough = 2
+		h, err := newSessionHandoff(x, turn, filtered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(h.Continuation) != 3 || h.Continuation[1].MessageID != "follow-up" || h.Continuation[1].MemoryRevision != 2 {
+			t.Fatalf("continuation=%+v, want steered follow-up preserved at rev 2", h.Continuation)
 		}
 		if _, err = h.Opening(turn, filtered); err != nil {
 			t.Fatal(err)
@@ -174,6 +230,41 @@ func TestFreshContinuationSteeredTurnProvenanceAndForget(t *testing.T) {
 		}
 		if len(h.Continuation) != 0 {
 			t.Fatalf("continuation=%+v, want 0", h.Continuation)
+		}
+	})
+
+	t.Run("resumed_session_seen_uses_steer_execution_binding_not_admission_fence", func(t *testing.T) {
+		x, turn, filtered := steeredFixture()
+		fenceA := x.Messages[0].Fence
+		fenceB := fenceA
+		fenceB.BindingID = "session-b"
+		fenceB.Generation = 2
+		bindingA := pa.ExecutionBinding{Fence: fenceA, Agent: pa.Codex, NativeSessionID: "native-a", MemoryRevision: 2}
+		bindingB := pa.ExecutionBinding{Fence: fenceB, Agent: pa.Codex, NativeSessionID: "native-b", MemoryRevision: 2}
+		turnA := pa.Turn{ID: "turn-a", MessageID: "msg-a", Fence: fenceA, State: pa.TurnSucceeded, MemoryRevision: 2, Origin: pa.UserOrigin, StartedAt: &started}
+		turnB := pa.Turn{ID: "turn-b", MessageID: "msg-b", Fence: fenceB, State: pa.TurnSucceeded, MemoryRevision: 2, Origin: pa.UserOrigin, StartedAt: &started}
+		// Admitted under session A's fence, but actually steered into session B's turn.
+		steeredIntoB := pa.Turn{ID: "steered-b", MessageID: "msg-steered", Fence: fenceA, State: pa.TurnSucceeded, MemoryRevision: 0, Origin: pa.UserOrigin, JoinedTurnID: turnB.ID}
+		x.Bindings = []pa.ExecutionBinding{bindingA, bindingB}
+		x.Turns = []pa.Turn{turnA, turnB, steeredIntoB, turn}
+		x.Messages = []pa.Message{
+			{ID: "msg-a", TurnID: turnA.ID, Fence: fenceA, Seq: 1, Kind: pa.UserMessage, Text: "In A"},
+			{ID: "msg-b", TurnID: turnB.ID, Fence: fenceB, Seq: 2, Kind: pa.UserMessage, Text: "In B"},
+			{ID: "msg-steered", TurnID: steeredIntoB.ID, Fence: fenceA, Seq: 3, Kind: pa.UserMessage, Text: "Steered into B"},
+			{ID: turn.MessageID, TurnID: turn.ID, Fence: turn.Fence, Seq: 4, Kind: pa.UserMessage, Text: "Resume A"},
+		}
+		if got := resumedSessionSeen(x, turn, bindingA); got != 1 {
+			t.Fatalf("resumedSessionSeen(A) = %d, want 1 (must not advance watermark from steer into B)", got)
+		}
+		if got := resumedSessionSeen(x, turn, bindingB); got != 3 {
+			t.Fatalf("resumedSessionSeen(B) = %d, want 3 (B executed the steer)", got)
+		}
+		catchUp, err := resumedChatCatchUp(x, turn, bindingA, filtered.Memory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(catchUp, "Steered into B") {
+			t.Fatalf("resumedChatCatchUp(A) missing steered message from B: %s", catchUp)
 		}
 	})
 }

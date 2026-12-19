@@ -98,6 +98,17 @@ test("send recovery journal: a held send survives a full reload with its identit
   assert.equal(createViewState(store).heldOutcomes.has(draftIdentity("other",key)),false,"another account never sees it")
   assert.equal(createViewState(store).heldOutcomes.has(draftIdentity("account",{...key,machine_id:"two"})),false,"another source never sees it")
 })
+test("send recovery journal: stale-quote refusal metadata survives reload while invalid fields stay unreadable",()=>{
+  const {disk,store}=memoryStore(),own=draftIdentity("account",key)
+  createViewState(store).heldOutcomes.set(own,{intent:journalSend("stale-q"),receipt:null,needsEdit:true,quoteStaleField:"quote_memory_revision"})
+  const reloaded=createViewState(store).heldOutcomes.get(own)!
+  assert.equal(reloaded.needsEdit,true)
+  assert.equal(reloaded.quoteStaleField,"quote_memory_revision")
+  assert.equal((reloaded.intent as W.ProjectAssistantSendRequest).quote_message_id,"quote-1","original command stays intact for receipt reconciliation")
+  const storageKey=viewStateModule.heldJournalKey(own)
+  disk.set(storageKey,JSON.stringify({v:1,active:{intent:journalSend("bad-q"),receipt:null,quoteStaleField:"not_a_quote_field"},aside:[]}))
+  assert.equal(createViewState(store).heldOutcomes.problem(own),"unreadable")
+})
 test("send recovery journal: a permission answer on disk is unreadable and stays intact",()=>{
   const {disk,store}=memoryStore(),own=draftIdentity("account",key),view=createViewState(store)
   const answer:W.ProjectAssistantPermissionAnswerRequest={command:{key,operation:"answer",idempotency_key:"answer-1",content_hash:""},fence,offer_id:"o",turn_id:"t",option_id:"allow"}

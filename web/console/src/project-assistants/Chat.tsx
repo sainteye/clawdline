@@ -94,7 +94,7 @@ import { ProjectMark } from "./ProjectMark"
 import { BotMentionText, botMentionCandidates } from "./BotMentionField"
 import type { Words } from "./words"
 import { ChatSkeleton, useShowAfter } from "./PaLoading"
-import { UnsentActions, unsentDiscardKind } from "./UnsentRetry"
+import { persistedHeldFailure, UnsentActions, unsentDiscardKind } from "./UnsentRetry"
 import { BackgroundCapsule, BackgroundHandoff, HeaderThreads, headerThreadsLabel, BackgroundDuration, BackgroundList, BackgroundStop, backgroundTaskLabel, type BackgroundTask } from "./BackgroundTasks"
 import { BotBrowser, BotBrowserChip, botBrowserWord } from "./BotBrowser"
 import { BotCommandNoticeLog, BotCommands } from "./BotCommands"
@@ -609,7 +609,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
           {!!intent.quote_message_id&&<small>{w.heldQuoted}</small>}
           {!!row.files?.length&&<small>{row.files.join(" · ")}</small>}
           {!!row.pictures&&<small>{w.outgoingPictureCount.replace("{count}",String(row.pictures))}</small>}
-          <UnsentActions retrying={view.heldOutcomes.transporting(draftKey,id)} accepted={admittedReceipt(row.receipt)} failure={sendFailure.get(row)} restore={restore}
+          <UnsentActions retrying={view.heldOutcomes.transporting(draftKey,id)} accepted={admittedReceipt(row.receipt)} failure={sendFailure.get(row)??persistedHeldFailure(row)} restore={restore}
             canRestore={!recoveringID&&!paused} canRetry={enabled&&loaded} disabled={busy||(!restore&&!!retrying)}
             onRestore={()=>restoreSend(row)} onRetry={()=>void retrySend(row)}
             discard={unsentDiscardKind(row,{accepted:admittedReceipt(row.receipt),transporting:retrying===id||view.heldOutcomes.transporting(draftKey,id)})}

@@ -1,7 +1,7 @@
 import type * as W from "@clawdline/contract"
 import { useEffect, useId, useRef, useState } from "react"
 import { errorCode, errorField, sendBlockedByInterruptedTurn } from "./client"
-import type { HeldOutcome } from "./view-state"
+import type { HeldOutcome, StaleQuoteField } from "./view-state"
 import type { Words } from "./words"
 import { ControlIcon } from "../ui/ControlIcon.js"
 
@@ -45,12 +45,20 @@ export function retryFailureKind(code: string): Kind {
   return "edit"
 }
 
+export function staleQuoteField(failure: RetryFailure | undefined): StaleQuoteField | undefined {
+  if (failure?.code !== "pa_context_stale") return undefined
+  if (failure.field === "quote_memory_revision" || failure.field === "forgotten_quote" || failure.field === "quote_provenance") {
+    return failure.field
+  }
+  return undefined
+}
+
 export function isStaleQuoteFailure(failure: RetryFailure | undefined): boolean {
-  return failure?.code === "pa_context_stale" && (
-    failure.field === "quote_memory_revision" ||
-    failure.field === "forgotten_quote" ||
-    failure.field === "quote_provenance"
-  )
+  return !!staleQuoteField(failure)
+}
+
+export function persistedHeldFailure(row: Pick<HeldOutcome, "quoteStaleField">): RetryFailure | undefined {
+  return row.quoteStaleField ? { code: "pa_context_stale", field: row.quoteStaleField, at: 0, initial: true } : undefined
 }
 
 /**

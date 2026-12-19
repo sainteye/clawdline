@@ -68,13 +68,13 @@ func resolvePromptQuote(export Export, id string, fence pa.Fence, memory pa.Memo
 	if !sameSessionOwner(source.Fence, fence) {
 		return nil, runtimeFailure(pa.ScopeDenied, "quote_turn")
 	}
-	provenance, err := turnProvenance(export.Turns, *source)
+	provenance, err := turnProvenance(export, *source)
 	if err != nil {
 		return nil, err
 	}
 	sourceIDs := []string{message.ID, source.ID, source.MessageID}
-	if provenance.ID != source.ID {
-		sourceIDs = append(sourceIDs, provenance.ID, provenance.MessageID)
+	if provenance.host.ID != source.ID {
+		sourceIDs = append(sourceIDs, provenance.host.ID, provenance.host.MessageID)
 	}
 	for _, sourceID := range sourceIDs {
 		if slices.Contains(memory.ForgottenSourceIDs, sourceID) {
@@ -82,11 +82,11 @@ func resolvePromptQuote(export Export, id string, fence pa.Fence, memory pa.Memo
 		}
 	}
 	// An acknowledged unknown turn keeps the same provenance doubt.
-	effectUnknown := turnEffectUnknown(*source) || turnEffectUnknown(provenance)
-	if memory.ForgottenThrough > 0 && (provenance.MemoryRevision < memory.ForgottenThrough || effectUnknown) {
+	effectUnknown := turnEffectUnknown(*source) || turnEffectUnknown(provenance.host)
+	if memory.ForgottenThrough > 0 && (provenance.memoryRevision < memory.ForgottenThrough || effectUnknown) {
 		return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")
 	}
-	if provenance.MemoryRevision > memory.Revision || source.MemoryRevision > memory.Revision {
+	if provenance.memoryRevision > memory.Revision || source.MemoryRevision > memory.Revision {
 		return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")
 	}
 	return promptQuoteText(export, *message, fence)
@@ -96,32 +96,81 @@ func turnEffectUnknown(t pa.Turn) bool {
 	return t.State == pa.TurnUnknown || t.Failure != nil && t.Failure.Code == pa.ExecutionEffectUnknown
 }
 
-// turnProvenance resolves the turn that actually executed a message's turn.
-// A steered follow-up settles directly from queued to succeeded with
-// JoinedTurnID naming the running turn it entered, so it never starts its own
-// attempt and keeps MemoryRevision == 0; its execution provenance (binding,
-// memory revision, and uncertain-effect state) belongs to that joined turn.
-func turnProvenance(turns []pa.Turn, source pa.Turn) (pa.Turn, error) {
+type resolvedTurnProvenance struct {
+	host           pa.Turn
+	fence          pa.Fence
+	memoryRevision int64
+}
+
+// turnProvenance resolves the turn, binding fence, and memory revision that
+// actually executed a message's turn. A steered follow-up settles directly
+// from queued to succeeded with JoinedTurnID naming the running turn it
+// entered, so it keeps MemoryRevision == 0; its execution provenance belongs
+// to that host turn's steer-time attempt. Because restarted turns forbid new
+// steers (RestartReadOnlyTurn) and MaxTurnRestartAttempts == 1, a restarted
+// host's steer-time fence and memory revision come from its RestartFrom
+// binding rather than the post-restart re-captured fields.
+func turnProvenance(export Export, source pa.Turn) (resolvedTurnProvenance, error) {
 	if source.JoinedTurnID == "" {
-		return source, nil
+		return resolvedTurnProvenance{host: source, fence: source.Fence, memoryRevision: source.MemoryRevision}, nil
+	}
+	if source.State != pa.TurnSucceeded || source.Failure != nil {
+		return resolvedTurnProvenance{}, runtimeFailure(pa.ContextStale, "quote_provenance")
 	}
 	var target *pa.Turn
-	for i := range turns {
-		t := turns[i]
+	for i := range export.Turns {
+		t := export.Turns[i]
 		if t.ID == source.JoinedTurnID {
 			if target != nil {
-				return pa.Turn{}, runtimeFailure(pa.Invalid, "ambiguous_quote_turn")
+				return resolvedTurnProvenance{}, runtimeFailure(pa.Invalid, "ambiguous_quote_turn")
 			}
 			target = &t
 		}
 	}
 	if target == nil || target.ID == source.ID || target.JoinedTurnID != "" {
-		return pa.Turn{}, runtimeFailure(pa.ContextStale, "quote_provenance")
+		return resolvedTurnProvenance{}, runtimeFailure(pa.ContextStale, "quote_provenance")
 	}
 	if target.Room != nil || !sameSessionOwner(target.Fence, source.Fence) {
-		return pa.Turn{}, runtimeFailure(pa.ScopeDenied, "quote_turn")
+		return resolvedTurnProvenance{}, runtimeFailure(pa.ScopeDenied, "quote_turn")
 	}
-	return *target, nil
+	if target.StartedAt == nil || target.State == pa.TurnQueued || target.State == pa.TurnAccepted || target.Origin == pa.CompactOrigin {
+		return resolvedTurnProvenance{}, runtimeFailure(pa.ContextStale, "quote_provenance")
+	}
+	var fence pa.Fence
+	var memoryRevision int64
+	if target.RestartAttempts == 0 {
+		if target.RestartFrom != (pa.Fence{}) {
+			return resolvedTurnProvenance{}, runtimeFailure(pa.ContextStale, "quote_provenance")
+		}
+		fence = target.Fence
+		memoryRevision = target.MemoryRevision
+	} else {
+		if target.RestartAttempts != 1 || target.RestartFrom == (pa.Fence{}) {
+			return resolvedTurnProvenance{}, runtimeFailure(pa.ContextStale, "quote_provenance")
+		}
+		if !sameSessionOwner(target.RestartFrom, source.Fence) {
+			return resolvedTurnProvenance{}, runtimeFailure(pa.ScopeDenied, "quote_turn")
+		}
+		var binding *pa.ExecutionBinding
+		for i := range export.Bindings {
+			b := export.Bindings[i]
+			if b.Fence.BindingID == target.RestartFrom.BindingID {
+				if binding != nil {
+					return resolvedTurnProvenance{}, runtimeFailure(pa.Invalid, "ambiguous_quote_turn")
+				}
+				binding = &b
+			}
+		}
+		if binding == nil || binding.Fence != target.RestartFrom || binding.MemoryRevision <= 0 {
+			return resolvedTurnProvenance{}, runtimeFailure(pa.ContextStale, "quote_provenance")
+		}
+		fence = binding.Fence
+		memoryRevision = binding.MemoryRevision
+	}
+	if source.MemoryRevision != 0 && source.MemoryRevision != memoryRevision {
+		return resolvedTurnProvenance{}, runtimeFailure(pa.ContextStale, "quote_provenance")
+	}
+	return resolvedTurnProvenance{host: *target, fence: fence, memoryRevision: memoryRevision}, nil
 }
 
 // createdAfterForget reports whether the message's creation event follows

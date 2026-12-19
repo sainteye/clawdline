@@ -3,6 +3,7 @@ package projectassistant
 import (
 	"strings"
 	"testing"
+	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -112,8 +113,10 @@ func TestQuotingATurnlessPeerNoteOrdersItAgainstTheForget(t *testing.T) {
 
 func TestQuotingASteeredTurnUsesJoinedTurnProvenance(t *testing.T) {
 	f := newRuntimeFixture(t)
+	started := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	preRestartFence := pa.Fence{Key: f.key, Project: f.scope, ConversationID: "chat", BindingID: "pre-restart", Generation: 1}
 	fence := pa.Fence{Key: f.key, Project: f.scope, ConversationID: "chat", BindingID: "current", Generation: 2}
-	host := pa.Turn{ID: "host", Fence: fence, MessageID: "host-user", State: pa.TurnSucceeded, MemoryRevision: 3}
+	host := pa.Turn{ID: "host", Fence: fence, MessageID: "host-user", State: pa.TurnSucceeded, MemoryRevision: 3, StartedAt: &started}
 	steered := pa.Turn{ID: "steered", Fence: fence, MessageID: "steered-user", State: pa.TurnSucceeded, MemoryRevision: 0, JoinedTurnID: host.ID}
 	msg := pa.Message{ID: "steered-user", Fence: fence, TurnID: steered.ID, Text: "follow-up direction", Kind: pa.UserMessage}
 	for _, test := range []struct {
@@ -123,6 +126,48 @@ func TestQuotingASteeredTurnUsesJoinedTurnProvenance(t *testing.T) {
 	}{
 		{"post_forget_joined", func(_ *Export, m *pa.MemoryRevision) { m.Revision, m.ForgottenThrough = 4, 3 }, ""},
 		{"pre_forget_joined", func(_ *Export, m *pa.MemoryRevision) { m.Revision, m.ForgottenThrough = 4, 4 }, pa.ContextStale},
+		{"restarted_host_across_forget", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].RestartAttempts = 1
+			e.Turns[0].RestartFrom = preRestartFence
+			e.Turns[0].MemoryRevision = 4
+			e.Bindings = []pa.ExecutionBinding{{Fence: preRestartFence, Agent: pa.Codex, MemoryRevision: 1}}
+			m.Revision, m.ForgottenThrough = 4, 2
+		}, pa.ContextStale},
+		{"restarted_host_after_forget", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].RestartAttempts = 1
+			e.Turns[0].RestartFrom = preRestartFence
+			e.Turns[0].MemoryRevision = 4
+			e.Bindings = []pa.ExecutionBinding{{Fence: preRestartFence, Agent: pa.Codex, MemoryRevision: 3}}
+			m.Revision, m.ForgottenThrough = 4, 2
+		}, ""},
+		{"restarted_host_missing_binding", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].RestartAttempts = 1
+			e.Turns[0].RestartFrom = preRestartFence
+			e.Turns[0].MemoryRevision = 4
+			m.Revision, m.ForgottenThrough = 4, 2
+		}, pa.ContextStale},
+		{"restarted_host_over_max_attempts", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].RestartAttempts = 2
+			e.Turns[0].RestartFrom = preRestartFence
+			e.Bindings = []pa.ExecutionBinding{{Fence: preRestartFence, Agent: pa.Codex, MemoryRevision: 3}}
+			m.Revision, m.ForgottenThrough = 4, 2
+		}, pa.ContextStale},
+		{"synthetic_stale_nonzero_source_revision", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[1].MemoryRevision = 1
+			m.Revision, m.ForgottenThrough = 4, 2
+		}, pa.ContextStale},
+		{"synthetic_unsettled_source", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[1].State = pa.TurnQueued
+			m.Revision, m.ForgottenThrough = 4, 2
+		}, pa.ContextStale},
+		{"synthetic_unstarted_host", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].StartedAt = nil
+			m.Revision, m.ForgottenThrough = 4, 2
+		}, pa.ContextStale},
+		{"synthetic_compact_host", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].Origin = pa.CompactOrigin
+			m.Revision, m.ForgottenThrough = 4, 2
+		}, pa.ContextStale},
 		{"host_unknown_after_forget", func(e *Export, m *pa.MemoryRevision) {
 			e.Turns[0].State = pa.TurnUnknown
 			m.Revision, m.ForgottenThrough = 4, 3

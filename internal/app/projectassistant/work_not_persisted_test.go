@@ -243,7 +243,7 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		c:           pa.Conversation{Key: key, ID: "chat", BindingID: "binding", Generation: 1, ActiveTurnID: originTurnID, LastMessageSeq: 1},
 		turns:       map[string]pa.Turn{originTurnID: originTurn},
 		order:       []string{originTurnID},
-		bindings:    map[string]pa.ExecutionBinding{"binding": {Fence: fence}},
+		bindings:    map[string]pa.ExecutionBinding{"binding": {Fence: fence, Agent: pa.Codex, MemoryRevision: 1}},
 		messages:    []pa.Message{originMsg},
 		permissions: map[string]pa.PermissionOffer{},
 		receipts:    map[string]pa.Receipt{},

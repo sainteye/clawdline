@@ -19,7 +19,7 @@ import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { useBotCall } from "./BotCall"
 import { botCallSendID, handoffInputRefused, isBotCallSend, type CallInput } from "./bot-call"
 import type { Words } from "./words"
-import { isStaleQuoteFailure, retryAllowed, retryOnce, type RetryFailure, type RetryOutcome } from "./UnsentRetry"
+import { isStaleQuoteFailure, retryAllowed, retryOnce, staleQuoteField, type RetryFailure, type RetryOutcome } from "./UnsentRetry"
 import type { ChatAttachments } from "./chat-attachments"
 import type { ChatSendStore, ChatSessionStore } from "./chat-session-store"
 
@@ -84,7 +84,8 @@ export function settledRetry(held:HeldOutcome,outcome:RetryOutcome):HeldOutcome 
   if(outcome.kind==="admitted")return {...held,receipt:outcome.receipt}
   const rejected=outcome.kind==="rejected"
   const refusal=rejected?{code:"pa_declined",at:Date.now()}:outcome.failure
-  const row={...held,...(rejected||outcome.editable&&!retryAllowed(refusal)?{needsEdit:true}:{}),...(rejected?{superseded:true}:{})}
+  const quoteStale=staleQuoteField(refusal)
+  const row={...held,...(rejected||outcome.editable&&!retryAllowed(refusal)?{needsEdit:true}:{}),...(quoteStale?{quoteStaleField:quoteStale}:{}),...(rejected?{superseded:true}:{})}
   sendFailure.set(row,refusal)
   return row
 }
@@ -152,7 +153,7 @@ export function restoreSendDraft(ctx:SendContext,held:HeldOutcome) {
   if(busy||recoveringID||paused||!valid()||!sameConversation(intent.fence,scope))return
   sendReplay.delete(held)
   pauseComposerDraft(ctx)
-  const restoredQuote=isStaleQuoteFailure(sendFailure.get(held))?"":intent.quote_message_id
+  const restoredQuote=isStaleQuoteFailure(sendFailure.get(held))||held.quoteStaleField?"":intent.quote_message_id
   changeText(intent.text);sendState.setQuote(restoredQuote)
   if(restoredQuote)view.quotes.set(draftKey,restoredQuote);else view.quotes.delete(draftKey)
   setImages(assets?.images??intent.images?.map(url=>({id:crypto.randomUUID(),url}))??[]);setFiles(assets?.files??[])
@@ -380,12 +381,12 @@ function clearSendRecovery(ctx:SendContext,r:SendRun) {
   if(valid())attachments.setRecovery("")
 }
 
-function restoreUnsentDraft(ctx:SendContext,r:SendRun) {
+function restoreUnsentDraft(ctx:SendContext,r:SendRun,dropQuote = false) {
   const {attachments,draftKey,sendState,valid,view}=ctx
   const {rememberFiles,setFiles,setImages}=attachments
   const {additional,submitted,selected,pictures,intent}=r
   if(additional)return
-  const quote=intent.quote_message_id
+  const quote=dropQuote?"":intent.quote_message_id
   const currentDraft=view.draft(draftKey)
   if(currentDraft!==submitted)view.stage(draftKey,currentDraft?`${submitted}
 
@@ -460,20 +461,22 @@ export async function sendMessage(ctx:SendContext,additional?:{message?:W.Projec
   const {receipt:answer,error:sendError,attempted}=await transmitChatSend(source,current,intent,lifetime=>prepareSend(ctx,r,lifetime),rebind)
   const accepted=admittedReceipt(answer),unresolved=answer?.state==="unknown"||!answer&&attempted&&uncertainAfterSend(sendError)
   const code=answer?.state==="failed"?"pa_declined":errorCode(sendError)
+  const field=errorField(sendError)||undefined
+  const quoteStale=staleQuoteField({code,field,at:0})
   const handoffRefused=(sendError as Partial<W.ProjectAssistantErrorResponse>|null)?.error?.field?.startsWith("handoff_")
   const refusedSend=!accepted&&!unresolved&&!additional&&!recovered&&!handoffRefused
     &&(attempted&&!provablyNotSent(sendError)||!valid())
   const row=accepted||unresolved||refusedSend?holdSend(r,answer?.state==="failed"?null:answer):null
   if(row&&unresolved&&!recovered&&!additional)sendReplay.set(row,{source,origin:observation})
   if(row&&refusedSend){
-    const field=errorField(sendError)||undefined
     const refusal:RetryFailure={code,field,at:Date.now(),initial:true,...(sendBlockedByInterruptedTurn(sendError)?{interrupted:true}:{})}
     if(!retryAllowed(refusal)&&!refusal.interrupted)row.needsEdit=true
+    if(quoteStale)row.quoteStaleField=quoteStale
     sendFailure.set(row,refusal)
   }
   landSend(ctx,r,row)
   if(accepted||unresolved&&!recovered)clearSendRecovery(ctx,r)
-  if(!row||unresolved&&recovered)restoreUnsentDraft(ctx,r)
+  if(!row||unresolved&&recovered)restoreUnsentDraft(ctx,r,!!quoteStale)
   view.flush(draftKey)
   view.heldOutcomes.endTransport(draftKey,id,answer);sendState.sendInFlightRef.current=false
   if(valid()){
