@@ -45,6 +45,14 @@ export function retryFailureKind(code: string): Kind {
   return "edit"
 }
 
+export function isStaleQuoteFailure(failure: RetryFailure | undefined): boolean {
+  return failure?.code === "pa_context_stale" && (
+    failure.field === "quote_memory_revision" ||
+    failure.field === "forgotten_quote" ||
+    failure.field === "quote_provenance"
+  )
+}
+
 /**
  * Whether pressing Retry again can change the answer. A turn awaiting review,
  * a Bot that refuses messages, or a message the source would not accept
@@ -53,7 +61,7 @@ export function retryFailureKind(code: string): Kind {
  */
 export function retryAllowed(failure: RetryFailure | undefined): boolean {
   if (!failure) return true
-  if (failure.interrupted) return false
+  if (failure.interrupted || isStaleQuoteFailure(failure)) return false
   const kind = retryFailureKind(failure.code)
   return kind === "again" || kind === "later" || kind === "capacity" || kind === "refusedLater" || kind === "reload"
 }
@@ -63,6 +71,9 @@ export function retryFailureText(failure: RetryFailure, w: Words, language: stri
   const title = (reason: string) => failure.initial ? reason : w.retryFailedAt.replace("{time}", time).replace("{reason}", reason)
   if (failure.interrupted) {
     return { title: title(w.sendInterrupted), next: "" }
+  }
+  if (isStaleQuoteFailure(failure)) {
+    return { title: title(w.retryReasonQuoteUnavailable), next: w.retryNextRemoveQuote }
   }
   const kind = retryFailureKind(failure.code)
   const capacityReason = failure.field === "owned_cleanup" ? w.retryReasonCleanupPending : w.retryReasonCapacityFull

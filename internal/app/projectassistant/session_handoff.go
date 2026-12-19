@@ -327,13 +327,14 @@ func trimContinuationText(text string) (string, bool) {
 }
 
 type continuationCandidate struct {
-	msg    pa.Message
-	source pa.Turn
-	origin string
-	label  string
-	state  pa.TurnState
-	text   string
-	trunc  bool
+	msg            pa.Message
+	source         pa.Turn
+	memoryRevision int64
+	origin         string
+	label          string
+	state          pa.TurnState
+	text           string
+	trunc          bool
 }
 
 func (c continuationCandidate) quote() SessionContinuation {
@@ -346,7 +347,7 @@ func (c continuationCandidate) quote() SessionContinuation {
 		Source:         c.origin,
 		Label:          c.label,
 		State:          c.state,
-		MemoryRevision: c.source.MemoryRevision,
+		MemoryRevision: c.memoryRevision,
 		Text:           c.text,
 		Truncated:      c.trunc,
 	}
@@ -432,6 +433,13 @@ func continuationCandidateForMessage(x Export, turn pa.Turn, memory pa.MemoryRev
 	if source == nil || source.Room != nil {
 		return continuationCandidate{}, false, nil
 	}
+	provenance, err := turnProvenance(x.Turns, *source)
+	if pa.Code(err) == pa.ContextStale {
+		return continuationCandidate{}, false, nil
+	}
+	if err != nil {
+		return continuationCandidate{}, false, err
+	}
 	isMain := mainChatTurn(*source)
 	nonUserSource := ""
 	if !isMain {
@@ -443,11 +451,11 @@ func continuationCandidateForMessage(x Export, turn pa.Turn, memory pa.MemoryRev
 			return continuationCandidate{}, false, nil
 		}
 	}
-	allowed, err := continuationBindingAllowed(x, turn, *source, nonUserSource, outsideOf)
+	allowed, err := continuationBindingAllowed(x, turn, provenance, nonUserSource, outsideOf)
 	if err != nil || !allowed {
 		return continuationCandidate{}, false, err
 	}
-	unknown := source.State == pa.TurnUnknown || source.Failure != nil && source.Failure.Code == pa.ExecutionEffectUnknown
+	unknown := turnEffectUnknown(*source) || turnEffectUnknown(provenance)
 	if !isMain {
 		if source.State != pa.TurnSucceeded || source.Failure != nil {
 			return continuationCandidate{}, false, nil
@@ -510,7 +518,7 @@ func continuationCandidateForMessage(x Export, turn pa.Turn, memory pa.MemoryRev
 	if unknown {
 		state = pa.TurnUnknown
 	}
-	return continuationCandidate{msg: m, source: *source, origin: nonUserSource, label: label, state: state, text: text, trunc: shortened}, true, nil
+	return continuationCandidate{msg: m, source: *source, memoryRevision: provenance.MemoryRevision, origin: nonUserSource, label: label, state: state, text: text, trunc: shortened}, true, nil
 }
 
 // routineWorkerContinuationCandidate includes reports and mirrored explicit
@@ -560,7 +568,7 @@ func routineWorkerContinuationCandidate(x Export, turn pa.Turn, memory pa.Memory
 		}
 	}
 	source := pa.Turn{ID: matched.TurnID, RoutineRunID: matched.ID, State: pa.TurnSucceeded, MemoryRevision: matched.MemoryRevision}
-	return continuationCandidate{msg: m, source: source, origin: "routine", label: label, state: pa.TurnSucceeded, text: text, trunc: shortened}, true, nil
+	return continuationCandidate{msg: m, source: source, memoryRevision: source.MemoryRevision, origin: "routine", label: label, state: pa.TurnSucceeded, text: text, trunc: shortened}, true, nil
 }
 
 func budgetContinuationCandidates(candidates []continuationCandidate) []SessionContinuation {

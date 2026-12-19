@@ -109,3 +109,81 @@ func TestQuotingATurnlessPeerNoteOrdersItAgainstTheForget(t *testing.T) {
 		})
 	}
 }
+
+func TestQuotingASteeredTurnUsesJoinedTurnProvenance(t *testing.T) {
+	f := newRuntimeFixture(t)
+	fence := pa.Fence{Key: f.key, Project: f.scope, ConversationID: "chat", BindingID: "current", Generation: 2}
+	host := pa.Turn{ID: "host", Fence: fence, MessageID: "host-user", State: pa.TurnSucceeded, MemoryRevision: 3}
+	steered := pa.Turn{ID: "steered", Fence: fence, MessageID: "steered-user", State: pa.TurnSucceeded, MemoryRevision: 0, JoinedTurnID: host.ID}
+	msg := pa.Message{ID: "steered-user", Fence: fence, TurnID: steered.ID, Text: "follow-up direction", Kind: pa.UserMessage}
+	for _, test := range []struct {
+		name   string
+		change func(*Export, *pa.MemoryRevision)
+		code   pa.ErrorCode
+	}{
+		{"post_forget_joined", func(_ *Export, m *pa.MemoryRevision) { m.Revision, m.ForgottenThrough = 4, 3 }, ""},
+		{"pre_forget_joined", func(_ *Export, m *pa.MemoryRevision) { m.Revision, m.ForgottenThrough = 4, 4 }, pa.ContextStale},
+		{"host_unknown_after_forget", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].State = pa.TurnUnknown
+			m.Revision, m.ForgottenThrough = 4, 3
+		}, pa.ContextStale},
+		{"host_acknowledged_unknown_after_forget", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].State = pa.TurnFailed
+			e.Turns[0].Failure = &pa.Failure{Code: pa.ExecutionEffectUnknown}
+			m.Revision, m.ForgottenThrough = 4, 3
+		}, pa.ContextStale},
+		{"host_zero_revision_after_forget", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].MemoryRevision = 0
+			m.Revision, m.ForgottenThrough = 4, 3
+		}, pa.ContextStale},
+		{"host_future_revision", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].MemoryRevision = 5
+			m.Revision, m.ForgottenThrough = 4, 3
+		}, pa.ContextStale},
+		{"forgotten_steered_message", func(_ *Export, m *pa.MemoryRevision) {
+			m.Revision, m.ForgottenThrough = 4, 3
+			m.ForgottenSourceIDs = []string{msg.ID}
+		}, pa.ContextStale},
+		{"forgotten_host_turn", func(_ *Export, m *pa.MemoryRevision) {
+			m.Revision, m.ForgottenThrough = 4, 3
+			m.ForgottenSourceIDs = []string{host.ID}
+		}, pa.ContextStale},
+		{"forgotten_host_input", func(_ *Export, m *pa.MemoryRevision) {
+			m.Revision, m.ForgottenThrough = 4, 3
+			m.ForgottenSourceIDs = []string{host.MessageID}
+		}, pa.ContextStale},
+		{"missing_host_turn", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns = []pa.Turn{steered}
+			m.Revision, m.ForgottenThrough = 4, 3
+		}, pa.ContextStale},
+		{"self_joined_turn", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[1].JoinedTurnID = steered.ID
+			m.Revision, m.ForgottenThrough = 4, 3
+		}, pa.ContextStale},
+		{"chained_joined_turn", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].JoinedTurnID = "earlier"
+			m.Revision, m.ForgottenThrough = 4, 3
+		}, pa.ContextStale},
+		{"foreign_host_conversation", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].Fence.ConversationID = "other"
+			m.Revision, m.ForgottenThrough = 4, 3
+		}, pa.ScopeDenied},
+		{"room_host_turn", func(e *Export, m *pa.MemoryRevision) {
+			e.Turns[0].Room = &pa.RoomTicket{Group: pa.BotKey{MachineID: "machine", BotID: "group"}, Member: f.key, Epoch: 1}
+			m.Revision, m.ForgottenThrough = 4, 3
+		}, pa.ScopeDenied},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := Export{Messages: []pa.Message{msg}, Turns: []pa.Turn{host, steered}}
+			memory := f.memory.current
+			test.change(&e, &memory)
+			quote, err := resolvePromptQuote(e, msg.ID, fence, memory)
+			if pa.Code(err) != test.code {
+				t.Fatalf("wanted %q got %v", test.code, err)
+			}
+			if test.code == "" && (quote == nil || quote.Text != msg.Text) {
+				t.Fatalf("quote=%+v", quote)
+			}
+		})
+	}
+}

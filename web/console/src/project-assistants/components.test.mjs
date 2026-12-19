@@ -711,10 +711,20 @@ test("a held send offers Retry only where pressing it again can succeed",async()
     return render(UnsentActions,{accepted:false,failure:outcome.failure,canRetry:true,onRetry(){},discard:"remove",onDiscard(){},w,language:"en"})
   }
   for(const [error,retry] of [[refusal("pa_outcome_unknown"),true],[refusal("pa_offline"),true],[refusal("pa_stale_generation"),true],
+    [refusal("pa_context_stale","quote_memory_revision"),false],[refusal("pa_context_stale","forgotten_quote"),false],[refusal("pa_context_stale","quote_provenance"),false],
     [refusal("pa_disabled"),false],[refusal("pa_invalid","text"),false],[refusal("pa_stale_version","inspect_interrupted_turn"),false]]){
     const html=await row(error)
     assert.equal(html.includes(">"+w.retryUnsentSend+"<"),retry,error.error.code+"/"+error.error.field)
     assert.match(html,new RegExp(">"+w.unsentClear+"<"),"Clear stays available")
+  }
+  for(const language of ["en","zh-Hant"]){
+    const lw=words(language)
+    const outcome=await retryOnce(async()=>{throw refusal("pa_context_stale","quote_memory_revision")},()=>null,()=>0)
+    const html=render(UnsentActions,{accepted:false,failure:outcome.failure,restore:true,canRestore:true,canRetry:true,onRestore(){},onRetry(){},discard:"delete",onDiscard(){},w:lw,language})
+    assert.ok(html.includes(lw.retryReasonQuoteUnavailable),`${language}: explains the quote is unavailable`)
+    assert.ok(html.includes(lw.retryNextRemoveQuote),`${language}: tells the person to restore without the quote`)
+    assert.ok(html.includes(">"+lw.restoreUnsentDraft+"<"),`${language}: offers Restore to composer`)
+    assert.ok(!html.includes(">"+lw.retryUnsentSend+"<"),`${language}: does not offer hopeless Retry`)
   }
   assert.equal(retryAllowed(undefined),true,"an unconfirmed row with no failed retry can be retried")
 })

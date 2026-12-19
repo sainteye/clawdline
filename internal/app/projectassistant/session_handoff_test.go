@@ -91,6 +91,93 @@ func TestFreshContinuationProvenanceAndForget(t *testing.T) {
 	}
 }
 
+func TestFreshContinuationSteeredTurnProvenanceAndForget(t *testing.T) {
+	steeredFixture := func() (Export, pa.Turn, pa.ContextSnapshot) {
+		x, turn, filtered := continuationFixture()
+		old := x.Messages[0].Fence
+		steered := pa.Turn{ID: "steered", MessageID: "follow-up", Fence: old, State: pa.TurnSucceeded, MemoryRevision: 0, Origin: pa.UserOrigin, JoinedTurnID: "prior"}
+		x.Turns = []pa.Turn{x.Turns[0], steered, turn}
+		x.Messages = []pa.Message{
+			x.Messages[0],
+			{ID: "follow-up", TurnID: steered.ID, Fence: old, Seq: 2, Kind: pa.UserMessage, Text: "Steered clarification"},
+			{ID: "answer", TurnID: "prior", Fence: old, Seq: 3, Kind: pa.AssistantMessage, Text: "Banner: 1600 by 900; violet mountains"},
+			{ID: turn.MessageID, TurnID: turn.ID, Fence: turn.Fence, Seq: 4, Kind: pa.UserMessage, Text: "Please start"},
+		}
+		return x, turn, filtered
+	}
+
+	t.Run("post_forget_steered_message_survives_opening", func(t *testing.T) {
+		x, turn, filtered := steeredFixture()
+		filtered.Memory.ForgottenThrough = 2
+		h, err := newSessionHandoff(x, turn, filtered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(h.Continuation) != 3 {
+			t.Fatalf("continuation=%+v, want 3 messages including steered follow-up", h.Continuation)
+		}
+		if h.Continuation[1].MessageID != "follow-up" || h.Continuation[1].MemoryRevision != 2 {
+			t.Fatalf("steered continuation=%+v, want follow-up at revision 2", h.Continuation[1])
+		}
+		if _, err = h.Opening(turn, filtered); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("pre_forget_steered_message_omitted", func(t *testing.T) {
+		x, turn, filtered := steeredFixture()
+		x.Turns[0].MemoryRevision = 1
+		filtered.Memory.ForgottenThrough = 2
+		h, err := newSessionHandoff(x, turn, filtered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(h.Continuation) != 0 {
+			t.Fatalf("continuation=%+v, want 0", h.Continuation)
+		}
+	})
+
+	t.Run("host_unknown_propagates_to_steered_state", func(t *testing.T) {
+		x, turn, filtered := steeredFixture()
+		x.Turns[0].State = pa.TurnUnknown
+		h, err := newSessionHandoff(x, turn, filtered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(h.Continuation) != 2 || h.Continuation[1].MessageID != "follow-up" || h.Continuation[1].State != pa.TurnUnknown {
+			t.Fatalf("continuation=%+v, want host and steered marked unknown", h.Continuation)
+		}
+		if _, err = h.Opening(turn, filtered); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("host_unknown_after_forget_omits_steered", func(t *testing.T) {
+		x, turn, filtered := steeredFixture()
+		x.Turns[0].State = pa.TurnUnknown
+		filtered.Memory.ForgottenThrough = 1
+		h, err := newSessionHandoff(x, turn, filtered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(h.Continuation) != 0 {
+			t.Fatalf("continuation=%+v, want 0", h.Continuation)
+		}
+	})
+
+	t.Run("forgotten_host_omits_steered", func(t *testing.T) {
+		x, turn, filtered := steeredFixture()
+		filtered.Memory.ForgottenSourceIDs = []string{"prior"}
+		h, err := newSessionHandoff(x, turn, filtered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(h.Continuation) != 0 {
+			t.Fatalf("continuation=%+v, want 0", h.Continuation)
+		}
+	})
+}
+
 func TestFreshContinuationIsBoundedAndFinalSnapshotChecked(t *testing.T) {
 	x, turn, filtered := continuationFixture()
 	old := x.Messages[0].Fence

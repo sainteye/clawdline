@@ -19,7 +19,7 @@ import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { useBotCall } from "./BotCall"
 import { botCallSendID, handoffInputRefused, isBotCallSend, type CallInput } from "./bot-call"
 import type { Words } from "./words"
-import { retryAllowed, retryOnce, type RetryFailure, type RetryOutcome } from "./UnsentRetry"
+import { isStaleQuoteFailure, retryAllowed, retryOnce, type RetryFailure, type RetryOutcome } from "./UnsentRetry"
 import type { ChatAttachments } from "./chat-attachments"
 import type { ChatSendStore, ChatSessionStore } from "./chat-session-store"
 
@@ -152,8 +152,9 @@ export function restoreSendDraft(ctx:SendContext,held:HeldOutcome) {
   if(busy||recoveringID||paused||!valid()||!sameConversation(intent.fence,scope))return
   sendReplay.delete(held)
   pauseComposerDraft(ctx)
-  changeText(intent.text);sendState.setQuote(intent.quote_message_id)
-  if(intent.quote_message_id)view.quotes.set(draftKey,intent.quote_message_id);else view.quotes.delete(draftKey)
+  const restoredQuote=isStaleQuoteFailure(sendFailure.get(held))?"":intent.quote_message_id
+  changeText(intent.text);sendState.setQuote(restoredQuote)
+  if(restoredQuote)view.quotes.set(draftKey,restoredQuote);else view.quotes.delete(draftKey)
   setImages(assets?.images??intent.images?.map(url=>({id:crypto.randomUUID(),url}))??[]);setFiles(assets?.files??[])
   setFilesLost(false);rememberFiles(false);setFileError("");setRecoveryNotice("")
   setRecovery(id);flush()

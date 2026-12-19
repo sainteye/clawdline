@@ -316,3 +316,78 @@ func TestHookSteerAllowsManualResumeAndGuardsBoundaries(t *testing.T) {
 		f.provider.session().reply <- PromptResult{FinalText: "done2"}
 	})
 }
+
+func TestQuotingSteeredFollowUpAfterForgetRespectsJoinedTurnRevision(t *testing.T) {
+	f := newRuntimeFixture(t)
+	var sess *hookSteerTestSession
+	f.provider.wrap = func(s *runtimeSession) ProviderSession {
+		sess = &hookSteerTestSession{runtimeSession: s}
+		return sess
+	}
+
+	// Turn 1 runs before a forget fence; a follow-up steered into it must be
+	// refused when quoted after the forget fence advances past revision 1.
+	first, err := f.submit(t, "pre-host", "pre-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	preSteer, err := f.r.Submit(t.Context(), personFollowUp(f, "pre-steer", "pre-forget steered message"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pulled, err := sess.pull(t.Context()); err != nil || len(pulled) != 1 {
+		t.Fatalf("pre-forget pull = %+v err=%v", pulled, err)
+	}
+	preSteerTurn := f.turn(t, preSteer.ResourceID)
+	if preSteerTurn.State != pa.TurnSucceeded || preSteerTurn.JoinedTurnID != first.ResourceID || preSteerTurn.MemoryRevision != 0 {
+		t.Fatalf("pre-forget steered turn = %+v", preSteerTurn)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "pre-done"}
+	awaitTurn(t, f, first.ResourceID, pa.TurnSucceeded)
+
+	// Advance the forget fence to revision 2 (current memory revision becomes 3).
+	f.memory.mu.Lock()
+	f.memory.current.Revision = 3
+	f.memory.current.ForgottenThrough = 2
+	f.memory.snapshot = pa.ContextSnapshot{Memory: f.memory.current, ProvenanceComplete: true}
+	f.memory.mu.Unlock()
+
+	// Turn 2 starts after the forget fence (MemoryRevision == 3); a follow-up
+	// steered into it keeps MemoryRevision == 0 on its own row, joined to Turn 2.
+	second, err := f.submit(t, "post-host", "post-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	postSteer, err := f.r.Submit(t.Context(), personFollowUp(f, "post-steer", "post-forget steered message"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pulled, err := sess.pull(t.Context()); err != nil || len(pulled) != 1 {
+		t.Fatalf("post-forget pull = %+v err=%v", pulled, err)
+	}
+	postSteerTurn := f.turn(t, postSteer.ResourceID)
+	if postSteerTurn.State != pa.TurnSucceeded || postSteerTurn.JoinedTurnID != second.ResourceID || postSteerTurn.MemoryRevision != 0 {
+		t.Fatalf("post-forget steered turn = %+v", postSteerTurn)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "post-done"}
+	awaitTurn(t, f, second.ResourceID, pa.TurnSucceeded)
+
+	// Quoting the pre-forget steered message must still fail closed.
+	if _, err := f.submitQuote(t, "quote-pre", "follow up on old", preSteerTurn.MessageID); pa.Code(err) != pa.ContextStale {
+		t.Fatalf("quoting pre-forget steered message = %v, want pa_context_stale", err)
+	}
+
+	// Quoting the post-forget steered message must succeed and deliver the quote.
+	quoted, err := f.submitQuote(t, "quote-post", "follow up on new", postSteerTurn.MessageID)
+	if err != nil {
+		t.Fatalf("quoting post-forget steered message failed: %v", err)
+	}
+	req := receivePrompt(t, f.provider)
+	if req.Quote == nil || req.Quote.MessageID != postSteerTurn.MessageID || req.Quote.Text != "post-forget steered message" {
+		t.Fatalf("prompt quote = %+v, want post-forget steered message", req.Quote)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "quoted-done"}
+	awaitTurn(t, f, quoted.ResourceID, pa.TurnSucceeded)
+}
