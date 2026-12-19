@@ -187,14 +187,24 @@ func airPromptFailure(agent pa.Agent, raw json.RawMessage, stopReason string, ou
 		failure.ID == "" || failure.Revision <= 0 || failure.Severity != "error" || failure.Actions == nil {
 		return refusal(pa.ExecutionEffectUnknown, "prompt_result")
 	}
-	if failure.Category != "limit" {
-		return refusal(pa.ExecutionEffectUnknown, "prompt_result")
-	}
-	limit := &app.ProviderFailure{Reason: app.ProviderUsageExhausted, Cause: refusal(pa.Unsupported, "prompt_limit")}
 	noOutput := stopReason == "end_turn" && !output
 	if tokens := response.Usage.OutputTokens; tokens != nil && *tokens != 0 {
 		noOutput = false
 	}
+	if failure.Category == "service" {
+		if agent == pa.ClaudeCode && slices.Equal(*failure.Actions, []string{"retry"}) {
+			if response.Usage.OutputTokens == nil {
+				noOutput = false
+			}
+			service := &app.ProviderFailure{Reason: app.ProviderOverloaded, Cause: refusal(pa.Unsupported, "prompt_service")}
+			return &app.PromptServiceFailure{Failure: service, NoOutput: noOutput}
+		}
+		return refusal(pa.ExecutionEffectUnknown, "prompt_result")
+	}
+	if failure.Category != "limit" {
+		return refusal(pa.ExecutionEffectUnknown, "prompt_result")
+	}
+	limit := &app.ProviderFailure{Reason: app.ProviderUsageExhausted, Cause: refusal(pa.Unsupported, "prompt_limit")}
 	if agent == pa.Codex {
 		limit.ResetAt = codexResetTime(time.Now(), failure.Title)
 	}

@@ -11,6 +11,11 @@ export interface ProjectAssistantRoutineActionRequest {
 }
 
 export interface ProjectAssistantRoutineDefinition {
+  /**
+   * True when an earlier run has an unresolved unknown turn blocking future
+   * scheduled runs.
+   */
+  blocked_unknown?: boolean
   conversation_id: string
   deleted: boolean
   enabled: boolean
@@ -110,7 +115,30 @@ export interface ProjectAssistantRoutineRun {
   routine_id: string
   source: string
   state: ProjectAssistantTurnState
+
+  /**
+   * Isolated routine worker task ID, when this run executed in a background worker
+   * thread.
+   */
+  task_id?: string
   turn_id: string
+
+  /**
+   * True when this run's owning turn is still TurnUnknown and currently blocks
+   * subsequent runs of the same routine.
+   */
+  unresolved_unknown?: boolean
+
+  /**
+   * True when the background worker thread aggregate is still retained and
+   * readable.
+   */
+  worker_available?: boolean
+
+  /**
+   * Hidden background worker Bot ID that owns this run's execution turn.
+   */
+  worker_bot_id?: string
 }
 
 export interface ProjectAssistantRoutineSaveRequest {

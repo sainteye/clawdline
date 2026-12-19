@@ -99,7 +99,7 @@ func (h *projectAssistantHTTP) readRoutines(r *http.Request, route paHTTPRoute) 
 	}
 	out := contract.ProjectAssistantRoutineListResponse{ContractVersion: pa.ContractVersion, Source: source, Fence: paWireFence(result.Page.Fence), Definitions: []contract.ProjectAssistantRoutineDefinition{}, Runs: []contract.ProjectAssistantRoutineRun{}, NextCursor: result.Page.NextCursor}
 	for _, d := range result.Page.Definitions {
-		v := contract.ProjectAssistantRoutineDefinition{ID: d.ID, Key: pahttp.WireBotKey(d.Key), Project: paWireProjectScope(d.Project), ConversationID: d.ConversationID, Progress: d.Progress, Name: d.Name, Instruction: d.Instruction, TimeoutSeconds: d.TimeoutSeconds, Enabled: d.Enabled, Deleted: d.Deleted, FollowUp: d.FollowUp, FollowUpChain: int64(d.FollowUpChain), Title: d.Title, NextDue: paRoutineTime(d.NextDue), Version: d.Version, Triggers: []contract.ProjectAssistantRoutineTrigger{}, NextRuns: []string{}}
+		v := contract.ProjectAssistantRoutineDefinition{ID: d.ID, Key: pahttp.WireBotKey(d.Key), Project: paWireProjectScope(d.Project), ConversationID: d.ConversationID, Progress: d.Progress, Name: d.Name, Instruction: d.Instruction, TimeoutSeconds: d.TimeoutSeconds, Enabled: d.Enabled, Deleted: d.Deleted, FollowUp: d.FollowUp, FollowUpChain: int64(d.FollowUpChain), Title: d.Title, NextDue: paRoutineTime(d.NextDue), Version: d.Version, BlockedUnknown: result.Page.BlockedUnknown[d.ID], Triggers: []contract.ProjectAssistantRoutineTrigger{}, NextRuns: []string{}}
 		for _, t := range d.ScheduleTriggers() {
 			v.Triggers = append(v.Triggers, paRoutineTrigger(t))
 		}
@@ -113,7 +113,7 @@ func (h *projectAssistantHTTP) readRoutines(r *http.Request, route paHTTPRoute) 
 	}
 	for _, item := range result.Page.Runs {
 		run := item.Run
-		v := contract.ProjectAssistantRoutineRun{ID: run.ID, RoutineID: run.RoutineID, Source: run.Source, State: contract.ProjectAssistantTurnState(run.State), TurnID: run.TurnID, CreatedAt: paRoutineTime(run.CreatedAt), Result: item.Result, DeliveryID: run.DeliveryID, RetryCount: int64(run.RetryCount), NotBefore: paRoutineTime(run.NotBefore)}
+		v := contract.ProjectAssistantRoutineRun{ID: run.ID, RoutineID: run.RoutineID, Source: run.Source, State: contract.ProjectAssistantTurnState(run.State), TurnID: run.TurnID, TaskID: run.TaskID, WorkerBotID: run.WorkerBotID, WorkerAvailable: item.WorkerAvailable, UnresolvedUnknown: item.UnresolvedUnknown, CreatedAt: paRoutineTime(run.CreatedAt), Result: item.Result, DeliveryID: run.DeliveryID, RetryCount: int64(run.RetryCount), NotBefore: paRoutineTime(run.NotBefore)}
 		if run.Coalesced != nil {
 			v.CoalescedEvents = int64(run.Coalesced.Count)
 		}

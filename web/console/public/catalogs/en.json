@@ -16002,5 +16002,10 @@
   "signInGuide.hintSignedInContinues": "Signed in. {arg0} picks up your last message by itself; if it does not, send it again.",
   "signInGuide.resend": "Send last message again",
   "signInGuide.reopen": "Sign in",
-  "signInGuide.status": "Needs sign-in · sign in to continue"
+  "signInGuide.status": "Needs sign-in · sign in to continue",
+  "botRoutineControls.blockedUnknown": "Needs review · schedule paused",
+  "botRoutineControls.openRunThread": "Open thread",
+  "botRoutineControls.unknownRunBlocking": "The effects of this run are unknown and future runs of this routine are paused. Open its thread and send a message to acknowledge and resume.",
+  "projectAssistants.routineUnknownNotice": "A scheduled task ended with an unconfirmed outcome. Future scheduled runs are paused until you open its thread and acknowledge it.",
+  "projectAssistants.routineUnknownNoticeNamed": "Routine \"{title}\" ended with an unconfirmed outcome. Future scheduled runs are paused until you open its thread and acknowledge it."
 }

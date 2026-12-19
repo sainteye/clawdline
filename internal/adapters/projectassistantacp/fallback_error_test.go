@@ -2,6 +2,7 @@ package projectassistantacp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -269,6 +270,76 @@ func TestACPClaudeTerminalQuotaFailure(t *testing.T) {
 			}
 			if quota != nil && (quota.NoOutput != tc.wantNoOutput || quota.Failure.Reason != app.ProviderUsageExhausted) {
 				t.Fatalf("unexpected quota evidence: %+v", quota)
+			}
+		})
+	}
+}
+
+func TestACPClaudeTerminalServiceFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		payload      string
+		wantService  bool
+		wantNoOutput bool
+	}{
+		{
+			name:         "zero-output-retry",
+			payload:      `{"stopReason":"end_turn","usage":{"outputTokens":0},"_meta":{"jetbrains":{"air":{"version":1,"sessionFailure":{"id":"turn:error","revision":1,"severity":"error","category":"service","title":"Private DNS failure","actions":["retry"]}}}}}`,
+			wantService:  true,
+			wantNoOutput: true,
+		},
+		{
+			name:         "partial-work-retry",
+			payload:      `{"stopReason":"end_turn","usage":{"outputTokens":12},"_meta":{"jetbrains":{"air":{"version":1,"sessionFailure":{"id":"turn:error","revision":1,"severity":"error","category":"service","title":"Private mid-turn failure","actions":["retry"]}}}}}`,
+			wantService:  true,
+			wantNoOutput: false,
+		},
+		{
+			name:         "missing-usage-conservative",
+			payload:      `{"stopReason":"end_turn","_meta":{"jetbrains":{"air":{"version":1,"sessionFailure":{"id":"turn:error","revision":1,"severity":"error","category":"service","title":"Private missing usage","actions":["retry"]}}}}}`,
+			wantService:  true,
+			wantNoOutput: false,
+		},
+		{
+			name:        "internal-error-actions-stay-unknown",
+			payload:     `{"stopReason":"end_turn","usage":{"outputTokens":0},"_meta":{"jetbrains":{"air":{"version":1,"sessionFailure":{"id":"turn:error","revision":1,"severity":"error","category":"service","title":"Private internal error","actions":["retry","new_session"]}}}}}`,
+			wantService: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CLAWDLINE_ACP_ERROR", tc.payload)
+			c, _ := openTestClient(t, "provider-claude-terminal-quota", func(context.Context, app.ProtocolEvent) error { return nil })
+			_, err := sendTestPrompt(t, c).Wait(context.Background())
+			var service *app.PromptServiceFailure
+			if err == nil || errors.As(err, &service) != tc.wantService || strings.Contains(err.Error(), "Private") {
+				t.Fatalf("unexpected service classification: %v", err)
+			}
+			if service != nil && (service.NoOutput != tc.wantNoOutput || service.Failure.Reason != app.ProviderOverloaded) {
+				t.Fatalf("unexpected service evidence: %+v", service)
+			}
+			if !tc.wantService && pa.Code(err) != pa.ExecutionEffectUnknown {
+				t.Fatalf("expected execution_effect_unknown for non-retry service failure, got %v", err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name    string
+		payload string
+	}{
+		{
+			name:    "codex-missing-usage-stays-unknown",
+			payload: `{"stopReason":"end_turn","_meta":{"jetbrains":{"air":{"version":1,"sessionFailure":{"id":"turn:error","revision":1,"severity":"error","category":"service","title":"Private Codex service error","actions":["retry"]}}}}}`,
+		},
+		{
+			name:    "codex-null-output-tokens-stays-unknown",
+			payload: `{"stopReason":"end_turn","usage":{"outputTokens":null},"_meta":{"jetbrains":{"air":{"version":1,"sessionFailure":{"id":"turn:error","revision":1,"severity":"error","category":"service","title":"Private Codex service error","actions":["retry"]}}}}}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := airPromptFailure(pa.Codex, json.RawMessage(tc.payload), "end_turn", false)
+			var service *app.PromptServiceFailure
+			if errors.As(err, &service) || pa.Code(err) != pa.ExecutionEffectUnknown {
+				t.Fatalf("expected execution_effect_unknown for Codex AIR service failure, got %v", err)
 			}
 		})
 	}

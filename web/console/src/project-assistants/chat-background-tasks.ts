@@ -38,6 +38,7 @@ export interface BackgroundTasksInput {
  */
 export function useBackgroundTasks({source,current,bot,identity,enabled,valid,recovering,refresh,taskRows,openDetails,detailsOpen,closeDetails,identityButton,w}:BackgroundTasksInput) {
   const [selectedTask,setSelectedTask]=useState("")
+  const [selectedTaskEntry,setSelectedTaskEntry]=useState<{identity:string;task:BackgroundTask}|null>(null)
   const taskOpener=useRef<HTMLButtonElement|null>(null)
   // A thread opened from the chat itself goes back to the chat, not to the
   // details panel that only opened to hold it.
@@ -58,11 +59,11 @@ export function useBackgroundTasks({source,current,bot,identity,enabled,valid,re
   const openTask=(task:BackgroundTask,button:HTMLButtonElement)=>{
     taskOpener.current=button
     openedFromChat.current=!detailsOpen
-    if(task.worker)setSelectedTask(task.id)
+    if(task.worker){setSelectedTask(task.id);setSelectedTaskEntry({identity,task})}
     openDetails()
   }
   const closeTask=()=>{
-    setSelectedTask("")
+    setSelectedTask("");setSelectedTaskEntry(null)
     if(openedFromChat.current){openedFromChat.current=false;closeDetails()}
     requestAnimationFrame(()=>{const opener=taskOpener.current;if(opener?.getClientRects().length)opener.focus({preventScroll:true});else identityButton.current?.focus({preventScroll:true})})
   }
@@ -106,5 +107,7 @@ export function useBackgroundTasks({source,current,bot,identity,enabled,valid,re
       return attempted&&memoryOutcomeUnknown(error)?"unknown":"failed"
     }finally{stopControl.current=null;if(valid())setStopping("")}
   }
-  return {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping,outcomes,error}
+  const resolveSelected=(tasks:readonly BackgroundTask[])=>detailsOpen?(tasks.find(task=>task.id===selectedTask&&task.worker)??(selectedTaskEntry?.identity===identity&&selectedTaskEntry.task.id===selectedTask&&selectedTaskEntry.task.worker?selectedTaskEntry.task:undefined)):undefined
+  const routineRefreshKey=`${detailsOpen?1:0}:${selectedTask?1:0}:${(taskRows??[]).map(task=>`${task.id}=${task.state}`).join(",")}`
+  return {selectedTask,resolveSelected,routineRefreshKey,setSelectedTask,openTask,closeTask,stopTask,stopping,outcomes,error}
 }

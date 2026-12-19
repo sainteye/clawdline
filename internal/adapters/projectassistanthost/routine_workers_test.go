@@ -482,3 +482,174 @@ func TestWebhookRoutineUnknownBarrierFollowsTurnState(t *testing.T) {
 		t.Fatalf("expected webhook delivery to unblock on legacy routine_restart_interrupted worker turn, got res=%+v err=%v", res3, err)
 	}
 }
+
+func TestRoutineWorkerUnknownPublishesParentNoticeAndReadRoutinesMetadata(t *testing.T) {
+	ctx := context.Background()
+	f := newHostFixture(t)
+	f.start(t)
+	f.enable(t)
+	b := f.create(t, "routine-unknown-meta")
+
+	if _, err := f.send(t, b, "setup"); err != nil {
+		t.Fatal(err)
+	}
+	mainSess := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	mainTools := mainSess.q.Tools.(app.RoutineTools)
+	enabled := true
+	saved, err := mainTools.Routines(ctx, app.RoutineRequest{
+		Action:         "save",
+		IdempotencyKey: "save-unknown-meta",
+		Name:           "Hourly audit",
+		Instruction:    "Audit queue",
+		Triggers:       []pa.RoutineTrigger{{Type: "webhook"}},
+		TimeoutSeconds: 3600,
+		Enabled:        &enabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainSess.reply <- app.PromptResult{FinalText: "ready"}
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
+
+	service, err := f.h.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ReceiveRoutineHook(ctx, saved.ID,
+		func(string) (app.RoutineDelivery, error) {
+			return app.RoutineDelivery{DeliveryID: "deliv-unknown-1", Event: pa.RoutineEvent{"source": "webhook", "event": "push"}}, nil
+		},
+		func(context.Context, pa.BotKey, pa.ProjectScope) error { return nil },
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.h.engine.Routines.TickRoutines(ctx, b.Key); err != nil {
+		t.Fatal(err)
+	}
+	wSess := fixtureReceive(t, f.p.sessions)
+	_ = fixtureReceive(t, f.p.sent)
+	wKey := wSess.q.Bot.Key
+	wSess.failPrompt = true
+	wSess.reply <- app.PromptResult{}
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
+
+	// Parent chat must receive a language-neutral routine_unknown notice.
+	x, err := f.h.store.Export(ctx, b.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(x.RoutineRuns) != 1 || x.RoutineRuns[0].State != pa.TurnUnknown {
+		t.Fatalf("expected 1 unknown routine run, got %+v", x.RoutineRuns)
+	}
+	run := x.RoutineRuns[0]
+	foundNotice := false
+	for _, msg := range x.Messages {
+		if msg.ID == "routine-unknown-"+run.ID && msg.Kind == pa.NoticeMessage && msg.Notice != nil &&
+			msg.Notice.Key == pa.NoticeRoutineUnknown && msg.Notice.Cause == run.TaskID && msg.Notice.TaskTitle == "Hourly audit" {
+			foundNotice = true
+			break
+		}
+	}
+	if !foundNotice {
+		t.Fatalf("expected routine_unknown notice in parent chat, got messages: %+v", x.Messages)
+	}
+
+	// ReadRoutines exposes blocked_unknown on definitions and task/worker/unresolved on runs.
+	views, err := store.NewReadViews(f.o.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defsPage, err := views.ReadRoutines(ctx, app.RoutineQuery{
+		Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, AuthorizationBinding: "auth", PageSize: 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !defsPage.BlockedUnknown[saved.ID] {
+		t.Fatalf("expected BlockedUnknown[%s]=true, got %+v", saved.ID, defsPage.BlockedUnknown)
+	}
+	runsPage, err := views.ReadRoutines(ctx, app.RoutineQuery{
+		Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, RoutineID: saved.ID, AuthorizationBinding: "auth", PageSize: 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runsPage.Runs) != 1 || !runsPage.Runs[0].UnresolvedUnknown || !runsPage.Runs[0].WorkerAvailable ||
+		runsPage.Runs[0].Run.TaskID != run.TaskID || runsPage.Runs[0].Run.WorkerBotID != wKey.BotID {
+		t.Fatalf("unexpected runs page while blocked: %+v", runsPage.Runs)
+	}
+	rosterPage, err := views.ReadRoster(ctx, app.RosterQuery{
+		Request: pa.RosterRequest{MachineID: b.Key.MachineID}, ReaderID: "reader-1", AuthorizationBinding: "auth", ByteLimit: 1 << 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parentRow *pa.BotSummary
+	for i := range rosterPage.Frame.Changes {
+		if s := rosterPage.Frame.Changes[i].Summary; s != nil && s.Bot.Key == b.Key {
+			parentRow = s
+			break
+		}
+	}
+	if parentRow == nil || parentRow.LatestMessageNotice == nil ||
+		parentRow.LatestMessageNotice.Key != pa.NoticeRoutineUnknown || parentRow.LatestMessageNotice.TaskTitle != "Hourly audit" {
+		t.Fatalf("expected roster latest_message_notice routine_unknown, got %+v", parentRow)
+	}
+
+	// Acknowledge in the worker thread and confirm blocked/unresolved flags clear
+	// while historical TaskID, WorkerBotID, and TurnUnknown provenance remain intact.
+	wx, err := f.h.store.Export(ctx, wKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wFence := pa.Fence{Key: wKey, Project: b.Project, ConversationID: wx.Conversation.ID, BindingID: wx.Conversation.BindingID, Generation: wx.Conversation.Generation}
+	if _, err := f.h.engine.Submit(ctx, app.Submission{
+		Command: pa.Command{Key: wKey, Operation: pa.SendOperation, IdempotencyKey: "ack-unknown-worker", ContentHash: fmt.Sprintf("%x", sha256.Sum256([]byte("ack-unknown-worker")))},
+		Message: pa.SendMessage{Fence: wFence, Text: "ack"},
+		Feature: pa.FeatureState{Enabled: true},
+		Source:  pa.SourceStatus{MachineID: b.Key.MachineID, State: pa.SourceOnline, Access: pa.Interactive, Readable: true, Writable: true, Fresh: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ackSess := fixtureReceive(t, f.p.sessions)
+	_ = fixtureReceive(t, f.p.sent)
+	ackSess.reply <- app.PromptResult{FinalText: "acknowledged"}
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
+
+	defsAfter, err := views.ReadRoutines(ctx, app.RoutineQuery{
+		Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, AuthorizationBinding: "auth", PageSize: 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if defsAfter.BlockedUnknown[saved.ID] {
+		t.Fatalf("expected BlockedUnknown[%s]=false after acknowledgement, got %+v", saved.ID, defsAfter.BlockedUnknown)
+	}
+	runsAfter, err := views.ReadRoutines(ctx, app.RoutineQuery{
+		Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, RoutineID: saved.ID, AuthorizationBinding: "auth", PageSize: 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runsAfter.Runs) != 1 || runsAfter.Runs[0].UnresolvedUnknown || !runsAfter.Runs[0].WorkerAvailable ||
+		runsAfter.Runs[0].Run.State != pa.TurnUnknown || runsAfter.Runs[0].Run.TaskID != run.TaskID || runsAfter.Runs[0].Run.WorkerBotID != wKey.BotID {
+		t.Fatalf("unexpected runs page after acknowledgement: %+v", runsAfter.Runs)
+	}
+
+	// Once a historical worker aggregate is removed (as happens past MaxRetainedRoutineWorkers
+	// for normal runs), WorkerAvailable reports false while keeping historical IDs.
+	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_bots WHERE machine=? AND bot=?`, wKey.MachineID, wKey.BotID); err != nil {
+		t.Fatal(err)
+	}
+	runsPruned, err := views.ReadRoutines(ctx, app.RoutineQuery{
+		Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, RoutineID: saved.ID, AuthorizationBinding: "auth", PageSize: 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runsPruned.Runs) != 1 || runsPruned.Runs[0].WorkerAvailable ||
+		runsPruned.Runs[0].Run.TaskID != run.TaskID || runsPruned.Runs[0].Run.WorkerBotID != wKey.BotID {
+		t.Fatalf("expected WorkerAvailable=false after worker deletion, got %+v", runsPruned.Runs)
+	}
+}

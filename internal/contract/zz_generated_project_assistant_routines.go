@@ -10,6 +10,9 @@ type ProjectAssistantRoutineActionRequest struct {
 }
 
 type ProjectAssistantRoutineDefinition struct {
+	// True when an earlier run has an unresolved unknown turn blocking future
+	// scheduled runs.
+	BlockedUnknown bool                   `json:"blocked_unknown,omitempty"`
 	ConversationID string                 `json:"conversation_id"`
 	Deleted        bool                   `json:"deleted"`
 	Enabled        bool                   `json:"enabled"`
@@ -105,7 +108,21 @@ type ProjectAssistantRoutineRun struct {
 	RoutineID       string                    `json:"routine_id"`
 	Source          string                    `json:"source"`
 	State           ProjectAssistantTurnState `json:"state"`
-	TurnID          string                    `json:"turn_id"`
+
+	// Isolated routine worker task ID, when this run executed in a background worker
+	// thread.
+	TaskID string `json:"task_id,omitempty"`
+	TurnID string `json:"turn_id"`
+
+	// True when this run's owning turn is still TurnUnknown and currently blocks
+	// subsequent runs of the same routine.
+	UnresolvedUnknown bool `json:"unresolved_unknown,omitempty"`
+
+	// True when the background worker thread aggregate is still retained and readable.
+	WorkerAvailable bool `json:"worker_available,omitempty"`
+
+	// Hidden background worker Bot ID that owns this run's execution turn.
+	WorkerBotID string `json:"worker_bot_id,omitempty"`
 }
 
 type ProjectAssistantRoutineSaveRequest struct {

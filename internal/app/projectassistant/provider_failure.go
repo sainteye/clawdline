@@ -120,6 +120,19 @@ type PromptLimitFailure struct {
 func (f *PromptLimitFailure) Error() string { return f.Failure.Error() }
 func (f *PromptLimitFailure) Unwrap() error { return f.Failure }
 
+// PromptServiceFailure is a terminal retryable service error on the current
+// prompt (such as an unreachable provider or server error reported via AIR).
+// NoOutput describes adapter observations; the runtime checks host tool
+// activity, steering and cleanup before settling the turn as failed instead
+// of unknown. It never sets an engine quota limit or authorizes replay.
+type PromptServiceFailure struct {
+	Failure  *ProviderFailure
+	NoOutput bool
+}
+
+func (f *PromptServiceFailure) Error() string { return f.Failure.Error() }
+func (f *PromptServiceFailure) Unwrap() error { return f.Failure }
+
 func (f *ProviderFailure) LimitCode() pa.ErrorCode {
 	switch f.Reason {
 	case ProviderUsageExhausted, ProviderOutOfCredits:
@@ -139,6 +152,14 @@ func promptLimit(cause error) (*ProviderFailure, bool) {
 	var quota *TerminalQuotaFailure
 	if errors.As(cause, &quota) {
 		return quota.Failure, quota.NoOutput
+	}
+	return nil, false
+}
+
+func promptService(cause error) (*ProviderFailure, bool) {
+	var service *PromptServiceFailure
+	if errors.As(cause, &service) {
+		return service.Failure, service.NoOutput
 	}
 	return nil, false
 }

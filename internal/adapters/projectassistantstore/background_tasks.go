@@ -534,12 +534,67 @@ func projectBackgroundTurn(ctx context.Context, tx *sql.Tx, a aggregate, m app.M
 			}
 		}
 	}
+	if isRoutineWorker && state == pa.TurnUnknown && m.Turn.RoutineRunID != "" && pa.RoutineUnknownTurnUnresolved(*m.Turn) {
+		if err = publishRoutineUnknownNotice(ctx, tx, owner, id, *m.Turn, a.Bot.UpdatedAt); err != nil {
+			return err
+		}
+	}
 	if isRoutineWorker && state != pa.TurnUnknown {
 		if err = pruneRetainedRoutineWorkersTx(ctx, tx, owner); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func publishRoutineUnknownNotice(ctx context.Context, tx *sql.Tx, key pa.BotKey, taskID string, turn pa.Turn, at time.Time) error {
+	task, err := readBackgroundTask(ctx, tx, key, taskID)
+	if err != nil {
+		return err
+	}
+	a, err := load(ctx, tx, key)
+	if err != nil {
+		return err
+	}
+	if task.Fence.Project != a.Bot.Project || task.Fence.ConversationID != a.Conversation.ID {
+		return failure(pa.ScopeDenied, "routine_unknown_notice")
+	}
+	noticeID := "routine-unknown-" + turn.RoutineRunID
+	for _, existing := range a.Messages {
+		if existing.ID == noticeID {
+			return nil
+		}
+	}
+	a.Conversation.LastMessageSeq++
+	a.Conversation.Version++
+	expected := a.Bot.Version
+	a.Bot.Version++
+	a.Bot.UpdatedAt = at
+	text := "Scheduled task ended with an unconfirmed outcome; future runs are paused until you review and acknowledge it."
+	if title := strings.TrimSpace(task.Title); title != "" {
+		text = "Routine \"" + title + "\" ended with an unconfirmed outcome; future runs are paused until you review and acknowledge it."
+	}
+	message := pa.Message{
+		ID:        noticeID,
+		Fence:     aggregateFence(a),
+		Seq:       a.Conversation.LastMessageSeq,
+		Kind:      pa.NoticeMessage,
+		Text:      text,
+		Notice:    &pa.NoticeRef{Key: pa.NoticeRoutineUnknown, Cause: taskID, TaskTitle: task.Title},
+		At:        at,
+		ForPerson: pa.ForPersonFlag(true),
+	}
+	a.Messages = append(a.Messages, message)
+	if err = validateAggregate(a); err != nil {
+		return err
+	}
+	if _, err = appendEvent(ctx, tx, a, pa.Event{
+		Version: pa.ContractVersion, ID: message.ID, Fence: message.Fence,
+		At: message.At, Kind: pa.MessageCreated, Message: &message,
+	}); err != nil {
+		return err
+	}
+	return persist(ctx, tx, a, expected)
 }
 
 func projectPeerBackgroundResult(ctx context.Context, tx *sql.Tx, key pa.BotKey, turn pa.Turn, messages []pa.Message, at time.Time) error {

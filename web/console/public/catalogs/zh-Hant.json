@@ -16002,5 +16002,10 @@
   "signInGuide.hintSignedInContinues": "已重新登入。{arg0} 會自己接著回覆剛才的訊息；沒有的話，再送一次就好。",
   "signInGuide.resend": "重送剛才的訊息",
   "signInGuide.reopen": "重新登入",
-  "signInGuide.status": "需要登入 · 重新登入後才能繼續"
+  "signInGuide.status": "需要登入 · 重新登入後才能繼續",
+  "botRoutineControls.blockedUnknown": "需要確認 · 排程已暫停",
+  "botRoutineControls.openRunThread": "開啟執行紀錄",
+  "botRoutineControls.unknownRunBlocking": "此次執行的效果尚未確定，後續排程已暫停。請開啟此筆背景執行紀錄並送出訊息確認，即可恢復排程。",
+  "projectAssistants.routineUnknownNotice": "例行任務執行結果無法確認，後續排程已暫停；請開啟該執行紀錄並確認後恢復。",
+  "projectAssistants.routineUnknownNoticeNamed": "例行任務「{title}」執行結果無法確認，後續排程已暫停；請開啟該執行紀錄並確認後恢復。"
 }

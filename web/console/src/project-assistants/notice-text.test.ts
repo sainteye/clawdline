@@ -29,3 +29,12 @@ test("a release without confirmation reads in the reader's language", () => {
   assert.equal(compactedNoticeText(notice("x", {key: "cleanup_released", cause: "degraded"}), words("zh-Hant")), words("zh-Hant").cleanupReleasedDegraded)
   assert.equal(compactedNoticeText(notice("x", {key: "cleanup_released", cause: "person"}), words("en")), words("en").cleanupReleasedPerson)
 })
+
+test("a blocked routine unknown notice reads in the reader's language with or without a title", () => {
+  const named = notice("fallback", {key: "routine_unknown", cause: "routine-1", task_title: "Hourly audit"}, "routine-unknown-1")
+  assert.equal(compactedNoticeText(named, words("en")), words("en").routineUnknownNoticeNamed.replace("{title}", "Hourly audit"))
+  assert.equal(compactedNoticeText(named, words("zh-Hant")), words("zh-Hant").routineUnknownNoticeNamed.replace("{title}", "Hourly audit"))
+  const untitled = notice("fallback", {key: "routine_unknown", cause: "routine-1"}, "routine-unknown-2")
+  assert.equal(compactedNoticeText(untitled, words("en")), words("en").routineUnknownNotice)
+  assert.equal(compactedNoticeText(untitled, words("zh-Hant")), words("zh-Hant").routineUnknownNotice)
+})

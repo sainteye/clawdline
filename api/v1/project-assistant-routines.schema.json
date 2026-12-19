@@ -103,6 +103,10 @@
         },
         "title": {
           "type": "string"
+        },
+        "blocked_unknown": {
+          "type": "boolean",
+          "description": "True when an earlier run has an unresolved unknown turn blocking future scheduled runs."
         }
       },
       "required": [
@@ -163,6 +167,22 @@
         "coalesced_events": {
           "type": "integer",
           "description": "Later webhook deliveries folded into this waiting run after its first event."
+        },
+        "task_id": {
+          "type": "string",
+          "description": "Isolated routine worker task ID, when this run executed in a background worker thread."
+        },
+        "worker_bot_id": {
+          "type": "string",
+          "description": "Hidden background worker Bot ID that owns this run's execution turn."
+        },
+        "worker_available": {
+          "type": "boolean",
+          "description": "True when the background worker thread aggregate is still retained and readable."
+        },
+        "unresolved_unknown": {
+          "type": "boolean",
+          "description": "True when this run's owning turn is still TurnUnknown and currently blocks subsequent runs of the same routine."
         }
       },
       "required": [

@@ -77,6 +77,7 @@ web/console/src/pages/notifications.tsx	1	0	0
 web/console/src/pages/ops.tsx	13	0	2
 web/console/src/pages/plan.tsx	1	0	1
 web/console/src/pages/playbook.tsx	10	0	2
+web/console/src/pages/playbook/OfficialPlaybooksDialog.tsx	2	0	0
 web/console/src/pages/project-assistants.tsx	11	0	3
 web/console/src/pages/projects.tsx	12	0	0
 web/console/src/pages/projects/ProjectExplorer.tsx	1	0	1
@@ -132,6 +133,7 @@ web/console/src/project-assistants/BotManage.tsx	1	0	0
 web/console/src/project-assistants/BotMentionField.tsx	1	0	0
 web/console/src/project-assistants/BotMessageMarkdown.tsx	1	0	0
 web/console/src/project-assistants/BotOrb.tsx	1	0	0
+web/console/src/project-assistants/BotPrerequisites.tsx	2	0	0
 web/console/src/project-assistants/BotProjectPicker.tsx	2	0	0
 web/console/src/project-assistants/BotRoster.tsx	3	0	0
 web/console/src/project-assistants/BotSettings.tsx	1	0	0
@@ -181,7 +183,7 @@ web/console/src/project-assistants/PaSelect.tsx	4	0	0
 web/console/src/project-assistants/PermissionCard.tsx	1	0	1
 web/console/src/project-assistants/RosterActionDialog.tsx	1	0	0
 web/console/src/project-assistants/RoutineHook.tsx	2	0	0
-web/console/src/project-assistants/Routines.tsx	4	0	1
+web/console/src/project-assistants/Routines.tsx	4	0	0
 web/console/src/project-assistants/RuntimeSettings.tsx	2	0	1
 web/console/src/project-assistants/ThinkingOrb.tsx	1	0	0
 web/console/src/project-assistants/ThreadBrief.tsx	1	0	0
@@ -264,6 +266,7 @@ web/console/src/session/SessionBoards.tsx	14	0	3
 web/console/src/session/SessionStateFilter.tsx	1	0	0
 web/console/src/session/SessionToolbar.tsx	1	0	0
 web/console/src/session/ShellPanel.tsx	3	1	1
+web/console/src/session/SignInGuide.tsx	3	0	0
 web/console/src/session/SkillUse.tsx	11	0	0
 web/console/src/session/Snippets.tsx	11	0	2
 web/console/src/session/Start.tsx	6	0	1
@@ -294,6 +297,7 @@ web/console/src/support/notifications.tsx	1	0	0
 web/console/src/tool-library/ToolLibrary.tsx	3	0	1
 web/console/src/tool-library/ToolSuggestionsSetting.tsx	1	0	0
 web/console/src/ui-language/ChoiceMenu.tsx	1	0	0
+web/console/src/ui/ImageZoomStage.tsx	1	0	0
 web/console/src/ui/MachineChoiceDialog.tsx	1	0	0
 web/console/src/ui/ProjectPicker.tsx	1	0	0
 web/console/src/ui/dock-motion.ts	1	0	0

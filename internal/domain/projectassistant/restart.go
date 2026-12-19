@@ -5,6 +5,7 @@ import "strings"
 const RestartContinuationPrefix = "runtime-resume-"
 const RestartResumedField = "restart_resumed"
 const RoutineRestartInterrupted = "routine_restart_interrupted"
+const NoticeRoutineUnknown = "routine_unknown"
 const SteerUnknownField = "steer_unknown"
 
 // MaxTurnRestartAttempts bounds automatic recovery of one logical turn.
@@ -25,10 +26,17 @@ func RestartableChatTurn(t Turn) bool {
 // with RoutineRestartInterrupted (confirmed closed on a planned restart) do
 // not block subsequent scheduled runs or webhooks.
 func RoutineUnknownTurnUnresolved(t Turn) bool {
-	if t.State != TurnUnknown {
-		return false
+	field := ""
+	if t.Failure != nil {
+		field = t.Failure.Field
 	}
-	return t.Failure == nil || t.Failure.Field != RoutineRestartInterrupted
+	return RoutineUnknownStateUnresolved(t.State, field)
+}
+
+// RoutineUnknownStateUnresolved evaluates the per-routine unknown barrier from
+// projected turn state and failure field without loading a full Turn aggregate.
+func RoutineUnknownStateUnresolved(state TurnState, failureField string) bool {
+	return state == TurnUnknown && failureField != RoutineRestartInterrupted
 }
 
 // RestartRecoveryQueued keeps the original admission and start time visible.

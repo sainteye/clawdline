@@ -24,7 +24,7 @@ import {identityOf,useRead} from "../reads/hooks.js"
 import {macKeyboard} from "../shortcuts"
 import "./routine-schedule.css"
 import { ControlIcon } from "../ui/ControlIcon.js"
-type Props={source:SourceClient;bot:W.ProjectAssistantBot;enabled:boolean;w:Words;storageKey:string;mentions?:readonly BotMentionCandidate[]}
+type Props={source:SourceClient;bot:W.ProjectAssistantBot;enabled:boolean;w:Words;storageKey:string;mentions?:readonly BotMentionCandidate[];refreshKey?:string;onOpenRunThread?:(task:W.ProjectAssistantBackgroundTaskSummary,button:HTMLButtonElement)=>void}
 
 function FollowUpText({d,mentions,when}:{d:W.ProjectAssistantRoutineDefinition;mentions?:readonly BotMentionCandidate[];when:string}){
   const {line,note}=followUpLines(d)
@@ -74,9 +74,54 @@ function triggerLine(t:W.ProjectAssistantRoutineTrigger,w:Words):string {
 
 // A waiting webhook run starts at not_before because of the hourly limit; a
 // retried run starts there because of its retry delay.
+function routineSummaryLine(
+  d:W.ProjectAssistantRoutineDefinition,
+  runs:readonly W.ProjectAssistantRoutineRun[]|undefined,
+  toggling:{id:string;enabled:boolean}|null,
+  w:Words,
+):{text:string;tone?:"danger"|"active"} {
+  if(toggling?.id===d.id)return {text:toggling.enabled?w.routineEnabling:w.routinePausing,tone:"active"}
+  if(d.blocked_unknown)return {text:tr("blockedUnknown"),tone:"danger"}
+  const latest=runs?.filter(r=>r.routine_id===d.id).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0]
+  if(latest&&["accepted","queued","running","waiting_permission"].includes(latest.state))return {text:w[latest.state as keyof Words]??latest.state,tone:"active"}
+  if(latest?.state==="failed")return {text:tr("lastRunFailed"),tone:"danger"}
+  const schedule=d.triggers.map(t=>triggerLine(t,w)).join(" · ")
+  if(!d.enabled)return {text:`${w.routinePaused} · ${schedule}`}
+  if(d.next_due)return {text:`${schedule} · ${tr("nextPreview").replace("{time}",shortTime(d.next_due))}`}
+  return {text:d.triggers.some(isHookTrigger)?`${schedule} · ${tr("waitingEvent")}`:`${schedule} · ${w.routineSpent}`}
+}
+
 function RoutineRunCaption({run}:{run:W.ProjectAssistantRoutineRun}){
   const parts=[run.delivery_id&&`${tr("delivery")}: ${run.delivery_id}`,run.retry_count!==undefined&&`${tr("retryCount")}: ${run.retry_count}`,run.not_before&&`${tr(run.retry_count?"retryAt":"startsAt")}: ${shortTime(run.not_before)}`,run.coalesced_events&&tr("coalescedEvents").replace("{count}",String(run.coalesced_events))].filter(Boolean)
   return parts.length?<p className="pa-routine-caption">{parts.join(" · ")}</p>:null
+}
+
+function routineRunTaskSummary(run:W.ProjectAssistantRoutineRun, routineName:string, machineID:string):W.ProjectAssistantBackgroundTaskSummary|null {
+  if(!run.task_id||!run.worker_bot_id||!run.worker_available)return null
+  const state=run.state==="running"?"active":run.state==="queued"||run.state==="accepted"?"waiting":run.state
+  return {
+    id:run.task_id,
+    title:routineName,
+    origin_message_id:"",
+    state,
+    worker:{machine_id:machineID,bot_id:run.worker_bot_id},
+    started_at:run.created_at,
+    ended_at:run.finished_at||undefined,
+  }
+}
+
+function RoutineRunRow({run,routineName,machineID,w,onOpen}:{
+  run:W.ProjectAssistantRoutineRun;routineName:string;machineID:string;w:Words;onOpen?:(task:W.ProjectAssistantBackgroundTaskSummary,button:HTMLButtonElement)=>void
+}){
+  const task=onOpen?routineRunTaskSummary(run,routineName,machineID):null
+  return <li className="pa-routine-run">
+    <p className="pa-routine-run-head"><strong data-state={run.state}>{w[run.state as keyof Words]??run.state}</strong><small>{shortTime(run.created_at)} · {run.source==="test"?tr("testRun"):run.source==="schedule"?tr("scheduledRun"):run.source==="webhook"?tr("eventRun"):run.source==="follow_up"?tr("followUp"):`${tr("otherRun")}: ${run.source}`}</small></p>
+    <RoutineRunCaption run={run}/>
+    {run.unresolved_unknown?<p role="alert">{tr("unknownRunBlocking")}</p>:run.state==="unknown"&&<p role="alert">{tr("unknownRun")}</p>}
+    {run.result&&<p className="pa-routine-result">{run.result}</p>}
+    {run.failure&&<p role="alert">{run.failure.code} ({run.failure.field})</p>}
+    {task&&onOpen&&<button type="button" className="pa-routine-secondary" onClick={event=>onOpen(task,event.currentTarget)}>{tr("openRunThread")}</button>}
+  </li>
 }
 function ClockIcon(){return <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10H6.5" strokeLinecap="round"/></svg>}
 function TrashIcon(){return <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V4h4v1.5M5.5 5.5l.8 10.5h7.4l.8-10.5M8.5 8.5v5M11.5 8.5v5"/></svg>}
@@ -279,14 +324,45 @@ function RoutineTriggerEditor({draft, index, count, events, w, onChange, onRemov
   </section>
 }
 
-function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
-  const [page,setPage]=useState<W.ProjectAssistantRoutineListResponse|null>(null),[editing,setEditing]=useState<W.ProjectAssistantRoutineDefinition|null|undefined>(undefined)
+function useRoutineReads(
+  source:SourceClient,
+  bot:W.ProjectAssistantBot,
+  supported:boolean,
+  historyID:string,
+  refreshKey:string|undefined,
+  control:{current:AbortController},
+  mounted:{current:boolean},
+) {
+  const query=(id="",cursor=""):W.ProjectAssistantRoutineListRequest=>({key:bot.key,project:bot.project,conversation_id:bot.conversation_id,routine_id:id,cursor,page_size:100})
+  const scopeKey=routineScopeIdentity(source,bot)
+  const listRead=useRead(supported?JSON.stringify(["routines",scopeKey,refreshKey??""]):null,signal=>source.routines!(query(),signal),{keep:true})
+  const historyRead=useRead(supported&&historyID?JSON.stringify(["routine-runs",scopeKey,historyID,refreshKey??""]):null,async signal=>({id:historyID,page:await source.routines!(query(historyID),signal)}),{keep:true})
+  const page=listRead.data??null
+  const editorHistory=historyID&&historyRead.data?.id===historyID?historyRead.data.page:null
+  const load=async(id="",cursor="")=>{
+    if(!supported)throw failure("pa_unsupported")
+    if(!cursor){
+      const next=id?await historyRead.refresh():await listRead.refresh()
+      if(next.error)throw next.error
+      return
+    }
+    const answer=await source.routines!(query(id,cursor),control.current.signal)
+    if(!mounted.current)return
+    if(id)historyRead.replace(old=>({id,page:{...answer,runs:old?.id===id?[...old.page.runs,...answer.runs]:answer.runs}}))
+    else listRead.replace(old=>({...answer,definitions:old?[...old.definitions,...answer.definitions]:answer.definitions}))
+  }
+  const readError=(listRead.error?errorCode(listRead.error):"")||(historyRead.error?errorCode(historyRead.error):"")
+  return {query,page,editorHistory,load,readError}
+}
+
+function RoutinePanel({source,bot,enabled,w,storageKey,mentions,refreshKey,onOpenRunThread}:Props) {
+  const [editing,setEditing]=useState<W.ProjectAssistantRoutineDefinition|null|undefined>(undefined)
   const [closing,setClosing]=useState(false)
   const [mode,setMode]=useState<"schedule"|"webhook"|"advanced">("schedule")
   const [schedule,setSchedule]=useState(()=>newRoutineTriggerDraft())
   const [name,setName]=useState(""),[instruction,setInstruction]=useState(""),[triggers,setTriggers]=useState<RoutineTriggerDraft[]>([]),[timeout,setTimeout]=useState(3600),[active,setActive]=useState(true)
   const instructionEditor=useRef<HTMLTextAreaElement>(null),instructionMention=useBotMentions({text:instruction,onText:setInstruction,candidates:mentions,editor:instructionEditor,w})
-  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[history,setHistory]=useState<{id:string;page:W.ProjectAssistantRoutineListResponse}|null>(null),[confirm,setConfirm]=useState<string|null>(null),[held,setHeld]=useState<Intent|null>(null),[journalBlocked,setJournalBlocked]=useState(false)
+  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[confirm,setConfirm]=useState<string|null>(null),[held,setHeld]=useState<Intent|null>(null),[journalBlocked,setJournalBlocked]=useState(false)
   const [hookID,setHookID]=useState<string|null>(null)
   // A switch pressed here shows what it is doing until the source answers and
   // the list is read again; the row never keeps claiming the state it is leaving.
@@ -294,28 +370,21 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
   const [started,setStarted]=useState(false),[historyOpen,setHistoryOpen]=useState(false)
   const live=useRef(enabled);live.current=enabled
   const pending=useRef(false),control=useRef(new AbortController()),mounted=useRef(true)
+  const pendingOpenThread=useRef<{task:W.ProjectAssistantBackgroundTaskSummary;opener:HTMLButtonElement}|null>(null)
   const editorID=useId()
   const dialog=useRef<HTMLDialogElement>(null),editorTitle=useRef<HTMLHeadingElement>(null), editorOpener=useRef<HTMLButtonElement>(null)
   const durableKey="clawdline:routine-command:"+storageKey
   const supported=!!source.canRoutines?.()&&!!source.routines&&!!source.saveRoutine&&!!source.enableRoutine&&!!source.deleteRoutine&&!!source.testRoutine
   const events=!!source.canRoutineEvents?.()&&!!source.routineHook
+  const historyID=editing&&historyOpen?editing.id:""
+  const {query,page,editorHistory,load,readError}=useRoutineReads(source,bot,supported,historyID,refreshKey,control,mounted)
   const authority=enabled&&source.current?.()!==false&&!!page?.source.writable&&page.source.fresh&&page.source.access==="interactive"
   const writable=authority&&!held&&!journalBlocked
-  const query=(id="",cursor=""):W.ProjectAssistantRoutineListRequest=>({key:bot.key,project:bot.project,conversation_id:bot.conversation_id,routine_id:id,cursor,page_size:100})
-  const load=async(id="",cursor="")=>{
-    if(!supported)throw failure("pa_unsupported")
-    const answer=await source.routines!(query(id,cursor),control.current.signal)
-    if(!mounted.current)return
-    if(id)setHistory(old=>({id,page:{...answer,runs:cursor&&old?.id===id?[...old.page.runs,...answer.runs]:answer.runs}}))
-    else setPage(old=>({...answer,definitions:cursor&&old?[...old.definitions,...answer.definitions]:answer.definitions}))
-  }
-  // effect-exception(boot): Mount restores the routine journal from sessionStorage, and the paged list read is reused by every action.
   useEffect(()=>{
     mounted.current=true
     const stored=readRoutineIntent({getItem:key=>sessionStorage.getItem(key)},durableKey,bot)
     if(stored.state==="held"){setHeld(stored.intent);if(stored.intent.action==="hook")setHookID(stored.intent.request.id)}
     if(stored.state==="blocked"){setJournalBlocked(true);setError("pa_outcome_unknown")}
-    if(supported)void load().catch(e=>{if(mounted.current)setError(errorCode(e))})
     return ()=>{mounted.current=false;control.current.abort()}
   },[])
   useEffect(()=>{
@@ -327,7 +396,11 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
   },[editing])
   useEffect(()=>{
     if(!closing||!dialog.current)return
-    return afterSurfaceExit(dialog.current,()=>{setEditing(undefined);setClosing(false)})
+    return afterSurfaceExit(dialog.current,()=>{
+      setEditing(undefined);setClosing(false)
+      const next=pendingOpenThread.current;pendingOpenThread.current=null
+      if(next&&onOpenRunThread)onOpenRunThread(next.task,next.opener)
+    })
   },[closing])
   const edit=(d:W.ProjectAssistantRoutineDefinition|null, opener:HTMLButtonElement)=>{
     // An editor opened while this panel's own mutation is in flight would
@@ -336,12 +409,13 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
     const original=d?.triggers.map(routineTriggerDraft)??[newRoutineTriggerDraft()]
     const first=original[0]
     const single=original.length===1
+    pendingOpenThread.current=null
     editorOpener.current=opener;setClosing(false);setEditing(d);setName(d?.name??"");setInstruction(d?.instruction??"")
     setTriggers(original)
     setSchedule(single&&first?.calendar?first:newRoutineTriggerDraft())
     setMode(d===null||single&&first?.calendar?"schedule":single&&first?.trigger.type==="webhook"?"webhook":"advanced")
     setTimeout(d?.timeout_seconds??3600);setActive(d?.enabled??true);setError("")
-    setStarted(false);setHistoryOpen(false);setConfirm(null)
+    setStarted(false);setHistoryOpen(!!d?.blocked_unknown);setConfirm(null)
   }
   const cancelEdit=()=>{if(!busy&&!closing){setClosing(true);setError("")}}
   const selectedTriggers=mode==="schedule"?[schedule]:mode==="webhook"?[newRoutineTriggerDraft("webhook")]:triggers
@@ -410,22 +484,14 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
     }
     void run({action:"save",request:{command:command(bot.key,"edit"),fence:page.fence,id:editing?.id??"",expected_revision:routineEditBase(editing,page.definitions),name,instruction,triggers:wire,timeout_seconds:timeout,enabled:active}})
   }
-  const refresh=async()=>{setBusy(true);try{await load();if(history)await load(history.id);setError("")}catch(e){setError(errorCode(e))}finally{setBusy(false)}}
-  const editError=error&&!journalBlocked?error==="routine_event_fields"?tr("invalidEvent"):error==="resume_unsupported"?w.routineResumeUnsupported:error==="pa_outcome_unknown"?w.unknown:w.unavailable:""
+  const refresh=async()=>{setBusy(true);try{await load();if(historyID)await load(historyID);setError("")}catch(e){setError(errorCode(e))}finally{setBusy(false)}}
+  const shownError=error||readError
+  const editError=shownError&&!journalBlocked?shownError==="routine_event_fields"?tr("invalidEvent"):shownError==="resume_unsupported"?w.routineResumeUnsupported:shownError==="pa_outcome_unknown"?w.unknown:w.unavailable:""
   const editorValid=!!name.trim()&&!!instruction.trim()&&selectedTriggers.every(({trigger})=>editableRoutineTrigger(trigger)&&validRoutineTrigger(trigger,events))
   const routines=page?.definitions.filter(d=>!d.follow_up)??[]
   const followUps=page?.definitions.filter(d=>d.follow_up&&d.enabled&&!!d.next_due)??[]
   // The row's second line, as in Codync: what is happening now, else when it runs.
-  const summary=(d:W.ProjectAssistantRoutineDefinition):{text:string;tone?:"danger"|"active"}=>{
-    if(toggling?.id===d.id)return {text:toggling.enabled?w.routineEnabling:w.routinePausing,tone:"active"}
-    const latest=page?.runs.filter(r=>r.routine_id===d.id).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0]
-    if(latest&&["accepted","queued","running","waiting_permission"].includes(latest.state))return {text:w[latest.state as keyof Words]??latest.state,tone:"active"}
-    if(latest?.state==="failed")return {text:tr("lastRunFailed"),tone:"danger"}
-    const schedule=d.triggers.map(t=>triggerLine(t,w)).join(" · ")
-    if(!d.enabled)return {text:`${w.routinePaused} · ${schedule}`}
-    if(d.next_due)return {text:`${schedule} · ${tr("nextPreview").replace("{time}",shortTime(d.next_due))}`}
-    return {text:d.triggers.some(isHookTrigger)?`${schedule} · ${tr("waitingEvent")}`:`${schedule} · ${w.routineSpent}`}
-  }
+  const summary=(d:W.ProjectAssistantRoutineDefinition)=>routineSummaryLine(d,page?.runs,toggling,w)
   const hasHook=!!editing&&editing.triggers.some(isHookTrigger)
   const hookPanel=hookID&&events&&<RoutineHook key={hookID} id={hookID} allowed={!!authority} busy={busy} held={held} blocked={journalBlocked} w={w} onClose={()=>setHookID(null)} onRun={async(rotate,replay)=>{
     if(replay)return held?.action==="hook"&&held.request.id===hookID?run(held,true):null
@@ -433,7 +499,11 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
     if(!d||!page||!writable)return null
     return run({action:"hook",request:{command:command(bot.key,"edit"),fence:page.fence,id:d.id,expected_revision:d.version,rotate}})
   }}/>
-  const editorHistory=editing&&history?.id===editing.id?history.page:null
+  const openRunThread=(task:W.ProjectAssistantBackgroundTaskSummary,button:HTMLButtonElement)=>{
+    if(busy||closing||!onOpenRunThread)return
+    pendingOpenThread.current={task,opener:editorOpener.current??button}
+    cancelEdit()
+  }
   // Later and Routines are two blocks of the details stack, so its gap spaces both.
   return <>
     {followUps.length>0&&<InfoSection className="pa-routines pa-routine-group" label={tr("followUps")} icon="later" title={tr("later")}>
@@ -446,7 +516,7 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
     <InfoSection className="pa-routines pa-routines-embedded" label={w.routines} icon="routines" title={w.routines}
       action={<button type="button" className="pa-routine-plus" disabled={!writable||busy} aria-label={tr("setUp")} title={tr("setUp")} onClick={event=>edit(null,event.currentTarget)}><ControlIcon name="plus"/></button>}>
     {!supported?<p className="pa-routines-empty" role="status">{w.routinesUnsupported}</p>:<>
-      {!page&&!error&&<p className="pa-routines-empty" role="status">{tr("loadingRoutines")}</p>}
+      {!page&&!shownError&&<p className="pa-routines-empty" role="status">{tr("loadingRoutines")}</p>}
       {editing!==undefined&&<dialog ref={dialog} className="pa-routine-dialog" data-closing={closing||undefined} aria-labelledby={editorID}
         onCancel={event=>{event.preventDefault();cancelEdit()}}
         onKeyDown={event=>{
@@ -493,21 +563,12 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
           </fieldset>
           {editing&&hasHook&&<button type="button" className="pa-routine-secondary" disabled={!authority||busy||!events||!!held||journalBlocked} onClick={()=>setHookID(editing.id)}>{tr("manageHook")}</button>}
           {editing&&hookID===editing.id&&hookPanel}
-          {editing&&<details className="pa-routine-run-settings pa-routine-history" open={historyOpen} onToggle={event=>{
-            const open=event.currentTarget.open;setHistoryOpen(open)
-            if(open)void load(editing.id).catch(e=>setError(errorCode(e)))
-          }}>
+          {editing&&<details className="pa-routine-run-settings pa-routine-history" open={historyOpen} onToggle={event=>{setHistoryOpen(event.currentTarget.open)}}>
             <summary><span>{w.routineHistory}</span></summary>
-            {!editorHistory?<p className="pa-routine-caption" role="status">{tr("loadingHistory")}</p>:editorHistory.runs.length===0?<p className="pa-routine-caption">{w.routineNoRuns}</p>:<ol className="pa-routine-runs">{editorHistory.runs.map(run=><li className="pa-routine-run" key={run.id}>
-              <p className="pa-routine-run-head"><strong data-state={run.state}>{w[run.state as keyof Words]??run.state}</strong><small>{shortTime(run.created_at)} · {run.source==="test"?tr("testRun"):run.source==="schedule"?tr("scheduledRun"):run.source==="webhook"?tr("eventRun"):run.source==="follow_up"?tr("followUp"):`${tr("otherRun")}: ${run.source}`}</small></p>
-              <RoutineRunCaption run={run}/>
-              {run.state==="unknown"&&<p role="alert">{tr("unknownRun")}</p>}
-              {run.result&&<p className="pa-routine-result">{run.result}</p>}
-              {run.failure&&<p role="alert">{run.failure.code} ({run.failure.field})</p>}
-            </li>)}</ol>}
+            {!editorHistory?<p className="pa-routine-caption" role="status">{tr("loadingHistory")}</p>:editorHistory.runs.length===0?<p className="pa-routine-caption">{w.routineNoRuns}</p>:<ol className="pa-routine-runs">{editorHistory.runs.map(run=><RoutineRunRow key={run.id} run={run} routineName={editing.name} machineID={bot.key.machine_id} w={w} onOpen={onOpenRunThread?openRunThread:undefined}/>)}</ol>}
             {editorHistory?.next_cursor&&<button type="button" disabled={busy} onClick={()=>void load(editing.id,editorHistory.next_cursor).catch(e=>setError(errorCode(e)))}>{w.more}</button>}
           </details>}
-          {editError&&<p role="alert">{editError} ({error})</p>}
+          {editError&&<p role="alert">{editError} ({shownError})</p>}
           {held&&held.action!=="hook"&&!busy&&!journalBlocked&&<div className="pa-routine-confirm" role="alert"><p>{w.routineHeld}</p><div><button type="button" disabled={busy||!authority} onClick={()=>void run(held,true)}>{w.routineReplay}</button></div></div>}
           {editing&&confirm===editing.id&&<div className="pa-routine-confirm" role="alert"><p>{w.routineDeleteConfirm}</p><div><button type="button" onClick={()=>setConfirm(null)}>{w.cancel}</button><button type="button" className="pa-routine-danger" disabled={!writable||busy} onClick={()=>action(editing,"delete")}>{w.routineConfirmDelete}</button></div></div>}
           <footer className="pa-routine-footer">
@@ -537,7 +598,7 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
       {held?.action==="hook"&&!hookID&&<button type="button" onClick={()=>setHookID(held.request.id)}>{tr("retryHook")}</button>}
       {editing===undefined&&held&&held.action!=="hook"&&!busy&&!journalBlocked&&<div role="alert"><p>{w.routineHeld}</p><button type="button" disabled={busy||!authority||!supported} onClick={()=>void run(held,true)}>{w.routineReplay}</button></div>}
     </>}
-    {editing===undefined&&editError&&<p role="alert">{editError} ({error}) <button type="button" disabled={busy} onClick={()=>void refresh()}>{w.retry}</button></p>}
+    {editing===undefined&&editError&&<p role="alert">{editError} ({shownError}) <button type="button" disabled={busy} onClick={()=>void refresh()}>{w.retry}</button></p>}
   </InfoSection>
   </>
 }

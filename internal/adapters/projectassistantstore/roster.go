@@ -302,7 +302,7 @@ var rosterProjectionSQL = `WITH a AS MATERIALIZED (
  coalesce((SELECT value FROM json_each(j,'$.ReadCursors') WHERE key=?),'') read_cursor,
  coalesce((SELECT nullif(json_extract(message,'$.text'),'') FROM latest_message),(SELECT group_concat(json_extract(value,'$.name'),' · ') FROM latest_message,json_each(message,'$.files')),'') latest,
  coalesce((SELECT json_extract(message,'$.kind') FROM latest_message),'') latest_kind,
- coalesce((SELECT json_extract(message,'$.notice') FROM latest_message WHERE json_extract(message,'$.kind')='notice' AND json_extract(message,'$.notice.key')='compacted'),'') latest_notice,
+ coalesce((SELECT json_extract(message,'$.notice') FROM latest_message WHERE json_extract(message,'$.kind')='notice' AND json_extract(message,'$.notice.key') IN ('compacted','routine_unknown')),'') latest_notice,
  coalesce((SELECT json_extract(message,'$.at') FROM latest_message),json_extract(j,'$.Bot.created_at')) activity_at,
  (SELECT count(*) FROM after_read WHERE ` + countsAsUnreadSQL("value") + `) unread,
  EXISTS(SELECT 1 FROM after_read WHERE ` + newActivitySQL("value") + `) activity,

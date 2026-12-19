@@ -132,39 +132,14 @@ func (s *ViewStore) ReadRoutines(ctx context.Context, q app.RoutineQuery) (app.R
 		if i == q.PageSize {
 			break
 		}
-		id := ""
+		var id string
 		if q.RoutineID == "" {
-			var d pa.Routine
-			if err = json.Unmarshal(c.raw, &d); err != nil {
-				return out, err
-			}
-			if d.Key != q.Key || d.Project != q.Project || d.ConversationID != q.ConversationID {
-				return out, failure(pa.ScopeDenied, "routine_owner")
-			}
-			if err = pa.ValidateRoutine(d); err != nil {
-				return out, err
-			}
-			if d.Deleted {
-				return out, failure(pa.Invalid, "routine_definition")
-			}
-			out.Definitions = append(out.Definitions, d)
-			id = d.ID
+			id, err = appendRoutineDefinitionRowTx(ctx, tx, q, c.raw, &out)
 		} else {
-			var result app.RoutineRunResult
-			if err = json.Unmarshal(c.raw, &result.Run); err != nil {
-				return out, err
-			}
-			run := result.Run
-			if run.Key != q.Key || run.Project != q.Project || run.ConversationID != q.ConversationID || run.RoutineID != q.RoutineID {
-				return out, failure(pa.ScopeDenied, "routine_run_owner")
-			}
-			text, runFailure, err := readRoutineRunOutcomeTx(ctx, tx, q.Key, run, &used, vq.ByteLimit)
-			if err != nil {
-				return out, err
-			}
-			result.Result, result.Failure = text, runFailure
-			out.Runs = append(out.Runs, result)
-			id = run.ID
+			id, err = appendRoutineRunRowTx(ctx, tx, q, c.raw, &used, vq.ByteLimit, &out)
+		}
+		if err != nil {
+			return out, err
 		}
 		token, e := s.cursor(vq, head, viewPosition{Collection: "history", Anchor: c.n, ID: id})
 		if e != nil {
@@ -179,4 +154,58 @@ func (s *ViewStore) ReadRoutines(ctx context.Context, q app.RoutineQuery) (app.R
 		return out, err
 	}
 	return out, nil
+}
+
+func appendRoutineDefinitionRowTx(ctx context.Context, tx *sql.Tx, q app.RoutineQuery, raw []byte, out *app.RoutinePage) (string, error) {
+	var d pa.Routine
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return "", err
+	}
+	if d.Key != q.Key || d.Project != q.Project || d.ConversationID != q.ConversationID {
+		return "", failure(pa.ScopeDenied, "routine_owner")
+	}
+	if err := pa.ValidateRoutine(d); err != nil {
+		return "", err
+	}
+	if d.Deleted {
+		return "", failure(pa.Invalid, "routine_definition")
+	}
+	blocked, err := routineHasUnresolvedUnknownTx(ctx, tx, q.Key, d.ID)
+	if err != nil {
+		return "", err
+	}
+	if blocked {
+		if out.BlockedUnknown == nil {
+			out.BlockedUnknown = map[string]bool{}
+		}
+		out.BlockedUnknown[d.ID] = true
+	}
+	out.Definitions = append(out.Definitions, d)
+	return d.ID, nil
+}
+
+func appendRoutineRunRowTx(ctx context.Context, tx *sql.Tx, q app.RoutineQuery, raw []byte, used *int, byteLimit int, out *app.RoutinePage) (string, error) {
+	var result app.RoutineRunResult
+	if err := json.Unmarshal(raw, &result.Run); err != nil {
+		return "", err
+	}
+	run := result.Run
+	if run.Key != q.Key || run.Project != q.Project || run.ConversationID != q.ConversationID || run.RoutineID != q.RoutineID {
+		return "", failure(pa.ScopeDenied, "routine_run_owner")
+	}
+	text, runFailure, err := readRoutineRunOutcomeTx(ctx, tx, q.Key, run, used, byteLimit)
+	if err != nil {
+		return "", err
+	}
+	unresolved, err := routineRunUnresolvedUnknownTx(ctx, tx, q.Key, run)
+	if err != nil {
+		return "", err
+	}
+	workerAvailable, err := routineWorkerAvailableTx(ctx, tx, q.Key, run.WorkerBotID)
+	if err != nil {
+		return "", err
+	}
+	result.Result, result.Failure, result.WorkerAvailable, result.UnresolvedUnknown = text, runFailure, workerAvailable, unresolved
+	out.Runs = append(out.Runs, result)
+	return run.ID, nil
 }

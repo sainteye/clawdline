@@ -629,15 +629,24 @@ func classifyTurnFailure(a *runtimeActor, latest pa.Turn, err error) (pa.TurnSta
 		state = pa.TurnFailed
 	}
 	if failure, noOutput := promptLimit(err); failure != nil && failure.LimitCode() != "" {
-		var cleanup *ownedCleanupFailure
-		if noOutput && latest.State == pa.TurnRunning && latest.RestartAttempts == 0 &&
-			a.promptActivity != latest.Fence && a.steeredTurnID != latest.ID && !latest.Steering &&
-			a.lifetime.Err() == nil && !a.stopped.Load() && a.sessionState.handle() == nil && !errors.As(err, &cleanup) &&
-			!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
-			pa.Code(err) != pa.ExecutionEffectUnknown {
+		if zeroEffectProviderFailure(a, latest, err, noOutput) {
 			return pa.TurnFailed, err
 		}
 		return pa.TurnUnknown, err
+	}
+	if failure, noOutput := promptService(err); failure != nil {
+		if state != pa.TurnUnknown {
+			return state, err
+		}
+		if zeroEffectProviderFailure(a, latest, err, noOutput) {
+			return pa.TurnFailed, err
+		}
+		return pa.TurnUnknown, &ProviderFailure{
+			Reason:  failure.Reason,
+			RPCCode: failure.RPCCode,
+			ResetAt: failure.ResetAt,
+			Cause:   runtimeFailure(pa.ExecutionEffectUnknown, "prompt_service"),
+		}
 	}
 	var openNotStarted *OpenNotStarted
 	if latest.State == pa.TurnRunning && (pa.Code(err) == pa.AuthRejected || pa.Code(err) == pa.AuthRequired) && errors.As(err, &openNotStarted) {
@@ -651,6 +660,15 @@ func classifyTurnFailure(a *runtimeActor, latest pa.Turn, err error) (pa.TurnSta
 		err = runtimeFailure(pa.ExecutionEffectUnknown, RestartField)
 	}
 	return state, err
+}
+
+func zeroEffectProviderFailure(a *runtimeActor, latest pa.Turn, err error, noOutput bool) bool {
+	var cleanup *ownedCleanupFailure
+	return noOutput && latest.State == pa.TurnRunning && latest.RestartAttempts == 0 &&
+		a.promptActivity != latest.Fence && a.steeredTurnID != latest.ID && !latest.Steering &&
+		a.lifetime.Err() == nil && !a.stopped.Load() && a.sessionState.handle() == nil && !errors.As(err, &cleanup) &&
+		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+		pa.Code(err) != pa.ExecutionEffectUnknown
 }
 
 func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, err error) {

@@ -43,16 +43,18 @@ type routineIsolationProvider struct{ sent chan *routineIsolationSession }
 func (*routineIsolationProvider) Capabilities(_ context.Context, b pa.Bot) (pa.Capabilities, error) {
 	return pa.Capabilities{Key: b.Key, Project: b.Project, Agent: b.Agent, CLIVersion: "fixture", AdapterVersion: "fixture", Evidence: "scripted-only", ReadOnlyEnforced: true, NativeMemory: pa.NativeMemoryDisabled, NativeMemoryVerified: true, Resume: true}, nil
 }
-func (p *routineIsolationProvider) Open(_ context.Context, q app.OpenRequest, _ func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
-	return &routineIsolationSession{p: p, open: q, reply: make(chan app.PromptResult, 1)}, nil
+func (p *routineIsolationProvider) Open(_ context.Context, q app.OpenRequest, sink func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
+	return &routineIsolationSession{p: p, open: q, sink: sink, reply: make(chan app.PromptResult, 1), err: make(chan error, 1)}, nil
 }
 
 type routineIsolationSession struct {
 	p         *routineIsolationProvider
 	open      app.OpenRequest
+	sink      func(context.Context, app.ProtocolEvent) error
 	prompt    app.PromptRequest
 	promptCtx context.Context
 	reply     chan app.PromptResult
+	err       chan error
 	steered   atomic.Int32
 }
 
@@ -78,6 +80,8 @@ func (s *routineIsolationSession) Wait(ctx context.Context) (app.PromptResult, e
 	select {
 	case v := <-s.reply:
 		return v, nil
+	case e := <-s.err:
+		return app.PromptResult{}, e
 	case <-ctx.Done():
 		return app.PromptResult{}, ctx.Err()
 	}
@@ -644,6 +648,83 @@ func TestUnresolvedWorkerUnknownTurnBlocksUntilAcknowledged(t *testing.T) {
 	}
 	second.reply <- app.PromptResult{FinalText: "recovered"}
 	f.idle(t)
+}
+
+func TestRoutineZeroEffectServiceFailureDoesNotBlockNextSchedule(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		noOutput        bool
+		emitToolTrace   bool
+		wantRunState    pa.TurnState
+		wantFailureCode pa.ErrorCode
+		wantNextStarts  bool
+	}{
+		{name: "zero-effect-settles-failed", noOutput: true, wantRunState: pa.TurnFailed, wantFailureCode: pa.Unsupported, wantNextStarts: true},
+		{name: "partial-output-stays-unknown", noOutput: false, wantRunState: pa.TurnUnknown, wantFailureCode: pa.ExecutionEffectUnknown, wantNextStarts: false},
+		{name: "tool-activity-stays-unknown", noOutput: true, emitToolTrace: true, wantRunState: pa.TurnUnknown, wantFailureCode: pa.ExecutionEffectUnknown, wantNextStarts: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRoutineIsolationFixture(t)
+			f.main(t)
+			f.schedule(t, "svc-"+tc.name, pa.RoutineTrigger{Type: "interval", Seconds: 60})
+			f.tick(t)
+			first := f.receive(t)
+			if tc.emitToolTrace {
+				if err := first.sink(first.promptCtx, app.ProtocolEvent{
+					ID:     "trace-1",
+					Fence:  first.prompt.Turn.Fence,
+					TurnID: first.prompt.Turn.ID,
+					Trace:  &pa.Trace{ID: "tool-1", TurnID: first.prompt.Turn.ID, Category: "tool_call", Text: "Run check"},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			first.err <- &app.PromptServiceFailure{
+				Failure:  &app.ProviderFailure{Reason: app.ProviderOverloaded, Cause: &pa.Failure{Code: pa.Unsupported, Field: "prompt_service"}},
+				NoOutput: tc.noOutput,
+			}
+			f.idle(t)
+			x := f.export(t)
+			if len(x.RoutineRuns) != 1 || x.RoutineRuns[0].State != tc.wantRunState {
+				t.Fatalf("first run state = %+v, want %s", x.RoutineRuns, tc.wantRunState)
+			}
+			wx, err := f.s.Export(t.Context(), first.open.Bot.Key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if x.Bot.EngineLimit != nil || wx.Bot.EngineLimit != nil {
+				t.Fatalf("service error must not mark engine quota limit: parent=%+v worker=%+v", x.Bot.EngineLimit, wx.Bot.EngineLimit)
+			}
+			if len(wx.Turns) != 1 || wx.Turns[0].Failure == nil ||
+				wx.Turns[0].Failure.Code != tc.wantFailureCode || wx.Turns[0].Failure.Field != "provider_overloaded" {
+				t.Fatalf("worker turn failure = %+v, want code=%s field=provider_overloaded", wx.Turns, tc.wantFailureCode)
+			}
+			f.now = f.now.Add(61 * time.Second)
+			f.tick(t)
+			if tc.wantNextStarts {
+				second := f.receive(t)
+				if !strings.HasPrefix(second.open.Bot.Key.BotID, "thread-routine-") {
+					t.Fatalf("expected next scheduled run on isolated worker, got %s", second.open.Bot.Key.BotID)
+				}
+				second.reply <- app.PromptResult{FinalText: "next ok"}
+				f.idle(t)
+				return
+			}
+			after := f.export(t)
+			queued := 0
+			for _, r := range after.RoutineRuns {
+				if r.State == pa.TurnQueued {
+					queued++
+					if r.TaskID != "" || r.TurnID != "" {
+						t.Fatalf("blocked service failure admitted queued run: %+v", r)
+					}
+				}
+			}
+			if queued != 1 {
+				t.Fatalf("expected 1 blocked queued run, got %+v", after.RoutineRuns)
+			}
+		})
+	}
 }
 
 func TestRoutineScheduleIsolationStorageFailureHaltsAndRollsBack(t *testing.T) {

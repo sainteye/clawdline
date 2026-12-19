@@ -229,17 +229,20 @@ type RoutineQuery struct {
 }
 
 type RoutineRunResult struct {
-	Run     pa.RoutineRun `json:"run"`
-	Result  string        `json:"result"`
-	Failure *pa.Failure   `json:"failure,omitempty"`
+	Run               pa.RoutineRun `json:"run"`
+	Result            string        `json:"result"`
+	Failure           *pa.Failure   `json:"failure,omitempty"`
+	WorkerAvailable   bool          `json:"worker_available,omitempty"`
+	UnresolvedUnknown bool          `json:"unresolved_unknown,omitempty"`
 }
 
 type RoutinePage struct {
-	Fence       pa.Fence           `json:"fence"`
-	Definitions []pa.Routine       `json:"definitions"`
-	Runs        []RoutineRunResult `json:"runs"`
-	NextCursor  string             `json:"next_cursor"`
-	Cursors     []string           `json:"-"`
+	Fence          pa.Fence           `json:"fence"`
+	Definitions    []pa.Routine       `json:"definitions"`
+	BlockedUnknown map[string]bool    `json:"-"`
+	Runs           []RoutineRunResult `json:"runs"`
+	NextCursor     string             `json:"next_cursor"`
+	Cursors        []string           `json:"-"`
 }
 
 type HumanRoutineReader interface {
