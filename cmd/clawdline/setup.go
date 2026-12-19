@@ -389,6 +389,9 @@ func runSetup(h setupHost, o setupOptions) int {
 		return setupRefuse(h, err)
 	}
 	sf := install.ServiceFile{Port: o.port, Root: place.layout.Root, File: unitFile, Channel: o.channel}
+	if prev, err := install.ReadServiceFile(place.stateDir); err == nil && !o.noApp && !o.headless {
+		sf.App = prev.App
+	}
 	gui := false
 	if h.goos == "darwin" {
 		if err := place.layout.InstallServiceBinary(name); err != nil {
@@ -402,7 +405,14 @@ func runSetup(h setupHost, o setupOptions) int {
 		if !isGUI {
 			fmt.Fprintf(h.out, cliCopy("setup", "no_desktop", "no desktop login session (launchctl print gui/%d failed): the service goes into %s and runs while this user is logged in\n"), h.uid, domain)
 		}
-		if err := installLaunchAgent(h, unitFile, sf.Name, domain, install.WithDesktopAutostart(spec, place.stateDir, o.noAutostart, o.headless, isGUI, o.noApp)); err != nil {
+		if !o.headless && isGUI && !o.noApp {
+			if app, err := installApp(h, place.layout, m); err != nil {
+				fmt.Fprintf(h.errOut, cliCopy("setup", "app_warning", "warning: the app was not installed: %v\n"), err)
+			} else if app != "" {
+				sf.App = app
+			}
+		}
+		if err := installLaunchAgent(h, unitFile, sf.Name, domain, install.WithDesktopAutostart(spec, place.stateDir, o.noAutostart, o.headless, isGUI, o.noApp || sf.App == "")); err != nil {
 			return setupRefuse(h, err)
 		}
 	} else {
@@ -411,18 +421,7 @@ func runSetup(h setupHost, o setupOptions) int {
 			return setupRefuse(h, err)
 		}
 	}
-	// g. The app, on a Mac someone sits at.
 	desktop := !o.headless && (gui || (h.goos == "linux" && (h.getenv("DISPLAY") != "" || h.getenv("WAYLAND_DISPLAY") != "")))
-	if prev, err := install.ReadServiceFile(place.stateDir); err == nil {
-		sf.App = prev.App
-	}
-	if h.goos == "darwin" && desktop && !o.noApp {
-		if app, err := installApp(h, place.layout, m); err != nil {
-			fmt.Fprintf(h.errOut, cliCopy("setup", "app_warning", "warning: the app was not installed: %v\n"), err)
-		} else if app != "" {
-			sf.App = app
-		}
-	}
 	if err := install.WriteServiceFile(place.stateDir, sf); err != nil {
 		return setupRefuse(h, err)
 	}
@@ -443,7 +442,7 @@ func runSetup(h setupHost, o setupOptions) int {
 	}
 	opened, address := openConsole(h, place, o, desktop, sf.App)
 	printNext(h, o, nextStep{version: m.Version, command: command, opened: opened, address: address, found: found,
-		tmuxCarried: report.TmuxCarried})
+		tmuxCarried: report.TmuxCarried, noAutostart: o.noAutostart || (h.goos == "darwin" && !install.WithDesktopAutostart(spec, place.stateDir, o.noAutostart, o.headless, gui, o.noApp || sf.App == "").Autostart)})
 	return 0
 }
 
@@ -514,7 +513,7 @@ type nextStep struct {
 	found           map[string]string
 	// tmuxCarried: the daemon runs the tmux this release carries, which only
 	// `clawdline tmux` reaches.
-	tmuxCarried bool
+	tmuxCarried, noAutostart bool
 }
 
 // printNext ends a successful install: where it runs, how to sign in, how
@@ -558,7 +557,7 @@ func printNext(h setupHost, o setupOptions, n nextStep) {
 	fmt.Fprintf(w, cliCopy("setup", "next_assistant_carried", "  2. Start an assistant inside tmux:   %s tmux new -s work   then run   %s\n"), n.command, assistant)
 	fmt.Fprintln(w, cliCopy("setup", "next_assistant_appears", "     It appears in the console within a few seconds."))
 	fmt.Fprintln(w)
-	if o.noAutostart {
+	if o.noAutostart || n.noAutostart {
 		fmt.Fprintf(w, cliCopy("setup", "next_autostart_off", "Started now, not at login. Turn on: %s setup%s   Remove: %s setup --uninstall%s\n"), n.command, port, n.command, port)
 	} else {
 		fmt.Fprintf(w, cliCopy("setup", "next_autostart_on", "Starts at login. Turn off: %s setup --no-autostart%s   Remove: %s setup --uninstall%s\n"), n.command, port, n.command, port)

@@ -69,11 +69,12 @@ After this pre-execution verification, `clawdline setup` checks the signed relea
   `~/.local/bin/clawdline` to it — if `~/.local/bin` is not on your `PATH`, it prints the one
   line that adds it to your shell's profile file (`~/.zshrc`, `~/.bashrc`, …), and every
   command it prints uses the full path until then;
-- starts the daemon as a per-user service that comes back after logout and reboot: a
-  `systemd --user` unit on Linux, a LaunchAgent on macOS. On Linux it also turns on lingering,
-  so the service starts at boot and outlives your last logout; where your system reserves that
-  for an administrator, it says so and prints the one `sudo loginctl enable-linger` line to ask
-  for;
+- installs the daemon as a per-user service: a `systemd --user` unit on Linux (with lingering so
+  it starts at boot and outlives logout; where reserved for an administrator, it prints the
+  `sudo loginctl enable-linger` line) and a LaunchAgent on macOS. On macOS with the desktop app
+  installed, the LaunchAgent follows the app by default (quitting the app stops the service unless
+  **Keep background service running after quitting** is turned on in Settings); headless,
+  `--no-app`, and Intel installs stay always-on at login unless `--no-autostart` is given;
 - on a Mac with a desktop, also installs **Clawdline Next.app** into `~/Applications`;
 - checks that the console answers, that it is the release just installed, and that the daemon
   can open and close a tmux session — then opens the console in your browser.

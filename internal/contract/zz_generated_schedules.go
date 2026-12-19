@@ -22,8 +22,12 @@ type ScheduleLastRun struct {
 }
 
 type ScheduleList struct {
-	At        int64         `json:"at"`
-	Schedules []ScheduleRow `json:"schedules"`
+	// Count of distinct non-terminal scheduled runs currently active on this machine,
+	// including concurrent forced runs and runs whose schedule definition was later
+	// deleted. Absent on older daemons.
+	ActiveRuns int64         `json:"active_runs,omitempty"`
+	At         int64         `json:"at"`
+	Schedules  []ScheduleRow `json:"schedules"`
 }
 
 // GET /v1/orchestrator/schedules/:id: one schedule in full — the template and

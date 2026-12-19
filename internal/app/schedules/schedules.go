@@ -294,6 +294,31 @@ func finished(state string) bool {
 	return orchmodel.State(state).Terminal()
 }
 
+// ActiveRunCount returns the number of distinct non-terminal scheduled runs
+// across all schedules, including concurrent forced runs and runs whose
+// schedule definition has since been deleted.
+func (b *ScheduleBook) ActiveRunCount(ctx context.Context) (int, error) {
+	runs, err := b.Store.ScheduleRuns(ctx, "")
+	if err != nil {
+		return 0, err
+	}
+	seen := map[string]bool{}
+	active := 0
+	for _, r := range runs {
+		if r.State == "" || finished(r.State) {
+			continue
+		}
+		if r.TaskID != "" {
+			if seen[r.TaskID] {
+				continue
+			}
+			seen[r.TaskID] = true
+		}
+		active++
+	}
+	return active, nil
+}
+
 // List is `scheduleRecords`: what exists, when it next fires and how the last
 // run went. No task-template field but `project_dir`.
 func (b *ScheduleBook) List(ctx context.Context) ([]map[string]any, error) {

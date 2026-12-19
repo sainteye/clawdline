@@ -4,22 +4,37 @@ import Foundation
 
 struct ActiveBackgroundWork: Equatable {
     let runningSchedules: Int
-    let workingBots: Int
+    let activeBots: Int
+    let schedulesKnown: Bool
+    let botsKnown: Bool
+    let daemonUnreachable: Bool
 
-    var total: Int { runningSchedules + workingBots }
+    var total: Int { runningSchedules + activeBots }
+    var isUncertain: Bool { !daemonUnreachable && (!schedulesKnown || !botsKnown) }
 }
 
 enum QuitGuard {
-    /// Broker terminal states from internal/app/orchestrator/model/state.go.
+    /// Broker terminal states from internal/app/orchestrator/model/state.go,
+    /// used only as a fallback when talking to an older daemon that does not
+    /// return `active_runs`.
     private static let terminalScheduleStates: Set<String> = [
         "success", "failure", "timeout", "cancelled", "spawn_failed",
     ]
 
-    /// Count schedules whose latest run is still in a non-terminal state.
-    static func parseRunningSchedules(from data: Data) -> Int {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rows = obj["schedules"] as? [[String: Any]] else {
-            return 0
+    /// Parse active scheduled runs from GET /v1/orchestrator/schedules.
+    /// Prefers the daemon-computed `active_runs` count (which includes
+    /// concurrent forced runs and runs whose schedule was deleted) and falls
+    /// back to non-terminal `last_run.state` entries for older daemons.
+    /// Returns nil when the payload is not a valid schedules response.
+    static func parseRunningSchedules(from data: Data) -> Int? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        if let activeRuns = obj["active_runs"] as? NSNumber {
+            return max(0, activeRuns.intValue)
+        }
+        guard let rows = obj["schedules"] as? [[String: Any]] else {
+            return nil
         }
         var running = 0
         for row in rows {
@@ -35,32 +50,43 @@ enum QuitGuard {
         return running
     }
 
-    /// Count active Bots (main chat working or background routine/work running)
-    /// from GET /v1/project-assistants.
-    static func parseWorkingBots(from data: Data) -> Int {
+    /// Parse active Bot turns (running or waiting for permission across main
+    /// chats, groups, and background routines) from
+    /// GET /v1/project-assistants/status (`ProjectAssistantSourcesResponse`).
+    /// Returns nil when the payload is not a valid status response.
+    static func parseActiveBotTurns(from data: Data) -> Int? {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rows = obj["bots"] as? [[String: Any]] else {
-            return 0
+              obj["sources"] is [[String: Any]] else {
+            return nil
         }
-        var active = 0
-        for row in rows {
-            let mainWorking = (row["status"] as? String) == "working" ? 1 : 0
-            let bgWorking = ((row["background_work"] as? [String: Any])?["working"] as? NSNumber)?.intValue ?? 0
-            active += mainWorking + max(0, bgWorking)
+        if let active = obj["active_turns"] as? NSNumber {
+            return max(0, active.intValue)
         }
-        return active
+        // Valid ProjectAssistantSourcesResponse omits active_turns when 0
+        // (omitempty) or on older daemons.
+        return 0
     }
 
-    typealias Fetch = (URLRequest, @escaping (Data?, HTTPURLResponse?) -> Void) -> Void
+    enum FetchOutcome {
+        case http(Int, Data)
+        case transportError(Error)
+    }
 
-    static func defaultFetch(_ request: URLRequest, completion: @escaping (Data?, HTTPURLResponse?) -> Void) {
-        URLSession.shared.dataTask(with: request) { data, response, _ in
-            completion(data, response as? HTTPURLResponse)
+    typealias Fetch = (URLRequest, @escaping (FetchOutcome) -> Void) -> Void
+
+    static func defaultFetch(_ request: URLRequest, completion: @escaping (FetchOutcome) -> Void) {
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            if let http = response as? HTTPURLResponse {
+                completion(.http(http.statusCode, data ?? Data()))
+                return
+            }
+            completion(.transportError(error ?? URLError(.unknown)))
         }.resume()
     }
 
-    /// Query the local daemon for active schedules and working Bots within a
-    /// short timeout so quitting never hangs when the daemon is unavailable.
+    /// Query the local daemon for active schedules and active Bot turns under
+    /// a hard wall-clock deadline. Always delivers `completion` asynchronously
+    /// on the main queue exactly once.
     static func checkActiveWork(
         base: URL,
         token: String?,
@@ -69,49 +95,99 @@ enum QuitGuard {
         completion: @escaping (ActiveBackgroundWork) -> Void
     ) {
         guard let token, !token.isEmpty else {
-            completion(ActiveBackgroundWork(runningSchedules: 0, workingBots: 0))
+            DispatchQueue.main.async {
+                completion(ActiveBackgroundWork(
+                    runningSchedules: 0,
+                    activeBots: 0,
+                    schedulesKnown: false,
+                    botsKnown: false,
+                    daemonUnreachable: false
+                ))
+            }
             return
         }
 
-        let group = DispatchGroup()
         let lock = NSLock()
         var schedulesCount = 0
         var botsCount = 0
+        var schedulesKnown = false
+        var botsKnown = false
+        var schedulesTransportFailed = false
+        var botsTransportFailed = false
+        var remaining = 2
+        var finished = false
+
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+
+        func finishLocked() {
+            guard !finished else { return }
+            finished = true
+            timer.cancel()
+            let unreachable = schedulesTransportFailed && botsTransportFailed
+            let result = ActiveBackgroundWork(
+                runningSchedules: schedulesCount,
+                activeBots: botsCount,
+                schedulesKnown: schedulesKnown,
+                botsKnown: botsKnown,
+                daemonUnreachable: unreachable
+            )
+            DispatchQueue.main.async {
+                completion(result)
+            }
+        }
+
+        timer.schedule(deadline: .now() + max(0.05, timeout))
+        timer.setEventHandler {
+            lock.lock()
+            finishLocked()
+            lock.unlock()
+        }
+        timer.resume()
 
         func makeRequest(_ path: String) -> URLRequest {
             var request = URLRequest(url: base.appendingPathComponent(path))
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            request.timeoutInterval = timeout
+            request.timeoutInterval = max(0.1, timeout)
             return request
         }
 
-        group.enter()
-        fetch(makeRequest("v1/orchestrator/schedules")) { data, response in
-            if response?.statusCode == 200, let data {
-                let count = parseRunningSchedules(from: data)
-                lock.lock()
-                schedulesCount = count
-                lock.unlock()
-            }
-            group.leave()
-        }
-
-        group.enter()
-        fetch(makeRequest("v1/project-assistants")) { data, response in
-            if response?.statusCode == 200, let data {
-                let count = parseWorkingBots(from: data)
-                lock.lock()
-                botsCount = count
-                lock.unlock()
-            }
-            group.leave()
-        }
-
-        group.notify(queue: .main) {
+        fetch(makeRequest("v1/orchestrator/schedules")) { outcome in
             lock.lock()
-            let result = ActiveBackgroundWork(runningSchedules: schedulesCount, workingBots: botsCount)
+            switch outcome {
+            case .http(let status, let data):
+                if status == 200, let count = parseRunningSchedules(from: data) {
+                    schedulesCount = count
+                    schedulesKnown = true
+                }
+            case .transportError:
+                schedulesTransportFailed = true
+            }
+            remaining -= 1
+            if remaining == 0 {
+                finishLocked()
+            }
             lock.unlock()
-            completion(result)
+        }
+
+        fetch(makeRequest("v1/project-assistants/status")) { outcome in
+            lock.lock()
+            switch outcome {
+            case .http(let status, let data):
+                if status == 200, let count = parseActiveBotTurns(from: data) {
+                    botsCount = count
+                    botsKnown = true
+                } else if status == 404 || status == 501 {
+                    // Older daemon without project-assistants status route.
+                    botsKnown = true
+                }
+            case .transportError:
+                botsTransportFailed = true
+            }
+            remaining -= 1
+            if remaining == 0 {
+                finishLocked()
+            }
+            lock.unlock()
         }
     }
 }

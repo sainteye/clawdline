@@ -6,6 +6,9 @@ import Foundation
 /// alive to replace the bundle and relaunch the shell without a quit prompt.
 enum UpdateRestartState {
     static var active = false
+    /// Installed by Shell so an update restart can supersede any pending quit
+    /// confirmation modal cleanly instead of racing `.terminateLater`.
+    static var requestTerminate: (() -> Void)?
 }
 
 /// The page offers this only after the daemon has staged a newer app, and
@@ -78,7 +81,11 @@ func restartForStagedUpdate(_ version: String, behind: Bool = false, console: Bo
         shellLog("update: app reopening after staged bundle replaces this one")
         DispatchQueue.main.async {
             UpdateRestartState.active = true
-            NSApp.terminate(nil)
+            if let terminate = UpdateRestartState.requestTerminate {
+                terminate()
+            } else {
+                NSApp.terminate(nil)
+            }
         }
         return true
     } catch {

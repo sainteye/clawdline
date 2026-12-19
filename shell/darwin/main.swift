@@ -181,7 +181,7 @@ func settingsWordsScript() -> String {
     (function () {
       var shell = window.__clawdlineShell || (window.__clawdlineShell = {});
       var words = \(json);
-      shell.settings = { mascots: \(mascotsJSON), dictation: \(dictationJSON) };
+      shell.settings = { mascots: \(mascotsJSON), dictation: \(dictationJSON), serviceMode: \(serviceMode != nil ? "true" : "false") };
       Object.defineProperty(shell.settings, 'words', { get: function () {
         return words[document.documentElement.lang] || words.en;
       }});
@@ -200,6 +200,10 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     var statusItem: NSStatusItem!
     /// The daemon this shell started, if it started one. Daemon.swift.
     let daemon = BundledDaemon()
+    /// Serializes LaunchAgent start/stop when running in service mode.
+    private let serviceLifecycle: ServiceLifecycle? = serviceMode.map(ServiceLifecycle.init)
+    /// App menu Quit item kept in sync with the background-service setting.
+    private var appMenuQuitItem: NSMenuItem?
     /// SIGTERM, turned into an ordinary quit so that the daemon is stopped on
     /// the way out rather than left behind.
     private var termination: DispatchSourceSignal?
@@ -258,17 +262,23 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     /// that never activates the app — at login it may not — leaves the next
     /// one, whenever it is, to be an ordinary switch.
     private var launchFinishedAt: Date?
+    /// Single main-thread termination state machine. Prevents double modals,
+    /// double NSApp.reply calls, and stale QuitGuard callbacks after SIGTERM,
+    /// logout, or a staged app update takes over.
+    private enum TerminationPhase {
+        case idle
+        case checking(Int)
+        case confirming(Int)
+        case approved(stopService: Bool)
+    }
+
     /// Set once the app has been asked to quit (the menu, a logout, SIGTERM).
     /// Windows that close on the way out were not put away by the person, so
     /// they must not count as having seen the introduction.
     private var terminating = false
-    /// Set when quitting via SIGTERM so logout/system shutdown is never
-    /// blocked by a confirmation modal.
-    private var quitFromSIGTERM = false
-    /// Set once the quit guard has been satisfied for this termination cycle.
-    private var quitConfirmed = false
-    /// Prevents concurrent quit-guard checks if ⌘Q is pressed repeatedly.
-    private var checkingQuitGuard = false
+    private var terminationPhase: TerminationPhase = .idle
+    private var terminationGeneration = 0
+    private var systemLogoutOrPowerOff = false
     private var launchActivationPassed = false
     private static let launchActivationWindow: TimeInterval = 5
 
@@ -320,10 +330,23 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         }
         applyConfiguredHotKey(alertOnFailure: true)
 
+        UpdateRestartState.requestTerminate = { [weak self] in
+            self?.forceTerminate(preserveDaemon: true)
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.systemLogoutOrPowerOff = true
+            _ = NextConfig.shared.load()
+            let preserve = (serviceMode != nil) && NextConfig.shared.keepRunningInBackground
+            self.forceTerminate(preserveDaemon: preserve)
+        }
         termination = quitOnSIGTERM { [weak self] in
-            self?.quitFromSIGTERM = true
-            self?.terminating = true
-            NSApp.terminate(nil)
+            guard let self else { return }
+            _ = NextConfig.shared.load()
+            let preserve = (serviceMode != nil) && NextConfig.shared.keepRunningInBackground
+            self.forceTerminate(preserveDaemon: preserve)
         }
         startBundledDaemon()
         // Somebody, somewhere, is asking to pair. The code is shown here and
@@ -433,56 +456,152 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         false
     }
 
+    /// Whether the current Apple Event is a macOS logout, restart, or shutdown
+    /// request that must never be blocked by a quit-confirmation modal.
+    private func isSystemQuitAppleEvent() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              let reason = event.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) else {
+            return false
+        }
+        switch reason.typeCodeValue {
+        case OSType(kAELogOut),
+             OSType(kAEReallyLogOut),
+             OSType(kAEShowShutdownDialog),
+             OSType(kAEShowRestartDialog),
+             OSType(kAERestart),
+             OSType(kAEShutDown):
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Preempt any pending quit check or confirmation modal (for SIGTERM,
+    /// system logout/power-off, or a staged update restart) and complete
+    /// termination cleanly with at most one AppKit reply.
+    private func forceTerminate(preserveDaemon: Bool) {
+        let stopService = !preserveDaemon
+        switch terminationPhase {
+        case .approved:
+            if preserveDaemon {
+                terminationPhase = .approved(stopService: false)
+            }
+            return
+        case .checking:
+            terminationGeneration += 1
+            terminationPhase = .approved(stopService: stopService)
+            terminating = true
+            NSApp.reply(toApplicationShouldTerminate: true)
+        case .confirming:
+            terminationGeneration += 1
+            terminationPhase = .approved(stopService: stopService)
+            terminating = true
+            NSApp.abortModal()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        case .idle:
+            terminationPhase = .approved(stopService: stopService)
+            terminating = true
+            NSApp.terminate(nil)
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if UpdateRestartState.active || quitFromSIGTERM || quitConfirmed {
+        if case .approved = terminationPhase {
+            terminating = true
+            return .terminateNow
+        }
+        if UpdateRestartState.active {
+            terminationPhase = .approved(stopService: false)
+            terminating = true
+            return .terminateNow
+        }
+
+        // Re-read config.json on disk so changes made from an external browser
+        // or Cloud take effect immediately on quit.
+        let configReadable = NextConfig.shared.load()
+        if let problem = NextConfig.shared.problem {
+            shellLog("quit: config reload note: \(problem)")
+        }
+        let keepBackground = NextConfig.shared.keepRunningInBackground
+
+        if systemLogoutOrPowerOff || isSystemQuitAppleEvent() {
+            let stopService = (serviceMode == nil) || !keepBackground
+            terminationPhase = .approved(stopService: stopService)
             terminating = true
             return .terminateNow
         }
         // In service mode with explicit background opt-in, quitting only closes
         // the desktop shell and leaves the LaunchAgent and its tasks running.
-        if serviceMode != nil && NextConfig.shared.keepRunningInBackground {
+        if serviceMode != nil && keepBackground && configReadable {
+            terminationPhase = .approved(stopService: false)
             terminating = true
             return .terminateNow
         }
-        if checkingQuitGuard {
+
+        switch terminationPhase {
+        case .checking, .confirming:
             return .terminateLater
+        case .approved:
+            terminating = true
+            return .terminateNow
+        case .idle:
+            break
         }
-        checkingQuitGuard = true
+
+        terminationGeneration += 1
+        let gen = terminationGeneration
+        terminationPhase = .checking(gen)
         QuitGuard.checkActiveWork(base: home, token: LocalToken.read()) { [weak self] work in
             guard let self else {
                 NSApp.reply(toApplicationShouldTerminate: true)
                 return
             }
-            self.checkingQuitGuard = false
-            guard work.total > 0 else {
+            guard case .checking(let activeGen) = self.terminationPhase, activeGen == gen else {
+                return
+            }
+            if work.daemonUnreachable || (work.total == 0 && !work.isUncertain && configReadable) {
+                self.terminationPhase = .approved(stopService: true)
                 self.terminating = true
-                self.quitConfirmed = true
                 NSApp.reply(toApplicationShouldTerminate: true)
                 return
             }
+            if work.isUncertain || !configReadable {
+                shellLog("quit guard: uncertain active work (schedulesKnown=\(work.schedulesKnown) botsKnown=\(work.botsKnown) configReadable=\(configReadable))")
+            }
+            self.terminationPhase = .confirming(gen)
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
-            alert.messageText = L.t.quitActiveTasksTitle(work.total)
-            alert.informativeText = L.t.quitActiveTasksBody
+            if work.total > 0 {
+                alert.messageText = L.t.quitActiveTasksTitle(work.total)
+                alert.informativeText = L.t.quitActiveTasksBody
+            } else {
+                alert.messageText = L.t.quitUncertainTitle
+                alert.informativeText = L.t.quitUncertainBody
+            }
             alert.alertStyle = .warning
             alert.addButton(withTitle: L.t.quitStopAndQuit)
             alert.addButton(withTitle: L.t.dialogCancel)
-            let proceed = alert.runModal() == .alertFirstButtonReturn
-            if proceed {
-                self.terminating = true
-                self.quitConfirmed = true
+            let response = alert.runModal()
+            // If SIGTERM / logout / staged update aborted the modal and already
+            // replied to AppKit, do not reply a second time.
+            guard case .confirming(let confirmingGen) = self.terminationPhase, confirmingGen == gen else {
+                return
             }
-            NSApp.reply(toApplicationShouldTerminate: proceed)
+            if response == .alertFirstButtonReturn {
+                self.terminationPhase = .approved(stopService: true)
+                self.terminating = true
+                NSApp.reply(toApplicationShouldTerminate: true)
+            } else {
+                self.terminationPhase = .idle
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
         }
         return .terminateLater
     }
 
     // Stop the daemon that belongs to this app's lifecycle and wait for it to
-    // exit. A quit that returns first races the next launch: `quit` and then
-    // `open` start a new daemon while the old one is still shutting down, and
-    // the new one finds the port held. During a staged app update restart, or
-    // when the person opted into keep_running_in_background, the LaunchAgent
-    // stays running.
+    // exit. Uses the serialized ServiceLifecycle so a slow startup cannot
+    // bootstrap the LaunchAgent after quit begins.
     func applicationWillTerminate(_ note: Notification) {
         ArtifactBrowser.clearExports()
         pairing.stop()
@@ -491,11 +610,18 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             shellLog("quit: preserving daemon for staged app update")
             return
         }
-        if let service = serviceMode {
-            if NextConfig.shared.keepRunningInBackground {
+        let shouldStop: Bool
+        if case .approved(let stopService) = terminationPhase {
+            shouldStop = stopService
+        } else {
+            shouldStop = (serviceMode == nil) || !NextConfig.shared.keepRunningInBackground
+        }
+        if let service = serviceMode, let lifecycle = serviceLifecycle {
+            if !shouldStop {
                 shellLog("quit: keep_running_in_background is on; leaving \(service.name) running")
             } else {
-                shellLog("quit: service \(service.stopService())")
+                let outcome = lifecycle.stopBlocking()
+                shellLog("quit: service \(outcome.description)")
             }
             return
         }
@@ -517,17 +643,11 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     /// Start the daemon that ships inside this bundle, or ensure the LaunchAgent
     /// service is running in service mode.
     func startBundledDaemon() {
-        // In service mode the daemon runs through the LaunchAgent at the fixed
-        // service executable path so macOS privacy attribution and the updater
-        // keep one identity (ServiceMode.swift). Sync its plist with the
-        // current background preference and start it if a previous quit stopped
-        // it.
-        if let service = serviceMode {
+        if let service = serviceMode, let lifecycle = serviceLifecycle {
             syncServiceLaunchdPlist(service)
             shellLog("service mode: \(service.name) serves port \(service.port); ensuring service is running")
-            DispatchQueue.global(qos: .userInitiated).async {
-                let outcome = service.ensureRunning()
-                shellLog("service mode: ensureRunning -> \(outcome)")
+            lifecycle.startAsync { outcome in
+                shellLog("service mode: ensureRunning -> \(outcome.description)")
             }
             return
         }
@@ -879,8 +999,14 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
                                    action: #selector(NSApplication.unhideAllApplications(_:)),
                                    keyEquivalent: ""))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: L.t.menuQuit,
-                                   action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        let mainQuit = NSMenuItem(
+            title: (serviceMode != nil && NextConfig.shared.keepRunningInBackground)
+                ? L.t.menuQuitKeepRunning
+                : L.t.menuQuit,
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q")
+        appMenuQuitItem = mainQuit
+        appMenu.addItem(mainQuit)
         appItem.submenu = appMenu
         main.addItem(appItem)
         // Standard responder actions also reach the Settings WKWebView. Only
@@ -1704,6 +1830,7 @@ extension Shell: NSMenuDelegate {
                 ? L.t.menuOpen : "\(L.t.menuOpen)   \(HotKey.display(spec))"
             menu.item(at: 1)?.title = "\(L.t.menuReveal)   \(L.t.menuNoTarget)"
         }
+        _ = NextConfig.shared.load()
         menu.item(withTag: Self.mascotTag)?.submenu = buildMascotMenu()
         let keep = NextConfig.shared.keepRunningInBackground
         let loginOn = keep
@@ -1714,9 +1841,9 @@ extension Shell: NSMenuDelegate {
             menu.item(withTag: Self.backgroundStatusTag)?.title = keep
                 ? L.t.menuBackgroundStatusRunning
                 : L.t.menuBackgroundStatusFollowsApp
-            menu.item(withTag: Self.quitTag)?.title = keep
-                ? L.t.menuQuitKeepRunning
-                : L.t.menuQuit
+            let quitTitle = keep ? L.t.menuQuitKeepRunning : L.t.menuQuit
+            menu.item(withTag: Self.quitTag)?.title = quitTitle
+            appMenuQuitItem?.title = quitTitle
         }
     }
 }

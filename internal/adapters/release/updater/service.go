@@ -198,7 +198,12 @@ func (e Env) bootstrapService(ctx context.Context, s install.ServiceFile) error 
 		}
 		_, err := e.Run(ctx, "launchctl", "bootstrap", s.Domain, s.File)
 		if err == nil {
-			return nil
+			// App-bound plists use RunAtLoad=false and KeepAlive={Crashed:true},
+			// so bootstrap registers the job without starting it. kickstart
+			// without -k starts a dormant job and is a no-op when RunAtLoad
+			// already launched it.
+			_, err = e.Run(ctx, "launchctl", "kickstart", s.Domain+"/"+s.Name)
+			return err
 		}
 		last = err
 		timer := time.NewTimer(poll)

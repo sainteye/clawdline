@@ -43,6 +43,7 @@
       "required": ["at", "schedules"],
       "properties": {
         "at": { "type": "integer" },
+        "active_runs": { "type": "integer", "minimum": 0, "description": "Count of distinct non-terminal scheduled runs currently active on this machine, including concurrent forced runs and runs whose schedule definition was later deleted. Absent on older daemons." },
         "schedules": { "type": "array", "items": { "$ref": "#/$defs/ScheduleRow" } }
       }
     },

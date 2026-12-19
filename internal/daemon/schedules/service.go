@@ -324,7 +324,12 @@ func (s *Service) schedules(w http.ResponseWriter, r *http.Request) {
 			httptransport.WriteAuthRefusal(w, http.StatusInternalServerError, "store_unreadable", "The schedules could not be read.")
 			return
 		}
-		httptransport.WriteJSON(w, map[string]any{"schedules": rows, "at": time.Now().Unix()})
+		activeRuns, err := s.Book().ActiveRunCount(r.Context())
+		if err != nil {
+			httptransport.WriteAuthRefusal(w, http.StatusInternalServerError, "store_unreadable", "The schedules could not be read.")
+			return
+		}
+		httptransport.WriteJSON(w, map[string]any{"schedules": rows, "active_runs": activeRuns, "at": time.Now().Unix()})
 	case http.MethodPost:
 		// Not cancelled with the request: a phone that drops between the write
 		// and its read-back must not leave a schedule the answer says was removed.

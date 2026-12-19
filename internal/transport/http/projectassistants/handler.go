@@ -44,6 +44,7 @@ type EnvelopeOptions struct {
 	MarkRefusal       func(http.ResponseWriter, string, string)
 	BeforeViewPublish func()
 	WireSourceStatus  func(pa.SourceStatus) (contract.ProjectAssistantSourceStatus, error)
+	ActiveTurns       func(context.Context) (int, error)
 	RosterEvents      func(http.ResponseWriter, *http.Request)
 	Handle            func(http.ResponseWriter, *http.Request) (any, error)
 }
@@ -193,10 +194,17 @@ func (e *Envelope) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			var wire contract.ProjectAssistantSourceStatus
 			wire, statusErr = e.options.WireSourceStatus(source)
 			if statusErr == nil {
-				encoded, statusErr = json.Marshal(contract.ProjectAssistantSourcesResponse{
-					ContractVersion: pa.ContractVersion,
-					Sources:         []contract.ProjectAssistantSourceStatus{wire},
-				})
+				var active int
+				if e.options.ActiveTurns != nil {
+					active, statusErr = e.options.ActiveTurns(r.Context())
+				}
+				if statusErr == nil {
+					encoded, statusErr = json.Marshal(contract.ProjectAssistantSourcesResponse{
+						ContractVersion: pa.ContractVersion,
+						ActiveTurns:     int64(active),
+						Sources:         []contract.ProjectAssistantSourceStatus{wire},
+					})
+				}
 			}
 		}
 		if statusErr != nil {

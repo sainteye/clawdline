@@ -1841,6 +1841,12 @@ export interface ProjectAssistantSourceStatus {
 }
 
 export interface ProjectAssistantSourcesResponse {
+  /**
+   * Count of Bot turns currently running or waiting for permission across main
+   * chats, groups, and background routines on this machine. Absent on older
+   * daemons.
+   */
+  active_turns?: number
   contract_version: string
   sources: ProjectAssistantSourceStatus[]
 }

@@ -149,3 +149,33 @@ func TestEnvelopePublicationFenceAndBinaryOutputs(t *testing.T) {
 		t.Fatalf("unexpected failure payload: %s (%v)", rec.Body.String(), err)
 	}
 }
+
+func TestStatusRouteIncludesActiveTurnsCount(t *testing.T) {
+	env := NewEnvelope(EnvelopeOptions{
+		MachineID: "m1",
+		Status: func(context.Context) (pa.SourceStatus, error) {
+			return pa.SourceStatus{MachineID: "m1", State: pa.SourceOnline, Fresh: true, Readable: true, Access: pa.Interactive}, nil
+		},
+		WireSourceStatus: func(s pa.SourceStatus) (contract.ProjectAssistantSourceStatus, error) {
+			return contract.ProjectAssistantSourceStatus{MachineID: s.MachineID, Access: contract.ProjectAssistantAccessInteractive, State: contract.ProjectAssistantSourceStateOnline}, nil
+		},
+		ActiveTurns: func(context.Context) (int, error) {
+			return 2, nil
+		},
+		Handle: func(w http.ResponseWriter, r *http.Request) (any, error) {
+			return map[string]bool{"ok": true}, nil
+		},
+	})
+	rec := httptest.NewRecorder()
+	env.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/project-assistants/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status route: %d %s", rec.Code, rec.Body.String())
+	}
+	var got contract.ProjectAssistantSourcesResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode status: %v (%s)", err, rec.Body.String())
+	}
+	if got.ActiveTurns != 2 {
+		t.Fatalf("active_turns = %d, want 2 (body=%s)", got.ActiveTurns, rec.Body.String())
+	}
+}

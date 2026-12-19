@@ -61,23 +61,33 @@ final class NextConfig {
 
     private init() { load() }
 
-    /// Read the file again. Every key falls back to its default when the file,
-    /// or the key, is missing or unreadable — a missing config must still launch.
-    func load() {
+    /// Read the file again. Missing files apply defaults; transient read or
+    /// parse errors record `problem` and preserve the last known valid
+    /// settings so a momentary I/O glitch never silently flips
+    /// `keepRunningInBackground` to false.
+    @discardableResult
+    func load() -> Bool {
+        problem = nil
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            hotKey = Self.defaultHotKey
+            hotKeyIsDefault = true
+            scopeApp = "com.googlecode.iterm2"
+            mascot = "clawd"
+            notch = true
+            keepRunningInBackground = false
+            return true
+        }
+        guard let data = try? Data(contentsOf: fileURL),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            problem = "\(fileURL.path) is not a readable JSON object; keeping last valid settings"
+            return false
+        }
         hotKey = Self.defaultHotKey
         hotKeyIsDefault = true
         scopeApp = "com.googlecode.iterm2"
         mascot = "clawd"
         notch = true
         keepRunningInBackground = false
-        problem = nil
-
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        guard let data = try? Data(contentsOf: fileURL),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            problem = "\(fileURL.path) is not a JSON object; using defaults"
-            return
-        }
         if let v = obj["hotkey"] as? String {
             hotKey = v.trimmingCharacters(in: .whitespaces)
             hotKeyIsDefault = false
@@ -86,6 +96,7 @@ final class NextConfig {
         if let v = obj["mascot"] as? String, !v.isEmpty { mascot = v }
         if let v = obj["notch"] as? Bool { notch = v }
         if let v = obj["keep_running_in_background"] as? Bool { keepRunningInBackground = v }
+        return true
     }
 
     /// Save the chosen mascot to config.json atomically, preserving existing keys.

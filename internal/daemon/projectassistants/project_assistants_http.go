@@ -25,6 +25,7 @@ type projectAssistantHTTPOptions struct {
 	HookUnavailable bool
 	MachineID       string
 	Status          func(context.Context) (pa.SourceStatus, error)
+	ActiveTurns     func(context.Context) (int, error)
 	ProjectLabels   func(projectIDs []string) map[string]string
 	// Attachments keeps the pictures sent to Bots.
 	Attachments   projectassistantstore.Attachments
@@ -59,6 +60,7 @@ func (h *projectAssistantHTTP) envelope() *pahttp.Envelope {
 		MarkRefusal:       httptransport.MarkRefusal,
 		BeforeViewPublish: h.options.BeforeViewPublish,
 		WireSourceStatus:  paWireSourceStatus,
+		ActiveTurns:       h.options.ActiveTurns,
 		RosterEvents:      h.rosterEvents,
 		Handle: func(w http.ResponseWriter, r *http.Request) (any, error) {
 			payload, err := h.handle(w, r)

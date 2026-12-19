@@ -659,6 +659,13 @@ func (s *botHTTP) projectAssistantsRoute(w http.ResponseWriter, r *http.Request)
 		Status: func(ctx context.Context) (pa.SourceStatus, error) {
 			a, err := s.hostRuntime().projectAssistantAuthority(ctx, pa.BotKey{MachineID: i.MachineID}, false)
 			return a.Source, err
+		},
+		ActiveTurns: func(ctx context.Context) (int, error) {
+			if s.Store == nil {
+				return 0, nil
+			}
+			turns, err := projectassistantstore.New(s.Store.ProjectAssistantReader()).ActiveRestartTurns(ctx)
+			return len(turns), err
 		}}).ServeHTTP(w, r)
 }
 

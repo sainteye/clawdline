@@ -233,3 +233,41 @@ func TestBootGuardRollbackWinsOverLateCandidateHealth(t *testing.T) {
 		t.Fatalf("late health overrode recovery: %+v current=%s", got, f.current())
 	}
 }
+
+func TestRestartServiceKickstartsDormantAppBoundPlistAfterBootstrap(t *testing.T) {
+	f := newFixture(t, "v0.10.0")
+	l := f.env.Layout
+	if err := os.WriteFile(filepath.Join(l.ReleaseDir("v0.10.0"), install.DaemonBinary), []byte("daemon"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(f.env.StateDir, "service.plist")
+	if err := os.WriteFile(file, []byte(install.LaunchdPlist("com.example.test", install.ServiceSpec{Exec: l.ServiceBin, Port: 17890, Autostart: false})), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, running := false, false
+	var calls []string
+	f.env.Run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		switch args[0] {
+		case "print":
+			if !loaded {
+				return nil, errors.New("Could not find service")
+			}
+		case "bootstrap":
+			loaded = true
+		case "kickstart":
+			if !loaded {
+				return nil, errors.New("Could not find service")
+			}
+			running = true
+		}
+		return nil, nil
+	}
+	svc := install.ServiceFile{Supervisor: "launchd", Name: "com.example.test", Domain: "gui/501", File: file}
+	if err := f.env.restartService(context.Background(), svc); err != nil {
+		t.Fatalf("restartService failed: %v (calls=%v)", err, calls)
+	}
+	if !loaded || !running {
+		t.Fatalf("loaded=%v running=%v, want both true (calls=%v)", loaded, running, calls)
+	}
+}

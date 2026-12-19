@@ -72,6 +72,8 @@ struct ShellCopy {
         count == 1 ? word("quitActiveTasksTitleOne") : word("quitActiveTasksTitleMany", [String(count)])
     }
     var quitActiveTasksBody: String { word("quitActiveTasksBody") }
+    var quitUncertainTitle: String { word("quitUncertainTitle") }
+    var quitUncertainBody: String { word("quitUncertainBody") }
     var quitStopAndQuit: String { word("quitStopAndQuit") }
     var menuNoTarget: String { word("menuNoTarget") }
 

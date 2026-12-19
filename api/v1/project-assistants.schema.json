@@ -1982,6 +1982,11 @@
         "contract_version": {
           "type": "string"
         },
+        "active_turns": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Count of Bot turns currently running or waiting for permission across main chats, groups, and background routines on this machine. Absent on older daemons."
+        },
         "sources": {
           "type": "array",
           "items": {

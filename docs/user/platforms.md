@@ -19,10 +19,15 @@ Linux was measured on a headless Ubuntu 24.04 server, and the installer and upda
 
 ## macOS: the service and the app
 
-The installer runs the daemon as a LaunchAgent, so it starts at login whether or not the app is
-open, and puts **Clawdline Next.app** in `~/Applications`. The app then shows that service's
-console and does not start a daemon of its own; its **Start at login** item turns the LaunchAgent's
-start-at-login on and off. Quitting the app leaves the service running.
+The installer installs the daemon as a LaunchAgent at a fixed service executable path and puts
+**Clawdline Next.app** in `~/Applications` (on Apple silicon; an Intel Mac gets the service and
+console without the app). With the desktop app installed, the LaunchAgent follows the app's
+lifecycle by default: launching the app starts the service if stopped, closing the window leaves
+the menu bar app running, and quitting the app stops the LaunchAgent along with upcoming schedules
+and active Bot turns (existing standalone terminal Sessions are not affected). Turn on
+**Keep background service running after quitting** in Settings if you want the service to keep
+running after quitting the app; headless and `--no-app` installs keep the always-on LaunchAgent
+behavior.
 
 The app is signed ad hoc, not notarized: the installer downloads it with `curl`, which macOS does
 not quarantine, so it opens without a Gatekeeper prompt. It needs macOS 13 or newer; the release

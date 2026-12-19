@@ -10,6 +10,7 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
+	"github.com/sainteye/clawdline/internal/domain/schedule"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
 
@@ -130,5 +131,35 @@ func TestACloudWithoutThePurposeIsNotAskedAgainWithoutIt(t *testing.T) {
 	if status, body := f.book.BindWebhook(context.Background(), other, "swh_"+strings.Repeat("r", 26), second, nil, nil, "test"); status != 503 ||
 		!strings.Contains(string(body), "cloud_upgrade_required") || len(a.plain) != 0 {
 		t.Fatalf("an unwired investigation activation answered %d %s, plain %v", status, body, a.plain)
+	}
+}
+
+type stubActiveRunsStore struct {
+	Store
+	runs []schedule.RunRecord
+}
+
+func (s stubActiveRunsStore) ScheduleRuns(context.Context, string) ([]schedule.RunRecord, error) {
+	return s.runs, nil
+}
+
+func TestActiveRunCountCoversConcurrentAndDeletedSchedules(t *testing.T) {
+	now := time.Now()
+	book := &ScheduleBook{
+		Store: stubActiveRunsStore{
+			runs: []schedule.RunRecord{
+				{ScheduleID: "sched-1", TaskID: "t-newer-done", State: "success", Created: now.Add(-1 * time.Minute)},
+				{ScheduleID: "sched-1", TaskID: "t-older-active", State: "briefed", Created: now.Add(-2 * time.Minute)},
+				{ScheduleID: "deleted-schedule", TaskID: "t-deleted-active", State: "queued", Created: now},
+				{ScheduleID: "sched-2", TaskID: "t-cancelled", State: "cancelled", Created: now},
+			},
+		},
+	}
+	got, err := book.ActiveRunCount(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 2 {
+		t.Fatalf("ActiveRunCount = %d, want 2 (older concurrent active + deleted schedule active)", got)
 	}
 }

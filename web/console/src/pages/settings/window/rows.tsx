@@ -1,6 +1,6 @@
 import type { SettingsSnapshot } from "@clawdline/contract"
 import { CATALOG_TAGS, catalogWord } from "../../../catalog.js"
-import type { ShellState } from "./bridge.js"
+import { shellHasBackgroundService, type ShellState } from "./bridge.js"
 import { COMPACT_MAX, COMPACT_MIN, compactWindowText, compactWindowValue } from "./compact.js"
 import { MemoField, PopUp, Row, Switch } from "./controls.js"
 import { ASSISTANT_LABEL, W, fill } from "./copy.js"
@@ -113,6 +113,7 @@ export function notchRow(c: RowContext, first = false) {
 }
 
 export function keepRunningInBackgroundRow(c: RowContext, first = false) {
+  if (!shellHasBackgroundService()) return null
   return <>
         <Row label={W.settingsKeepRunningInBackground} hint={W.settingsKeepRunningInBackgroundHint} first={first}>
           <Switch

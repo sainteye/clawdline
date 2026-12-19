@@ -148,7 +148,7 @@ declare global {
   interface Window {
     __clawdlineShell?: {
       /** The console settings page's shell-only block, set before its first script runs. */
-      settings?: { words?: Record<string, string>; mascots?: string[]; dictation?: ShellDictation }
+      settings?: { words?: Record<string, string>; mascots?: string[]; dictation?: ShellDictation; serviceMode?: boolean }
       /** A shell that is not macOS puts its transport here. */
       post?: Post
       /** Set by a shell that opened the settings window. */
@@ -156,6 +156,11 @@ declare global {
     }
     webkit?: { messageHandlers?: Record<string, { postMessage: (body: unknown) => void } | undefined> }
   }
+}
+
+/** True only inside the desktop shell running in LaunchAgent service mode. */
+export function shellHasBackgroundService(): boolean {
+  return typeof window !== "undefined" && window.__clawdlineShell?.settings?.serviceMode === true
 }
 
 function post(): Post | null {

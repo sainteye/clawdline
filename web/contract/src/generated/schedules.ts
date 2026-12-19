@@ -24,6 +24,12 @@ export interface ScheduleLastRun {
 }
 
 export interface ScheduleList {
+  /**
+   * Count of distinct non-terminal scheduled runs currently active on this machine,
+   * including concurrent forced runs and runs whose schedule definition was later
+   * deleted. Absent on older daemons.
+   */
+  active_runs?: number
   at: number
   schedules: ScheduleRow[]
 }

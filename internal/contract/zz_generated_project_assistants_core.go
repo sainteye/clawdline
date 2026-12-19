@@ -1678,6 +1678,9 @@ type ProjectAssistantSourceStatus struct {
 }
 
 type ProjectAssistantSourcesResponse struct {
+	// Count of Bot turns currently running or waiting for permission across main
+	// chats, groups, and background routines on this machine. Absent on older daemons.
+	ActiveTurns     int64                          `json:"active_turns,omitempty"`
 	ContractVersion string                         `json:"contract_version"`
 	Sources         []ProjectAssistantSourceStatus `json:"sources"`
 }
