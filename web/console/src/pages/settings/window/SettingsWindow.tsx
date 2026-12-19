@@ -58,7 +58,7 @@ import { RemotePairingBlock } from "../RemotePairingBlock.js"
 import { WorkflowSettingsBlock } from "../WorkflowSettingsBlock.js"
 import { DispatchPolicyPane } from "./DispatchPolicyPane.js"
 import {
-  agentLanguageRows, autoNameRow, botsRow, compactWindowRow, mascotRow, notchRow, orchestratorCloseRow, orchestratorEnabledRow,
+  agentLanguageRows, autoNameRow, botsRow, compactWindowRow, keepRunningInBackgroundRow, mascotRow, notchRow, orchestratorCloseRow, orchestratorEnabledRow,
   orchestratorMaxRow, orchestratorNotifyRow, orchestratorPermissionRow, partPane, terminalRow, type RowContext, type SettingsPart,
 } from "./rows.js"
 import { ControlIcon } from "../../../ui/ControlIcon.js"
@@ -237,7 +237,7 @@ export function SettingsWindow({ embedded = false, pane, part, hideNavigation = 
         return next
       })
       ask({ kind: "changed" })
-      if (embedded && ("notch" in keys || "mascot" in keys)) askShell("changed")
+      if (embedded && ("notch" in keys || "mascot" in keys || "keep_running_in_background" in keys)) askShell("changed")
       return answer
     } catch (error) {
       setDraft((prior) => {
@@ -492,7 +492,7 @@ export function SettingsWindow({ embedded = false, pane, part, hideNavigation = 
               onPick={value => void change({ antigravity_default_model: value })} />
           </Row></>}
           {autoNameRow(rows)}
-          {notchRow(rows)}
+          {notchRow(rows)}{keepRunningInBackgroundRow(rows)}
         </div>
       </>
     )

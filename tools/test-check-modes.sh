@@ -9,7 +9,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir -p "$scratch/repo/tools" "$scratch/repo/web/console/tools" "$scratch/bin"
 cp tools/check.sh tools/check-plan.mjs tools/check-scope.mjs tools/check-profile.mjs tools/console-tests.mjs "$scratch/repo/tools/"
-for name in check-legacy-css.sh check-machine-words.sh check-shell-expansions.sh check-private.sh test-notify-release-success.sh test-heavy-linux-cache.sh test-linux-dev-build.sh test-machine-words-changes.sh test-heavy-handoff.sh test-check-modes.sh test-check-go-cache-trim.sh test-staged-app-watcher.sh test-rounded-brand-mascot.sh test-shell-language.sh test-shell-pairing-permission.sh; do
+for name in check-legacy-css.sh check-machine-words.sh check-shell-expansions.sh check-private.sh test-notify-release-success.sh test-heavy-linux-cache.sh test-linux-dev-build.sh test-machine-words-changes.sh test-heavy-handoff.sh test-check-modes.sh test-check-go-cache-trim.sh test-staged-app-watcher.sh test-service-mode.sh test-rounded-brand-mascot.sh test-shell-language.sh test-shell-pairing-permission.sh; do
   printf '#!/bin/sh\nprintf "%%s\\n" "%s" >> "$CALLS"\n' "$name" > "$scratch/repo/tools/$name"
   chmod +x "$scratch/repo/tools/$name"
 done

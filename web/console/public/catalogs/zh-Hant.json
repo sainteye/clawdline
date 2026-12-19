@@ -13822,6 +13822,8 @@
   "settings.settingsITermNative": "iTerm2（原生分頁）",
   "settings.settingsITermScan": "讀取 iTerm2 分頁",
   "settings.settingsITermScanHint": "關閉後不再列出 iTerm2 分頁、讀畫面或輸入；開 tmux 檢視分頁和「顯示」仍各送一個 Apple Event。下次讀取生效。",
+  "settings.settingsKeepRunningInBackground": "關閉 App 後保持背景常駐",
+  "settings.settingsKeepRunningInBackgroundHint": "預設關閉：結束 Clawdline 時會一併停止背景服務與所有定期任務和 Bot。開啟後，即使結束 App，背景服務與定期任務仍會繼續執行。",
   "settings.settingsLanguage": "語言",
   "settings.settingsNewestFirst": "最新的在最上面",
   "settings.settingsNotch": "住在瀏海裡",

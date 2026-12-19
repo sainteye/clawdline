@@ -131,6 +131,11 @@ type SettingsRequest struct {
 	// integration is enabled.
 	ItermScan *bool `json:"iterm_scan"`
 
+	// Whether the background service stays running after quitting the desktop app. Off
+	// by default: quitting the desktop app stops the background service and its
+	// scheduled tasks.
+	KeepRunningInBackground *bool `json:"keep_running_in_background"`
+
 	// Existing agent and Board authoring language and voice auto fallback.
 	Language *string `json:"language"`
 
@@ -413,6 +418,11 @@ type SettingsSnapshot struct {
 	// listing and screen sampling stop; requested actions are allowed only while
 	// integration is enabled.
 	ItermScan *bool `json:"iterm_scan"`
+
+	// Whether the background service stays running after quitting the desktop app. Off
+	// by default: quitting the desktop app stops the background service and its
+	// scheduled tasks.
+	KeepRunningInBackground *bool `json:"keep_running_in_background"`
 
 	// Existing agent and Board authoring language and voice auto fallback. Its stored
 	// value and behavior are preserved independently of product language.

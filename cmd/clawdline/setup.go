@@ -402,7 +402,7 @@ func runSetup(h setupHost, o setupOptions) int {
 		if !isGUI {
 			fmt.Fprintf(h.out, cliCopy("setup", "no_desktop", "no desktop login session (launchctl print gui/%d failed): the service goes into %s and runs while this user is logged in\n"), h.uid, domain)
 		}
-		if err := installLaunchAgent(h, unitFile, sf.Name, domain, spec); err != nil {
+		if err := installLaunchAgent(h, unitFile, sf.Name, domain, install.WithDesktopAutostart(spec, place.stateDir, o.noAutostart, o.headless, isGUI, o.noApp)); err != nil {
 			return setupRefuse(h, err)
 		}
 	} else {

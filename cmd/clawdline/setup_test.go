@@ -462,3 +462,32 @@ func TestThePathHintNamesTheShellsProfile(t *testing.T) {
 		t.Errorf("bash on macOS reads ~/.bash_profile: %s", got)
 	}
 }
+
+func TestSetupLaunchdAutostartFollowsDesktopBackgroundPreference(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "clawdline-next")
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := install.ServiceSpec{Autostart: true}
+	if install.WithDesktopAutostart(base, state, false, false, true, false).Autostart {
+		t.Fatal("macOS desktop default should not enable background LaunchAgent autostart")
+	}
+	if !install.WithDesktopAutostart(base, state, false, true, true, false).Autostart {
+		t.Fatal("headless install should keep LaunchAgent autostart enabled")
+	}
+	if !install.WithDesktopAutostart(base, state, false, false, true, true).Autostart {
+		t.Fatal("--no-app install should keep LaunchAgent autostart enabled")
+	}
+	if !install.WithDesktopAutostart(base, state, false, false, false, false).Autostart {
+		t.Fatal("non-GUI launchd session should keep LaunchAgent autostart enabled")
+	}
+	if err := os.WriteFile(filepath.Join(state, "config.json"), []byte(`{"keep_running_in_background":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !install.WithDesktopAutostart(base, state, false, false, true, false).Autostart {
+		t.Fatal("explicit keep_running_in_background=true should enable LaunchAgent autostart")
+	}
+	if install.WithDesktopAutostart(base, state, true, false, true, false).Autostart {
+		t.Fatal("--no-autostart must still turn off LaunchAgent autostart")
+	}
+}

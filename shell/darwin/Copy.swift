@@ -65,6 +65,14 @@ struct ShellCopy {
     var pairUnavailable: String { word("pairUnavailable") }
     var menuReload: String { word("menuReload") }
     var menuQuit: String { word("menuQuit") }
+    var menuQuitKeepRunning: String { word("menuQuitKeepRunning") }
+    var menuBackgroundStatusRunning: String { word("menuBackgroundStatusRunning") }
+    var menuBackgroundStatusFollowsApp: String { word("menuBackgroundStatusFollowsApp") }
+    func quitActiveTasksTitle(_ count: Int) -> String {
+        count == 1 ? word("quitActiveTasksTitleOne") : word("quitActiveTasksTitleMany", [String(count)])
+    }
+    var quitActiveTasksBody: String { word("quitActiveTasksBody") }
+    var quitStopAndQuit: String { word("quitStopAndQuit") }
     var menuNoTarget: String { word("menuNoTarget") }
 
     func dictationStatus(_ status: DictationEngine.Status) -> String {

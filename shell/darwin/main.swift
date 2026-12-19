@@ -262,6 +262,13 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     /// Windows that close on the way out were not put away by the person, so
     /// they must not count as having seen the introduction.
     private var terminating = false
+    /// Set when quitting via SIGTERM so logout/system shutdown is never
+    /// blocked by a confirmation modal.
+    private var quitFromSIGTERM = false
+    /// Set once the quit guard has been satisfied for this termination cycle.
+    private var quitConfirmed = false
+    /// Prevents concurrent quit-guard checks if ⌘Q is pressed repeatedly.
+    private var checkingQuitGuard = false
     private var launchActivationPassed = false
     private static let launchActivationWindow: TimeInterval = 5
 
@@ -314,6 +321,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         applyConfiguredHotKey(alertOnFailure: true)
 
         termination = quitOnSIGTERM { [weak self] in
+            self?.quitFromSIGTERM = true
             self?.terminating = true
             NSApp.terminate(nil)
         }
@@ -426,36 +434,101 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        terminating = true
-        return .terminateNow
+        if UpdateRestartState.active || quitFromSIGTERM || quitConfirmed {
+            terminating = true
+            return .terminateNow
+        }
+        // In service mode with explicit background opt-in, quitting only closes
+        // the desktop shell and leaves the LaunchAgent and its tasks running.
+        if serviceMode != nil && NextConfig.shared.keepRunningInBackground {
+            terminating = true
+            return .terminateNow
+        }
+        if checkingQuitGuard {
+            return .terminateLater
+        }
+        checkingQuitGuard = true
+        QuitGuard.checkActiveWork(base: home, token: LocalToken.read()) { [weak self] work in
+            guard let self else {
+                NSApp.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            self.checkingQuitGuard = false
+            guard work.total > 0 else {
+                self.terminating = true
+                self.quitConfirmed = true
+                NSApp.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = L.t.quitActiveTasksTitle(work.total)
+            alert.informativeText = L.t.quitActiveTasksBody
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: L.t.quitStopAndQuit)
+            alert.addButton(withTitle: L.t.dialogCancel)
+            let proceed = alert.runModal() == .alertFirstButtonReturn
+            if proceed {
+                self.terminating = true
+                self.quitConfirmed = true
+            }
+            NSApp.reply(toApplicationShouldTerminate: proceed)
+        }
+        return .terminateLater
     }
 
-    // The daemon this shell started is this shell's to stop, and it is waited
-    // for. A quit that returns first races the next launch: `quit` and then
-    // `open` start a new daemon while the old one is still shutting down,
-    // and the new one finds the port held. Only that one daemon, by its
-    // pid — Daemon.swift says why none other.
+    // Stop the daemon that belongs to this app's lifecycle and wait for it to
+    // exit. A quit that returns first races the next launch: `quit` and then
+    // `open` start a new daemon while the old one is still shutting down, and
+    // the new one finds the port held. During a staged app update restart, or
+    // when the person opted into keep_running_in_background, the LaunchAgent
+    // stays running.
     func applicationWillTerminate(_ note: Notification) {
         ArtifactBrowser.clearExports()
         pairing.stop()
         ComputerOverlay.shared.stop()
+        if UpdateRestartState.active {
+            shellLog("quit: preserving daemon for staged app update")
+            return
+        }
+        if let service = serviceMode {
+            if NextConfig.shared.keepRunningInBackground {
+                shellLog("quit: keep_running_in_background is on; leaving \(service.name) running")
+            } else {
+                shellLog("quit: service \(service.stopService())")
+            }
+            return
+        }
         shellLog("quit: daemon \(daemon.stop())")
     }
 
-    /// Start the daemon that ships inside this bundle.
-    ///
-    /// The one in the bundle, never whichever is on PATH: a shell that talks to
-    /// a different build than it was made with is a bug nobody can reproduce.
-    /// If something already holds the port, the bundled one fails to bind and
-    /// exits, and the one already there is what the window shows — a second
-    /// daemon over the same state directory would be two writers. It binds
-    /// before it does anything else, names the holder in daemon.log, and exits
-    /// with `BundledDaemon.exitPortHeld`.
+    private func syncServiceLaunchdPlist(_ service: ServiceMode) {
+        let keep = NextConfig.shared.keepRunningInBackground
+        let login = SMAppService.mainApp.status == .enabled
+        do {
+            if try service.syncPlist(keepRunningInBackground: keep, launchAtLogin: login) {
+                shellLog("service mode: synced \(service.name) plist (keep_running_in_background=\(keep) launch_at_login=\(login))")
+            }
+        } catch {
+            shellLog("service mode: could not sync \(service.name) plist: \(error.localizedDescription)")
+        }
+    }
+
+    /// Start the daemon that ships inside this bundle, or ensure the LaunchAgent
+    /// service is running in service mode.
     func startBundledDaemon() {
-        // In service mode the daemon is the LaunchAgent's; this shell only
-        // shows it (ServiceMode.swift).
+        // In service mode the daemon runs through the LaunchAgent at the fixed
+        // service executable path so macOS privacy attribution and the updater
+        // keep one identity (ServiceMode.swift). Sync its plist with the
+        // current background preference and start it if a previous quit stopped
+        // it.
         if let service = serviceMode {
-            shellLog("service mode: \(service.name) serves port \(service.port); the bundled daemon is not started")
+            syncServiceLaunchdPlist(service)
+            shellLog("service mode: \(service.name) serves port \(service.port); ensuring service is running")
+            DispatchQueue.global(qos: .userInitiated).async {
+                let outcome = service.ensureRunning()
+                shellLog("service mode: ensureRunning -> \(outcome)")
+            }
             return
         }
         guard let dir = Bundle.main.executableURL?.deletingLastPathComponent() else { return }
@@ -858,6 +931,8 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     // MARK: - Status item
 
     private static let loginTag = 100
+    private static let backgroundStatusTag = 101
+    private static let quitTag = 102
     private static let mascotTag = 200
 
     private func buildStatusItem() {
@@ -1038,8 +1113,26 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
 
         menu.addItem(.separator())
 
-        menu.addItem(NSMenuItem(title: L.t.menuQuit, action: #selector(NSApplication.terminate(_:)),
-                                keyEquivalent: "q"))
+        if serviceMode != nil {
+            let status = NSMenuItem(
+                title: NextConfig.shared.keepRunningInBackground
+                    ? L.t.menuBackgroundStatusRunning
+                    : L.t.menuBackgroundStatusFollowsApp,
+                action: nil,
+                keyEquivalent: "")
+            status.tag = Self.backgroundStatusTag
+            status.isEnabled = false
+            menu.addItem(status)
+        }
+
+        let quitItem = NSMenuItem(
+            title: (serviceMode != nil && NextConfig.shared.keepRunningInBackground)
+                ? L.t.menuQuitKeepRunning
+                : L.t.menuQuit,
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q")
+        quitItem.tag = Self.quitTag
+        menu.addItem(quitItem)
         return menu
     }
 
@@ -1152,35 +1245,40 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     /// Registering changes the person's login items; nothing here does it on
     /// its own.
     @objc private func toggleLogin() {
-        var failed = false
-        if let service = serviceMode {
-            do {
-                try service.setRunsAtLoad(!service.runsAtLoad)
-                shellLog("login item: \(service.name) RunAtLoad now \(service.runsAtLoad ? "on" : "off")")
-            } catch {
-                failed = true
+        let svc = SMAppService.mainApp
+        let wasEnabled = svc.status == .enabled || (NextConfig.shared.keepRunningInBackground && (serviceMode?.runsAtLoad ?? false))
+        let targetOn = !wasEnabled
+        var appFailed = false
+        do {
+            if targetOn {
+                try svc.register()
+            } else if svc.status == .enabled {
+                try svc.unregister()
+            }
+            shellLog("login item: app service now \(svc.status == .enabled ? "on" : "off")")
+        } catch {
+            appFailed = true
+            shellLog("login item: app service update failed: \(error.localizedDescription)")
+            if serviceMode == nil || !NextConfig.shared.keepRunningInBackground {
                 let a = NSAlert()
                 a.messageText = L.t.loginFailed
                 a.informativeText = error.localizedDescription
                 a.runModal()
             }
         }
-        let svc = SMAppService.mainApp
-        do {
-            if svc.status == .enabled {
-                try svc.unregister()
-            } else {
-                try svc.register()
-            }
-            shellLog("login item: app service now \(svc.status == .enabled ? "on" : "off")")
-        } catch {
-            if serviceMode == nil || failed {
-                let a = NSAlert()
-                a.messageText = L.t.loginFailed
-                a.informativeText = error.localizedDescription
-                a.runModal()
-            } else {
-                shellLog("login item: app service register note: \(error.localizedDescription)")
+        if let service = serviceMode {
+            do {
+                try service.syncPlist(
+                    keepRunningInBackground: NextConfig.shared.keepRunningInBackground,
+                    launchAtLogin: targetOn)
+                shellLog("login item: \(service.name) RunAtLoad now \(service.runsAtLoad ? "on" : "off")")
+            } catch {
+                if appFailed || NextConfig.shared.keepRunningInBackground {
+                    let a = NSAlert()
+                    a.messageText = L.t.loginFailed
+                    a.informativeText = error.localizedDescription
+                    a.runModal()
+                }
             }
         }
         statusItem.menu = buildMenu()
@@ -1191,6 +1289,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         let config = NextConfig.shared
         config.load()
         if let problem = config.problem { shellLog("config: \(problem)") }
+        if let service = serviceMode { syncServiceLaunchdPlist(service) }
         installMainMenu()
         applyConfiguredHotKey(alertOnFailure: true)
         updateHotKeyScope()
@@ -1501,6 +1600,7 @@ extension Shell {
         let config = NextConfig.shared
         config.load()
         if let problem = config.problem { shellLog("config: \(problem)") }
+        if let service = serviceMode { syncServiceLaunchdPlist(service) }
         installMainMenu()
         applyConfiguredHotKey(alertOnFailure: false)
         updateHotKeyScope()
@@ -1605,8 +1705,19 @@ extension Shell: NSMenuDelegate {
             menu.item(at: 1)?.title = "\(L.t.menuReveal)   \(L.t.menuNoTarget)"
         }
         menu.item(withTag: Self.mascotTag)?.submenu = buildMascotMenu()
-        let loginOn = (serviceMode?.runsAtLoad ?? false) || (SMAppService.mainApp.status == .enabled)
+        let keep = NextConfig.shared.keepRunningInBackground
+        let loginOn = keep
+            ? ((serviceMode?.runsAtLoad ?? false) || (SMAppService.mainApp.status == .enabled))
+            : (SMAppService.mainApp.status == .enabled)
         menu.item(withTag: Self.loginTag)?.state = loginOn ? .on : .off
+        if serviceMode != nil {
+            menu.item(withTag: Self.backgroundStatusTag)?.title = keep
+                ? L.t.menuBackgroundStatusRunning
+                : L.t.menuBackgroundStatusFollowsApp
+            menu.item(withTag: Self.quitTag)?.title = keep
+                ? L.t.menuQuitKeepRunning
+                : L.t.menuQuit
+        }
     }
 }
 

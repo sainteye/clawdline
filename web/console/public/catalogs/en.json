@@ -13822,6 +13822,8 @@
   "settings.settingsITermNative": "iTerm2 (native tab)",
   "settings.settingsITermScan": "Read iTerm2 tabs",
   "settings.settingsITermScanHint": "Off: no more listing iTerm2 tabs, reading screens or typing. Opening a tmux viewer tab and Show still send one Apple Event each. Applies at the next reading.",
+  "settings.settingsKeepRunningInBackground": "Keep background service running after quitting",
+  "settings.settingsKeepRunningInBackgroundHint": "Off by default: quitting Clawdline stops the background service and all scheduled tasks and Bots. Turn on to keep the service and scheduled work running after quitting the app.",
   "settings.settingsLanguage": "Language",
   "settings.settingsNewestFirst": "Newest first",
   "settings.settingsNotch": "Live in the notch",

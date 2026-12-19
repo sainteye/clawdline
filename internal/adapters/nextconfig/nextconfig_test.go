@@ -290,3 +290,28 @@ func TestDefaultModelsUseTheLaunchPolicyName(t *testing.T) {
 		t.Fatalf("invalid effort = %q", got)
 	}
 }
+
+func TestKeepRunningInBackgroundDefaultsOffAndRoundTrips(t *testing.T) {
+	f := Open(filepath.Join(t.TempDir(), "clawdline-next"))
+	v, err := f.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.KeepRunningInBackground() {
+		t.Fatal("default keep_running_in_background = true, want false")
+	}
+	v, err = f.Set(map[string]any{"keep_running_in_background": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.KeepRunningInBackground() {
+		t.Fatal("saved keep_running_in_background = false, want true")
+	}
+	v, err = f.Set(map[string]any{"keep_running_in_background": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.KeepRunningInBackground() {
+		t.Fatal("reset keep_running_in_background = true, want false")
+	}
+}

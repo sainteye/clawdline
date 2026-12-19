@@ -24,7 +24,7 @@ const promptSuggestionSetting = "prompt_suggestions"
 // the shell's local-token route.
 var browserSettings = map[string]bool{
 	"language": true, "terminal": true,
-	"mascot": true, "notch": true, "voice_language": true,
+	"mascot": true, "notch": true, "keep_running_in_background": true, "voice_language": true,
 	"voice_polish": true, "voice_polish_assistant": true, "voice_polish_level": true,
 	"voice_vocabulary": true, "voice_vocabulary_projects": true,
 	"codex_auto_name": true, "auto_name_assistant": true, promptSuggestionSetting: true,

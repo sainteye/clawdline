@@ -130,6 +130,11 @@
           "nullable": true,
           "type": "boolean"
         },
+        "keep_running_in_background": {
+          "description": "Whether the background service stays running after quitting the desktop app. Off by default: quitting the desktop app stops the background service and its scheduled tasks.",
+          "nullable": true,
+          "type": "boolean"
+        },
         "y_fraction": {
           "description": "Where the bar's top sits, as a fraction of screen height.",
           "nullable": true,
@@ -433,6 +438,11 @@
         },
         "notch": {
           "description": "Whether a mascot lives in the notch.",
+          "nullable": true,
+          "type": "boolean"
+        },
+        "keep_running_in_background": {
+          "description": "Whether the background service stays running after quitting the desktop app. Off by default: quitting the desktop app stops the background service and its scheduled tasks.",
           "nullable": true,
           "type": "boolean"
         },

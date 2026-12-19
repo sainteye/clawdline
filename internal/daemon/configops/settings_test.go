@@ -460,3 +460,26 @@ func TestVoiceLanguageIsASettableKey(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepRunningInBackgroundSettingRoundTripsOnLocalAndBrowserRoutes(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "clawdline-next")
+	s := newFixture(t, dir)
+
+	rec, _, refusal := settingsCall(t, s, http.MethodPost, "application/json", `{"keep_running_in_background":true}`)
+	if rec.Code != http.StatusOK || refusal.Error != "" || !strings.Contains(rec.Body.String(), `"keep_running_in_background":true`) {
+		t.Fatalf("local write true: %d %s %s", rec.Code, refusal.Error, rec.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/settings/browser", strings.NewReader(`{"keep_running_in_background":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	brec := httptest.NewRecorder()
+	s.settingsRoute(brec, req)
+	if brec.Code != http.StatusOK || !strings.Contains(brec.Body.String(), `"keep_running_in_background":false`) {
+		t.Fatalf("browser write false: %d %s", brec.Code, brec.Body.String())
+	}
+
+	rec, _, refusal = settingsCall(t, s, http.MethodPost, "application/json", `{"keep_running_in_background":"yes"}`)
+	if rec.Code != http.StatusBadRequest || refusal.Error != "invalid_keep_running_in_background" {
+		t.Fatalf("invalid type: %d %s %s", rec.Code, refusal.Error, rec.Body.String())
+	}
+}

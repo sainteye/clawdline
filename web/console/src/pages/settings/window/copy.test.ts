@@ -85,3 +85,13 @@ test("iTerm2 consent distinguishes old daemons from an explicit default-off sett
   assert.equal(supportsITermIntegration({ iterm_integration: true }), true)
   assert.equal(reading(null, "iterm_integration"), false)
 })
+
+test("keep_running_in_background defaults off and carries en and zh-Hant copy", () => {
+  assert.equal(reading(null, "keep_running_in_background"), false)
+  assert.equal(reading({ keep_running_in_background: true } as never, "keep_running_in_background"), true)
+  for (const tag of ["en", "zh-Hant"] as const) {
+    const catalog = JSON.parse(readFileSync(new URL(`../../../../public/catalogs/${tag}.json`, import.meta.url), "utf8"))
+    assert.ok(typeof catalog["settings.settingsKeepRunningInBackground"] === "string" && catalog["settings.settingsKeepRunningInBackground"].length > 0, tag)
+    assert.ok(typeof catalog["settings.settingsKeepRunningInBackgroundHint"] === "string" && catalog["settings.settingsKeepRunningInBackgroundHint"].length > 0, tag)
+  }
+})

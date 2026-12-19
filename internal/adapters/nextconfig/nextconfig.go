@@ -142,6 +142,13 @@ func (v Values) ProjectAssistantsEnabled() bool {
 	return !ok || strings.TrimSpace(string(raw)) == "true"
 }
 
+// KeepRunningInBackground defaults to off: quitting the desktop app stops the
+// background daemon and its scheduled work unless the person opted in.
+func (v Values) KeepRunningInBackground() bool {
+	on, _ := v.Bool("keep_running_in_background")
+	return on
+}
+
 // DispatchPermission follows the existing machine preference; absent means full.
 func (v Values) DispatchPermission() string {
 	mode, _ := v.String("orchestrator_permission")
@@ -598,6 +605,7 @@ var Settables = []Settable{
 	{Name: "auto_name_assistant", Kind: "string", Choices: []string{"session", "claude", "codex", "antigravity", "auto"},
 		Refusal: "invalid_assistant", Because: "session, claude, codex, antigravity or auto"},
 	{Name: "notch", Kind: "bool"},
+	{Name: "keep_running_in_background", Kind: "bool"},
 	// The Swift app takes y_fraction strictly between 0.02 and 0.9; the bound
 	// here is inclusive, so it is stated a step inside on both sides.
 	{Name: "y_fraction", Kind: "number", Min: 0.021, Max: 0.899},

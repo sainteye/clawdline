@@ -112,6 +112,18 @@ export function notchRow(c: RowContext, first = false) {
   </>
 }
 
+export function keepRunningInBackgroundRow(c: RowContext, first = false) {
+  return <>
+        <Row label={W.settingsKeepRunningInBackground} hint={W.settingsKeepRunningInBackgroundHint} first={first}>
+          <Switch
+            label={W.settingsKeepRunningInBackground}
+            on={!!c.now("keep_running_in_background")}
+            onChange={c.flip("keep_running_in_background")}
+          />
+        </Row>
+  </>
+}
+
 export function orchestratorEnabledRow(c: RowContext, first = true) {
   return <>
         <Row label={W.settingsOrchestratorEnabled} hint={W.settingsOrchestratorEnabledHint} first={first}>
@@ -224,7 +236,7 @@ export function compactWindowRow(c: RowContext, first = false) {
 export function partPane(c: RowContext, which: SettingsPart) {
   switch (which) {
     case "appearance":
-      return <div className="sw-column">{mascotRow(c, true)}{notchRow(c)}</div>
+      return <div className="sw-column">{mascotRow(c, true)}{notchRow(c)}{keepRunningInBackgroundRow(c)}</div>
     case "session":
       return <div className="sw-column">{agentLanguageRows(c, true)}{autoNameRow(c)}</div>
     case "permissions":

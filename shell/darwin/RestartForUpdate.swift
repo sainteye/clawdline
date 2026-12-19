@@ -1,6 +1,13 @@
 import AppKit
 import Foundation
 
+/// Distinguishes a shell exit initiated to swap into a staged update bundle
+/// from a person quitting the app. During an update restart, the daemon stays
+/// alive to replace the bundle and relaunch the shell without a quit prompt.
+enum UpdateRestartState {
+    static var active = false
+}
+
 /// The page offers this only after the daemon has staged a newer app, and
 /// StagedAppWatcher calls it when nobody is using the app. The helper outlives
 /// this process, waits for the daemon to replace the bundle, then opens that
@@ -69,7 +76,10 @@ func restartForStagedUpdate(_ version: String, behind: Bool = false, console: Bo
     do {
         try helper.run()
         shellLog("update: app reopening after staged bundle replaces this one")
-        DispatchQueue.main.async { NSApp.terminate(nil) }
+        DispatchQueue.main.async {
+            UpdateRestartState.active = true
+            NSApp.terminate(nil)
+        }
         return true
     } catch {
         shellLog("update: could not start app reopen helper: \(error)")

@@ -188,6 +188,13 @@ export interface SettingsRequest {
   iterm_scan: boolean | null
 
   /**
+   * Whether the background service stays running after quitting the desktop app.
+   * Off by default: quitting the desktop app stops the background service and its
+   * scheduled tasks.
+   */
+  keep_running_in_background: boolean | null
+
+  /**
    * Existing agent and Board authoring language and voice auto fallback.
    */
   language: string | null
@@ -621,6 +628,13 @@ export interface SettingsSnapshot {
    * while integration is enabled.
    */
   iterm_scan: boolean | null
+
+  /**
+   * Whether the background service stays running after quitting the desktop app.
+   * Off by default: quitting the desktop app stops the background service and its
+   * scheduled tasks.
+   */
+  keep_running_in_background: boolean | null
 
   /**
    * Existing agent and Board authoring language and voice auto fallback. Its stored

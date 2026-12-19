@@ -20,6 +20,9 @@
 //              notch island.
 //   notch      true, as in the Swift app. False and the island is not created
 //              at all — no window, no bridge, no drawing.
+//   keep_running_in_background
+//              false by default. When false, quitting the app stops the
+//              LaunchAgent daemon and its scheduled tasks.
 import Foundation
 
 final class NextConfig {
@@ -34,6 +37,7 @@ final class NextConfig {
     private(set) var scopeApp = "com.googlecode.iterm2"
     private(set) var mascot = "clawd"
     private(set) var notch = true
+    private(set) var keepRunningInBackground = false
 
     /// Why the last load did not take the file at its word, or nil. Written to
     /// the log by whoever loaded; a config that is silently ignored looks
@@ -65,6 +69,7 @@ final class NextConfig {
         scopeApp = "com.googlecode.iterm2"
         mascot = "clawd"
         notch = true
+        keepRunningInBackground = false
         problem = nil
 
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
@@ -80,6 +85,7 @@ final class NextConfig {
         if let v = obj["scope_app"] as? String { scopeApp = v }
         if let v = obj["mascot"] as? String, !v.isEmpty { mascot = v }
         if let v = obj["notch"] as? Bool { notch = v }
+        if let v = obj["keep_running_in_background"] as? Bool { keepRunningInBackground = v }
     }
 
     /// Save the chosen mascot to config.json atomically, preserving existing keys.

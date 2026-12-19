@@ -26,6 +26,8 @@ export const DEFAULTS = {
   codex_auto_name: false,
   auto_name_assistant: "codex",
   notch: true,
+  /** Off by default: quitting the desktop app stops the background service and its scheduled tasks. */
+  keep_running_in_background: false,
   y_fraction: 0.3,
   width: 720,
   card_opacity: 0.55,

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 )
 
 // The per-user service `setup` installs: one systemd --user unit on Linux, one
@@ -166,4 +168,22 @@ func LaunchdPlist(label string, s ServiceSpec) string {
 	}
 	b.WriteString("</dict>\n</plist>\n")
 	return b.String()
+}
+
+// WithDesktopAutostart returns spec with Autostart adjusted for a macOS
+// LaunchAgent: desktop app installs default to RunAtLoad=false and
+// KeepAlive={Crashed:true} so quitting the app stops the daemon unless
+// keep_running_in_background is explicitly enabled in config.json.
+func WithDesktopAutostart(spec ServiceSpec, stateDir string, noAutostart, headless, isGUI, noApp bool) ServiceSpec {
+	if noAutostart {
+		spec.Autostart = false
+		return spec
+	}
+	if headless || !isGUI || noApp {
+		spec.Autostart = true
+		return spec
+	}
+	cfg, _ := nextconfig.Open(stateDir).Read()
+	spec.Autostart = cfg.KeepRunningInBackground()
+	return spec
 }
