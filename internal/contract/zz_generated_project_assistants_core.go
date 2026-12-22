@@ -770,9 +770,12 @@ type ProjectAssistantExtensionsResponse struct {
 }
 
 type ProjectAssistantFailure struct {
-	Code              ProjectAssistantErrorCode `json:"code"`
-	Field             string                    `json:"field"`
-	RetryAfterSeconds int64                     `json:"retry_after_seconds"`
+	Code ProjectAssistantErrorCode `json:"code"`
+
+	// Optional bounded, redacted provider error summary for display in Bot chat.
+	Detail            string `json:"detail,omitempty"`
+	Field             string `json:"field"`
+	RetryAfterSeconds int64  `json:"retry_after_seconds"`
 }
 
 type ProjectAssistantFallbackStep struct {

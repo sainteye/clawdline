@@ -2882,6 +2882,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.failure_detail_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 512,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxFailureDetailBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.fallback_agents",
     "Class": "buffer",
     "Unit": "rows",

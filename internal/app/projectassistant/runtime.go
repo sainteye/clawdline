@@ -645,7 +645,20 @@ func classifyTurnFailure(a *runtimeActor, latest pa.Turn, err error) (pa.TurnSta
 			Reason:  failure.Reason,
 			RPCCode: failure.RPCCode,
 			ResetAt: failure.ResetAt,
+			Detail:  failure.Detail,
 			Cause:   runtimeFailure(pa.ExecutionEffectUnknown, "prompt_service"),
+		}
+	}
+	if refusal, noEffect := promptRefusal(err); refusal != nil {
+		if state != pa.TurnUnknown {
+			return state, err
+		}
+		if zeroEffectProviderFailure(a, latest, err, noEffect) {
+			return pa.TurnFailed, err
+		}
+		return pa.TurnUnknown, &PromptRefusalFailure{
+			Detail: refusal.Detail,
+			Cause:  runtimeFailure(pa.ExecutionEffectUnknown, "prompt_refusal"),
 		}
 	}
 	var openNotStarted *OpenNotStarted

@@ -71,6 +71,7 @@ type clientTurnState struct {
 	// this answer, which is what a correlated Bot reply carries.
 	answerStart    int
 	toolSinceText  bool
+	toolObserved   bool
 	messageID      string
 	promptID       string
 	promptDeadline time.Time

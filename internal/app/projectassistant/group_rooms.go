@@ -282,7 +282,7 @@ func ProjectRoomMemberOutcome(room pa.RoomState, name string, t pa.Turn) pa.Room
 			out.FailureCode = t.Failure.Code
 		}
 		switch t.Failure.Field {
-		case "prompt_timeout", "prompt_stopped", "acp_eof", "prompt_result", "prompt_max_tokens", "prompt_max_turn_requests",
+		case "prompt_timeout", "prompt_stopped", "prompt_refusal", "acp_eof", "prompt_result", "prompt_max_tokens", "prompt_max_turn_requests",
 			"owned_cleanup", "owned_cleanup_timeout", "restart", "acknowledged":
 			out.FailureField = t.Failure.Field
 		default:

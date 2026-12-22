@@ -100,7 +100,7 @@ export function providerSetupFailure(field: string | undefined, w: Record<string
 
 export function botTurnReason(field:string|undefined,w:Record<string,string>,agent?:ProjectAssistantAgent,code?:string):string|undefined {
   const fields:Record<string,string>={
-    prompt_timeout:"failTimeout",prompt_stopped:"failStopped",acp_eof:"failConnection",
+    prompt_timeout:"failTimeout",prompt_stopped:"failStopped",prompt_refusal:"failRefusal",acp_eof:"failConnection",
     native_update:"failNativeUpdate",prompt_result:"failResponse",prompt_max_tokens:"failOutputLimit",prompt_max_turn_requests:"failStepLimit",
     owned_cleanup:"failCleanup",owned_cleanup_timeout:"failCleanupTimeout",connector_credential:"failConnectorCredential",restart:"failRestart",restart_confirmed:"failRestart",acknowledged:"failAcknowledged",
     provider_usage_limit:"failUsage",provider_out_of_credits:"failCredits",provider_rate_limited:"failRate",

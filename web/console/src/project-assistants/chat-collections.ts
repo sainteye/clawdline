@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
-import { failure } from "./client"
+import { errorCode, failure } from "./client"
 import { sameFence } from "./view-state"
 import type { ChatPermissionSummary } from "./chat-items"
 import { isMemoryProposal } from "./DecisionCard"
@@ -125,6 +125,16 @@ export async function readDetail(reader:ChatReader,held:CollectionRows,kind:"per
     return true
   }catch(e){
     if(!control.signal.aborted&&reader.valid()){
+      if(kind==="trace"&&errorCode(e)==="pa_cursor_expired"){
+        // Process traces are deleted as soon as a turn ends; drop the expired
+        // summary instead of stranding a permanently failing retry button.
+        const next=held.traceRows.current.filter(row=>row.detail_cursor!==reference)
+        if(next.length!==held.traceRows.current.length){
+          held.traceRows.current=next
+          held.setTraceSummaries(next)
+        }
+        return
+      }
       if(quiet&&kind==="permission")throw e
       if(!quiet)reader.readFailed(e)
     }

@@ -149,6 +149,7 @@
 | `bots.event_rows` | 256 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.exchange_excerpt_characters` | 1000 | `characters` | `coalesce` | `diagnostics, sender` | — |
 | `bots.extensions` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `bots.failure_detail_bytes` | 512 | `bytes` | `coalesce` | `diagnostics, sender` | — |
 | `bots.fallback_agents` | 3 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.feature_probe_bytes` | 65536 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.follow_up_chain` | 24 | `rows` | `refuse` | `diagnostics, sender` | — |

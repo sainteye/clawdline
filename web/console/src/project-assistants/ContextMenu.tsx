@@ -13,7 +13,7 @@ export type CompactBlock = "working" | "noSession" | "agent" | "readOnly" | null
  * and says why.
  */
 export function ContextMenu({usage, w, language, compactBlock, compacting, onCompact, onNewSession}: {
-  usage: ProjectAssistantContextUsage
+  usage?: ProjectAssistantContextUsage
   w: Words
   language?: string
   compactBlock: CompactBlock
@@ -34,6 +34,9 @@ export function ContextMenu({usage, w, language, compactBlock, compacting, onCom
     document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", keys)
     return () => {document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", keys)}
   }, [open])
+  if (!usage) {
+    return onNewSession ? <button type="button" className="pa-context-button" onClick={onNewSession}>{w.compactNewSession}</button> : null
+  }
   const reason = compacting ? w.compactRunning : compactBlock === "working" ? w.compactBusy : compactBlock === "noSession" ? w.compactNoSession
     : compactBlock === "agent" ? w.compactAgent : compactBlock === "readOnly" ? w.compactReadOnly : ""
   return <span className="pa-context-control">

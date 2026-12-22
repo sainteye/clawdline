@@ -54,7 +54,13 @@ func (c *Client) handleSessionUpdate(params json.RawMessage) error {
 	}
 	if p.Update.SessionUpdate == "tool_call" {
 		c.mu.Lock()
-		c.turn.segmentClosed, c.turn.toolSinceText = true, true
+		c.turn.segmentClosed, c.turn.toolSinceText, c.turn.toolObserved = true, true, true
+		c.mu.Unlock()
+		return c.traceUpdate(p.Update.nativeTraceUpdate)
+	}
+	if p.Update.SessionUpdate == "tool_call_update" {
+		c.mu.Lock()
+		c.turn.toolObserved = true
 		c.mu.Unlock()
 		return c.traceUpdate(p.Update.nativeTraceUpdate)
 	}

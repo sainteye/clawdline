@@ -63,11 +63,32 @@ func executionFailureField(cause error) string {
 			}
 		}
 		switch failure.Field {
-		case "acp_eof", "prompt_stopped", "prompt_result", "prompt_max_tokens", "prompt_max_turn_requests", "owned_cleanup":
+		case "acp_eof", "prompt_stopped", "prompt_refusal", "prompt_result", "prompt_max_tokens", "prompt_max_turn_requests", "owned_cleanup":
 			return failure.Field
 		}
 	}
 	return "execution"
+}
+
+// executionFailureDetail returns a bounded, redacted provider-facing error
+// message for display in the Bot chat, or empty when none was observed.
+func executionFailureDetail(cause error) string {
+	if cause == nil {
+		return ""
+	}
+	var refusal *PromptRefusalFailure
+	if errors.As(cause, &refusal) && refusal.Detail != "" {
+		return pa.SanitizeFailureDetail(refusal.Detail)
+	}
+	var provider *ProviderFailure
+	if errors.As(cause, &provider) && provider.Detail != "" {
+		return pa.SanitizeFailureDetail(provider.Detail)
+	}
+	var failure *pa.Failure
+	if errors.As(cause, &failure) && failure.Detail != "" {
+		return pa.SanitizeFailureDetail(failure.Detail)
+	}
+	return ""
 }
 
 // ProviderFailureReason describes an allowlisted native error category. It is
@@ -92,7 +113,11 @@ type ProviderFailure struct {
 	Reason  ProviderFailureReason
 	RPCCode int
 	ResetAt *time.Time
-	Cause   error
+	// Detail is a bounded, redacted provider error message for display to the
+	// person in Bot chat. It stays out of Error() so internal logs keep fixed
+	// diagnostic labels.
+	Detail string
+	Cause  error
 }
 
 func (f *ProviderFailure) Error() string { return f.Cause.Error() }
@@ -133,6 +158,19 @@ type PromptServiceFailure struct {
 func (f *PromptServiceFailure) Error() string { return f.Failure.Error() }
 func (f *PromptServiceFailure) Unwrap() error { return f.Failure }
 
+// PromptRefusalFailure is a model/safety refusal (stopReason == "refusal").
+// NoEffect reports that the adapter observed no tool call or session error
+// before the refusal; the runtime still checks host activity, steering and
+// cleanup before settling the turn as failed instead of unknown.
+type PromptRefusalFailure struct {
+	Detail   string
+	NoEffect bool
+	Cause    error
+}
+
+func (f *PromptRefusalFailure) Error() string { return f.Cause.Error() }
+func (f *PromptRefusalFailure) Unwrap() error { return f.Cause }
+
 func (f *ProviderFailure) LimitCode() pa.ErrorCode {
 	switch f.Reason {
 	case ProviderUsageExhausted, ProviderOutOfCredits:
@@ -160,6 +198,14 @@ func promptService(cause error) (*ProviderFailure, bool) {
 	var service *PromptServiceFailure
 	if errors.As(cause, &service) {
 		return service.Failure, service.NoOutput
+	}
+	return nil, false
+}
+
+func promptRefusal(cause error) (*PromptRefusalFailure, bool) {
+	var refusal *PromptRefusalFailure
+	if errors.As(cause, &refusal) {
+		return refusal, refusal.NoEffect
 	}
 	return nil, false
 }

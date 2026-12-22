@@ -42,6 +42,7 @@ test("an interrupted turn explains a known cause and preserves uncertainty",()=>
     assert.equal(botTurnOutcome({state:"unknown",failure_code:"pa_unsupported",failure_field:field},w),w.turnUnknownNext)
   }
   assert.equal(botTurnOutcome({state:"failed",failure_code:"execution_effect_unknown",failure_field:"acknowledged"},w),w.failAcknowledged)
+  assert.equal(botTurnOutcome({state:"failed",failure_code:"pa_unsupported",failure_field:"prompt_refusal"},{...w,failRefusal:"safety filter refused"}),"safety filter refused")
   assert.equal(botTurnOutcome({state:"failed",failure_code:"auth_required",failure_field:"connector_credential"},{...w,failConnectorCredential:"missing connector credential"}),"missing connector credential")
 })
 

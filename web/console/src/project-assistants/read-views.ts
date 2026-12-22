@@ -72,7 +72,7 @@ function message(m:W.ProjectAssistantMessage,scope:ReadScope) {
 }
 function turn(t:W.ProjectAssistantReadTurnSummary,scope:ReadScope,current?:W.ProjectAssistantFence) {
   // started_at arrived with API level 63; an older daemon omits it.
-  if(!t||!text(t.id)||!text(t.message_id)||!oneOf(t.state,states)||typeof t.failure_code!=="string"||t.failure_field!==undefined&&typeof t.failure_field!=="string"||t.started_at!==undefined&&typeof t.started_at!=="string")throw failure("pa_invalid")
+  if(!t||!text(t.id)||!text(t.message_id)||!oneOf(t.state,states)||typeof t.failure_code!=="string"||t.failure_field!==undefined&&typeof t.failure_field!=="string"||t.failure_detail!==undefined&&typeof t.failure_detail!=="string"||t.started_at!==undefined&&typeof t.started_at!=="string")throw failure("pa_invalid")
   own(t.fence,scope,current)
   if(t.queue_edit_id!==undefined&&(!text(t.queue_edit_id)||t.state!=="queued"))throw failure("pa_invalid")
   if(t.origin!==undefined&&typeof t.origin!=="string"||t.released_restart!==undefined&&typeof t.released_restart!=="boolean")throw failure("pa_invalid")
@@ -332,7 +332,7 @@ export function validateAttempts(attempts:W.ProjectAssistantAttemptFact[],scope:
   if(f.carry_after_seq!==undefined&&!integer(f.carry_after_seq))throw failure("pa_invalid")
  }
 }
-export function turnSummary(t:W.ProjectAssistantTurn):W.ProjectAssistantReadTurnSummary {return{steer_fallback:steerFallback(t)||undefined,id:t.id,fence:t.fence,message_id:t.message_id,state:t.state,failure_code:t.failure?.code??"",failure_field:t.failure?.field,started_at:t.started_at??"",queue_edit_id:t.queue_edit_id,attempts:t.attempts,...(t.origin?{origin:t.origin}:{}),...(t.released_restart?{released_restart:true}:{}),...(t.steering&&t.state==="queued"?{steering:true}:{})}}
+export function turnSummary(t:W.ProjectAssistantTurn):W.ProjectAssistantReadTurnSummary {return{steer_fallback:steerFallback(t)||undefined,id:t.id,fence:t.fence,message_id:t.message_id,state:t.state,failure_code:t.failure?.code??"",failure_field:t.failure?.field,...(t.failure?.detail?{failure_detail:t.failure.detail}:{}),started_at:t.started_at??"",queue_edit_id:t.queue_edit_id,attempts:t.attempts,...(t.origin?{origin:t.origin}:{}),...(t.released_restart?{released_restart:true}:{}),...(t.steering&&t.state==="queued"?{steering:true}:{})}}
 
 /** A Bot steers unless the person explicitly chose to queue follow-ups. */
 export function replyInputPreference(bot:Pick<W.ProjectAssistantBot,"reply_input">):"queue"|"steer" {

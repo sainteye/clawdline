@@ -44,11 +44,33 @@ func (r *Engine) NewSession(ctx context.Context, command pa.Command, expected in
 	if err != nil {
 		return pa.Receipt{}, err
 	}
+	pending, err := r.o.Repository.PendingTurns(ctx, a.key)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	var acknowledged []string
+	var events []pa.Event
+	queued := false
+	for _, t := range pending {
+		switch t.State {
+		case pa.TurnUnknown:
+			if chat.ActiveTurnID == t.ID {
+				chat.ActiveTurnID = ""
+			}
+			settled := t.AcknowledgeUnknown()
+			acknowledged = append(acknowledged, settled.ID)
+			events = append(events, pa.Event{Fence: settled.Fence, Kind: pa.TurnUpdated, Turn: &settled})
+		case pa.TurnQueued, pa.TurnAccepted:
+			queued = true
+		}
+	}
 	chat.SessionResetGeneration = chat.Generation
 	chat.SessionResetAfter = chat.LastMessageSeq
 	chat.ContextUsage = pa.ContextSample{}
 	receipt, err := mutateBot(ctx, r.o, bot, Mutation{
-		Command: command, Conversation: &chat, StartFreshSession: true, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: chat.ID},
+		Command: command, Conversation: &chat, AcknowledgeUnknown: acknowledged,
+		StartFreshSession: true, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: chat.ID},
+		Events: events,
 	})
 	if err != nil {
 		return pa.Receipt{}, err
@@ -60,6 +82,10 @@ func (r *Engine) NewSession(ctx context.Context, command pa.Command, expected in
 		if a.cancel != nil {
 			a.cancel()
 		}
+	}
+	if queued && len(acknowledged) > 0 {
+		r.setProject(a, bot.Project)
+		r.kickLocked(a)
 	}
 	return receipt, nil
 }

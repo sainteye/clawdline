@@ -709,6 +709,11 @@
     "Note": true
   },
   {
+    "Name": "bots.failure_detail_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.fallback_agents",
     "Known": true,
     "Note": true

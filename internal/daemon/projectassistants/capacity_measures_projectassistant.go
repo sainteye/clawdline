@@ -397,6 +397,7 @@ func (s *capacityHTTP) measures() map[string]func() capacity.Reading {
 		capacity.BotsInlineImageBytes:           pure,
 		capacity.BotsOwnedDescendants:           unobserved,
 		capacity.BotsReadViewCursorBytes:        pure,
+		capacity.BotsFailureDetailBytes:         pure,
 		capacity.BotsNameRunes:                  pure,
 		capacity.BotsGroupDescriptionRunes:      pure,
 		capacity.BotsInstructionBytes:           pure,

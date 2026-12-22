@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -186,11 +187,13 @@ func viewTurnProjection(value string) string {
 	// Keep mandatory snapshots bounded even if an old or imported failure has
 	// an arbitrary field. Only host diagnostic categories are public summaries.
 	field := "json_extract(" + value + ",'$.failure.field')"
-	detail := "CASE WHEN " + field + " IN ('prompt_timeout','prompt_stopped','acp_eof','prompt_result','prompt_max_tokens','prompt_max_turn_requests','owned_cleanup','owned_cleanup_timeout','restart','restart_confirmed','restart_resumed','routine_restart_interrupted','acknowledged','provider_usage_limit','provider_out_of_credits','provider_rate_limited','provider_overloaded','provider_signed_out','provider_model_missing') THEN " + field + " ELSE '' END"
+	detailField := "CASE WHEN " + field + " IN ('prompt_timeout','prompt_stopped','prompt_refusal','acp_eof','prompt_result','prompt_max_tokens','prompt_max_turn_requests','owned_cleanup','owned_cleanup_timeout','restart','restart_confirmed','restart_resumed','routine_restart_interrupted','acknowledged','provider_usage_limit','provider_out_of_credits','provider_rate_limited','provider_overloaded','provider_signed_out','provider_model_missing') THEN " + field + " ELSE '' END"
+	msg := "json_extract(" + value + ",'$.failure.detail')"
+	detailMsg := "CASE WHEN typeof(" + msg + ")='text' AND length(CAST(" + msg + " AS BLOB))<=" + strconv.Itoa(pa.MaxFailureDetailBytes) + " THEN " + msg + " ELSE '' END"
 	fallback := viewSteerFallbackProjection(value)
 	return `json_object('id',json_extract(` + value + `,'$.id'),'fence',json_extract(` + value + `,'$.fence'),
  'message_id',json_extract(` + value + `,'$.message_id'),'state',json_extract(` + value + `,'$.state'),
- 'attempts',json_extract(` + value + `,'$.attempts'),'failure',json_object('code',json_extract(` + value + `,'$.failure.code'),'field',` + detail + `),'started_at',json_extract(` + value + `,'$.started_at'),'queue_edit_id',json_extract(` + value + `,'$.queue_edit_id'),
+ 'attempts',json_extract(` + value + `,'$.attempts'),'failure',json_object('code',json_extract(` + value + `,'$.failure.code'),'field',` + detailField + `,'detail',` + detailMsg + `),'started_at',json_extract(` + value + `,'$.started_at'),'queue_edit_id',json_extract(` + value + `,'$.queue_edit_id'),
  'origin',json_extract(` + value + `,'$.origin'),'idempotency_key',json_extract(` + value + `,'$.idempotency_key'),
  'steering',json(CASE WHEN json_extract(` + value + `,'$.steering') THEN 'true' ELSE 'false' END),
  'steer_fallback',` + fallback + `,
@@ -226,6 +229,7 @@ func viewTurn(raw string, h app.ReadViewHead) (app.ReadTurnSummary, error) {
 	if turn.Failure != nil {
 		summary.FailureCode = turn.Failure.Code
 		summary.FailureField = turn.Failure.Field
+		summary.FailureDetail = pa.SanitizeFailureDetail(turn.Failure.Detail)
 	}
 	return summary, nil
 }

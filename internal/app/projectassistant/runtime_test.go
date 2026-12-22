@@ -261,7 +261,7 @@ func (p *runtimeProvider) Open(_ context.Context, q OpenRequest, sink func(conte
 		p.opens = append(p.opens, q)
 		return nil, runtimeFailure(pa.ResumeUnsupported, "native_session_missing")
 	}
-	s := &runtimeSession{p: p, sink: sink, q: q, reply: make(chan PromptResult, 1), cancel: make(chan struct{}), answered: make(chan string, 1)}
+	s := &runtimeSession{p: p, sink: sink, q: q, reply: make(chan PromptResult, 1), err: make(chan error, 1), cancel: make(chan struct{}), answered: make(chan string, 1)}
 	p.opens = append(p.opens, q)
 	p.sessions = append(p.sessions, s)
 	if p.wrap != nil {
@@ -281,6 +281,7 @@ type runtimeSession struct {
 	sink       func(context.Context, ProtocolEvent) error
 	q          OpenRequest
 	reply      chan PromptResult
+	err        chan error
 	cancel     chan struct{}
 	once       sync.Once
 	answered   chan string
@@ -302,6 +303,8 @@ func (s *runtimeSession) Wait(ctx context.Context) (PromptResult, error) {
 	select {
 	case q := <-s.reply:
 		return q, nil
+	case e := <-s.err:
+		return PromptResult{}, e
 	case <-ctx.Done():
 		return PromptResult{}, ctx.Err()
 	case <-s.cancel:

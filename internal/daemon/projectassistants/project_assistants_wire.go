@@ -603,6 +603,7 @@ func paWireFailure(value pa.Failure) contract.ProjectAssistantFailure {
 	out.Code = contract.ProjectAssistantErrorCode(value.Code)
 	out.Field = value.Field
 	out.RetryAfterSeconds = value.RetryAfterSeconds
+	out.Detail = pa.SanitizeFailureDetail(value.Detail)
 	return out
 }
 

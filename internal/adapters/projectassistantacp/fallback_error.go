@@ -56,7 +56,12 @@ func providerFailure(agent pa.Agent, r *rpcError) *app.ProviderFailure {
 	if specific := providerLimitReason(agent, r, fields, kind, data.Details); specific != "" {
 		reason = specific
 	}
-	f := &app.ProviderFailure{Reason: reason, RPCCode: r.Code, Cause: refusal(pa.Unsupported, "rpc_"+strconv.Itoa(r.Code))}
+	f := &app.ProviderFailure{
+		Reason:  reason,
+		RPCCode: r.Code,
+		Detail:  providerErrorDetail(r.Message, data.Details, fields),
+		Cause:   refusal(pa.Unsupported, "rpc_"+strconv.Itoa(r.Code)),
+	}
 	if f.LimitCode() != "" {
 		f.ResetAt = limitResetAt(fields)
 		if agent == pa.Codex && f.ResetAt == nil {
@@ -66,6 +71,19 @@ func providerFailure(agent pa.Agent, r *rpcError) *app.ProviderFailure {
 		}
 	}
 	return f
+}
+
+func providerErrorDetail(rpcMessage, details string, fields map[string]json.RawMessage) string {
+	var fieldMessage string
+	_ = json.Unmarshal(fields["message"], &fieldMessage)
+	for _, candidate := range []string{fieldMessage, details, rpcMessage} {
+		trimmed := strings.TrimSpace(candidate)
+		if trimmed == "" || strings.EqualFold(trimmed, "internal error") {
+			continue
+		}
+		return pa.SanitizeFailureDetail(trimmed)
+	}
+	return pa.SanitizeFailureDetail(rpcMessage)
 }
 
 func providerLimitReason(agent pa.Agent, r *rpcError, fields map[string]json.RawMessage, kind, details string) app.ProviderFailureReason {

@@ -158,6 +158,25 @@ func TestReadViewExplainsUnknownTurnWithoutCapturedFailureNarrative(t *testing.T
 	}
 }
 
+func TestReadViewCarriesPromptRefusalAndFailureDetail(t *testing.T) {
+	e, _, _ := viewFixture(t, 1, 0, false)
+	e.Turns[0].State = pa.TurnFailed
+	e.Turns[0].Failure = &pa.Failure{
+		Code:   pa.Unsupported,
+		Field:  "prompt_refusal",
+		Detail: "API Error: safeguards flagged this message",
+	}
+	_, _, views, _ := restoreViews(t, e)
+	v := readView(t, views, viewQuery(e.Bot))
+	last := v.Snapshot.LastTurn
+	if last == nil || last.State != pa.TurnFailed || last.FailureField != "prompt_refusal" || last.FailureDetail != "API Error: safeguards flagged this message" {
+		t.Fatalf("unexpected refusal summary: %+v", last)
+	}
+	if v.Head.UnknownTurnCount != 0 {
+		t.Fatalf("expected UnknownTurnCount=0 for TurnFailed refusal, got %d", v.Head.UnknownTurnCount)
+	}
+}
+
 // The read view carries why a follow-up was left queued, so the page need not
 // guess it.
 func TestReadViewCarriesTheSteerFallbackOfAQueuedTurn(t *testing.T) {

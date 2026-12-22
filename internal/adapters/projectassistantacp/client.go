@@ -517,7 +517,7 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 	c.turn.id = q.Turn.ID
 	c.turn.promptDeadline = deadline
 	c.turn.partial, c.turn.segmentStart, c.turn.segmentClosed, c.turn.messageID = "", 0, false, ""
-	c.turn.answerStart, c.turn.toolSinceText = 0, false
+	c.turn.answerStart, c.turn.toolSinceText, c.turn.toolObserved = 0, false, false
 	c.turn.traceSegment, c.turn.traceTools = pa.Trace{}, nil
 	sid := c.session.id
 	c.mu.Unlock()
@@ -623,6 +623,8 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 	answer := strings.TrimSpace(p.rpc.c.turn.partial[p.rpc.c.turn.answerStart:])
 	p.rpc.c.turn.traceSegment, p.rpc.c.turn.traceTools = pa.Trace{}, nil
 	cancelled := p.rpc.c.session.cancelled
+	toolObserved := p.rpc.c.turn.toolObserved
+	sessionFailure := p.rpc.c.session.failure
 	p.rpc.c.turn.id = ""
 	p.rpc.c.mu.Unlock()
 	result.Text = withoutControlTag(result.Text)
@@ -631,8 +633,15 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 	} else {
 		result.Text = partial
 	}
-	if cancelled || result.StopReason == "cancelled" || result.StopReason == "refusal" {
+	if cancelled || result.StopReason == "cancelled" {
 		return app.PromptResult{}, refusal(pa.ExecutionEffectUnknown, "prompt_stopped")
+	}
+	if result.StopReason == "refusal" {
+		return app.PromptResult{}, &app.PromptRefusalFailure{
+			Detail:   pa.SanitizeFailureDetail(result.Text),
+			NoEffect: !toolObserved && sessionFailure == nil,
+			Cause:    refusal(pa.Unsupported, "prompt_refusal"),
+		}
 	}
 	if p.rpc.c.agent == pa.Gemini && result.StopReason == "quota_exhausted" {
 		failure := &app.ProviderFailure{Reason: app.ProviderUsageExhausted, Cause: refusal(pa.Unsupported, "prompt_quota")}

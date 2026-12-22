@@ -6,11 +6,13 @@ import { SetupGuidanceActions } from "./BotPrerequisites"
 import type { Words } from "./words"
 import type { resumeInterruptedTurn } from "./chat-turn-controls"
 
-export function TurnInterruption({turn,agent,w,onProgress}: {
+export function TurnInterruption({turn,agent,w,onProgress,onNewSession,canNewSession=true}: {
   turn: ProjectAssistantReadTurnSummary
   agent?: ProjectAssistantAgent
   w: Words
   onProgress?: () => void
+  onNewSession?: () => void
+  canNewSession?: boolean
 }) {
   const unknown=turn.state==="unknown"
   if(!turn.failure_code&&!unknown) return <p className="pa-turn">{w[turn.state]??w.failed}</p>
@@ -27,25 +29,28 @@ export function TurnInterruption({turn,agent,w,onProgress}: {
   const limit=engineLimitLabel(turn.failure_code,w)
   const setup=limit?undefined:setupFailureGuidance({agent,code:turn.failure_code,field:turn.failure_field,w})
   const title=limit??setup?.message??botTurnReason(turn.failure_field,w,agent,turn.failure_code)??(unknown?w.turnUnconfirmed:botFailureText(turn.failure_code,w))
+  const offerNewSession=canNewSession&&!!onNewSession&&(turn.failure_field==="prompt_refusal"||unknown)
   return <div className="pa-interruption">
     <div className="pa-interruption-copy" role="status">
       <span className="pa-interruption-icon" aria-hidden="true">!</span>
       <div>
         <strong>{title}</strong>
+        {turn.failure_detail&&<p className="pa-interruption-detail">{turn.failure_detail}</p>}
         {setup&&<SetupGuidanceActions guidance={setup} w={w}/>}
         {unknown&&<p>{limit?w.engineLimitPartial:w.turnRepliesKept}</p>}
       </div>
     </div>
-    {turn.failure_code&&<div className="pa-interruption-actions">
-      <details>
+    {(turn.failure_code||offerNewSession)&&<div className="pa-interruption-actions">
+      {offerNewSession&&<button type="button" className="pa-pill" onClick={onNewSession}>{w.compactNewSession}</button>}
+      {turn.failure_code&&<details>
         <summary>{w.details}</summary>
         <code>{[turn.failure_code,turn.failure_field].filter(Boolean).join(" · ")}</code>
-      </details>
+      </details>}
     </div>}
   </div>
 }
 
-export function RestartControls({w,queuedCount,queuePaused,resumeTurnID,showResume,canResume,onResume}: {
+export function RestartControls({w,queuedCount,queuePaused,resumeTurnID,showResume,canResume,onResume,onNewSession,canNewSession=true}: {
   w: Words
   queuedCount: number
   queuePaused: boolean
@@ -53,11 +58,17 @@ export function RestartControls({w,queuedCount,queuePaused,resumeTurnID,showResu
   showResume: boolean
   canResume: boolean
   onResume: (turnID: string) => ReturnType<typeof resumeInterruptedTurn>
+  onNewSession?: () => void
+  canNewSession?: boolean
 }) {
   if (showResume && resumeTurnID) {
     return <TurnResumeAction key={resumeTurnID} w={w} canResume={canResume} onResume={()=>onResume(resumeTurnID)}/>
   }
-  return queuePaused ? <p className="pa-turn pa-restart-state" role="status">{w.queuePausedUnknown.replace("{count}",String(queuedCount))}</p> : null
+  if (!queuePaused) return null
+  return <div className="pa-turn pa-restart-state pa-restart-state-row" role="status">
+    <span>{w.queuePausedUnknown.replace("{count}",String(queuedCount))}</span>
+    {canNewSession&&onNewSession&&<button type="button" className="pa-pill" onClick={onNewSession}>{w.compactNewSession}</button>}
+  </div>
 }
 
 function TurnResumeAction({w,canResume,onResume}: {

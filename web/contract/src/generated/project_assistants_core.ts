@@ -864,6 +864,11 @@ export interface ProjectAssistantExtensionsResponse {
 
 export interface ProjectAssistantFailure {
   code: ProjectAssistantErrorCode
+
+  /**
+   * Optional bounded, redacted provider error summary for display in Bot chat.
+   */
+  detail?: string
   field: string
   retry_after_seconds: number
 }

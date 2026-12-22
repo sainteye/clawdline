@@ -509,7 +509,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     ready:realtimeCall?canVoiceCall:canCall})
   const {workingSteps,afterMessage,afterWork,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreTraceTurn,motion,orphanTraceGroups,pendingSend,queuedCount,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,showDispatched,stopText,unknownCount,visibleTurn}=useChatActivity({activeTurn,activity,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,sendBaselineSeq:sendState.sendBaselineSeqRef,sending,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w})
   const queuePaused=queuedCount>0&&unknownCount>0&&!restartNotice
-  const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,capsuleTasks,toolEntries,toolWorkspace,afterToolMessage,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,serverLabel,servers,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,current,data,draftKey,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,onOpenWork,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
+  const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,capsuleTasks,toolEntries,toolWorkspace,afterToolMessage,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,serverLabel,servers,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,current,data,draftKey,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,onOpenWork,queuePaused,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
   const {resolveSelected,routineRefreshKey,setSelectedTask,openTask,closeTask,stopTask,stopping:backgroundStopping,outcomes:backgroundOutcomes,error:backgroundError}=useBackgroundTasks({
     source,current,bot,identity,enabled,valid,recovering:()=>session.recoveryRef.current,refresh:()=>refresh(),taskRows,openDetails:()=>openInfo("details"),detailsOpen:infoOpen,closeDetails:()=>setInfoOpen(false),identityButton,w})
   // The voice call is built before the background hook; it reaches this render's stop through the ref.
@@ -625,6 +625,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       </section>}
       {visibleInterruptions.map(turn=>
         <TurnInterruption key={turn.id} turn={turn} agent={bot.agent} w={w}
+          onNewSession={onNewSession} canNewSession={enabled}
           onProgress={turn===restartInterruption&&messages.some(message=>message.id===turn.message_id)?()=>viewHandoffHistory(turn.message_id):undefined}/>)}
       <FallbackProgress primary={bot.agent} turn={activeTurn??turns.find(t=>t.attempts?.length)} w={w}/>
       {/* A thread's working row is its progress card, collapsed like the Bot chat's and growing with the timeline when opened. */}
@@ -683,7 +684,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       <RestartControls w={w} queuedCount={queuedCount} queuePaused={queuePaused}
         resumeTurnID={head?.resume_turn_id} showResume={!thread&&!restartNotice&&!reconnecting&&head?.resume_turn_id===restartInterruption?.id}
         canResume={enabled&&!activeTurn&&!call.active&&!editingHandoff&&!handoff.busy&&!handoff.error&&handoff.card?.state!=="draft"}
-        onResume={turnID=>resumeInterruptedTurn({source,botKey:key,mutate,valid,refresh},turnID)}/>
+        onResume={turnID=>resumeInterruptedTurn({source,botKey:key,mutate,valid,refresh},turnID)}
+        onNewSession={onNewSession} canNewSession={enabled}/>
       {!heldSend&&unknown&&<p role="status">{w.unknown}</p>}
       {heldSend&&isBotCallSend(heldSend.intent.command.idempotency_key)&&<p role="status">{w.unknown} <button type="button" onClick={leaveUnreadable}>{w.writeNewMessage}</button></p>}
       {view.heldOutcomes.problem(draftKey)==="unreadable"&&<p role="alert">{w.heldUnreadable} <button type="button" onClick={leaveUnreadable}>{w.writeNewMessage}</button></p>}
@@ -701,13 +703,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       {queue.editError&&<p role="alert">{w.queueEditFailed} ({queue.editError})</p>}
       {!thread&&<ContextActionStatusRow compact={compact} freshSessionNotice={freshSessionNotice} w={w}
         onRetryCompact={()=>void compactNow()} onDismissCompact={()=>setCompactRequest(null)} onDismissFreshSession={dismissFreshSession}/>}
-      {!thread&&data&&<div className="pa-chat-metadata">
-        {live&&head?.context_usage&&<ContextMenu usage={head.context_usage} w={w} language={language} compacting={compacting}
-          compactBlock={compactBlockFor(enabled,bot.agent,!!head.conversation.active_turn_id||!!head.queued_turn_count||!!head.unknown_turn_count||turns.some(turn=>turn.state==="queued"||turn.state==="accepted"),!!head.current_fence.binding_id)}
-          onCompact={()=>void compactNow()} onNewSession={onNewSession}/>}
-        <ChatModel bot={bot} source={source} enabled={enabled} activeTurn={!!head?.conversation.active_turn_id}
-          reported={live?head?.active_model?.name:undefined} save={saveModel} w={w}/>
-      </div>}
+      {!thread&&data&&<ChatMetadataRow bot={bot} source={source} enabled={enabled} live={live} head={head} turns={turns} compacting={compacting} onCompact={()=>void compactNow()} onNewSession={onNewSession} saveModel={saveModel} language={language} w={w}/>}
       {leadSetup.show&&leadSetupBot&&<LeadSetup setup={leadSetup} w={w} choose={agent=>editBot({
         expected_version:leadSetupBot.version, name:leadSetupBot.name, appearance:leadSetupBot.appearance, instructions:leadSetupBot.instructions.text, agent,
       },leadSetupBot)}/>}
@@ -720,12 +716,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
 
     {templateOpener&&<BotTemplate opener={templateOpener} source={source} current={current} scope={scope} available={()=>valid()&&!session.recoveryRef.current&&!!session.dataRef.current&&canRead(session.dataRef.current.source)&&sameConversation({key:session.dataRef.current.bot.key,project:session.dataRef.current.bot.project,conversation_id:session.dataRef.current.conversation.id},scope)} w={w} onClose={()=>setTemplateOpener(null)}/>}
     {!thread&&<BotSidePanel onOverlayBack={closeTask} overlay={selected&&threadSummary?<Chat key={selected.id} thread={selected} summary={threadSummary} roster={roster} projectNameOf={projectNameOf} projectIconOf={projectIconOf} source={source} current={current} accountKey={accountKey} readerID={readerID} view={view} w={w} language={language} projectName={botWorkspaceName(projectName,w)} onBack={closeTask} onBotChanged={()=>{}}/>:undefined} inactive={!!browserOpener||!!templateOpener} opener={identityButton} bot={bot} projectName={botWorkspaceName(projectName,w)} open={infoOpen} tab={infoTab} pendingMemories={pendingMemory.length} onTab={openInfo} onClose={()=>{setInfoOpen(false);setSelectedTask("")}} w={w} detailsActions={
-        <><DevServers key={JSON.stringify([accountKey,readerID,source.authorizationRevision,bot.key,bot.project])} source={source} bot={bot} enabled={enabled} active={infoOpen&&infoTab==="details"&&!browserOpener&&!templateOpener} observation={servers} w={w}/><div className="pa-info-actions">
-          {handoff.canPrepare&&<button type="button" className="pa-pill" disabled={busy||unknown||handoff.busy} onClick={()=>void prepareHandoff()}>{handoffWords(language).prepare}</button>}
-          {browserAvailable&&<button type="button" className="pa-pill" disabled={!canReadActions} onClick={event=>setBrowserOpener(event.currentTarget)}>{botBrowserWord("open")}</button>}
-          <button type="button" className="pa-pill" disabled={checkingUpdates} aria-busy={checkingUpdates||undefined} onClick={()=>void checkForUpdates()}>{w.refresh}</button>
-        </div></>
-      } editor={<BotSettings key={settingsRevision} embedded nameInput={profileName} workspace={{project:botWorkspaceName(projectName,w),machine:permissionMachine}} data={<>
+      <ChatDetailsActions accountKey={accountKey} readerID={readerID} source={source} bot={bot} enabled={enabled} active={infoOpen&&infoTab==="details"&&!browserOpener&&!templateOpener} observation={servers} handoffCanPrepare={handoff.canPrepare} handoffDisabled={busy||unknown||handoff.busy} prepareHandoff={()=>void prepareHandoff()} onNewSession={onNewSession} closeInfo={()=>setInfoOpen(false)} browserAvailable={browserAvailable} canReadActions={canReadActions} onOpenBrowser={event=>setBrowserOpener(event.currentTarget)} checkingUpdates={checkingUpdates} onRefresh={()=>void checkForUpdates()} language={language} w={w}/>
+    } editor={<BotSettings key={settingsRevision} embedded nameInput={profileName} workspace={{project:botWorkspaceName(projectName,w),machine:permissionMachine}} data={<>
           <button type="button" className="pa-settings-link" disabled={!canReadActions} onClick={event=>setTemplateOpener(event.currentTarget)}>{w.templateCreate}</button>
           <button type="button" className="pa-settings-link" disabled={!canReadActions||exporting} aria-busy={exporting||undefined} onClick={()=>void exportBot()}>{w.export}</button>
           {exportError&&<p role="alert">{w.unavailable} ({exportError})</p>}
@@ -748,6 +740,35 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   </section>
 }
 
+
+function ChatMetadataRow({bot,source,enabled,live,head,turns,compacting,onCompact,onNewSession,saveModel,language,w}:{
+  bot:W.ProjectAssistantBot;source:SourceClient;enabled:boolean;live:boolean;head:W.ProjectAssistantReadViewHead|null;
+  turns:W.ProjectAssistantReadTurnSummary[];compacting:boolean;onCompact:()=>void;onNewSession?:()=>void;
+  saveModel:Parameters<typeof ChatModel>[0]["save"];language:string;w:Words
+}) {
+  const working=!!head?.conversation.active_turn_id||!!head?.queued_turn_count||!!head?.unknown_turn_count||turns.some(turn=>turn.state==="queued"||turn.state==="accepted")
+  return <div className="pa-chat-metadata">
+    <ContextMenu usage={live?head?.context_usage:undefined} w={w} language={language} compacting={compacting}
+      compactBlock={compactBlockFor(enabled,bot.agent,working,!!head?.current_fence.binding_id)}
+      onCompact={onCompact} onNewSession={enabled?onNewSession:undefined}/>
+    <ChatModel bot={bot} source={source} enabled={enabled} activeTurn={!!head?.conversation.active_turn_id}
+      reported={live?head?.active_model?.name:undefined} save={saveModel} w={w}/>
+  </div>
+}
+
+function ChatDetailsActions({accountKey,readerID,source,bot,enabled,active,observation,handoffCanPrepare,handoffDisabled,prepareHandoff,onNewSession,closeInfo,browserAvailable,canReadActions,onOpenBrowser,checkingUpdates,onRefresh,language,w}:{
+  accountKey:string;readerID?:string;source:SourceClient;bot:W.ProjectAssistantBot;enabled:boolean;active:boolean;
+  observation:Parameters<typeof DevServers>[0]["observation"];handoffCanPrepare:boolean;handoffDisabled:boolean;
+  prepareHandoff:()=>void;onNewSession?:()=>void;closeInfo:()=>void;browserAvailable:boolean;canReadActions:boolean;
+  onOpenBrowser:(event:{currentTarget:HTMLButtonElement})=>void;checkingUpdates:boolean;onRefresh:()=>void;language:string;w:Words
+}) {
+  return <><DevServers key={JSON.stringify([accountKey,readerID,source.authorizationRevision,bot.key,bot.project])} source={source} bot={bot} enabled={enabled} active={active} observation={observation} w={w}/><div className="pa-info-actions">
+    {handoffCanPrepare&&<button type="button" className="pa-pill" disabled={handoffDisabled} onClick={prepareHandoff}>{handoffWords(language).prepare}</button>}
+    {enabled&&onNewSession&&<button type="button" className="pa-pill" onClick={()=>{closeInfo();onNewSession()}}>{w.compactNewSession}</button>}
+    {browserAvailable&&<button type="button" className="pa-pill" disabled={!canReadActions} onClick={onOpenBrowser}>{botBrowserWord("open")}</button>}
+    <button type="button" className="pa-pill" disabled={checkingUpdates} aria-busy={checkingUpdates||undefined} onClick={onRefresh}>{w.refresh}</button>
+  </div></>
+}
 
 function compactBlockFor(enabled:boolean,agent:string,working:boolean,session:boolean):CompactBlock{
   if(!enabled)return "readOnly"

@@ -926,6 +926,10 @@
         },
         "retry_after_seconds": {
           "type": "integer"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Optional bounded, redacted provider error summary for display in Bot chat."
         }
       },
       "required": [
@@ -3300,6 +3304,10 @@
         "failure_field": {
           "type": "string",
           "description": "Optional source diagnostic category; never a native error narrative or replay authorization."
+        },
+        "failure_detail": {
+          "type": "string",
+          "description": "Optional bounded, redacted provider error summary (such as a model refusal or API error message) for display in Bot chat."
         },
         "started_at": {
           "type": "string",

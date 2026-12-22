@@ -1,6 +1,15 @@
 package projectassistant
 
-import "errors"
+import (
+	"errors"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// MaxFailureDetailBytes caps the redacted provider error message retained on a
+// turn failure for display in the Bot chat.
+const MaxFailureDetailBytes = 512
 
 // ErrorCode is stable across ports, HTTP, Cloud and scripted fixtures. Message
 // copy belongs to the transport's localized catalog, not error string parsing.
@@ -58,6 +67,59 @@ type Failure struct {
 	// Field names an argument with a closed set, such as a dispatch agent or
 	// effort. A string keeps Failure comparable.
 	Allowed string `json:"allowed,omitempty"`
+	// Detail carries a bounded, redacted provider-facing error summary (such
+	// as a model refusal or API error message) for display in chat. It stays
+	// out of Error() so internal logs keep fixed diagnostic labels.
+	Detail string `json:"detail,omitempty"`
+}
+
+var (
+	failureSecretAssignment = regexp.MustCompile(`(?i)\b(authorization|bearer|api[_-]?key|token|secret|password)\s*[:=]\s*[^\s,;'"&]+`)
+	failureSecretPrefix     = regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,})\b`)
+	failureHomePath         = regexp.MustCompile(`(?:/Users/|/home/|C:\\Users\\)[^/\s\\]+`)
+)
+
+// SanitizeFailureDetail trims, redacts obvious credentials and local user
+// directories, and bounds provider-facing error text to MaxFailureDetailBytes.
+func SanitizeFailureDetail(raw string) string {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" {
+		return ""
+	}
+	cleaned = strings.ReplaceAll(cleaned, "\r\n", "\n")
+	cleaned = strings.ReplaceAll(cleaned, "\r", "\n")
+	cleaned = failureSecretAssignment.ReplaceAllString(cleaned, "$1=[redacted]")
+	cleaned = failureSecretPrefix.ReplaceAllString(cleaned, "[redacted]")
+	cleaned = failureHomePath.ReplaceAllString(cleaned, "~")
+	lines := strings.Split(cleaned, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			kept = append(kept, line)
+		}
+	}
+	cleaned = strings.Join(kept, "\n")
+	if len(cleaned) <= MaxFailureDetailBytes {
+		return cleaned
+	}
+	const ellipsis = "…"
+	budget := MaxFailureDetailBytes - len(ellipsis)
+	end := 0
+	for i := range cleaned {
+		if i > budget {
+			break
+		}
+		end = i
+	}
+	if end == 0 {
+		for len(cleaned) > budget {
+			_, size := utf8.DecodeLastRuneInString(cleaned)
+			cleaned = cleaned[:len(cleaned)-size]
+		}
+		return strings.TrimSpace(cleaned) + ellipsis
+	}
+	return strings.TrimSpace(cleaned[:end]) + ellipsis
 }
 
 func (f *Failure) Error() string              { return string(f.Code) + ": " + f.Field }

@@ -785,6 +785,7 @@ const (
 	BotsRosterRecheck         = "bots.roster_check_ms"
 	BotsRosterClientRows      = "bots.roster_client_rows"
 	BotsReadViewCursorBytes   = "bots.read_view_cursor_bytes"
+	BotsFailureDetailBytes    = "bots.failure_detail_bytes"
 	BotsNameRunes             = "bots.name_runes"
 	BotsGroupDescriptionRunes = "bots.group_description_runes"
 	BotsInstructionBytes      = "bots.instruction_bytes"

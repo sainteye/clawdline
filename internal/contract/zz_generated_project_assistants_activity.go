@@ -497,6 +497,10 @@ type ProjectAssistantReadTurnSummary struct {
 	// Empty when absent; no captured instructions or failure narrative.
 	FailureCode string `json:"failure_code"`
 
+	// Optional bounded, redacted provider error summary (such as a model refusal or
+	// API error message) for display in Bot chat.
+	FailureDetail string `json:"failure_detail,omitempty"`
+
 	// Optional source diagnostic category; never a native error narrative or replay
 	// authorization.
 	FailureField string                `json:"failure_field,omitempty"`

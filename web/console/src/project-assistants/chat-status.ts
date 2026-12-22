@@ -54,6 +54,7 @@ export interface ChatStatusInputs {
   live: boolean
   messages: W.ProjectAssistantMessage[]
   onOpenWork?: OpenWorkDestination
+  queuePaused: boolean
   queuedCount: number
   quote: string
   reconnecting: boolean
@@ -79,7 +80,7 @@ export interface ChatStatusInputs {
 }
 
 export function useChatStatus(c:ChatStatusInputs) {
-  const {activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,data,draftKey,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w}=c
+  const {activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,data,draftKey,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,queuePaused,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w}=c
   const taskRows=head?.background_tasks
   const tasks=thread||recoveryRequired?[]:taskRows??[]
   const {backgroundRunning,capsuleTasks,exchangeRunning}=backgroundWorkPlacement(tasks,chatTimeline,head?.current_fence)
@@ -90,7 +91,7 @@ export function useChatStatus(c:ChatStatusInputs) {
     &&turn.failure_field!=="routine_restart_interrupted"&&turn.failure_field!=="restart_resumed"&&!(restartNotice&&turn.id===restartInterruption?.id)
     &&!(turn.state==="cancelled"&&(!turn.failure_code&&!turn.started_at||exchangeReplyTurns.has(turn.id))))
   const queueLimited=queuedCount>turns.filter(turn=>turn.state==="queued"||turn.state==="accepted").length
-  const waitingTurn=!visibleTurn&&live?turns.find(turn=>(turn.state==="accepted"||turn.state==="queued")&&messages.at(-1)?.id===turn.message_id):undefined
+  const waitingTurn=!visibleTurn&&!queuePaused&&live?turns.find(turn=>(turn.state==="accepted"||turn.state==="queued")&&messages.at(-1)?.id===turn.message_id):undefined
   const browserAvailable=!thread&&botBrowserSupported(source)
   const canReadActions=!!data&&!recoveryRequired&&source.current?.()!==false&&canMarkConversationRead(data.source)
   // Closed details read only when the conversation actually moves; the open panel follows every chat read.

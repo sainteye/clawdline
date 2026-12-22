@@ -506,8 +506,9 @@ func (ar *attemptRunner) finishFailure(a *runtimeActor, t pa.Turn, state pa.Turn
 	if cause == nil {
 		return nil
 	}
+	detail := executionFailureDetail(cause)
 	if limit, _ := promptLimit(cause); limit != nil && limit.LimitCode() != "" {
-		return &pa.Failure{Code: limit.LimitCode()}
+		return &pa.Failure{Code: limit.LimitCode(), Detail: detail}
 	}
 	wasSteering := t.Steering
 	field := "execution"
@@ -531,7 +532,7 @@ func (ar *attemptRunner) finishFailure(a *runtimeActor, t pa.Turn, state pa.Turn
 	if state == pa.TurnUnknown && wasSteering {
 		field = pa.SteerUnknownField
 	}
-	return &pa.Failure{Code: pa.Code(cause), Field: field}
+	return &pa.Failure{Code: pa.Code(cause), Field: field, Detail: detail}
 }
 
 func turnEngineLimit(bot pa.Bot, export Export, t pa.Turn, cause error) *pa.EngineLimit {
