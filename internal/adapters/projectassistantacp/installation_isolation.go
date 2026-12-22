@@ -68,7 +68,11 @@ func (i ClaudeInstallation) isolatedWithHistory(ctx context.Context, state strin
 	environment := []string{
 		"HOME=" + home, "USER=" + account, "PATH=" + nativeToolPath(ctx, ""), "LANG=C", "LC_ALL=C", "TMPDIR=" + tmp,
 		"CLAUDE_CODE_EXECUTABLE=" + i.tools.CLI, "CLAUDE_AGENT_ACP_PROTOCOL=v1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
-		"DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+		// Keep crash reporting and auto-updates off, but do not force
+		// DISABLE_TELEMETRY or CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:
+		// either causes Claude Code to skip its feature-flagged model list
+		// and hide versioned models such as claude-opus-5-5 from ACP.
+		"DISABLE_ERROR_REPORTING=1", "DISABLE_AUTOUPDATER=1",
 	}
 	// As in Codync, the native CLI uses the person's own Claude Code
 	// configuration and login (decided 2026-11-14): their settings, skills,

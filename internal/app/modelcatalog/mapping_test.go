@@ -242,3 +242,27 @@ func TestAClaudeCatalogAliasMapsToItsContextHintedACPChoice(t *testing.T) {
 	}
 	applies(t, ambiguous, "claude-fable-5-2", Configured{Model: "claude-fable-5-2[1m]"})
 }
+
+func TestAClaudeLegacyOpusShorthandMapsToItsVersionedACPChoice(t *testing.T) {
+	catalog := configuration(pa.ClaudeCode, "opus",
+		pa.ConfigChoice{Value: "default", Name: "Default (recommended)", Description: "Opus"},
+		pa.ConfigChoice{Value: "opus", Name: "Opus 5.6"},
+		pa.ConfigChoice{Value: "claude-opus-5-5", Name: "Opus 5.5"},
+		pa.ConfigChoice{Value: "claude-opus-5[1m]", Name: "Opus 5"},
+		pa.ConfigChoice{Value: "claude-opus-4-8", Name: "Opus 4.8"},
+	)
+	catalog.Options = append(catalog.Options, pa.ConfigOption{ID: "effort", Name: "Effort", Category: "thought_level", Current: "medium",
+		Choices: []pa.ConfigChoice{{Value: "medium", Name: "Medium"}, {Value: "high", Name: "High"}}})
+
+	applies(t, catalog, "opus55", Configured{Model: "claude-opus-5-5"})
+	applies(t, catalog, "opus55/high", Configured{Model: "claude-opus-5-5", Options: map[string]string{"effort": "high"}})
+	applies(t, catalog, "opus5", Configured{Model: "claude-opus-5[1m]"})
+	applies(t, catalog, "opus48", Configured{Model: "claude-opus-4-8"})
+
+	// Unlisted legacy versions stay refused rather than guessing another version.
+	for _, choice := range []string{"opus45", "opus50", "opus999"} {
+		if got, ok := ToConfiguration(catalog, choice); ok {
+			t.Fatalf("%q mapped to %#v", choice, got)
+		}
+	}
+}

@@ -32,7 +32,8 @@ func TestModelChoiceACPPeer(t *testing.T) {
 			return map[string]any{"configOptions": []any{
 				map[string]any{"id": "model", "category": "model", "type": "select", "name": "Model", "currentValue": model, "options": []any{
 					map[string]string{"value": "default", "name": "Default (recommended)", "description": "Opus"},
-					map[string]string{"value": "opus", "name": "Opus 5.5"},
+					map[string]string{"value": "opus", "name": "Opus 5.6"},
+					map[string]string{"value": "claude-opus-5-5", "name": "Opus 5.5"},
 					map[string]string{"value": "claude-fable-5-2[1m]", "name": "Fable 5.2"},
 					map[string]string{"value": "sonnet", "name": "Sonnet 5.5"},
 					map[string]string{"value": "haiku", "name": "Haiku 5.5"}}},
@@ -191,5 +192,19 @@ func TestAClaudeAliasChoiceAppliesItsContextHintedACPValue(t *testing.T) {
 	}
 	if _, err = p.Configuration(context.Background(), q.Bot, q.Directory, "claude-fable-5-1"); pa.Code(err) != pa.Unsupported {
 		t.Fatalf("an older unlisted version was not refused: %v", err)
+	}
+}
+
+func TestAClaudeLegacyOpusShorthandAppliesItsVersionedACPValue(t *testing.T) {
+	p, q, record := modelChoiceProvider(t, "claude-fable")
+	catalog, err := p.Configuration(context.Background(), q.Bot, q.Directory, "opus55")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := recorded(t, record); got != "model=claude-opus-5-5" || catalog.Model != "claude-opus-5-5" {
+		t.Fatalf("set %q, model %q", got, catalog.Model)
+	}
+	if _, err = p.Configuration(context.Background(), q.Bot, q.Directory, "opus45"); pa.Code(err) != pa.Unsupported {
+		t.Fatalf("an unlisted legacy opus version was not refused: %v", err)
 	}
 }

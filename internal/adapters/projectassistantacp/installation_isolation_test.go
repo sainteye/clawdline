@@ -2,6 +2,7 @@ package projectassistantacp
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -72,4 +73,37 @@ func TestIsolatedNativeSessionForwardsHookSteering(t *testing.T) {
 		t.Fatal("plain ProviderSession without HookSteeringSession must report UsesHookSteering=false")
 	}
 	plain.SetSteerPuller(func(context.Context) ([]app.PromptRequest, error) { return nil, nil })
+}
+
+func TestIsolatedClaudeEnvironmentPreservesVersionedModelCatalog(t *testing.T) {
+	inst := ClaudeInstallation{
+		Adapter: "/opt/claude-agent-acp/dist/index.js",
+		tools:   nativeTools{Node: "/opt/node", CLI: "/opt/claude"},
+	}
+	cfg, cleanup, err := inst.isolatedWithHistory(context.Background(), t.TempDir(), pa.Bot{Key: pa.BotKey{MachineID: "m1", BotID: "b1"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	env := map[string]string{}
+	for _, kv := range cfg.Environment {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			env[k] = v
+		}
+	}
+	for k, want := range map[string]string{
+		"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+		"DISABLE_ERROR_REPORTING":         "1",
+		"DISABLE_AUTOUPDATER":             "1",
+	} {
+		if env[k] != want {
+			t.Fatalf("env[%q] = %q, want %q", k, env[k], want)
+		}
+	}
+	for _, forbidden := range []string{"DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"} {
+		if _, present := env[forbidden]; present {
+			t.Fatalf("env[%q] must not be forced on because it hides Claude Code's versioned models", forbidden)
+		}
+	}
 }

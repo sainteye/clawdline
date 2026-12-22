@@ -88,7 +88,10 @@ Codync's does: the adapter's title and ACP tool kind, the command, URL or
 input, and file diffs, read from the request's `toolCall` and shortened to
 `capacity.MaximumBotPermissionActionBytes`. It is display text only. The environment
 carries `HOME`, `USER` (the CLI names its keychain account from it), a fixed
-`PATH`, a new scratch `TMPDIR` and the adapter and telemetry switches. No API
+`PATH`, a new scratch `TMPDIR` and the adapter, auto-memory, error-reporting
+and auto-updater switches (`DISABLE_TELEMETRY` and
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` are not forced on because Claude Code
+hides its versioned models from ACP when either is set). No API
 key, token, cloud credential or `NODE_OPTIONS` is inherited. The HTTP MCP
 listener receives only Host-bound functions.
 

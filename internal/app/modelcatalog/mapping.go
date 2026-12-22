@@ -219,25 +219,59 @@ func stripContextHint(value string) string {
 	return value[:i]
 }
 
+// claudeLegacyOpusID maps Claude Code's legacy Opus /model shorthands
+// ("opus5", "opus55", "opus48") to their versioned Claude model id
+// ("claude-opus-5", "claude-opus-5-5", "claude-opus-4-8").
+func claudeLegacyOpusID(model string) string {
+	if !strings.HasPrefix(model, "opus") {
+		return ""
+	}
+	digits := model[len("opus"):]
+	switch len(digits) {
+	case 1:
+		if digits[0] >= '1' && digits[0] <= '9' {
+			return "claude-opus-" + digits
+		}
+	case 2:
+		if digits[0] >= '1' && digits[0] <= '9' && digits[1] >= '1' && digits[1] <= '9' {
+			return "claude-opus-" + digits[:1] + "-" + digits[1:]
+		}
+	}
+	return ""
+}
+
 // claudeChoice maps a launchable Claude catalog value onto the single ACP
 // choice that runs it when the adapter names that row with a context-window
-// hint (e.g. "claude-fable-5-2[1m]" for "claude-fable-5-2" or "fable").
-// Earlier versioned ids ("claude-fable-5-1", "opus5") and ambiguous matches
-// stay unmapped so the caller refuses rather than guessing another version.
+// hint (e.g. "claude-fable-5-2[1m]" for "claude-fable-5-2" or "fable") or
+// when a legacy Opus shorthand ("opus55", "opus5") matches an explicitly
+// offered versioned ACP row ("claude-opus-5-5"). Unlisted versions and
+// ambiguous matches stay unmapped so the caller refuses rather than guessing.
 func claudeChoice(option *pa.ConfigOption, model string) (string, bool) {
-	var stripped []string
-	for _, c := range option.Choices {
-		if isDefault(c) {
-			continue
+	candidates := []string{model}
+	if id := claudeLegacyOpusID(model); id != "" {
+		candidates = append(candidates, id)
+	}
+	for _, want := range candidates {
+		if choiceOffered(option, want) {
+			return want, true
 		}
-		if stripContextHint(c.Value) == model {
-			stripped = append(stripped, c.Value)
+		var stripped []string
+		for _, c := range option.Choices {
+			if isDefault(c) {
+				continue
+			}
+			if stripContextHint(c.Value) == want {
+				stripped = append(stripped, c.Value)
+			}
+		}
+		if len(stripped) == 1 {
+			return stripped[0], true
+		}
+		if len(stripped) > 1 {
+			return "", false
 		}
 	}
-	if len(stripped) == 1 {
-		return stripped[0], true
-	}
-	if len(stripped) > 1 || !claudeFamilies[model] {
+	if !claudeFamilies[model] {
 		return "", false
 	}
 	exact, prefix := "claude-"+model, "claude-"+model+"-"
