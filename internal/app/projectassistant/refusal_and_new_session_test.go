@@ -104,3 +104,82 @@ func TestRefusalAfterToolStaysUnknownWithDetail(t *testing.T) {
 		t.Fatalf("unexpected after-tool refusal failure: %+v", got.Failure)
 	}
 }
+
+func TestStreamingTextRefusalFailsWithoutBlockingQueue(t *testing.T) {
+	f := newRuntimeFixture(t)
+	first, err := f.submit(t, "stream-refused", "first prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q1 := receivePrompt(t, f.provider)
+	// Simulate Claude streaming its refusal message chunk into the sink before returning refusal.
+	s := f.provider.session()
+	if err := s.sink(context.Background(), ProtocolEvent{
+		ID:     "trace-refusal-text",
+		Fence:  q1.Turn.Fence,
+		TurnID: q1.Turn.ID,
+		Trace:  &pa.Trace{ID: "seg-1", TurnID: q1.Turn.ID, Category: "agent_message_chunk", Text: "API Error: safeguards flagged this message"},
+	}); err != nil {
+		t.Fatalf("sink text chunk: %v", err)
+	}
+	s.err <- &PromptRefusalFailure{
+		Detail:   "API Error: safeguards flagged this message",
+		NoEffect: true,
+		Cause:    runtimeFailure(pa.Unsupported, "prompt_refusal"),
+	}
+	awaitTurn(t, f, first.ResourceID, pa.TurnFailed)
+	got := f.turn(t, first.ResourceID)
+	if got.Failure == nil || got.Failure.Field != "prompt_refusal" || got.Failure.Detail != "API Error: safeguards flagged this message" {
+		t.Fatalf("unexpected streaming refusal failure: %+v", got.Failure)
+	}
+
+	// Follow-up turn must run immediately without being blocked by an unknown barrier.
+	second, err := f.submit(t, "after-stream-refusal", "next prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q2 := receivePrompt(t, f.provider)
+	if q2.Turn.ID != second.ResourceID {
+		t.Fatalf("next turn = %s, want %s", q2.Turn.ID, second.ResourceID)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "ok"}
+	awaitTurn(t, f, second.ResourceID, pa.TurnSucceeded)
+}
+
+func TestNewSessionWhileRunningSettlesAndWakesQueue(t *testing.T) {
+	f := newRuntimeFixture(t)
+	first, err := f.submit(t, "running-first", "first prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = receivePrompt(t, f.provider)
+	second, err := f.submit(t, "queued-second", "second prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.turn(t, second.ResourceID); got.State != pa.TurnQueued {
+		t.Fatalf("second turn state = %s, want queued", got.State)
+	}
+
+	// Call NewSession ONCE while the first turn is still running.
+	f.store.mu.Lock()
+	expectedVersion := f.store.bot.Version
+	f.store.mu.Unlock()
+	resetCmd := pa.Command{Key: f.key, Operation: pa.EditOperation, IdempotencyKey: "reset-while-running", ContentHash: strings.Repeat("e", 64)}
+	if _, err := f.r.NewSession(context.Background(), resetCmd, expectedVersion); err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+
+	// The running turn settles as failed/acknowledged (not blocking as unknown),
+	// and the queued second turn automatically starts in a fresh session.
+	awaitTurn(t, f, first.ResourceID, pa.TurnFailed)
+	if settled := f.turn(t, first.ResourceID); settled.Failure == nil || settled.Failure.Field != "acknowledged" {
+		t.Fatalf("cancelled active turn = %+v, want failed/acknowledged", settled)
+	}
+	q2 := receivePrompt(t, f.provider)
+	if q2.Turn.ID != second.ResourceID {
+		t.Fatalf("woken turn = %s, want %s", q2.Turn.ID, second.ResourceID)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "ran on fresh session"}
+	awaitTurn(t, f, second.ResourceID, pa.TurnSucceeded)
+}

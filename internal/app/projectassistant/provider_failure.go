@@ -63,7 +63,7 @@ func executionFailureField(cause error) string {
 			}
 		}
 		switch failure.Field {
-		case "acp_eof", "prompt_stopped", "prompt_refusal", "prompt_result", "prompt_max_tokens", "prompt_max_turn_requests", "owned_cleanup":
+		case "acp_eof", "prompt_stopped", "prompt_refusal", "acknowledged", "prompt_result", "prompt_max_tokens", "prompt_max_turn_requests", "owned_cleanup":
 			return failure.Field
 		}
 	}

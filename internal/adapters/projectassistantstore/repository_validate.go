@@ -376,6 +376,9 @@ func validateAggregateTurns(a aggregate, check func(pa.Fence) error) error {
 		if id == "" || id != t.ID || t.MessageID == "" || t.IdempotencyKey == "" || t.MemoryRevision < 0 || t.MemoryRevision > a.Memory.Revision || !queued && (t.MemoryRevision < 1 || t.Instructions.Revision < 1) {
 			return failure(pa.Invalid, "turn")
 		}
+		if t.Failure != nil && len(t.Failure.Detail) > pa.MaxFailureDetailBytes {
+			return failure(pa.CapacityFull, "failure_detail")
+		}
 		if err := check(t.Fence); err != nil {
 			return err
 		}

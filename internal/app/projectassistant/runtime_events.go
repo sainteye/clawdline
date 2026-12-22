@@ -158,8 +158,26 @@ func (a *runtimeActor) observePromptActivity(t pa.Turn, e ProtocolEvent) bool {
 	}
 	if !e.ToolDiscovery {
 		a.promptActivity = e.Fence
+		if eventMayHaveSideEffect(e) {
+			a.promptToolActivity = e.Fence
+		}
 	}
 	return true
+}
+
+func eventMayHaveSideEffect(e ProtocolEvent) bool {
+	if e.Permission != nil || e.Message != "" || e.Output != nil || e.RoomPicture != nil {
+		return true
+	}
+	if e.Trace == nil {
+		return false
+	}
+	switch e.Trace.Category {
+	case "agent_message_chunk", "agent_thought_chunk", "plan":
+		return false
+	default:
+		return true
+	}
 }
 
 // Publish is the host's owned chat-tool entry point. Native MCP servers use

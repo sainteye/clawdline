@@ -14,9 +14,10 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-// providerFailure keeps ACP's code and allowlisted category without retaining
-// the native message. Like Codync's rpc_error/codex_kind, the first string field
-// wins before validation; an invalid errorKind cannot fall through to category.
+// providerFailure keeps ACP's code, allowlisted category, and a bounded
+// redacted Detail for chat display while keeping Error() free of native text.
+// Like Codync's rpc_error/codex_kind, the first string field wins before
+// validation; an invalid errorKind cannot fall through to category.
 func providerFailure(agent pa.Agent, r *rpcError) *app.ProviderFailure {
 	var data struct {
 		ErrorKind      *string         `json:"errorKind"`

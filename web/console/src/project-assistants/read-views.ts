@@ -72,7 +72,7 @@ function message(m:W.ProjectAssistantMessage,scope:ReadScope) {
 }
 function turn(t:W.ProjectAssistantReadTurnSummary,scope:ReadScope,current?:W.ProjectAssistantFence) {
   // started_at arrived with API level 63; an older daemon omits it.
-  if(!t||!text(t.id)||!text(t.message_id)||!oneOf(t.state,states)||typeof t.failure_code!=="string"||t.failure_field!==undefined&&typeof t.failure_field!=="string"||t.failure_detail!==undefined&&typeof t.failure_detail!=="string"||t.started_at!==undefined&&typeof t.started_at!=="string")throw failure("pa_invalid")
+  if(!t||!text(t.id)||!text(t.message_id)||!oneOf(t.state,states)||typeof t.failure_code!=="string"||t.failure_field!==undefined&&typeof t.failure_field!=="string"||t.failure_detail!==undefined&&(typeof t.failure_detail!=="string"||new TextEncoder().encode(t.failure_detail).length>512)||t.started_at!==undefined&&typeof t.started_at!=="string")throw failure("pa_invalid")
   own(t.fence,scope,current)
   if(t.queue_edit_id!==undefined&&(!text(t.queue_edit_id)||t.state!=="queued"))throw failure("pa_invalid")
   if(t.origin!==undefined&&typeof t.origin!=="string"||t.released_restart!==undefined&&typeof t.released_restart!=="boolean")throw failure("pa_invalid")

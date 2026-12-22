@@ -636,6 +636,11 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 	if cancelled || result.StopReason == "cancelled" {
 		return app.PromptResult{}, refusal(pa.ExecutionEffectUnknown, "prompt_stopped")
 	}
+	if p.rpc.c.caps.sessionFailures {
+		if err := airPromptFailure(p.rpc.c.agent, b, result.StopReason, !noOutput); err != nil {
+			return app.PromptResult{}, err
+		}
+	}
 	if result.StopReason == "refusal" {
 		return app.PromptResult{}, &app.PromptRefusalFailure{
 			Detail:   pa.SanitizeFailureDetail(result.Text),
@@ -649,11 +654,6 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 	}
 	if (p.rpc.c.agent == pa.Grok && result.StopReason != "end_turn") || (p.rpc.c.agent == pa.Gemini && result.StopReason == "") {
 		return app.PromptResult{}, refusal(pa.ExecutionEffectUnknown, "prompt_result")
-	}
-	if p.rpc.c.caps.sessionFailures {
-		if err := airPromptFailure(p.rpc.c.agent, b, result.StopReason, !noOutput); err != nil {
-			return app.PromptResult{}, err
-		}
 	}
 	if result.StopReason == "max_tokens" || result.StopReason == "max_turn_requests" {
 		return app.PromptResult{}, refusal(pa.Unsupported, "prompt_"+result.StopReason)

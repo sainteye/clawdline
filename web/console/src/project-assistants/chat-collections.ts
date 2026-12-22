@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
-import { errorCode, failure } from "./client"
+import { errorCode, errorField, failure } from "./client"
 import { sameFence } from "./view-state"
 import type { ChatPermissionSummary } from "./chat-items"
 import { isMemoryProposal } from "./DecisionCard"
@@ -126,13 +126,25 @@ export async function readDetail(reader:ChatReader,held:CollectionRows,kind:"per
   }catch(e){
     if(!control.signal.aborted&&reader.valid()){
       if(kind==="trace"&&errorCode(e)==="pa_cursor_expired"){
-        // Process traces are deleted as soon as a turn ends; drop the expired
-        // summary instead of stranding a permanently failing retry button.
-        const next=held.traceRows.current.filter(row=>row.detail_cursor!==reference)
-        if(next.length!==held.traceRows.current.length){
-          held.traceRows.current=next
-          held.setTraceSummaries(next)
+        if(errorField(e)==="read_view_detail"){
+          // Process traces are deleted as soon as a turn ends; drop only the
+          // missing row instead of stranding a permanently failing retry button.
+          const next=held.traceRows.current.filter(row=>row.detail_cursor!==reference)
+          if(next.length!==held.traceRows.current.length){
+            held.traceRows.current=next
+            held.setTraceSummaries(next)
+          }
+          if(held.requestedTraceReferences.current.get(id)===reference)held.requestedTraceReferences.current.delete(id)
+          if(held.detailRows.current[id]){
+            const details={...held.detailRows.current}
+            delete details[id]
+            held.detailRows.current=details
+            held.setDetails(details)
+          }
+          return
         }
+        // Epoch or fence expiry requires chat recovery rather than pruning a single row.
+        reader.readFailed(e)
         return
       }
       if(quiet&&kind==="permission")throw e

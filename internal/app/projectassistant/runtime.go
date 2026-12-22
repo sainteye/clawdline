@@ -568,6 +568,7 @@ func (r *Engine) work(a *runtimeActor) {
 		a.cancel = cancel
 		a.turnID = turn.ID
 		a.promptActivity = pa.Fence{}
+		a.promptToolActivity = pa.Fence{}
 		a.pendingPermissions = 0
 		a.stopped.Store(false)
 		a.mu.Unlock()
@@ -580,6 +581,10 @@ func (r *Engine) work(a *runtimeActor) {
 			a.handoffAuthority = handoffInputAuthority{}
 		}
 		a.turnID = ""
+		resetForTurn := a.resetTurnID == turn.ID
+		if resetForTurn {
+			a.resetTurnID = ""
+		}
 		if err != nil && a.completion == nil && !errors.Is(err, errPeerRequestYield) {
 			latest, e := r.o.Repository.Turn(context.Background(), a.key, turn.ID)
 			preserve := e == nil && r.restart.preserveDuringRestartLocked(a, latest)
@@ -590,6 +595,9 @@ func (r *Engine) work(a *runtimeActor) {
 			}
 			if e == nil && !preserve && (latest.State == pa.TurnRunning || latest.State == pa.TurnWaitingPermission || latest.State == pa.TurnQueued) {
 				state, cause := classifyTurnFailure(a, latest, err)
+				if state == pa.TurnUnknown && resetForTurn && a.sessionState.handle() == nil && !r.actorRetained(a) {
+					cause = runtimeFailure(pa.ExecutionEffectUnknown, "acknowledged")
+				}
 				if e = r.attempts.finishLocked(context.Background(), a, latest, state, "", cause); e != nil {
 					settling := a.steeringSettlement != nil
 					a.lostReply = settling
@@ -653,7 +661,7 @@ func classifyTurnFailure(a *runtimeActor, latest pa.Turn, err error) (pa.TurnSta
 		if state != pa.TurnUnknown {
 			return state, err
 		}
-		if zeroEffectProviderFailure(a, latest, err, noEffect) {
+		if zeroEffectRefusalFailure(a, latest, err, noEffect) {
 			return pa.TurnFailed, err
 		}
 		return pa.TurnUnknown, &PromptRefusalFailure{
@@ -679,6 +687,15 @@ func zeroEffectProviderFailure(a *runtimeActor, latest pa.Turn, err error, noOut
 	var cleanup *ownedCleanupFailure
 	return noOutput && latest.State == pa.TurnRunning && latest.RestartAttempts == 0 &&
 		a.promptActivity != latest.Fence && a.steeredTurnID != latest.ID && !latest.Steering &&
+		a.lifetime.Err() == nil && !a.stopped.Load() && a.sessionState.handle() == nil && !errors.As(err, &cleanup) &&
+		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+		pa.Code(err) != pa.ExecutionEffectUnknown
+}
+
+func zeroEffectRefusalFailure(a *runtimeActor, latest pa.Turn, err error, noEffect bool) bool {
+	var cleanup *ownedCleanupFailure
+	return noEffect && latest.State == pa.TurnRunning && latest.RestartAttempts == 0 &&
+		a.promptToolActivity != latest.Fence && a.steeredTurnID != latest.ID && !latest.Steering &&
 		a.lifetime.Err() == nil && !a.stopped.Load() && a.sessionState.handle() == nil && !errors.As(err, &cleanup) &&
 		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
 		pa.Code(err) != pa.ExecutionEffectUnknown

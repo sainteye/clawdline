@@ -111,6 +111,23 @@ test("a trace detail is kept only for the trace row it was asked for", async () 
   assert.equal(held.details,undefined)
 })
 
+test("expired trace detail prunes only read_view_detail and lets source_epoch expiry trigger recovery", async () => {
+  const errOf=(field)=>({contract_version:"project-assistants.v1",error:{code:"pa_cursor_expired",field,retry_after_seconds:0}})
+  const {reader:detailReader}=engine([()=>{throw errOf("read_view_detail")}])
+  const held=rows()
+  held.traceRows.current=[{id:"r1",turn_id:"t",category:"tool",detail_cursor:"c1"},{id:"r2",turn_id:"t",category:"tool",detail_cursor:"c2"}]
+  assert.equal(await readDetail(detailReader,held,"trace","r1","c1",true),undefined)
+  assert.deepEqual(held.traces.map(row=>row.id),["r2"],"only the missing row is pruned")
+  assert.equal(detailReader.failed,undefined,"missing finished trace does not trigger full chat recovery")
+
+  const {reader:epochReader}=engine([()=>{throw errOf("source_epoch")}])
+  const heldEpoch=rows()
+  heldEpoch.traceRows.current=[{id:"r1",turn_id:"t",category:"tool",detail_cursor:"c1"}]
+  assert.equal(await readDetail(epochReader,heldEpoch,"trace","r1","c1",true),undefined)
+  assert.deepEqual(heldEpoch.traceRows.current.map(row=>row.id),["r1"],"source_epoch expiry keeps rows for rebuild")
+  assert.equal(epochReader.failed?.error?.field,"source_epoch","source_epoch expiry triggers readFailed recovery")
+})
+
 test("an answer is sent only for the card still shown, still pending, with an option it offered", async () => {
   const option={id:"allow",kind:"allow_once",label:"Allow"}
   const offer={...summary("p1"),options:[option],kind:"permission"}

@@ -49,8 +49,9 @@ func (r *Engine) NewSession(ctx context.Context, command pa.Command, expected in
 		return pa.Receipt{}, err
 	}
 	var acknowledged []string
+	acknowledgedSet := map[string]bool{}
 	var events []pa.Event
-	queued := false
+	var queuedTurns []pa.Turn
 	for _, t := range pending {
 		switch t.State {
 		case pa.TurnUnknown:
@@ -59,9 +60,10 @@ func (r *Engine) NewSession(ctx context.Context, command pa.Command, expected in
 			}
 			settled := t.AcknowledgeUnknown()
 			acknowledged = append(acknowledged, settled.ID)
+			acknowledgedSet[settled.ID] = true
 			events = append(events, pa.Event{Fence: settled.Fence, Kind: pa.TurnUpdated, Turn: &settled})
 		case pa.TurnQueued, pa.TurnAccepted:
-			queued = true
+			queuedTurns = append(queuedTurns, t)
 		}
 	}
 	chat.SessionResetGeneration = chat.Generation
@@ -75,15 +77,25 @@ func (r *Engine) NewSession(ctx context.Context, command pa.Command, expected in
 	if err != nil {
 		return pa.Receipt{}, err
 	}
+	// Cancel queued restart continuations whose source was just acknowledged
+	// or is the active turn being stopped, so they do not fail with resume_unsupported.
+	hasRunnableQueued := false
+	for _, qt := range queuedTurns {
+		if source := pa.RestartSourceTurn(qt); source != "" && (acknowledgedSet[source] || source == chat.ActiveTurnID) {
+			_ = r.attempts.finishLocked(ctx, a, qt, pa.TurnCancelled, "", nil)
+			continue
+		}
+		hasRunnableQueued = true
+	}
 	// The runtime owns this turn until its cancellation and terminal state have
-	// settled. Queued turns, routines and background work have their own lives.
+	// settled. Mark it for acknowledgement on clean exit so queued turns wake.
 	if chat.ActiveTurnID != "" && chat.ActiveTurnID == a.turnID {
+		a.resetTurnID = chat.ActiveTurnID
 		a.stopped.Store(true)
 		if a.cancel != nil {
 			a.cancel()
 		}
-	}
-	if queued && len(acknowledged) > 0 {
+	} else if hasRunnableQueued && chat.ActiveTurnID == "" {
 		r.setProject(a, bot.Project)
 		r.kickLocked(a)
 	}

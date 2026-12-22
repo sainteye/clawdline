@@ -142,9 +142,13 @@ func (t Turn) SettleUnknown(field string) (Turn, error) {
 	if t.State != TurnUnknown {
 		return t, fail(StaleVersion, "turn_state")
 	}
+	detail := ""
+	if t.Failure != nil {
+		detail = t.Failure.Detail
+	}
 	next := t
 	next.State = TurnFailed
-	next.Failure = &Failure{Code: ExecutionEffectUnknown, Field: field}
+	next.Failure = &Failure{Code: ExecutionEffectUnknown, Field: field, Detail: detail}
 	return t.moved(next)
 }
 

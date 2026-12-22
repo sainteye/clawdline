@@ -625,7 +625,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       </section>}
       {visibleInterruptions.map(turn=>
         <TurnInterruption key={turn.id} turn={turn} agent={bot.agent} w={w}
-          onNewSession={onNewSession} canNewSession={enabled}
+          onNewSession={onNewSession} canNewSession={canResetSession(source,enabled)}
           onProgress={turn===restartInterruption&&messages.some(message=>message.id===turn.message_id)?()=>viewHandoffHistory(turn.message_id):undefined}/>)}
       <FallbackProgress primary={bot.agent} turn={activeTurn??turns.find(t=>t.attempts?.length)} w={w}/>
       {/* A thread's working row is its progress card, collapsed like the Bot chat's and growing with the timeline when opened. */}
@@ -685,7 +685,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
         resumeTurnID={head?.resume_turn_id} showResume={!thread&&!restartNotice&&!reconnecting&&head?.resume_turn_id===restartInterruption?.id}
         canResume={enabled&&!activeTurn&&!call.active&&!editingHandoff&&!handoff.busy&&!handoff.error&&handoff.card?.state!=="draft"}
         onResume={turnID=>resumeInterruptedTurn({source,botKey:key,mutate,valid,refresh},turnID)}
-        onNewSession={onNewSession} canNewSession={enabled}/>
+        onNewSession={onNewSession} canNewSession={canResetSession(source,enabled)}/>
       {!heldSend&&unknown&&<p role="status">{w.unknown}</p>}
       {heldSend&&isBotCallSend(heldSend.intent.command.idempotency_key)&&<p role="status">{w.unknown} <button type="button" onClick={leaveUnreadable}>{w.writeNewMessage}</button></p>}
       {view.heldOutcomes.problem(draftKey)==="unreadable"&&<p role="alert">{w.heldUnreadable} <button type="button" onClick={leaveUnreadable}>{w.writeNewMessage}</button></p>}
@@ -750,7 +750,7 @@ function ChatMetadataRow({bot,source,enabled,live,head,turns,compacting,onCompac
   return <div className="pa-chat-metadata">
     <ContextMenu usage={live?head?.context_usage:undefined} w={w} language={language} compacting={compacting}
       compactBlock={compactBlockFor(enabled,bot.agent,working,!!head?.current_fence.binding_id)}
-      onCompact={onCompact} onNewSession={enabled?onNewSession:undefined}/>
+      onCompact={onCompact} onNewSession={canResetSession(source,enabled)?onNewSession:undefined}/>
     <ChatModel bot={bot} source={source} enabled={enabled} activeTurn={!!head?.conversation.active_turn_id}
       reported={live?head?.active_model?.name:undefined} save={saveModel} w={w}/>
   </div>
@@ -764,10 +764,14 @@ function ChatDetailsActions({accountKey,readerID,source,bot,enabled,active,obser
 }) {
   return <><DevServers key={JSON.stringify([accountKey,readerID,source.authorizationRevision,bot.key,bot.project])} source={source} bot={bot} enabled={enabled} active={active} observation={observation} w={w}/><div className="pa-info-actions">
     {handoffCanPrepare&&<button type="button" className="pa-pill" disabled={handoffDisabled} onClick={prepareHandoff}>{handoffWords(language).prepare}</button>}
-    {enabled&&onNewSession&&<button type="button" className="pa-pill" onClick={()=>{closeInfo();onNewSession()}}>{w.compactNewSession}</button>}
+    {canResetSession(source,enabled)&&onNewSession&&<button type="button" className="pa-pill" onClick={()=>{closeInfo();onNewSession()}}>{w.compactNewSession}</button>}
     {browserAvailable&&<button type="button" className="pa-pill" disabled={!canReadActions} onClick={onOpenBrowser}>{botBrowserWord("open")}</button>}
     <button type="button" className="pa-pill" disabled={checkingUpdates} aria-busy={checkingUpdates||undefined} onClick={onRefresh}>{w.refresh}</button>
   </div></>
+}
+
+function canResetSession(source:SourceClient,enabled:boolean):boolean {
+  return enabled&&source.canRosterActions?.()===true
 }
 
 function compactBlockFor(enabled:boolean,agent:string,working:boolean,session:boolean):CompactBlock{

@@ -240,14 +240,16 @@ type runtimeActor struct {
 	owner actorOwnership
 
 	// Strictly guarded by actor.mu (except stopped, which is atomic).
-	mu             sync.Mutex
-	sessionState   actorSessionState
-	completion     *routineCompletion // persisted before releasing a retained owner
-	compacted      *pa.Message        // the agent's own compaction during the finishing turn
-	working        bool
-	cancel         context.CancelFunc
-	turnID         string
-	promptActivity pa.Fence
+	mu                 sync.Mutex
+	sessionState       actorSessionState
+	completion         *routineCompletion // persisted before releasing a retained owner
+	compacted          *pa.Message        // the agent's own compaction during the finishing turn
+	working            bool
+	cancel             context.CancelFunc
+	turnID             string
+	resetTurnID        string
+	promptActivity     pa.Fence
+	promptToolActivity pa.Fence
 	// Includes only pending offers durably committed for this active turn.
 	pendingPermissions int
 	permissionFence    pa.Fence

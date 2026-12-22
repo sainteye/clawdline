@@ -419,10 +419,9 @@ func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, 
 	}
 	failure := ar.finishFailure(a, t, state, cause)
 	chatState := state
-	if failure != nil && failure.Field == pa.RoutineRestartInterrupted {
-		// The process is closed. The routine run and its receipt still own the
-		// unknown effect, while the turn settles as failed so neither chat nor
-		// future scheduled runs of this routine stay permanently blocked.
+	if failure != nil && (failure.Field == pa.RoutineRestartInterrupted || (state == pa.TurnUnknown && failure.Field == "acknowledged")) {
+		// The process is closed. The execution receipt keeps EffectUnknown,
+		// while the turn settles as failed so the chat queue is not blocked.
 		chatState = pa.TurnFailed
 	}
 	if t, err = t.Finish(chatState, failure); err != nil {

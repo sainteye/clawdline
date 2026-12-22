@@ -74,7 +74,10 @@ type Failure struct {
 }
 
 var (
-	failureSecretAssignment = regexp.MustCompile(`(?i)\b(authorization|bearer|api[_-]?key|token|secret|password)\s*[:=]\s*[^\s,;'"&]+`)
+	failureURLUserInfo      = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/@:]+(?::[^\s/@]*)?@)`)
+	failureAuthHeader       = regexp.MustCompile(`(?i)\b(authorization)\s*[:=]\s*(?:(?:bearer|basic|token)\s+)?(?:"[^"]*"|'[^']*'|[^\s"',;&}]+)`)
+	failureBearerToken      = regexp.MustCompile(`(?i)\b(bearer|basic)\s+(?:"[^"]*"|'[^']*'|[^\s"',;&}]+)`)
+	failureSecretAssignment = regexp.MustCompile(`(?i)(["']?[a-z0-9_.-]*(?:api[_-]?key|token|secret|password|passwd|credential)[a-z0-9_.-]*["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;&}]+)`)
 	failureSecretPrefix     = regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,})\b`)
 	failureHomePath         = regexp.MustCompile(`(?:/Users/|/home/|C:\\Users\\)[^/\s\\]+`)
 )
@@ -88,7 +91,10 @@ func SanitizeFailureDetail(raw string) string {
 	}
 	cleaned = strings.ReplaceAll(cleaned, "\r\n", "\n")
 	cleaned = strings.ReplaceAll(cleaned, "\r", "\n")
-	cleaned = failureSecretAssignment.ReplaceAllString(cleaned, "$1=[redacted]")
+	cleaned = failureURLUserInfo.ReplaceAllString(cleaned, "$1[redacted]@")
+	cleaned = failureAuthHeader.ReplaceAllString(cleaned, "$1=[redacted]")
+	cleaned = failureBearerToken.ReplaceAllString(cleaned, "$1 [redacted]")
+	cleaned = failureSecretAssignment.ReplaceAllString(cleaned, "$1[redacted]")
 	cleaned = failureSecretPrefix.ReplaceAllString(cleaned, "[redacted]")
 	cleaned = failureHomePath.ReplaceAllString(cleaned, "~")
 	lines := strings.Split(cleaned, "\n")
