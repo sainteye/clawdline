@@ -38,3 +38,52 @@ func TestRuntimeSettingsPreserveOmittedFieldsAndRotateAgentConfiguration(t *test
 		}
 	}
 }
+
+func TestApplyEditClearsEngineLimitOnlyWhenAgentOrLoginProfileChanges(t *testing.T) {
+	limit := &EngineLimit{Code: EngineQuotaExhausted, Agent: Grok}
+	b := Bot{
+		Agent:            Grok,
+		Name:             "Synthetic",
+		Appearance:       Appearance{Shape: Blob, Color: EntryColor},
+		PermissionPolicy: Ask,
+		Version:          1,
+		Instructions:     InstructionSnapshot{Revision: 1},
+		EngineLimit:      limit,
+	}
+
+	renamed, err := ApplyEdit(b, EditBot{ExpectedVersion: 1, Name: "Renamed", Appearance: b.Appearance})
+	if err != nil {
+		t.Fatalf("rename failed: %v", err)
+	}
+	if renamed.EngineLimit == nil || renamed.EngineLimit.Code != EngineQuotaExhausted || renamed.EngineLimit.Agent != Grok {
+		t.Fatalf("rename should keep EngineLimit, got %+v", renamed.EngineLimit)
+	}
+
+	switchedAgent, err := ApplyEdit(b, EditBot{ExpectedVersion: 1, Name: b.Name, Appearance: b.Appearance, Agent: Codex})
+	if err != nil {
+		t.Fatalf("agent switch failed: %v", err)
+	}
+	if switchedAgent.EngineLimit != nil {
+		t.Fatalf("agent switch left stale EngineLimit: %+v", switchedAgent.EngineLimit)
+	}
+
+	b.Agent = Codex
+	b.EngineLimit = &EngineLimit{Code: EngineRateLimited, Agent: Codex}
+	sameProfile := ""
+	unchanged, err := ApplyEdit(b, EditBot{ExpectedVersion: 1, Name: b.Name, Appearance: b.Appearance, LoginProfile: &sameProfile})
+	if err != nil {
+		t.Fatalf("unchanged login profile failed: %v", err)
+	}
+	if unchanged.EngineLimit == nil {
+		t.Fatal("unchanged login profile cleared EngineLimit")
+	}
+
+	altProfile := "0123456789abcdef0123456789abcdef"
+	switchedProfile, err := ApplyEdit(b, EditBot{ExpectedVersion: 1, Name: b.Name, Appearance: b.Appearance, LoginProfile: &altProfile})
+	if err != nil {
+		t.Fatalf("login profile switch failed: %v", err)
+	}
+	if switchedProfile.EngineLimit != nil {
+		t.Fatalf("login profile switch left stale EngineLimit: %+v", switchedProfile.EngineLimit)
+	}
+}

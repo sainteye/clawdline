@@ -216,3 +216,276 @@ func TestBotEngineLimitAppearsAndClearsInSameFenceChatEvents(t *testing.T) {
 		q.Request.AfterSeq = got.Head.EventFrontier
 	}
 }
+
+type engineLimitLoginProfiles struct{}
+
+func (engineLimitLoginProfiles) List(context.Context, pa.Agent) ([]pa.LoginProfile, error) {
+	return nil, nil
+}
+func (engineLimitLoginProfiles) Apply(context.Context, pa.LoginProfileAction, func(context.Context) error) (pa.LoginProfile, error) {
+	return pa.LoginProfile{}, nil
+}
+func (engineLimitLoginProfiles) WithSelection(_ context.Context, _ pa.Bot, fn func() error) error {
+	return fn()
+}
+func (engineLimitLoginProfiles) Acquire(context.Context, pa.Bot) ([]string, func(), error) {
+	return nil, func() {}, nil
+}
+func (engineLimitLoginProfiles) Quarantine(context.Context, pa.Bot) error { return nil }
+func (engineLimitLoginProfiles) Suspend(context.Context) error            { return nil }
+func (engineLimitLoginProfiles) Close(context.Context) error              { return nil }
+func (engineLimitLoginProfiles) CheckProject(string) error                { return nil }
+
+func TestServiceEditClearsEngineLimitOnAgentAndLoginProfileSwitch(t *testing.T) {
+	db, repo, _ := testDB(t)
+	views := newTestViews(t, db)
+	bot := seed(t, repo, "switch-limited")
+	bot.Agent = pa.Grok
+	bot.Version = 2
+	bot.Instructions.Revision = 2
+	if _, err := repo.Commit(testContext, app.Mutation{
+		Bot:             &bot,
+		Command:         command(bot.Key, pa.EditOperation, "seed-grok"),
+		ExpectedVersion: 1,
+		Receipt:         pa.Receipt{ID: "seed-grok", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bot.EngineLimit = &pa.EngineLimit{Code: pa.EngineQuotaExhausted, Agent: pa.Grok}
+	if _, err := repo.Commit(testContext, app.Mutation{
+		Bot:             &bot,
+		Command:         command(bot.Key, pa.SendOperation, "seed-limit"),
+		ExpectedVersion: bot.Version,
+		Receipt:         pa.Receipt{ID: "seed-limit", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bot, err := repo.Bot(testContext, bot.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bot.EngineLimit == nil {
+		t.Fatal("precondition failed: seeded Bot lost EngineLimit")
+	}
+
+	var ids atomic.Int64
+	resolver := engineLimitResolver{bot.Project.ProjectID: bot.Project}
+	peer := &engineLimitPeer{}
+	rt, err := app.NewRuntime(app.RuntimeOptions{
+		Repository:      repo,
+		Memory:          repo,
+		WorkBridge:      peer,
+		Provider:        peer,
+		ProjectResolver: resolver,
+		Clock:           time.Now,
+		ID:              func() string { return fmt.Sprintf("rt-%d", ids.Add(1)) },
+		Authorize: func(_ context.Context, key pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
+			return pa.FeatureState{Enabled: true}, recoverySource(key), nil
+		},
+		Limits: app.RuntimeLimits{MaxBots: 1, PromptTimeout: 5 * time.Second, CleanupTimeout: time.Second},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close(testContext)
+
+	svc, err := app.NewService(app.ServiceOptions{
+		Repository:    repo,
+		Memory:        repo,
+		Events:        repo,
+		Runtime:       rt,
+		Projects:      resolver,
+		LoginProfiles: engineLimitLoginProfiles{},
+		Authorize: func(_ context.Context, key pa.BotKey, _ bool) (app.Authority, error) {
+			return app.Authority{
+				PrincipalID:           "person",
+				ReaderID:              "person",
+				AuthorizationRevision: "rev-1",
+				Feature:               pa.FeatureState{Enabled: true},
+				Source:                recoverySource(key),
+			}, nil
+		},
+		Clock: time.Now,
+		ID:    func() string { return fmt.Sprintf("svc-%d", ids.Add(1)) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Renaming without changing Agent or LoginProfile must succeed and preserve EngineLimit.
+	renamed, _, err := svc.Edit(testContext, command(bot.Key, pa.EditOperation, "rename-limited"), pa.EditBot{
+		ExpectedVersion: bot.Version,
+		Name:            bot.Name + " v2",
+		Appearance:      bot.Appearance,
+		Instructions:    bot.Instructions.Text,
+	})
+	if err != nil {
+		t.Fatalf("Edit renaming limited Bot failed: %v", err)
+	}
+	if renamed.EngineLimit == nil || renamed.EngineLimit.Code != pa.EngineQuotaExhausted {
+		t.Fatalf("rename should keep EngineLimit, got %+v", renamed.EngineLimit)
+	}
+
+	// Switching Agent while EngineLimit is set must succeed and clear EngineLimit in both stored Bot and BotUpdated event.
+	updated, receipt, err := svc.Edit(testContext, command(bot.Key, pa.EditOperation, "switch-to-codex"), pa.EditBot{
+		ExpectedVersion: renamed.Version,
+		Name:            renamed.Name,
+		Appearance:      renamed.Appearance,
+		Instructions:    renamed.Instructions.Text,
+		Agent:           pa.Codex,
+	})
+	if err != nil {
+		t.Fatalf("Edit switching Agent from Grok to Codex failed: %v", err)
+	}
+	if updated.Agent != pa.Codex || updated.EngineLimit != nil {
+		t.Fatalf("unexpected updated Bot after Agent switch: agent=%q limit=%+v", updated.Agent, updated.EngineLimit)
+	}
+	stored, err := repo.Bot(testContext, bot.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Agent != pa.Codex || stored.EngineLimit != nil {
+		t.Fatalf("unexpected stored Bot after Agent switch: agent=%q limit=%+v", stored.Agent, stored.EngineLimit)
+	}
+	events, err := repo.Read(testContext, pa.EventQuery{Key: bot.Key, AfterSeq: receipt.EventSeq - 1, PageSize: 10})
+	if err != nil || len(events.Items) == 0 || events.Items[0].Bot == nil || events.Items[0].Bot.Bot.EngineLimit != nil {
+		t.Fatalf("BotUpdated event missing or kept stale EngineLimit: events=%+v err=%v", events.Items, err)
+	}
+
+	// Re-apply an EngineLimit on Codex, then verify switching LoginProfile clears it too.
+	stored.EngineLimit = &pa.EngineLimit{Code: pa.EngineRateLimited, Agent: pa.Codex}
+	if _, err := repo.Commit(testContext, app.Mutation{
+		Bot:             &stored,
+		Command:         command(bot.Key, pa.SendOperation, "codex-limit"),
+		ExpectedVersion: stored.Version,
+		Receipt:         pa.Receipt{ID: "codex-limit", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stored.Version++
+
+	nextProfile := "0123456789abcdef0123456789abcdef"
+	switchedProfile, _, err := svc.Edit(testContext, command(bot.Key, pa.EditOperation, "switch-login-profile"), pa.EditBot{
+		ExpectedVersion: stored.Version,
+		Name:            stored.Name,
+		Appearance:      stored.Appearance,
+		Instructions:    stored.Instructions.Text,
+		LoginProfile:    &nextProfile,
+	})
+	if err != nil {
+		t.Fatalf("Edit switching LoginProfile failed: %v", err)
+	}
+	if switchedProfile.LoginProfile != nextProfile || switchedProfile.EngineLimit != nil {
+		t.Fatalf("unexpected Bot after LoginProfile switch: profile=%q limit=%+v", switchedProfile.LoginProfile, switchedProfile.EngineLimit)
+	}
+
+	// Re-apply an EngineLimit on the custom profile, then verify switching back to default login clears it too.
+	switchedProfile.EngineLimit = &pa.EngineLimit{Code: pa.EngineQuotaExhausted, Agent: pa.Codex}
+	if _, err := repo.Commit(testContext, app.Mutation{
+		Bot:             &switchedProfile,
+		Command:         command(bot.Key, pa.SendOperation, "codex-work-limit"),
+		ExpectedVersion: switchedProfile.Version,
+		Receipt:         pa.Receipt{ID: "codex-work-limit", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	switchedProfile.Version++
+
+	defaultProfile := ""
+	backToDefault, _, err := svc.Edit(testContext, command(bot.Key, pa.EditOperation, "switch-default-login"), pa.EditBot{
+		ExpectedVersion: switchedProfile.Version,
+		Name:            switchedProfile.Name,
+		Appearance:      switchedProfile.Appearance,
+		Instructions:    switchedProfile.Instructions.Text,
+		LoginProfile:    &defaultProfile,
+	})
+	if err != nil {
+		t.Fatalf("Edit switching back to default LoginProfile failed: %v", err)
+	}
+	if backToDefault.LoginProfile != "" || backToDefault.EngineLimit != nil {
+		t.Fatalf("unexpected Bot after switching back to default LoginProfile: profile=%q limit=%+v", backToDefault.LoginProfile, backToDefault.EngineLimit)
+	}
+
+	// Rebase path (matching modern BotSettings.tsx sending Base): draft opened before an EngineLimit landed.
+	base := &pa.EditBase{
+		Name:              backToDefault.Name,
+		Appearance:        backToDefault.Appearance,
+		Instructions:      backToDefault.Instructions.Text,
+		Agent:             backToDefault.Agent,
+		PermissionPolicy:  backToDefault.PermissionPolicy,
+		Mode:              backToDefault.Mode,
+		RuntimeSettings:   backToDefault.RuntimeSettings,
+		LoginProfile:      backToDefault.LoginProfile,
+		Extensions:        backToDefault.Extensions,
+		FallbackAgents:    backToDefault.FallbackAgents.Agents(),
+		FallbackSteps:     backToDefault.FallbackSteps.Steps(),
+		Notify:            backToDefault.Notify,
+		ReplyInput:        backToDefault.ReplyInput,
+		BackgroundThreads: backToDefault.BackgroundThreads,
+		ManageTeam:        backToDefault.ManageTeam,
+	}
+	staleVersion := backToDefault.Version
+	backToDefault.EngineLimit = &pa.EngineLimit{Code: pa.EngineRateLimited, Agent: pa.Codex}
+	if _, err := repo.Commit(testContext, app.Mutation{
+		Bot:             &backToDefault,
+		Command:         command(bot.Key, pa.SendOperation, "rebase-limit"),
+		ExpectedVersion: backToDefault.Version,
+		Receipt:         pa.Receipt{ID: "rebase-limit", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rebasedSwitch, rebasedReceipt, err := svc.Edit(testContext, command(bot.Key, pa.EditOperation, "rebase-switch-claude"), pa.EditBot{
+		ExpectedVersion: staleVersion,
+		Name:            base.Name,
+		Appearance:      base.Appearance,
+		Instructions:    base.Instructions,
+		Agent:           pa.ClaudeCode,
+		Base:            base,
+	})
+	if err != nil {
+		t.Fatalf("Edit with stale Base switching Agent failed: %v", err)
+	}
+	if rebasedSwitch.Agent != pa.ClaudeCode || rebasedSwitch.EngineLimit != nil {
+		t.Fatalf("unexpected Bot after rebased Agent switch: agent=%q limit=%+v", rebasedSwitch.Agent, rebasedSwitch.EngineLimit)
+	}
+	rebasedEvents, err := repo.Read(testContext, pa.EventQuery{Key: bot.Key, AfterSeq: rebasedReceipt.EventSeq - 1, PageSize: 10})
+	if err != nil || len(rebasedEvents.Items) != 1 || rebasedEvents.Items[0].Kind != pa.BotUpdated || rebasedEvents.Items[0].Seq != rebasedReceipt.EventSeq ||
+		rebasedEvents.Items[0].Bot == nil || rebasedEvents.Items[0].Bot.Bot.Agent != pa.ClaudeCode || rebasedEvents.Items[0].Bot.Bot.EngineLimit != nil {
+		t.Fatalf("rebased BotUpdated event mismatch: events=%+v err=%v", rebasedEvents.Items, err)
+	}
+	head := readView(t, views, viewQuery(rebasedSwitch)).Head
+	if head.EngineLimit != nil {
+		t.Fatalf("ReadView.Head kept stale EngineLimit after rebased switch: %+v", head.EngineLimit)
+	}
+	roster, err := repo.List(testContext, pa.ListBots{MachineID: bot.Key.MachineID, Query: rebasedSwitch.Name, PageSize: 10})
+	if err != nil || len(roster.Items) != 1 || roster.Items[0].Bot.Agent != pa.ClaudeCode || roster.Items[0].Bot.EngineLimit != nil {
+		t.Fatalf("roster projection mismatch after rebased switch: items=%+v err=%v", roster.Items, err)
+	}
+
+	// If another writer already switched to the same Agent and that Agent then hit a limit,
+	// a stale draft requesting the same Agent must keep the new Agent's EngineLimit.
+	rebasedSwitch.EngineLimit = &pa.EngineLimit{Code: pa.EngineQuotaExhausted, Agent: pa.ClaudeCode}
+	if _, err := repo.Commit(testContext, app.Mutation{
+		Bot:             &rebasedSwitch,
+		Command:         command(bot.Key, pa.SendOperation, "claude-limit"),
+		ExpectedVersion: rebasedSwitch.Version,
+		Receipt:         pa.Receipt{ID: "claude-limit", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sameTarget, _, err := svc.Edit(testContext, command(bot.Key, pa.EditOperation, "rebase-same-target-agent"), pa.EditBot{
+		ExpectedVersion: staleVersion,
+		Name:            base.Name + " updated",
+		Appearance:      base.Appearance,
+		Instructions:    base.Instructions,
+		Agent:           pa.ClaudeCode,
+		Base:            base,
+	})
+	if err != nil {
+		t.Fatalf("Edit with stale Base agreeing on already-switched Agent failed: %v", err)
+	}
+	if sameTarget.Agent != pa.ClaudeCode || sameTarget.EngineLimit == nil || sameTarget.EngineLimit.Agent != pa.ClaudeCode {
+		t.Fatalf("rebased edit to already-active Agent should preserve new Agent EngineLimit: agent=%q limit=%+v", sameTarget.Agent, sameTarget.EngineLimit)
+	}
+}

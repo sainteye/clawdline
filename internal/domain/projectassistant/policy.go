@@ -285,6 +285,9 @@ func ApplyEdit(bot Bot, in EditBot) (Bot, error) {
 	bot = applyComputerEdit(bot, in.Computer)
 	bot.Name = in.Name
 	bot.Appearance = in.Appearance
+	if bot.Agent != previous.Agent || bot.LoginProfile != previous.LoginProfile {
+		bot.EngineLimit = nil
+	}
 	if bot.Instructions.Text != in.Instructions || bot.Agent != previous.Agent || bot.LoginProfile != previous.LoginProfile || bot.FallbackSteps != previous.FallbackSteps || bot.FallbackAgents != previous.FallbackAgents || !SameExtensions(bot.Extensions, previous.Extensions) || !SameRuntimeSettings(bot.RuntimeSettings, previous.RuntimeSettings) {
 		bot.Instructions.Text = in.Instructions
 		bot.Instructions.Revision++
