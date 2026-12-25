@@ -40,6 +40,5 @@ web/console/src/session/screen-runtime.ts	web/console/src/legacy/js/core/visibil
 web/console/src/session/skills-model.ts	web/console/src/legacy/js/input/skill-picker-state.js
 web/console/src/session/snippets-data.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/session/start-model.ts	web/console/src/legacy/js/core/i18n.js
-web/console/src/session/video-poster.ts	web/console/src/legacy/js/net/video-stream-player.js
 web/console/src/session/video-preview.ts	web/console/src/legacy/js/net/video.js
 web/console/src/session/waiting-model.ts	web/console/src/legacy/js/core/i18n.js

@@ -1,3 +1,5 @@
+import {readFileSync} from "node:fs"
+import {botVideo} from "./bot-video.ts"
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
@@ -71,4 +73,21 @@ test("input reads sniff raster image types while non-image binaries stay octet-s
   assert.equal((await loadInput(extensionless.source,request,extensionless.file,signal(),()=>{})).type,"image/png")
   const binary=await fixture(new Uint8Array([1,2,3,4]))
   assert.equal((await loadInput(binary.source,request,binary.file,signal(),()=>{})).type,"application/octet-stream")
+})
+
+test("Bot input video uses its message scope and rejects revoked chunks",async()=>{
+  const f=await fixture(readFileSync(new URL("../cloud/testdata/video-stream.mp4",import.meta.url)))
+  f.file.name="input.mp4"
+  const message={id:request.message_id,fence} as W.ProjectAssistantMessage
+  const player=botVideo(f.source,{kind:"input",key:"file",message,file:f.file},()=>{})
+  let finished=false
+  await player.stream({initialize(){},append(){},finish(){finished=true}},0,signal())
+  assert.ok(finished)
+  assert.deepEqual(f.reads,[0])
+  const read=f.source.input!
+  f.source.input=async(r,s)=>({...await read(r,s),message_id:"another"})
+  await assert.rejects(player.stream({},0,signal()),e=>errorCode(e)==="pa_scope_denied")
+  f.source.current=()=>false
+  await assert.rejects(player.stream({},0,signal()),e=>errorCode(e)==="pa_revoked")
+  assert.deepEqual(f.reads,[0,0])
 })

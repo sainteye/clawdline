@@ -1,3 +1,5 @@
+import {readFileSync} from "node:fs"
+import {botVideo,isBotVideo} from "./bot-video.ts"
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
@@ -408,4 +410,43 @@ test("loadOutputThumb and artifactView/artifactAsset cache thumbnails and reuse 
 
   const fullHTML=reassembleArtifactHTML(v2.html,new Map([[assetSHA,a2]]))
   assert.ok(fullHTML&&fullHTML.includes("Updated text")&&fullHTML.includes("data:image/png;base64,")&&!fullHTML.includes(ARTIFACT_ASSET_PREFIX))
+})
+
+test("Bot video starts with the index and first samples, bounds read-ahead and cancels on close",async()=>{
+  const chunk=384*1024
+  const movie=readFileSync(new URL("../cloud/testdata/video-stream.mp4",import.meta.url))
+  let at=0
+  while(movie.toString("ascii",at+4,at+8)!=="moov")at+=movie.readUInt32BE(at)
+  const padding=Buffer.alloc(chunk*8)
+  padding.writeUInt32BE(padding.length);padding.write("mdat",4)
+  const f=await fixture(Buffer.concat([movie.subarray(0,at),padding,movie.subarray(at)]))
+  f.output.name="test.MP4"
+  const message={id:q.message_id,fence:{key,conversation_id:q.conversation_id},output:f.output} as W.ProjectAssistantMessage
+  const item={kind:"output" as const,key:"file",message}
+  const control=new AbortController()
+  let samples=false
+  const player=botVideo(f.source,item,()=>{})
+  await assert.rejects(player.stream({
+    initialize(tracks:unknown[],duration:number){
+      assert.equal(duration,2);assert.equal(tracks.length,2)
+      assert.deepEqual(f.calls,[0,chunk*8])
+    },
+    append(parts:unknown[]){
+      assert.ok(parts.length>0)
+      assert.ok(f.calls.length<=5)
+      samples=true
+      control.abort()
+    },
+    finish(){assert.fail("closed before the rest of the file arrived")}
+  },0,control.signal),{name:"AbortError"})
+  assert.ok(samples)
+  assert.ok(!f.calls.includes(chunk*6))
+  const read=f.source.output!
+  f.source.output=async(r,s)=>{
+    const answer=await read(r,s)
+    if(r.offset)answer.output={...answer.output,sha256:"0".repeat(64)}
+    return answer
+  }
+  await assert.rejects(player.stream({},0,new AbortController().signal),e=>errorCode(e)==="pa_stale_version")
+  assert.equal(isBotVideo({...item,message:{...message,output:{...f.output,artifact_id:"artifact"}}}),false)
 })

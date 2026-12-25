@@ -2,7 +2,7 @@ import { publish } from "../bus/bus.ts"
 import { VIDEO_PREVIEW_SLOT } from "../bus/channels.ts"
 import type { DocumentLocator } from "../pages/documents/document-links.ts"
 import { videoPosterScore } from "./video-poster-quality.js"
-import { mountStreamingVideo } from "../legacy/js/net/video-stream-player.js"
+import { mountStreamingVideo } from "../lib/video-stream-player.js"
 import { readPublishedVideo } from "./video-preview.ts"
 
 export const VIDEO_PREVIEW_READS = 1

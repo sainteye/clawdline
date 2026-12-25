@@ -60,14 +60,27 @@ export async function sniffImageBlob(blob:Blob):Promise<string> {
   return sniffImageBytes(new Uint8Array(await blob.slice(0,64).arrayBuffer()))
 }
 
-const OUTPUT_CHUNK_BYTES=384*1024
+export const OUTPUT_CHUNK_BYTES=384*1024
 /** Parallel chunk limit for download; stays well inside Cloud's 4 MiB reply channel. */
-const OUTPUT_CHUNK_CONCURRENCY=4
+export const OUTPUT_CHUNK_CONCURRENCY=4
 
 export type LoadOutputOptions={expectedSHA256?:string;bypassCache?:boolean}
 
 function outputCacheKey(source:SourceClient,key:W.ProjectAssistantBotKey,sha256:string):string {
   return sourceScopeKey(source,key)+"\u0000"+sha256
+}
+
+export function outputChunk(q:W.ProjectAssistantOutputRequest,offset:number,r:W.ProjectAssistantOutputResponse,metadata:W.ProjectAssistantOutput|null) {
+  if(!r||r.contract_version!=="project-assistants.v1"||r.key?.machine_id!==q.key.machine_id||r.key?.bot_id!==q.key.bot_id||r.conversation_id!==q.conversation_id||r.offset!==offset||!r.message_id||!q.artifact_id&&r.message_id!==q.message_id)throw failure("pa_scope_denied")
+  const state=readSource(r.source,q.key.machine_id)
+  if(!state.fresh||!state.readable||state.state!=="online"||state.access==="hidden")throw failure("pa_revoked")
+  const out=outputMetadata(r.output)
+  if(q.artifact_id?out.artifact_id!==q.artifact_id:out.id!==q.id)throw failure("pa_scope_denied")
+  if(metadata&&(out.id!==metadata.id||out.sha256!==metadata.sha256||out.bytes!==metadata.bytes||out.name!==metadata.name||out.title_version!==metadata.title_version||out.quiet!==metadata.quiet))throw failure("pa_stale_version")
+  if(typeof r.data!=="string"||r.data.length>4*Math.ceil(OUTPUT_CHUNK_BYTES/3))throw failure("pa_invalid")
+  let raw:string;try{raw=atob(r.data)}catch{throw failure("pa_invalid")}
+  if(raw.length>OUTPUT_CHUNK_BYTES||raw.length!==Math.min(OUTPUT_CHUNK_BYTES,out.bytes-offset))throw failure("pa_invalid")
+  return {out,raw}
 }
 
 /** A new load starts at zero. No bytes escape until the whole digest agrees. */
@@ -103,16 +116,8 @@ export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputR
   let bytes:Uint8Array<ArrayBuffer>|null=null
   let completed=0
   const applyChunk=(offset:number,r:W.ProjectAssistantOutputResponse)=>{
-    if(!r||r.contract_version!=="project-assistants.v1"||r.key?.machine_id!==q.key.machine_id||r.key?.bot_id!==q.key.bot_id||r.conversation_id!==q.conversation_id||r.offset!==offset||!r.message_id||!q.artifact_id&&r.message_id!==q.message_id)throw failure("pa_scope_denied")
-    const state=readSource(r.source,q.key.machine_id)
-    if(!state.fresh||!state.readable||state.state!=="online"||state.access==="hidden")throw failure("pa_revoked")
-    const out=outputMetadata(r.output)
-    if(q.artifact_id?out.artifact_id!==q.artifact_id:out.id!==q.id)throw failure("pa_scope_denied")
-    if(metadata&&(out.id!==metadata.id||out.sha256!==metadata.sha256||out.bytes!==metadata.bytes||out.name!==metadata.name||out.title_version!==metadata.title_version||out.quiet!==metadata.quiet))throw failure("pa_stale_version")
+    const {out,raw}=outputChunk(q,offset,r,metadata)
     if(!metadata){metadata=out;bytes=new Uint8Array(out.bytes)}
-    if(typeof r.data!=="string"||r.data.length>4*Math.ceil(OUTPUT_CHUNK_BYTES/3))throw failure("pa_invalid")
-    let raw:string;try{raw=atob(r.data)}catch{throw failure("pa_invalid")}
-    if(raw.length>OUTPUT_CHUNK_BYTES||raw.length!==Math.min(OUTPUT_CHUNK_BYTES,out.bytes-offset))throw failure("pa_invalid")
     for(let i=0;i<raw.length;i++)bytes![offset+i]=raw.charCodeAt(i)
     completed+=raw.length;progress(completed,out.bytes)
   }

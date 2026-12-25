@@ -6,7 +6,7 @@ import {inlineImageType,sniffImageBytes} from "./outputs.ts"
 
 /** Same registered limits as the source. Selection keeps File objects, not bytes. */
 export const MAX_INPUT_BYTES = 100*1024*1024
-const CHUNK = 384*1024
+export const INPUT_CHUNK_BYTES = 384*1024
 export interface DraftInput {file:File;id:string;metadata?:W.ProjectAssistantInputFile;fence?:string}
 export function inputMetadata(f:W.ProjectAssistantInputFile):W.ProjectAssistantInputFile {
   if(!f||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(f.id)||typeof f.name!=="string"||!f.name||f.name==="."||f.name===".."||/[\/\\\p{Cc}]/u.test(f.name)||new TextEncoder().encode(f.name).length>128||!Number.isSafeInteger(f.bytes)||f.bytes<0||f.bytes>MAX_INPUT_BYTES||!/^[0-9a-f]{64}$/.test(f.sha256))throw failure("pa_invalid")
@@ -30,7 +30,7 @@ export async function uploadInputs(source:SourceClient,fence:W.ProjectAssistantF
     if(!draft.metadata)draft.metadata=inputMetadata({id:draft.id,name:draft.file.name,bytes:draft.file.size,sha256:await digest(await draft.file.arrayBuffer())})
     check();const file=draft.metadata
     for(let offset=0;;){
-      const bytes=new Uint8Array(await draft.file.slice(offset,offset+CHUNK).arrayBuffer());check()
+      const bytes=new Uint8Array(await draft.file.slice(offset,offset+INPUT_CHUNK_BYTES).arrayBuffer());check()
       let raw="";for(const n of bytes)raw+=String.fromCharCode(n)
       const done=offset+bytes.length===file.bytes
       let answer:W.ProjectAssistantUploadResponse
@@ -44,7 +44,18 @@ export async function uploadInputs(source:SourceClient,fence:W.ProjectAssistantF
 }
 
 /** Parallel chunk limit for download; stays well inside Cloud's 4 MiB reply channel. */
-const INPUT_DOWNLOAD_CONCURRENCY = 4
+export const INPUT_DOWNLOAD_CONCURRENCY = 4
+
+export function inputChunk(q:W.ProjectAssistantInputRequest,offset:number,r:W.ProjectAssistantInputResponse,file:W.ProjectAssistantInputFile) {
+  if(!r||r.contract_version!=="project-assistants.v1"||r.key?.machine_id!==q.key.machine_id||r.key?.bot_id!==q.key.bot_id||r.conversation_id!==q.conversation_id||r.message_id!==q.message_id||r.offset!==offset)throw failure("pa_scope_denied")
+  if(!sameInput(inputMetadata(r.file),file))throw failure("pa_invalid")
+  const state=readSource(r.source,q.key.machine_id)
+  if(!state.fresh||!state.readable||state.state!=="online"||state.access==="hidden")throw failure("pa_revoked")
+  if(typeof r.data!=="string"||r.data.length>4*Math.ceil(INPUT_CHUNK_BYTES/3))throw failure("pa_invalid")
+  let raw:string;try{raw=atob(r.data)}catch{throw failure("pa_invalid")}
+  if(raw.length!==Math.min(INPUT_CHUNK_BYTES,file.bytes-offset))throw failure("pa_invalid")
+  return raw
+}
 
 /** Check every chunk's scope and the complete digest before download. */
 export async function loadInput(source:SourceClient,q:W.ProjectAssistantInputRequest,expected:W.ProjectAssistantInputFile,signal:AbortSignal,progress:(n:number,total:number)=>void):Promise<Blob> {
@@ -54,20 +65,14 @@ export async function loadInput(source:SourceClient,q:W.ProjectAssistantInputReq
   let completed=0
   const fetchChunk=async(offset:number,chunkSignal:AbortSignal)=>{
     check();const r=await source.input!({...q,offset},chunkSignal);check()
-    if(r.contract_version!=="project-assistants.v1"||r.key.machine_id!==q.key.machine_id||r.key.bot_id!==q.key.bot_id||r.conversation_id!==q.conversation_id||r.message_id!==q.message_id||r.offset!==offset)throw failure("pa_scope_denied")
-    if(!sameInput(inputMetadata(r.file),file))throw failure("pa_invalid")
-    const state=readSource(r.source,q.key.machine_id)
-    if(!state.fresh||!state.readable||state.state!=="online"||state.access==="hidden")throw failure("pa_revoked")
-    if(typeof r.data!=="string"||r.data.length>4*Math.ceil(CHUNK/3))throw failure("pa_invalid")
-    let raw:string;try{raw=atob(r.data)}catch{throw failure("pa_invalid")}
-    if(raw.length!==Math.min(CHUNK,file.bytes-offset))throw failure("pa_invalid")
+    const raw=inputChunk(q,offset,r,file)
     for(let i=0;i<raw.length;i++)bytes[offset+i]=raw.charCodeAt(i)
     completed+=raw.length;progress(completed,file.bytes)
   }
   await fetchChunk(0,signal)
   if(completed<file.bytes){
     const offsets:number[]=[]
-    for(let off=CHUNK;off<file.bytes;off+=CHUNK)offsets.push(off)
+    for(let off=INPUT_CHUNK_BYTES;off<file.bytes;off+=INPUT_CHUNK_BYTES)offsets.push(off)
     const group=new AbortController()
     const onAbort=()=>group.abort()
     signal.addEventListener("abort",onAbort,{once:true})
