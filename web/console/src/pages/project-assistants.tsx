@@ -64,7 +64,7 @@ function useBadgeMetadata(opened:boolean,openedRef:{current:boolean},sources:rea
   return {metadata,setMetadata,adopt,owns,recovery:useCachedRoster?{cachedRoster:metadata,onRosterRefused:discard}:{}}
 }
 
-function useBadgeRoster(sources:readonly HostSource[],opened:boolean,
+function useBadgeRoster(sources:readonly HostSource[],opened:boolean,cloud:boolean,
   setMetadata:Dispatch<SetStateAction<BadgeMetadata>>,owns:(machineID:string)=>boolean,
   observeSource:(source:HostSource,items:readonly W.ProjectAssistantBotSummary[])=>void) {
   const badgeRefresh=useRef(()=>{})
@@ -89,6 +89,8 @@ function useBadgeRoster(sources:readonly HostSource[],opened:boolean,
           return {...old,[source.machineID]:{revision:source.authorizationRevision,readable,
             items:readable?previous?.items??[]:[],directoryState:readable?previous?.directoryState??"loading":"ready"}}
         })
+        // The open Cloud roster already reads List and shares complete results with the badge.
+        if (opened && cloud && readable) return
         const items: W.ProjectAssistantBotSummary[] = []
         if (readable) {
           let cursor = ""
@@ -127,7 +129,7 @@ function useBadgeRoster(sources:readonly HostSource[],opened:boolean,
       unsubscribe()
       for(const request of requests.values())request.control.abort()
     }
-  },[sources,opened,observeSource,owns])
+  },[sources,opened,cloud,observeSource,owns])
   // Closed, a source without a live roster is read again on a pace.
   useEvery(BADGE_REFRESH_MS,()=>badgeRefresh.current(),!opened&&sources.some(source=>!source.canRoster?.()||!source.subscribeRoster))
   // effect-exception(stream): Follows each source's live roster subscription while Bots is closed.
@@ -204,7 +206,7 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
     }).catch(() => {})
     return () => control.abort()
   },[cloud,supplied,apiLevel,local])
-  useBadgeRoster(sources,opened,setMetadata,roster.owns,observeSource)
+  useBadgeRoster(sources,opened,!!supplied,setMetadata,roster.owns,observeSource)
   const current = Object.entries(metadata).filter(([id,data]) => sources.some(source => source.machineID === id && source.authorizationRevision === data.revision))
   const hasReadableSource = current.some(([,data]) => data.readable)
   const readableItems = current.flatMap(([,data]) => data.readable ? data.items : [])

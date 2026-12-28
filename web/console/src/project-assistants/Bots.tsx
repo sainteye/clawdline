@@ -164,16 +164,25 @@ function rosterIsLoading(connection:ConnectionLightState,readable:boolean,source
   })
 }
 
-function retryInterruptedRoster(sources:readonly SourceClient[],pages:SourcePages,live:ReadonlyMap<SourceClient,()=>void>,
-  snapshots:ReadonlyMap<SourceClient,(append?:boolean)=>Promise<void>>,wakeCatalog?:()=>void) {
-  wakeCatalog?.()
-  for(const source of sources){
-    const page=pages[source.machineID]
-    if(page?.revision!==source.authorizationRevision||!retryableSourceError(page.error))continue
-    // Both paths wake their existing retry loop without replacing a flight.
-    const retry=live.get(source)??snapshots.get(source)
-    void retry?.()
-  }
+function useRosterRecovery(sources:readonly SourceClient[],connection:ConnectionLightState,pages:{current:SourcePages},
+  live:{current:ReadonlyMap<SourceClient,()=>void>},snapshots:{current:ReadonlyMap<SourceClient,(append?:boolean)=>Promise<void>>},
+  wakeCatalog:()=>void) {
+  const previous=useRef({connection,offline:new Set<SourceClient>()})
+  useEffect(()=>{
+    // A machine can return without replacing its authorized client or changing the fleet connection.
+    const offline=new Set(sources.filter(source=>source.capabilityGap?.()==="offline"))
+    const before=previous.current
+    previous.current={connection,offline}
+    const reconnected=connection==="live"&&before.connection!=="live"
+    if(reconnected)wakeCatalog()
+    for(const source of sources){
+      if(!reconnected&&(!before.offline.has(source)||offline.has(source)))continue
+      const page=pages.current[source.machineID]
+      if(page?.revision!==source.authorizationRevision||!retryableSourceError(page.error))continue
+      const retry=live.current.get(source)??snapshots.current.get(source)
+      void retry?.()
+    }
+  },[sources,connection,pages,live,snapshots,wakeCatalog])
 }
 
 export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connection="live",onClose,language="en",accountKey,readerID,viewState,returnFocus,onOpenWork,onRosterObserved,onRosterUnavailable,manageHistory=false,onSelectionChange,voiceShortcut=0,openBot}:BotsProps) {
@@ -362,9 +371,7 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
     }
     return()=>control.abort()
   },[sources,current,rosterRetry])
-  useEffect(()=>{
-    if(connection==="live")retryInterruptedRoster(current(),pagesRef.current,rosterReconnects.current,snapshotLoaders.current,wakeCatalog)
-  },[connection,current,wakeCatalog])
+  useRosterRecovery(sources,connection,pagesRef,rosterReconnects,snapshotLoaders,wakeCatalog)
   const writeHistory=(bot:string|null,group:string|null,replace:boolean,charter:CharterProject|null=null)=>{
     const current=history.state
     const depth=current?.paView===historyID.current?(current.paDepth??1):1
@@ -374,7 +381,7 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
     if(replace)history.replaceState(state,"")
     else history.pushState(state,"")
   }
-  const chatOpened=useRef<{ id: string; at: number } | null>(null),charter=useCharterView({sources,current,authorization,projectNames,personalNames:personalWorkspaceNames(allItems),appearances:charterAppearances(allItems),w,language,narrow,manageHistory,historyID,writeHistory,selected,groupOpen,
+  const chatOpened=useRef<{ id: string; at: number } | null>(null),charter=useCharterView({sources,current,statuses,projectNames,personalNames:personalWorkspaceNames(allItems),appearances:charterAppearances(allItems),w,language,narrow,manageHistory,historyID,writeHistory,selected,groupOpen,
     setSettings:setBotsSettings,clear:{setSelected,setDestination:botNav.clearDestination,setGroupRoute,selectRef,lastSelected}})
   const select=(item:W.ProjectAssistantBotSummary,fromGroup=false)=>{
     if(cachedSources.has(item.bot.key.machine_id))return
@@ -542,6 +549,7 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
   useEffect(()=>{setSheetFull(false)},[selected,towerSheet])
   const swipe=useSheetSwipe(towerSheet,sheetFull,release=>{if(release==="expand")setSheetFull(true);else if(release==="collapse")setSheetFull(false);else back()})
   return <div ref={host} className={`project-assistants pa-shell ${selectedItem||charter.page?"pa-selected":""}${towerSheet?" pa-tower-sheet":""}${towerSheet&&sheetFull?" pa-tower-sheet-full":""}`} lang={language}>
+    {charter.summaryReads}
     {rosterNotice&&<div className="pa-roster-notice" data-tone={rosterNotice.error?"error":"ok"} role={rosterNotice.error?"alert":"status"}>
       <span>{rosterNotice.text}</span>{rosterNotice.open&&<button type="button" className="pa-roster-notice-open" onClick={()=>openCreated(rosterNotice.open!)}>{w.openBot}</button>}<button type="button" onClick={()=>setRosterNotice(null)} aria-label={w.close}><ControlIcon name="close"/></button>
     </div>}

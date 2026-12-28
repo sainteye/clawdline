@@ -214,7 +214,7 @@ web/console/src/project-assistants/roster-feedback.ts	2	0	0
 web/console/src/project-assistants/tower/BotTower.tsx	9	0	1
 web/console/src/project-assistants/tower/TowerAllowCard.tsx	1	0	1
 web/console/src/project-assistants/useBotDestination.ts	2	0	0
-web/console/src/project-assistants/useCharterView.tsx	3	0	1
+web/console/src/project-assistants/useCharterView.tsx	2	0	0
 web/console/src/project-assistants/useChatDecisionFocus.ts	3	0	0
 web/console/src/project-assistants/useDevServerObservation.ts	2	0	1
 web/console/src/project-assistants/useHandoffCard.ts	2	0	1

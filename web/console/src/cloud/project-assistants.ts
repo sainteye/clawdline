@@ -800,9 +800,9 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
     const traced = request.word === "project-assistants.view" && connection._machineRequestAs ? observation : undefined
     if (!(read ? traced || connection._machineRequest : connection._machineRequestAs)) throw notSent(failure("pa_unsupported"))
     observation?.mark("admitted")
-    const boundedView = request.word === "project-assistants.view" || request.word === "project-assistants.view-follow"
-    const timeout = boundedView ? LOCAL_BOT_READ_TIMEOUT_MS : undefined
-    const options = { signal: init?.signal ?? undefined, ...(boundedView ? { probe: false } : {}) }
+    const boundedRead = request.word === "project-assistants.view" || request.word === "project-assistants.view-follow" || request.word === "project-assistants.list"
+    const timeout = boundedRead ? LOCAL_BOT_READ_TIMEOUT_MS : undefined
+    const options = { signal: init?.signal ?? undefined, ...(boundedRead ? { probe: false } : {}) }
     const { word, fields, id } = request
     const answer = !read ? await connection._machineRequestAs?.(id, machineID, word, fields, "action")
       : traced ? await connection._machineRequestAs!(traced.id, machineID, word, fields, "read", timeout,

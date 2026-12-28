@@ -174,8 +174,15 @@ try{
  await until('window.fixtureHost.log.some(row=>row.method==="list-unavailable")',"the replacement roster read was not held")
  assert.deepEqual(await evaluate(rows),cachedRows,"reopening Bots during a held read cleared its previously verified rows")
  // Marking read is in the row menu (2026-12-03); a cached row must not enable it.
- const canMarkRead = '(()=>{const entry=document.querySelector(".pa-roster-entry:has(.pa-bot-row)");if(!entry)return false;entry.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:40,clientY:40}));const item=document.querySelector("[role=menuitem]");const enabled=!!item&&!item.disabled&&/標為已讀|Mark as read/.test(item.textContent);document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));return enabled})()'
- assert.equal(await evaluate(canMarkRead),false,"a cached row gave permission to mark the conversation read")
+ const markReadItem = '[...document.querySelectorAll("[role=menuitem]")].find(button=>button.textContent.includes("標為已讀"))'
+ const checkMarkRead = async enabled => {
+   await evaluate('document.querySelector(".pa-roster-entry:has(.pa-unread)").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:40,clientY:40}))')
+   await until(`!!(${markReadItem})`,"the unread row did not offer Mark as read")
+   assert.equal(await evaluate(`!(${markReadItem}).disabled`),enabled,"Mark as read did not follow roster authority")
+   await evaluate(`(${markReadItem}).dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))`)
+   await until(`!(${markReadItem})`,"the row menu did not close")
+ }
+ await checkMarkRead(false)
  assert.equal(await evaluate('!!document.querySelector(".pa-roster-scroll button[data-bot-key]:enabled")'),false,"a cached row could open an unconfirmed conversation")
  const unavailableReads = 'window.fixtureHost.log.filter(row=>row.method==="list-unavailable").length'
  const readsBeforeFailure=await evaluate(unavailableReads)
@@ -192,7 +199,8 @@ try{
  await searchFor("")
  await until(`(${rows}).length===${cachedRows.length}`,"clearing the search lost the cached roster")
  await evaluate('window.fixtureHost.listMode("ready")')
- await until(canMarkRead,"a successful refresh did not restore permission to mark a conversation read")
+ await until('!!document.querySelector(".pa-roster-scroll button[data-bot-key]:enabled")&&!document.querySelector(".pa-roster-cache")',"no fresh roster after recovery")
+ await checkMarkRead(true)
  assert.equal(await evaluate('!!document.querySelector(".pa-roster-cache")'),false,"a fresh result still showed cached status")
 
  await evaluate('window.fixtureHost.listMode("denied")')
@@ -206,6 +214,41 @@ try{
  assert.equal(await evaluate(hasRows),false,"reopening restored explicitly denied rows")
  await browser("close");tab=undefined
  results.push({language:"zh-Hant",scenario:"cached-roster-reopen",passed:true})
+ await browser("open",origin+"/?lang=zh-Hant")
+ await browser("viewport","mobile")
+ await until('window.fixtureHost?.log.filter(r=>r.method==="list"&&r.request.cursor).length>=2',"the badge did not finish paging")
+ await evaluate('window.fixtureHost.offline()')
+ await until('!window.fixtureHost.registry.getSnapshot()[0].current()',"the source did not go offline")
+ await evaluate('document.querySelector(".pa-dock").click()')
+ const machineRow = machine => `document.querySelector(${JSON.stringify(`button[data-bot-key='${JSON.stringify([machine,'bot-0'])}']`)})`
+ const first=machineRow("studio"),second=machineRow("notebook")
+ await until(`${first}?.disabled && ${second}?.disabled===false && !!document.querySelector(".pa-roster-cache")`,"expected one cached source and one interactive source")
+ const recoveryMs=await evaluate(`new Promise(resolve=>{
+   const start=performance.now()
+   const observer=new MutationObserver(()=>{
+     if(${first}?.disabled===false){observer.disconnect();resolve(Math.round(performance.now()-start))}
+   })
+   observer.observe(document.querySelector(".pa-window"),{childList:true,attributes:true,subtree:true})
+   window.fixtureHost.online()
+ })`)
+ assert.equal(await evaluate('!!document.querySelector(".pa-roster-cache")'),false)
+ results.push({language:"zh-Hant",scenario:"machine-reconnected",recoveryMs})
+ assert.ok(recoveryMs<1500,`An online machine waited ${recoveryMs}ms for the next roster poll`)
+ await browser("close");tab=undefined
+ await browser("open",origin+"/?lang=zh-Hant&charters=1&list=hold")
+ await browser("viewport","mobile")
+ await until('!!document.querySelector(".pa-dock:enabled")',"dock did not load with charters")
+ await evaluate('document.querySelector(".pa-dock").click()')
+ await until(hasWindow,"Bots did not open with charters")
+ await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+ const readerMachines='window.fixtureHost.log.filter(r=>r.method==="charter-readers").map(r=>r.machine).sort()'
+ const pendingLists='window.fixtureHost.log.filter(r=>r.method==="list-unavailable"&&!r.signal.aborted).map(r=>r.machine).sort()'
+ assert.deepEqual(await evaluate(`({readers:${readerMachines},lists:${pendingLists}})`),{readers:[],lists:["notebook","studio"]},"background work competed with the opening list")
+ await evaluate('window.fixtureHost.listMode("ready")')
+ await until('document.querySelectorAll(".pa-charter-row").length===2',"charter rows did not follow the roster")
+ assert.deepEqual(await evaluate(readerMachines),["notebook","studio"])
+ await browser("close");tab=undefined
+ results.push({language:"zh-Hant",scenario:"roster-before-charters",passed:true})
  console.log(JSON.stringify(results))
 }finally{
  if(tab&&send)await browser("close").catch(e=>console.error(e.message))

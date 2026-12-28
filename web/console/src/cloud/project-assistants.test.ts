@@ -1350,10 +1350,12 @@ test("a paired Cloud Bot roster recovers from a lost response before the machine
   let cachedCommands: string[] | undefined
   let reads = 0
   let refusal = "cloud_read_timeout"
-  const connection = {
+  const deadlines: unknown[] = []
+  const connection: AssistantRelayConnection = {
     orchestratorSnapshots: snapshots,
     machineDescriptor: () => ({ machine: { commands: cachedCommands } }),
-    async _machineRequest(machine: string, command: string) {
+    async _machineRequest(machine, command, _fields, _kind, timeout, options) {
+      deadlines.push([timeout,(options as {probe?:boolean}|undefined)?.probe])
       assert.equal(machine, "one")
       assert.equal(command, word)
       reads++
@@ -1365,6 +1367,7 @@ test("a paired Cloud Bot roster recovers from a lost response before the machine
   const source = make(relay, { ...grant(), apiLevel: 111 }).source
   const failures: unknown[] = []
   await assert.rejects(source.list(request, signal(), failure=>failures.push(failure)), e => errorCode(e) === "pa_offline")
+  assert.deepEqual(deadlines,[[15_000,false]],"a lost roster reply must release the loader on the Bot read deadline without another probe")
   cachedCommands = ["transcript"]
   refusal = ""
   assert.equal((await source.list(request, signal())).items.length, 1)

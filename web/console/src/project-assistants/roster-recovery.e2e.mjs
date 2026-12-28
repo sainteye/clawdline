@@ -30,13 +30,18 @@ const server=createServer((req,res)=>{
 })
 await new Promise(r=>server.listen(0,"127.0.0.1",r))
 const origin=`http://127.0.0.1:${server.address().port}`,results=[]
+// Unread and needs-input shortcuts repeat the same Bot in its Project.
+function waitForRoster(page, count, timeout) {
+  return page.waitForFunction(n => new Set([...document.querySelectorAll(".pa-bot-row[data-bot-key]")].map(row => row.dataset.botKey)).size === n, count, {timeout})
+}
+
 async function checkIndependentSnapshots(page, language) {
   await page.goto(origin+"/?snapshots&lang="+language)
   await page.evaluate(()=>{
     window.rosterRecovery.studio.setCode(null)
     window.rosterRecovery.notebook.setCode(null)
   })
-  await page.waitForFunction(()=>document.querySelectorAll(".pa-bot-row[data-bot-key]").length===6,undefined,{timeout:8000})
+  await waitForRoster(page,6,8000)
   const scene=page.locator(".pa-tower-scene")
   const toggle=page.getByRole("button",{name:language==="en"?"Tower view":"大樓檢視",exact:true})
   if(await toggle.getAttribute("aria-pressed")!=="true")await toggle.click()
@@ -69,13 +74,11 @@ async function checkCloudRosterBeforeVersionReplay(page) {
   const error=page.getByText("暫時無法載入 Bot 清單。",{exact:true})
   await error.waitFor()
   assert.deepEqual(await page.evaluate(()=>["studio","notebook"].map(id=>window.cloudRoster.reads(id))),[1,1])
-  const rows=page.locator(".pa-bot-row[data-bot-key]")
   await page.evaluate(()=>window.cloudRoster.restore("studio"))
-  await page.waitForFunction(()=>document.querySelectorAll(".pa-bot-row[data-bot-key]").length===3,undefined,{timeout:7000})
+  await waitForRoster(page,3,7000)
   await error.waitFor({state:"hidden"})
   await page.evaluate(()=>window.cloudRoster.restore("notebook"))
-  await page.waitForFunction(()=>document.querySelectorAll(".pa-bot-row[data-bot-key]").length===6,undefined,{timeout:7000})
-  assert.equal(await rows.count(),6)
+  await waitForRoster(page,6,7000)
 }
 
 async function checkRosterDuringConnection(page,language,width,name,tabKey) {
@@ -107,7 +110,7 @@ async function checkRosterDuringConnection(page,language,width,name,tabKey) {
     window.cloudRoster.restore("notebook")
     window.setRosterConnection(true,true,false)
   })
-  await page.waitForFunction(()=>document.querySelectorAll(".pa-bot-row[data-bot-key]").length===6,undefined,{timeout:1800})
+  await waitForRoster(page,6,1800)
   assert.equal(await connection.getAttribute("data-state"),"live")
   assert.deepEqual(await diagnostics(),[],"reconnecting must not publish a transient roster error")
   await page.screenshot({path:path.join(artifacts,`${name}-recovered.png`)})
@@ -128,7 +131,7 @@ async function checkRosterDuringConnection(page,language,width,name,tabKey) {
     window.cloudRoster.restore("notebook")
     window.setRosterConnection(true,true,false)
   })
-  await page.waitForFunction(()=>document.querySelectorAll(".pa-bot-row[data-bot-key]").length===6,undefined,{timeout:1800})
+  await waitForRoster(page,6,1800)
   assert.equal(await error.count(),0)
 
   await page.goto(origin+"/?connection&lang="+language)
@@ -139,7 +142,7 @@ async function checkRosterDuringConnection(page,language,width,name,tabKey) {
     window.rosterRecovery.notebook.setCode(null)
     window.setRosterConnection(true,true,false)
   })
-  await page.waitForFunction(()=>document.querySelectorAll(".pa-bot-row[data-bot-key]").length===6,undefined,{timeout:1800})
+  await waitForRoster(page,6,1800)
   const studio=await page.evaluate(()=>window.rosterRecovery.studio.snapshot())
   assert.equal(studio.maxActive,1)
   assert.equal(studio.maxStreams,1)
@@ -218,7 +221,7 @@ async function checkMobileToolbarAndRetry(page,language,width) {
     window.rosterRecovery.notebook.setCode(null)
   })
   await page.getByRole("button",{name:zh?"重試":"Try again",exact:true}).click()
-  await page.waitForFunction(()=>document.querySelectorAll(".pa-bot-row[data-bot-key]").length===6)
+  await waitForRoster(page,6)
 }
 const chatOnly = process.argv.includes("--chat-only")
 const connectingOnly=process.argv.includes("--connecting-only")
@@ -244,7 +247,6 @@ try {
       }
       await page.goto(origin+"/?lang="+language)
       const rows=page.locator(".pa-bot-row[data-bot-key]")
-      const waitForRows=count=>page.waitForFunction(n=>document.querySelectorAll(".pa-bot-row[data-bot-key]").length===n,count)
       const diagnostic=page.locator(".pa-status-bar,.pa-source-status,.pa-connection-notice")
       const noConnectionCopy=async()=>{
         assert.equal(await diagnostic.count(),0)
@@ -255,9 +257,9 @@ try {
       assert.doesNotMatch(await page.locator(".pa-roster-filter").innerText(),/Bots\s+0/)
       await page.screenshot({path:path.join(artifacts,`${name}-first-read-unavailable.png`)})
       await page.evaluate(()=>{window.rosterRecovery.studio.setCode(null)})
-      await waitForRows(3)
+      await waitForRoster(page,3)
       await page.evaluate(()=>{window.rosterRecovery.notebook.setCode(null)})
-      await waitForRows(6)
+      await waitForRoster(page,6)
       await noConnectionCopy()
       await rows.first().click({button:"right"})
       const sidebarMenu=page.getByRole("menu")
@@ -271,14 +273,14 @@ try {
       const calls=await page.evaluate(()=>window.rosterRecovery.notebook.snapshot().reads)
       await page.evaluate(()=>{window.rosterRecovery.studio.setCode("pa_offline");window.rosterRecovery.notebook.setCode("pa_offline")})
       await page.waitForFunction(n=>window.rosterRecovery.notebook.snapshot().reads>n,calls)
-      assert.equal(await rows.count(),6,"temporary failures retain the last visible roster")
+      assert.equal(await rows.evaluateAll(nodes=>new Set(nodes.map(row=>row.dataset.botKey)).size),6,"temporary failures retain the last visible roster")
       await noConnectionCopy()
       await page.screenshot({path:path.join(artifacts,`${name}-retained.png`)})
       const streams=await page.evaluate(()=>window.rosterRecovery.studio.snapshot().cursors.length)
       await page.evaluate(()=>{window.rosterRecovery.studio.setCode(null);window.rosterRecovery.notebook.setCode(null)})
       await page.waitForFunction(n=>window.rosterRecovery.studio.snapshot().cursors.length>n,streams)
       await page.evaluate(()=>window.rosterRecovery.studio.setCode("pa_revoked"))
-      await waitForRows(3)
+      await waitForRoster(page,3)
       await noConnectionCopy()
       const proof=await page.evaluate(()=>({studio:window.rosterRecovery.studio.snapshot(),notebook:window.rosterRecovery.notebook.snapshot()}))
       assert.equal(proof.studio.maxActive,1)

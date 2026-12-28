@@ -8,7 +8,7 @@ import { setQuotaVisible } from "./provider-quota/visibility"
 import { activateCatalog } from "./catalog"
 import { loadStrings } from "./session/fleet-bridge"
 import { fixtureSource } from "./project-assistants/fixtures"
-import { ProjectAssistantRegistry, assistantRelayRequest, PROJECT_ASSISTANTS_API_LEVEL, PROJECT_ASSISTANTS_VIEW_API_LEVEL } from "./cloud/project-assistants"
+import { ProjectAssistantRegistry, assistantRelayRequest, PROJECT_ASSISTANTS_API_LEVEL, PROJECT_ASSISTANTS_CHARTERS_API_LEVEL, PROJECT_ASSISTANTS_VIEW_API_LEVEL } from "./cloud/project-assistants"
 import { copilotDock } from "./realtime/copilot-dock"
 import { realtimeCopilot } from "./realtime/realtime-copilot"
 import "./loading-skeleton.css"
@@ -59,7 +59,7 @@ if (params.has("work-card")) {
 }
 const sourceState = params.get("source")
 const grants = () => [a,b].map(source => ({accountKey:registry.accountKey,readerID:registry.readerID,machineID:source.machineID,name:source.machineName,
-  authorizationRevision:source.machineID === "studio" && grantMode === "history" ? "history-grant" : source.machineID+"-grant",apiLevel:sourceState === "unsupported" ? PROJECT_ASSISTANTS_API_LEVEL-1 : PROJECT_ASSISTANTS_VIEW_API_LEVEL,
+  authorizationRevision:source.machineID === "studio" && grantMode === "history" ? "history-grant" : source.machineID+"-grant",apiLevel:sourceState === "unsupported" ? PROJECT_ASSISTANTS_API_LEVEL-1 : params.has("charters") ? PROJECT_ASSISTANTS_CHARTERS_API_LEVEL : PROJECT_ASSISTANTS_VIEW_API_LEVEL,
   paired:sourceState !== "unpaired",online:sourceState !== "offline",writable:true}))
 let statusWaiters = [], holdingStatus = new URLSearchParams(location.search).has("hold-status")
 let listMode = new URLSearchParams(location.search).get("list") || "ready", releaseLists = []
@@ -83,6 +83,11 @@ const transport = grant => async (path,init) => {
   const method = {read:"markRead",observed:"observe",memory:"saveMemory"}[name] || name
   if (method === "status" && !feature) log.push({method:"status",machine:grant.machineID,request:null})
   try {
+    if (method === "charters") return Response.json({contract_version:"project-assistants.v1",charters:[{project_id:"project",version:1,pending_proposals:0}],projects_without_charter:[]})
+    if (method === "charter-readers") {
+      log.push({method,machine:grant.machineID})
+      return Response.json({contract_version:"project-assistants.v1",readers:[]})
+    }
     if (method === "status" && holdingStatus) {
       log.push({method:"status-wait",machine:grant.machineID})
       await new Promise(resolve => statusWaiters.push(resolve))
@@ -90,7 +95,7 @@ const transport = grant => async (path,init) => {
     }
     if (method === "list" && !feature) return Response.json({contract_version:"project-assistants.v1",error:{code:"pa_disabled",field:"",retry_after_seconds:0}},{status:409})
     if (method === "list" && listMode !== "ready") {
-      log.push({method:"list-unavailable",machine:grant.machineID,request:request.fields})
+      log.push({method:"list-unavailable",machine:grant.machineID,request:request.fields,signal})
       if (listMode === "hold") {
         await new Promise((resolve,reject) => {
           const abort = () => {signal.removeEventListener("abort",abort);reject(new DOMException("Aborted","AbortError"))}
@@ -179,6 +184,7 @@ const fixture = {a,b,registry,requests,log,paint,
   allowBoards(){boardTargets=[{source:boardSource,label:"Synthetic machine",candidates:[]}];paint()},
   remount(){appKey = active = active === "studio" ? "notebook" : "studio";paint()},
   revoke(){registry.revoke("studio")},
+  online(){a.setState("online");sync()},
   offline(){a.setState("offline");sync(grants().map(grant => grant.machineID === "studio" ? {...grant,online:false} : grant))},
   unsupported(){sync(grants().map(grant => grant.machineID === "studio" ? {...grant,apiLevel:PROJECT_ASSISTANTS_API_LEVEL-1} : grant))},
   readOnly(){grantMode="history";a.setState("online","history_only");sync()},

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type MutableRefObject } from "react"
 import type * as W from "@clawdline/contract"
+import { useRead } from "../reads/hooks"
+import { canRead } from "./view-state"
 import { authorized, type SourceClient } from "./client"
-import { CharterRefusal, charterApiFor, charterRefusalCode, charterBotKey, charterProjectKey, charterSummaries, type CharterProject, type CharterSummary } from "./charter-api"
+import { CharterRefusal, charterApiFor, charterRefusalCode, charterBotKey, charterProjectKey, charterSummaries, type CharterApi, type CharterProject, type CharterSummary } from "./charter-api"
 export { charterAppearances, personalWorkspaceNames } from "./charter-api"
 import { CharterPage } from "./CharterPage"
 import { charterTemplate } from "./charter-text"
@@ -17,7 +19,7 @@ import type { Words } from "./words"
 export interface CharterViewInput {
   sources: readonly SourceClient[]
   current: () => readonly SourceClient[]
-  authorization: string
+  statuses: readonly W.ProjectAssistantSourceStatus[]
   projectNames: ReadonlyMap<string, string>
   /** Each personal workspace's Bot name, by charter Project key, from personalWorkspaceNames. */
   personalNames?: ReadonlyMap<string, string>
@@ -38,7 +40,7 @@ export interface CharterViewInput {
 }
 
 export function useCharterView(input: CharterViewInput) {
-  const { sources, current, authorization, projectNames, personalNames, appearances, w, language, narrow, manageHistory, historyID, writeHistory, selected, groupOpen, clear, setSettings } = input
+  const { sources, current, statuses, projectNames, personalNames, appearances, w, language, narrow, manageHistory, historyID, writeHistory, selected, groupOpen, clear, setSettings } = input
   const closeSettings = () => setSettings(false)
   const [open, setOpen] = useState<CharterProject | null>(null)
   // Counts every opening, so opening the charter already shown rereads it.
@@ -46,18 +48,14 @@ export function useCharterView(input: CharterViewInput) {
   const [charters, setCharters] = useState<ReadonlyMap<string, CharterSummary>>(new Map())
   const [reads, setReads] = useState(0)
   const refresh = useCallback(() => setReads(n => n + 1), [])
-  // effect-exception(other): Charter summaries from every source are merged per machine as each answers; one combined read would delay every machine to the slowest, and hooks cannot be called per source.
-  useEffect(() => {
-    const control = new AbortController()
-    for (const source of sources) {
-      const api = charterApiFor(source)
-      if (!api) continue
-      void authorized(source, current, s => charterSummaries(api, source.machineID, s), control.signal).then(rows => {
-        if (!control.signal.aborted) setCharters(old => machineRows(old, source.machineID, rows))
-      }, () => {})
-    }
-    return () => control.abort()
-  }, [authorization, current, reads])
+  // Each charter can fan out into a reader query per Project. Let that machine's roster arrive first.
+  const summaryReads = sources.map(source => {
+    if (!statuses.some(status => status.machine_id === source.machineID && canRead(status))) return null
+    const api = charterApiFor(source)
+    return api && <CharterSummaries key={JSON.stringify([source.machineID, source.authorizationRevision])}
+      source={source} current={current} api={api} reads={reads}
+      onRows={rows => setCharters(old => machineRows(old, source.machineID, rows))}/>
+  })
   useEffect(() => { if (selected || groupOpen) setOpen(null) }, [selected, groupOpen])
   useEffect(() => {
     if (!manageHistory) return
@@ -109,7 +107,18 @@ export function useCharterView(input: CharterViewInput) {
   } : undefined
   const page = open && api ? <CharterPage key={charterProjectKey(open)} api={api} project={open} projectName={nameOf(open)} opened={opened}
     narrow={narrow} showBack={narrow} onBack={close} onChanged={refresh} onRemoved={close} appearance={botID => appearances?.get(charterBotKey(open.machine_id, botID))} w={w} language={language}/> : null
-  return { charters, selectedKey: open ? charterProjectKey(open) : null, openCharter, createFrom, page, settings }
+  return { charters, summaryReads, selectedKey: open ? charterProjectKey(open) : null, openCharter, createFrom, page, settings }
+}
+
+function CharterSummaries({ source, current, api, reads, onRows }: {
+  source: SourceClient; current: CharterViewInput["current"]; api: CharterApi; reads: number
+  onRows: (rows: CharterSummary[]) => void
+}) {
+  useRead(String(reads), async signal => {
+    const rows = await authorized(source, current, s => charterSummaries(api, source.machineID, s), signal)
+    if (!signal.aborted) onRows(rows)
+  })
+  return null
 }
 
 function machineRows(old: ReadonlyMap<string, CharterSummary>, machineID: string, rows: readonly CharterSummary[]) {

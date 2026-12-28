@@ -4,7 +4,7 @@ This host connects the approved removable [Bots module](../web/console/src/proje
 
 ## Ownership and entry
 
-`useProjectAssistantsHost` (`pages/project-assistants.tsx`) builds the fixed orange blob `BotOrb` as its `dock`, and `App` places it in the `QuotaBar` accessory beside the plugin and Board docks, only after an authorized source has reported readable Bots access. A never-enabled source reporting `hidden` produces no entry and no list request. A source reporting `history_only` retains history/export access while content mutations remain disabled.
+`useProjectAssistantsHost` (`pages/project-assistants.tsx`) builds the fixed orange blob `BotOrb` as its `dock`, and `App` places it in the `QuotaBar` accessory beside the plugin and Board docks, whenever the status bar is visible. The window opens while sources are connecting or unavailable. A source reporting hidden access cannot supply readable rows. A source reporting `history_only` retains history/export access while content mutations remain disabled.
 
 `pages/project-assistants.tsx` registers `drawer: false`. Direct page admission returns Sessions; typing a fragment cannot enable the feature. The normal entry is the Bots shortcut in the status bar, and the origin fragment remains unchanged throughout the nested Bots journey.
 
@@ -24,9 +24,18 @@ Opening the roster starts one snapshot read even if the browser reports a hidden
 document. Previously, a hidden initial entry skipped both the initial read and
 the visibility-gated follower, leaving the loading state without a request.
 Visibility continues to pause periodic refreshes; foreground return catches up
-immediately. The entry read uses the existing single-flight loader, captured
-grant checks and transport deadlines. It adds no retry or timeout. A typed read
-failure reaches the existing source footer and ends the initial loading state.
+immediately. Each machine has one serial loader. The Cloud badge keeps its
+status check and leaves List to the open window, adopting only complete,
+unfiltered results. Previously verified rows for the same authorization
+revision stay disabled until the machine confirms the roster. A machine
+returning online wakes its interrupted loader even when the overall connection
+stayed live. An explicit denial still clears the cached rows.
+
+A Cloud List read shares the 15-second Bot view deadline. A missing reply
+releases the waiter without a second status probe, then the existing
+three-second refresh cadence applies. Each machine's charter summaries start
+after its readable roster arrives so per-Project reader requests cannot occupy
+the opening read's slots. Other machines do not have to finish first.
 
 Pairing/read access is never treated as permission to send. Content mutations require current machine operation permission plus fresh source `interactive` access and an explicit writable status. A failed status read removes content-write authority until a fresh source answer supplies it. Read cursors are replaced with the host's reader hint, but **the server must derive and validate the principal from authenticated context**; client account strings and `reader_id` are not authorization. Local uses `local`. A trustworthy same-principal mapping across Cloud devices remains a backend integration acceptance requirement.
 
