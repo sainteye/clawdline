@@ -304,7 +304,7 @@ type installedClaude struct {
 }
 
 func (p *installedClaude) Capabilities(ctx context.Context, b pa.Bot) (pa.Capabilities, error) {
-	_, caps, cleanup, e := p.prepare(ctx, b, nil)
+	_, caps, cleanup, e := p.prepareFor(ctx, b, nil, false)
 	defer cleanup()
 	return caps, e
 }
@@ -373,6 +373,10 @@ func (p *installedClaude) Open(ctx context.Context, q app.OpenRequest, sink func
 	return &isolatedNativeSession{ProviderSession: session, cleanup: cleanup}, nil
 }
 func (p *installedClaude) prepare(ctx context.Context, b pa.Bot, request *app.OpenRequest) (Configuration, pa.Capabilities, func(), error) {
+	return p.prepareFor(ctx, b, request, true)
+}
+
+func (p *installedClaude) prepareFor(ctx context.Context, b pa.Bot, request *app.OpenRequest, allocateConfig bool) (Configuration, pa.Capabilities, func(), error) {
 	caps := pa.Capabilities{Key: b.Key, Project: b.Project, Agent: b.Agent, NativeMemory: pa.NativeMemoryUnknown}
 	if b.Agent != pa.ClaudeCode {
 		return Configuration{}, caps, func() {}, refusal(pa.AdapterNotFound, "native_provider")
@@ -388,7 +392,7 @@ func (p *installedClaude) prepare(ctx context.Context, b pa.Bot, request *app.Op
 		}
 	}()
 	var i ClaudeInstallation
-	if request == nil {
+	if !allocateConfig {
 		i, e = p.cache.ensureAdapter(ctx, p.state, claudeSpec)
 	} else {
 		i, e = ensureInstallation(ctx, p.state)
@@ -402,22 +406,26 @@ func (p *installedClaude) prepare(ctx context.Context, b pa.Bot, request *app.Op
 	}
 	var config Configuration
 	cleanup := func() {}
-	if request != nil {
-		h, err := historyForRequest(state, *request)
-		if err != nil {
-			return Configuration{}, caps, func() {}, err
-		}
-		if err = privateDirectory(state, h.Config); err == nil {
-			err = privateDirectory(state, h.Owners)
-		}
-		if err == nil && request.Resume {
-			err = h.verifyID(request.Binding.NativeSessionID)
-		}
-		if err != nil {
-			return Configuration{}, caps, func() {}, err
+	if allocateConfig {
+		history := ""
+		if request != nil {
+			h, err := historyForRequest(state, *request)
+			if err != nil {
+				return Configuration{}, caps, func() {}, err
+			}
+			if err = privateDirectory(state, h.Config); err == nil {
+				err = privateDirectory(state, h.Owners)
+			}
+			if err == nil && request.Resume {
+				err = h.verifyID(request.Binding.NativeSessionID)
+			}
+			if err != nil {
+				return Configuration{}, caps, func() {}, err
+			}
+			history = h.Config
 		}
 		i.profileEnv = env
-		config, cleanup, e = i.isolatedWithHistory(ctx, state, b, h.Config)
+		config, cleanup, e = i.isolatedWithHistory(ctx, state, b, history)
 		if e != nil {
 			return config, caps, cleanup, e
 		}

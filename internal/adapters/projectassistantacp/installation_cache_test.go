@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 func TestAdapterVerifyCacheHitsAndInvalidatesOnChange(t *testing.T) {
@@ -133,5 +135,102 @@ func TestAdapterVerifyCacheHitsAndInvalidatesOnChange(t *testing.T) {
 	upgraded, err := cache.readAdapter(ctx, state, spec)
 	if err != nil || upgraded.tools.CLIVersion != "2.0.0" {
 		t.Fatalf("expected upgraded CLI 2.0.0, got %+v %v", upgraded.tools, err)
+	}
+}
+
+// Regression test: installedClaude.Configuration calls prepare(ctx, bot, nil)
+// and launches StartProcess with the returned Configuration. Capabilities()
+// skips runtime dir allocation, but prepare(..., nil) must still return an
+// executable Configuration so agent/model discovery never fails with
+// pa_invalid (process_configuration).
+func TestInstalledClaudePrepareNilRequestBuildsExecutableConfiguration(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("installed Bot agents require macOS or Linux")
+	}
+	state, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(state, "project-assistants", "claude-test-acp", "node_modules")
+	pkg := filepath.Join(root, "@agentclientprotocol", "claude-test-acp", "dist")
+	if err := os.MkdirAll(pkg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(pkg, "index.js")
+	if err := os.WriteFile(entry, []byte("console.log('claude')\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	entrySHA, err := fileDigest(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	treeSHA, files, err := adapterTreeDigest(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", state)
+	toolsDir := filepath.Join(state, ".local", "bin")
+	fakeTool(t, toolsDir, "node", "v24.1.0")
+	fakeTool(t, toolsDir, "npm", "10.0.0")
+	fakeTool(t, toolsDir, "claude", "2.1.100")
+	prevSearch := SearchDirectories
+	SearchDirectories = func(string) []string { return []string{toolsDir} }
+	t.Cleanup(func() { SearchDirectories = prevSearch })
+
+	spec := adapterSpec{
+		Name:      "claude-test-acp",
+		CLI:       "claude",
+		CLIFloor:  "2.0.0",
+		Manifest:  "claude-test-installation.json",
+		EntrySHAs: map[string]string{"dist/index.js": entrySHA},
+		TreeSHA:   treeSHA,
+	}
+	prevSpec := claudeSpec
+	claudeSpec = spec
+	t.Cleanup(func() { claudeSpec = prevSpec })
+
+	manifest := ClaudeInstallation{Format: installationFormat, Adapter: entry, Files: files}
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath(state, spec), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &installedClaude{state: state}
+	bot := pa.Bot{
+		Key:   pa.BotKey{MachineID: "m1", BotID: "b1"},
+		Agent: pa.ClaudeCode,
+	}
+	ctx := context.Background()
+
+	// Capabilities succeeds via cache and does not allocate a runtime dir.
+	caps, err := p.Capabilities(ctx, bot)
+	if err != nil {
+		t.Fatalf("Capabilities: %v", err)
+	}
+	if !caps.SendMessage || caps.CLIVersion != "2.1.100" {
+		t.Fatalf("unexpected capabilities: %+v", caps)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(state, "project-assistants", "runtime")); len(entries) != 0 {
+		t.Fatalf("Capabilities should not allocate runtime dirs, found %d", len(entries))
+	}
+
+	// prepare(ctx, bot, nil) (used by installedClaude.Configuration) must build
+	// a valid executable Configuration for StartProcess.
+	cfg, cfgCaps, cleanup, err := p.prepare(ctx, bot, nil)
+	defer cleanup()
+	if err != nil {
+		t.Fatalf("prepare(nil): %v", err)
+	}
+	if !absoluteExecutable(cfg.Executable) {
+		t.Fatalf("prepare(nil) returned non-executable Configuration.Executable = %q (would fail StartProcess with process_configuration)", cfg.Executable)
+	}
+	if len(cfg.Arguments) == 0 || cfg.Arguments[0] != entry {
+		t.Fatalf("prepare(nil) Arguments = %v, want [%s]", cfg.Arguments, entry)
+	}
+	if !cfgCaps.SendMessage {
+		t.Fatalf("prepare(nil) capabilities = %+v", cfgCaps)
 	}
 }
