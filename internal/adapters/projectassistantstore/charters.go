@@ -601,7 +601,7 @@ func charterWithWorkflow(ctx context.Context, machine, project string, workflow 
 // checkWorkflowBots refuses a workflow naming a Bot that is not a visible
 // Bot of the Project on this machine, inside the write's transaction.
 func checkWorkflowBots(ctx context.Context, r reader, machine, project string, w pa.CharterWorkflow) error {
-	bots, err := charterBots(ctx, r, machine)
+	bots, err := charterBots(ctx, r, machine, project)
 	if err != nil {
 		return err
 	}
@@ -871,19 +871,35 @@ type CharterBot struct {
 
 // CharterBots lists the machine's Bots, without private background workers.
 func (s *CharterStore) CharterBots(ctx context.Context, machine string) ([]CharterBot, error) {
-	return charterBots(ctx, s.reader, machine)
+	return charterBots(ctx, s.reader, machine, "")
 }
 
-func charterBots(ctx context.Context, r reader, machine string) ([]CharterBot, error) {
-	rows, err := r.QueryContext(ctx, `SELECT bot,
+// CharterBotsForProject lists one Project's Bots on the machine, without
+// private background workers.
+func (s *CharterStore) CharterBotsForProject(ctx context.Context, machine, project string) ([]CharterBot, error) {
+	return charterBots(ctx, s.reader, machine, project)
+}
+
+func charterBots(ctx context.Context, r reader, machine, project string) ([]CharterBot, error) {
+	stmt := `SELECT bot,
  coalesce(json_extract(CAST(data AS TEXT),'$.Bot.name'),''),
  coalesce(json_extract(CAST(data AS TEXT),'$.Bot.project.project_id'),''),
  coalesce(json_extract(CAST(data AS TEXT),'$.Bot.project.kind'),''),
  coalesce(json_extract(CAST(data AS TEXT),'$.Bot.lead'),0),
  coalesce(json_extract(CAST(data AS TEXT),'$.Bot.hidden'),0),
  coalesce(json_extract(CAST(data AS TEXT),'$.Conversation.active_turn_id'),'')<>'',
- EXISTS(SELECT 1 FROM project_assistant_bot_facts t WHERE t.machine=project_assistant_bots.machine AND t.bot=project_assistant_bots.bot AND t.collection='Turns' AND json_extract(CAST(t.data AS TEXT),'$.state') IN ('accepted','queued'))
- FROM project_assistant_bots WHERE machine=? AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL ORDER BY bot`, machine)
+ EXISTS(SELECT 1 FROM project_assistant_bot_facts t
+  WHERE t.machine=project_assistant_bots.machine AND t.bot=project_assistant_bots.bot AND t.collection='Turns'
+  AND ` + safeJSONExtract("t.data", "$.state") + ` IN ` + openTurnStatesSQL + `
+  AND ` + safeJSONExtract("t.data", "$.state") + ` IN ('accepted','queued'))
+ FROM project_assistant_bots WHERE machine=? AND ` + safeJSONExtract("data", "$.BackgroundOwner") + ` IS NULL`
+	args := []any{machine}
+	if project != "" {
+		stmt += ` AND coalesce(` + safeJSONExtract("data", "$.Bot.project.project_id") + `,'')=?`
+		args = append(args, project)
+	}
+	stmt += ` ORDER BY bot`
+	rows, err := r.QueryContext(ctx, stmt, args...)
 	if err != nil {
 		return nil, err
 	}

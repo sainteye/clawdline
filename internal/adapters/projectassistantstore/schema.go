@@ -106,6 +106,7 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		`CREATE TABLE IF NOT EXISTS project_assistant_lead_setup (machine TEXT PRIMARY KEY)`,
 		`CREATE TABLE IF NOT EXISTS project_assistant_agent_rests (machine TEXT NOT NULL, agent TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(machine,agent))`,
 		`CREATE TABLE IF NOT EXISTS project_assistant_bots (machine TEXT NOT NULL, bot TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>0), data BLOB NOT NULL, PRIMARY KEY(machine,bot))`,
+		botsVisibleIndex,
 		botFactsSchema,
 		botFactsOrderIndex,
 		botFactsMemberIndex,
@@ -142,6 +143,9 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		if _, err = tx.ExecContext(ctx, statement); err != nil {
 			return err
 		}
+	}
+	if err = syncExpressionIndexes(ctx, tx); err != nil {
+		return err
 	}
 	if err = addCharterPlaybookColumns(ctx, tx); err != nil {
 		return err

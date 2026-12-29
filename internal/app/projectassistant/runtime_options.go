@@ -14,6 +14,7 @@ type RuntimeOptions struct {
 	NativeHistory   NativeMaintenanceHistory
 	Commands        CommandReader
 	Repository      Repository
+	RestartHistory  RestartHistoryReader
 	Handoffs        HandoffRepository
 	Memory          Memory
 	WorkBridge      WorkBridge

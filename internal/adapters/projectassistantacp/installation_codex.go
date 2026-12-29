@@ -70,10 +70,11 @@ func (p *installedAgents) Open(ctx context.Context, q app.OpenRequest, sink func
 type installedCodex struct {
 	state    string
 	profiles app.LoginProfiles
+	cache    adapterVerifyCache
 }
 
 func (p *installedCodex) Capabilities(ctx context.Context, b pa.Bot) (pa.Capabilities, error) {
-	_, caps, cleanup, e := p.prepare(ctx, b)
+	_, caps, cleanup, e := p.prepareWithAdapterFor(ctx, b, p.cache.ensureAdapter, false)
 	defer cleanup()
 	return caps, e
 }
@@ -123,7 +124,7 @@ func (p *installedCodex) Open(ctx context.Context, q app.OpenRequest, sink func(
 		if b.Key != q.Bot.Key || b.Project != q.Bot.Project {
 			return caps, refusal(pa.ScopeDenied, "native_configuration")
 		}
-		if _, e := readAdapter(withProfileEnvironment(ctx, nativeProfileOnly(config.Environment)), p.state, codexSpec); e != nil {
+		if _, e := p.cache.readAdapter(withProfileEnvironment(ctx, nativeProfileOnly(config.Environment)), p.state, codexSpec); e != nil {
 			return caps, e
 		}
 		return caps, nil
@@ -153,12 +154,16 @@ func (p *installedCodex) Open(ctx context.Context, q app.OpenRequest, sink func(
 }
 
 func (p *installedCodex) prepare(ctx context.Context, b pa.Bot) (Configuration, pa.Capabilities, func(), error) {
-	return p.prepareWithAdapter(ctx, b, ensureAdapter)
+	return p.prepareWithAdapterFor(ctx, b, p.cache.ensureAdapter, true)
 }
 
 type codexAdapterLoader func(context.Context, string, adapterSpec) (ClaudeInstallation, error)
 
 func (p *installedCodex) prepareWithAdapter(ctx context.Context, b pa.Bot, load codexAdapterLoader) (Configuration, pa.Capabilities, func(), error) {
+	return p.prepareWithAdapterFor(ctx, b, load, true)
+}
+
+func (p *installedCodex) prepareWithAdapterFor(ctx context.Context, b pa.Bot, load codexAdapterLoader, allocateDir bool) (Configuration, pa.Capabilities, func(), error) {
 	none := func() {}
 	caps := pa.Capabilities{Key: b.Key, Project: b.Project, Agent: b.Agent, NativeMemory: pa.NativeMemoryUnknown}
 	if b.Agent != pa.Codex {
@@ -208,11 +213,16 @@ func (p *installedCodex) prepareWithAdapter(ctx context.Context, b pa.Bot, load 
 	if on {
 		return Configuration{}, caps, none, refusal(pa.MemoryIsolationUnverified, "codex_memories_enabled")
 	}
-	_, tmp, cleanup, e := allocateRuntimeDir(state, b)
-	if e != nil {
-		return Configuration{}, caps, none, e
+	var environment []string
+	cleanup := none
+	if allocateDir {
+		var tmp string
+		_, tmp, cleanup, e = allocateRuntimeDir(state, b)
+		if e != nil {
+			return Configuration{}, caps, none, e
+		}
+		environment = append(base, "TMPDIR="+tmp, "CODEX_PATH="+i.tools.CLI)
 	}
-	environment := append(base, "TMPDIR="+tmp, "CODEX_PATH="+i.tools.CLI)
 	caps.CLIVersion, caps.AdapterVersion = i.tools.CLIVersion, CodexAdapterVersion
 	caps.Evidence = "installed codex at or above the supported floor; supplied adapter sealed by digest; codex reports its memories feature off; the person's own Codex home and login"
 	if b.LoginProfile != "" {

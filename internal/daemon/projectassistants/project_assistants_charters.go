@@ -306,7 +306,7 @@ func (s *charterHTTP) charterReaders(r *http.Request) (contract.ProjectAssistant
 	if err != nil {
 		return contract.ProjectAssistantCharterReadersResponse{}, err
 	}
-	bots, err := store.CharterBots(r.Context(), machine)
+	bots, err := store.CharterBotsForProject(r.Context(), machine, project)
 	if err != nil {
 		return contract.ProjectAssistantCharterReadersResponse{}, err
 	}

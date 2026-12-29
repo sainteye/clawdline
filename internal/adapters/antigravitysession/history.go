@@ -68,7 +68,7 @@ func openHistory(dir string) (*historyStore, error) {
 	if err != nil {
 		return nil, refusal("history_unavailable")
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", path+"?_busy_timeout=5000&_journal_mode=WAL&_synchronous=NORMAL")
 	if err != nil {
 		return nil, refusal("history_unavailable")
 	}
@@ -91,6 +91,9 @@ func openHistory(dir string) (*historyStore, error) {
 	if err != nil {
 		db.Close()
 		return nil, refusal("history_unavailable")
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Chmod(path+suffix, 0600)
 	}
 	return &historyStore{db: db}, nil
 }

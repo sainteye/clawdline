@@ -225,16 +225,27 @@ export function playbookReaders(charter: W.ProjectAssistantCharterResponse, read
 export async function charterSummaries(api: CharterApi, machineID: string, signal: AbortSignal): Promise<CharterSummary[]> {
   const listing = await api.list(signal)
   const rows = [...listing.charters, ...listing.projects_without_charter.map(project_id => ({ project_id, version: 0, pending_proposals: 0, open_conflicts: 0 }))]
-  return Promise.all(rows.map(async row => {
-    const project = { machine_id: machineID, project_id: row.project_id }
-    let names: string[] = [], current = 0
-    try {
-      const answer = await api.readers(project, signal), readers = shownReaders(answer)
-      names = readers.map(reader => reader.name)
-      current = readers.filter(reader => readsCurrentAt(row.version, reader)).length
-    } catch (error) { if ((error as { name?: unknown } | null)?.name === "AbortError") throw error }
-    return { project, version: row.version, pending_proposals: row.pending_proposals, open_conflicts: row.open_conflicts ?? 0, bots: names.length, readers_current: current, names }
-  }))
+  const results = new Array<CharterSummary>(rows.length)
+  // Keep reader fetches bounded so opening the charter list does not fill the
+  // daemon's read workers and stall active chat reads.
+  let nextIndex = 0
+  const workerCount = Math.min(2, rows.length)
+  const runWorker = async (): Promise<void> => {
+    while (nextIndex < rows.length) {
+      const i = nextIndex++
+      const row = rows[i]
+      const project = { machine_id: machineID, project_id: row.project_id }
+      let names: string[] = [], current = 0
+      try {
+        const answer = await api.readers(project, signal), readers = shownReaders(answer)
+        names = readers.map(reader => reader.name)
+        current = readers.filter(reader => readsCurrentAt(row.version, reader)).length
+      } catch (error) { if ((error as { name?: unknown } | null)?.name === "AbortError") throw error }
+      results[i] = { project, version: row.version, pending_proposals: row.pending_proposals, open_conflicts: row.open_conflicts ?? 0, bots: names.length, readers_current: current, names }
+    }
+  }
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()))
+  return results
 }
 
 /** Each personal workspace's Bot name, keyed as charterProjectKey keys its Project. */

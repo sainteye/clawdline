@@ -128,4 +128,25 @@ func TestOwnedNativeToolDetailCrossesHTTPBoundary(t *testing.T) {
 	if w.Code != 409 {
 		t.Fatalf("different native identity accepted: %d", w.Code)
 	}
+	// Verify ServeTranscript itself enables lazy compaction on tools-v2 for owned Antigravity sessions.
+	sWithRow := newMediaTestService(t, row)
+	sWithRow.runtime.Media.OwnedHistory = func(session.Assistant) daemonports.SessionOwnedHistory { return h }
+	w = httptest.NewRecorder()
+	sWithRow.ServeTranscript(w, httptest.NewRequest("GET", "/v1/transcript?session="+row.ID+"&view=tools-v2", nil))
+	if w.Code != 200 {
+		t.Fatalf("ServeTranscript tools-v2 status=%d body=%s", w.Code, w.Body.String())
+	}
+	var served contract.TranscriptPage
+	if err := json.Unmarshal(w.Body.Bytes(), &served); err != nil {
+		t.Fatal(err)
+	}
+	var foundDetail bool
+	for _, entry := range served.Entries {
+		if entry.Activity != nil && entry.Detail != nil && entry.Detail.Reference == ref {
+			foundDetail = true
+		}
+	}
+	if !foundDetail {
+		t.Fatalf("ServeTranscript tools-v2 did not compact owned Antigravity tool output: %+v", served.Entries)
+	}
 }

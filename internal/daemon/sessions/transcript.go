@@ -144,7 +144,10 @@ func (s *Service) ServeTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	projection := compact
-	lazy := (delta || strings.HasPrefix(view, "tools-v2")) && (item.Assistant == session.AssistantCodex || item.Assistant == session.AssistantClaude)
+	ownedLazy := item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol &&
+		(item.Assistant == session.AssistantAntigravity || item.Assistant == session.AssistantGrok)
+	lazy := (delta || strings.HasPrefix(view, "tools-v2")) &&
+		(item.Assistant == session.AssistantCodex || item.Assistant == session.AssistantClaude || ownedLazy)
 	var page contract.TranscriptPage
 	if after >= 0 {
 		var stale bool

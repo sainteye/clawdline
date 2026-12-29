@@ -26,6 +26,51 @@ func safeJSONType(col, path string) string {
 
 var eventBotTracesIndex = `CREATE INDEX IF NOT EXISTS project_assistant_event_bot_traces ON project_assistant_events(machine,bot,seq) WHERE ` + safeJSONExtract("data", "$.kind") + `='trace_updated'`
 
+var botsVisibleIndex = `CREATE INDEX IF NOT EXISTS project_assistant_bots_visible ON project_assistant_bots(machine,coalesce(` + safeJSONExtract("data", "$.Bot.project.project_id") + `,''),bot) WHERE ` + safeJSONExtract("data", "$.BackgroundOwner") + ` IS NULL`
+
+// syncExpressionIndexes replaces expression/partial indexes whose stored
+// sqlite_master SQL drifted from the current definition (for example legacy
+// indexes created before the safeJSONExtract json_valid guard), which would
+// otherwise keep CREATE INDEX IF NOT EXISTS from repairing them and force
+// SQLite into full scans.
+func syncExpressionIndexes(ctx context.Context, tx *sql.Tx) error {
+	all := make([]string, 0, len(botFactReadIndexes)+2)
+	all = append(all, botsVisibleIndex)
+	all = append(all, botFactReadIndexes...)
+	all = append(all, eventBotTracesIndex)
+	for _, ddl := range all {
+		const prefix = "CREATE INDEX IF NOT EXISTS "
+		if !strings.HasPrefix(ddl, prefix) {
+			continue
+		}
+		rest := strings.TrimPrefix(ddl, prefix)
+		space := strings.IndexByte(rest, ' ')
+		if space <= 0 {
+			continue
+		}
+		name := rest[:space]
+		want := "CREATE INDEX " + rest
+		var existing sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type='index' AND name=?`, name).Scan(&existing)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(existing.String) == want {
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, `DROP INDEX IF EXISTS `+name); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, ddl); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // botFactReadIndexes keep Bot read-view queries proportional to the active set
 // or requested page rather than scanning every historical Turn, WorkLink, or
 // Permission JSON payload. Every name begins with project_assistant_bot_fact_

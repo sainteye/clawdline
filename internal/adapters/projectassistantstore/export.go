@@ -3,8 +3,10 @@ package projectassistantstore
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"sort"
 
@@ -59,6 +61,155 @@ func (s *Store) RestoreArchive(ctx context.Context, in Archive) error {
 // SupportsArchiveSchema identifies versions the feature archive decoder can restore.
 func SupportsArchiveSchema(version int) bool {
 	return version >= 1 && version <= pa.SchemaVersion
+}
+
+// RestartHistoryStore reads only the Bot head and turn-scoped facts needed to
+// decide whether an interrupted turn can be resumed, using the WAL reader pool
+// instead of exporting the Bot's full history on the write handle.
+type RestartHistoryStore struct{ reader *sql.DB }
+
+func NewRestartHistoryStore(reader *sql.DB) *RestartHistoryStore {
+	if reader == nil {
+		return nil
+	}
+	return &RestartHistoryStore{reader: reader}
+}
+
+func (s *RestartHistoryStore) RestartCheckSnapshot(ctx context.Context, key pa.BotKey, turnID string) (app.Export, error) {
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return app.Export{}, err
+	}
+	defer tx.Rollback()
+	a, err := loadHead(ctx, tx, key)
+	if err != nil {
+		return app.Export{}, err
+	}
+	out := app.Export{
+		ContractVersion: pa.ContractVersion,
+		SchemaVersion:   pa.SchemaVersion,
+		Bot:             a.Bot,
+		Conversation:    a.Conversation,
+		Memory:          a.Memory,
+		Turns:           []pa.Turn{},
+		Permissions:     []pa.PermissionOffer{},
+		WorkLinks:       []pa.WorkLink{},
+		Events:          []pa.Event{},
+		Receipts:        []pa.Receipt{},
+	}
+	var turnRaw []byte
+	err = tx.QueryRowContext(ctx, `SELECT data FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection='Turns' AND member=?`,
+		key.MachineID, key.BotID, turnID).Scan(&turnRaw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return app.Export{}, err
+	}
+	if err == nil {
+		var t pa.Turn
+		if err = json.Unmarshal(turnRaw, &t); err != nil {
+			return app.Export{}, err
+		}
+		out.Turns = append(out.Turns, t)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT data FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection='Permissions' AND `+
+		safeJSONExtract("data", "$.turn_id")+`=?`, key.MachineID, key.BotID, turnID)
+	if err != nil {
+		return app.Export{}, err
+	}
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			rows.Close()
+			return app.Export{}, err
+		}
+		var offer pa.PermissionOffer
+		if err = json.Unmarshal(raw, &offer); err != nil {
+			rows.Close()
+			return app.Export{}, err
+		}
+		out.Permissions = append(out.Permissions, offer)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return app.Export{}, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, `SELECT data FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection='WorkLinks' AND CAST(`+
+		safeJSONExtract("data", "$.turn_id")+` AS TEXT)=?`, key.MachineID, key.BotID, turnID)
+	if err != nil {
+		return app.Export{}, err
+	}
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			rows.Close()
+			return app.Export{}, err
+		}
+		var link pa.WorkLink
+		if err = json.Unmarshal(raw, &link); err != nil {
+			rows.Close()
+			return app.Export{}, err
+		}
+		out.WorkLinks = append(out.WorkLinks, link)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return app.Export{}, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, `SELECT data FROM project_assistant_events WHERE machine=? AND bot=? AND `+
+		safeJSONExtract("data", "$.kind")+`='trace_updated' AND `+
+		safeJSONExtract("data", "$.trace.turn_id")+`=? AND `+
+		safeJSONExtract("data", "$.trace.category")+`='tool_call' ORDER BY seq`,
+		key.MachineID, key.BotID, turnID)
+	if err != nil {
+		return app.Export{}, err
+	}
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			rows.Close()
+			return app.Export{}, err
+		}
+		var e pa.Event
+		if err = json.Unmarshal(raw, &e); err != nil {
+			rows.Close()
+			return app.Export{}, err
+		}
+		out.Events = append(out.Events, e)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return app.Export{}, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, `SELECT data FROM project_assistant_receipts WHERE machine=? AND bot=? AND operation=? AND `+
+		safeJSONExtract("data", "$.resource_id")+`=?`,
+		key.MachineID, key.BotID, string(pa.DispatchOperation), turnID)
+	if err != nil {
+		return app.Export{}, err
+	}
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			rows.Close()
+			return app.Export{}, err
+		}
+		var rec pa.Receipt
+		if err = json.Unmarshal(raw, &rec); err != nil {
+			rows.Close()
+			return app.Export{}, err
+		}
+		out.Receipts = append(out.Receipts, rec)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return app.Export{}, err
+	}
+	rows.Close()
+	return out, nil
 }
 
 func (s *Store) Export(ctx context.Context, key pa.BotKey) (app.Export, error) {

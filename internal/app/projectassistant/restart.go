@@ -148,12 +148,25 @@ func submitManualResume(ctx context.Context, runtime Runtime, a Authority, c pa.
 		Feature: a.Feature, Source: a.Source, AuthorityCheck: check, Notice: true, RestartSource: turnID})
 }
 
+// RestartHistoryReader loads the narrow turn-scoped snapshot needed by
+// checkManualRestartHistory without exporting the Bot's full history.
+type RestartHistoryReader interface {
+	RestartCheckSnapshot(ctx context.Context, key pa.BotKey, turnID string) (Export, error)
+}
+
+func loadRestartCheckSnapshot(ctx context.Context, o *RuntimeOptions, key pa.BotKey, turnID string) (Export, error) {
+	if o.RestartHistory != nil {
+		return o.RestartHistory.RestartCheckSnapshot(ctx, key, turnID)
+	}
+	return o.Repository.Export(ctx, key)
+}
+
 func (sc *submissionCoordinator) admitManualResume(ctx context.Context, a *runtimeActor, pending []pa.Turn, sourceID string) error {
 	t, ok := restartSource(pending)
 	if !ok || t.ID != sourceID || !manualRestartIdle(a) || !manualRestartOrigin(t) {
 		return runtimeFailure(pa.ResumeUnsupported, "restart_source")
 	}
-	x, err := sc.o.Repository.Export(ctx, a.key)
+	x, err := loadRestartCheckSnapshot(ctx, sc.o, a.key, t.ID)
 	if err != nil {
 		return err
 	}
@@ -215,7 +228,7 @@ func (r *Engine) RestartResumeTurn(ctx context.Context, h ReadViewHead) string {
 			return ""
 		}
 	}
-	x, err := r.o.Repository.Export(ctx, h.Key)
+	x, err := loadRestartCheckSnapshot(ctx, &r.o, h.Key, t.ID)
 	if err != nil || x.Bot.Version != h.BotVersion || currentFence(x.Bot, x.Conversation) != h.CurrentFence ||
 		checkManualRestartHistory(ctx, &r.o, x, t) != nil {
 		return ""

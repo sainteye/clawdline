@@ -300,6 +300,7 @@ func InstalledClaudeProvider(state string) app.Provider { return &installedClaud
 type installedClaude struct {
 	state    string
 	profiles app.LoginProfiles
+	cache    adapterVerifyCache
 }
 
 func (p *installedClaude) Capabilities(ctx context.Context, b pa.Bot) (pa.Capabilities, error) {
@@ -333,7 +334,7 @@ func (p *installedClaude) Open(ctx context.Context, q app.OpenRequest, sink func
 		if b.Key != q.Bot.Key || b.Project != q.Bot.Project {
 			return caps, refusal(pa.ScopeDenied, "native_configuration")
 		}
-		if _, e := readInstallation(withProfileEnvironment(ctx, nativeProfileOnly(config.Environment)), p.state); e != nil {
+		if _, e := p.cache.readAdapter(withProfileEnvironment(ctx, nativeProfileOnly(config.Environment)), p.state, claudeSpec); e != nil {
 			return caps, e
 		}
 		return caps, nil
@@ -386,7 +387,7 @@ func (p *installedClaude) prepare(ctx context.Context, b pa.Bot, request *app.Op
 			release()
 		}
 	}()
-	i, e := ensureInstallation(ctx, p.state)
+	i, e := p.cache.ensureAdapter(ctx, p.state, claudeSpec)
 	if e != nil {
 		return Configuration{}, caps, func() {}, e
 	}
@@ -394,7 +395,8 @@ func (p *installedClaude) prepare(ctx context.Context, b pa.Bot, request *app.Op
 	if e != nil {
 		return Configuration{}, caps, func() {}, refusal(pa.Invalid, "native_state")
 	}
-	history := ""
+	var config Configuration
+	cleanup := func() {}
 	if request != nil {
 		h, err := historyForRequest(state, *request)
 		if err != nil {
@@ -409,12 +411,18 @@ func (p *installedClaude) prepare(ctx context.Context, b pa.Bot, request *app.Op
 		if err != nil {
 			return Configuration{}, caps, func() {}, err
 		}
-		history = h.Config
-	}
-	i.profileEnv = env
-	config, cleanup, e := i.isolatedWithHistory(ctx, state, b, history)
-	if e != nil {
-		return config, caps, cleanup, e
+		i.profileEnv = env
+		config, cleanup, e = i.isolatedWithHistory(ctx, state, b, h.Config)
+		if e != nil {
+			return config, caps, cleanup, e
+		}
+	} else {
+		if _, _, e = nativeAccount(); e != nil {
+			return Configuration{}, caps, func() {}, e
+		}
+		if i.tools.Node == "" || i.tools.CLI == "" {
+			return Configuration{}, caps, func() {}, refusal(pa.CLINotInstalled, "native_cli")
+		}
 	}
 	caps.CLIVersion, caps.AdapterVersion = i.tools.CLIVersion, ClaudeAdapterVersion
 	caps.Evidence = "installed Claude Code at or above the supported floor; supplied adapter sealed by digest; the person's own Claude Code settings and login, as in Codync; native auto memory and dreaming off"

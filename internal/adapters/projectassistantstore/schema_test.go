@@ -574,7 +574,8 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 			var oldDDL []string
 			for _, statement := range after["@schema"] {
 				if statement == "CREATE INDEX project_assistant_event_machine ON project_assistant_events(machine,seq)" ||
-					strings.HasPrefix(statement, "CREATE INDEX project_assistant_event_bot_traces ON project_assistant_events(machine,bot,seq) ") {
+					strings.HasPrefix(statement, "CREATE INDEX project_assistant_event_bot_traces ON project_assistant_events(machine,bot,seq) ") ||
+					strings.HasPrefix(statement, "CREATE INDEX project_assistant_bots_visible ON project_assistant_bots(") {
 					continue
 				}
 				if strings.Contains(statement, "project_assistant_background_") || strings.Contains(statement, "project_assistant_bot_fact") || strings.HasPrefix(statement, "CREATE TABLE project_assistant_lead_setup ") ||

@@ -71,12 +71,14 @@ func viewPermissionFenceSQL(value string) string {
 func viewBoundFenceSQL(value string) string {
 	binding := `json_extract(` + value + `,'$.fence.binding_id')`
 	generation := `json_extract(` + value + `,'$.fence.generation')`
-	// This membership list is independent of the candidate turn. Evaluate
-	// the persisted binding scope once per statement.
-	return viewFenceSQL(value, false) + ` AND ((` + generation + `=0 AND ` + binding + `='') OR (` + binding + `,` + generation + `) IN (
- SELECT b.key,json_extract(b.value,'$.fence.generation') FROM a,fact_bindings b
- WHERE CASE WHEN b.type='object' THEN b.key=json_extract(b.value,'$.fence.binding_id')
- AND ` + viewFenceSQL("b.value", false) + ` ELSE 0 END))`
+	// Point-lookup the candidate binding by primary key (machine, bot, collection, member)
+	// rather than scanning every historical binding row for the Bot.
+	return viewFenceSQL(value, false) + ` AND ((` + generation + `=0 AND ` + binding + `='') OR EXISTS(
+ SELECT 1 FROM fact_bindings b
+ WHERE b.type='object' AND b.key=` + binding + `
+ AND b.key=json_extract(b.value,'$.fence.binding_id')
+ AND json_extract(b.value,'$.fence.generation')=` + generation + `
+ AND ` + viewFenceSQL("b.value", false) + `))`
 }
 
 func viewOwnChatHead(ctx context.Context, tx *sql.Tx, h *app.ReadViewHead) error {
@@ -168,7 +170,7 @@ SELECT version,valid AND json_type(j)='object'
 	h.CurrentFence = pa.Fence{Key: b.Key, Project: b.Project, ConversationID: c.ID, BindingID: c.BindingID, Generation: c.Generation}
 	if c.BindingID != "" {
 		statement := viewAggregateSQL + `SELECT EXISTS(SELECT 1 FROM a,fact_bindings b
- WHERE CASE WHEN b.type!='object' THEN 0 ELSE b.key=a.binding_id AND ` + viewFenceSQL("b.value", true) + ` END)`
+ WHERE b.type='object' AND b.key=a.binding_id AND ` + viewFenceSQL("b.value", true) + `)`
 		var current bool
 		binding := botreadtrace.Measure(ctx, "sqlite_binding")
 		err = tx.QueryRowContext(ctx, statement, b.Key.MachineID, b.Key.BotID).Scan(&current)
@@ -285,9 +287,11 @@ func viewTraceCTE() string {
 ), trace_refs AS MATERIALIZED (
  SELECT DISTINCT turn_id,binding_id,generation FROM traces
 ), valid_bindings AS MATERIALIZED (
- SELECT b.key id,json_extract(b.value,'$.fence.generation') generation FROM a,fact_bindings b
- WHERE CASE WHEN b.type='object' THEN b.key=json_extract(b.value,'$.fence.binding_id')
- AND ` + viewFenceSQL("b.value", false) + ` ELSE 0 END
+ SELECT b.key id,json_extract(b.value,'$.fence.generation') generation
+ FROM a,(SELECT DISTINCT binding_id FROM trace_refs WHERE binding_id<>'') r
+ CROSS JOIN fact_bindings b ON b.key=r.binding_id
+ WHERE b.type='object' AND b.key=json_extract(b.value,'$.fence.binding_id')
+ AND ` + viewFenceSQL("b.value", false) + `
 ), trace_turns AS MATERIALIZED (
  SELECT t.member id,r.binding_id,r.generation
  FROM a,trace_refs r
@@ -352,9 +356,11 @@ func viewCounts(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h *app.Rea
 ), trace_refs AS MATERIALIZED (
  SELECT DISTINCT turn_id,binding_id,generation FROM traces
 ), valid_bindings AS MATERIALIZED (
- SELECT b.key id,json_extract(b.value,'$.fence.generation') generation FROM a,fact_bindings b
- WHERE CASE WHEN b.type='object' THEN b.key=json_extract(b.value,'$.fence.binding_id')
- AND ` + viewFenceSQL("b.value", false) + ` ELSE 0 END
+ SELECT b.key id,json_extract(b.value,'$.fence.generation') generation
+ FROM a,(SELECT DISTINCT binding_id FROM trace_refs WHERE binding_id<>'') r
+ CROSS JOIN fact_bindings b ON b.key=r.binding_id
+ WHERE b.type='object' AND b.key=json_extract(b.value,'$.fence.binding_id')
+ AND ` + viewFenceSQL("b.value", false) + `
 ), trace_turns AS MATERIALIZED (
  SELECT t.member id,r.binding_id,r.generation
  FROM a,trace_refs r

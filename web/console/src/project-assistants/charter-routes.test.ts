@@ -229,6 +229,38 @@ test("a machine at API 123 offers no conflict reports, and never asks for them",
   assert.equal(seen.length, 0)
 })
 
+test("charterSummaries bounds concurrent reader fetches while keeping listing order", async () => {
+  let inFlight = 0
+  let peak = 0
+  const ids = ["p1", "p2", "p3", "p4", "p5", "p6"]
+  const api = {
+    list: async () => ({
+      contract_version: "project-assistants.v1",
+      machine_id: "m",
+      charters: ids.map(project_id => ({ project_id, version: 1, updated_at: "", updated_by: "person", pending_proposals: 0, open_conflicts: 0 })),
+      projects_without_charter: [],
+      limits: {} as never,
+    }),
+    readers: async (p: { project_id: string }) => {
+      inFlight++
+      peak = Math.max(peak, inFlight)
+      await new Promise(resolve => setTimeout(resolve, 10))
+      inFlight--
+      return {
+        contract_version: "project-assistants.v1",
+        machine_id: "m",
+        project_id: p.project_id,
+        version: 1,
+        readers: [{ bot_id: `b-${p.project_id}`, name: `Bot ${p.project_id}`, lead: false, hidden: false, running: false, queued: false, version: 1, delivery_version: 1, turn_id: "", read_at: "", playbook_ids: [] }],
+      }
+    },
+  } as unknown as Parameters<typeof charterSummaries>[0]
+  const out = await charterSummaries(api, "m", signal())
+  assert.equal(peak, 2)
+  assert.deepEqual(out.map(s => s.project.project_id), ids)
+  assert.deepEqual(out.map(s => s.names), ids.map(id => [`Bot ${id}`]))
+})
+
 test("a personal workspace is named for its Bot, keyed as its charter Project", () => {
   const bot = (id: string, kind: string, project_id: string) => ({ bot: { key: { machine_id: "machine", bot_id: id }, name: id === "atlas" ? "Atlas" : "Orbit", project: { machine_id: "machine", project_id, canonical_id: "", kind } } })
   const names = personalWorkspaceNames([bot("atlas", "personal", "bot-workspace-atlas"), bot("orbit", "place", "project-one")] as never)
