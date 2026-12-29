@@ -265,9 +265,16 @@ export function opsReferences(body: string, entries: readonly OpsEntry[]): OpsRe
 
 // ---------------------------------------------------------------- sessions
 
-/** Only Sessions of the same canonical Project may be asked to read a link. */
+/** Any Session on this machine may be asked to read a link, same Project first. */
 export function sameProjectSessions<T extends { project_key?: string }>(sessions: readonly T[], projectKey: string): T[] {
-  return projectKey ? sessions.filter((session) => session.project_key === projectKey) : []
+  if (!projectKey) return [...sessions]
+  const same: T[] = []
+  const other: T[] = []
+  for (const session of sessions) {
+    if (session.project_key === projectKey) same.push(session)
+    else other.push(session)
+  }
+  return [...same, ...other]
 }
 
 // ---------------------------------------------------------------- idempotency

@@ -74,7 +74,7 @@ func TestGroupMembershipFollowsStoredBots(t *testing.T) {
 		{"self", []BotKey{key("g")}, Invalid, "group_member_self"},
 		{"deleted", []BotKey{key("a"), key("gone")}, NotFound, "group_member"},
 		{"foreign machine", []BotKey{key("a"), foreign}, ScopeDenied, "group_member_machine"},
-		{"same canonical other Project", []BotKey{key("a"), key("x")}, ScopeDenied, "group_member_project"},
+		{"same machine other Project", []BotKey{key("a"), key("x")}, "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err := ValidateGroupMembers(key("g"), scope, c.members, cat, testGroupLimits)

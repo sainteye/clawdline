@@ -245,7 +245,6 @@ func TestASessionsClaimIsRefusedByNameAndWritesNothing(t *testing.T) {
 		{"another Session's run", item.ID, intWorkClaimBody(me, other.ID, item.Version), http.StatusForbidden, "run_other_session"},
 		{"no live Session", item.ID, intWorkClaimBody("10000000-0000-4000-8000-000000000999", mine, item.Version),
 			http.StatusNotFound, "session_not_found"},
-		{"another Project", elsewhere.ID, intWorkClaimBody(me, mine, 1), http.StatusConflict, "project_mismatch"},
 		{"planning kind", plan.ID, intWorkClaimBody(me, mine, plan.Version), http.StatusConflict, "planning_not_assignable"},
 		{"terminal item", cancelled.ID, intWorkClaimBody(me, mine, cancelled.Version), http.StatusConflict, "item_terminal"},
 		{"stale version", item.ID, intWorkClaimBody(me, mine, item.Version+7), http.StatusConflict, "version_conflict"},
@@ -271,6 +270,10 @@ func TestASessionsClaimIsRefusedByNameAndWritesNothing(t *testing.T) {
 		if got := intWorkReadItem(t, s, id); got.OwnerSession != nil || len(got.Assignments) != 0 {
 			t.Fatalf("a refusal assigned %s: %+v", id, got)
 		}
+	}
+	// Claiming an item from another Project succeeds.
+	if rec := intWorkClaim(s, elsewhere.ID, intWorkClaimBody(me, mine, 1), "cross-project-claim"); rec.Code != http.StatusOK {
+		t.Fatalf("cross-project claim: %d %s", rec.Code, rec.Body)
 	}
 	// A refused claim released its key: the same key claims once the cause is gone.
 	if rec := intWorkClaim(s, item.ID, intWorkClaimBody(me, mine, item.Version), "refused-stale version"); rec.Code != http.StatusOK {

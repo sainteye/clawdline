@@ -51,14 +51,9 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	}{
 		{"no such item", "d15a0000-0000-4000-8000-000000000001",
 			"0b0a0000-0000-4000-8000-00000000dead", work.RefusedWorkNotFound},
-		{"another project's item", "d15a0000-0000-4000-8000-000000000002", item, work.RefusedWorkOtherProject},
 	}
 	for _, c := range cases {
-		dir := project
-		if c.code == work.RefusedWorkOtherProject {
-			dir = t.TempDir()
-		}
-		writeBrief(t, b, c.task, dir, map[string]any{"work_id": c.workID})
+		writeBrief(t, b, c.task, project, map[string]any{"work_id": c.workID})
 		_, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: c.task, Secret: w1Secret})
 		if refusalCode(err) != c.code {
 			t.Fatalf("%s answered %v", c.name, err)
@@ -168,13 +163,18 @@ func TestADispatchMayNameABoardItem(t *testing.T) {
 	put(elsewhere, t.TempDir(), work.PhaseAssigned)
 	put(closed, project, work.PhaseCancelled)
 	for _, c := range []struct{ name, task, workID, code string }{
-		{"another project's item", "d15a0000-0000-4000-8000-000000000201", elsewhere, work.RefusedWorkOtherProject},
 		{"a closed item", "d15a0000-0000-4000-8000-000000000202", closed, work.RefusedWorkClosed},
 	} {
 		writeBrief(t, b, c.task, project, map[string]any{"work_id": c.workID, "kind": "plan_review"})
 		if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: c.task, Secret: w1Secret}); refusalCode(err) != c.code {
 			t.Fatalf("%s answered %v", c.name, err)
 		}
+	}
+	// Cross-project Board item is admitted too.
+	crossID := "d15a0000-0000-4000-8000-000000000201"
+	writeBrief(t, b, crossID, project, map[string]any{"work_id": elsewhere, "kind": "plan_review"})
+	if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: crossID, Secret: w1Secret}); err != nil {
+		t.Fatalf("another project's item should be admitted: %v", err)
 	}
 	id := "d15a0000-0000-4000-8000-000000000210"
 	writeBrief(t, b, id, project, map[string]any{"work_id": open, "kind": "plan_review"})
@@ -231,7 +231,6 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 		also any
 		code string
 	}{
-		{"another project's item", first, []string{elsewhere}, work.RefusedWorkOtherProject},
 		{"a closed item", first, []string{closed}, work.RefusedWorkClosed},
 		{"no such item", first, []string{absent}, "also_work_not_found"},
 		{"work_id again", first, []string{first}, "bad_task"},
@@ -265,6 +264,11 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 		}); err != nil || len(bound) != 1 || bound[0].ID != id {
 			t.Fatalf("tasks of %s: %d rows, %v", item, len(bound), err)
 		}
+	}
+	crossAlso := "d15a0000-0000-4000-8000-000000000309"
+	writeBrief(t, b, crossAlso, project, map[string]any{"work_id": first, "also_work_ids": []string{elsewhere}})
+	if _, err := b.Dispatch.Dispatch(ctx, dispatchsvc.DispatchRequest{TaskID: crossAlso, Secret: w1Secret}); err != nil {
+		t.Fatalf("another project's item in also_work_ids should be admitted: %v", err)
 	}
 }
 

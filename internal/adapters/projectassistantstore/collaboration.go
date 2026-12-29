@@ -166,16 +166,13 @@ func (s *Store) Directory(ctx context.Context, fence pa.Fence, turn string, q pa
 	return readBotDirectory(rows, q, func(b pa.Bot) bool { return pa.MayContactBot(source, b, active) })
 }
 
-// SessionMessageDirectory is the address book of visible Bots in the
-// Session's canonical Project, including Bots registered from linked worktrees.
+// SessionMessageDirectory is the address book of visible Bots on this machine.
 func (s *Store) SessionMessageDirectory(ctx context.Context, project pa.ProjectScope, q pa.BotDirectoryQuery) (pa.BotDirectoryPage, error) {
 	q.PageSize = pa.MaxPageRows
 	rows, err := s.reader.QueryContext(ctx, `SELECT data FROM project_assistant_bots
 WHERE machine=? AND bot>? AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL
-AND json_extract(CAST(data AS TEXT),'$.Bot.project.canonical_id')=?
-AND json_extract(CAST(data AS TEXT),'$.Bot.project.kind')=?
 AND coalesce(json_extract(CAST(data AS TEXT),'$.Bot.hidden'),0)=0 ORDER BY bot`,
-		project.MachineID, q.Cursor, project.CanonicalID, project.Kind)
+		project.MachineID, q.Cursor)
 	if err != nil {
 		return pa.BotDirectoryPage{}, err
 	}

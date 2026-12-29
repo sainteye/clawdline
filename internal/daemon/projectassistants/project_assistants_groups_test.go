@@ -413,13 +413,13 @@ func TestGroupHistoryPublishesOnlyVerifiedFallbackAndRoomResults(t *testing.T) {
 	}
 }
 
-func TestGroupHTTPRefusesOtherProjectsReadOnlyAndRevokedGrants(t *testing.T) {
+func TestGroupHTTPAllowsCrossProjectAndRefusesReadOnlyAndRevokedGrants(t *testing.T) {
 	f := newGroupHTTPFixture(t)
 	g := f.create(t)
-	request := contract.ProjectAssistantGroupEditRequest{Command: f.command(pa.EditOperation, "foreign"), Settings: contract.ProjectAssistantGroupEditSettings{ExpectedVersion: g.Version, Name: "Mixed", Members: []contract.ProjectAssistantBotKey{pahttp.WireBotKey(f.bots[0].Key), pahttp.WireBotKey(f.bots[2].Key)}}}
+	request := contract.ProjectAssistantGroupEditRequest{Command: f.command(pa.EditOperation, "cross-project"), Settings: contract.ProjectAssistantGroupEditSettings{ExpectedVersion: g.Version, Name: "Mixed", Members: []contract.ProjectAssistantBotKey{pahttp.WireBotKey(f.bots[0].Key), pahttp.WireBotKey(f.bots[2].Key)}}}
 	status, body := f.request(t, "PATCH", "/v1/project-assistants/rooms/groups/room", "person", request)
-	if status < 400 || !bytes.Contains(body, []byte(string(pa.ScopeDenied))) {
-		t.Fatal(status, string(body))
+	if status != 200 {
+		t.Fatalf("cross-project group edit failed: %d %s", status, string(body))
 	}
 	for _, method := range []string{"POST", "PATCH", "DELETE"} {
 		path := "/v1/project-assistants/rooms/groups/room"
@@ -465,12 +465,6 @@ func TestPersonalGroupHTTPKeepsMembersInTheirOwnWorkspaces(t *testing.T) {
 	if status != 200 || json.Unmarshal(body, &duplicate) != nil || duplicate.Group.Key != created.Group.Key {
 		t.Fatal("reordered members should open their existing room", status, string(body))
 	}
-	edit := contract.ProjectAssistantGroupEditRequest{Command: f.command(pa.EditOperation, "foreign-personal-room"), Settings: contract.ProjectAssistantGroupEditSettings{
-		ExpectedVersion: created.Group.Version, Name: created.Group.Name, Members: []contract.ProjectAssistantBotKey{pahttp.WireBotKey(a.Key), pahttp.WireBotKey(f.bots[0].Key)},
-	}}
-	if status, body = f.request(t, "PATCH", path+"/room", "person", edit); status != 403 || !bytes.Contains(body, []byte("group_member_project")) {
-		t.Fatal(status, string(body))
-	}
 	send := contract.ProjectAssistantGroupSendRequest{Command: f.command(pa.SendOperation, "say-personal"), Text: "Please review"}
 	if status, body = f.request(t, "POST", path+"/room/messages", "person", send); status != 200 {
 		t.Fatal(status, string(body))
@@ -495,6 +489,12 @@ func TestPersonalGroupHTTPKeepsMembersInTheirOwnWorkspaces(t *testing.T) {
 		if err != nil || len(x.Turns) != 1 || x.Turns[0].Fence.Project != bot.Project || x.Turns[0].State != pa.TurnSucceeded {
 			t.Fatal("member did not answer under its own workspace fence", x.Turns, err)
 		}
+	}
+	edit := contract.ProjectAssistantGroupEditRequest{Command: f.command(pa.EditOperation, "cross-project-room"), Settings: contract.ProjectAssistantGroupEditSettings{
+		ExpectedVersion: created.Group.Version, Name: created.Group.Name, Members: []contract.ProjectAssistantBotKey{pahttp.WireBotKey(a.Key), pahttp.WireBotKey(f.bots[0].Key)},
+	}}
+	if status, body = f.request(t, "PATCH", path+"/room", "person", edit); status != 200 {
+		t.Fatalf("cross-project group edit failed: %d %s", status, string(body))
 	}
 }
 

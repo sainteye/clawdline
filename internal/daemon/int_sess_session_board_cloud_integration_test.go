@@ -150,14 +150,14 @@ func TestIntSessSessionBoardRosterMoveCrossesTheDeviceWriteGate(t *testing.T) {
 		t.Fatalf("read-only device: status %d", status)
 	}
 	f.bridge.AllowCommands = func() bool { return true }
-	if status := move(11, foreign); status != http.StatusForbidden {
-		t.Fatalf("cross-project move: status %d", status)
+	if status := move(11, foreign); status != http.StatusOK {
+		t.Fatalf("cross-project move should succeed: status %d", status)
 	}
 	if status := move(12, old); status != http.StatusOK {
 		t.Fatalf("paired device move: status %d", status)
 	}
 	page, err := sessionstore.NewBoard(f.server.store.DB()).SessionBoardPage(t.Context(), f.place, lead.ID, next, 0, 0)
-	if err != nil || page.Board.Lead != receiver.ID || len(page.Board.Members) != 2 {
+	if err != nil || page.Board.Lead != receiver.ID || len(page.Board.Members) != 3 {
 		t.Fatalf("destination after paired move: %+v, %v", page.Board, err)
 	}
 }

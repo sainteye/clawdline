@@ -77,11 +77,17 @@ func TestManagedBotsInheritAndNeverExceedTheManager(t *testing.T) {
 	if _, err = PlanManagedCreate(autoRead, ManagedCreate{Name: "Codex", Appearance: look, Agent: pa.Codex}, 0, limits); pa.Code(err) != pa.Unsupported {
 		t.Fatalf("auto_read carried to another agent: %v", err)
 	}
-	// Same full Project only: the same repository under another Project ID is foreign.
-	foreign := target
-	foreign.Project.ProjectID = "p2"
-	if err = CheckManagedEdit(m, foreign, ManagedEdit{Target: foreign.Key, Hidden: new(bool)}); pa.Code(err) != pa.ScopeDenied {
-		t.Fatalf("foreign target: %v", err)
+	// Any Bot on the same machine can be edited across Projects; another machine stays refused.
+	otherProject := target
+	otherProject.Project.ProjectID = "p2"
+	if err = CheckManagedEdit(m, otherProject, ManagedEdit{Target: otherProject.Key, Hidden: new(bool)}); err != nil {
+		t.Fatalf("cross-project target on same machine: %v", err)
+	}
+	foreignMachine := target
+	foreignMachine.Key.MachineID = "other-machine"
+	foreignMachine.Project.MachineID = "other-machine"
+	if err = CheckManagedEdit(m, foreignMachine, ManagedEdit{Target: foreignMachine.Key, Hidden: new(bool)}); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("foreign machine target: %v", err)
 	}
 	moved := m
 	moved.Caller.Project.ProjectID = "p2"

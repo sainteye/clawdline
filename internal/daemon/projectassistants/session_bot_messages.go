@@ -31,11 +31,11 @@ func (s *botHTTP) sessionBotSender(ctx context.Context, id string) (session.Sess
 		}
 		sender = row
 	}
-	if sender.ID == "" || projects.IsMachineWorkspace(s.cfg.Dir, sender.CWD) {
+	if sender.ID == "" {
 		return session.Session{}, projects.Scope{}, false
 	}
-	scope, ok := projects.ResolveScope(sender.CWD)
-	return sender, scope, ok
+	scope, _ := projects.ResolveScope(sender.CWD)
+	return sender, scope, true
 }
 
 func (s *botHTTP) sessionBotMessages(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +80,7 @@ func (s *botHTTP) sessionBotMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	sender, scope, ok := s.sessionBotSender(r.Context(), from)
 	if !ok {
-		httptransport.WriteAuthRefusal(w, http.StatusNotFound, "source_not_found", "No unique live assistant Session with a Project matches from_session.")
+		httptransport.WriteAuthRefusal(w, http.StatusNotFound, "source_not_found", "No unique live assistant Session matches from_session.")
 		return
 	}
 	// The machine token authorized this operation above. The Bots host uses

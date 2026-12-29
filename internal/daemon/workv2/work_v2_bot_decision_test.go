@@ -236,9 +236,9 @@ func postDecisionItem(s *routeFixture, body, key string) *httptest.ResponseRecor
 	return rec
 }
 
-// An ordinary Bot cannot use its card to create a Plan or Feature outside
-// its own Project, including from a personal workspace.
-func TestAnOrdinaryBotsDecisionCardCreatesNothingInAnotherProject(t *testing.T) {
+// An ordinary Bot can use its answered card to create a Plan or Feature
+// across Projects, including from a personal workspace.
+func TestAnOrdinaryBotsDecisionCardCreatesItemsInAnotherProject(t *testing.T) {
 	for _, scope := range []string{"/code/the-bots-own-project", "bot-workspace-personal"} {
 		t.Run(scope, func(t *testing.T) {
 			s, _, project := decisionServer(t, func(*workPane) string { return scope })
@@ -248,14 +248,14 @@ func TestAnOrdinaryBotsDecisionCardCreatesNothingInAnotherProject(t *testing.T) 
 					extra["steps"] = []string{}
 				}
 				rec := postDecisionItem(s, decisionItemBody(t, "bot-native", map[string]string{"decision": "card-" + kind}, extra), "elsewhere-"+kind)
-				if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"error":"project_mismatch"`) {
+				if rec.Code != http.StatusCreated {
 					t.Fatalf("a %s in another Project: %d %s", kind, rec.Code, rec.Body)
 				}
 			}
 			rec := httptest.NewRecorder()
 			s.handler.ServeHTTP(rec, s.person(http.MethodGet, "/v1/work/v2/items", "", ""))
-			if strings.Contains(rec.Body.String(), "Shared event stream follow-ups") {
-				t.Fatalf("a refused card created an item: %s", rec.Body)
+			if !strings.Contains(rec.Body.String(), "Shared event stream follow-ups") {
+				t.Fatalf("cross-project cards did not create items: %s", rec.Body)
 			}
 		})
 	}

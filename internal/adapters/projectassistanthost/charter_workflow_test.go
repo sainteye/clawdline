@@ -50,13 +50,13 @@ func TestCharterWorkflowProposalReachesEveryBotOnce(t *testing.T) {
 	_, s := turn(maker, "one")
 	finish(s)
 	_, s = turn(other, "one")
-	// A Project member can propose its workflow, but cannot propose elsewhere.
+	// A Project member can propose workflows across registered Projects; an unregistered one is still refused as not found.
 	member, ok := s.q.Tools.(app.CharterWorkflowTools)
 	if !ok || member.CharterProposalAvailable(ctx) != nil {
 		t.Fatal("the Project Bot is offered the workflow proposal tool")
 	}
-	if _, err := member.ProposeCharterWorkflow(ctx, app.CharterWorkflowProposal{Project: "other-project", BaseVersion: 1, Workflow: hostWorkflow(maker.Key.BotID)}); pa.Code(err) != pa.ScopeDenied {
-		t.Fatalf("a project member cannot propose across projects: %v", err)
+	if _, err := member.ProposeCharterWorkflow(ctx, app.CharterWorkflowProposal{Project: "other-project", BaseVersion: 1, Workflow: hostWorkflow(maker.Key.BotID)}); pa.Code(err) != pa.NotFound {
+		t.Fatalf("an unregistered project should be refused as not found: %v", err)
 	}
 	finish(s)
 

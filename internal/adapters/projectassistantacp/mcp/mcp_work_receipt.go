@@ -116,7 +116,7 @@ func dispatchRefusalReason(arguments json.RawMessage, code, field string) string
 	case "continue_on_completion":
 		return "Omit continue_on_completion. The work result still returns to your chat."
 	case "board_item_id":
-		return "Use the full UUID of a Board item in the destination Project, or omit board_item_id."
+		return "Use the full UUID of an existing Board item, or omit board_item_id."
 	case "dispatch_root_origin":
 		return "Ask the person to address the Root request to you directly or assign it to you in the group. Use mode child for scoped work you will review yourself."
 	case "work_preparing":

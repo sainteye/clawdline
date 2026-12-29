@@ -652,10 +652,6 @@ func Nameable(it Item, found bool, project string) error {
 	case !found:
 		return refuse(422, RefusedWorkNotFound,
 			"work_id names no work item on this machine. Read the board or the Backlog for the id, or leave work_id out and let the broker bind a line of its own.")
-	case it.Project != project:
-		return refuse(422, RefusedWorkOtherProject,
-			"That work item belongs to %s, and this dispatch is in %s. An item follows the work of one project.",
-			it.Project, project)
 	case it.State.Closed():
 		return refuse(422, RefusedWorkClosed,
 			"That work item is already closed (%s). Name an open item, or leave work_id out.", it.ClosedReason)

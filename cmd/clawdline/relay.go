@@ -72,7 +72,7 @@ func sendCommand(args []string) {
 	fs.SetOutput(io.Discard)
 	to := fs.String("to", "", "the recipient's terminal id (from `clawdline sessions`… see the guide)")
 	bot := fs.String("bot", "", "the recipient's Bot ID (from `clawdline send --list-bots`)")
-	list := fs.Bool("list-bots", false, "list Bots in the current Session's Project")
+	list := fs.Bool("list-bots", false, "list visible Bots on this machine")
 	query := fs.String("query", "", "filter Bot names when listing")
 	cursor := fs.String("cursor", "", "continue a Bot directory page")
 	from := fs.String("from", "", "this session's terminal or conversation id (default: from the environment)")

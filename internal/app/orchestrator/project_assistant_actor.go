@@ -216,9 +216,7 @@ func (b *Broker) ReadAssistantRootStatus(ctx context.Context, actor pa.Assistant
 	if err != nil {
 		return model.RootAssignment{}, err
 	}
-	owner := a.BotOwner
-	if owner == nil || owner.Fence.Project != actor.Fence.Project ||
-		(owner.Fence.Key != actor.Fence.Key && owner.Command.Key != actor.Fence.Key) {
+	if !b.Bots.OwnsWork(ctx, rootAssistantOwner(a.BotOwner), actor) {
 		return model.RootAssignment{}, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	return a, nil

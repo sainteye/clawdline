@@ -49,11 +49,10 @@ func (b *Service[R]) CheckRequest(ctx context.Context, q pa.WorkRequest, checks 
 	}
 	if q.OwnerTurnID != "" || q.OwnerFence != (pa.Fence{}) {
 		// Only a private thread worker hands its work to the main chat the
-		// host resolved for it, and only inside that Project: another
-		// Project still needs the person's own turn and its card.
+		// host resolved for it; it may target any registered Project.
 		owner := c.WorkOwner
 		if owner.Key.BotID == "" || q.OwnerTurnID == "" || q.OwnerFence.Key != owner.Key || q.OwnerFence.Project != owner.Project ||
-			q.OwnerFence.ConversationID != owner.ConversationID || q.TargetProject != (pa.ProjectScope{}) {
+			q.OwnerFence.ConversationID != owner.ConversationID {
 			return c, assistantFailure(pa.ScopeDenied, "work_owner")
 		}
 	}
@@ -101,8 +100,7 @@ func (b *Service[R]) CheckRequest(ctx context.Context, q pa.WorkRequest, checks 
 		if !model.IsTaskID(q.BoardItemID) {
 			return c, assistantFailure(pa.Invalid, "board_item_id")
 		}
-		item, err := checks.Board.WorkV2Item(ctx, q.BoardItemID)
-		if err != nil || item.ProjectID != c.Project.Scope.ProjectID || item.ProjectPath != c.Project.Directory {
+		if _, err := checks.Board.WorkV2Item(ctx, q.BoardItemID); err != nil {
 			return c, assistantFailure(pa.ScopeDenied, "board_item_id")
 		}
 	}

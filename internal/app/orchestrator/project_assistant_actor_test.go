@@ -126,20 +126,16 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 		t.Fatal(err)
 	}
 	request.BoardItemID = foreign.ID
-	if _, err := b.DispatchAssistant(ctx, request); pa.Code(err) != pa.ScopeDenied {
-		t.Fatalf("foreign Board item: %v", err)
-	}
-	request.BoardItemID = item.ID
 	dispatched, err := b.DispatchAssistant(ctx, request)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("cross-project Board item should succeed: %v", err)
 	}
 	link := AssistantWorkSnapshotOf(dispatched.Record).Link
-	if link.BoardItemID != item.ID || link.Title != dispatched.Record.Title {
+	if link.BoardItemID != foreign.ID || link.Title != dispatched.Record.Title {
 		t.Fatalf("missing Board link: %+v", link)
 	}
-	got, err := testSQLite(b.Ledger.Store).Work.Items.WorkV2Item(ctx, item.ID)
-	if err != nil || got.OwnerSession != item.OwnerSession || got.Phase != item.Phase || got.Version != item.Version {
+	got, err := testSQLite(b.Ledger.Store).Work.Items.WorkV2Item(ctx, foreign.ID)
+	if err != nil || got.OwnerSession != foreign.OwnerSession || got.Phase != foreign.Phase || got.Version != foreign.Version {
 		t.Fatalf("dispatch changed the Board item: %+v %v", got, err)
 	}
 }
@@ -676,8 +672,17 @@ func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
 			}
 		})
 	}
+	*c = base
+	c.Fence.Project.ProjectID = "other"
+	c.Project.Scope = c.Fence.Project
+	crossReader, e := b.Bots.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.AssistantStatus(ctx, crossReader, out.Record.ID); e != nil {
+		t.Fatalf("same-machine cross-project reader should succeed: %v", e)
+	}
 	for name, alter := range map[string]func(){
-		"other Project": func() { c.Fence.Project.ProjectID = "other"; c.Project.Scope = c.Fence.Project },
 		"other source": func() {
 			c.Fence.Key.MachineID = "other"
 			c.Fence.Project.MachineID = "other"

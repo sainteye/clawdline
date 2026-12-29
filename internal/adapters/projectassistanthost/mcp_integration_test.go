@@ -162,12 +162,6 @@ func TestHostOwnedMCPPeer(t *testing.T) {
 				if !strings.Contains(string(refused), string(pa.ScopeDenied)) {
 					failPeer(20, string(refused))
 				}
-				// Another Bot waits on a permission card; the host declines it.
-				declined := call("dispatch_work", work)
-				check(declined, true)
-				if !strings.Contains(string(declined), string(pa.Declined)) {
-					failPeer(17, string(declined))
-				}
 				delete(work, "project")
 			}
 			if personaDispatch {
@@ -478,7 +472,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 	if f.launcher.calls.Load() != 1 {
 		t.Fatal("native work replayed", f.launcher.calls.Load())
 	}
-	if lead && asked != 0 || !lead && asked != 1 {
+	if asked != 0 {
 		t.Fatalf("dispatch cards answered = %d, lead = %v", asked, lead)
 	}
 	ctx := context.Background()

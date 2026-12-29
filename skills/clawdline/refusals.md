@@ -229,7 +229,6 @@ Generated from typed refusal calls in the current Go source. It lists directly d
 | `ops_exclude_failed` | `internal/daemon/projectsops/ops_documents.go` |
 | `ops_not_git` | `internal/daemon/projectsops/ops_documents.go` |
 | `ops_resolve_agent_only` | `internal/daemon/projectsops/ops_documents.go` |
-| `ops_session_other_project` | `internal/daemon/projectsops/ops_documents.go` |
 | `output_identity_unavailable` | `internal/daemon/sessions/session_outputs.go` |
 | `output_path_invalid` | `internal/daemon/sessions/session_outputs.go` |
 | `pairing_expired` | `internal/daemon/cloudhttp/pairing_errors.go` |

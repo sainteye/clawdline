@@ -606,14 +606,8 @@ func (s *workCore) agentClaimItem(w http.ResponseWriter, r *http.Request, id str
 		refuse(err)
 		return
 	}
-	item, err := s.workV2().Item(r.Context(), id)
-	if err != nil {
+	if _, err := s.workV2().Item(r.Context(), id); err != nil {
 		refuse(err)
-		return
-	}
-	if !daemonports.SessionInWorkProject(sess, item.Item) {
-		refuse(&app.WorkError{Status: http.StatusConflict, Code: "project_mismatch",
-			Message: "This Session is not working in that item's Project; nothing was claimed."})
 		return
 	}
 	itemOf := s.ItemProjector(r.Context())
@@ -810,13 +804,8 @@ func (s *workCore) agentAssignOnRun(ctx context.Context, id, sessionID, runID st
 	if err != nil {
 		return err
 	}
-	item, err := s.workV2().Item(ctx, id)
-	if err != nil {
+	if _, err := s.workV2().Item(ctx, id); err != nil {
 		return err
-	}
-	if !daemonports.SessionInWorkProject(sess, item.Item) {
-		return &app.WorkError{Status: http.StatusConflict, Code: "project_mismatch",
-			Message: "This Session is not working in that item's Project; nothing was assigned."}
 	}
 	claim, err := app.RunAssignment(*run, sess.ConversationID, a.Persona)
 	if err != nil {

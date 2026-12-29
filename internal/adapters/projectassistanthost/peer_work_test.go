@@ -204,8 +204,8 @@ func TestPeerRequestTurnDispatchesAndUsesItsOwnBrowser(t *testing.T) {
 	other := worker.q.Tools.(interface {
 		DispatchToProject(context.Context, string, string, string, []string, string) (pa.WorkLink, error)
 	})
-	if _, err = other.DispatchToProject(ctx, "peer-other", "Elsewhere", "Change only a.go.", []string{"a.go"}, "elsewhere"); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "dispatch_project_direct" {
-		t.Fatalf("a peer-request turn dispatched into another Project: %v", err)
+	if _, err = other.DispatchToProject(ctx, "peer-other", "Elsewhere", "Change only a.go.", []string{"a.go"}, "elsewhere"); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied {
+		t.Fatalf("without a folder resolver, cross-project dispatch should refuse cleanly: %v", err)
 	}
 	// The exchange traces to a person turn in the sender's chat.
 	rootCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{Mode: pa.DispatchModeRoot})
@@ -404,14 +404,21 @@ func TestPeerDispatchedWorkLandsInTheMainChat(t *testing.T) {
 // different registered repository, as the person's team folders would.
 type peerFolders struct{ fixtureResolver }
 
+func (r peerFolders) Resolve(ctx context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
+	if q.ProjectID == "other-project" {
+		s := r.f.scope
+		s.ProjectID, s.CanonicalID = "other-project", "other-canonical"
+		return pa.ProjectResolution{Scope: s, Directory: r.f.repo, Current: true, Available: true}, nil
+	}
+	return r.fixtureResolver.Resolve(ctx, q)
+}
+
 func (r peerFolders) ResolveTeamFolder(ctx context.Context, machine, folder string) (pa.ProjectResolution, error) {
 	switch folder {
 	case "own":
 		return r.Resolve(ctx, pa.ProjectSelection{MachineID: machine, ProjectID: r.f.scope.ProjectID})
 	case "other":
-		s := r.f.scope
-		s.ProjectID, s.CanonicalID = "other-project", "other-canonical"
-		return pa.ProjectResolution{Scope: s, Directory: r.f.repo + "-other", Current: true, Available: true}, nil
+		return r.Resolve(ctx, pa.ProjectSelection{MachineID: machine, ProjectID: "other-project"})
 	}
 	return pa.ProjectResolution{}, failure(pa.NotFound, "project")
 }
@@ -452,10 +459,11 @@ func TestPeerRequestTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 	tools := worker.q.Tools.(NativeWork)
 
 	var refused *pa.Failure
-	for _, folder := range []string{"other", "missing"} {
-		if _, err = tools.DispatchToProject(ctx, "peer-"+folder, "Elsewhere", "Read only.", []string{}, folder); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "dispatch_project_direct" {
-			t.Fatalf("a peer-request turn dispatched into project %q: %v", folder, err)
-		}
+	if _, err = tools.DispatchToProject(ctx, "peer-missing", "Elsewhere", "Read only.", []string{}, "missing"); !errors.As(err, &refused) || refused.Code != pa.NotFound {
+		t.Fatalf("missing project should return not found: %v", err)
+	}
+	if otherLink, err := tools.DispatchToProject(ctx, "peer-other", "Elsewhere", "Read only.", []string{}, "other"); err != nil || otherLink.TaskID == "" {
+		t.Fatalf("a peer-request turn should be able to dispatch into another registered Project: %+v, %v", otherLink, err)
 	}
 
 	const title, brief = "Take acceptance screenshots", "Read only: take 390px screenshots, change nothing."
@@ -471,7 +479,7 @@ func TestPeerRequestTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	hidden, _ := f.h.store.Export(ctx, worker.q.Bot.Key)
-	if link.Fence.Key != atlas.Key || len(main.WorkLinks) != 1 || len(hidden.WorkLinks) != 0 {
+	if link.Fence.Key != atlas.Key || len(main.WorkLinks) != 2 || len(hidden.WorkLinks) != 0 {
 		t.Fatalf("task owned by %s; main chat links=%d, hidden thread links=%d", link.Fence.Key.BotID, len(main.WorkLinks), len(hidden.WorkLinks))
 	}
 	worker.reply <- app.PromptResult{FinalText: "Dispatched the screenshots."}

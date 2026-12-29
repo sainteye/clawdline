@@ -125,12 +125,6 @@ func (w *WorkSystemV2) CreateFromSession(ctx context.Context, n NewSessionItemV2
 			"A Plan stays in Planning and carries no steps; nothing was created. "+
 				"Create a Feature, Refactor, Issue or Epic for work with steps.")
 	}
-	leadDecision := n.Decision != "" && n.LeadBotDecision
-	if !i.Planning() && !n.MachineTriage && !leadDecision && n.SessionProject != i.ProjectPath {
-		return WorkV2View{}, workV2Error(http.StatusConflict, "project_mismatch",
-			"This Session is not working in that Project; nothing was created. "+
-				"A Session creates Board items only in the Project it works in.")
-	}
 	var gates WorkV2GateSettings
 	if !i.Planning() {
 		gates, err = w.currentGateSettings(ctx)

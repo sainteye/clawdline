@@ -115,14 +115,6 @@ func (s *workCore) agentCreateDecisionItem(w http.ResponseWriter, r *http.Reques
 		refuse(&app.WorkError{Status: http.StatusUnprocessableEntity, Code: code, Message: projectHint})
 		return
 	}
-	// Ordinary Bots are confined to their own Project even for Plans, which
-	// CreateFromSession also accepts from Sessions working elsewhere.
-	if !auth.Lead && project.Path != auth.CanonicalID {
-		refuse(&app.WorkError{Status: http.StatusConflict, Code: "project_mismatch",
-			Message: "That question card's Bot works in another Project; nothing was created. " +
-				"A Bot creates Board items only in its own Project."})
-		return
-	}
 	n.Run = work.Run{ID: auth.OfferID, Session: conversation, Principal: "bot_decision:" + auth.BotID,
 		At: auth.AnsweredAt, Excerpt: app.RunExcerptOf(auth.Answer)}
 	n.SessionID, n.SessionProject = conversation, auth.CanonicalID

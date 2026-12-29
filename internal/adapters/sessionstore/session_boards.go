@@ -150,8 +150,8 @@ func (s *BoardStore) SessionBoards(ctx context.Context, project, actor string) (
 	query := "SELECT " + BoardColumns + " FROM session_boards"
 	args := []any{}
 	if actor != "" {
-		query += " WHERE project=? AND (archived_at=0 OR EXISTS (SELECT 1 FROM session_board_members m WHERE m.board=session_boards.id AND m.actor=?))"
-		args = append(args, project, actor)
+		query += " WHERE (archived_at=0 OR EXISTS (SELECT 1 FROM session_board_members m WHERE m.board=session_boards.id AND m.actor=?))"
+		args = append(args, actor)
 	}
 	// Old boards have no creation timestamp. Their newest post still supplies
 	// activity, and rowid preserves insertion order when neither has a date.
@@ -275,9 +275,6 @@ func sessionBoardForReader(ctx context.Context, tx *sql.Tx, project, actor, id s
 	b, err := ScanSessionBoard(tx.QueryRowContext(ctx, "SELECT "+BoardColumns+" FROM session_boards WHERE id=?", id))
 	if err != nil {
 		return sb.Board{}, err
-	}
-	if actor != "" && b.Project != project {
-		return sb.Board{}, sb.ErrMissing
 	}
 	b.Members, err = SessionBoardMembers(ctx, tx, id)
 	if err != nil {
@@ -422,9 +419,7 @@ func (s *BoardStore) SessionBoardInbox(ctx context.Context, project, actor, id s
 	if err != nil {
 		return sb.Inbox{}, err
 	}
-	if project != "" && b.Project != project {
-		return sb.Inbox{}, sb.ErrMissing
-	}
+	_ = b
 	var belongs int
 	err = tx.QueryRowContext(ctx, "SELECT 1 FROM session_board_members WHERE board=? AND actor=?", id, actor).Scan(&belongs)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -508,9 +503,6 @@ func changeSessionBoard(ctx context.Context, tx *sql.Tx, project string, actor, 
 	if err != nil {
 		return result, err
 	}
-	if !person && b.Project != project {
-		return result, sb.ErrMissing
-	}
 	members, err := SessionBoardMembers(ctx, tx, b.ID)
 	if err != nil {
 		return result, err
@@ -558,7 +550,7 @@ func changeSessionBoard(ctx context.Context, tx *sql.Tx, project string, actor, 
 		}
 		err = MoveSessionBoardRoster(ctx, tx, c.Source, b, members)
 	case "add-members":
-		if !person || b.Project != project {
+		if !person {
 			return result, sb.ErrDenied
 		}
 		err = InsertSessionBoardMembers(ctx, tx, b.ID, members, additions)
@@ -592,7 +584,7 @@ func changeSessionBoard(ctx context.Context, tx *sql.Tx, project string, actor, 
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE session_boards SET summary=? WHERE id=?", c.Text, b.ID)
 	case "transfer":
-		if !lead || b.Project != project || !BoardMember(members, target.ID) {
+		if !lead || !BoardMember(members, target.ID) {
 			return result, sb.ErrDenied
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE session_boards SET lead=? WHERE id=?", c.Target, b.ID)
@@ -647,9 +639,6 @@ func MoveSessionBoardRoster(ctx context.Context, tx *sql.Tx, sourceID string, ta
 	source, err := ScanSessionBoard(tx.QueryRowContext(ctx, "SELECT "+BoardColumns+" FROM session_boards WHERE id=?", sourceID))
 	if err != nil {
 		return err
-	}
-	if source.Project != target.Project {
-		return sb.ErrDenied
 	}
 	members, err := SessionBoardMembers(ctx, tx, source.ID)
 	if err != nil || len(members) == 0 {

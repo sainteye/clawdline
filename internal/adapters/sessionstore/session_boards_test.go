@@ -55,10 +55,10 @@ func TestSessionBoardLifecycle(t *testing.T) {
 	if _, err := sessionstore.NewBoard(st.DB()).SessionBoardPage(ctx, project, member.ID, id, 0, 0); !errors.Is(err, sb.ErrDenied) {
 		t.Fatal(err)
 	}
-	if _, err := sessionstore.NewBoard(st.DB()).ChangeSessionBoard(ctx, "other", member, sb.Actor{}, sb.Command{Action: "join", Board: id}, "", now); !errors.Is(err, sb.ErrMissing) {
+	// Cross-project join succeeds; another Session can join boards across Projects.
+	if _, err := sessionstore.NewBoard(st.DB()).ChangeSessionBoard(ctx, "other", member, sb.Actor{}, sb.Command{Action: "join", Board: id}, "", now); err != nil {
 		t.Fatal(err)
 	}
-	change(member, sb.Actor{}, sb.Command{Action: "join", Board: id}, "", nil)
 	change(member, sb.Actor{}, sb.Command{Action: "summary", Board: id, Text: "Summary"}, "", sb.ErrDenied)
 	change(lead, sb.Actor{}, sb.Command{Action: "summary", Board: id, Text: "Summary"}, "", nil)
 	post.ReplyTo = 1
@@ -358,8 +358,8 @@ func TestSessionBoardInboxPagesOnlyOtherAuthorsDirectReplies(t *testing.T) {
 	if err != nil || !slices.Equal(newer.Posts, page.Posts) || newer.More {
 		t.Fatalf("newer replies: %+v, %v", newer, err)
 	}
-	if _, err := sessionstore.NewBoard(st.DB()).SessionBoardInbox(ctx, "another project", lead.ID, board, 0, 0); !errors.Is(err, sb.ErrMissing) {
-		t.Fatalf("cross-project inbox: %v", err)
+	if got, err := sessionstore.NewBoard(st.DB()).SessionBoardInbox(ctx, "another project", lead.ID, board, 0, 0); err != nil || !slices.Equal(got.Posts, page.Posts) {
+		t.Fatalf("cross-project inbox: %+v, %v", got, err)
 	}
 	change(lead, member, sb.Command{Action: "transfer", Board: board, Target: member.ID}, "")
 	change(lead, sb.Actor{}, sb.Command{Action: "leave", Board: board}, "")

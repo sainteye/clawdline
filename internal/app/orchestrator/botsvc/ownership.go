@@ -8,10 +8,10 @@ import (
 )
 
 // OwnsWork reports whether the verified actor may read, message or
-// close work this owner dispatched. Ordinary work is reachable by any Bot in
-// the same Project on the same machine; peer-origin work is scoped strictly to
-// the Bot that dispatched it (its main chat and, when dispatched from a private
-// thread worker, that worker). Another Project or another machine never may.
+// close work this owner dispatched. Ordinary work is reachable by any Bot on
+// the same machine across Projects; peer-origin work is scoped strictly to the
+// Bot that dispatched it (its main chat and, when dispatched from a private
+// thread worker, that worker). Another machine never may.
 func (b *Service[R]) OwnsWork(ctx context.Context, owner *model.AssistantOwner, actor pa.AssistantExecutionActor) bool {
 	if owner == nil {
 		return false
@@ -28,7 +28,7 @@ func ownsAssistantWorkWithPeer(owner *model.AssistantOwner, actor pa.AssistantEx
 		return false
 	}
 	o, a := owner.Fence, actor.Fence
-	if o.Key.MachineID == "" || o.Key.MachineID != a.Key.MachineID || o.Project != a.Project {
+	if o.Key.MachineID == "" || o.Key.MachineID != a.Key.MachineID {
 		return false
 	}
 	if peer {

@@ -53,12 +53,12 @@ test("a new Session keeps the assistant last chosen, and Codex before any choice
   assert.doesNotThrow(() => rememberAssistant("claude", blocked))
 })
 
-test("an owned item can be handed to any other Session in its Project, never back to its owner", () => {
+test("an owned item can be handed to any other Session across Projects, never back to its owner", () => {
   const row = (id: string, sessionId: string, cwd = "/p") => ({ id, sessionId, cwd }) as SessionRow
   const sessions = [row("%1", "owner"), row("%2", "other"), row("%3", ""), row("%4", "elsewhere", "/q")]
   const item = { project: { path: "/p" }, owner_session: "owner" }
-  assert.deepEqual(assignmentCandidates(sessions, item).map((s) => s.id), ["%2"])
-  assert.deepEqual(assignmentCandidates(sessions, { ...item, owner_session: null }).map((s) => s.id), ["%1", "%2"])
+  assert.deepEqual(assignmentCandidates(sessions, item).map((s) => s.id), ["%2", "%4"])
+  assert.deepEqual(assignmentCandidates(sessions, { ...item, owner_session: null }).map((s) => s.id), ["%1", "%2", "%4"])
 })
 
 const emptySentence = "這個 Project 目前沒有可用的 Session。"
@@ -90,10 +90,13 @@ test("a failed Session read says so and offers to read again", () => {
   assert.deepEqual(assignmentChoiceRows(kept).map((s) => s.id), ["%1"])
 })
 
-test("only a complete answer with no candidate says the Project has no Session", () => {
+test("only a complete answer with no candidate says there is no Session", () => {
   assert.equal(said(ready(true, []), []), emptySentence)
   const elsewhere = [candidate("%1", "s1", "/q")]
-  assert.equal(said(ready(true, elsewhere), elsewhere), emptySentence)
+  const foundElsewhere = assignmentChoices(ready(true, elsewhere), elsewhere, project)
+  assert.equal(foundElsewhere.phase, "candidates")
+  assert.equal(assignmentChoicesWords(foundElsewhere), null)
+  assert.deepEqual(assignmentChoiceRows(foundElsewhere).map((s) => s.id), ["%1"])
   const here = [candidate("%1", "s1")]
   const found = assignmentChoices(ready(true, here), here, project)
   assert.equal(found.phase, "candidates")
@@ -101,12 +104,12 @@ test("only a complete answer with no candidate says the Project has no Session",
   assert.deepEqual(assignmentChoiceRows(found).map((s) => s.id), ["%1"])
 })
 
-test("a partial list, or a row still settling without its cwd or conversation, is incomplete rather than empty", () => {
+test("a partial list, or a row still settling without its conversation, is incomplete rather than empty", () => {
   assert.equal(said(ready(false, []), []), incompleteSentence)
   const unnamed = [candidate("%1", undefined)]
   assert.equal(said(ready(true, unnamed), unnamed), incompleteSentence)
   const placeless = [candidate("%1", "s1", "")]
-  assert.equal(said(ready(true, placeless), placeless), incompleteSentence)
+  assert.equal(said(ready(true, placeless), placeless), null)
   // The item's own owner cannot be offered, so lacking a cwd it hides nothing.
   const owner = [candidate("%1", "owner", "")]
   assert.equal(assignmentChoicesWords(assignmentChoices(ready(true, owner), owner, { ...project, owner_session: "owner" })), emptySentence)
@@ -117,7 +120,7 @@ test("a partial list, or a row still settling without its cwd or conversation, i
 })
 
 test("a row that will never be named stops holding the list open once it has settled", () => {
-  const unnamed = [candidate("%1", undefined), candidate("%2", "s2", "")]
+  const unnamed = [candidate("%1", undefined), candidate("%2", undefined, "")]
   // Listed for longer than the settle window: the list is an answer again.
   assert.equal(said(ready(true, unnamed, []), unnamed), emptySentence)
   // A row the machine said it cannot name is an answer from the start.
@@ -128,7 +131,7 @@ test("a row that will never be named stops holding the list open once it has set
   assert.equal(said(ready(true, fresh), fresh), incompleteSentence)
 })
 
-test("a Session in a subdirectory or linked worktree of the Project is offered by the daemon's project key", () => {
+test("Sessions in the same Project come first, followed by Sessions in other Projects", () => {
   const rows = [
     candidate("%1", "s1", "/p/.worktrees/feature", { project_key: "/p" }),
     candidate("%2", "s2", "/p/web", { project_key: "/p" }),
@@ -137,10 +140,10 @@ test("a Session in a subdirectory or linked worktree of the Project is offered b
     candidate("%4", "s4", "/p"),
     candidate("%5", "s5", "/p/sub"),
   ]
-  assert.deepEqual(assignmentCandidates(rows, project).map((s) => s.id), ["%1", "%2", "%4"])
-  // A worktree row with no conversation yet keeps the list open only for this Project.
+  assert.deepEqual(assignmentCandidates(rows, project).map((s) => s.id), ["%1", "%2", "%4", "%3", "%5"])
+  // Any settling row without a conversation keeps the list open.
   const settlingElsewhere = [candidate("%1", undefined, "/q/.wt", { project_key: "/q" })]
-  assert.equal(said(ready(true, settlingElsewhere), settlingElsewhere), emptySentence)
+  assert.equal(said(ready(true, settlingElsewhere), settlingElsewhere), incompleteSentence)
   const settlingHere = [candidate("%1", undefined, "/p/.wt", { project_key: "/p" })]
   assert.equal(said(ready(true, settlingHere), settlingHere), incompleteSentence)
 })

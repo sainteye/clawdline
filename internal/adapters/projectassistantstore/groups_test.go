@@ -91,7 +91,6 @@ func TestGroupLifecycleAgainstStoredBots(t *testing.T) {
 		members []pa.BotKey
 		code    pa.ErrorCode
 	}{
-		{"other Project", []pa.BotKey{a.Key, gk("x")}, pa.ScopeDenied},
 		{"missing", []pa.BotKey{a.Key, gk("none")}, pa.NotFound},
 		{"foreign machine", []pa.BotKey{a.Key, {MachineID: "other", BotID: "a"}}, pa.ScopeDenied},
 	} {
@@ -100,6 +99,12 @@ func TestGroupLifecycleAgainstStoredBots(t *testing.T) {
 		if _, err := groups.CreateGroup(testContext, groupCmd(d.Key, pa.CreateOperation, "bad-"+c.name, c.name), d, groupLimits, groupTime); pa.Code(err) != c.code {
 			t.Fatalf("%s: %v", c.name, err)
 		}
+	}
+	crossDraft := draft
+	crossDraft.Key = gk("g_cross")
+	crossDraft.Members = []pa.BotKey{a.Key, gk("x")}
+	if _, err := groups.CreateGroup(testContext, groupCmd(crossDraft.Key, pa.CreateOperation, "create-cross", "cross"), crossDraft, groupLimits, groupTime); err != nil {
+		t.Fatalf("cross-project group create failed: %v", err)
 	}
 	// Codync silent deduplication: [a, a] creates successfully with 1 member
 	dupDraft := draft

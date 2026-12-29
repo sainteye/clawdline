@@ -33,7 +33,7 @@ export function GroupFailureLine({error,unknown,offline}:{error:string;unknown:b
   if(error||unknown)return <p role="alert" data-failure-code={error||undefined}>{groupFailure(error,unknown)}</p>
   return offline?<p role="status" data-failure-code="pa_offline">{groupWord("offlineReconnecting")}</p>:null
 }
-export const sameGroupProject=(a:W.ProjectAssistantProjectScope,b:W.ProjectAssistantProjectScope)=>a.machine_id===b.machine_id&&a.kind===b.kind&&(a.kind==="personal"||a.project_id===b.project_id&&a.canonical_id===b.canonical_id)
+export const sameGroupProject=(a:W.ProjectAssistantProjectScope,b:W.ProjectAssistantProjectScope)=>a.machine_id===b.machine_id
 const identity=(key:W.ProjectAssistantBotKey)=>JSON.stringify([key.machine_id,key.bot_id])
 type GroupSource={source:SourceClient;groups:W.ProjectAssistantGroup[];status:W.ProjectAssistantSourceStatus}
 function canStartGroup(bot:W.ProjectAssistantBot,sources:readonly GroupSource[]) {
@@ -230,7 +230,7 @@ export function GroupEditor({sources,bots,projectNames,projectIcons,current,grou
                 aria-label={groupWord("groupAbout")} placeholder={groupWord("groupAboutPlaceholder")} onChange={e=>setAbout(e.target.value)}/>}
             {aboutTooLong&&<p className="pa-group-note" role="alert">{groupWord("groupAboutTooLong").replace("{count}",String(GroupDescriptionRunes))}</p>}
           </div>
-          {!group&&<PaSelect label={groupWord("groupProject")} value={project?groupProjectKey(project):""} onChange={val=>{setProjectKey(val);setMembers([])}} options={[...choices].map(([value,choice])=>{
+          {!group&&<PaSelect label={groupWord("groupProject")} value={project?groupProjectKey(project):""} onChange={val=>{setProjectKey(val);setMembers(old=>choices.get(val)?.machine_id===project?.machine_id?old:[])}} options={[...choices].map(([value,choice])=>{
             const keyStr=JSON.stringify([choice.machine_id,choice.project_id]),source=sources.find(s=>s.source.machineID===choice.machine_id)?.source
             const pName=choice.kind==="personal"?groupWord("groupPersonalWorkspace"):projectNames.get(keyStr)??choice.project_id,icon=projectIcons?.get(keyStr)
             const machineSuffix=sources.length>1?` · ${source?.machineName??choice.machine_id}`:""

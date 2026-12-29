@@ -12560,7 +12560,7 @@
   "projectAssistants.groupReply": "回覆",
   "projectAssistants.groupReplyTo": "回覆對象：",
   "projectAssistants.groupRunning": "成員正在回覆…",
-  "projectAssistants.groupSameProject": "成員須同屬一個 Project，或在同一台機器上各自使用個人工作區。每個 Bot 保有自己的對話與權限。",
+  "projectAssistants.groupSameProject": "成員可來自同一台機器上的任何 Project 或個人工作區。每個 Bot 保有自己的對話與權限。",
   "projectAssistants.groupSave": "儲存",
   "projectAssistants.groupSaving": "儲存中…",
   "projectAssistants.groupSearchBots": "搜尋 Bot",

@@ -97,15 +97,16 @@ func TestABotCannotMessageWorkItDoesNotOwnOrThatIsNotRunning(t *testing.T) {
 	}
 
 	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.owner", func(r *brokerstate.Record) error {
-		r.AssistantOwner.Fence.Project.ProjectID = "another-project"
+		r.AssistantOwner.Fence.Key.MachineID = "another-machine"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "hi", "foreign"); pa.Code(err) != pa.ScopeDenied {
-		t.Fatalf("another Project's task answered %v", err)
+		t.Fatalf("another machine's task answered %v", err)
 	}
 	if _, err := b.Ledger.Mutate(ctx, r.ID, "test.owner", func(r *brokerstate.Record) error {
+		r.AssistantOwner.Fence.Key.MachineID = q.Actor.Fence.Key.MachineID
 		r.AssistantOwner.Fence.Project = q.Actor.Fence.Project
 		r.State = model.StateQueued
 		return nil
@@ -215,7 +216,7 @@ func TestAResolvedWorkOwnerReachesOnlyThatOwnersWork(t *testing.T) {
 		ok    bool
 	}{
 		{"another machine", func(f *pa.Fence) { f.Key.MachineID = "elsewhere" }, false},
-		{"another Project", func(f *pa.Fence) { f.Project.ProjectID = "elsewhere" }, false},
+		{"another Project", func(f *pa.Fence) { f.Project.ProjectID = "elsewhere" }, true},
 		{"another Bot of the Project", func(f *pa.Fence) { f.Key.BotID, f.ConversationID = "atlas", "atlas-chat" }, true},
 	} {
 		owner := q.Actor.Fence
@@ -237,8 +238,8 @@ func TestAResolvedWorkOwnerReachesOnlyThatOwnersWork(t *testing.T) {
 			t.Fatalf("%s: reached the work: %v / %v", c.name, statusErr, messageErr)
 		}
 	}
-	if typed != 1 {
-		t.Fatalf("typed %d messages, want only the same-Project one", typed)
+	if typed != 2 {
+		t.Fatalf("typed %d messages, want 2 same-machine messages", typed)
 	}
 }
 

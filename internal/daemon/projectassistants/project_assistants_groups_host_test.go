@@ -442,25 +442,10 @@ func TestGroupsRootWiringLeadManagesTeamByRole(t *testing.T) {
 	}
 }
 
-func TestGroupsRootWiringManagerOffAndCrossProjectRefuseWithoutACard(t *testing.T) {
-	for _, scenario := range []string{"off", "other-project", "authority-field"} {
+func TestGroupsRootWiringManagerOffAndAuthorityFieldRefuseWithoutACard(t *testing.T) {
+	for _, scenario := range []string{"off", "authority-field"} {
 		t.Run(scenario, func(t *testing.T) {
 			f, p := groupsManagerFixture(t, scenario != "off")
-			if scenario == "other-project" {
-				q := f.create()
-				q.Command.Key.BotID = "foreign"
-				q.Command.IdempotencyKey = "foreign"
-				otherDir := t.TempDir()
-				registered, err := projects.OpenPlaceRegistry(f.s.cfg.Dir).Add([]string{otherDir}, time.Now())
-				if err != nil {
-					t.Fatal(err)
-				}
-				q.Settings.Target.ProjectID = projects.PlaceID(registered[len(registered)-1].Path)
-				// A real Bot in another registered Project remains outside this manager's grant.
-				p.action = "update_bot"
-				p.args = json.RawMessage(`{"idempotency_key":"foreign","botId":"foreign","name":"Changed"}`)
-				paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, q))
-			}
 			if scenario == "authority-field" {
 				p.action = "update_bot"
 				p.args = json.RawMessage(`{"idempotency_key":"grant","botId":"` + f.key.BotID + `","manageTeam":true}`)
@@ -475,7 +460,7 @@ func TestGroupsRootWiringManagerOffAndCrossProjectRefuseWithoutACard(t *testing.
 				t.Fatal("invalid manager call waited for approval", f.request(t, "GET", "/v1/project-assistants/"+f.key.BotID+"/team-plans?machine_id="+f.key.MachineID, f.local, nil).Body.String(), groupsManagerBots(t, f))
 			}
 			routineHumanIdle(t, f)
-			if bots := groupsManagerBots(t, f); len(bots) != map[bool]int{true: 2, false: 1}[scenario == "other-project"] {
+			if bots := groupsManagerBots(t, f); len(bots) != 1 {
 				t.Fatal(len(bots))
 			}
 		})

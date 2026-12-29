@@ -15,7 +15,7 @@ func sameProjectPeerActor(ctx context.Context, r reader, a aggregate, turn pa.Tu
 		return pa.Bot{}, pa.BotKey{}, err
 	}
 	if x.Recipient() != (pa.ExchangeEndpoint{Key: fence.Key, ConversationID: fence.ConversationID}) ||
-		x.RequestTurnID != turn.ID || x.Project != fence.Project || x.DestinationProject() != fence.Project {
+		x.RequestTurnID != turn.ID || x.DestinationProject() != fence.Project {
 		return pa.Bot{}, pa.BotKey{}, failure(pa.ScopeDenied, field)
 	}
 	if a.BackgroundOwner == nil {

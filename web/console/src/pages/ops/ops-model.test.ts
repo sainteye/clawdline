@@ -113,10 +113,11 @@ test("references are read from every ops read line; a prose mention or an unknow
   assert.deepEqual(refs, [{ id: id(1), title: "Runbook" }, { id: id(7), title: null }])
 })
 
-test("only Sessions in the same canonical Project are offered, and none without a key", () => {
+test("all Sessions are offered with the same canonical Project first", () => {
   const sessions = [{ id: "%1", project_key: "/repo" }, { id: "%2", project_key: "/other" }, { id: "%3" }]
-  assert.deepEqual(sameProjectSessions(sessions, "/repo").map((row: any) => row.id), ["%1"])
-  assert.deepEqual(sameProjectSessions(sessions, ""), [])
+  assert.deepEqual(sameProjectSessions(sessions, "/repo").map((row: any) => row.id), ["%1", "%2", "%3"])
+  assert.deepEqual(sameProjectSessions(sessions, "/other").map((row: any) => row.id), ["%2", "%1", "%3"])
+  assert.deepEqual(sameProjectSessions(sessions, "").map((row: any) => row.id), ["%1", "%2", "%3"])
 })
 
 test("input checks follow the contract's bounds", () => {

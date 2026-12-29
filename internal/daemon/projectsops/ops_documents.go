@@ -342,13 +342,8 @@ func (s *Service) opsResolveRequest(w http.ResponseWriter, r *http.Request, key,
 		return
 	}
 	ctx := r.Context()
-	sess, err := s.runtime.FindSession(ctx, in.Terminal)
-	if err != nil {
+	if _, err := s.runtime.FindSession(ctx, in.Terminal); err != nil {
 		httptransport.WriteRefusal(w, http.StatusConflict, "session_unavailable", "The Session is unavailable or has no conversation id.")
-		return
-	}
-	if sessionKey, ok := projects.CanonicalProjectKey(sess.CWD); !ok || sessionKey != key {
-		httptransport.WriteRefusal(w, http.StatusConflict, "ops_session_other_project", "Choose a Session working in this Project.")
 		return
 	}
 	conversation, err := s.runtime.SessionTodoConversation(ctx, in.Terminal, false)

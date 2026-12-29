@@ -259,8 +259,9 @@ func TestOneMessageBacksAtMostFiveItemsAndOnlyForItsOwnSession(t *testing.T) {
 	fresh := sessionItemRun(t, w, "conv-a")
 	n := newSessionItem(fresh, work.KindIssue, "item")
 	n.SessionProject = "/elsewhere"
-	_, err = w.CreateFromSession(context.Background(), n, nil)
-	refusedAsWork(t, err, "project_mismatch")
+	if _, err = w.CreateFromSession(context.Background(), n, nil); err != nil {
+		t.Fatalf("cross-project item creation should succeed: %v", err)
+	}
 }
 
 // A run older than the relay window carries no item: Runs.Relay refuses it

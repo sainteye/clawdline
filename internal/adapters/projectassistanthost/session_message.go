@@ -36,7 +36,7 @@ func (h *Host) SendSessionMessage(ctx context.Context, project pa.ProjectScope, 
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if bot.Hidden || bot.Project.Kind != project.Kind || bot.Project.CanonicalID != project.CanonicalID {
+	if bot.Hidden {
 		return pa.Receipt{}, failure(pa.NotFound, "recipient_bot")
 	}
 	r, err := h.runtime()

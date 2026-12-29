@@ -93,13 +93,11 @@ func DeduplicateGroupMembers(members []BotKey) []BotKey {
 	return out
 }
 
-// GroupAllowsProject checks membership scope. Each member still executes under
-// its own exact workspace and conversation fence.
+// GroupAllowsProject checks membership scope. Members may belong to any
+// Project or personal workspace on the same machine; each member still
+// executes under its own exact workspace and conversation fence.
 func GroupAllowsProject(group, member ProjectScope) bool {
-	if group.Kind == PersonalWorkspace {
-		return member.Kind == PersonalWorkspace && group.MachineID == member.MachineID
-	}
-	return group == member
+	return group.MachineID != "" && group.MachineID == member.MachineID
 }
 
 // ValidateGroupMembers checks a requested member list against the stored

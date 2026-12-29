@@ -165,15 +165,6 @@ func (s *toolScope) discoveryProject(ctx context.Context, id string) (pa.Project
 	if id == "" {
 		id = bot.Project.ProjectID
 	}
-	if id != bot.Project.ProjectID && !s.c.ProjectDispatchAllowed {
-		rules, err := dispatchRules(ctx, s.h.o.Database, bot.Key)
-		if err != nil {
-			return pa.ProjectResolution{}, err
-		}
-		if _, ok := rules[id]; !ok {
-			return pa.ProjectResolution{}, failure(pa.ScopeDenied, "discovery_project")
-		}
-	}
 	selection := pa.ProjectSelection{MachineID: bot.Key.MachineID, ProjectID: id}
 	project, err := s.h.o.Projects.Resolve(ctx, selection)
 	if err != nil {

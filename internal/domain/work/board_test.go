@@ -497,8 +497,8 @@ func TestADispatchThatNamesAnItemIsTheCommitment(t *testing.T) {
 	if err := Nameable(Item{}, false, "/p"); !refusedAs(err, RefusedWorkNotFound) {
 		t.Fatalf("no such item: %v", err)
 	}
-	if err := Nameable(it, true, "/other"); !refusedAs(err, RefusedWorkOtherProject) {
-		t.Fatalf("another project's item: %v", err)
+	if err := Nameable(it, true, "/other"); err != nil {
+		t.Fatalf("another project's item should be allowed: %v", err)
 	}
 	shut := func() Item { i := backlogItem(); i.State, i.ClosedReason = ItemDropped, ClosedDropped; return i }()
 	if err := Nameable(shut, true, "/p"); !refusedAs(err, RefusedWorkClosed) {

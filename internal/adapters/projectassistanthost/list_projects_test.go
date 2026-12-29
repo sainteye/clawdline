@@ -60,9 +60,9 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 		}
 	})
 
-	// 1) Direct user turn with ProjectDispatchAskable: lists all registered
-	// repository Projects (excluding non-repository workspaces), exposes full
-	// paths ONLY on ambiguous basenames, and marks approval_required on others.
+	// 1) Direct user turn: lists all registered repository Projects (excluding
+	// non-repository workspaces), exposes full paths ONLY on ambiguous basenames,
+	// and requires no cross-Project approval.
 	listed, err := n.tools.ListProjects(t.Context())
 	if err != nil {
 		t.Fatalf("ListProjects on direct user turn: %v", err)
@@ -82,12 +82,12 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 		t.Fatalf("current project entry = %+v", own)
 	}
 	alpha := byID["proj-alpha"]
-	if alpha.Current || !alpha.ApprovalRequired || alpha.AmbiguousName || alpha.DispatchProject != "alpha-repo" {
+	if alpha.Current || alpha.ApprovalRequired || alpha.AmbiguousName || alpha.DispatchProject != "alpha-repo" {
 		t.Fatalf("unique other project leaked path or wrong flags: %+v", alpha)
 	}
 	for _, id := range []string{"proj-dup-a", "proj-dup-b"} {
 		dup := byID[id]
-		if !dup.AmbiguousName || !dup.ApprovalRequired || !filepath.IsAbs(dup.DispatchProject) {
+		if !dup.AmbiguousName || dup.ApprovalRequired || !filepath.IsAbs(dup.DispatchProject) {
 			t.Fatalf("ambiguous project %s should expose disambiguating path: %+v", id, dup)
 		}
 	}
@@ -140,20 +140,10 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListProjects on review turn: %v", err)
 	}
-	if len(reviewProjects) != 1 || reviewProjects[0].ID != n.f.scope.ProjectID || !reviewProjects[0].Current {
-		t.Fatalf("non-direct review turn leaked other projects: %+v", reviewProjects)
+	if len(reviewProjects) != 4 || reviewProjects[0].ID != n.f.scope.ProjectID || !reviewProjects[0].Current {
+		t.Fatalf("review turn did not list all registered projects: %+v", reviewProjects)
 	}
-	// When the visible Project's basename collides with another registered
-	// folder, single-project fallback exposes its absolute dispatch_project
-	// without leaking the other folder.
-	ownAmbiguous.Store(true)
-	ambiguousOnly, err := reviewTools.ListProjects(t.Context())
-	if err != nil {
-		t.Fatalf("ListProjects on ambiguous single-project fallback: %v", err)
-	}
-	if len(ambiguousOnly) != 1 || !ambiguousOnly[0].AmbiguousName || ambiguousOnly[0].DispatchProject != n.f.repo {
-		t.Fatalf("ambiguous single-project fallback = %+v, want absolute %q", ambiguousOnly, n.f.repo)
-	}
+	_ = ownAmbiguous
 	reviewSession.reply <- app.PromptResult{FinalText: "Reviewed."}
 	fixtureEventually(t, func() bool {
 		turn, err := n.f.h.store.Turn(t.Context(), n.bot.Key, reviewPrompt.Turn.ID)

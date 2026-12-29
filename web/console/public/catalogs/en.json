@@ -12560,7 +12560,7 @@
   "projectAssistants.groupReply": "Reply",
   "projectAssistants.groupReplyTo": "Replying to",
   "projectAssistants.groupRunning": "Members are responding…",
-  "projectAssistants.groupSameProject": "Members must share a Project or use their own workspaces on the same machine. Each Bot keeps its own conversation and permissions.",
+  "projectAssistants.groupSameProject": "Members may belong to any Project or personal workspace on the same machine. Each Bot keeps its own conversation and permissions.",
   "projectAssistants.groupSave": "Save",
   "projectAssistants.groupSaving": "Saving…",
   "projectAssistants.groupSearchBots": "Search Bots",

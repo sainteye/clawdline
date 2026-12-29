@@ -100,8 +100,8 @@ func TestSessionBotMessagesUseTheBotsChatAndReceipt(t *testing.T) {
 	path := sessionBotMessagesRoute + "?from_session=" + url.QueryEscape(sender.ID) + "&query=synthetic"
 	dir := request(http.MethodGet, path, f.machine, "", nil)
 	var directory pa.BotDirectoryPage
-	if err := json.Unmarshal(dir.Body.Bytes(), &directory); err != nil || len(directory.Bots) != 1 || directory.Bots[0].ID != f.key.BotID {
-		t.Fatalf("unexpected directory: %d %s", dir.Code, dir.Body)
+	if err := json.Unmarshal(dir.Body.Bytes(), &directory); err != nil || len(directory.Bots) != 2 {
+		t.Fatalf("unexpected directory (expected both own and cross-project Bots): %d %s", dir.Code, dir.Body)
 	}
 
 	body := map[string]string{"from_session": sender.ConversationID, "to_bot": f.key.BotID,
@@ -116,8 +116,10 @@ func TestSessionBotMessagesUseTheBotsChatAndReceipt(t *testing.T) {
 		t.Fatalf("missing sender: %d %s", r.Code, r.Body)
 	}
 	body["from_session"] = sender.ConversationID
+	// Cross-project messaging from a Session to a Bot in another Project succeeds.
 	body["to_bot"] = foreign.Command.Key.BotID
-	paAssertHTTPFailure(t, request(http.MethodPost, sessionBotMessagesRoute, f.machine, "test-foreign", body), http.StatusNotFound, pa.NotFound)
+	crossResp := request(http.MethodPost, sessionBotMessagesRoute, f.machine, "test-foreign", body)
+	paServerOK(t, crossResp)
 	body["to_bot"] = f.key.BotID
 
 	first := request(http.MethodPost, sessionBotMessagesRoute, f.machine, "test-key", body)
@@ -137,18 +139,21 @@ func TestSessionBotMessagesUseTheBotsChatAndReceipt(t *testing.T) {
 	body["text"] = "changed"
 	paAssertHTTPFailure(t, request(http.MethodPost, sessionBotMessagesRoute, f.machine, "test-key", body), http.StatusConflict, pa.IdempotencyConflict)
 
+	foreignKey := pa.BotKey{MachineID: f.key.MachineID, BotID: foreign.Command.Key.BotID}
 	repo := projectassistantstore.New(f.s.Store.ProjectAssistantDatabase())
 	paResilienceAwait(t, func() bool {
 		x, err := repo.Export(context.Background(), f.key)
-		return err == nil && len(x.Turns) == 1 && x.Turns[0].State == pa.TurnSucceeded
+		fx, ferr := repo.Export(context.Background(), foreignKey)
+		return err == nil && len(x.Turns) == 1 && x.Turns[0].State == pa.TurnSucceeded &&
+			ferr == nil && len(fx.Turns) == 1 && fx.Turns[0].State == pa.TurnSucceeded
 	})
 	x, err := repo.Export(context.Background(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sends.Load() != 1 || x.Turns[0].ID != receipt.TurnID || pa.DirectUserTurn(x.Turns[0]) ||
+	if sends.Load() != 2 || x.Turns[0].ID != receipt.TurnID || pa.DirectUserTurn(x.Turns[0]) ||
 		len(x.Messages) != 2 || x.Messages[0].Kind != pa.NoticeMessage || x.Messages[1].Kind != pa.AssistantMessage {
-		t.Fatalf("expected one attributed Bot turn and reply, got %d sends, %d turns and %d messages", sends.Load(), len(x.Turns), len(x.Messages))
+		t.Fatalf("expected attributed Bot turns and replies, got %d sends, %d turns and %d messages", sends.Load(), len(x.Turns), len(x.Messages))
 	}
 	// The chat keeps the Session's own words; the sender is a record beside
 	// them, which the wire carries for the console to draw and link.

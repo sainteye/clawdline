@@ -207,15 +207,9 @@ func checkPlanReviewBlocking(ctx context.Context, st LineStore, it work.ItemV2, 
 	return nil
 }
 
-// nameableV2 is Nameable for a Board (v2) item: in this dispatch's Project and
-// not closed.
+// nameableV2 is Nameable for a Board (v2) item: open on this machine.
 func nameableV2(it work.ItemV2, r LineTask) error {
-	switch {
-	case it.ProjectPath != r.ProjectDir:
-		return model.RefuseRawWith(http.StatusUnprocessableEntity, work.RefusedWorkOtherProject,
-			"That Board item belongs to "+it.ProjectPath+", and this dispatch is in "+r.ProjectDir+
-				". An item follows the work of one project.", map[string]any{"work_id": r.WorkID})
-	case it.Phase.Terminal():
+	if it.Phase.Terminal() {
 		return model.RefuseRawWith(http.StatusUnprocessableEntity, work.RefusedWorkClosed,
 			"That Board item is already "+string(it.Phase)+". Name an open item, or leave work_id out.",
 			map[string]any{"work_id": r.WorkID})

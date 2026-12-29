@@ -73,15 +73,22 @@ export function sessionProjectKey(session: Pick<SessionRow, "cwd" | "project_key
 }
 
 /**
- * The Sessions an item can be handed to: those working in its Project with a
- * conversation id, less the one that already owns it — moving an item to its
- * own owner is refused by the daemon (`assignment_unchanged`).
+ * The Sessions an item can be handed to: any Session with a conversation id
+ * other than the one that already owns it, with Sessions in the item's own
+ * Project listed first.
  */
 export function assignmentCandidates(
   sessions: SessionRow[],
   item: { project: { path: string }; owner_session: string | null },
 ): SessionRow[] {
-  return sessions.filter((s) => sessionProjectKey(s) === item.project.path && s.sessionId && s.sessionId !== item.owner_session)
+  const same: SessionRow[] = []
+  const other: SessionRow[] = []
+  for (const s of sessions) {
+    if (!s.sessionId || s.sessionId === item.owner_session) continue
+    if (sessionProjectKey(s) === item.project.path) same.push(s)
+    else other.push(s)
+  }
+  return [...same, ...other]
 }
 
 /**
@@ -142,8 +149,7 @@ export function assignmentChoices(
   const unsettled = sessions.some((s) => {
     if (s.sessionId && s.sessionId === item.owner_session) return false
     if (!settling.has(s.id) || s.identity === "ambiguous" || s.identity === "unreadable") return false
-    const key = sessionProjectKey(s)
-    return !key || (key === item.project.path && !s.sessionId)
+    return !s.sessionId
   })
   if (!reading.complete || unsettled) return { phase: "incomplete", rows }
   return rows.length ? { phase: "candidates", rows } : { phase: "empty" }

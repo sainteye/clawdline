@@ -149,7 +149,7 @@ func (s *Service) sessionBoardsRoute(w http.ResponseWriter, r *http.Request) {
 	case "transfer":
 		var targetProject string
 		target, targetProject, ok = s.sessionBoardActor(ctx, s.runtime.FreshReading(ctx), cmd.Target, true)
-		if !ok || (machine && targetProject != project) {
+		if !ok {
 			writeSessionBoardError(w, sb.ErrDenied)
 			return
 		}
@@ -166,8 +166,8 @@ func (s *Service) sessionBoardsRoute(w http.ResponseWriter, r *http.Request) {
 func (s *Service) resolveSessionBoardMembers(ctx context.Context, inv session.Inventory, project string, ids []string) ([]sb.Actor, bool) {
 	members := make([]sb.Actor, 0, len(ids))
 	for _, id := range ids {
-		actor, scope, ok := s.sessionBoardActor(ctx, inv, id, true)
-		if !ok || scope != project {
+		actor, _, ok := s.sessionBoardActor(ctx, inv, id, true)
+		if !ok {
 			return nil, false
 		}
 		members = append(members, actor)

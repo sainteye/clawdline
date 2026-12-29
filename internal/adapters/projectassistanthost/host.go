@@ -495,20 +495,7 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (botsvc.AssistantCurr
 			out.DispatchAllowed = allowed && resolved.Scope.Kind == pa.RepositoryProject
 			_, resolvesFolders := h.o.Projects.(app.TeamProjectResolver)
 			canResolve := allowed && resolvesFolders
-			person := out.RoomPersonAuthority || len(pa.PersonMessageIDs(active, x.Turns)) > 0
-			out.ProjectDispatchAllowed = canResolve && b.Lead && person
-			// Another Bot asks the person first. Saved rules and once grants
-			// apply only to a turn the person started by talking to this Bot.
-			if out.ProjectDispatchAskable = canResolve && !b.Lead && person; out.ProjectDispatchAskable {
-				rules, err := dispatchRules(ctx, h.o.Database, key)
-				if err != nil {
-					return botsvc.AssistantCurrent{}, err
-				}
-				for project := range rules {
-					out.ApprovedProjects = append(out.ApprovedProjects, project)
-				}
-				out.ApprovedProjects = append(out.ApprovedProjects, h.grants.approved(key, active.ID)...)
-			}
+			out.ProjectDispatchAllowed = canResolve
 			out.AllowedClaims = append([]string(nil), p.AllowedClaims...)
 			out.AnyProjectFile = p.AnyProjectFile
 			out.Assistant = p.Assistant

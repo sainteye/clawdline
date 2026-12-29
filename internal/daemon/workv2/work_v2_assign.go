@@ -102,9 +102,6 @@ func (s *workCore) assignWorkV2ExistingSession(ctx context.Context, id, actor, e
 	if err != nil {
 		return app.WorkV2View{}, err
 	}
-	if !daemonports.SessionInWorkProject(sess, item.Item) {
-		return app.WorkV2View{}, &app.WorkError{Status: http.StatusConflict, Code: "project_mismatch", Message: "The chosen Session is not working in this item's Project."}
-	}
 	briefItem, err := s.workV2().PreviewAssignment(ctx, item.Item)
 	if err != nil {
 		return app.WorkV2View{}, err

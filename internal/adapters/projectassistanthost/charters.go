@@ -186,10 +186,7 @@ func (w NativeWork) CharterProposalAvailable(ctx context.Context) error {
 		return err
 	}
 	defer done()
-	actor, err := charterStore(s.h).CharterProposalActor(ctx, s.q.Binding.Fence, s.turnID)
-	if err == nil && actor.Project.Kind == pa.PersonalWorkspace && !actor.Lead {
-		return failure(pa.ScopeDenied, "charter_project")
-	}
+	_, err = charterStore(s.h).CharterProposalActor(ctx, s.q.Binding.Fence, s.turnID)
 	return err
 }
 
@@ -245,9 +242,6 @@ func (s *toolScope) authorizeCharterProposal(ctx context.Context, actor pa.Bot, 
 	}
 	if actor.Project.Kind != pa.PersonalWorkspace && project == actor.Project.ProjectID {
 		return nil
-	}
-	if !actor.Lead || !pa.DirectUserTurn(s.turn) {
-		return failure(pa.ScopeDenied, "charter_project")
 	}
 	selection := pa.ProjectSelection{MachineID: actor.Key.MachineID, ProjectID: project}
 	resolution, err := s.h.o.Projects.Resolve(ctx, selection)
