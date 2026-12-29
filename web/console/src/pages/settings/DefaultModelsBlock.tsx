@@ -1,3 +1,4 @@
+import { confirmAction } from "../../confirm-action.js"
 import { catalogWord } from "../../catalog.js"
 import { useEffect, useState } from "react"
 import { useRead, type ReadState } from "../../reads/hooks.js"
@@ -31,8 +32,8 @@ export function DefaultModelsBlock({ shown }: { shown: boolean }) {
   // Read on every arrival; the last answer stays drawn while it is read again.
   const defaults = useRead<DefaultModelsSnapshot>(shown ? "default-models" : null, () => readDefaultModels(), { keep: true })
   const snapshot = defaults.data ?? null
-  const [writing, setBusy] = useState<ModelKey | null>(null)
-  const busy: ModelKey | "read" | null = writing ?? (defaults.reading ? "read" : null)
+  const [writing, setBusy] = useState<ModelKey | "openrouter_key" | null>(null)
+  const busy = writing ?? (defaults.reading ? "read" : null)
   const [said, setSaid] = useState("")
   const models = useMachineModelCatalog()
   const accept = defaults.replace
@@ -76,6 +77,13 @@ export function DefaultModelsBlock({ shown }: { shown: boolean }) {
     )
   }
   return (
+    <>
+    {shown && typeof snapshot?.openrouter_configured === "boolean" && <OpenRouterKey ready={snapshot.openrouter_configured} disabled={disabled}
+      save={async (openrouter_key) => {
+        setBusy("openrouter_key")
+        try { accept(await writeDefaultModels({ openrouter_key })) }
+        finally { setBusy(null) }
+      }}/>}
     <div className="block" id="settings-default-models" aria-busy={busy !== null}>
       <b id="settings-default-models-title">{nextWord("defaultModelsTitle")}</b>
       <p className="say">{nextWord("defaultModelsHint")}</p>
@@ -96,5 +104,31 @@ export function DefaultModelsBlock({ shown }: { shown: boolean }) {
       )}
       <p className="said" role="status" aria-live="polite">{said}</p>
     </div>
+    </>
   )
+}
+
+function OpenRouterKey({ ready, disabled, save }: { ready: boolean; disabled: boolean; save: (key: string) => Promise<void> }) {
+  const [draft, setDraft] = useState("")
+  const [failure, setFailure] = useState("")
+  const submit = async (key: string) => {
+    if (disabled || (!key && !await confirmAction(catalogWord("next", "openRouterConfirm"), {confirmLabel: catalogWord("next", "openRouterClear")}))) return
+    setFailure("")
+    try {
+      await save(key)
+      setDraft("")
+    } catch (error) { setFailure(L.failureSentence(error, { fallback: catalogWord("next", "openRouterFailed") })) }
+  }
+  return <div className="block" id="settings-openrouter">
+    <b>OpenRouter</b>
+    <span role="status" className="settings-key-status">{catalogWord("next", ready ? "openRouterReady" : "openRouterMissing")}</span>
+    <p className="say">{catalogWord("next", "openRouterInfo")} <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">{catalogWord("next", "openRouterGet")}</a></p>
+    <form className="settings-key-form" onSubmit={e => { e.preventDefault(); if (draft.trim()) void submit(draft.trim()) }}>
+      <input type="password" autoComplete="off" spellCheck={false} aria-label="OpenRouter API Key" placeholder="OpenRouter API Key"
+        disabled={disabled} value={draft} onChange={e => setDraft(e.target.value)} />
+      <button className="chip" type="submit" disabled={disabled || !draft.trim()}>{catalogWord("next", ready ? "openRouterReplace" : "openRouterSave")}</button>
+      {ready && <button className="chip" type="button" disabled={disabled} onClick={() => void submit("")}>{catalogWord("next", "openRouterClear")}</button>}
+    </form>
+    {failure && <p role="alert" className="said">{failure}</p>}
+  </div>
 }

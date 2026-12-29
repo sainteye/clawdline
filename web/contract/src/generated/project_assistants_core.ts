@@ -379,6 +379,11 @@ export interface ProjectAssistantCreateSettings {
    * otherwise one the agent offers (API level 65).
    */
   mode?: string
+
+  /**
+   * Optional machine catalog choice for the new Bot.
+   */
+  model?: string
   name: string
   permission_policy: ProjectAssistantPermissionPolicy
   role_snapshot_ref: string

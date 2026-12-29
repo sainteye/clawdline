@@ -19,8 +19,8 @@ export type DefaultModelAssistant = "codex" | "claude" | "antigravity"
  * picker reads those from the one model catalog (model-catalog/), so this
  * console never reads them here.
  */
-export type DefaultModelsSnapshot = Pick<SettingsSnapshot, "codex_default_model" | "claude_default_model" | "codex_default_effort" | "antigravity_default_model" | "antigravity_default_effort">
-type DefaultModelValues = DefaultModelsSnapshot
+export type DefaultModelsSnapshot = Pick<SettingsSnapshot, "codex_default_model" | "claude_default_model" | "codex_default_effort" | "antigravity_default_model" | "antigravity_default_effort"> & { openrouter_configured?: boolean }
+type DefaultModelValues = Omit<DefaultModelsSnapshot, "openrouter_configured"> & { openrouter_key?: string }
 
 /**
  * `/v1/settings`, this app's own config.json.

@@ -116,5 +116,6 @@ export function runtimeModelPicker(models:AgentModels,value:string|undefined,age
 export function choiceLabel(value:string|undefined,defaultLabel:string):string{
   const {model,effort}=splitChoice(value)
   if(!model)return defaultLabel
-  return effort?`${model} · ${effort}`:model
+  const label=model.startsWith("openrouter-")?model.slice("openrouter-".length).replace(/^glm-/,"GLM ").replace(/^deepseek-v/,"DeepSeek V").replace(/-flash$/," Flash")+" · OpenRouter":model
+  return effort?`${label} · ${effort}`:label
 }

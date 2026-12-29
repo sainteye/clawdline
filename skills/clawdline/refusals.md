@@ -333,6 +333,7 @@ Generated from typed refusal calls in the current Go source. It lists directly d
 | `settings_dir_refused` | `internal/daemon/daemonports/settings.go` |
 | `settings_file_invalid` | `internal/daemon/daemonports/settings.go` |
 | `settings_unavailable` | `internal/daemon/daemonports/settings.go` |
+| `settings_unwritable` | `internal/daemon/configops/default_models_settings.go` |
 | `skill_folder_export_unsupported` | `internal/daemon/squadhttp/squad_packages.go` |
 | `skill_source_changed` | `internal/daemon/squadhttp/squad_skill_sources.go` |
 | `skill_source_missing` | `internal/daemon/squadhttp/squad_skill_sources.go` |

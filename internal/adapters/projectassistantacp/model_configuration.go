@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/sainteye/clawdline/internal/app/modelcatalog"
-	app "github.com/sainteye/clawdline/internal/app/projectassistant"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"sort"
 	"strconv"
 	"unicode/utf8"
+
+	"github.com/sainteye/clawdline/internal/app/modelcatalog"
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 type nativeConfigOption struct {
@@ -335,6 +336,7 @@ func (p *installedClaude) Configuration(ctx context.Context, bot pa.Bot, dir, mo
 	return result, err
 }
 func (p *installedCodex) Configuration(ctx context.Context, bot pa.Bot, dir, model string) (pa.ConfigurationCatalog, error) {
+	bot.RuntimeSettings.Model = model
 	config, caps, cleanup, err := p.prepare(ctx, bot)
 	if err != nil {
 		cleanup()

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 )
 
 type FeatureState struct{ Enabled, HasData bool }
@@ -131,6 +133,12 @@ func ValidateCreate(in CreateBot, resolved ProjectResolution) error {
 	}
 	if err := ValidateTarget(target, resolved); err != nil {
 		return err
+	}
+	if in.Model != "" {
+		m, ok := modelcatalog.RouterChoice(in.Model)
+		if in.Agent != Codex || !ok || in.Model != m.Slug {
+			return fail(Unsupported, "model")
+		}
 	}
 	if !in.Agent.Valid() {
 		return fail(Unsupported, "agent")

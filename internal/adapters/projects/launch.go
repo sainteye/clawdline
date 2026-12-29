@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/adapters/openrouter"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	"github.com/sainteye/clawdline/internal/domain/persona"
@@ -13,8 +15,8 @@ import (
 )
 
 // The rules for starting an assistant in a place, from StartPoints.swift and
-// SessionLaunchPolicy.swift. Everything here is pure: it decides which
-// terminal, and which one line is typed into it, and touches nothing.
+// SessionLaunchPolicy.swift. The launch decides which terminal and line to use. A routed model
+// also prepares its machine-owned provider catalog.
 //
 // The shape is the Swift app's and it is the point of this file. A client
 // never names a directory — it names a place id off a list this machine built —
@@ -332,7 +334,34 @@ func Admit(req LaunchRequest) (Launch, error) {
 			args = append(args, "resume", req.Resume)
 		}
 	}
-	if req.Model != "" {
+	args, err := appendModelArgs(args, req)
+	if err != nil {
+		return Launch{}, err
+	}
+	if req.Assistant == AssistantAntigravity {
+		args = append(args, "--mode", req.PermissionMode)
+	}
+	if req.Assistant == AssistantClaude && (req.Language != "" || req.ClaudeAdditionalDirectory != "") {
+		args = append(args, claudeSettingsArgs(req.Language, req.ClaudeAdditionalDirectory)...)
+	}
+	args = append(args, personaArgs...)
+	return Launch{ProjectRoot: req.ProjectRoot, Assistant: req.Assistant, Executable: req.Executable, Arguments: args}, nil
+}
+
+func appendModelArgs(args []string, req LaunchRequest) ([]string, error) {
+	if _, routed := modelcatalog.RouterChoice(req.Model); routed && req.Assistant != AssistantCodex {
+		return nil, errors.Join(ErrInvalidLaunch, ErrProviderOptionsUnsupported)
+	}
+	if m, ok := modelcatalog.RouterChoice(req.Model); ok && req.Assistant == AssistantCodex {
+		routed, err := openrouter.LaunchArgs(config.Dir(), m)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, routed...)
+		if req.ReasoningEffort == "xhigh" {
+			req.ReasoningEffort = "high"
+		}
+	} else if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
 	// After the model and before everything else, which is where
@@ -345,14 +374,28 @@ func Admit(req LaunchRequest) (Launch, error) {
 			args = append(args, "--config", "model_reasoning_effort="+req.ReasoningEffort)
 		}
 	}
-	if req.Assistant == AssistantAntigravity {
-		args = append(args, "--mode", req.PermissionMode)
+	return args, nil
+}
+
+// Codex stores the full id in turn_context. Resume through the same provider
+// even if the machine's current default (or its saved key) has changed.
+func CodexResumeModel(id string) string {
+	if _, valid := SessionName(id); !valid || !openrouter.HasCatalog(config.Dir()) {
+		return ""
 	}
-	if req.Assistant == AssistantClaude && (req.Language != "" || req.ClaudeAdditionalDirectory != "") {
-		args = append(args, claudeSettingsArgs(req.Language, req.ClaudeAdditionalDirectory)...)
+	path := transcript.CodexPath(home(), id)
+	if path == "" {
+		return ""
 	}
-	args = append(args, personaArgs...)
-	return Launch{ProjectRoot: req.ProjectRoot, Assistant: req.Assistant, Executable: req.Executable, Arguments: args}, nil
+	facts, err := transcript.NewRecordFacts().Read(path, AssistantCodex)
+	if err == nil {
+		for _, m := range modelcatalog.RouterModels {
+			if facts.Model == m.ID {
+				return m.Slug
+			}
+		}
+	}
+	return ""
 }
 
 func KnownAntigravityEffort(value string) bool { return project.KnownAntigravityEffort(value) }

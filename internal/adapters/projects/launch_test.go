@@ -1,13 +1,16 @@
 package projects
 
 import (
-	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/project"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/openrouter"
+	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 func TestLaunchClearsInheritedSquadCapabilityAndSetsOnlyItsOwn(t *testing.T) {
@@ -392,5 +395,41 @@ func TestAntigravityLaunchClearsParentCapabilitiesBeforeSettingItsOwn(t *testing
 				t.Fatalf("capability environment = %q, %v", out, err)
 			}
 		})
+	}
+}
+
+func TestRouterLaunchAndResumeUseTheSameProviderWithoutExposingKey(t *testing.T) {
+	state, homeDir := t.TempDir(), t.TempDir()
+	t.Setenv("CLAWDLINE_NEXT_DIR", state)
+	t.Setenv("HOME", homeDir)
+	const key = "test-router-credential"
+	const id = "0f1e0000-0000-4000-8000-000000000001"
+	req := LaunchRequest{ProjectRoot: homeDir, Assistant: AssistantCodex, Model: "openrouter-glm-5.4"}
+	if _, err := Admit(req); err != modelcatalog.ErrOpenRouterKeyMissing {
+		t.Fatalf("missing key: %v", err)
+	}
+	if err := openrouter.Save(state, key); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(homeDir, ".codex", "sessions")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "rollout-"+id+".jsonl"), []byte(`{"type":"turn_context","payload":{"model":"z-ai/glm-5.4"}}`+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, resume := range []string{"", id} {
+		req.Resume = resume
+		if resume != "" {
+			req.Model = CodexResumeModel(id)
+		}
+		launch, err := Admit(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := launch.ShellCommand()
+		if !strings.Contains(line, "--model z-ai/glm-5.4") || !strings.Contains(line, "https://openrouter.ai/api/v1") || strings.Contains(line, key) {
+			t.Fatal("missing provider or exposed key")
+		}
 	}
 }

@@ -210,21 +210,6 @@ type Bot struct {
 	UpdatedAt    time.Time           `json:"updated_at"`
 }
 
-type CreateBot struct {
-	Target           ProjectSelection `json:"target"`
-	Name             string           `json:"name"`
-	Appearance       Appearance       `json:"appearance"`
-	Agent            Agent            `json:"agent"`
-	FallbackAgents   []Agent          `json:"fallback_agents,omitempty"`
-	FallbackSteps    []FallbackStep   `json:"fallback_steps,omitempty"`
-	PermissionPolicy PermissionPolicy `json:"permission_policy"`
-	Mode             string           `json:"mode,omitempty"`
-	Instructions     string           `json:"instructions"`
-	RoleSnapshotRef  string           `json:"role_snapshot_ref"`
-	// ManageTeam is the person's switch; omitted (false) keeps the default.
-	ManageTeam bool `json:"manage_team,omitempty"`
-}
-
 // EditBot preserves optional settings omitted by older clients; Project is fixed.
 type RosterEdit struct {
 	NewSession    bool    `json:"new_session,omitempty"`

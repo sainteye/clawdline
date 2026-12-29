@@ -71,9 +71,30 @@ func (s *Service) modelCatalogRoute(w http.ResponseWriter, r *http.Request) {
 	httptransport.WriteJSON(w, modelCatalogAnswer(catalogs))
 }
 
+func withRouterModels(c mc.Catalog) mc.Catalog {
+	if c.Agent != mc.Codex {
+		return c
+	}
+	rows := make([]mc.Model, 0, len(mc.RouterModels)+len(c.Models))
+	for _, m := range mc.RouterModels {
+		rows = append(rows, mc.Model{Value: m.Slug, Name: m.Name + " · OpenRouter", Description: m.ID})
+	}
+	for _, m := range c.Models {
+		if len(rows) >= mc.MaxCatalogModels {
+			break
+		}
+		if _, ok := mc.RouterChoice(m.Value); !ok {
+			rows = append(rows, m)
+		}
+	}
+	c.Models = rows
+	return c
+}
+
 func modelCatalogAnswer(catalogs []mc.Catalog) contract.ModelCatalogAnswer {
 	out := contract.ModelCatalogAnswer{Agents: make([]contract.ModelCatalogAgent, 0, len(catalogs))}
 	for _, c := range catalogs {
+		c = withRouterModels(c)
 		models := make([]contract.ModelCatalogModel, 0, len(c.Models))
 		for _, m := range c.Models {
 			models = append(models, contract.ModelCatalogModel{Value: m.Value, Name: m.Name, Description: m.Description})
@@ -111,7 +132,8 @@ func (s *Service) ModelOffered(agent, model string) (bool, []string) {
 
 // ReadModelCatalog supplies a catalog to the transport's remaining Session settings and transcript callers.
 func (s *Service) ReadModelCatalog(agent string) (mc.Catalog, error) {
-	return s.modelCatalog().Read(agent)
+	c, err := s.modelCatalog().Read(agent)
+	return withRouterModels(c), err
 }
 
 // ModelCatalogUsage supplies the live readings for the shared capacity report.

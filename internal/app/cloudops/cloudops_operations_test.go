@@ -1682,6 +1682,25 @@ func TestDefaultModelsCrossOnlyTheirNarrowSettingsRoute(t *testing.T) {
 	}
 }
 
+func TestSharedRouterKeyUsesThePairedSettingsRoute(t *testing.T) {
+	for _, key := range []string{"fixture-key", ""} {
+		r := &router{}
+		answer := open(r).Handle(context.Background(), request(t, ClassCtl, map[string]any{
+			"type": "default-models-update", "session": MachineReplySession, "request": "req-router",
+			"changes": map[string]any{"openrouter_key": key},
+		}))
+		if answer.Status != 200 || len(r.seen) != 1 {
+			t.Fatal("key update did not reach the machine")
+		}
+		got := r.last()
+		var body map[string]string
+		if got.Method != "POST" || got.Path != "/v1/settings/default-models" || got.Header[actorHeader] != actorDevice ||
+			json.Unmarshal(got.Body, &body) != nil || !reflect.DeepEqual(body, map[string]string{"openrouter_key": key}) {
+			t.Fatal("wrong route, device or key update")
+		}
+	}
+}
+
 func TestAntigravityDefaultsCrossTheSameNarrowCloudRoute(t *testing.T) {
 	for _, changes := range []map[string]any{
 		{"antigravity_default_model": "native-synthetic", "antigravity_default_effort": "max"},

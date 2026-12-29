@@ -266,3 +266,17 @@ func TestAClaudeLegacyOpusShorthandMapsToItsVersionedACPChoice(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterIDsKeepTheProviderAndRoundTrip(t *testing.T) {
+	for _, m := range mc.RouterModels {
+		c := configuration(pa.Codex, m.ID, pa.ConfigChoice{Value: m.ID, Name: m.Name})
+		rows, _ := FromConfiguration(c)
+		if len(rows) != 1 || rows[0].Value != m.Slug {
+			t.Fatalf("lost provider in %+v", rows)
+		}
+		resolved, ok := ToConfiguration(c, m.Slug)
+		if !ok || resolved.Model != m.ID {
+			t.Fatalf("wrong ACP choice %+v", resolved)
+		}
+	}
+}

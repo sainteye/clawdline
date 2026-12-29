@@ -30,6 +30,7 @@ export function WorkModelChoice({ id, assistant, choice, disabled, onPick }: {
         <span>{choice?.label || label}</span><i aria-hidden="true" />
       </span>
     </button>
+    {choice?.value.startsWith("openrouter-") && <p className="work-note">{catalogWord("next", "openRouterHint")}</p>}
     <div id={id} className="work-launch-body" hidden={!open}>
       <div className="work-launch-models" role="radiogroup" aria-label={L.strings.webInfoModel} aria-busy={picker.loading}>
         {options.map((option) => <button key={option.value} type="button" className="m" role="radio"
@@ -39,7 +40,7 @@ export function WorkModelChoice({ id, assistant, choice, disabled, onPick }: {
         </button>)}
       </div>
       {picker.status ? <CatalogStatus status={picker.status} onRetry={catalog.retry} disabled={disabled} />
-        : <p className="work-note">{catalogWord("work", "launchModelHint")}</p>}
+        : <p className="work-note">{options.some(o => o.value.startsWith("openrouter-")) && !choice?.value.startsWith("openrouter-") ? catalogWord("next", "openRouterDiscover") : catalogWord("work", "launchModelHint")}</p>}
     </div>
   </div>
 }

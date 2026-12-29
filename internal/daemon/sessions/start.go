@@ -9,13 +9,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/openrouter"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	personas "github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -204,7 +206,17 @@ func (s *sessionCore) startPlace(w http.ResponseWriter, r *http.Request, id, ass
 		}
 		return
 	}
-	if s.assistantNeedsSignIn(ctx, assistant) {
+	selection := model
+	if selection == "" && starter.DefaultModel != nil {
+		selection = starter.DefaultModel(assistant)
+	}
+	_, viaRouter := modelcatalog.RouterChoice(selection)
+	viaRouter = viaRouter && assistant == projects.AssistantCodex
+	if viaRouter && !openrouter.Ready(config.Dir()) {
+		daemonports.WritePlaceRefusal(w, http.StatusConflict, "openrouter_key_missing", "Set the OpenRouter API key in Settings before starting this model.", "")
+		return
+	}
+	if !viaRouter && s.assistantNeedsSignIn(ctx, assistant) {
 		name := "Claude Code"
 		if assistant == projects.AssistantCodex {
 			name = "Codex"

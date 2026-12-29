@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/grok"
 	acpmcp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp/mcp"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -315,6 +316,12 @@ func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maint
 	c.mu.Unlock()
 	if maintenance {
 		return nil
+	}
+	// A local title keeps the adapter from asking a separate model to summarize the first message.
+	if _, ok := mc.RouterChoice(q.Bot.RuntimeSettings.Model); ok && q.Bot.Agent == pa.Codex && !c.caps.discovery && !q.Resume {
+		if _, err = c.call(ctx, "session/set_title", map[string]string{"sessionId": session.SessionID, "title": q.Bot.Name}); err != nil {
+			return err
+		}
 	}
 	c.caps.configuration, err = c.configureModel(ctx, q.Bot, b, !c.caps.discovery || c.caps.discoveryApply)
 	if err != nil {

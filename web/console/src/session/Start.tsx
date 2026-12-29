@@ -249,14 +249,13 @@ function ownWhy(e: Failure, reading?: "past"): string {
     const detail = catalogRefusalDetail(e)
     if (detail) return detail.text
   }
-  // A Mac across Clawdline Cloud that does not list `past-sessions` among its
-  // commands — the Go daemon today — is refused that read by the client before
-  // it leaves. Said here, where it happens, with what can be done instead.
+  // The Cloud client rejects an unsupported past-sessions read before sending it.
   if (reading === "past" && (code === "cloud_feature_unavailable" || code === "cloud_machine_unsupported")) {
     return nextWord("cloudPastUnavailable")
   }
   if (code === "cloud_not_carried") return nextWord("cloudNotCarried")
   if (code === "write_disabled") return T().webStartOff
+  if (code === "openrouter_key_missing") return catalogWord("next", "openRouterRequired")
   if (code === "assistant_sign_in_required") return nextWord("firstSessionSignInRequired", { assistant: e.app || "AI tool" })
   if (code === "coordinator_online") return nextWord("machineSessionOnline")
   if (code === "coordinator_liveness_unknown") return nextWord("machineSessionUnknown")

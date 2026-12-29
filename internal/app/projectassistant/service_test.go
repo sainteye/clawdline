@@ -384,3 +384,19 @@ func TestServiceChecksLiveAuthorityForPermissionStopAndCancelledRequests(t *test
 		t.Fatal("cancelled request had effects")
 	}
 }
+
+func TestCreateBotRetainsItsOwnRouterModel(t *testing.T) {
+	for _, model := range []string{"openrouter-glm-5.4", "openrouter-deepseek-v4.1-flash"} {
+		f := newServiceFixture(t)
+		settings := f.settings()
+		settings.Model = model
+		bot, _, err := f.s.Create(context.Background(), f.command(pa.CreateOperation), settings)
+		if err != nil || bot.RuntimeSettings.Model != model || f.repo.bot.RuntimeSettings.Model != model || f.runtime.calls != 0 {
+			t.Fatalf("create model %q: saved %q, err %v", model, f.repo.bot.RuntimeSettings.Model, err)
+		}
+		settings.Model = ""
+		if _, _, err = f.s.Create(context.Background(), f.command(pa.CreateOperation), settings); pa.Code(err) != pa.IdempotencyConflict {
+			t.Fatalf("reuse with a different model: %v", err)
+		}
+	}
+}

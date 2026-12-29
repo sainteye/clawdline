@@ -28,10 +28,11 @@ export function CatalogModelSelect({agent,models,retry,value,onChange,w,busy,dis
   agent:W.ProjectAssistantAgent;models:AgentModels;retry:()=>void;value:string;onChange:(value:string)=>void;w:Words;busy?:boolean;disabled?:boolean;effortOption?:boolean
 }){
   const p=runtimeModelPicker(models,value,agentName(agent),runtimeModelWords(),effortOption)
+  const routed=p.model.startsWith("openrouter-")
   return <>
     <PaSelect label={w.model} value={p.model} placeholder={p.model} busy={busy||p.loading} disabled={disabled} status={paSelectStatus(p.status,retry)}
-      options={p.options} onChange={next=>onChange(joinChoice(next,next?p.effort:""))}/>
-    {p.efforts.length>0&&<PaSelect label={catalogWord("botsSettings","effort")} value={p.effort} busy={busy} disabled={disabled||!p.model}
+      options={p.options} onChange={next=>onChange(joinChoice(next,next&&!routed&&!next.startsWith("openrouter-")?p.effort:""))}/>
+    {routed?<small className="pa-approval-detail">{catalogWord("next","openRouterHint")}</small>:p.efforts.length>0&&<PaSelect label={catalogWord("botsSettings","effort")} value={p.effort} busy={busy} disabled={disabled||!p.model}
       options={p.efforts} onChange={next=>onChange(joinChoice(p.model,next))}/>}
   </>
 }
@@ -98,6 +99,7 @@ export function AgentModelPicker({agent,agents,onAgent,agentEditable,discovery,m
     </button>
     {open&&<div className="pa-agent-picker-panel">
       <PaSelect label={w.primaryAgent} value={agent} options={agentOptions} disabled={!agentEditable} onChange={next=>onAgent(next as W.ProjectAssistantAgent)}/>
+      {agent!=="codex"&&agents.includes("codex")&&<small className="pa-approval-detail">{catalogWord("next","openRouterDiscover")}</small>}
       {!editable?<p role="status" className="pa-approval-detail">{reason||w.cannotEdit}</p>:fromCatalog?<>
         {/* A model change starts from that model's own options, as the Agent answers them; an effort change keeps them. */}
         <CatalogModelSelect agent={agent} models={models} retry={modelsRetry} value={value.model} effortOption={effortOption} w={w}

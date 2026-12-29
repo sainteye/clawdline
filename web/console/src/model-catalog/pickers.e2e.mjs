@@ -33,6 +33,13 @@ function catalogAnswer(mode,res){
   if(mode==="older"){res.writeHead(404,{"Content-Type":"application/json"}).end(JSON.stringify({error:{code:"not_found",message:"no route"}}));return}
   if(mode==="fails"&&s.asked===1){res.writeHead(503,{"Content-Type":"application/json"}).end(JSON.stringify({error:{code:"busy",message:"try again"}}));return}
   // Codex is still being asked for two and a half seconds: the native tier has nothing for it.
+  if(mode.startsWith("router")){
+    const codex=row("codex","Model Sol",["Model Sol"])
+    codex.models.push({value:"openrouter-glm-5.4",name:"GLM 5.4 · OpenRouter"},{value:"openrouter-deepseek-v4.1-flash",name:"DeepSeek V4.1 Flash · OpenRouter"})
+    res.setHeader("Content-Type","application/json")
+    res.end(JSON.stringify({agents:[codex]}))
+    return
+  }
   const done=Date.now()-s.started>2500
   res.setHeader("Content-Type","application/json")
   res.end(JSON.stringify({agents:[
@@ -47,7 +54,8 @@ const server=createServer(async(req,res)=>{
   if(url.pathname==="/"){res.setHeader("Content-Type","text/html");res.end(html);return}
   if(url.pathname==="/v1/model-catalog"){catalogAnswer(mode,res);return}
   if(url.pathname==="/v1/settings/default-models"){
-    if(req.method==="POST"){let body="";for await(const c of req)body+=c;Object.assign(saved,JSON.parse(body||"{}"))}
+    if(req.method==="POST"){let body="";for await(const c of req)body+=c;const change=JSON.parse(body||"{}");if("openrouter_key" in change)saved.openrouter_configured=!!change.openrouter_key;else Object.assign(saved,change)}
+    if(mode==="router")saved.openrouter_configured??=false
     res.setHeader("Content-Type","application/json");res.end(JSON.stringify(saved));return
   }
   if(url.pathname.startsWith("/catalog/")){try{res.setHeader("Content-Type","application/json");res.end(await readFile(new URL(path.basename(url.pathname),catalogs)))}catch{res.writeHead(404).end()}return}
@@ -78,6 +86,35 @@ try{
   for(const [name,viewport] of [["1280",{width:1280,height:900}],["390",{width:390,height:844}]]){
     const touch=name==="390"
     const open=async mode=>{state.delete(mode);saved=fresh();const page=await browser.newPage({viewport,deviceScaleFactor:2,locale:"zh-TW",isMobile:touch,hasTouch:touch});await page.goto(origin+"/?"+mode);return page}
+
+    const router=await open("router")
+    const key=router.getByLabel("OpenRouter API Key")
+    await key.fill("fixture")
+    await router.locator("#settings-openrouter button[type=submit]").click()
+    await router.locator("#settings-openrouter button[type=button]").waitFor()
+    assert.equal(await key.inputValue(),"")
+    assert.equal(saved.openrouter_configured,true)
+    await router.locator("#board .work-launch-toggle").click()
+    await router.locator("#board").getByText("GLM 5.4 · OpenRouter",{exact:true}).click()
+    assert.match(await router.locator("#board .work-launch-summary").innerText(),/GLM 5.4/)
+    await router.locator("#settings-openrouter button[type=button]").click()
+    await router.locator('.app-confirm [data-choice="confirm"]').click()
+    await router.locator("#settings-openrouter button[type=button]").waitFor({state:"detached"})
+    assert.equal(saved.openrouter_configured,false)
+    await router.close()
+    const bot=await open("router-bot")
+    await bot.locator(".pa-create-name").fill("Fixture")
+    await bot.getByRole("radio",{name:"GLM / DeepSeek"}).click()
+    await bot.locator(".pa-select-button").filter({hasText:"GLM 5.4"}).click()
+    await bot.getByRole("option",{name:/DeepSeek/}).click()
+    await bot.screenshot({path:path.join(PICKERS_ARTIFACTS,`router-bot-${name}.png`),fullPage:true})
+    await bot.locator(".pa-create-bottom").click()
+    await bot.locator('#edit[data-model="openrouter-deepseek-v4.1-flash"]').waitFor()
+    await bot.locator("#edit .pa-select-button").first().click()
+    await bot.getByRole("option",{name:/GLM 5.4/}).click()
+    await bot.locator('#edit[data-model="openrouter-glm-5.4"]').waitFor()
+    await bot.close()
+    console.log("OpenRouter key, Session, Bot creation and switching",name,"ok")
 
     // A refreshing answer: Codex waits inside its picker, then fills in without a reload.
     let page=await open("plain")

@@ -319,7 +319,10 @@ type ProjectAssistantCreateSettings struct {
 
 	// The agent mode the Bot works in: auto (or empty) for the agent's Auto mode,
 	// otherwise one the agent offers (API level 65).
-	Mode             string                           `json:"mode,omitempty"`
+	Mode string `json:"mode,omitempty"`
+
+	// Optional machine catalog choice for the new Bot.
+	Model            string                           `json:"model,omitempty"`
 	Name             string                           `json:"name"`
 	PermissionPolicy ProjectAssistantPermissionPolicy `json:"permission_policy"`
 	RoleSnapshotRef  string                           `json:"role_snapshot_ref"`

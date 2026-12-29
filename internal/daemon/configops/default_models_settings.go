@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/openrouter"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -18,6 +19,7 @@ import (
 // hotkey, remote hostname, shell or any other machine setting.
 func (s *Service) defaultModelsRoute(w http.ResponseWriter, r *http.Request) {
 	f := s.settingsFile()
+	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		v, err := f.Read()
@@ -37,6 +39,22 @@ func (s *Service) defaultModelsRoute(w http.ResponseWriter, r *http.Request) {
 		if err := dec.Decode(&body); err != nil || body == nil {
 			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a default model change")
 			return
+		}
+		if raw, present := body["openrouter_key"]; present {
+			var key *string
+			if len(body) != 1 || json.Unmarshal(raw, &key) != nil || key == nil {
+				httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Send the OpenRouter key separately.")
+				return
+			}
+			if err := openrouter.Save(s.stateDir, *key); err != nil {
+				if err == openrouter.ErrInvalid {
+					httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Invalid OpenRouter API key.")
+				} else {
+					httptransport.WriteRefusal(w, http.StatusInternalServerError, "settings_unwritable", "Could not save the OpenRouter key.")
+				}
+				return
+			}
+			delete(body, "openrouter_key")
 		}
 		for name := range body {
 			if name != "codex_default_model" && name != "claude_default_model" && name != "codex_default_effort" && name != "antigravity_default_model" && name != "antigravity_default_effort" {
@@ -87,12 +105,13 @@ func savedDefaultModel(f *nextconfig.File, key string) string {
 }
 
 type defaultModelsAnswer struct {
-	Antigravity       *string                         `json:"antigravity_default_model"`
-	AntigravityEffort *string                         `json:"antigravity_default_effort"`
-	CodexEffort       *string                         `json:"codex_default_effort"`
-	Codex             *string                         `json:"codex_default_model"`
-	Claude            *string                         `json:"claude_default_model"`
-	Models            map[string][]defaultModelOption `json:"models"`
+	OpenRouterConfigured bool                            `json:"openrouter_configured"`
+	Antigravity          *string                         `json:"antigravity_default_model"`
+	AntigravityEffort    *string                         `json:"antigravity_default_effort"`
+	CodexEffort          *string                         `json:"codex_default_effort"`
+	Codex                *string                         `json:"codex_default_model"`
+	Claude               *string                         `json:"claude_default_model"`
+	Models               map[string][]defaultModelOption `json:"models"`
 }
 
 type defaultModelOption struct {
@@ -120,7 +139,8 @@ func (s *Service) defaultModelsSnapshot(f *nextconfig.File, v nextconfig.Values)
 		nativeEffort = &effort
 	}
 	return defaultModelsAnswer{
-		Antigravity: nativeModel, AntigravityEffort: nativeEffort,
+		OpenRouterConfigured: openrouter.Ready(s.stateDir),
+		Antigravity:          nativeModel, AntigravityEffort: nativeEffort,
 		Codex: snapshot.CodexDefaultModel, CodexEffort: snapshot.CodexDefaultEffort, Claude: snapshot.ClaudeDefaultModel, Models: models,
 	}
 }

@@ -71,6 +71,7 @@ func (h *projectAssistantHTTP) writeCreate(w http.ResponseWriter, r *http.Reques
 	bot, receipt, err := h.options.Service.Create(r.Context(), command, pa.CreateBot{
 		Target:           paDomainProjectSelection(settings.Target),
 		Name:             settings.Name,
+		Model:            settings.Model,
 		Appearance:       paDomainAppearance(settings.Appearance),
 		Agent:            pa.Agent(settings.Agent),
 		FallbackAgents:   paDomainAgents(settings.FallbackAgents),

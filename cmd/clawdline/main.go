@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/openrouter"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/shellenv"
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -93,7 +94,7 @@ func buildRevision() string {
 	return ""
 }
 
-func main() {
+func parseCLIEntry() {
 	args, language, err := commandLanguagePrefix(os.Args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, cliCopy("entry", "main_usage_clawdline_lang_tag_command_arguments", "usage: clawdline --lang <tag> <command> [arguments]"))
@@ -104,9 +105,23 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+}
+
+func openRouterAuthCommand() {
+	// Codex invokes this helper with stdout connected to a private pipe.
+	info, err := os.Stdout.Stat()
+	if len(os.Args) != 3 || err != nil || info.Mode()&os.ModeNamedPipe == 0 || openrouter.Credential(os.Args[2], os.Stdout) != nil {
+		os.Exit(1)
+	}
+}
+
+func main() {
+	parseCLIEntry()
 	switch os.Args[1] {
 	case "bot", "project-assistants":
 		botEntryCommand(os.Args[1], os.Args[2:])
+	case "openrouter-auth":
+		openRouterAuthCommand()
 	case "provider":
 		os.Exit(providerObserveCommand(context.Background(), os.Args[2:], config.Load().Dir, os.Stdin, os.Stdout, os.Stderr))
 	case "serve":

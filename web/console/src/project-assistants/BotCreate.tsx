@@ -15,6 +15,9 @@ import { MachineChoiceDialog } from "../ui/MachineChoiceDialog.js"
 import { focusModalContainer } from "../modal-focus.js"
 
 import { BotProjectPicker, useCreateProjectCatalog } from "./BotProjectPicker"
+import { PaSelect } from "./PaSelect"
+import { catalogWord } from "../catalog"
+import { useModelCatalog } from "../model-catalog/useModelCatalog"
 import { BotPrerequisites } from "./BotPrerequisites"
 
 type CreateOperation = "create" | "check"
@@ -43,6 +46,7 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
   const lifetime=useRef<AbortController|null>(null)
   const picker=useCreateProjectCatalog(source,current,setAgent)
   const {own,project,validWorkspace,ready,loading}=picker
+  const [routerModel,setRouterModel]=useState("")
   const busy=operation!==null||picker.registering
   const machineName=(id:string)=>machineNames.get(id)||sources.find(candidate=>candidate.machineID===id)?.machineName||(sources.length===1?w.thisMachine:id)
   // effect-exception(edited-state): A source change ends the previous source's create/check lifetime.
@@ -82,18 +86,13 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
     const control=lifetime.current
     if(!control||control.signal.aborted)return
     setOperation("create");setCreateError("")
-    const settings:W.ProjectAssistantCreateSettings={name:name.trim(),appearance,agent,instructions,permission_policy:policy,...(mode?{mode}:{}),role_snapshot_ref:"",target:{machine_id:machine,project_id:project}}
+    const settings:W.ProjectAssistantCreateSettings={name:name.trim(),appearance,agent,...newBotModel(agent,routerModel),instructions,permission_policy:policy,...(mode?{mode}:{}),role_snapshot_ref:"",target:{machine_id:machine,project_id:project}}
     // Unknown outcomes retain this exact source, command and settings for manual retry.
     if(!pending.current)pending.current={source,unknown:false,missing:false,request:{command:command({machine_id:machine,bot_id:crypto.randomUUID()},"create"),settings}}
     const held=pending.current
     let attempted=false
     try {
-      const response=await authorized(source,current,async signal=>{
-        const status=await authorized(source,current,s=>source.status(s),signal),own=status.sources.find(s=>s.machine_id===machine)
-        if(!own||!canWrite(own))throw failure("pa_read_only")
-        if(control.signal.aborted||selected.current!==source)throw failure("pa_revoked")
-        return authorized(source,current,s=>{attempted=true;return source.create(held.request,s)},signal)
-      },control.signal)
+      const response=await submitCreation(held,current,control.signal,()=>selected.current===source,()=>{attempted=true})
       if(!response?.bot?.key||!sameBot(response.bot.key,held.request.command.key))throw failure("pa_outcome_unknown")
       if(!control.signal.aborted&&selected.current===source)onCreated(response.bot)
     }catch(e){
@@ -117,7 +116,7 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
     machines={sources.map(candidate=>({id:candidate.machineID,name:machineName(candidate.machineID)}))}
     onClose={close} onChoose={setMachine}/>
   const changeMachine=()=>{
-    setMode(undefined);setCreateError("");setMachine("")
+    setRouterModel("");setMode(undefined);setCreateError("");setMachine("")
   }
   // Codync's NewBotView: the face, a centred name, the looks, then where it
   // works; the rest keeps its defaults and changes later in Bot settings.
@@ -131,8 +130,8 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
       </div>
       <AppearancePicker value={appearance} onChange={setAppearance} w={w}/>
       <BotProjectPicker picker={picker} w={w} signal={lifetime} locked={!!pending.current}/>
-      <div className="pa-field" role="radiogroup" aria-label={w.agent}><span>{w.agent}</span><div className="pa-agent-choices">{(own?.agents??["claude","codex"]).map(a=><button key={a} type="button" role="radio" aria-checked={agent===a} className="pa-agent-choice" disabled={!own?.agents.includes(a)} onClick={()=>{setAgent(a);setMode(undefined)}}><AgentMark agent={a}/><span>{agentName(a)}</span></button>)}</div>{agent==="grok"&&<small className="pa-approval-detail">{w.grokUsesExistingLogin}</small>}{agent==="antigravity"&&<small className="pa-approval-detail">{w.geminiUsesExistingLogin}</small>}</div>
-      <BotPrerequisites source={source} agent={agent} w={w}/>
+      <NewBotAgent source={source} agents={own?.agents} agent={agent} routerModel={routerModel} w={w}
+        choose={(next,model)=>{setAgent(next);setRouterModel(model);setMode(undefined)}}/>
       <details className="pa-create-more" open={!!instructions||undefined}><summary><span>{w.createMore}</span><small>{w.createMoreHint}</small><ChevronIcon className="pa-settings-chevron"/></summary>
         <div className="pa-create-more-body">
           <ApprovalSelect agent={agent} policy={policy} mode={mode} w={w} onChange={id=>{const next=withApproval(id);setPolicy(next.permission_policy);setMode(next.mode)}}/>
@@ -180,4 +179,36 @@ function BotCreateSheet({w,machine,onChangeMachine,locked,dismissBackdrop,onClos
       {children}
     </section>
   </div>
+}
+
+function newBotModel(agent:W.ProjectAssistantAgent,model:string) {
+  return agent==="codex"&&model?{model}:{}
+}
+
+function NewBotAgent({source,agents,agent,routerModel,w,choose}:{
+  source:SourceClient|undefined;agents:readonly W.ProjectAssistantAgent[]|undefined;agent:W.ProjectAssistantAgent
+  routerModel:string;w:Words;choose:(agent:W.ProjectAssistantAgent,model:string)=>void
+}){
+  const models=useModelCatalog(agents?.includes("codex")?source:undefined).get("codex")
+  const routerChoices=models.status==="ready"?models.catalog.models.filter(m=>m.value.startsWith("openrouter-")):[]
+  const routed=agent==="codex"&&!!routerModel
+  return <>
+      <div className="pa-field" role="radiogroup" aria-label={w.agent}><span>{w.agent}</span><div className="pa-agent-choices">{(agents??["claude","codex"]).map(a=><button key={a} type="button" role="radio" aria-checked={!routed&&agent===a} className="pa-agent-choice" disabled={!agents?.includes(a)} onClick={()=>{choose(a,"")}}><AgentMark agent={a}/><span>{agentName(a)}</span></button>)}
+        {agents?.includes("codex")&&routerChoices.length>0&&<button type="button" role="radio" aria-checked={routed} className="pa-agent-choice"
+          onClick={()=>{choose("codex",routerModel||routerChoices[0]!.value)}}><span>GLM / DeepSeek</span></button>}
+      </div>{agent==="grok"&&<small className="pa-approval-detail">{w.grokUsesExistingLogin}</small>}{agent==="antigravity"&&<small className="pa-approval-detail">{w.geminiUsesExistingLogin}</small>}</div>
+      {routed?<>
+        <PaSelect label={w.model} value={routerModel} options={routerChoices.map(m=>({value:m.value,label:m.name,hint:m.description}))} onChange={model=>choose("codex",model)}/>
+        <small className="pa-approval-detail">{catalogWord("next","openRouterHint")}</small>
+      </>:<BotPrerequisites source={source} agent={agent} w={w}/>}
+  </>
+}
+
+async function submitCreation(held:CreateAttempt,current:()=>readonly SourceClient[],signal:AbortSignal,active:()=>boolean,markSent:()=>void){
+  const source=held.source
+  const status=await authorized(source,current,s=>source.status(s),signal)
+  const own=status.sources.find(s=>s.machine_id===source.machineID)
+  if(!own||!canWrite(own))throw failure("pa_read_only")
+  if(signal.aborted||!active())throw failure("pa_revoked")
+  return authorized(source,current,s=>{markSent();return source.create(held.request,s)},signal)
 }

@@ -61,6 +61,14 @@ func FromConfiguration(catalog pa.ConfigurationCatalog) (models []mc.Model, defa
 			continue
 		}
 		value := modelPart(choice.Value)
+		if catalog.Agent == pa.Codex {
+			for _, m := range mc.RouterModels {
+				if choice.Value == m.ID {
+					value = m.Slug
+					break
+				}
+			}
+		}
 		if _, ok := mc.ModelName(value); !ok || seen[value] {
 			continue
 		}
@@ -327,6 +335,15 @@ func ToConfiguration(catalog pa.ConfigurationCatalog, choice string) (Configured
 	}
 	if option == nil {
 		return Configured{}, false
+	}
+	if catalog.Agent == pa.Codex {
+		model, effort := FromChoice(choice)
+		if m, ok := mc.RouterChoice(model); ok && m.Slug == model {
+			choice = m.ID
+			if effort != "" {
+				choice += "/" + effort
+			}
+		}
 	}
 	if choiceOffered(option, choice) {
 		return Configured{Model: choice}, true

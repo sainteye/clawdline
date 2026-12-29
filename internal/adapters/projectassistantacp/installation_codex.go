@@ -10,9 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/openrouter"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -162,6 +164,10 @@ func (p *installedCodex) prepareWithAdapter(ctx context.Context, b pa.Bot, load 
 	if b.Agent != pa.Codex {
 		return Configuration{}, caps, none, refusal(pa.AdapterNotFound, "native_provider")
 	}
+	_, viaRouter := modelcatalog.RouterChoice(b.RuntimeSettings.Model)
+	if viaRouter {
+		b.LoginProfile = ""
+	}
 	ctx, env, release, e := profileHold(ctx, p.profiles, b)
 	if e != nil {
 		return Configuration{}, caps, none, e
@@ -172,6 +178,14 @@ func (p *installedCodex) prepareWithAdapter(ctx context.Context, b pa.Bot, load 
 			release()
 		}
 	}()
+	if viaRouter {
+		home, err := openrouter.BotHome(p.state)
+		if err != nil {
+			return Configuration{}, caps, none, refusal(pa.AuthRequired, "openrouter_key")
+		}
+		env = []string{"CODEX_HOME=" + home, "CODEX_ACP_PROMPT_SUGGESTIONS=false"}
+		ctx = withProfileEnvironment(ctx, env)
+	}
 	i, e := load(ctx, p.state, codexSpec)
 	if e != nil {
 		return Configuration{}, caps, none, e
@@ -207,6 +221,9 @@ func (p *installedCodex) prepareWithAdapter(ctx context.Context, b pa.Bot, load 
 	caps.NativeMemory, caps.NativeMemoryVerified = pa.NativeMemoryDisabled, true
 	caps.Resume = true
 	caps.SendMessage = true
+	if viaRouter {
+		caps.Evidence = "OpenRouter via Codex ACP, protected machine key and dedicated Codex home"
+	}
 	ok = true
 	return Configuration{Executable: i.tools.Node, Arguments: []string{i.Adapter}, Environment: environment}, caps, func() { cleanup(); release() }, nil
 }

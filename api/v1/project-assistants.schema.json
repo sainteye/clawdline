@@ -634,6 +634,10 @@
         "appearance": {
           "$ref": "#/$defs/ProjectAssistantAppearance"
         },
+        "model": {
+          "type": "string",
+          "description": "Optional machine catalog choice for the new Bot."
+        },
         "agent": {
           "$ref": "#/$defs/ProjectAssistantAgent"
         },

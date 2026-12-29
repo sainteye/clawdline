@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/launchplan"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/tmuxview"
+	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 )
 
 // Starter is StartPoints.start and StartPoints.resume: open a terminal where a
@@ -148,6 +149,9 @@ func (s Starter) Start(ctx context.Context, place projects.Place, assistant, mod
 			}
 		}
 	}()
+	if model == "" && resume != "" && assistant == projects.AssistantCodex {
+		model = projects.CodexResumeModel(resume)
+	}
 	if model == "" && resume == "" && s.DefaultModel != nil {
 		model = s.DefaultModel(assistant)
 	}
@@ -190,6 +194,9 @@ func (s Starter) Start(ctx context.Context, place projects.Place, assistant, mod
 		Model: model, ReasoningEffort: effort, Resume: resume, Language: language, Persona: preflightPersona, PersonaDir: s.PersonaDir,
 		Memory: memory, IntegrationInstructions: integrations})
 	if err != nil {
+		if errors.Is(err, modelcatalog.ErrOpenRouterKeyMissing) {
+			return Started{}, StartRefusal{Status: http.StatusConflict, Code: "openrouter_key_missing", Message: "Save the shared OpenRouter key in Settings."}
+		}
 		if errors.Is(err, projects.ErrUnknownPersona) {
 			return Started{}, StartRefusal{Status: http.StatusBadRequest, Code: "unknown_persona", Message: err.Error()}
 		}

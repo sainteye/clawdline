@@ -230,7 +230,7 @@ func TestDefaultModelsRouteNeverCarriesOtherSettings(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 6 || got["codex_default_effort"] != "xhigh" || got["codex_default_model"] != "gpt-6" || got["claude_default_model"] != "claude-sonnet-4-5" {
+	if len(got) != 7 || got["openrouter_configured"] != false || got["codex_default_effort"] != "xhigh" || got["codex_default_model"] != "gpt-6" || got["claude_default_model"] != "claude-sonnet-4-5" {
 		t.Fatalf("narrow answer: %#v", got)
 	}
 	models, ok := got["models"].(map[string]any)
@@ -481,5 +481,39 @@ func TestKeepRunningInBackgroundSettingRoundTripsOnLocalAndBrowserRoutes(t *test
 	rec, _, refusal = settingsCall(t, s, http.MethodPost, "application/json", `{"keep_running_in_background":"yes"}`)
 	if rec.Code != http.StatusBadRequest || refusal.Error != "invalid_keep_running_in_background" {
 		t.Fatalf("invalid type: %d %s %s", rec.Code, refusal.Error, rec.Body.String())
+	}
+}
+
+func TestOpenRouterKeyIsWriteOnlyAndSeparateFromDefaults(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	dir := t.TempDir()
+	s := newFixture(t, dir)
+	catalogFixture(s.Service)
+	const sample = "local-fixture"
+	for _, step := range []struct {
+		body       string
+		status     int
+		configured bool
+	}{
+		{`{"openrouter_key":"local-fixture","codex_default_model":"other"}`, 400, false},
+		{`{"openrouter_key":"local-fixture"}`, 200, true},
+		{`{"openrouter_key":null}`, 400, true},
+		{`{"openrouter_key":"bad key"}`, 400, true},
+		{`{"codex_default_model":"openrouter-glm-5.4"}`, 200, true},
+		{`{"openrouter_key":""}`, 200, false},
+	} {
+		rec := defaultModelsCall(t, s, http.MethodPost, "application/json", step.body)
+		if rec.Code != step.status || strings.Contains(rec.Body.String(), sample) {
+			t.Fatalf("write returned %d or disclosed key", rec.Code)
+		}
+		rec = defaultModelsCall(t, s, http.MethodGet, "", "")
+		var snapshot map[string]any
+		if json.Unmarshal(rec.Body.Bytes(), &snapshot) != nil || snapshot["openrouter_configured"] != step.configured || snapshot["openrouter_key"] != nil || strings.Contains(rec.Body.String(), sample) {
+			t.Fatal("incorrect credential state or disclosure")
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, "config.json")); err == nil && strings.Contains(string(data), sample) {
+			t.Fatal("key persisted in plain settings")
+		}
 	}
 }

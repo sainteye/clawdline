@@ -13,5 +13,5 @@ web/console/src/session/Composer.tsx	1054
 web/console/src/session/Detail.tsx	1181
 web/console/src/session/SessionBoards.tsx	1066
 web/console/src/session/Snippets.tsx	1148
-web/console/src/session/Start.tsx	1553
+web/console/src/session/Start.tsx	1552
 web/console/src/session/Transcript.tsx	2034

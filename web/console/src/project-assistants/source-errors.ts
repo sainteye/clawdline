@@ -95,6 +95,7 @@ export function engineLimitText(limit:ProjectAssistantEngineLimit|undefined,w:Re
 }
 
 export function providerSetupFailure(field: string | undefined, w: Record<string,string>, agent?: ProjectAssistantAgent, code?: string): string | undefined {
+  if (field === "openrouter_key") return w.failOpenRouterKey
   return setupFailureGuidance({ agent, code, field, w })?.message
 }
 

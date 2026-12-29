@@ -62,7 +62,7 @@ func TestTheModelCatalogRouteAnswersEveryAgentNativeFirstThenTheAgentsOwnList(t 
 		}
 	}
 	codex := all.Agents[1]
-	if codex.Source != "native" || !codex.Refreshing || codex.Models[0].Value != "model-sol" {
+	if codex.Source != "native" || !codex.Refreshing || codex.Models[len(mc.RouterModels)].Value != "model-sol" {
 		t.Fatalf("the first read is the native tier while the agent is asked: %+v", codex)
 	}
 	if len(codex.Efforts) != 2 || codex.Efforts[1] != "xhigh" || len(all.Agents[2].Efforts) != 5 {
@@ -77,7 +77,13 @@ func TestTheModelCatalogRouteAnswersEveryAgentNativeFirstThenTheAgentsOwnList(t 
 	if codex.Source != "agent" || codex.Refreshing || codex.DefaultName != "model-sol" || codex.ObservedAt == "" {
 		t.Fatalf("after the agent answered: %+v", codex)
 	}
-	if len(codex.Models) != 2 || codex.Models[0].Value != "model-sol" || codex.Models[1].Value != "model-astra" {
+	for i, m := range mc.RouterModels {
+		if codex.Models[i].Value != m.Slug || codex.Models[i].Description != m.ID {
+			t.Fatalf("routed model %d: %+v", i, codex.Models)
+		}
+	}
+	native := codex.Models[len(mc.RouterModels):]
+	if len(native) != 2 || native[0].Value != "model-sol" || native[1].Value != "model-astra" {
 		t.Fatalf("per-effort entries collapse to one launchable model each: %+v", codex.Models)
 	}
 	// A failed agent tier keeps the native list and names why.
@@ -125,7 +131,7 @@ func TestThePhoneReadsCodexModelsThroughTheCloudWord(t *testing.T) {
 	}
 	st.service.modelCatalog().Wait()
 	next := ask(2)
-	if next.Source != "agent" || next.Refreshing || next.DefaultName != "model-sol" || len(next.Models) != 2 {
+	if next.Source != "agent" || next.Refreshing || next.DefaultName != "model-sol" || len(next.Models) != len(mc.RouterModels)+2 {
 		t.Fatalf("the agent's own list reaches the phone: %+v", next)
 	}
 }
