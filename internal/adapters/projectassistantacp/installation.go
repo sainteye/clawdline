@@ -334,7 +334,7 @@ func (p *installedClaude) Open(ctx context.Context, q app.OpenRequest, sink func
 		if b.Key != q.Bot.Key || b.Project != q.Bot.Project {
 			return caps, refusal(pa.ScopeDenied, "native_configuration")
 		}
-		if _, e := p.cache.readAdapter(withProfileEnvironment(ctx, nativeProfileOnly(config.Environment)), p.state, claudeSpec); e != nil {
+		if _, e := readInstallation(withProfileEnvironment(ctx, nativeProfileOnly(config.Environment)), p.state); e != nil {
 			return caps, e
 		}
 		return caps, nil
@@ -387,7 +387,12 @@ func (p *installedClaude) prepare(ctx context.Context, b pa.Bot, request *app.Op
 			release()
 		}
 	}()
-	i, e := p.cache.ensureAdapter(ctx, p.state, claudeSpec)
+	var i ClaudeInstallation
+	if request == nil {
+		i, e = p.cache.ensureAdapter(ctx, p.state, claudeSpec)
+	} else {
+		i, e = ensureInstallation(ctx, p.state)
+	}
 	if e != nil {
 		return Configuration{}, caps, func() {}, e
 	}

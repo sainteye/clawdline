@@ -6,12 +6,15 @@ import (
 	"errors"
 	"log"
 	"sync"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
+	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/process"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -117,4 +120,62 @@ func (s *Service) Close() error {
 		s.stop = nil
 	}
 	return nil
+}
+
+// MaintainHistory periodically compacts large historical tool outputs in
+// long-inactive Antigravity and Grok conversations while keeping user/assistant
+// messages and entry ordinals intact.
+func (s *Service) MaintainHistory(ctx context.Context) {
+	if s.cfg.Dir == "" {
+		return
+	}
+	wait := time.NewTimer(2 * time.Minute)
+	defer wait.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-wait.C:
+	}
+	run := func() {
+		retention := time.Duration(store.DoneEffectRetentionSecondsLimit) * time.Second
+		batch := store.RetentionPruneBatchLimit
+		started := time.Now()
+		var total antigravitysession.HistoryCompactionReport
+		for _, h := range s.OwnedHosts() {
+			if h == nil {
+				continue
+			}
+			for {
+				if ctx.Err() != nil || time.Since(started) >= usagestore.BotProcessOpenBudgetLimit {
+					break
+				}
+				rep, err := h.CompactInactiveToolOutputs(ctx, time.Now(), retention, batch)
+				total.Conversations += rep.Conversations
+				total.Entries += rep.Entries
+				total.SavedBytes += rep.SavedBytes
+				if err != nil {
+					log.Printf("antigravity history compaction failed: %v", err)
+					break
+				}
+				if rep.Entries == 0 {
+					break
+				}
+			}
+		}
+		if total.Entries > 0 {
+			log.Printf("antigravity history compaction: conversations=%d entries=%d saved_bytes=%d took=%s",
+				total.Conversations, total.Entries, total.SavedBytes, time.Since(started).Round(time.Millisecond))
+		}
+	}
+	run()
+	ticker := time.NewTicker(store.ReferenceImageSweepIntervalLimit)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
+	}
 }

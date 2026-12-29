@@ -16,6 +16,7 @@ import (
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/sessions"
+	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -63,8 +64,19 @@ func TestTheDefaultModelsPickerListsTheCatalogsModels(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &picker); err != nil || rec.Code != http.StatusOK {
 		t.Fatalf("default model picker HTTP %d: %s (%v)", rec.Code, rec.Body, err)
 	}
-	if got := picker.Models["codex"]; len(got) != 2 || got[0].Value != "model-sol" || got[1].Value != "model-astra" {
-		t.Fatalf("Codex picker: %+v", got)
+	wantCodex := make([]string, 0, len(mc.RouterModels)+2)
+	for _, rm := range mc.RouterModels {
+		wantCodex = append(wantCodex, rm.Slug)
+	}
+	wantCodex = append(wantCodex, "model-sol", "model-astra")
+	if got := picker.Models["codex"]; len(got) != len(wantCodex) {
+		t.Fatalf("Codex picker: %+v, want %v", got, wantCodex)
+	} else {
+		for i, slug := range wantCodex {
+			if got[i].Value != slug {
+				t.Fatalf("Codex picker[%d] = %+v, want %q (all=%+v)", i, got[i], slug, got)
+			}
+		}
 	}
 	raw := intOrchServe(h, intOrchRequest(http.MethodGet, "/v1/model-catalog?agent=claude", "", local, "", ""))
 	var catalog contract.ModelCatalogAnswer

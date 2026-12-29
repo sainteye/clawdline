@@ -124,6 +124,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		httptransport.WithRouteModule(voice),
 		httptransport.WithRouteModule(sessFeat),
 		httptransport.WithBackgroundHook(sessFeat.MaintainSessionBoardActivity),
+		httptransport.WithBackgroundHook(ag.MaintainHistory),
 		httptransport.WithCloseHook("antigravity", ag.Close),
 		httptransport.WithRouteModule(browser),
 		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),

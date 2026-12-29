@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	_ "modernc.org/sqlite"
@@ -92,6 +94,7 @@ func openHistory(dir string) (*historyStore, error) {
 		db.Close()
 		return nil, refusal("history_unavailable")
 	}
+	sqlitedb.LogOpenVacuum(sqlitedb.VacuumOnOpen(db, path, usagestore.BotProcessVacuumFreeLimit, sqlitedb.DiskFree))
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		_ = os.Chmod(path+suffix, 0600)
 	}

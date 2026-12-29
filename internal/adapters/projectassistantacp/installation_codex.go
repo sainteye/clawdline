@@ -124,7 +124,7 @@ func (p *installedCodex) Open(ctx context.Context, q app.OpenRequest, sink func(
 		if b.Key != q.Bot.Key || b.Project != q.Bot.Project {
 			return caps, refusal(pa.ScopeDenied, "native_configuration")
 		}
-		if _, e := p.cache.readAdapter(withProfileEnvironment(ctx, nativeProfileOnly(config.Environment)), p.state, codexSpec); e != nil {
+		if _, e := readAdapter(withProfileEnvironment(ctx, nativeProfileOnly(config.Environment)), p.state, codexSpec); e != nil {
 			return caps, e
 		}
 		return caps, nil
@@ -154,7 +154,7 @@ func (p *installedCodex) Open(ctx context.Context, q app.OpenRequest, sink func(
 }
 
 func (p *installedCodex) prepare(ctx context.Context, b pa.Bot) (Configuration, pa.Capabilities, func(), error) {
-	return p.prepareWithAdapterFor(ctx, b, p.cache.ensureAdapter, true)
+	return p.prepareWithAdapterFor(ctx, b, ensureAdapter, true)
 }
 
 type codexAdapterLoader func(context.Context, string, adapterSpec) (ClaudeInstallation, error)

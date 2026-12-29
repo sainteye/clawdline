@@ -261,6 +261,29 @@ test("charterSummaries bounds concurrent reader fetches while keeping listing or
   assert.deepEqual(out.map(s => s.names), ids.map(id => [`Bot ${id}`]))
 })
 
+test("charterSummaries stops both workers once an AbortError occurs", async () => {
+  const seen: string[] = []
+  const ids = ["p1", "p2", "p3", "p4", "p5", "p6"]
+  const api = {
+    list: async () => ({
+      contract_version: "project-assistants.v1",
+      machine_id: "m",
+      charters: ids.map(project_id => ({ project_id, version: 1, updated_at: "", updated_by: "person", pending_proposals: 0, open_conflicts: 0 })),
+      projects_without_charter: [],
+      limits: {} as never,
+    }),
+    readers: async (p: { project_id: string }) => {
+      seen.push(p.project_id)
+      if (p.project_id === "p1") throw new DOMException("Aborted", "AbortError")
+      await new Promise(resolve => setTimeout(resolve, 10))
+      return { contract_version: "project-assistants.v1", machine_id: "m", project_id: p.project_id, version: 1, readers: [] }
+    },
+  } as unknown as Parameters<typeof charterSummaries>[0]
+  await assert.rejects(charterSummaries(api, "m", signal()), (e: unknown) => (e as { name?: unknown })?.name === "AbortError")
+  await new Promise(resolve => setTimeout(resolve, 25))
+  assert.deepEqual(seen, ["p1", "p2"])
+})
+
 test("a personal workspace is named for its Bot, keyed as its charter Project", () => {
   const bot = (id: string, kind: string, project_id: string) => ({ bot: { key: { machine_id: "machine", bot_id: id }, name: id === "atlas" ? "Atlas" : "Orbit", project: { machine_id: "machine", project_id, canonical_id: "", kind } } })
   const names = personalWorkspaceNames([bot("atlas", "personal", "bot-workspace-atlas"), bot("orbit", "place", "project-one")] as never)

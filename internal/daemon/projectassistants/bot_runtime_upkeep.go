@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -40,6 +41,7 @@ func (s *runtimeState) MaintainRuntime(ctx context.Context) {
 				log.Printf("reports prune: removed=%d freed_bytes=%d", pruned, freed)
 			}
 		}
+		s.maintainStoreRetention(ctx)
 	}
 	run()
 	s.hostRuntime().maintainBotScratch(ctx)
@@ -56,6 +58,38 @@ func (s *runtimeState) MaintainRuntime(ctx context.Context) {
 		case <-scratchTicker.C:
 			s.hostRuntime().maintainBotScratch(ctx)
 		}
+	}
+}
+
+func (s *runtimeState) maintainStoreRetention(ctx context.Context) {
+	if s.Store == nil {
+		return
+	}
+	cleaner := projectassistantstore.NewRetentionCleaner(s.Store.ProjectAssistantDatabase(), s.Store.ProjectAssistantReader())
+	retention := time.Duration(store.DoneEffectRetentionSecondsLimit) * time.Second
+	batch := store.RetentionPruneBatchLimit
+	started := time.Now()
+	var total projectassistantstore.RetentionReport
+	for {
+		if ctx.Err() != nil || time.Since(started) >= usagestore.BotProcessOpenBudgetLimit {
+			break
+		}
+		rep, err := cleaner.RunPass(ctx, time.Now(), retention, batch)
+		total.BackgroundWorkers += rep.BackgroundWorkers
+		total.BackgroundTasks += rep.BackgroundTasks
+		total.Events += rep.Events
+		total.Receipts += rep.Receipts
+		if err != nil {
+			log.Printf("bot store retention prune failed: %v", err)
+			break
+		}
+		if rep.BackgroundWorkers == 0 && rep.BackgroundTasks == 0 && rep.Events == 0 && rep.Receipts == 0 {
+			break
+		}
+	}
+	if total.BackgroundWorkers > 0 || total.BackgroundTasks > 0 || total.Events > 0 || total.Receipts > 0 {
+		log.Printf("bot store retention prune: workers=%d tasks=%d events=%d receipts=%d took=%s",
+			total.BackgroundWorkers, total.BackgroundTasks, total.Events, total.Receipts, time.Since(started).Round(time.Millisecond))
 	}
 }
 

@@ -109,4 +109,29 @@ func TestAdapterVerifyCacheHitsAndInvalidatesOnChange(t *testing.T) {
 	if _, err := cache.readAdapter(ctx, state, spec); err == nil {
 		t.Fatal("extra file in adapter tree was not refused")
 	}
+	if _, ok := cache.match(ctx, state, spec); ok {
+		t.Fatal("cache stayed populated after failed verification")
+	}
+
+	// Clean up extra file and test launcher symlink retargeting + higher-priority PATH dir.
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
+	higherDir := filepath.Join(state, ".local", "higher")
+	if err := os.MkdirAll(higherDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	SearchDirectories = func(string) []string { return []string{higherDir, toolsDir} }
+	if _, err := cache.readAdapter(ctx, state, spec); err != nil {
+		t.Fatalf("readAdapter with two dirs failed: %v", err)
+	}
+	// Installing a newer CLI in an earlier PATH directory must invalidate the cache.
+	fakeTool(t, higherDir, "testcli", "2.0.0")
+	if _, ok := cache.match(ctx, state, spec); ok {
+		t.Fatal("cache hit after higher-priority PATH directory gained a newer CLI")
+	}
+	upgraded, err := cache.readAdapter(ctx, state, spec)
+	if err != nil || upgraded.tools.CLIVersion != "2.0.0" {
+		t.Fatalf("expected upgraded CLI 2.0.0, got %+v %v", upgraded.tools, err)
+	}
 }

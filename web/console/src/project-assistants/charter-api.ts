@@ -229,9 +229,10 @@ export async function charterSummaries(api: CharterApi, machineID: string, signa
   // Keep reader fetches bounded so opening the charter list does not fill the
   // daemon's read workers and stall active chat reads.
   let nextIndex = 0
+  let aborted = false
   const workerCount = Math.min(2, rows.length)
   const runWorker = async (): Promise<void> => {
-    while (nextIndex < rows.length) {
+    while (!aborted && !signal.aborted && nextIndex < rows.length) {
       const i = nextIndex++
       const row = rows[i]
       const project = { machine_id: machineID, project_id: row.project_id }
@@ -240,11 +241,17 @@ export async function charterSummaries(api: CharterApi, machineID: string, signa
         const answer = await api.readers(project, signal), readers = shownReaders(answer)
         names = readers.map(reader => reader.name)
         current = readers.filter(reader => readsCurrentAt(row.version, reader)).length
-      } catch (error) { if ((error as { name?: unknown } | null)?.name === "AbortError") throw error }
+      } catch (error) {
+        if ((error as { name?: unknown } | null)?.name === "AbortError") {
+          aborted = true
+          throw error
+        }
+      }
       results[i] = { project, version: row.version, pending_proposals: row.pending_proposals, open_conflicts: row.open_conflicts ?? 0, bots: names.length, readers_current: current, names }
     }
   }
   await Promise.all(Array.from({ length: workerCount }, () => runWorker()))
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError")
   return results
 }
 
