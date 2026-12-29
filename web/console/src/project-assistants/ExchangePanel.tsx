@@ -81,7 +81,7 @@ export function ExchangePanel({source,scope,reference,entries,roster,language,w,
       follows.current=node.scrollHeight-node.scrollTop-node.clientHeight<8
     }}>
       {loading&&<p className="pa-exchange-note" role="status">{request.next?w.earlierLoading:words.loading}</p>}
-      {readable&&!loading&&!error&&pages.next&&<button className="pa-pill" type="button" onClick={()=>{follows.current=false;setRequest({next:pages.next})}}>{w.earlier}</button>}
+      {readable&&!loading&&!error&&pages.next&&<div className="pa-earlier-bar"><button className="pa-pill" type="button" onClick={()=>{follows.current=false;setRequest({next:pages.next})}}>{w.earlier}</button></div>}
       {error&&<p className="pa-exchange-note" role="alert">{words.unavailable} ({error}) <button type="button" onClick={()=>setRequest(error==="pa_cursor_expired"?{}:{...request})}>{words.retry}</button></p>}
       {rows.map(({exchange:x,requestAt,replyAt})=>{
         const outcome=exchangeOutcome(x.outcome),delivery=exchangeDelivery(x.delivery)

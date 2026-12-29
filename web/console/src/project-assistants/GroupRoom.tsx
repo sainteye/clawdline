@@ -24,6 +24,7 @@ import { chatTimeBreak, chatTimeFormat } from "./chat-time"
 import { BotPicture } from "./ChatRows"
 import { pictureField, useRoomPictures } from "./room-pictures"
 import { ControlIcon } from "../ui/ControlIcon.js"
+import { scrollFollowPosition, useEarlierHistoryScroll, type EarlierHistoryScrollHandle } from "./useEarlierHistoryScroll"
 
 const identity=(k:W.ProjectAssistantBotKey)=>JSON.stringify([k.machine_id,k.bot_id])
 const merge=(previous:W.ProjectAssistantRoomEntry[],incoming:W.ProjectAssistantRoomEntry[])=>[...new Map([...previous,...incoming].map(line=>[line.seq,line])).values()].sort((a,b)=>a.seq-b.seq)
@@ -34,6 +35,15 @@ function roomPosition(el:HTMLElement|null,current:Position):Position {
   const top=el.getBoundingClientRect().top
   const first=[...el.querySelectorAll<HTMLElement>("[data-room-seq]")].find(row=>row.getBoundingClientRect().bottom>top)
   return {...current,top:el.scrollTop,seq:first?.dataset.roomSeq,offset:first?first.getBoundingClientRect().top-top:undefined}
+}
+function syncRoomScroll(el:HTMLDivElement|null,active:boolean,position:{current:Position},setFollowing:(following:boolean)=>void) {
+  if(!el||!active)return
+  const next=scrollFollowPosition(el)
+  position.current=next;setFollowing(next.following)
+}
+function captureRoomHistoryUpdate(before:number,earlierScroll:EarlierHistoryScrollHandle,restore:{current:Position|null},capture:()=>Position) {
+  if(before){earlierScroll.captureBeforePrepend();restore.current=null;return}
+  restore.current=capture()
 }
 
 export function GroupRoom({source,current,group:initial,bots,projectNames,onClose,onChanged,active=true,onOpenMember}:{source:SourceClient;current:()=>readonly SourceClient[];group:W.ProjectAssistantGroup;bots:readonly W.ProjectAssistantBot[];projectNames:ReadonlyMap<string,string>;onClose:()=>void;onChanged:(group:W.ProjectAssistantGroup)=>void;active?:boolean;onOpenMember?:(key:W.ProjectAssistantBotKey)=>void}) {
@@ -118,6 +128,7 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
     return()=>cancelAnimationFrame(frame)
   },[active,host,!!page])
   const capturePosition=()=>roomPosition(scroll.current,position.current)
+  const earlierScroll=useEarlierHistoryScroll({scroll,active:active&&!!host&&!!page,hasMore:!!more?.hasMore,loading:paging||busy,paused:!active||!!error||unknown||!page,resetKey:identity(initial.key),contentKey:lines,anchorAttr:"data-room-seq",onLoadEarlier:()=>void refresh.current(true),onRestored:next=>{position.current=next;setFollowing(next.following)}})
   useLayoutEffect(()=>{
     const el=scroll.current,saved=restore.current
     if(!active||!el||!saved)return
@@ -139,7 +150,8 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
       const previous=linesRef.current,last=previous.at(-1)?.seq??0
       const gap=!before&&previous.length>0&&answer.lines.length>0&&answer.lines[0].seq>last+1
       const next=gap?answer.lines:merge(previous,answer.lines)
-      restore.current=capturePosition();linesRef.current=next
+      captureRoomHistoryUpdate(before,earlierScroll,restore,capturePosition)
+      linesRef.current=next
       setPage(old=>old&&old.room.revision>answer.room.revision?old:answer);setGroup(old=>answer.group.version>=old.version?answer.group:old);setLines(next)
       if(before||!moreRef.current||gap)rememberMore({before:answer.next_before_seq,hasMore:answer.has_more})
       setError("");offlineRead.answered()
@@ -250,9 +262,9 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
       {id:"stop",label:groupWord("groupStop"),disabled:!writable||busy||unknown,onSelect:stopRoom},
       {id:"delete",label:groupWord("groupDelete"),disabled:!writable||busy||unknown,onSelect:()=>setDeleting(true)}
     ]}/></header>
-    <div className="pa-chat-scroll" ref={scroll} onScroll={()=>{const el=scroll.current;if(el&&activeRef.current){const end=el.scrollHeight-el.scrollTop-el.clientHeight<=1;position.current={top:el.scrollTop,following:end};setFollowing(end)}}}><div className="pa-chat-content">
+    <div className="pa-chat-scroll" ref={scroll} onScroll={()=>syncRoomScroll(scroll.current,activeRef.current,position,setFollowing)}><div className="pa-chat-content">
       <TeamApprovals sources={[source]} bots={source.canGroupContext?.()?members.filter(bot=>activity.some(turn=>identity(turn.member)===identity(bot.key))):page?.room.running?members:[]}/>
-      {more?.hasMore&&<button type="button" disabled={paging||busy} onClick={()=>void refresh.current(true)}>{paging?w.earlierLoading:groupWord("groupOlder")}</button>}
+      {more?.hasMore&&<div className="pa-earlier-bar" aria-live="polite"><button type="button" className="pa-pill" disabled={paging||busy} aria-busy={paging||undefined} onClick={()=>void refresh.current(true)}>{paging?w.earlierLoading:groupWord("groupOlder")}</button></div>}
       {lines.map((line,index)=>{
         const previous=lines[index-1],member=botFor(line.author),person=line.kind==="person"
         const separate=chatTimeBreak(line.at,previous?.at)
