@@ -15,10 +15,13 @@ func (s *ownedMCPServer) playbookTool(ctx context.Context, name string, args jso
 		if !ok {
 			return nil, refusal(pa.ScopeDenied, "charter_project")
 		}
-		if err := mcpDecode(mcpEmpty(args), &struct{}{}); err != nil {
+		var q struct {
+			Project string `json:"project"`
+		}
+		if err := mcpDecode(mcpEmpty(args), &q); err != nil {
 			return nil, refusal(pa.Invalid, "charter_read")
 		}
-		return tools.ReadCharter(ctx)
+		return tools.ReadCharter(ctx, q.Project)
 	}
 	tools, ok := s.tools.(app.PlaybookTools)
 	if !ok {
@@ -27,12 +30,13 @@ func (s *ownedMCPServer) playbookTool(ctx context.Context, name string, args jso
 	switch name {
 	case "read_playbooks":
 		var q struct {
-			ID string `json:"id"`
+			Project string `json:"project"`
+			ID      string `json:"id"`
 		}
 		if err := mcpDecode(mcpEmpty(args), &q); err != nil {
 			return nil, refusal(pa.Invalid, "playbook_read")
 		}
-		return tools.ReadPlaybooks(ctx, q.ID)
+		return tools.ReadPlaybooks(ctx, q.Project, q.ID)
 	case "propose_playbook_edit":
 		var q struct {
 			app.PlaybookEdit
@@ -53,23 +57,30 @@ func mcpPlaybookTools() []any {
 	return []any{
 		map[string]any{
 			"name":        "read_charter",
-			"description": "Read your Project's current team charter text, workflow and version. Use that version as base_version for a charter or workflow proposal.",
-			"inputSchema": map[string]any{"type": "object", "additionalProperties": false},
+			"description": "Read a Project's current team charter text, workflow and version. Omit project for your own Project, or pass a Project ID, folder name or path on this machine.",
+			"inputSchema": map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{"project": map[string]string{"type": "string"}},
+			},
 		},
 		map[string]any{
 			"name":        "read_playbooks",
-			"description": "List existing Playbooks in your Project's team charter with their IDs and the current charter version. Pass an ID to read that Playbook's full text.",
+			"description": "List Playbooks in a Project's team charter with IDs and version. Omit project for your own Project; pass id to read one Playbook's full text.",
 			"inputSchema": map[string]any{
 				"type": "object", "additionalProperties": false,
-				"properties": map[string]any{"id": map[string]string{"type": "string"}},
+				"properties": map[string]any{
+					"project": map[string]string{"type": "string"},
+					"id":      map[string]string{"type": "string"},
+				},
 			},
 		},
 		map[string]any{
 			"name":        "propose_playbook_edit",
-			"description": "Propose a title and full Markdown text for an existing Playbook. Use read_playbooks for its ID and base_version. The person applies it on the charter page.",
+			"description": "Propose a title and full Markdown text for an existing Playbook. Omit project for your own Project, or pass the same project used in read_playbooks. The person applies it on the charter page.",
 			"inputSchema": map[string]any{
 				"type": "object", "additionalProperties": false,
 				"properties": map[string]any{
+					"project":      map[string]string{"type": "string"},
 					"id":           map[string]string{"type": "string"},
 					"base_version": map[string]any{"type": "integer", "minimum": 1},
 					"title":        map[string]string{"type": "string"},

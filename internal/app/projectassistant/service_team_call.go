@@ -110,7 +110,7 @@ func (t *TeamCoordinator) listTeam(ctx context.Context, fence pa.Fence, turn str
 		if !m.CanManageBotSetup(b) {
 			continue
 		}
-		if _, lookedUp := folders[b.Project]; m.Caller.Lead && !lookedUp {
+		if _, lookedUp := folders[b.Project]; !lookedUp {
 			folders[b.Project] = t.projectFolder(ctx, b.Project)
 		}
 		out = append(out, TeamMember{ID: b.Key.BotID, Name: b.Name, Project: b.Project, Folder: folders[b.Project], Instructions: b.Instructions.Text, Agent: b.Agent, Appearance: b.Appearance, Hidden: b.Hidden, ManageTeam: b.CanManageTeam(), CreatedBy: b.CreatedBy})

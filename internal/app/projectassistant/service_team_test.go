@@ -218,14 +218,47 @@ func TestTeamDeclineRevocationAndExpiredCardsChangeNothing(t *testing.T) {
 		})
 	}
 }
-func TestTeamToolsRefuseOtherProjectsAndAuthorityFieldsBeforeShowingACard(t *testing.T) {
+func TestTeamToolsRefuseHiddenOtherProjectsAndAuthorityFieldsBeforeShowingACard(t *testing.T) {
 	f := newTeamFixture(t)
-	other := f.repo.bots[f.repo.manager]
-	other.Key.BotID = "stranger"
-	other.Project.ProjectID = "other"
-	f.repo.bots[other.Key] = other
+	hiddenOther := f.repo.bots[f.repo.manager]
+	hiddenOther.Key.BotID = "hidden-stranger"
+	hiddenOther.Project.ProjectID = "other"
+	hiddenOther.Hidden = true
+	f.repo.bots[hiddenOther.Key] = hiddenOther
+	visibleOther := f.repo.bots[f.repo.manager]
+	visibleOther.Key.BotID = "visible-stranger"
+	visibleOther.Name = "Visible Stranger"
+	visibleOther.Project.ProjectID = "other"
+	visibleOther.Hidden = false
+	f.repo.bots[visibleOther.Key] = visibleOther
+	f.team.o.Projects = staticProjectResolver{
+		"p":     "/workspace/primary",
+		"other": "/workspace/other",
+	}
+
+	listed, err := f.team.Call(t.Context(), f.fence, "turn", "list_team", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := listed.(map[string]any)["bots"].([]TeamMember)
+	var sawVisible, sawHidden bool
+	for _, member := range members {
+		if member.ID == "visible-stranger" {
+			sawVisible = true
+			if member.Folder != "/workspace/other" {
+				t.Fatalf("non-lead cross-project member folder=%q, want /workspace/other", member.Folder)
+			}
+		}
+		if member.ID == "hidden-stranger" {
+			sawHidden = true
+		}
+	}
+	if !sawVisible || sawHidden {
+		t.Fatalf("list_team visibility: sawVisible=%v sawHidden=%v", sawVisible, sawHidden)
+	}
+
 	for _, args := range []map[string]any{
-		{"idempotency_key": "bad-project", "botId": "stranger", "name": "Changed"},
+		{"idempotency_key": "hidden-other-project", "botId": "hidden-stranger", "name": "Changed"},
 		{"idempotency_key": "grant", "botId": "manager", "manageTeam": true},
 		{"idempotency_key": "created-by", "botId": "manager", "createdBy": "model"},
 		{"idempotency_key": "agent", "botId": "manager", "agent": "claude"},
@@ -233,18 +266,41 @@ func TestTeamToolsRefuseOtherProjectsAndAuthorityFieldsBeforeShowingACard(t *tes
 	} {
 		raw, _ := json.Marshal(args)
 		if _, err := f.team.Call(t.Context(), f.fence, "turn", "update_bot", raw); err == nil {
-			t.Fatalf("accepted authority-bearing request: %v", args)
+			t.Fatalf("accepted unauthorized request: %v", args)
 		}
 	}
 	if p, _ := f.team.Plans(t.Context(), f.fence.Key); len(p) != 0 {
 		t.Fatal("an invalid proposal got a card")
 	}
+
+	plan, done, cancel := f.call(t, "update_bot", map[string]any{"idempotency_key": "visible-other-project", "botId": "visible-stranger", "name": "Updated Stranger"})
+	if !strings.Contains(plan.Detail, "/workspace/other") {
+		t.Fatalf("cross-project edit card missing target folder: %s", plan.Detail)
+	}
+	cancel()
+	<-done
+
 	f.mutateManager(func(b *pa.Bot) { b.ManageTeam = false; b.Version++ })
 	for _, action := range []string{"list_team", "create_bot", "update_bot"} {
 		if _, err := f.team.Call(t.Context(), f.fence, "turn", action, json.RawMessage(`{}`)); pa.Code(err) != pa.ScopeDenied {
 			t.Fatal(action, err)
 		}
 	}
+}
+
+type staticProjectResolver map[string]string
+
+func (r staticProjectResolver) Resolve(_ context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
+	dir, ok := r[q.ProjectID]
+	if !ok {
+		return pa.ProjectResolution{}, serviceFailure(pa.NotFound, "project")
+	}
+	return pa.ProjectResolution{
+		Scope:     pa.ProjectScope{MachineID: q.MachineID, ProjectID: q.ProjectID, CanonicalID: "canonical", Kind: pa.RepositoryProject},
+		Directory: dir,
+		Current:   true,
+		Available: true,
+	}, nil
 }
 func TestTeamCardLimitUsesUTF16AndNeverTruncates(t *testing.T) {
 	f := newTeamFixture(t)

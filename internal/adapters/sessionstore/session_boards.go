@@ -229,11 +229,11 @@ func (s *BoardStore) ArchiveInactiveSessionBoard(ctx context.Context, board sb.B
 	})
 }
 
-// ActiveSessionBoardIDs snapshots the current membership in this Project before a handoff opens.
-func (s *BoardStore) ActiveSessionBoardIDs(ctx context.Context, project, actor string) ([]string, error) {
+// ActiveSessionBoardIDs snapshots the actor's active boards on this machine before a handoff opens.
+func (s *BoardStore) ActiveSessionBoardIDs(ctx context.Context, _ string, actor string) ([]string, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT b.id FROM session_boards b
 		JOIN session_board_members m ON m.board=b.id
-		WHERE b.project=? AND b.archived_at=0 AND m.actor=? ORDER BY b.id`, project, actor)
+		WHERE b.archived_at=0 AND m.actor=? ORDER BY b.id`, actor)
 	if err != nil {
 		return nil, sqlitedb.Classify(err)
 	}
@@ -405,7 +405,7 @@ func sessionBoardThreads(ctx context.Context, tx *sql.Tx, id string, seen int64)
 }
 
 // SessionBoardInbox reads direct replies written by others to an enrolled
-// member. Empty project is the paired person's view; an Agent is project-bound.
+// member across Projects on this machine.
 func (s *BoardStore) SessionBoardInbox(ctx context.Context, project, actor, id string, after, before int64) (sb.Inbox, error) {
 	if actor == "" || id == "" || (after > 0 && before > 0) {
 		return sb.Inbox{}, sb.ErrInvalid
@@ -415,11 +415,9 @@ func (s *BoardStore) SessionBoardInbox(ctx context.Context, project, actor, id s
 		return sb.Inbox{}, err
 	}
 	defer tx.Rollback()
-	b, err := ScanSessionBoard(tx.QueryRowContext(ctx, "SELECT "+BoardColumns+" FROM session_boards WHERE id=?", id))
-	if err != nil {
+	if _, err := ScanSessionBoard(tx.QueryRowContext(ctx, "SELECT "+BoardColumns+" FROM session_boards WHERE id=?", id)); err != nil {
 		return sb.Inbox{}, err
 	}
-	_ = b
 	var belongs int
 	err = tx.QueryRowContext(ctx, "SELECT 1 FROM session_board_members WHERE board=? AND actor=?", id, actor).Scan(&belongs)
 	if errors.Is(err, sql.ErrNoRows) {

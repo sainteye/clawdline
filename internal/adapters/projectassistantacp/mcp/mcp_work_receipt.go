@@ -103,7 +103,7 @@ func dispatchRefusalReason(arguments json.RawMessage, code, field string) string
 	case "dispatch_kind":
 		return "Pick the kind from allowed whose name and hint fit this work, and resend the same call with kind set to that name exactly (without the hint in parentheses). Use none only when no kind fits; it runs the saved default agent."
 	case "dispatch_project_direct":
-		return "Omit project to use your own repository Project. To use another Project, the person must address the request to you directly or assign it to you in the group."
+		return "Omit project to use your own repository Project, or provide a registered repository Project on this machine."
 	case "dispatch_project":
 		if code == string(pa.Invalid) {
 			return "Omit project to use your own Project, or provide an exact registered repository folder name or absolute path."

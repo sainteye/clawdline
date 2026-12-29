@@ -441,9 +441,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 		return brokerstate.Handoff{}, false, orchmodel.StoreError(err)
 	}
 	for _, item := range items {
-		if filepath.Clean(item.ProjectPath) == project {
-			h.BoardItems = append(h.BoardItems, item.ID)
-		}
+		h.BoardItems = append(h.BoardItems, item.ID)
 	}
 	if milestone {
 		obligations := b.dispatch.beatService.GatherMilestoneObligations(ctx, from, h.BoardItems)

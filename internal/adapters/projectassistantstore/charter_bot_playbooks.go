@@ -45,7 +45,7 @@ func (s *CharterStore) CharterProposalActor(ctx context.Context, fence pa.Fence,
 	return charterProposalActor(ctx, tx, fence, turnID)
 }
 
-func (s *CharterStore) ReadBotCharter(ctx context.Context, fence pa.Fence, turnID string) (pa.CharterVersion, error) {
+func (s *CharterStore) ReadBotCharter(ctx context.Context, fence pa.Fence, turnID, projectID string) (pa.CharterVersion, error) {
 	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return pa.CharterVersion{}, err
@@ -54,7 +54,13 @@ func (s *CharterStore) ReadBotCharter(ctx context.Context, fence pa.Fence, turnI
 	if _, err = charterProposalActor(ctx, tx, fence, turnID); err != nil {
 		return pa.CharterVersion{}, err
 	}
-	return currentCharter(ctx, tx, fence.Project.MachineID, fence.Project.ProjectID)
+	if projectID == "" {
+		if fence.Project.Kind == pa.PersonalWorkspace {
+			return pa.CharterVersion{}, failure(pa.ScopeDenied, "charter_project")
+		}
+		projectID = fence.Project.ProjectID
+	}
+	return currentCharter(ctx, tx, fence.Project.MachineID, projectID)
 }
 
 func withProposedPlaybook(current pa.CharterVersion, proposed pa.CharterPlaybook) (charterBody, error) {

@@ -73,8 +73,7 @@ export class CopilotSessionBoards {
       if (!selected.includes(results[0])) selected.push(results[0])
     }
     const first = selected[0]
-    if (selected.some(row => row.machine !== first.machine ||
-      (row.project && first.project && row.project !== first.project))) return { error: 'session_board_scope_mismatch' }
+    if (selected.some(row => row.machine !== first.machine)) return { error: 'session_board_scope_mismatch' }
     const targets = deps.targets()
     const target = first.machine ? targets.find(t => t.machine === first.machine) : targets.length === 1 ? targets[0] : undefined
     if (!target?.source.writable) return { error: 'session_board_unavailable' }

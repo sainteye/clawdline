@@ -84,7 +84,7 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 	if n := b.Coordination.TendHandoffBoards(ctx, read); n != 0 {
 		t.Fatalf("replay moved %d handoffs", n)
 	}
-	for _, tc := range []struct{ id, owner string }{{owned, to}, {other, rootConversation}, {closed, rootConversation}, {verifying, to}, {pending, rootConversation}} {
+	for _, tc := range []struct{ id, owner string }{{owned, to}, {other, to}, {closed, rootConversation}, {verifying, to}, {pending, rootConversation}} {
 		item, err := testSQLite(b.Ledger.Store).Work.Items.WorkV2Item(ctx, tc.id)
 		if err != nil || item.OwnerSession != tc.owner {
 			t.Fatalf("item %s owner=%q err=%v", tc.id, item.OwnerSession, err)
@@ -210,21 +210,45 @@ func TestSessionMessageBoardsFollowAnExactHandoffReceiver(t *testing.T) {
 		}
 	})
 
-	t.Run("membership from a different project is excluded", func(t *testing.T) {
+	t.Run("membership from a different project transfers across projects", func(t *testing.T) {
 		f := newHandoffMessageBoardFixture(t)
 		other, ok := projects.ResolveScope(t.TempDir())
 		if !ok {
 			t.Fatal("could not resolve the other project")
 		}
 		board := f.create(other.ID, f.lead, "Other project")
-		f.open("")
-		f.bindReceiver()
-		if n := f.read(); n != 0 {
-			t.Fatalf("another project's membership moved: %d handoffs", n)
+		f.open(board)
+		f.receiveOnce()
+		if got := f.page(other.ID, f.next.ID, board).Board; got.Lead != f.next.ID || len(got.Members) != 1 {
+			t.Fatalf("cross-project board did not transfer: %+v", got)
 		}
-		if got := f.page(other.ID, f.lead.ID, board).Board; got.Lead != f.lead.ID || len(got.Members) != 1 {
-			t.Fatalf("another project's board changed: %+v", got)
+		f.denied(f.lead, board)
+	})
+
+	t.Run("cross-project handoff destination transfers active boards", func(t *testing.T) {
+		f := newHandoffMessageBoardFixture(t)
+		other, ok := projects.ResolveScope(t.TempDir())
+		if !ok {
+			t.Fatal("could not resolve the other project")
 		}
+		board := f.create(f.project.ID, f.lead, "Source project board")
+		f.receiver.CWD = other.Key
+		yes := true
+		summary := "## Goal\nContinue in another project.\n\n## Verified decisions\nUse the current build.\n\n## Blockers\nNone.\n\n## Evidence\n- docs/acceptance.md\n\n## Next step\nRead the evidence.\n"
+		request := dispatchsvc.HandoffRequest{ID: "7bd00000-0000-4000-8000-000000000047", ProjectDir: other.Key,
+			FromSession: rootConversation, Assistant: "codex", Plain: &yes, Milestone: &yes, Summary: &summary}
+		h, _, err := f.b.Coordination.OpenHandoff(f.ctx, request)
+		if err != nil || h.State != brokerstate.HandoffDelivered {
+			t.Fatalf("cross-project handoff: state=%s failure=%s err=%v", h.State, h.Failure, err)
+		}
+		if h.SessionBoards == nil || h.SessionBoards.Project != other.ID || len(h.SessionBoards.Boards) != 1 || h.SessionBoards.Boards[0] != board {
+			t.Fatalf("cross-project handoff board capture: %+v", h.SessionBoards)
+		}
+		f.receiveOnce()
+		if got := f.page(f.project.ID, f.next.ID, board).Board; got.Lead != f.next.ID || len(got.Members) != 1 {
+			t.Fatalf("source project board did not transfer to cross-project receiver: %+v", got)
+		}
+		f.denied(f.lead, board)
 	})
 }
 

@@ -122,6 +122,7 @@ func TestWorkReceiptRefusesKeysThisDispatcherDoesNotOwn(t *testing.T) {
 	}
 	*current = base
 	elsewhere := q.Actor.Fence
+	elsewhere.Key.BotID = "another-bot"
 	elsewhere.Project.ProjectID = "another-project"
 	current.Fence, current.Project.Scope = elsewhere, elsewhere.Project
 	foreignActor, err := bridge.o.Broker.Bots.CurrentAssistantAuthority().Issue(ctx, elsewhere, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))

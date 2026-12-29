@@ -30,7 +30,7 @@ internal/app/orchestrator/beatsvc/landing_receipt.go	Maintenance.ApplyLanding	13
 internal/app/orchestrator/dispatchsvc/dispatch.go	Service.Dispatch	116	39
 internal/app/orchestrator/dispatchsvc/draft.go	Service.admitOwned	109	42
 internal/app/orchestrator/dispatchsvc/handoff_pack.go	Coordination.writeHandoffPack	105	29
-internal/app/orchestrator/dispatchsvc/handoffs.go	Coordination.OpenHandoff	128	41
+internal/app/orchestrator/dispatchsvc/handoffs.go	Coordination.OpenHandoff	127	40
 internal/app/orchestrator/dispatchsvc/handoffs.go	Coordination.OpenSession	106	35
 internal/app/orchestrator/dispatchsvc/leases.go	Coordination.Acquire	139	35
 internal/app/orchestrator/dispatchsvc/spawn.go	Service.Spawn	122	28

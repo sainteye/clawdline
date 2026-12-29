@@ -2354,11 +2354,12 @@ test('voice boards preview exact membership and wait for a fresh explicit confir
   const voice = new CopilotSessionBoards()
   const write: unknown[] = []
   const rows = [
-    { id: '%1', label: 'Coordinator', state: 'working', work_state: 'working', assistant: 'codex', conversation: 'c1', project: 'Project' },
-    { id: '%2', label: 'Browser checks', state: 'working', work_state: 'working', assistant: 'claude', conversation: 'c2', project: 'Project' },
-    { id: '%3', label: 'Different scope', state: 'working', work_state: 'working', assistant: 'codex', conversation: 'c3', project: 'Another project' },
+    { id: '%1', label: 'Coordinator', state: 'working', work_state: 'working', assistant: 'codex', conversation: 'c1', machine: 'machine-a', project: 'Project' },
+    { id: '%2', label: 'Browser checks', state: 'working', work_state: 'working', assistant: 'claude', conversation: 'c2', machine: 'machine-a', project: 'Project' },
+    { id: '%3', label: 'Other project', state: 'working', work_state: 'working', assistant: 'codex', conversation: 'c3', machine: 'machine-a', project: 'Another project' },
+    { id: '%4', label: 'Other machine', state: 'working', work_state: 'working', assistant: 'codex', conversation: 'c4', machine: 'machine-b', project: 'Project' },
   ]
-  const targets = [{ label: 'Development machine', candidates: [], source: {
+  const targets = [{ machine: 'machine-a', label: 'Development machine', candidates: [], source: {
     key: 'fixture', writable: true,
     async read<T>() { return { boards: [{ id: 'board-1', name: 'Acceptance' }] } as T },
     async change(command: unknown) { write.push(command); return { id: 'board-1' } },
@@ -2382,8 +2383,11 @@ test('voice boards preview exact membership and wait for a fresh explicit confir
   assert.ok("prepared" in add && add.prepared)
   await voice.confirm(targets, { utterance: 'confirm message board', turn: 6 })
   assert.deepEqual(write[1], { action: 'add-members', board: 'board-1', members: ['claude:c2'] })
-  const wrongProject = await voice.prepare({ action: 'add-members', name: 'Acceptance', members: ['%2', '%3'] }, deps, { ...preparedAt, turn: 7 })
-  assert.equal(wrongProject.error, 'session_board_scope_mismatch')
+  const crossProject = await voice.prepare({ action: 'add-members', name: 'Acceptance', members: ['%2', '%3'] }, deps, { ...preparedAt, turn: 7 })
+  assert.ok("prepared" in crossProject && crossProject.prepared)
+  assert.deepEqual(crossProject.members, ['Browser checks', 'Other project'])
+  const wrongMachine = await voice.prepare({ action: 'add-members', name: 'Acceptance', members: ['%2', '%4'] }, deps, { ...preparedAt, turn: 8 })
+  assert.equal(wrongMachine.error, 'session_board_scope_mismatch')
   assert.equal(write.length, 2)
 })
 

@@ -64,7 +64,7 @@ func (r *bridgeRepository) Export(context.Context, pa.BotKey) (Export, error) {
 func (r *bridgeRepository) Receipt(_ context.Context, c pa.Command) (*pa.Receipt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if old, ok := r.receipts[c.IdempotencyKey]; ok {
+	if old, ok := r.receipts[c.IdempotencyKey]; ok && old.Command.Key == c.Key {
 		if _, err := pa.DecideReplay(c, &old); err != nil {
 			return nil, err
 		}

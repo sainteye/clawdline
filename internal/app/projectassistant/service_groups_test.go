@@ -55,14 +55,20 @@ func TestServiceGroupOperationsUseThePersonsAuthority(t *testing.T) {
 	alice, bob := h.members[0], h.members[1]
 	other := h.scope
 	other.ProjectID = "p2"
-	stranger := storeBot(t, h.bots, "x", "Xavier", other)
+	crossProject := storeBot(t, h.bots, "x", "Xavier", other)
+	foreignScope := h.scope
+	foreignScope.MachineID = "other-machine"
+	foreign := storeBot(t, h.bots, "f", "Foreign", foreignScope)
 	auth := &personAuth{revision: "1"}
 	s := h.service(t, auth)
 	key := pa.BotKey{MachineID: "m", BotID: "g"}
 	target := pa.ProjectSelection{MachineID: "m", ProjectID: "p"}
 
-	if _, _, err := s.CreateGroup(roomCtx, roomCommand(key, pa.CreateOperation, "bad"), app.CreateGroup{Target: target, Name: "Mixed", Members: []pa.BotKey{alice.Key, stranger.Key}}); pa.Code(err) != pa.ScopeDenied {
-		t.Fatalf("a member from another Project: %v", err)
+	if _, _, err := s.CreateGroup(roomCtx, roomCommand(key, pa.CreateOperation, "bad"), app.CreateGroup{Target: target, Name: "Mixed Machine", Members: []pa.BotKey{alice.Key, foreign.Key}}); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("a member from another machine: %v", err)
+	}
+	if _, _, err := s.CreateGroup(roomCtx, roomCommand(pa.BotKey{MachineID: "m", BotID: "g-cross"}, pa.CreateOperation, "cross"), app.CreateGroup{Target: target, Name: "Cross Project", Members: []pa.BotKey{alice.Key, crossProject.Key}}); err != nil {
+		t.Fatalf("a member from another Project on the same machine: %v", err)
 	}
 	create := roomCommand(key, pa.CreateOperation, "create")
 	in := app.CreateGroup{Target: target, Name: "Pair", Members: []pa.BotKey{alice.Key, bob.Key}}
@@ -124,7 +130,7 @@ func TestServiceGroupOperationsUseThePersonsAuthority(t *testing.T) {
 	if _, err = viewer.StopGroup(roomCtx, key); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("a read-only device stopped the room: %v", err)
 	}
-	if list, err := viewer.Groups(roomCtx, "m"); err != nil || len(list) != 1 {
+	if list, err := viewer.Groups(roomCtx, "m"); err != nil || len(list) != 2 {
 		t.Fatalf("groups %+v %v", list, err)
 	}
 

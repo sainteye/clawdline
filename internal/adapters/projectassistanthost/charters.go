@@ -171,9 +171,7 @@ func (s *toolScope) bindCharterTool(tools *NativeWork) {
 		return
 	}
 	tools.caps.charter = true
-	if s.q.Binding.Fence.Project.Kind != pa.PersonalWorkspace {
-		s.bindPlaybookTools(tools)
-	}
+	s.bindPlaybookTools(tools)
 }
 
 func (w NativeWork) CharterProposalAvailable(ctx context.Context) error {
@@ -230,8 +228,18 @@ func (w NativeWork) ProposePlaybookEdit(ctx context.Context, edit app.PlaybookEd
 	if !w.caps.playbooks || w.scope == nil {
 		return pa.CharterProposal{}, failure(pa.ScopeDenied, "charter_project")
 	}
+	s := w.scope
+	projectCtx, done, err := s.bound(ctx)
+	if err != nil {
+		return pa.CharterProposal{}, err
+	}
+	projectID, err := s.resolveBotCharterProject(projectCtx, edit.Project)
+	done()
+	if err != nil {
+		return pa.CharterProposal{}, err
+	}
 	return w.submitCharterProposal(ctx, "proposePlaybookEdit", pa.CharterProposal{
-		ProjectID: w.scope.q.Binding.Fence.Project.ProjectID, BaseVersion: edit.BaseVersion, Kind: pa.CharterProposalPlaybook,
+		ProjectID: projectID, BaseVersion: edit.BaseVersion, Kind: pa.CharterProposalPlaybook,
 		Playbook: &pa.CharterPlaybook{ID: edit.ID, Title: edit.Title, Text: edit.Text}, Summary: edit.Reason,
 	})
 }

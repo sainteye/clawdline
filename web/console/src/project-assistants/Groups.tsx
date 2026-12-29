@@ -52,6 +52,8 @@ function useRosterNotice(signature:string){
   return notice
 }
 const groupProjectKey=(project:W.ProjectAssistantProjectScope)=>JSON.stringify(project.kind==="personal"?[project.machine_id,project.kind]:[project.machine_id,project.kind,project.project_id,project.canonical_id])
+const groupBotProject=(bot:W.ProjectAssistantBot,projectNames:ReadonlyMap<string,string>)=>
+  bot.project.kind==="personal"?groupWord("groupPersonalWorkspace"):projectNames.get(JSON.stringify([bot.project.machine_id,bot.project.project_id]))??bot.project.project_id
 type GroupRosterView={
   rows:readonly GroupRosterEntry[]
   open:(entry:GroupRosterEntry,opener?:HTMLElement)=>void
@@ -195,7 +197,7 @@ export function GroupEditor({sources,bots,projectNames,projectIcons,current,grou
   const canSave=!aboutTooLong&&!!source&&!!project&&!busy&&!unknown&&!closing&&!!savedName&&selection.length>0&&complete&&(!addMembers||selection.length>existing.length)
   const picked=selection.flatMap(key=>eligible.filter(bot=>identity(bot.key)===identity(key)))
   const needle=query.trim().toLocaleLowerCase()
-  const candidates=eligible.filter(bot=>!members.includes(identity(bot.key))&&(!needle||bot.name.toLocaleLowerCase().includes(needle)))
+  const candidates=eligible.filter(bot=>!members.includes(identity(bot.key))&&(!needle||bot.name.toLocaleLowerCase().includes(needle)||groupBotProject(bot,projectNames).toLocaleLowerCase().includes(needle)))
   const toggle=(id:string)=>{setMembers(old=>old.includes(id)?old.filter(key=>key!==id):[...old,id]);setQuery("")}
   const named=(key:string,value:string)=>groupWord(key).replace("{name}",value)
   const formTitle=groupWord(addMembers?"groupMembers":group?"groupEdit":"groupCreate")
@@ -240,7 +242,7 @@ export function GroupEditor({sources,bots,projectNames,projectIcons,current,grou
             <h3>{groupWord("groupMembers")}</h3>
             {picked.length>0&&<ul>{picked.map(bot=>{
               const id=identity(bot.key),fixed=addMembers&&existing.some(key=>identity(key)===id)
-              return <li className="pa-group-member-row" key={id}><BotAvatar appearance={bot.appearance} size={32}/><span>{bot.name}</span>
+              return <li className="pa-group-member-row" key={id}><BotAvatar appearance={bot.appearance} size={32}/><span className="pa-group-member-info"><span>{bot.name}</span><small>{groupBotProject(bot,projectNames)}</small></span>
                 {!fixed&&<button type="button" className="pa-group-row-icon" aria-label={named("groupRemoveMember",bot.name)} title={named("groupRemoveMember",bot.name)} onClick={()=>toggle(id)}><ControlIcon name="close"/></button>}</li>
             })}</ul>}
             {adding?<>
@@ -251,7 +253,7 @@ export function GroupEditor({sources,bots,projectNames,projectIcons,current,grou
                   if(event.key==="Escape"&&!composing&&group){event.preventDefault();event.stopPropagation();setAdding(false);setQuery("")}
                 }}/>}
               {candidates.map(bot=><button type="button" key={identity(bot.key)} className="pa-group-member-row pa-group-candidate" aria-label={named("groupAddNamed",bot.name)} onClick={()=>toggle(identity(bot.key))}>
-                <BotAvatar appearance={bot.appearance} size={32}/><span>{bot.name}</span><span className="pa-group-plus" aria-hidden="true">+</span></button>)}
+                <BotAvatar appearance={bot.appearance} size={32}/><span className="pa-group-member-info"><span>{bot.name}</span><small>{groupBotProject(bot,projectNames)}</small></span><span className="pa-group-plus" aria-hidden="true">+</span></button>)}
               {!candidates.length&&needle&&<p className="pa-group-note">{groupWord("groupNoMatch")}</p>}
             </>:candidates.length>0&&<button type="button" className="pa-group-member-row pa-group-add" onClick={()=>setAdding(true)}><span className="pa-group-add-icon" aria-hidden="true">+</span><span>{groupWord("groupAddMember")}</span></button>}
             <p className="pa-group-note">{groupWord("groupMentionHint")}</p>

@@ -179,10 +179,14 @@ type ManagedEdit struct {
 }
 
 // CanManageBotSetup checks roster visibility and edit scope. Managers can
-// reach any Bot across Projects on the same machine.
+// reach visible Bots across Projects on the same machine; hidden Bots in other
+// Projects stay limited to the Lead or same-Project managers.
 func (m ManagerContext) CanManageBotSetup(target pa.Bot) bool {
-	return target.Key.MachineID == m.Caller.Key.MachineID &&
-		target.Project.MachineID == m.Caller.Key.MachineID
+	if target.Key.MachineID != m.Caller.Key.MachineID ||
+		target.Project.MachineID != m.Caller.Key.MachineID {
+		return false
+	}
+	return !target.Hidden || m.Caller.Lead || target.Project == m.Project
 }
 
 // CheckManagedEdit validates a proposal for the target Bot's editable setup.

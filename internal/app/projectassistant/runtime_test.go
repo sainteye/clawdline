@@ -34,8 +34,10 @@ type runtimeStore struct {
 	beforeCommit func(m Mutation)
 }
 
-func clone[T any](v T) T             { b, _ := json.Marshal(v); var x T; _ = json.Unmarshal(b, &x); return x }
-func receiptKey(c pa.Command) string { return string(c.Operation) + ":" + c.IdempotencyKey }
+func clone[T any](v T) T { b, _ := json.Marshal(v); var x T; _ = json.Unmarshal(b, &x); return x }
+func receiptKey(c pa.Command) string {
+	return c.Key.MachineID + ":" + c.Key.BotID + ":" + string(c.Operation) + ":" + c.IdempotencyKey
+}
 func (s *runtimeStore) Bot(context.Context, pa.BotKey) (pa.Bot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

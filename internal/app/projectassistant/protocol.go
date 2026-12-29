@@ -172,7 +172,7 @@ type LeadCharterProposal struct {
 }
 
 type CharterReadTools interface {
-	ReadCharter(context.Context) (CharterRead, error)
+	ReadCharter(ctx context.Context, project string) (CharterRead, error)
 }
 
 type CharterRead struct {
@@ -212,16 +212,18 @@ type CharterWorkflowProposal struct {
 // PlaybookTools lets a Bot request approval to edit an existing Playbook.
 type PlaybookTools interface {
 	PlaybooksAvailable(context.Context) error
-	ReadPlaybooks(context.Context, string) (PlaybookRead, error)
+	ReadPlaybooks(ctx context.Context, project, id string) (PlaybookRead, error)
 	ProposePlaybookEdit(context.Context, PlaybookEdit) (pa.CharterProposal, error)
 }
 
 type PlaybookRead struct {
+	ProjectID string               `json:"project_id,omitempty"`
 	Version   int64                `json:"version"`
 	Playbooks []pa.CharterPlaybook `json:"playbooks"`
 }
 
 type PlaybookEdit struct {
+	Project     string `json:"project,omitempty"`
 	ID          string `json:"id"`
 	BaseVersion int64  `json:"base_version"`
 	Title       string `json:"title"`

@@ -565,22 +565,33 @@ func TestWorkNotPersistedMidDispatchReconcilesScopeSnapshotAndExactOnceReview(t 
 		t.Fatalf("Receipt missing live session.last_output: %+v", receipt.Session)
 	}
 
-	// Foreign project actor must still be denied on both task_id and idempotency_key lookups.
-	foreignFence := f.request.Actor.Fence
-	foreignFence.Project.ProjectID = "unrelated-project"
-	foreignFence.Project.CanonicalID = "canonical-unrelated"
+	// Another Bot on the same machine can read ordinary work status across Projects,
+	// while idempotency_key receipts stay scoped to the owning Bot and foreign
+	// machine actors remain denied.
+	peerFence := f.request.Actor.Fence
+	peerFence.Key.BotID = "unrelated-bot"
+	peerFence.Project.ProjectID = "unrelated-project"
+	peerFence.Project.CanonicalID = "canonical-unrelated"
 	savedCurrent := *f.current
-	f.current.Fence = foreignFence
-	f.current.Project.Scope = foreignFence.Project
-	foreignActor, err := f.broker.Bots.AssistantAuthority.Issue(ctx, foreignFence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+	f.current.Fence = peerFence
+	f.current.Project.Scope = peerFence.Project
+	peerActor, err := f.broker.Bots.AssistantAuthority.Issue(ctx, peerFence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.bridge.StatusWithSession(ctx, foreignActor, wantID); pa.Code(err) != pa.ScopeDenied {
-		t.Fatalf("foreign task_id lookup not denied: %v", err)
+	if _, err := f.bridge.StatusWithSession(ctx, peerActor, wantID); err != nil {
+		t.Fatalf("same-machine cross-project task_id lookup refused: %v", err)
 	}
-	if _, err := f.bridge.Receipt(ctx, foreignActor, f.request.Command.IdempotencyKey); pa.Code(err) != pa.NotFound {
+	if _, err := f.bridge.Receipt(ctx, peerActor, f.request.Command.IdempotencyKey); pa.Code(err) != pa.NotFound {
 		t.Fatalf("foreign idempotency_key lookup not hidden as not_found: %v", err)
+	}
+	foreignFence := peerFence
+	foreignFence.Key.MachineID = "other-machine"
+	foreignFence.Project.MachineID = "other-machine"
+	f.current.Fence = foreignFence
+	f.current.Project.Scope = foreignFence.Project
+	if _, err := f.broker.Bots.AssistantAuthority.Issue(ctx, foreignFence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour)); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("foreign machine authority not denied: %v", err)
 	}
 	*f.current = savedCurrent
 }

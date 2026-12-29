@@ -77,11 +77,27 @@ func TestManagedBotsInheritAndNeverExceedTheManager(t *testing.T) {
 	if _, err = PlanManagedCreate(autoRead, ManagedCreate{Name: "Codex", Appearance: look, Agent: pa.Codex}, 0, limits); pa.Code(err) != pa.Unsupported {
 		t.Fatalf("auto_read carried to another agent: %v", err)
 	}
-	// Any Bot on the same machine can be edited across Projects; another machine stays refused.
+	// Visible Bots on the same machine can be edited across Projects; hidden Bots
+	// in other Projects stay limited to the Lead, and other machines stay refused.
 	otherProject := target
 	otherProject.Project.ProjectID = "p2"
 	if err = CheckManagedEdit(m, otherProject, ManagedEdit{Target: otherProject.Key, Hidden: new(bool)}); err != nil {
-		t.Fatalf("cross-project target on same machine: %v", err)
+		t.Fatalf("cross-project visible target on same machine: %v", err)
+	}
+	hiddenOther := otherProject
+	hiddenOther.Hidden = true
+	if err = CheckManagedEdit(m, hiddenOther, ManagedEdit{Target: hiddenOther.Key, Hidden: new(bool)}); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("cross-project hidden target for non-lead: %v", err)
+	}
+	leadManager := m
+	leadManager.Caller.Lead = true
+	if err = CheckManagedEdit(leadManager, hiddenOther, ManagedEdit{Target: hiddenOther.Key, Hidden: new(bool)}); err != nil {
+		t.Fatalf("cross-project hidden target for lead: %v", err)
+	}
+	hiddenSame := target
+	hiddenSame.Hidden = true
+	if err = CheckManagedEdit(m, hiddenSame, ManagedEdit{Target: hiddenSame.Key, Hidden: new(bool)}); err != nil {
+		t.Fatalf("same-project hidden target: %v", err)
 	}
 	foreignMachine := target
 	foreignMachine.Key.MachineID = "other-machine"

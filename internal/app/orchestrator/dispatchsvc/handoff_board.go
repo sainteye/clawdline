@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"path/filepath"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
@@ -18,20 +17,16 @@ import (
 )
 
 func (b *Coordination) captureHandoffSessionBoards(ctx context.Context, sender session.Session, project string) (*brokerstate.HandoffSessionBoards, error) {
-	source, ok := b.tasks.Resources.Projects.ResolveScope(sender.CWD)
+	destination, ok := b.tasks.Resources.Projects.ResolveScope(project)
 	if !ok {
 		return nil, nil
 	}
-	destination, ok := b.tasks.Resources.Projects.ResolveScope(project)
-	if !ok || destination.ID != source.ID {
-		return nil, nil
-	}
 	from := string(sender.Assistant) + ":" + sender.ConversationID
-	boards, err := b.tasks.Store.SessionBoards.ActiveSessionBoardIDs(ctx, source.ID, from)
+	boards, err := b.tasks.Store.SessionBoards.ActiveSessionBoardIDs(ctx, destination.ID, from)
 	if err != nil || len(boards) == 0 {
 		return nil, err
 	}
-	return &brokerstate.HandoffSessionBoards{Project: source.ID, From: from, Boards: boards}, nil
+	return &brokerstate.HandoffSessionBoards{Project: destination.ID, From: from, Boards: boards}, nil
 }
 
 func (b *Coordination) pinHandoffSessionBoardReceiver(transfer *brokerstate.HandoffSessionBoards, row session.Session, assistant string) bool {
@@ -147,8 +142,7 @@ func (b *Coordination) transferHandoffBoard(ctx context.Context, h brokerstate.H
 				if err != nil {
 					return nil, nil, err
 				}
-				if item.OwnerSession != current.FromSession || item.Phase.Terminal() ||
-					filepath.Clean(item.ProjectPath) != filepath.Clean(current.ProjectDir) {
+				if item.OwnerSession != current.FromSession || item.Phase.Terminal() {
 					continue
 				}
 				old, err := tx.ActiveAssignment(id)

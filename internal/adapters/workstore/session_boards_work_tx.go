@@ -8,10 +8,10 @@ import (
 // TransferSessionBoards moves the still-active membership captured by the
 // handoff. Old handoff records may list multiple boards. Deleting the sender
 // first leaves room on a full board.
-func (t *WorkV2Tx) TransferSessionBoards(project, from string, to sb.Actor, ids []string) error {
+func (t *WorkV2Tx) TransferSessionBoards(_ string, from string, to sb.Actor, ids []string) error {
 	for _, id := range ids {
 		res, err := t.tx.ExecContext(t.ctx, `DELETE FROM session_board_members WHERE board=? AND actor=?
-			AND EXISTS (SELECT 1 FROM session_boards WHERE id=? AND project=? AND archived_at=0)`, id, from, id, project)
+			AND EXISTS (SELECT 1 FROM session_boards WHERE id=? AND archived_at=0)`, id, from, id)
 		if err != nil {
 			return err
 		}
