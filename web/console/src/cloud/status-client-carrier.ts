@@ -45,6 +45,7 @@ export interface StatusClientCarrierHandle {
   canEnableSameNetwork?: boolean
   tryNow?(): Promise<DirectTry>
   sameNetworkEnabled?(): void
+  clearPairingRefusal?(): void
   ensure(): Promise<unknown>
   send(envelope: CloudEnvelope): void
   close(code: string): void

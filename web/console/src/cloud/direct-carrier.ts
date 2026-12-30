@@ -214,6 +214,7 @@ export class DirectCarrier implements SharedCarrier {
 
   get canEnableSameNetwork(): boolean { return !this.open && this.sameNetworkSuggestion }
   sameNetworkEnabled(): void { this.sameNetworkSuggestion = false }
+  clearPairingRefusal(): void { this.retryAt = 0 }
 
   get open(): boolean { return !!this.link?.open }
   get readReady(): boolean { return this.link?.readReady === true }

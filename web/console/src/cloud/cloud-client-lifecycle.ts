@@ -378,6 +378,7 @@ export const cloudClientPart1 = {
       if (typeof machine !== "string" || !machine) return;
       this._keys().forgetMachinePairing(machine);
       if (this.viewerRekey && this.viewerRekey.isPending(machine)) this.viewerRekey.cancel();
+      (this as { _clearCarrierPairingRefusal?: (m: string) => void })._clearCarrierPairingRefusal?.(machine);
   },
 
   machineAccess(this: CloudClient, machine?: any) { return this._keys().machineAccess(machine); },

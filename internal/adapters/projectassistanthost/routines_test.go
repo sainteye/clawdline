@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -479,4 +480,97 @@ func TestRoutineSweepReusableObeysFrontierAndWakeTime(t *testing.T) {
 	if routineSweepReusable(routineSweepCache{valid: false, frontier: 42, nextWake: wake}, 42, true, now) {
 		t.Fatal("invalid cache must not be reused")
 	}
+}
+
+func TestRoutineTickSweepCacheHitsInvalidatesAndWakes(t *testing.T) {
+	f := newHostFixture(t)
+	var clockMu sync.Mutex
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	getNow := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	setNow := func(next time.Time) {
+		clockMu.Lock()
+		now = next
+		clockMu.Unlock()
+	}
+	f.o.Clock = getNow
+	f.start(t)
+	f.enable(t)
+	// Stop the background ticker so stepRoutineSweep is driven deterministically.
+	f.h.routineStop()
+	<-f.h.routineDone
+
+	b := f.create(t, "sweep-bot")
+	runner := routineSweepRunner{
+		db:              f.h.statusReader(),
+		store:           f.h.store,
+		machineID:       f.h.o.MachineID,
+		runtime:         f.h.runtime,
+		refreshCommands: f.h.refreshCommands,
+		idleMarks:       map[pa.BotKey]routineIdleMark{},
+	}
+
+	// First sweep populates the cache; a repeat at the same frontier skips DB scans.
+	if !runner.step(context.Background(), getNow(), false) {
+		t.Fatal("first sweep did not run")
+	}
+	if !runner.sweep.valid || !runner.sweep.nextWake.IsZero() {
+		t.Fatalf("expected valid cache with no wake, got %+v", runner.sweep)
+	}
+	if runner.step(context.Background(), getNow().Add(5*time.Second), false) {
+		t.Fatal("unchanged frontier with no scheduled wake should hit cache")
+	}
+
+	// Saving an enabled scheduled routine advances RosterFrontier and invalidates the cache.
+	if _, err := f.send(t, b, "setup"); err != nil {
+		t.Fatal(err)
+	}
+	main := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	tools, ok := main.q.Tools.(app.RoutineTools)
+	if !ok {
+		t.Fatal("missing bound routine tools")
+	}
+	enabled := true
+	if _, err := tools.Routines(context.Background(), app.RoutineRequest{
+		Action:          "save",
+		IdempotencyKey:  "save-sched-1",
+		Name:            "Hourly check",
+		Instruction:     "Run check",
+		IntervalSeconds: 300,
+		Enabled:         &enabled,
+	}); err != nil {
+		t.Fatalf("save routine: %v", err)
+	}
+	main.reply <- app.PromptResult{}
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
+
+	defs, _, err := f.h.store.Routines(context.Background(), b.Key)
+	if err != nil || len(defs) != 1 || defs[0].NextDue.IsZero() {
+		t.Fatalf("stored routines = (%+v, %v), want 1 scheduled routine", defs, err)
+	}
+	due := defs[0].NextDue
+
+	if !runner.step(context.Background(), getNow(), false) {
+		t.Fatal("frontier advance after saving routine must invalidate sweep cache")
+	}
+	if !runner.sweep.valid || !runner.sweep.nextWake.Equal(due) {
+		t.Fatalf("cached nextWake = %v, want %v", runner.sweep.nextWake, due)
+	}
+	if runner.step(context.Background(), due.Add(-time.Second), false) {
+		t.Fatal("tick before NextDue should hit cache")
+	}
+
+	// Advancing the clock to NextDue wakes the sweep and fires the routine.
+	setNow(due)
+	if !runner.step(context.Background(), getNow(), false) {
+		t.Fatal("tick at NextDue must bypass cache and run sweep")
+	}
+	routine := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	routine.reply <- app.PromptResult{}
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 }

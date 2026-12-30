@@ -117,31 +117,40 @@ func (s *Store) ListForReaders(ctx context.Context, q pa.ListBots, primaryReader
 	return out, secondary, tx.Commit()
 }
 
-// ListBotHeads returns every non-background Bot head on the machine without
-// reading or projecting per-Bot facts (Permissions, WorkLinks, Messages, Turns).
-func ListBotHeads(ctx context.Context, db *sql.DB, machineID string) ([]pa.Bot, error) {
+// ListBotHeads returns up to limit non-background Bot heads strictly after
+// (afterMachine, afterBot) without reading or projecting per-Bot facts
+// (Permissions, WorkLinks, Messages, Turns).
+func ListBotHeads(ctx context.Context, db *sql.DB, machineID, afterMachine, afterBot string, limit int) ([]pa.Bot, bool, error) {
 	if db == nil {
-		return nil, failure(pa.Disabled, "feature")
+		return nil, false, failure(pa.Disabled, "feature")
 	}
-	rows, err := db.QueryContext(ctx, `SELECT data FROM project_assistant_bots WHERE (?='' OR machine=?) AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL ORDER BY machine,bot`, machineID, machineID)
+	if limit <= 0 {
+		limit = pa.MaxPageRows
+	}
+	rows, err := db.QueryContext(ctx, `SELECT data FROM project_assistant_bots WHERE (?='' OR machine=?) AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL AND (machine>? OR (machine=? AND bot>?)) ORDER BY machine,bot LIMIT ?`, machineID, machineID, afterMachine, afterMachine, afterBot, limit+1)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
-	var out []pa.Bot
+	out := make([]pa.Bot, 0, min(limit, 32))
+	hasMore := false
 	for rows.Next() {
 		var raw []byte
 		if err = rows.Scan(&raw); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		a, err := decodeHead(raw)
 		if err != nil {
-			return nil, err
+			return nil, false, err
+		}
+		if len(out) == limit {
+			hasMore = true
+			break
 		}
 		out = append(out, a.Bot)
 	}
 	if err = rows.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return out, nil
+	return out, hasMore, nil
 }

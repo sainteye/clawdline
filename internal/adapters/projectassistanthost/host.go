@@ -424,13 +424,6 @@ func (h *Host) background(ctx context.Context, key pa.BotKey, write bool) (pa.Fe
 	return state, s, pa.CheckSource(s, write)
 }
 
-func readDB(o Options) *sql.DB {
-	if o.Reader != nil {
-		return o.Reader
-	}
-	return o.Database
-}
-
 func (h *Host) current(ctx context.Context, key pa.BotKey) (botsvc.AssistantCurrent, error) {
 	state, source, err := h.background(ctx, key, false)
 	if err != nil {
@@ -442,7 +435,7 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (botsvc.AssistantCurr
 	if st == nil {
 		return botsvc.AssistantCurrent{}, failure(pa.Disabled, "feature")
 	}
-	cur, err := featurestore.LoadCurrentState(ctx, readDB(h.o), key)
+	cur, err := featurestore.LoadCurrentState(ctx, h.statusReader(), key)
 	if err != nil {
 		return botsvc.AssistantCurrent{}, err
 	}

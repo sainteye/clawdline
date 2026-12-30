@@ -504,8 +504,14 @@ func projectBackgroundTurn(ctx context.Context, tx *sql.Tx, a aggregate, m app.M
 		return err
 	}
 	n, err := result.RowsAffected()
-	if err != nil || n == 0 {
+	if err != nil {
 		return err
+	}
+	if n == 0 {
+		if isRoutineWorker {
+			return noteBackgroundOwner(ctx, tx, owner)
+		}
+		return nil
 	}
 	if err = noteBackgroundOwner(ctx, tx, owner); err != nil {
 		return err

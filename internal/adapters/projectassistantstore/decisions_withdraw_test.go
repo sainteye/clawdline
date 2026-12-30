@@ -97,41 +97,60 @@ func TestListBotHeadsExcludesBackgroundWorkersAndFiltersMachine(t *testing.T) {
 	e, _, _ := viewFixture(t, 1, 0, false)
 	db, s, _, _ := restoreViews(t, e)
 
+	insertRaw := func(machine, botID string, owner *pa.BotKey) {
+		t.Helper()
+		b := e.Bot
+		b.Key = pa.BotKey{MachineID: machine, BotID: botID}
+		b.Name = "Bot " + botID
+		c := e.Conversation
+		c.ID = "conv-" + botID
+		raw, err := json.Marshal(aggregate{
+			Bot:             b,
+			Conversation:    c,
+			BackgroundOwner: owner,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(testContext, `INSERT INTO project_assistant_bots(machine,bot,version,data) VALUES(?,?,1,?)`, machine, botID, raw); err != nil {
+			t.Fatalf("insert bot %s/%s: %v", machine, botID, err)
+		}
+	}
+
 	owner := e.Bot.Key
-	bgBot := e.Bot
-	bgBot.Key.BotID = "bg-worker-1"
-	bgBot.Name = "BG Worker"
-	bgConv := e.Conversation
-	bgConv.ID = "conv-bg-1"
-	raw, err := json.Marshal(aggregate{
-		Bot:             bgBot,
-		Conversation:    bgConv,
-		BackgroundOwner: &owner,
-	})
+	insertRaw(e.Bot.Key.MachineID, "bg-worker-1", &owner)
+	insertRaw(e.Bot.Key.MachineID, "z-bot-2", nil)
+	insertRaw("other-machine", "a-other-1", nil)
+
+	// Paginated read for one machine excludes background workers and preserves order.
+	page1, hasMore, err := ListBotHeads(testContext, s.reader, e.Bot.Key.MachineID, "", "", 1)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ListBotHeads page 1: %v", err)
 	}
-	if _, err := db.ExecContext(testContext, `INSERT INTO project_assistant_bots(machine,bot,version,data) VALUES(?,?,1,?)`, bgBot.Key.MachineID, bgBot.Key.BotID, raw); err != nil {
-		t.Fatalf("insert background worker: %v", err)
+	if len(page1) != 1 || !hasMore || page1[0].Key != e.Bot.Key {
+		t.Fatalf("page 1 = (%+v, hasMore=%v), want (%+v, true)", page1, hasMore, e.Bot.Key)
+	}
+	page2, hasMore, err := ListBotHeads(testContext, s.reader, e.Bot.Key.MachineID, page1[0].Key.MachineID, page1[0].Key.BotID, 1)
+	if err != nil {
+		t.Fatalf("ListBotHeads page 2: %v", err)
+	}
+	if len(page2) != 1 || hasMore || page2[0].Key.BotID != "z-bot-2" {
+		t.Fatalf("page 2 = (%+v, hasMore=%v), want (z-bot-2, false)", page2, hasMore)
 	}
 
-	bots, err := ListBotHeads(testContext, s.reader, e.Bot.Key.MachineID)
+	// Empty machineID returns all non-background bots sorted by (machine, bot).
+	all, hasMore, err := ListBotHeads(testContext, s.reader, "", "", "", 10)
 	if err != nil {
-		t.Fatalf("ListBotHeads: %v", err)
+		t.Fatalf("ListBotHeads all machines: %v", err)
 	}
-	if len(bots) != 1 || bots[0].Key != e.Bot.Key {
-		t.Fatalf("got bots=%+v, want only primary bot %+v", bots, e.Bot.Key)
+	if hasMore || len(all) != 3 {
+		t.Fatalf("all = (%d bots, hasMore=%v), want (3, false)", len(all), hasMore)
+	}
+	if all[0].Key != e.Bot.Key || all[1].Key.BotID != "z-bot-2" || all[2].Key.MachineID != "other-machine" {
+		t.Fatalf("unexpected ordering across machines: %+v, %+v, %+v", all[0].Key, all[1].Key, all[2].Key)
 	}
 
-	other, err := ListBotHeads(testContext, s.reader, "other-machine")
-	if err != nil {
-		t.Fatalf("ListBotHeads other machine: %v", err)
-	}
-	if len(other) != 0 {
-		t.Fatalf("got %d bots for other machine, want 0", len(other))
-	}
-
-	if _, err := ListBotHeads(testContext, nil, e.Bot.Key.MachineID); pa.Code(err) != pa.Disabled {
+	if _, _, err := ListBotHeads(testContext, nil, e.Bot.Key.MachineID, "", "", 10); pa.Code(err) != pa.Disabled {
 		t.Fatalf("nil db error = %v, want Disabled", err)
 	}
 }

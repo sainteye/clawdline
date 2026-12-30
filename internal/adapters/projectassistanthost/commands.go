@@ -119,9 +119,20 @@ func (h *Host) RefreshCommands(ctx context.Context) error {
 	if st == nil {
 		return failure(pa.Disabled, "feature")
 	}
-	bots, err := featurestore.ListBotHeads(ctx, readDB(h.o), h.o.MachineID)
-	if err != nil {
-		return err
+	db := h.statusReader()
+	afterMachine, afterBot := "", ""
+	for {
+		bots, hasMore, err := featurestore.ListBotHeads(ctx, db, h.o.MachineID, afterMachine, afterBot, pa.MaxPageRows)
+		if err != nil {
+			return err
+		}
+		if err = h.refreshCommands(ctx, bots); err != nil {
+			return err
+		}
+		if !hasMore || len(bots) == 0 {
+			return nil
+		}
+		last := bots[len(bots)-1].Key
+		afterMachine, afterBot = last.MachineID, last.BotID
 	}
-	return h.refreshCommands(ctx, bots)
 }

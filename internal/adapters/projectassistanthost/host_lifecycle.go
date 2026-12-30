@@ -2,6 +2,7 @@ package projectassistanthost
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"time"
@@ -437,6 +438,16 @@ type routineSweepCache struct {
 	bots     []pa.Bot
 }
 
+type routineSweepRunner struct {
+	db              *sql.DB
+	store           *featurestore.Store
+	machineID       string
+	runtime         func() (*app.Engine, error)
+	refreshCommands func(context.Context, []pa.Bot) error
+	idleMarks       map[pa.BotKey]routineIdleMark
+	sweep           routineSweepCache
+}
+
 func routineSweepReusable(sweep routineSweepCache, frontier int64, hasFrontier bool, now time.Time) bool {
 	return hasFrontier && sweep.valid && sweep.frontier == frontier &&
 		(sweep.nextWake.IsZero() || now.Before(sweep.nextWake))
@@ -448,8 +459,14 @@ func (h *Host) routineTick(ctx context.Context) {
 	ticker := time.NewTicker(time.Duration(pa.MaxRoutineTickMilliseconds) * time.Millisecond)
 	defer ticker.Stop()
 	ticks := 0
-	idleMarks := map[pa.BotKey]routineIdleMark{}
-	var sweep routineSweepCache
+	runner := routineSweepRunner{
+		db:              h.statusReader(),
+		store:           h.store,
+		machineID:       h.o.MachineID,
+		runtime:         h.runtime,
+		refreshCommands: h.refreshCommands,
+		idleMarks:       map[pa.BotKey]routineIdleMark{},
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -468,91 +485,103 @@ func (h *Host) routineTick(ctx context.Context) {
 				h.logReconcile(serverRegistry.Reconcile(check, h.serverCheck))
 				done()
 			}
-			db := readDB(h.o)
-			frontier, frontierErr := featurestore.RosterFrontier(ctx, db, h.o.MachineID)
-			hasFrontier := frontierErr == nil
-			if routineSweepReusable(sweep, frontier, hasFrontier, now) {
-				if watchCommands {
-					_ = h.refreshCommands(ctx, sweep.bots)
-				}
-				continue
-			}
-			bots, err := featurestore.ListBotHeads(ctx, db, h.o.MachineID)
-			if err != nil {
-				sweep.valid = false
-				continue
-			}
-			if watchCommands {
-				_ = h.refreshCommands(ctx, bots)
-			}
-			seenBots := make(map[pa.BotKey]struct{}, len(bots))
-			var earliestWake time.Time
-			recordWake := func(at time.Time) {
-				if !at.IsZero() && (earliestWake.IsZero() || at.Before(earliestWake)) {
-					earliestWake = at
-				}
-			}
-			allClean := hasFrontier
-			for _, b := range bots {
-				seenBots[b.Key] = struct{}{}
-				defs, runs, e := h.store.Routines(ctx, b.Key)
-				if e != nil {
-					allClean = false
-					continue
-				}
-				needed, hasMainQueued, nextWake := routineTickNeed(defs, runs, now)
-				recordWake(nextWake)
-				if !needed {
-					delete(idleMarks, b.Key)
-					continue
-				}
-				if !hasMainQueued && hasFrontier {
-					if mark, ok := idleMarks[b.Key]; ok &&
-						mark.frontier == frontier &&
-						mark.botVersion == b.Version &&
-						(mark.nextWake.IsZero() || now.Before(mark.nextWake)) {
-						recordWake(mark.nextWake)
-						continue
-					}
-				}
-				r, e := h.runtime()
-				if e != nil {
-					allClean = false
-					continue
-				}
-				if tickErr := r.Routines.TickRoutines(ctx, b.Key); tickErr != nil {
-					delete(idleMarks, b.Key)
-					allClean = false
-					continue
-				}
-				if !hasMainQueued && hasFrontier {
-					if after, afterErr := featurestore.RosterFrontier(ctx, db, h.o.MachineID); afterErr == nil && after == frontier {
-						idleMarks[b.Key] = routineIdleMark{frontier: frontier, botVersion: b.Version, nextWake: nextWake}
-					} else {
-						delete(idleMarks, b.Key)
-						allClean = false
-					}
-				} else {
-					delete(idleMarks, b.Key)
-					allClean = false
-				}
-			}
-			for key := range idleMarks {
-				if _, ok := seenBots[key]; !ok {
-					delete(idleMarks, key)
-				}
-			}
-			if allClean {
-				if afterSweep, afterErr := featurestore.RosterFrontier(ctx, db, h.o.MachineID); afterErr == nil && afterSweep == frontier {
-					sweep = routineSweepCache{valid: true, frontier: frontier, nextWake: earliestWake, bots: bots}
-				} else {
-					sweep.valid = false
-				}
-			} else {
-				sweep.valid = false
-			}
+			_ = runner.step(ctx, now, watchCommands)
 		}
 	}
+}
+
+func (r *routineSweepRunner) step(ctx context.Context, now time.Time, watchCommands bool) bool {
+	frontier, frontierErr := featurestore.RosterFrontier(ctx, r.db, r.machineID)
+	hasFrontier := frontierErr == nil
+	if routineSweepReusable(r.sweep, frontier, hasFrontier, now) {
+		if watchCommands {
+			_ = r.refreshCommands(ctx, r.sweep.bots)
+		}
+		return false
+	}
+	seenBots := map[pa.BotKey]struct{}{}
+	var allBots []pa.Bot
+	var earliestWake time.Time
+	recordWake := func(at time.Time) {
+		if !at.IsZero() && (earliestWake.IsZero() || at.Before(earliestWake)) {
+			earliestWake = at
+		}
+	}
+	allClean := hasFrontier
+	afterMachine, afterBot := "", ""
+	for {
+		bots, hasMore, err := featurestore.ListBotHeads(ctx, r.db, r.machineID, afterMachine, afterBot, pa.MaxPageRows)
+		if err != nil {
+			allClean = false
+			break
+		}
+		if watchCommands {
+			_ = r.refreshCommands(ctx, bots)
+		}
+		allBots = append(allBots, bots...)
+		for _, b := range bots {
+			seenBots[b.Key] = struct{}{}
+			defs, runs, e := r.store.Routines(ctx, b.Key)
+			if e != nil {
+				allClean = false
+				continue
+			}
+			needed, hasMainQueued, nextWake := routineTickNeed(defs, runs, now)
+			recordWake(nextWake)
+			if !needed {
+				delete(r.idleMarks, b.Key)
+				continue
+			}
+			if !hasMainQueued && hasFrontier {
+				if mark, ok := r.idleMarks[b.Key]; ok &&
+					mark.frontier == frontier &&
+					mark.botVersion == b.Version &&
+					(mark.nextWake.IsZero() || now.Before(mark.nextWake)) {
+					recordWake(mark.nextWake)
+					continue
+				}
+			}
+			eng, e := r.runtime()
+			if e != nil {
+				allClean = false
+				continue
+			}
+			if tickErr := eng.Routines.TickRoutines(ctx, b.Key); tickErr != nil {
+				delete(r.idleMarks, b.Key)
+				allClean = false
+				continue
+			}
+			if !hasMainQueued && hasFrontier {
+				if after, afterErr := featurestore.RosterFrontier(ctx, r.db, r.machineID); afterErr == nil && after == frontier {
+					r.idleMarks[b.Key] = routineIdleMark{frontier: frontier, botVersion: b.Version, nextWake: nextWake}
+				} else {
+					delete(r.idleMarks, b.Key)
+					allClean = false
+				}
+			} else {
+				delete(r.idleMarks, b.Key)
+				allClean = false
+			}
+		}
+		if !hasMore || len(bots) == 0 {
+			break
+		}
+		last := bots[len(bots)-1].Key
+		afterMachine, afterBot = last.MachineID, last.BotID
+	}
+	for key := range r.idleMarks {
+		if _, ok := seenBots[key]; !ok {
+			delete(r.idleMarks, key)
+		}
+	}
+	if allClean {
+		if afterSweep, afterErr := featurestore.RosterFrontier(ctx, r.db, r.machineID); afterErr == nil && afterSweep == frontier {
+			r.sweep = routineSweepCache{valid: true, frontier: frontier, nextWake: earliestWake, bots: allBots}
+			return true
+		}
+	}
+	r.sweep.valid = false
+	return true
 }
 
 func routineTickNeed(defs []pa.Routine, runs []pa.RoutineRun, now time.Time) (needed, hasMainQueued bool, nextWake time.Time) {

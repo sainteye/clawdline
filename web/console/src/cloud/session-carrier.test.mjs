@@ -624,20 +624,33 @@ test("stop and retire cancel status recoveries and close carriers without trigge
   assert.equal(relayFallbackCalls, 0)
 })
 
-test("a pairing refusal on an unopened carrier stops later carrier attempts for that machine", async () => {
+test("a pairing refusal on an unopened carrier stops later carrier attempts until pairing is restored", async () => {
   const carrier = openCarrier()
   carrier.open = false
   let offers = 0
+  let cleared = 0
+  carrier.clearPairingRefusal = () => { cleared++ }
   carrier.ensure = async () => {
     offers++
     for (const listener of [...carrier.down]) listener("machine_pairing_required")
     return false
   }
   const client = carrierClient(carrier)
+  Object.assign(client, {
+    machinePairings: new Map(), pairingAbsent: new Set(), pairingIncomplete: new Set(),
+    pairingSeen: new Set(), pairingLookups: new Map(),
+    _machinePairing: async () => ({ machineID: "m", keyID: "mk" }),
+  })
   const first = client._carrierFor("m")
   assert.equal(first, carrier)
   assert.equal(await first.ensure(), false)
   assert.equal(offers, 1)
   assert.equal(client.carrierPairingRefusals?.has("m"), true)
   assert.equal(client._carrierFor("m"), null)
+
+  // Completing pairing on the same page clears the refusal and carrier retry backoff.
+  await client.restoreMachinePairing("m")
+  assert.equal(client.carrierPairingRefusals?.has("m"), false)
+  assert.equal(cleared, 1)
+  assert.equal(client._carrierFor("m"), carrier)
 })

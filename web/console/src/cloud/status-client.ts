@@ -338,6 +338,11 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
 
   _carrierDown(machine: string, code: string): void { carrierDown(this, machine, code) }
 
+  _clearCarrierPairingRefusal(machine: string): void {
+    if (!this.carrierPairingRefusals?.delete(machine)) return
+    try { this.directCarriers?.for(machine)?.clearPairingRefusal?.() } catch { /* ignore */ }
+  }
+
   override _machineImplements(machine: string, type: string, options?: Record<string, unknown>): string {
     if (type === CARRIER_WORD) return this.carrierSupported(machine) ? "yes" : "no"
     const live = this.orchestratorSnapshots?.get(machine)?.machine as { commands?: unknown } | undefined
@@ -359,6 +364,7 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
     }
     try {
       await this._machinePairing(machine)
+      this._clearCarrierPairingRefusal(machine)
     } catch (error) {
       const held = this.machinePairings.get(machine)
       const masterExtractable = held?.masterKey && typeof held.masterKey === "object" && "extractable" in held.masterKey
