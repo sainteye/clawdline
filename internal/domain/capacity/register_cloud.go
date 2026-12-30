@@ -362,16 +362,26 @@ func cloudBounds() []Entry {
 			EvictedBy: Daemon,
 		},
 		{
-			// A roster read this machine made stands behind an answer for
-			// this many seconds. The next terminal operation or Session
-			// content read waits for one bounded refresh or is refused; one
-			// read serves both lanes, and a revocation takes effect at most
-			// this long after the account records it. The ordinary Cloud
-			// command path keeps the 60 s adaptercloud.RosterRefresh.
+			// A roster read this machine made stands behind a terminal
+			// operation or direct-carrier/unmarked content read for this many
+			// seconds. Local revocations are still refused immediately without
+			// consulting the roster; account-side revocations take effect at
+			// most this long after the account records them.
 			Name: CloudTerminalRosterRefresh, Class: Cache, Unit: Seconds,
-			Limit: 2, AtLimit: Expire,
+			Limit: 15, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/cloud.CloudTerminalRosterRefreshLimit"},
+		},
+		{
+			// A roster read this machine made stands behind a relay-delivered
+			// content read for this many seconds. The Cloud relay already
+			// enforces durable account revocation on that rail, and local
+			// revocations are still refused immediately before checking the
+			// roster.
+			Name: CloudRelayRosterRefresh, Class: Cache, Unit: Seconds,
+			Limit: 30, AtLimit: Expire,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/cloud.CloudRelayRosterRefreshLimit"},
 		},
 		{
 			// A terminal roster request past this deadline fails closed.

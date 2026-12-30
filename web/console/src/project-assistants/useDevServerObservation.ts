@@ -16,6 +16,8 @@ export interface DevServerObservation {
   refresh:()=>void
   mutate:(write:(signal:AbortSignal)=>Promise<unknown>)=>boolean
 }
+const DEV_SERVER_PULSE_COOLDOWN_MS = 10_000
+
 interface Held {source:SourceClient;scope:string;store:ServerObservation;active:boolean}
 function visible(){return typeof document==="undefined"||document.visibilityState!=="hidden"}
 function activate(held:Held,active:boolean){
@@ -38,6 +40,7 @@ export function useDevServerObservation({source,bot,enabled,active=true,pulse}:{
       current:()=>source.current?.()===true,
       writable:()=>writable.current,
       changed:value=>{if(held.current?.store===store)setReading({source,scope,value})},
+      minPulseIntervalMs:DEV_SERVER_PULSE_COOLDOWN_MS,
     })
     const owner:Held={source,scope,store,active:false};held.current=owner
     // The following effect performs the first pulse, once. A StrictMode

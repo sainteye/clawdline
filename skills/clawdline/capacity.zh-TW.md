@@ -455,6 +455,7 @@
 | `cloud.rekey_lifetime` | 120 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `cloud.rekey_pending` | 8 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `cloud.relay_queue` | 64 | `rows` | `refuse` | `diagnostics, notice, cloud_status, log, sender` | — |
+| `cloud.relay_roster_refresh_seconds` | 30 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `cloud.reload_stop_seconds` | 15 | `seconds` | `refuse` | `diagnostics, sender, log` | — |
 | `cloud.roster_short_read_attempts` | 2 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `cloud.service_monitor_active_requests` | 512 | `rows` | `refuse` | `diagnostics` | — |
@@ -525,7 +526,7 @@
 | `cloud.terminal_request_bytes` | 6295552 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `cloud.terminal_revocation_retire_seconds` | 3 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `cloud.terminal_roster_deadline_seconds` | 2 | `seconds` | `expire` | `diagnostics, sender` | — |
-| `cloud.terminal_roster_refresh_seconds` | 2 | `seconds` | `expire` | `diagnostics, sender` | — |
+| `cloud.terminal_roster_refresh_seconds` | 15 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `cloud.terminal_roster_retry_seconds` | 1 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `cloud.terminal_sweep_seconds` | 1 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `cloud.terminal_unconfirmed_seconds` | 15 | `seconds` | `expire` | `diagnostics, sender` | — |

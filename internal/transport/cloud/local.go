@@ -99,6 +99,20 @@ func ViaCloud(ctx context.Context) bool {
 	return via
 }
 
+type viaCloudRelayKey struct{}
+
+func withCloudRelay(ctx context.Context) context.Context {
+	return context.WithValue(ctx, viaCloudRelayKey{}, true)
+}
+
+// viaCloudRelay reports whether ctx came from a non-direct Cloud relay request,
+// where the relay already enforces durable account revocation. Direct-carrier
+// and unmarked contexts fail closed to the tighter direct/terminal roster bound.
+func viaCloudRelay(ctx context.Context) bool {
+	via, _ := ctx.Value(viaCloudRelayKey{}).(bool)
+	return via
+}
+
 type cloudViewerKey struct{}
 
 func withCloudViewer(ctx context.Context, viewer string) context.Context {

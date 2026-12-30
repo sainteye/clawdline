@@ -128,7 +128,8 @@ type Link struct {
 }
 
 const (
-	CloudTerminalRosterRefreshLimit      = 2
+	CloudTerminalRosterRefreshLimit      = 15
+	CloudRelayRosterRefreshLimit         = 30
 	CloudTerminalRosterDeadlineLimit     = 2
 	CloudTerminalRosterRetrySecondsLimit = 1
 )
@@ -238,6 +239,13 @@ func (l *Link) accessPolicy() accessPolicy {
 		},
 		rosterFresh: func() error {
 			return l.rosterReads.read(l.opts.Now, l.roster.Refresh, l.logf)
+		},
+		rosterFreshFor: func(ctx context.Context) error {
+			maxAge := CloudTerminalRosterRefreshLimit * time.Second
+			if viaCloudRelay(ctx) {
+				maxAge = CloudRelayRosterRefreshLimit * time.Second
+			}
+			return l.rosterReads.readWithin(l.opts.Now, maxAge, l.roster.Refresh, l.logf)
 		},
 		logf: l.logf,
 	}

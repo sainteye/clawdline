@@ -132,6 +132,7 @@ func (s *Service) cloudPeerIngressMeasure() capacity.Reading {
 
 var cloudTerminalCapacityRows = []string{
 	capacity.CloudTerminalRosterRefresh,
+	capacity.CloudRelayRosterRefresh,
 	capacity.CloudTerminalRosterDeadline,
 	capacity.CloudRosterShortReadAttempts,
 	capacity.CloudTerminalRosterRetry,

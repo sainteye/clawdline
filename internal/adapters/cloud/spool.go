@@ -372,6 +372,7 @@ type Spool struct {
 	nextSeq uint64
 	fence   SequenceFence
 	now     func() time.Time
+	wake    chan struct{}
 	// tally is what the spool did at its limits and with the rows it burned,
 	// since this process began (limits N22): a refusal used to reach only the
 	// log line of whoever called Publish, and a burn nothing at all.
@@ -413,13 +414,12 @@ type SequenceFence interface {
 	Ceiling() (uint64, error)
 }
 
-// NewSpool returns an empty spool. A nil fence means sequences are not durable,
-// which is right for a test and wrong for a machine that reconnects.
+// NewSpool returns an empty spool.
 func NewSpool(limits SpoolLimits, fence SequenceFence, now func() time.Time) (*Spool, error) {
 	if now == nil {
 		now = time.Now
 	}
-	s := &Spool{limits: limits, rows: map[uint64]*SpoolRow{}, fence: fence, now: now}
+	s := &Spool{limits: limits, rows: map[uint64]*SpoolRow{}, fence: fence, now: now, wake: make(chan struct{}, 1)}
 	if fence != nil {
 		ceiling, err := fence.Ceiling()
 		if err != nil {
@@ -680,6 +680,7 @@ func (s *Spool) RetireKeys(keep func(keyID string) bool) []uint64 {
 	}
 	if len(retired) > 0 {
 		s.tally.lastAt = now
+		s.signalWake()
 	}
 	return retired
 }
@@ -721,16 +722,13 @@ func (s *Spool) SealCorrelated(seq uint64, sealed []byte, sealedAt time.Time, co
 		// The reservation charged the logical answer. Its sealed form can
 		// exceed the window even with no other frames in flight.
 		now := s.now()
-		row.State = SpoolBurned
-		row.BurnReason = BurnFrameTooLarge
-		row.Tombstoned = now
+		row.State, row.BurnReason, row.Tombstoned = SpoolBurned, BurnFrameTooLarge, now
 		s.refusedLocked(now)
+		s.signalWake()
 		return fmt.Errorf("%w: %d bytes exceeds %d", cloud.ErrSendWindowTooSmall, len(sealed), s.limits.OutboundWindowByteCap)
 	}
-	row.Sealed = sealed
-	row.SealedAt = sealedAt
-	row.Correlation = correlation
-	row.State = SpoolReady
+	row.Sealed, row.SealedAt, row.Correlation, row.State = sealed, sealedAt, correlation, SpoolReady
+	s.signalWake()
 	return nil
 }
 
@@ -880,9 +878,11 @@ func (s *Spool) Settle(seq uint64, fullChannel string, kind SettleKind) (SettleR
 	row.Tombstoned = s.now()
 	if kind == SettlePeerError || kind == SettleRateLimited {
 		row.State = SpoolRejected
+		s.signalWake()
 		return SettleResultRejected, nil
 	}
 	row.State = SpoolAcked
+	s.signalWake()
 	return SettleResultAcked, nil
 }
 

@@ -85,3 +85,33 @@ test("read-only authority never invokes the mutation callback",async()=>{
   let writes=0;assert.equal(f.watch.mutate(async()=>{writes++}),false);assert.equal(writes,0);assert.equal(f.watch.snapshot().fresh,true)
   f.watch.close()
 })
+test("automatic chat pulses obey minPulseIntervalMs while refresh, mutate, and reactivation run immediately",async()=>{
+  const reads:{reply:ReturnType<typeof deferred<readonly W.ProjectAssistantDevServer[]>>;signal:AbortSignal}[]=[]
+  let clock=10_000
+  const watch=new ServerObservation({
+    current:()=>true,
+    writable:()=>true,
+    changed:()=>{},
+    minPulseIntervalMs:10_000,
+    now:()=>clock,
+    read:signal=>{const reply=deferred<readonly W.ProjectAssistantDevServer[]>();reads.push({reply,signal});return reply.promise},
+  })
+  watch.pulse()
+  assert.equal(reads.length,1)
+  reads[0].reply.resolve([row("a")]);await tick()
+  clock+=4_000
+  watch.pulse()
+  assert.equal(reads.length,1,"pulse inside cooldown window should be skipped")
+  watch.refresh()
+  assert.equal(reads.length,2,"explicit refresh bypasses cooldown")
+  reads[1].reply.resolve([row("b")]);await tick()
+  clock+=10_000
+  watch.pulse()
+  assert.equal(reads.length,3,"pulse after cooldown window runs again")
+  reads[2].reply.resolve([row("c")]);await tick()
+  clock+=1_000
+  watch.setActive(false);watch.setActive(true)
+  assert.equal(reads.length,4,"reactivating a stale observation reads immediately")
+  reads[3].reply.resolve([row("d")]);await tick()
+  watch.close()
+})

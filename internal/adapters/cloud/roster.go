@@ -78,11 +78,12 @@ type Roster struct {
 	client     *http.Client
 	now        func() time.Time
 
-	mu        sync.Mutex
-	keys      map[string]ed25519.PublicKey
-	devices   []RosterDevice
-	fetchedAt time.Time
-	lastErr   error
+	mu           sync.Mutex
+	keys         map[string]ed25519.PublicKey
+	devices      []RosterDevice
+	fetchedAt    time.Time
+	lastErr      error
+	bgRefreshing bool
 }
 
 // NewRoster builds a roster that reads `apiBase` with `credential`.
@@ -109,13 +110,36 @@ var ErrRosterUnreadable = errors.New("the account's device roster could not be r
 // It never blocks on the network while holding a verdict: a refresh that fails
 // leaves the previous answer standing, because a viewer that was admitted a
 // second ago should not stop being admitted because the control plane hiccuped.
+// When a cached roster already admits sender, a stale refresh runs in the
+// background so the single WebSocket receive loop does not stall incoming ACKs.
 func (r *Roster) PublicKeyFor(sender string) (ed25519.PublicKey, bool) {
 	r.mu.Lock()
-	stale := r.fetchedAt.IsZero() || r.now().Sub(r.fetchedAt) > RosterRefresh
+	hasCache := !r.fetchedAt.IsZero()
+	stale := !hasCache || r.now().Sub(r.fetchedAt) > RosterRefresh
 	if !stale {
 		key, ok := r.keys[sender]
 		r.mu.Unlock()
 		return key, ok
+	}
+	if hasCache {
+		if key, ok := r.keys[sender]; ok {
+			startBG := !r.bgRefreshing
+			if startBG {
+				r.bgRefreshing = true
+			}
+			r.mu.Unlock()
+			if startBG {
+				go func() {
+					defer func() {
+						r.mu.Lock()
+						r.bgRefreshing = false
+						r.mu.Unlock()
+					}()
+					_ = r.Refresh(context.Background())
+				}()
+			}
+			return key, true
+		}
 	}
 	r.mu.Unlock()
 

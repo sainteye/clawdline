@@ -581,6 +581,7 @@ const (
 	// One report a page sends with "Send to Mac" (`POST /v1/diagnostics/report`).
 	DiagnosticsReportBytes            = "diagnostics.report_bytes"
 	CloudTerminalRosterRefresh        = "cloud.terminal_roster_refresh_seconds"
+	CloudRelayRosterRefresh           = "cloud.relay_roster_refresh_seconds"
 	CloudTerminalRosterDeadline       = "cloud.terminal_roster_deadline_seconds"
 	CloudTerminalRosterRetry          = "cloud.terminal_roster_retry_seconds"
 	CloudLineOpenRetryFirst           = "cloud.line_open_retry_first_seconds"

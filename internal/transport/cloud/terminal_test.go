@@ -219,7 +219,7 @@ func TestTerminalRosterReadIsDatedFromItsStart(t *testing.T) {
 		t.Fatal("first read failed")
 	}
 	mu.Lock()
-	now = now.Add(600 * time.Millisecond)
+	now = now.Add(CloudTerminalRosterRefreshLimit*time.Second - 1400*time.Millisecond)
 	mu.Unlock()
 	_ = l.rosterReads.read(l.opts.Now, l.roster.Refresh, l.logf)
 	if reads.Load() != 2 {

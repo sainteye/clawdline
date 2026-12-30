@@ -22,7 +22,18 @@ type accessPolicy struct {
 	roster           cloudport.Roster
 	authenticatedKey func(device string) ed25519.PublicKey
 	rosterFresh      func() error
+	rosterFreshFor   func(ctx context.Context) error
 	logf             func(format string, args ...any)
+}
+
+func (p accessPolicy) checkRosterFresh(ctx context.Context) error {
+	if p.rosterFreshFor != nil {
+		return p.rosterFreshFor(ctx)
+	}
+	if p.rosterFresh == nil {
+		return errRosterReadWait
+	}
+	return p.rosterFresh()
 }
 
 func (p accessPolicy) log(format string, args ...any) {
@@ -297,13 +308,21 @@ func (p accessPolicy) authority(_ context.Context, sender string, verifiedKey ed
 // a viewer can lose its key, pairing, or read_transcript cap while a local
 // transcript route is running, so the bridge checks before and after the read.
 //
-// It uses rosterFresh (2 s singleflight freshness) instead of an unconditional
-// GET /v1/devices per read — measured 2026-10-11 at 570 ms out of a 580 ms
-// direct-carrier read, and the 2 s revocation bound was explicitly chosen to
-// match the terminal lane.
+// A local revocation is refused immediately without touching the account API.
+// For account-side freshness it uses singleflight rosterCache: 30 s for reads
+// delivered over the Cloud relay (where the relay enforces durable revocation)
+// and 15 s for direct-carrier or unmarked reads, matching the terminal lane.
 func (p accessPolicy) transcriptAuthority(ctx context.Context, sender string, verifiedKey ed25519.PublicKey) cloudops.Authority {
 	a := cloudops.Authority{ClockReady: true}
-	if p.roster == nil || p.rosterFresh == nil || p.rosterFresh() != nil {
+	if p.pinned != nil {
+		if refused, err := p.pinned.Refused(sender); err != nil || refused {
+			if p.roster != nil {
+				a.RosterReadable, _ = p.roster.Readable()
+			}
+			return a
+		}
+	}
+	if p.roster == nil || (p.rosterFreshFor == nil && p.rosterFresh == nil) || p.checkRosterFresh(ctx) != nil {
 		return a // A roster this machine could not read cannot authorize old content.
 	}
 	a = p.authority(ctx, sender, verifiedKey, false)
@@ -434,11 +453,23 @@ func (c *rosterCache) read(
 	refresh func(context.Context) error,
 	logf func(string, ...any),
 ) error {
+	return c.readWithin(nowFn, CloudTerminalRosterRefreshLimit*time.Second, refresh, logf)
+}
+
+func (c *rosterCache) readWithin(
+	nowFn func() time.Time,
+	maxAge time.Duration,
+	refresh func(context.Context) error,
+	logf func(string, ...any),
+) error {
+	if maxAge <= 0 {
+		maxAge = CloudTerminalRosterRefreshLimit * time.Second
+	}
 	now := nowFn()
 	c.mu.Lock()
 	if !c.readAt.IsZero() {
 		age := now.Sub(c.readAt)
-		if c.readErr == nil && age < CloudTerminalRosterRefreshLimit*time.Second {
+		if c.readErr == nil && age < maxAge {
 			c.mu.Unlock()
 			return nil
 		}
@@ -459,7 +490,7 @@ func (c *rosterCache) read(
 		if c.readErr != nil {
 			return c.readErr
 		}
-		if nowFn().Sub(c.readAt) >= CloudTerminalRosterRefreshLimit*time.Second {
+		if nowFn().Sub(c.readAt) >= maxAge {
 			return errRosterReadWait
 		}
 		return nil

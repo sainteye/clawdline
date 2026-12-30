@@ -404,6 +404,39 @@ func TestAPublishErrorSettlesTheRow(t *testing.T) {
 	}
 }
 
+// Sealing a row wakes the drain loop immediately rather than waiting for the
+// 100 ms fallback ticker, and settling an ACK wakes the next row behind a full
+// outbound window.
+func TestSpoolSealAndSettleWakeDrainImmediately(t *testing.T) {
+	t.Parallel()
+	line := newTestLine(t)
+	line.run(t)
+
+	// Seal several sequential frames and verify every round trip settles well
+	// below the 100 ms fallback ticker cadence.
+	for seq := uint64(0); seq < 10; seq++ {
+		sealed := line.seal(t, "t/mac_test/__clawdline_machine__", domain.ClassStream, seq)
+		started := time.Now()
+		if err := line.spool.Seal(seq, sealed, time.Now()); err != nil {
+			t.Fatalf("seal seq=%d: %v", seq, err)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if row, ok := line.spool.Row(seq); ok && row.State == SpoolAcked {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		row, ok := line.spool.Row(seq)
+		if !ok || row.State != SpoolAcked {
+			t.Fatalf("seq=%d did not settle as acked", seq)
+		}
+		if seq >= 2 && time.Since(started) >= 90*time.Millisecond {
+			t.Fatalf("seq=%d took %v (expected event-driven wake well below 100 ms ticker)", seq, time.Since(started))
+		}
+	}
+}
+
 // seal reserves and seals one envelope on the spool, and answers its bytes.
 func (l *testLine) seal(t *testing.T, channel string, class domain.Class, wantSeq uint64) []byte {
 	t.Helper()

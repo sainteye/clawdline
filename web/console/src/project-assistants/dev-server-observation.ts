@@ -17,6 +17,9 @@ interface Options {
   current:()=>boolean
   writable:()=>boolean
   changed:(value:ServerObservationState)=>void
+  /** Minimum interval between automatic chat-pulse reads; 0 disables throttling. */
+  minPulseIntervalMs?:number
+  now?:()=>number
 }
 
 /** One owner, one request, one coalesced read demand. No timer or write replay. */
@@ -27,6 +30,7 @@ export class ServerObservation {
   private blocked=false
   private active=true
   private closed=false
+  private lastReadAt=-Infinity
   private options:Options
   constructor(options:Options){this.options=options}
   snapshot():ServerObservationState{return this.state}
@@ -47,6 +51,11 @@ export class ServerObservation {
   /** A pulse comes from the existing visible-chat refresh, not a new clock. */
   pulse(){
     if(!this.authority()||!this.active||this.blocked)return
+    const minInterval=this.options.minPulseIntervalMs??0
+    if(minInterval>0&&this.state.fresh&&!this.flight){
+      const now=(this.options.now??Date.now)()
+      if(now-this.lastReadAt<minInterval)return
+    }
     this.demand=true;this.read()
   }
   /** Explicit inspection can recover a failed read or an uncertain mutation. */
@@ -75,6 +84,7 @@ export class ServerObservation {
         const rows=await this.options.read(flight.control.signal)
         if(!this.current(flight))return
         if(!Array.isArray(rows))throw {error:{code:"pa_invalid"}}
+        this.lastReadAt=(this.options.now??Date.now)()
         this.publish({rows,fresh:true,inspect:false,error:""})
       }catch(error){
         if(!this.current(flight))return

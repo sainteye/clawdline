@@ -1867,6 +1867,8 @@
   "capacityRow.cloud.rekey_pending.what": "At most eight signed raw key exchanges may be running on this machine.",
   "capacityRow.cloud.relay_queue.full": "A new request is turned away with a machine-busy, try-again answer; requests already in line are still handled. You may need to tap again after a moment.",
   "capacityRow.cloud.relay_queue.what": "How many requests from the phone or Cloud page may wait to be handled on this machine at once, so a burst cannot pile up unbounded work while the machine is slow.",
+  "capacityRow.cloud.relay_roster_refresh_seconds.full": "When the check is older, the next relay content read waits for a fresh check or is turned away as busy and retried. You may notice a brief pause; nothing for you to do.",
+  "capacityRow.cloud.relay_roster_refresh_seconds.what": "How long a check of your Cloud account's device list is trusted for Session and Bot content reads that arrive through the Cloud relay, where the relay already enforces account revocations. A device revoked on this machine is still refused immediately.",
   "capacityRow.cloud.reload_stop_seconds.full": "If the old connection has not stopped by then, the new one is not started and the change reports an error. Try again; if it keeps failing, restart Clawdline.",
   "capacityRow.cloud.reload_stop_seconds.what": "How long Clawdline waits for its old Cloud connection to shut down when you change Cloud settings, so two connections never run at once.",
   "capacityRow.cloud.roster_short_read_attempts.full": "If every try fails, terminal and Session content access from Cloud stays closed until a later check succeeds; nothing is revoked. If it keeps happening, check this machine's network.",

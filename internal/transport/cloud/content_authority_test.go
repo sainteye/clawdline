@@ -143,3 +143,84 @@ func TestASessionReadInsideTheRosterWindowCostsNoDeviceRead(t *testing.T) {
 		t.Fatalf("a read past the window made %d device reads in all, want two", after)
 	}
 }
+
+func TestRelayAndDirectRosterWindowsShareCacheAndLocalRevocationIsImmediate(t *testing.T) {
+	public, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := adaptercloud.RosterDevice{ID: "viewer", PublicKey: base64.StdEncoding.EncodeToString(public), Caps: []string{"read_transcript"}}
+	var mu sync.Mutex
+	now := time.Unix(5000, 0)
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	reads := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		reads++
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"devices": []adaptercloud.RosterDevice{row}})
+	}))
+	defer server.Close()
+
+	pins := &fakePinnedStore{keys: map[string]ed25519.PublicKey{"viewer": public}}
+	l := &Link{
+		opts:   LinkOptions{Now: clock},
+		pinned: pins,
+		roster: wrapTestRoster(adaptercloud.NewRoster(server.URL, "credential", clock)),
+	}
+	relayCtx := withCloudRelay(context.Background())
+
+	// Initial relay read populates the shared cache (1 fetch).
+	if a := l.accessPolicy().transcriptAuthority(relayCtx, "viewer", public); !a.AllowsContentRead() {
+		t.Fatalf("initial relay read denied: %+v", a)
+	}
+	// At +20 s, relay read (30 s window) still hits cache with no fetch.
+	advance(20 * time.Second)
+	if a := l.accessPolicy().transcriptAuthority(relayCtx, "viewer", public); !a.AllowsContentRead() {
+		t.Fatalf("relay read at 20 s denied: %+v", a)
+	}
+	mu.Lock()
+	afterRelay20s := reads
+	mu.Unlock()
+	if afterRelay20s != 1 {
+		t.Fatalf("relay read at 20 s made %d fetches, want 1", afterRelay20s)
+	}
+
+	// At the same instant (+20 s), a direct/unmarked read (15 s window) must refresh (2 fetches).
+	if a := l.accessPolicy().transcriptAuthority(context.Background(), "viewer", public); !a.AllowsContentRead() {
+		t.Fatalf("direct read at 20 s denied: %+v", a)
+	}
+	mu.Lock()
+	afterDirect20s := reads
+	mu.Unlock()
+	if afterDirect20s != 2 {
+		t.Fatalf("direct read at 20 s made %d fetches, want 2", afterDirect20s)
+	}
+
+	// At +30 s past that refresh, relay read must also refresh (3 fetches).
+	advance(CloudRelayRosterRefreshLimit * time.Second)
+	if a := l.accessPolicy().transcriptAuthority(relayCtx, "viewer", public); !a.AllowsContentRead() {
+		t.Fatalf("relay read at 30 s denied: %+v", a)
+	}
+	mu.Lock()
+	afterRelay30s := reads
+	mu.Unlock()
+	if afterRelay30s != 3 {
+		t.Fatalf("relay read at 30 s made %d fetches, want 3", afterRelay30s)
+	}
+
+	// Local revocation refuses immediately (0 ms) even past the roster window,
+	// without making another account-API fetch.
+	advance(CloudRelayRosterRefreshLimit * time.Second)
+	pins.refused = map[string]bool{"viewer": true}
+	if a := l.accessPolicy().transcriptAuthority(relayCtx, "viewer", public); a.AllowsContentRead() {
+		t.Fatalf("locally revoked viewer was admitted: %+v", a)
+	}
+	mu.Lock()
+	afterLocalRevoke := reads
+	mu.Unlock()
+	if afterLocalRevoke != 3 {
+		t.Fatalf("local revocation triggered roster fetch (%d, want 3)", afterLocalRevoke)
+	}
+}

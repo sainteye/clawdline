@@ -90,7 +90,7 @@ func (m *terminalManager) capacity(name string, ingress, listIngress, refusals i
 		r.Used = int64(refusals)
 	case capacity.CloudTerminalDirectICERecovery:
 		r.Note = "per-peer ICE timeout; elapsed recovery time is not reported"
-	case capacity.CloudTerminalRosterRefresh, capacity.CloudTerminalRosterDeadline, capacity.CloudRosterShortReadAttempts,
+	case capacity.CloudTerminalRosterRefresh, capacity.CloudRelayRosterRefresh, capacity.CloudTerminalRosterDeadline, capacity.CloudRosterShortReadAttempts,
 		capacity.CloudTerminalRequestBytes, capacity.CloudTerminalKeySeconds, capacity.CloudTerminalRevocationRetire,
 		capacity.CloudTerminalFrameHeartbeat, capacity.CloudTerminalUnconfirmed,
 		capacity.CloudTerminalHistoryReceipt, capacity.CloudTerminalHistoryLine, capacity.CloudTerminalHistoryCapture,

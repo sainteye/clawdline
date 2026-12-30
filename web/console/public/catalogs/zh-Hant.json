@@ -1867,6 +1867,8 @@
   "capacityRow.cloud.rekey_pending.what": "這台機器最多同時處理八筆已簽署的原始換鑰請求。",
   "capacityRow.cloud.relay_queue.full": "新的請求會收到「機器忙碌，請稍後再試」；已經排進去的照樣處理。你可能要等一下再按一次。",
   "capacityRow.cloud.relay_queue.what": "從手機或 Cloud 網頁來的請求，最多能同時排幾個等這台機器處理，免得機器變慢時請求無限堆積。",
+  "capacityRow.cloud.relay_roster_refresh_seconds.full": "確認過期後，下一筆經由中繼的內容讀取會等一次新的確認，或因忙碌被退回再重試。你可能會覺得稍微停頓，不用做任何事。",
+  "capacityRow.cloud.relay_roster_refresh_seconds.what": "透過 Cloud 中繼送達的 Session 與 Bot 內容讀取，可以沿用多久帳號裝置清單的確認（中繼本身已即時強制帳號撤銷；在這台機器本機撤銷的裝置仍會立即拒絕）。",
   "capacityRow.cloud.reload_stop_seconds.full": "時間到舊連線還沒停，就不啟動新連線，那次變更會回報錯誤。請再試一次；一直失敗的話，重新啟動 Clawdline。",
   "capacityRow.cloud.reload_stop_seconds.what": "你更改 Cloud 設定時，Clawdline 最久等舊的 Cloud 連線關掉多久，免得同時跑兩條連線。",
   "capacityRow.cloud.roster_short_read_attempts.full": "全部失敗的話，透過 Cloud 的終端和對話內容存取會維持關閉，等之後確認成功才恢復；不會撤銷任何裝置。如果常常這樣，檢查這台機器的網路。",

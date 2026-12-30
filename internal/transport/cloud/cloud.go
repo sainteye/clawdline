@@ -127,6 +127,9 @@ func (s Service) Answer(ctx context.Context, request Inbound) (answer cloudops.A
 		ctx = botreadtrace.With(ctx, observation)
 		defer func() { s.logBotRead(observation, request, answer, publication) }()
 	}
+	if !request.Direct && request.Channel != "" {
+		ctx = withCloudRelay(ctx)
+	}
 	started := s.now()
 	command := replyCommand(request)
 	handled := botreadtrace.Measure(ctx, "bridge")

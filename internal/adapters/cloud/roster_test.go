@@ -178,3 +178,60 @@ func TestARosterWithNoCredentialAsksNobody(t *testing.T) {
 		t.Error("a roster with no credential still made a request")
 	}
 }
+
+func TestPublicKeyForRefreshesKnownSenderInBackgroundWithoutBlocking(t *testing.T) {
+	var requests atomic.Int32
+	bgStarted := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := requests.Add(1)
+		if n == 2 {
+			close(bgStarted)
+			<-release
+			_, _ = w.Write([]byte(`{"devices":[{"id":"web_live","public_key":"7VtRINFXV/rWD1nwMh0SXHbBpYo+hIrqpMHLVLFfd9A=","revoked_at":"2026-12-30T00:00:00Z"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"devices":[{"id":"web_live","public_key":"7VtRINFXV/rWD1nwMh0SXHbBpYo+hIrqpMHLVLFfd9A=","revoked_at":null}]}`))
+	}))
+	defer server.Close()
+
+	now := time.Unix(1000, 0)
+	roster := NewRoster(server.URL, "machine-credential", func() time.Time { return now })
+	if err := roster.Refresh(context.Background()); err != nil {
+		t.Fatalf("initial refresh: %v", err)
+	}
+
+	// Expire RosterRefresh so PublicKeyFor must refresh.
+	now = now.Add(RosterRefresh + time.Second)
+
+	started := time.Now()
+	if _, ok := roster.PublicKeyFor("web_live"); !ok {
+		t.Fatal("cached known sender should be admitted immediately while stale refresh runs in background")
+	}
+	if elapsed := time.Since(started); elapsed > 200*time.Millisecond {
+		t.Fatalf("PublicKeyFor blocked for %v while server was stalled", elapsed)
+	}
+	// A second lookup while the background refresh is still in flight must not start a duplicate fetch.
+	if _, ok := roster.PublicKeyFor("web_live"); !ok {
+		t.Fatal("second cached lookup failed")
+	}
+	select {
+	case <-bgStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background refresh did not start")
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("requests while in flight = %d, want 2", got)
+	}
+	close(release)
+
+	// Wait until the background refresh lands and revokes web_live in cache.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := roster.PublicKeyFor("web_live"); !ok {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("background refresh did not update cached roster")
+}
