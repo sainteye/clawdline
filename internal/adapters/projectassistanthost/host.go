@@ -435,11 +435,15 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (botsvc.AssistantCurr
 	if st == nil {
 		return botsvc.AssistantCurrent{}, failure(pa.Disabled, "feature")
 	}
-	x, err := st.Export(ctx, key)
+	db := h.o.Reader
+	if db == nil {
+		db = h.o.Database
+	}
+	cur, err := featurestore.LoadCurrentState(ctx, db, key)
 	if err != nil {
 		return botsvc.AssistantCurrent{}, err
 	}
-	b, c := x.Bot, x.Conversation
+	b, c := cur.Bot, cur.Conversation
 	resolved, err := h.o.Projects.Resolve(ctx, pa.ProjectSelection{MachineID: b.Project.MachineID, ProjectID: b.Project.ProjectID})
 	if err != nil {
 		return botsvc.AssistantCurrent{}, err
@@ -453,25 +457,15 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (botsvc.AssistantCurr
 	f := pa.Fence{Key: b.Key, Project: b.Project, ConversationID: c.ID, BindingID: c.BindingID, Generation: c.Generation}
 	out := botsvc.AssistantCurrent{Fence: f, Source: source, Feature: state, Project: resolved, BotName: b.Name, BotAppearance: b.Appearance, BotAgent: string(b.Agent)}
 	if c.BindingID != "" {
-		found := false
-		for _, binding := range x.Bindings {
-			if binding.Fence == f {
-				found = true
-				out.BindingRevoked = binding.Revoked
-				break
-			}
-		}
-		if !found {
+		if cur.Binding == nil || cur.Binding.Fence != f {
 			return out, failure(pa.StaleGeneration, "binding")
 		}
+		out.BindingRevoked = cur.Binding.Revoked
 	}
 	var active pa.Turn
-	for _, turn := range x.Turns {
-		if turn.ID == c.ActiveTurnID && turn.Fence == f && (turn.State == pa.TurnRunning || turn.State == pa.TurnWaitingPermission) {
-			out.ActiveTurnID = turn.ID
-			active = turn
-			break
-		}
+	if cur.ActiveTurn != nil && cur.ActiveTurn.ID == c.ActiveTurnID && cur.ActiveTurn.Fence == f && (cur.ActiveTurn.State == pa.TurnRunning || cur.ActiveTurn.State == pa.TurnWaitingPermission) {
+		out.ActiveTurnID = cur.ActiveTurn.ID
+		active = *cur.ActiveTurn
 	}
 	if out.ActiveTurnID != "" {
 		// A private thread worker dispatches for its owner's main chat on

@@ -92,6 +92,11 @@ func (s *Service) handleCarrierOffer(ctx context.Context, svc *terminals.Service
 		refuse(terminal.Refuse(terminal.CodeForbidden, "this device may not open a direct carrier to this machine"))
 		return
 	}
+	if hasContentEpoch, _ := s.host.UseContentKey(func(domaincloud.ContentKeyState) error { return nil }); hasContentEpoch && s.host.CarrierPairingRequired(viewer) {
+		s.logf("cloud: carrier offer refused: code=machine_pairing_required sender=%s", viewer)
+		s.publishCarrierAnswer(ctx, req.RequestID, nil, 403, "machine_pairing_required")
+		return
+	}
 	_, gen := s.currentRun()
 	previous, err := s.reserveDirectOffer(viewer, true, gen)
 	if err != nil {

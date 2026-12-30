@@ -22,6 +22,50 @@ func loadFactMember(ctx context.Context, r reader, key pa.BotKey, collection, me
 	return json.Unmarshal(data, v)
 }
 
+// CurrentState is the fixed-size head of a Bot plus only the current binding
+// and active turn, avoiding a full history decode on streaming authorization.
+type CurrentState struct {
+	Bot          pa.Bot
+	Conversation pa.Conversation
+	Binding      *pa.ExecutionBinding
+	ActiveTurn   *pa.Turn
+}
+
+// LoadCurrentState reads Bot, Conversation, the current Binding (when set),
+// and the ActiveTurn (when set) from a single read-only SQLite snapshot.
+func LoadCurrentState(ctx context.Context, db *sql.DB, key pa.BotKey) (CurrentState, error) {
+	if db == nil {
+		return CurrentState{}, failure(pa.Disabled, "feature")
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return CurrentState{}, err
+	}
+	defer tx.Rollback()
+	head, err := loadHead(ctx, tx, key)
+	if err != nil {
+		return CurrentState{}, err
+	}
+	out := CurrentState{Bot: head.Bot, Conversation: head.Conversation}
+	if head.Conversation.BindingID != "" {
+		var b pa.ExecutionBinding
+		if err := loadFactMember(ctx, tx, key, factBindings, head.Conversation.BindingID, &b); err == nil {
+			out.Binding = &b
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return CurrentState{}, err
+		}
+	}
+	if head.Conversation.ActiveTurnID != "" {
+		var turn pa.Turn
+		if err := loadFactMember(ctx, tx, key, factTurns, head.Conversation.ActiveTurnID, &turn); err == nil {
+			out.ActiveTurn = &turn
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return CurrentState{}, err
+		}
+	}
+	return out, nil
+}
+
 // ReadNativeContextFacts keeps optional chat status off the writer. Read the
 // live turn and its current binding from the same committed Bot version
 // without deserializing the Bot's full history.

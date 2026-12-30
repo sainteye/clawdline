@@ -610,3 +610,37 @@ func TestDirectPeerRefusesRetiredContentKeyAtSend(t *testing.T) {
 		t.Fatalf("retired frame reached carrier: %v", err)
 	}
 }
+
+func TestCarrierOfferRefusesUnpairedViewerBeforeOpeningPeer(t *testing.T) {
+	f := newDirectFixture(t)
+	t.Cleanup(f.s.closeAllDirectPeers)
+	epoch, err := domaincloud.NewKeyEpoch(domaincloud.ContentKeyState{Epoch: 1, KeyID: "ms-1", Key: f.master})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.contentEpoch = epoch
+	f.h.carrierPairingFn = func(string) bool { return true }
+
+	_, offer := newTestBrowser(t)
+	key, err := domaincloud.NewContentKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := carrierID(t)
+	body, _ := json.Marshal(map[string]string{"sdp": offer})
+	f.s.handleCarrierOffer(context.Background(), f.svc, f.p, terminalRequest{V: 1, Type: "terminal_request",
+		RequestID: testRequestID, Connection: connection, Operation: carrierOfferOperation,
+		KeyID: "rk-" + carrierID(t), Key: base64.StdEncoding.EncodeToString(key.Bytes()), Body: body})
+
+	answer := f.answerAt(t, 0)
+	if answer["read"] != "read:"+testRequestID || answer["status"] != float64(403) {
+		t.Fatalf("unexpected refusal answer: %v", answer)
+	}
+	errObj, _ := answer["error"].(map[string]any)
+	if errObj["code"] != "machine_pairing_required" {
+		t.Fatalf("unexpected refusal code: %v", answer)
+	}
+	if peer := f.s.direct.peer("viewer"); peer != nil {
+		t.Fatalf("unpaired viewer opened a direct peer before refusal: %+v", peer)
+	}
+}

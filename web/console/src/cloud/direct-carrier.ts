@@ -324,6 +324,11 @@ export class DirectCarrier implements SharedCarrier {
       // peers are full. Everything else is this network or this build: wait the longer bound.
       const code = (error as { code?: string })?.code ?? "carrier_failed"
       this.retryAt = Date.now() + (code === "terminal_busy" ? DIRECT_BUSY_RETRY_MS : DIRECT_RETRY_MS)
+      if (code === "machine_pairing_required") {
+        health.complete("aborted")
+        for (const listener of [...this.down]) listener(code)
+        return { kind: "no_answer", code }
+      }
       // "Not now" from the machine is not a failure of this network, so it is not counted.
       if (code === "terminal_busy") {
         health.complete("aborted")

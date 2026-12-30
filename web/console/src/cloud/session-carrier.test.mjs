@@ -623,3 +623,21 @@ test("stop and retire cancel status recoveries and close carriers without trigge
   assert.equal(carrier.closed, "carrier_client_stopped")
   assert.equal(relayFallbackCalls, 0)
 })
+
+test("a pairing refusal on an unopened carrier stops later carrier attempts for that machine", async () => {
+  const carrier = openCarrier()
+  carrier.open = false
+  let offers = 0
+  carrier.ensure = async () => {
+    offers++
+    for (const listener of [...carrier.down]) listener("machine_pairing_required")
+    return false
+  }
+  const client = carrierClient(carrier)
+  const first = client._carrierFor("m")
+  assert.equal(first, carrier)
+  assert.equal(await first.ensure(), false)
+  assert.equal(offers, 1)
+  assert.equal(client.carrierPairingRefusals?.has("m"), true)
+  assert.equal(client._carrierFor("m"), null)
+})

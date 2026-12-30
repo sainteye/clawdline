@@ -105,6 +105,16 @@ test("a machine that says not now is busy and is not counted against this networ
   assert.deepEqual(total(machine), { ok: 0, failed: 0 })
 })
 
+test("a machine that requires pairing aborts without counting a network failure and notifies down listeners", async () => {
+  const { machine, carrier } = carrierFor(fail("machine_pairing_required"))
+  const downCodes: string[] = []
+  carrier.whenDown((code) => downCodes.push(code))
+  assert.deepEqual(await carrier.tryNow(), { kind: "no_answer", code: "machine_pairing_required" })
+  assert.deepEqual(downCodes, ["machine_pairing_required"])
+  assert.equal(carrier.open, false)
+  assert.deepEqual(total(machine), { ok: 0, failed: 0 })
+})
+
 test("a machine that does not open carriers is unsupported, and nothing is offered to it", async () => {
   const { carrier, offers } = carrierFor((offer) => sealAnswer(offer, "v=0 answer"), false)
   assert.deepEqual(await carrier.tryNow(), { kind: "unsupported" })
