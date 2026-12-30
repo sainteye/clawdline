@@ -374,3 +374,65 @@ func TestLegacyScratchTreatsEmptyListsInSavedResultAsTheAcceptedResult(t *testin
 		t.Fatal("saved result was removed", err)
 	}
 }
+
+type countingLegacyFS struct {
+	resourcesvc.ResourceFSPort
+	calls int
+}
+
+func (c *countingLegacyFS) LegacySize(ctx context.Context, path string) (int64, error) {
+	c.calls++
+	return c.ResourceFSPort.LegacySize(ctx, path)
+}
+
+func TestLegacyUsageCachesUnchangedTerminalWorkAndInvalidatesOnChange(t *testing.T) {
+	b, ctx, r, cache := cacheTask(t, "%child", true)
+	if err := os.WriteFile(filepath.Join(cache, "compiled-entry"), []byte("rebuildable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.Dir, "work", "other-temporary"), []byte("scratch"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	counter := &countingLegacyFS{ResourceFSPort: b.ResourceService().FS}
+	b.ResourceService().FS = counter
+
+	first, err := b.ResourceService().LegacyUsage(ctx)
+	if err != nil || !first.Known || first.CacheTotal <= 0 || first.ScratchTotal <= 0 {
+		t.Fatalf("first LegacyUsage = %+v, %v", first, err)
+	}
+	if counter.calls != 2 {
+		t.Fatalf("first LegacyUsage called LegacySize %d times, want 2", counter.calls)
+	}
+
+	second, err := b.ResourceService().LegacyUsage(ctx)
+	if err != nil || second != first {
+		t.Fatalf("second LegacyUsage = %+v, %v (want %+v)", second, err, first)
+	}
+	if counter.calls != 2 {
+		t.Fatalf("unchanged terminal task re-walked work/cache: calls=%d, want 2", counter.calls)
+	}
+
+	extra := filepath.Join(r.Dir, "work", "added-later")
+	if err := os.WriteFile(extra, []byte("more-scratch-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(filepath.Join(r.Dir, "work"), future, future); err != nil {
+		t.Fatal(err)
+	}
+	third, err := b.ResourceService().LegacyUsage(ctx)
+	if err != nil || !third.Known || third.ScratchTotal <= first.ScratchTotal {
+		t.Fatalf("modified work/ was not re-measured: third=%+v first=%+v err=%v", third, first, err)
+	}
+	if counter.calls != 4 {
+		t.Fatalf("modified work/ should re-measure once: calls=%d, want 4", counter.calls)
+	}
+
+	if err := os.RemoveAll(filepath.Join(r.Dir, "work")); err != nil {
+		t.Fatal(err)
+	}
+	fourth, err := b.ResourceService().LegacyUsage(ctx)
+	if err != nil || !fourth.Known || fourth.ScratchTotal != 0 || fourth.CacheTotal != 0 {
+		t.Fatalf("removed work/ retained cached usage: %+v, %v", fourth, err)
+	}
+}

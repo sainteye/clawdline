@@ -74,6 +74,33 @@ type StatusClient = CloudClientHandle & Pick<CloudWriteClient,
   transcriptForGeneration?(destination: SessionDestination, signal: AbortSignal): Promise<unknown>
 }
 
+async function readPinnedDetailPair(
+  client: Pick<StatusClient, "infoForGeneration" | "transcriptForGeneration">,
+  destination: SessionDestination,
+  signal: AbortSignal,
+  onTiming: (part: "info" | "transcript", ms: number) => void,
+): Promise<{ infoReply: Record<string, unknown> | null; reply: Record<string, unknown> | null }> {
+  const linked = new AbortController()
+  const abortLinked = () => linked.abort()
+  if (signal.aborted) linked.abort()
+  else signal.addEventListener("abort", abortLinked, { once: true })
+  const started = Date.now()
+  const infoPromise = Promise.resolve()
+    .then(() => client.infoForGeneration!(destination, linked.signal))
+    .then((value) => { onTiming("info", Date.now() - started); return record(value) })
+    .catch((error) => { linked.abort(); throw error })
+  const transcriptPromise = Promise.resolve()
+    .then(() => client.transcriptForGeneration!(destination, linked.signal))
+    .then((value) => { onTiming("transcript", Date.now() - started); return record(value) })
+    .catch((error) => { linked.abort(); throw error })
+  try {
+    const [infoReply, reply] = await Promise.all([infoPromise, transcriptPromise])
+    return { infoReply, reply }
+  } finally {
+    signal.removeEventListener("abort", abortLinked)
+  }
+}
+
 function reportListFailure(client: StatusClient, machineID: string, reason: string,
   code: string, ms: number, failures: number): void {
   try {
@@ -642,18 +669,13 @@ export function statusSource(current: () => StatusClient | null,
       }
       try {
         if (signal.aborted) return { kind: "unavailable", reason: "unknown" }
-        const infoStarted = Date.now()
-        const infoReply = record(await client.infoForGeneration(destination, signal))
-        infoMs = Date.now() - infoStarted
+        const { infoReply, reply } = await readPinnedDetailPair(client, destination, signal, (part, ms) => {
+          if (part === "info") infoMs = ms
+          else transcriptMs = ms
+        })
         if (!infoReply || signal.aborted) return { kind: "unavailable", reason: "unknown" }
-        const afterInfo = await detailUnavailable(destination, signal)
-        if (afterInfo) return afterInfo
-        const transcriptStarted = Date.now()
-        const reply = record(await client.transcriptForGeneration(destination, signal))
-        transcriptMs = Date.now() - transcriptStarted
-        if (signal.aborted) return { kind: "unavailable", reason: "unknown" }
-        const afterTranscript = await detailUnavailable(destination, signal)
-        if (afterTranscript) return afterTranscript
+        const afterRead = await detailUnavailable(destination, signal)
+        if (afterRead) return afterRead
         const page = transcriptPage(reply, destination.sessionID)
         if (!page) return { kind: "unavailable", reason: "unknown" }
         visibleArtifacts.set(key, new Set(page.entries.flatMap((entry) => entry.artifacts?.map((artifact) => artifact.id) ?? [])))

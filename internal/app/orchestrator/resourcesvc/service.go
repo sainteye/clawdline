@@ -39,6 +39,7 @@ type Service struct {
 	preparation  resourcePreparationState
 	cleanup      managedResourceCleanup
 	pressure     pressureSweep
+	legacyUsage  legacyUsageCache
 	Reclamation  Reclamation
 	HandoffSweep HandoffSweep
 }

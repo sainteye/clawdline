@@ -60,6 +60,17 @@ func (s *ViewStore) rosterPosition(q app.RosterQuery) (rosterPosition, error) {
 	return p, nil
 }
 
+// RosterFrontier returns the machine's current roster change sequence, which
+// advances on every durable Bot, routine, turn, or exchange commit.
+func RosterFrontier(ctx context.Context, db *sql.DB, machine string) (int64, error) {
+	if db == nil {
+		return 0, nil
+	}
+	var frontier int64
+	err := db.QueryRowContext(ctx, `SELECT coalesce(max(seq),0) FROM project_assistant_roster_changes WHERE machine=?`, machine).Scan(&frontier)
+	return frontier, err
+}
+
 // ReadRoster retains only a keyset position and the first snapshot frontier.
 // Later pages may see newer rows. Replay always begins at the FIRST frontier,
 // so changes behind the keyset, including insert/hide/delete, are not skipped.

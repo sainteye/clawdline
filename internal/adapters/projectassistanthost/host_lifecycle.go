@@ -424,12 +424,19 @@ func (f runtimeFacade) Disable(ctx context.Context, p pa.ProjectSelection) error
 	return r.Disable(ctx, p)
 }
 
+type routineIdleMark struct {
+	frontier   int64
+	botVersion int64
+	nextWake   time.Time
+}
+
 // The enabled Host owns one tick and stops it before actor teardown. It never
 // constructs a native provider when there are no due or pending definitions.
 func (h *Host) routineTick(ctx context.Context) {
 	ticker := time.NewTicker(time.Duration(pa.MaxRoutineTickMilliseconds) * time.Millisecond)
 	defer ticker.Stop()
 	ticks := 0
+	idleMarks := map[pa.BotKey]routineIdleMark{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -437,7 +444,8 @@ func (h *Host) routineTick(ctx context.Context) {
 		case <-ticker.C:
 			ticks++
 			watchCommands := ticks%pa.CommandWatchTicks == 0
-			_ = h.expireWaitingDecisions(ctx, h.o.Clock())
+			now := h.o.Clock()
+			_ = h.expireWaitingDecisions(ctx, now)
 			h.tickBackgroundTasks(ctx)
 			h.mu.Lock()
 			serverRegistry := h.serverRegistry
@@ -447,6 +455,9 @@ func (h *Host) routineTick(ctx context.Context) {
 				h.logReconcile(serverRegistry.Reconcile(check, h.serverCheck))
 				done()
 			}
+			frontier, frontierErr := featurestore.RosterFrontier(ctx, h.o.Database, h.o.MachineID)
+			hasFrontier := frontierErr == nil
+			seenBots := map[pa.BotKey]struct{}{}
 			query := pa.ListBots{MachineID: h.o.MachineID, PageSize: pa.MaxPageRows}
 			for {
 				page, err := h.store.List(ctx, query)
@@ -457,26 +468,40 @@ func (h *Host) routineTick(ctx context.Context) {
 					_ = h.refreshCommands(ctx, page.Items)
 				}
 				for _, b := range page.Items {
+					seenBots[b.Bot.Key] = struct{}{}
 					defs, runs, e := h.store.Routines(ctx, b.Bot.Key)
 					if e != nil {
 						continue
 					}
-					needed := false
-					for _, d := range defs {
-						if d.Enabled && !d.Deleted && !d.NextDue.IsZero() && !h.o.Clock().Before(d.NextDue) {
-							needed = true
+					needed, hasMainQueued, nextWake := routineTickNeed(defs, runs, now)
+					if !needed {
+						delete(idleMarks, b.Bot.Key)
+						continue
+					}
+					if !hasMainQueued && hasFrontier {
+						if mark, ok := idleMarks[b.Bot.Key]; ok &&
+							mark.frontier == frontier &&
+							mark.botVersion == b.Bot.Version &&
+							(mark.nextWake.IsZero() || now.Before(mark.nextWake)) {
+							continue
 						}
 					}
-					for _, run := range runs {
-						if run.State == pa.TurnQueued {
-							needed = true
-						}
+					r, e := h.runtime()
+					if e != nil {
+						continue
 					}
-					if needed {
-						r, e := h.runtime()
-						if e == nil {
-							_ = r.Routines.TickRoutines(ctx, b.Bot.Key)
+					if tickErr := r.Routines.TickRoutines(ctx, b.Bot.Key); tickErr != nil {
+						delete(idleMarks, b.Bot.Key)
+						continue
+					}
+					if !hasMainQueued && hasFrontier {
+						if after, afterErr := featurestore.RosterFrontier(ctx, h.o.Database, h.o.MachineID); afterErr == nil && after == frontier {
+							idleMarks[b.Bot.Key] = routineIdleMark{frontier: frontier, botVersion: b.Bot.Version, nextWake: nextWake}
+						} else {
+							delete(idleMarks, b.Bot.Key)
 						}
+					} else {
+						delete(idleMarks, b.Bot.Key)
 					}
 				}
 				if page.NextCursor == "" {
@@ -484,8 +509,48 @@ func (h *Host) routineTick(ctx context.Context) {
 				}
 				query.Cursor = page.NextCursor
 			}
+			for key := range idleMarks {
+				if _, ok := seenBots[key]; !ok {
+					delete(idleMarks, key)
+				}
+			}
 		}
 	}
+}
+
+func routineTickNeed(defs []pa.Routine, runs []pa.RoutineRun, now time.Time) (needed, hasMainQueued bool, nextWake time.Time) {
+	recordWake := func(at time.Time) {
+		if at.IsZero() || !at.After(now) {
+			return
+		}
+		if nextWake.IsZero() || at.Before(nextWake) {
+			nextWake = at
+		}
+	}
+	for _, d := range defs {
+		if !d.Enabled || d.Deleted || d.NextDue.IsZero() {
+			continue
+		}
+		if !now.Before(d.NextDue) {
+			needed = true
+		} else {
+			recordWake(d.NextDue)
+		}
+	}
+	for _, run := range runs {
+		if run.State != pa.TurnQueued {
+			continue
+		}
+		if run.TurnID != "" {
+			hasMainQueued = true
+		}
+		if run.NotBefore.IsZero() || !run.NotBefore.After(now) {
+			needed = true
+		} else {
+			recordWake(run.NotBefore)
+		}
+	}
+	return needed, hasMainQueued, nextWake
 }
 
 // AgentRests reads the machine-owned default identities without starting a provider.

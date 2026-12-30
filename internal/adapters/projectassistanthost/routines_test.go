@@ -413,3 +413,45 @@ func TestPeerRequestCreatesRoutineOnTheRecipientBot(t *testing.T) {
 	}
 	chat.reply <- app.PromptResult{}
 }
+
+func TestRoutineTickNeedTracksFutureWakeAndMainQueuedRuns(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	later := now.Add(5 * time.Minute)
+	sooner := now.Add(2 * time.Minute)
+
+	// Future schedule and future NotBefore do not need a tick yet, and record earliest wake.
+	needed, hasMain, wake := routineTickNeed(
+		[]pa.Routine{
+			{ID: "r1", Enabled: true, NextDue: later},
+			{ID: "r2", Enabled: false, NextDue: now.Add(-time.Minute)},
+			{ID: "r3", Enabled: true, Deleted: true, NextDue: now.Add(-time.Minute)},
+		},
+		[]pa.RoutineRun{
+			{ID: "run-future", State: pa.TurnQueued, NotBefore: sooner},
+		},
+		now,
+	)
+	if needed || hasMain || !wake.Equal(sooner) {
+		t.Fatalf("future only: needed=%v hasMain=%v wake=%v (want false, false, %v)", needed, hasMain, wake, sooner)
+	}
+
+	// Unadmitted due queued run needs a tick and is eligible for idle-mark deduplication.
+	needed, hasMain, wake = routineTickNeed(
+		[]pa.Routine{{ID: "r1", Enabled: true, NextDue: later}},
+		[]pa.RoutineRun{{ID: "run-blocked", State: pa.TurnQueued}},
+		now,
+	)
+	if !needed || hasMain || !wake.Equal(later) {
+		t.Fatalf("unadmitted queued: needed=%v hasMain=%v wake=%v (want true, false, %v)", needed, hasMain, wake, later)
+	}
+
+	// Main-chat queued turn marks hasMainQueued so routineTick never suppresses kicking it.
+	needed, hasMain, _ = routineTickNeed(
+		nil,
+		[]pa.RoutineRun{{ID: "run-main", State: pa.TurnQueued, TurnID: "turn-1"}},
+		now,
+	)
+	if !needed || !hasMain {
+		t.Fatalf("main queued: needed=%v hasMain=%v (want true, true)", needed, hasMain)
+	}
+}

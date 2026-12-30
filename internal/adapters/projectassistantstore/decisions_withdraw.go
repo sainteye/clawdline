@@ -2,6 +2,7 @@ package projectassistantstore
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -157,18 +158,21 @@ func (s *Store) WithdrawQuestion(ctx context.Context, fence pa.Fence, turnID str
 // one transaction per exchange. An answered question is left to the answer
 // turn, which forwards it as before.
 func (s *Store) ExpireWaitingDecisions(ctx context.Context, machine string, at time.Time) ([]pa.Exchange, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM project_assistant_exchanges WHERE machine=? AND json_extract(CAST(data AS TEXT),'$.outcome')=? ORDER BY rowid`, machine, string(pa.ExchangeNeedsPerson))
+	rows, err := s.db.QueryContext(ctx, `SELECT id, target FROM project_assistant_exchanges WHERE machine=? AND json_extract(CAST(data AS TEXT),'$.outcome')=? ORDER BY rowid`, machine, string(pa.ExchangeNeedsPerson))
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
+	type waitingCandidate struct {
+		id, target string
+	}
+	var candidates []waitingCandidate
 	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
+		var c waitingCandidate
+		if err = rows.Scan(&c.id, &c.target); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		ids = append(ids, id)
+		candidates = append(candidates, c)
 	}
 	if err = rows.Close(); err != nil {
 		return nil, err
@@ -177,8 +181,15 @@ func (s *Store) ExpireWaitingDecisions(ctx context.Context, machine string, at t
 		return nil, err
 	}
 	var expired []pa.Exchange
-	for _, id := range ids {
-		x, done, e := s.expireWaitingDecision(ctx, machine, id, at)
+	for _, c := range candidates {
+		due, e := hasExpiredWaitingDecision(ctx, s.db, machine, c.target, c.id, at)
+		if e != nil {
+			return expired, e
+		}
+		if !due {
+			continue
+		}
+		x, done, e := s.expireWaitingDecision(ctx, machine, c.id, at)
 		if e != nil {
 			return expired, e
 		}
@@ -187,6 +198,33 @@ func (s *Store) ExpireWaitingDecisions(ctx context.Context, machine string, at t
 		}
 	}
 	return expired, nil
+}
+
+// hasExpiredWaitingDecision checks only the target Bot's pending Permissions
+// facts so historical or non-expiring needs_person exchanges never load the
+// entire Bot aggregate on every tick.
+func hasExpiredWaitingDecision(ctx context.Context, r reader, machine, target, exchangeID string, at time.Time) (bool, error) {
+	rows, err := r.QueryContext(ctx, `SELECT data FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection=? AND json_extract(CAST(data AS TEXT),'$.state')=?`, machine, target, factPermissions, string(pa.PermissionPending))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			return false, err
+		}
+		var offer pa.PermissionOffer
+		if err = json.Unmarshal(raw, &offer); err != nil {
+			return false, err
+		}
+		if offer.Kind == pa.DecisionOfferKind && offer.State == pa.PermissionPending &&
+			offer.Decision != nil && offer.Decision.ExchangeID == exchangeID &&
+			!offer.ExpiresAt.IsZero() && !at.Before(offer.ExpiresAt) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 func (s *Store) expireWaitingDecision(ctx context.Context, machine, id string, at time.Time) (pa.Exchange, bool, error) {

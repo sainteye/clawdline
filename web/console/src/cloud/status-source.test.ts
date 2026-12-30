@@ -803,7 +803,7 @@ test("leaving a detail prevents an in-flight older page from reaching the view",
   assert.deepEqual(await older, { kind: "unavailable", reason: "unknown" })
 })
 
-test("a changed status generation stops detail before transcript", async () => {
+test("a changed status generation refuses stale detail after parallel pinned reads", async () => {
   const { client, calls, row } = clientFixture();
   (client as { infoForGeneration: (destination: { executionGeneration: string }) => Promise<unknown> }).infoForGeneration = async () => {
     calls.push("info")
@@ -813,7 +813,38 @@ test("a changed status generation stops detail before transcript", async () => {
   const source = statusSource(() => client as never)
   const detail = await source.readDetail({ machineID, sessionID, executionGeneration }, new AbortController().signal)
   assert.deepEqual(detail, { kind: "unavailable", reason: "changed" })
-  assert.deepEqual(calls, ["subscribe:s/one/same,t/one/same", "info"])
+  assert.ok(calls.includes("info"))
+})
+
+test("detail reads info and transcript concurrently and aborts the sibling on failure", async () => {
+  const { client } = clientFixture()
+  let releaseInfo!: (value: { info: { session: { title: string } } }) => void
+  let infoStarted = false
+  let transcriptStartedBeforeInfoSettled = false
+  client.infoForGeneration = async () => {
+    infoStarted = true
+    return new Promise((resolve) => { releaseInfo = resolve })
+  }
+  client.transcriptForGeneration = async () => {
+    transcriptStartedBeforeInfoSettled = infoStarted
+    releaseInfo({ info: { session: { title: "Concurrent" } } })
+    return { id: sessionID, entries: [{ role: "assistant", text: "Done" }] }
+  }
+  const source = statusSource(() => client as never)
+  const ready = await source.readDetail({ machineID, sessionID, executionGeneration }, new AbortController().signal)
+  assert.equal(ready.kind, "ready")
+  assert.equal(transcriptStartedBeforeInfoSettled, true)
+
+  let siblingAborted = false
+  client.infoForGeneration = async () => { throw Object.assign(new Error("boom"), { code: "command_roster_unreadable" }) }
+  ;(client as { transcriptForGeneration: (destination: { executionGeneration: string }, signal?: AbortSignal) => Promise<unknown> }).transcriptForGeneration = async (_destination, signal) => new Promise((_resolve, reject) => {
+    const onAbort = () => { siblingAborted = true; reject(Object.assign(new Error("aborted"), { code: "read_aborted" })) }
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener("abort", onAbort, { once: true })
+  })
+  const failed = await source.readDetail({ machineID, sessionID, executionGeneration }, new AbortController().signal)
+  assert.deepEqual(failed, { kind: "unavailable", reason: "unknown", code: "command_roster_unreadable" })
+  assert.equal(siblingAborted, true)
 })
 
 test("a stale status row refuses content without subscribing", async () => {
