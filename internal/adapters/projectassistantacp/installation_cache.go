@@ -16,6 +16,13 @@ type fileStatStamp struct {
 	mode    fs.FileMode
 }
 
+type symlinkFileStamp struct {
+	lstat      fileStatStamp
+	linkTarget string
+	resolved   string
+	targetStat fileStatStamp
+}
+
 type toolCandidateStamp struct {
 	path       string
 	exists     bool
@@ -77,6 +84,7 @@ type verifiedAdapterSnapshot struct {
 	root          string
 	dirStamps     map[string]int64
 	fileStamps    map[string]fileStatStamp
+	symlinkStamps map[string]symlinkFileStamp
 	home          string
 	account       string
 	dirsKey       string
@@ -148,6 +156,27 @@ func (c *adapterVerifyCache) match(ctx context.Context, state string, spec adapt
 			return ClaudeInstallation{}, false
 		}
 	}
+	for path, want := range snap.symlinkStamps {
+		if ctx.Err() != nil {
+			return ClaudeInstallation{}, false
+		}
+		gotLink, ok := statStamp(path, true)
+		if !ok || gotLink.mode&os.ModeSymlink == 0 || gotLink != want.lstat {
+			return ClaudeInstallation{}, false
+		}
+		linkTarget, err := os.Readlink(path)
+		if err != nil || linkTarget != want.linkTarget {
+			return ClaudeInstallation{}, false
+		}
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil || resolved != want.resolved {
+			return ClaudeInstallation{}, false
+		}
+		gotTarget, ok := statStamp(resolved, true)
+		if !ok || !gotTarget.mode.IsRegular() || gotTarget != want.targetStat {
+			return ClaudeInstallation{}, false
+		}
+	}
 	pkg := filepath.Dir(filepath.Dir(snap.installation.Adapter))
 	for rel, want := range spec.EntrySHAs {
 		actual, err := fileDigest(filepath.Join(pkg, filepath.FromSlash(rel)))
@@ -202,6 +231,7 @@ func (c *adapterVerifyCache) store(ctx context.Context, state string, spec adapt
 	}
 	dirStamps := map[string]int64{}
 	fileStamps := make(map[string]fileStatStamp, len(i.Files))
+	symlinkStamps := map[string]symlinkFileStamp{}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -210,7 +240,7 @@ func (c *adapterVerifyCache) store(ctx context.Context, state string, spec adapt
 			return walkErr
 		}
 		before, ok := statStamp(path, true)
-		if !ok || before.mode&os.ModeSymlink != 0 {
+		if !ok {
 			return fs.ErrInvalid
 		}
 		if before.mode.IsDir() {
@@ -221,11 +251,52 @@ func (c *adapterVerifyCache) store(ctx context.Context, state string, spec adapt
 		if name == ".package-lock.json" {
 			return nil
 		}
-		if !before.mode.IsRegular() {
-			return fs.ErrInvalid
-		}
 		wantDigest, sealed := i.Files[path]
 		if !sealed {
+			return fs.ErrInvalid
+		}
+		if before.mode&os.ModeSymlink != 0 {
+			linkTarget, err := os.Readlink(path)
+			if err != nil {
+				return fs.ErrInvalid
+			}
+			resolved, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return fs.ErrInvalid
+			}
+			rel, err := filepath.Rel(root, resolved)
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return fs.ErrInvalid
+			}
+			targetBefore, ok := statStamp(resolved, true)
+			if !ok || !targetBefore.mode.IsRegular() {
+				return fs.ErrInvalid
+			}
+			gotDigest, err := fileDigest(resolved)
+			if err != nil || gotDigest != wantDigest {
+				return fs.ErrInvalid
+			}
+			afterLink, ok := statStamp(path, true)
+			if !ok || afterLink != before {
+				return fs.ErrInvalid
+			}
+			afterLinkTarget, err := os.Readlink(path)
+			if err != nil || afterLinkTarget != linkTarget {
+				return fs.ErrInvalid
+			}
+			afterTarget, ok := statStamp(resolved, true)
+			if !ok || afterTarget != targetBefore {
+				return fs.ErrInvalid
+			}
+			symlinkStamps[path] = symlinkFileStamp{
+				lstat:      before,
+				linkTarget: linkTarget,
+				resolved:   resolved,
+				targetStat: targetBefore,
+			}
+			return nil
+		}
+		if !before.mode.IsRegular() {
 			return fs.ErrInvalid
 		}
 		gotDigest, err := fileDigest(path)
@@ -239,7 +310,7 @@ func (c *adapterVerifyCache) store(ctx context.Context, state string, spec adapt
 		fileStamps[path] = before
 		return nil
 	})
-	if err != nil || len(fileStamps) != len(i.Files) {
+	if err != nil || len(fileStamps)+len(symlinkStamps) != len(i.Files) {
 		return
 	}
 	home, account, err := nativeAccount()
@@ -260,6 +331,7 @@ func (c *adapterVerifyCache) store(ctx context.Context, state string, spec adapt
 		root:          root,
 		dirStamps:     dirStamps,
 		fileStamps:    fileStamps,
+		symlinkStamps: symlinkStamps,
 		home:          home,
 		account:       account,
 		dirsKey:       strings.Join(dirs, "\x00"),

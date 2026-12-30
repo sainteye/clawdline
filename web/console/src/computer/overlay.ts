@@ -1,7 +1,7 @@
 import { refusalCode, type ComputerApi, type ComputerApprovalDecision, type ComputerPreview, type ComputerStatus } from "./api.ts"
 import type { LiveTimers } from "./live.ts"
 
-/** The global overlay's reads: fast while an agent may act, slow while control is off and idle, backed off after 401/403/404. */
+/** The global overlay's reads: fast while an agent holds the computer, awaits approval, or a person took over; slower while idle; backed off after 401/403/404. */
 export const ACTIVE_POLL_MS = 1000
 export const IDLE_POLL_MS = 5000
 export const DENIED_POLL_MS = 60_000
@@ -22,7 +22,7 @@ const realTimers: LiveTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h)
 
 export function overlayPollDelay(status: ComputerStatus | null): number {
   if (!status) return IDLE_POLL_MS
-  return status.enabled || status.holder || status.pending_approval ? ACTIVE_POLL_MS : IDLE_POLL_MS
+  return status.holder || status.pending_approval || status.human ? ACTIVE_POLL_MS : IDLE_POLL_MS
 }
 
 /** True when the desktop app shell owns the floating overlay for this local machine. */

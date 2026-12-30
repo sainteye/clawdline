@@ -266,8 +266,11 @@ final class ComputerOverlay {
 
     private var nextInterval: TimeInterval {
         if mode != .hidden { return Self.activeInterval }
-        guard let status, status.enabled == true else { return Self.idleInterval }
-        return Self.activeInterval
+        guard let status else { return Self.idleInterval }
+        if status.holder != nil || status.pending_approval != nil || status.human != nil {
+            return Self.activeInterval
+        }
+        return Self.idleInterval
     }
 
     private func poll() {

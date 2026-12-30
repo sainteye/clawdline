@@ -492,8 +492,10 @@ test("the floating picture is fetched once per sequence, cleared when idle or st
   assert.equal(changes.length, 0)
 
   assert.equal(overlayPollDelay({ ...baseStatus, enabled: false } as never), IDLE_POLL_MS)
+  assert.equal(overlayPollDelay({ ...baseStatus, enabled: true } as never), IDLE_POLL_MS)
   assert.equal(overlayPollDelay({ ...baseStatus, enabled: false, holder } as never), ACTIVE_POLL_MS)
-  assert.equal(overlayPollDelay({ ...baseStatus, enabled: true } as never), ACTIVE_POLL_MS)
+  assert.equal(overlayPollDelay({ ...baseStatus, enabled: true, pending_approval: pending("p1") } as never), ACTIVE_POLL_MS)
+  assert.equal(overlayPollDelay({ ...baseStatus, enabled: true, human: holder } as never), ACTIVE_POLL_MS)
   const { DENIED_POLL_MS } = await import("./overlay.ts")
   for (const status of [401, 403, 404] as const) {
     let fail = true

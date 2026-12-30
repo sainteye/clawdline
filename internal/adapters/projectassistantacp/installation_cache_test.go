@@ -234,3 +234,121 @@ func TestInstalledClaudePrepareNilRequestBuildsExecutableConfiguration(t *testin
 		t.Fatalf("prepare(nil) capabilities = %+v", cfgCaps)
 	}
 }
+
+// Regression test: npm installs internal symlinks under node_modules/.bin/*
+// pointing to files inside node_modules (allowed by adapterTreeDigest).
+// adapterVerifyCache must cache verified trees containing such internal
+// symlinks while still invalidating if the symlink target changes or escapes.
+func TestAdapterVerifyCacheSupportsInternalNodeModulesSymlinks(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("installed Bot agents require macOS or Linux")
+	}
+	state, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(state, "project-assistants", "sym-adapter", "node_modules")
+	pkg := filepath.Join(root, "@agentclientprotocol", "sym-acp", "dist")
+	binDir := filepath.Join(root, ".bin")
+	if err := os.MkdirAll(pkg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(binDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(pkg, "index.js")
+	other := filepath.Join(pkg, "other.js")
+	if err := os.WriteFile(entry, []byte("console.log('entry')\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("console.log('other')\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	binLink := filepath.Join(binDir, "sym-acp")
+	if err := os.Symlink("../@agentclientprotocol/sym-acp/dist/index.js", binLink); err != nil {
+		t.Fatal(err)
+	}
+	entrySHA, err := fileDigest(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	treeSHA, files, err := adapterTreeDigest(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", state)
+	toolsDir := filepath.Join(state, ".local", "bin")
+	fakeTool(t, toolsDir, "node", "v24.1.0")
+	fakeTool(t, toolsDir, "npm", "10.0.0")
+	fakeTool(t, toolsDir, "symcli", "1.2.3")
+	prevSearch := SearchDirectories
+	SearchDirectories = func(string) []string { return []string{toolsDir} }
+	t.Cleanup(func() { SearchDirectories = prevSearch })
+
+	spec := adapterSpec{
+		Name:      "sym-acp",
+		CLI:       "symcli",
+		CLIFloor:  "1.0.0",
+		Manifest:  "sym-installation.json",
+		EntrySHAs: map[string]string{"dist/index.js": entrySHA},
+		TreeSHA:   treeSHA,
+	}
+	manifest := ClaudeInstallation{Format: installationFormat, Adapter: entry, Files: files}
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath(state, spec), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var cache adapterVerifyCache
+	ctx := context.Background()
+	if _, err := cache.readAdapter(ctx, state, spec); err != nil {
+		t.Fatalf("initial readAdapter failed: %v", err)
+	}
+	if _, ok := cache.match(ctx, state, spec); !ok {
+		t.Fatal("expected cache hit for verified adapter tree containing internal .bin symlink")
+	}
+
+	// Retargeting the symlink to another file inside node_modules must invalidate and refuse.
+	if err := os.Remove(binLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../@agentclientprotocol/sym-acp/dist/other.js", binLink); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.match(ctx, state, spec); ok {
+		t.Fatal("cache matched after internal symlink was retargeted")
+	}
+	if _, err := cache.readAdapter(ctx, state, spec); err == nil {
+		t.Fatal("retargeted internal symlink was not refused")
+	}
+
+	// Restoring the symlink and then pointing it outside root must also be refused.
+	if err := os.Remove(binLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../@agentclientprotocol/sym-acp/dist/index.js", binLink); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.readAdapter(ctx, state, spec); err != nil {
+		t.Fatalf("restored readAdapter failed: %v", err)
+	}
+	outside := filepath.Join(state, "outside.js")
+	if err := os.WriteFile(outside, []byte("console.log('entry')\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(binLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, binLink); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.match(ctx, state, spec); ok {
+		t.Fatal("cache matched after symlink escaped adapter root")
+	}
+	if _, err := cache.readAdapter(ctx, state, spec); err == nil {
+		t.Fatal("escaped symlink was not refused")
+	}
+}
