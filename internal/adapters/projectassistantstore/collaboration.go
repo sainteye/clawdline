@@ -531,6 +531,11 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 		if err = finishPeerWorker(ctx, tx, a, m, text); err != nil {
 			return x, err
 		}
+		if m.ClearEngineLimitAgent != "" {
+			if err = clearPeerEngineLimits(ctx, tx, a.Bot.Key, m.ClearEngineLimitAgent, m.ClearEngineLimitProfile, m.Bot.UpdatedAt); err != nil {
+				return x, err
+			}
+		}
 		return x, s.commitRoster(ctx, tx, x.Project.MachineID)
 	}
 	x.Revision++
@@ -550,9 +555,25 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 			if err = holdWorkingRequest(ctx, tx, &a, m, x); err != nil {
 				return x, err
 			}
+			if !pa.EngineLimitEqual(previousLimit, a.Bot.EngineLimit) {
+				recordChatAddress(ctx, a.Bot.Key, a.Bot.ConversationID)
+			}
+			if m.ClearEngineLimitAgent != "" {
+				if err = clearPeerEngineLimits(ctx, tx, a.Bot.Key, m.ClearEngineLimitAgent, m.ClearEngineLimitProfile, a.Bot.UpdatedAt); err != nil {
+					return x, err
+				}
+			}
 			return x, s.commitRoster(ctx, tx, x.Project.MachineID)
 		}
 		if err = finishExchangeRequest(ctx, tx, &a, m, &x, text, at, s.Notifications); err != nil {
+			return x, err
+		}
+	}
+	if !pa.EngineLimitEqual(previousLimit, a.Bot.EngineLimit) {
+		recordChatAddress(ctx, a.Bot.Key, a.Bot.ConversationID)
+	}
+	if m.ClearEngineLimitAgent != "" {
+		if err = clearPeerEngineLimits(ctx, tx, a.Bot.Key, m.ClearEngineLimitAgent, m.ClearEngineLimitProfile, a.Bot.UpdatedAt); err != nil {
 			return x, err
 		}
 	}

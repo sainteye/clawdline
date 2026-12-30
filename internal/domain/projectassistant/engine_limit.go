@@ -17,9 +17,26 @@ func IsEngineLimit(code ErrorCode) bool {
 	return code == EngineQuotaExhausted || code == EngineRateLimited
 }
 
+func (l *EngineLimit) Active(now time.Time) bool {
+	return l != nil && (l.ResetAt == nil || now.Before(*l.ResetAt))
+}
+
+func EngineLimitEqual(a, b *EngineLimit) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Code != b.Code || a.Agent != b.Agent {
+		return false
+	}
+	if a.ResetAt == nil || b.ResetAt == nil {
+		return a.ResetAt == b.ResetAt
+	}
+	return a.ResetAt.Equal(*b.ResetAt)
+}
+
 func (l EngineLimit) NewPeriod(previous *EngineLimit, now time.Time) bool {
 	return previous == nil || previous.Agent != l.Agent || previous.Code != l.Code ||
-		previous.ResetAt != nil && l.ResetAt != nil && !now.Before(*previous.ResetAt) && l.ResetAt.After(*previous.ResetAt)
+		previous.ResetAt != nil && !now.Before(*previous.ResetAt) && (l.ResetAt == nil || l.ResetAt.After(*previous.ResetAt))
 }
 
 func (l EngineLimit) AgentName() string {

@@ -13,7 +13,7 @@ import { plainPreview } from "./session-report"
 export { plainPreview } from "./session-report"
 export function BotRow({item,selected,onSelect,w,language,now,projectName,projectIcon,machineName,grouped=false,showDispatched=false,cached=false}: {item:ProjectAssistantBotSummary;grouped?:boolean;showDispatched?:boolean;cached?:boolean;selected:boolean;onSelect:()=>void;w:Words;language:string;now:number;projectName?:string;projectIcon?:Icon;machineName?:string}) {
   const {bot}=item, activity=botRosterActivity(item,w,showDispatched),clones=showDispatched&&activity.live?dispatchedCount(item):0,waiting=activity.state==="needsInput",working=activity.state==="working",overseeing=activity.state==="waitingOnWork"
-  const limit=engineLimitText(bot.engine_limit,w,language)
+  const limit=engineLimitText(bot.engine_limit,w,language,now)
   const preview=limit?.title??plainPreview(activity.caption)
   const previewDetails=[preview,limit?.reset].filter(Boolean).join(" · ")
   const showOrb = waiting || (working && !activity.queuedOnly) ||

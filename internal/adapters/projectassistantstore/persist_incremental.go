@@ -209,7 +209,8 @@ func isEventOnlyMutation(m app.Mutation) bool {
 	}
 	if m.QueuedMessageEdit != nil || m.StartFreshSession || m.DesignateLead ||
 		m.ArtifactTitle != nil || len(m.DeleteLibraryFiles) != 0 || m.AgentRest != nil || m.ClearAgentRest != "" ||
-		m.ClearLoginProfile != "" || m.Routine != nil || m.RotateRoutineHook ||
+		m.ClearLoginProfile != "" || m.ClearEngineLimitAgent != "" || m.ClearEngineLimitProfile != "" ||
+		m.Routine != nil || m.RotateRoutineHook ||
 		m.RoutineNotStarted || m.RoutineRun != nil || m.Bot != nil ||
 		m.Conversation != nil || m.Turn != nil || len(m.AcknowledgeUnknown) != 0 ||
 		m.Binding != nil || len(m.Messages) != 0 || len(m.Permissions) != 0 ||

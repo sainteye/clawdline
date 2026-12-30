@@ -19,7 +19,7 @@ test("a Bot that cannot be changed says why",()=>{
   assert.equal(readOnlyReason({ ...ok, writable: false }, w), "這台機器關閉了從 Clawdline Cloud 操作")
   assert.equal(readOnlyReason(undefined, w), "正在載入")
 })
-import { botFailureText, botTurnOutcome } from "./source-errors.ts"
+import { botFailureText, botTurnOutcome, engineLimitText } from "./source-errors.ts"
 test("a failed Bot action says what to do, never only its code",()=>{
   const w = { failRetry: "再按一次", failOffline: "連不上", failGeneric: "失敗了" } as Record<string,string>
   assert.equal(botFailureText("pa_stale_version", w), "再按一次")
@@ -77,4 +77,18 @@ test("read-only Bot settings on Cloud name a pending or offline source before th
   assert.equal(settingsReadOnlyReason(false,pending,true,{...ok,state:"unsupported"},w),"還沒回報")
   assert.equal(settingsReadOnlyReason(false,older,true,ok,w),"目前無法使用")
   assert.equal(settingsReadOnlyReason(false,undefined,false,{...ok,writable:false},{...w,readOnlySource:"唯讀"}),"唯讀")
+})
+
+test("engineLimitText hides a limit once its reset time has passed",()=>{
+  const w={engineLimitQuota:"額度用完",engineLimitRate:"受到速率限制",engineLimitStatus:"{engine} · {status}",engineLimitReset:"重設時間 {time}"}
+  const reset="2026-12-30T15:00:00Z"
+  const at=Date.parse(reset)
+  const active=engineLimitText({code:"engine_quota_exhausted",agent:"claude",reset_at:reset},w,"zh-Hant",at-60_000)
+  assert.equal(active?.title,"Claude Code · 額度用完")
+  assert.ok(active?.reset)
+  assert.equal(engineLimitText({code:"engine_quota_exhausted",agent:"claude",reset_at:reset},w,"zh-Hant",at),undefined)
+  assert.equal(engineLimitText({code:"engine_quota_exhausted",agent:"claude",reset_at:reset},w,"zh-Hant",at+60_000),undefined)
+  const withoutReset=engineLimitText({code:"engine_quota_exhausted",agent:"claude"},w,"zh-Hant",at+60_000)
+  assert.equal(withoutReset?.title,"Claude Code · 額度用完")
+  assert.equal(withoutReset?.reset,undefined)
 })

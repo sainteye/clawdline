@@ -406,6 +406,8 @@ func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, 
 			return err
 		}
 	}
+	var clearLimitAgent pa.Agent
+	var clearLimitProfile string
 	if limit := turnEngineLimit(bot, export, t, cause); limit != nil {
 		if bot.EngineLimit != nil && !limit.NewPeriod(bot.EngineLimit, ar.o.Clock()) && limit.ResetAt == nil {
 			limit.ResetAt = bot.EngineLimit.ResetAt
@@ -414,8 +416,14 @@ func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, 
 		if t.Origin == pa.BotRequestOrigin {
 			answer = limit.RequestReply(replyLanguage(*ar.o), state == pa.TurnFailed)
 		}
-	} else if state == pa.TurnSucceeded && t.Origin != pa.CompactOrigin && bot.EngineLimit != nil && bot.EngineLimit.Agent == turnAgent(bot, export, t) {
-		bot.EngineLimit = nil
+	} else if state == pa.TurnSucceeded && t.Origin != pa.CompactOrigin {
+		agent, profile := turnIdentity(bot, export, t)
+		if bot.EngineLimit != nil && bot.EngineLimit.Agent == agent && bot.LoginProfile == profile {
+			bot.EngineLimit = nil
+		}
+		if agent.Valid() {
+			clearLimitAgent, clearLimitProfile = agent, profile
+		}
 	}
 	failure := ar.finishFailure(a, t, state, cause)
 	chatState := state
@@ -468,6 +476,7 @@ func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, 
 	cmd := runtimeCommand(a.key, pa.SendOperation, "runtime-finish-"+t.ID, t)
 	m := Mutation{
 		QuietCompletion: silentRoutine, ClearLoginProfile: clearProfile, ClearAgentRest: clearRest,
+		ClearEngineLimitAgent: clearLimitAgent, ClearEngineLimitProfile: clearLimitProfile,
 		Command: cmd, Conversation: &c, Turn: &t, Routine: routine, RoutineRun: run,
 		Messages: messages, Permissions: permissions,
 		Receipt: pa.Receipt{State: effect, ResourceID: t.ID}, Events: events,
@@ -543,10 +552,36 @@ func turnEngineLimit(bot pa.Bot, export Export, t pa.Turn, cause error) *pa.Engi
 }
 
 func turnAgent(bot pa.Bot, export Export, t pa.Turn) pa.Agent {
-	for _, binding := range export.Bindings {
-		if binding.Fence == t.Fence && binding.Agent.Valid() {
-			return binding.Agent
+	agent, _ := turnIdentity(bot, export, t)
+	return agent
+}
+
+func turnIdentity(bot pa.Bot, export Export, t pa.Turn) (pa.Agent, string) {
+	if len(t.Attempts) > 0 {
+		last := t.Attempts[len(t.Attempts)-1]
+		if last.Agent.Valid() {
+			return last.Agent, last.LoginProfile
 		}
 	}
-	return bot.Agent
+	for _, binding := range export.Bindings {
+		if binding.Fence == t.Fence && binding.Agent.Valid() {
+			return binding.Agent, binding.LoginProfile
+		}
+	}
+	return bot.Agent, bot.LoginProfile
+}
+
+func activeAttemptIdentity(ctx context.Context, repo Repository, key pa.BotKey, bot pa.Bot, bindingID string, t pa.Turn) (pa.Agent, string) {
+	if len(t.Attempts) > 0 {
+		last := t.Attempts[len(t.Attempts)-1]
+		if last.Agent.Valid() {
+			return last.Agent, last.LoginProfile
+		}
+	}
+	if bindingID != "" {
+		if binding, err := repo.Binding(ctx, key, bindingID); err == nil && binding.Agent.Valid() {
+			return binding.Agent, binding.LoginProfile
+		}
+	}
+	return bot.Agent, bot.LoginProfile
 }

@@ -489,3 +489,247 @@ func TestServiceEditClearsEngineLimitOnAgentAndLoginProfileSwitch(t *testing.T) 
 		t.Fatalf("rebased edit to already-active Agent should preserve new Agent EngineLimit: agent=%q limit=%+v", sameTarget.Agent, sameTarget.EngineLimit)
 	}
 }
+
+type liveLimitProvider struct {
+	recoveryPeer
+	started chan struct {
+		q    app.PromptRequest
+		sink func(context.Context, app.ProtocolEvent) error
+	}
+	release chan struct {
+		res app.PromptResult
+		err error
+	}
+}
+
+type liveLimitSession struct {
+	*liveLimitProvider
+	sink func(context.Context, app.ProtocolEvent) error
+}
+
+func (p *liveLimitProvider) Open(_ context.Context, _ app.OpenRequest, sink func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
+	return liveLimitSession{liveLimitProvider: p, sink: sink}, nil
+}
+
+func (s liveLimitSession) Send(_ context.Context, q app.PromptRequest) (app.PendingPrompt, error) {
+	return engineLimitPending(func(ctx context.Context) (app.PromptResult, error) {
+		s.started <- struct {
+			q    app.PromptRequest
+			sink func(context.Context, app.ProtocolEvent) error
+		}{q: q, sink: s.sink}
+		select {
+		case out := <-s.release:
+			return out.res, out.err
+		case <-ctx.Done():
+			return app.PromptResult{}, ctx.Err()
+		}
+	}), nil
+}
+
+func TestBotEngineLimitClearsImmediatelyOnMidTurnActivityAndPeers(t *testing.T) {
+	db, s, _ := testDB(t)
+	views, err := NewReadViews(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedLimited := func(id string, agent pa.Agent, profile string) pa.Bot {
+		t.Helper()
+		b := seed(t, s, id)
+		b.Agent, b.LoginProfile = agent, profile
+		b.EngineLimit = &pa.EngineLimit{Code: pa.EngineQuotaExhausted, Agent: agent}
+		if agent != pa.ClaudeCode {
+			b.Instructions.Revision = 2
+		}
+		if _, err := s.Commit(testContext, app.Mutation{
+			Bot:             &b,
+			Command:         command(b.Key, pa.EditOperation, "seed-limit-"+id),
+			ExpectedVersion: b.Version,
+			Receipt:         pa.Receipt{ID: "seed-limit-" + id, State: pa.EffectDelivered},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Bot(testContext, b.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// ApplyMutation clears EngineLimit when Agent or LoginProfile changes; re-apply it after setup.
+		if got.EngineLimit == nil {
+			got.EngineLimit = &pa.EngineLimit{Code: pa.EngineQuotaExhausted, Agent: agent}
+			if _, err := s.Commit(testContext, app.Mutation{
+				Bot:             &got,
+				Command:         command(got.Key, pa.SendOperation, "reapply-limit-"+id),
+				ExpectedVersion: got.Version,
+				Receipt:         pa.Receipt{ID: "reapply-limit-" + id, State: pa.EffectDelivered},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got, err = s.Bot(testContext, b.Key)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got.EngineLimit == nil {
+			t.Fatalf("precondition failed: %s has nil EngineLimit", id)
+		}
+		return got
+	}
+
+	active := seedLimited("active", pa.ClaudeCode, "")
+	samePeer := seedLimited("same-peer", pa.ClaudeCode, "")
+	otherProfile := seedLimited("other-profile", pa.ClaudeCode, "secondary")
+	otherAgent := seedLimited("other-agent", pa.Codex, "")
+
+	p := &liveLimitProvider{
+		started: make(chan struct {
+			q    app.PromptRequest
+			sink func(context.Context, app.ProtocolEvent) error
+		}, 2),
+		release: make(chan struct {
+			res app.PromptResult
+			err error
+		}, 2),
+	}
+	var ids atomic.Int64
+	r, err := app.NewRuntime(app.RuntimeOptions{
+		Repository:      s,
+		Memory:          s,
+		WorkBridge:      p,
+		Provider:        p,
+		ProjectResolver: engineLimitResolver{active.Project.ProjectID: active.Project},
+		Clock:           time.Now,
+		ID:              func() string { return fmt.Sprintf("live-limit-%d", ids.Add(1)) },
+		Authorize: func(_ context.Context, key pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
+			return pa.FeatureState{Enabled: true}, recoverySource(key), nil
+		},
+		Limits: app.RuntimeLimits{MaxBots: 4, PromptTimeout: 5 * time.Second, CleanupTimeout: time.Second},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close(testContext)
+
+	if _, err := r.Submit(testContext, recoverySubmission(t, s, active, "resume-active")); err != nil {
+		t.Fatal(err)
+	}
+	started := <-p.started
+
+	// ToolDiscovery must not clear EngineLimit.
+	if err := started.sink(testContext, app.ProtocolEvent{
+		ID:            "discover-1",
+		Fence:         started.q.Turn.Fence,
+		TurnID:        started.q.Turn.ID,
+		Trace:         &pa.Trace{TurnID: started.q.Turn.ID, Category: "tool_activity", Text: "discover"},
+		ToolDiscovery: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.Bot(testContext, active.Key); err != nil || b.EngineLimit == nil {
+		t.Fatalf("ToolDiscovery cleared EngineLimit prematurely: bot=%+v err=%v", b, err)
+	}
+
+	activeWake, closeActiveWake, err := s.SubscribeChat(active.Key, active.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeActiveWake()
+	peerWake, closePeerWake, err := s.SubscribeChat(samePeer.Key, samePeer.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closePeerWake()
+
+	rosterCursor := rosterRead(t, views, rosterQuery()).Frame.Cursor
+
+	// Real mid-turn provider trace immediately clears EngineLimit on both self and same-login peer.
+	if err := started.sink(testContext, app.ProtocolEvent{
+		ID:     "chunk-1",
+		Fence:  started.q.Turn.Fence,
+		TurnID: started.q.Turn.ID,
+		Trace:  &pa.Trace{ID: "seg-1", TurnID: started.q.Turn.ID, Category: "agent_message_chunk", Text: "Working now."},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-activeWake:
+	case <-time.After(time.Second):
+		t.Fatal("clearing EngineLimit on TraceUpdated did not wake active Bot chat")
+	}
+	select {
+	case <-peerWake:
+	case <-time.After(time.Second):
+		t.Fatal("clearing peer EngineLimit did not wake same-login peer chat")
+	}
+
+	if head := readView(t, views, viewQuery(active)).Head; head.EngineLimit != nil {
+		t.Fatalf("active Bot ReadView.Head kept stale EngineLimit mid-turn: %+v", head.EngineLimit)
+	}
+	if head := readView(t, views, viewQuery(samePeer)).Head; head.EngineLimit != nil {
+		t.Fatalf("same-login peer ReadView.Head kept stale EngineLimit: %+v", head.EngineLimit)
+	}
+	if got := rosterSince(t, views, &rosterCursor, samePeer.Key, "peer limit cleared"); got.Bot.EngineLimit != nil {
+		t.Fatalf("same-login peer roster row kept stale EngineLimit: %+v", got.Bot.EngineLimit)
+	}
+	if head := readView(t, views, viewQuery(otherProfile)).Head; head.EngineLimit == nil {
+		t.Fatal("different LoginProfile Bot lost its EngineLimit")
+	}
+	if head := readView(t, views, viewQuery(otherAgent)).Head; head.EngineLimit == nil {
+		t.Fatal("different Agent Bot lost its EngineLimit")
+	}
+
+	// Even if this turn ends without TurnSucceeded (e.g. non-limit failure), EngineLimit stays cleared.
+	p.release <- struct {
+		res app.PromptResult
+		err error
+	}{err: context.DeadlineExceeded}
+	recoveryAwait(t, func() bool {
+		turn, err := s.Turn(testContext, active.Key, started.q.Turn.ID)
+		return err == nil && turn.State == pa.TurnUnknown
+	})
+	if b, err := s.Bot(testContext, active.Key); err != nil || b.EngineLimit != nil {
+		t.Fatalf("EngineLimit reappeared after non-limit unknown end: %+v err=%v", b.EngineLimit, err)
+	}
+
+	// Re-seed EngineLimit on samePeer only, then finish a turn on active with no mid-turn events:
+	// TurnSucceeded must also clear samePeer and wake its chat and roster.
+	samePeerNow, err := s.Bot(testContext, samePeer.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	samePeerNow.EngineLimit = &pa.EngineLimit{Code: pa.EngineQuotaExhausted, Agent: pa.ClaudeCode}
+	if _, err := s.Commit(testContext, app.Mutation{
+		Bot:             &samePeerNow,
+		Command:         command(samePeer.Key, pa.SendOperation, "reseed-peer-limit"),
+		ExpectedVersion: samePeerNow.Version,
+		Receipt:         pa.Receipt{ID: "reseed-peer-limit", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Drain any pending wakeup before starting the second turn.
+	select {
+	case <-peerWake:
+	default:
+	}
+	rosterCursor = rosterRead(t, views, rosterQuery()).Frame.Cursor
+
+	if _, err := r.Submit(testContext, recoverySubmission(t, s, active, "succeed-without-stream")); err != nil {
+		t.Fatal(err)
+	}
+	started2 := <-p.started
+	p.release <- struct {
+		res app.PromptResult
+		err error
+	}{res: app.PromptResult{FinalText: "Done."}}
+	recoveryAwait(t, func() bool {
+		turn, err := s.Turn(testContext, active.Key, started2.q.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	select {
+	case <-peerWake:
+	case <-time.After(time.Second):
+		t.Fatal("TurnSucceeded on active Bot did not wake same-login peer chat")
+	}
+	if got := rosterSince(t, views, &rosterCursor, samePeer.Key, "peer limit cleared on finish"); got.Bot.EngineLimit != nil {
+		t.Fatalf("same-login peer roster row kept stale EngineLimit after sibling TurnSucceeded: %+v", got.Bot.EngineLimit)
+	}
+}

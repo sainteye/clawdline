@@ -62,7 +62,7 @@ func paDomainRosterEdit(value *contract.ProjectAssistantRosterEdit) (*pa.RosterE
 }
 
 func paWireEngineLimit(limit *pa.EngineLimit) *contract.ProjectAssistantEngineLimit {
-	if limit == nil {
+	if !limit.Active(time.Now()) {
 		return nil
 	}
 	out := &contract.ProjectAssistantEngineLimit{

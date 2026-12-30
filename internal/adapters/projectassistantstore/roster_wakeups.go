@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"sync"
+	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -33,10 +34,6 @@ func recordChatChange(ctx context.Context, a aggregate, event pa.Event) {
 	if !pa.WakesChat(event.Kind) {
 		return
 	}
-	pending, ok := ctx.Value(chatChangesKey{}).(*map[chatAddress]struct{})
-	if !ok {
-		return
-	}
 	var turnID string
 	switch {
 	case event.Message != nil:
@@ -49,10 +46,73 @@ func recordChatChange(ctx context.Context, a aggregate, event pa.Event) {
 	if a.Turns[turnID].Room != nil {
 		return
 	}
+	recordChatAddress(ctx, event.Fence.Key, event.Fence.ConversationID)
+}
+
+func recordChatAddress(ctx context.Context, key pa.BotKey, conversation string) {
+	if conversation == "" {
+		return
+	}
+	pending, ok := ctx.Value(chatChangesKey{}).(*map[chatAddress]struct{})
+	if !ok {
+		return
+	}
 	if *pending == nil {
 		*pending = make(map[chatAddress]struct{})
 	}
-	(*pending)[chatAddress{event.Fence.Key, event.Fence.ConversationID}] = struct{}{}
+	(*pending)[chatAddress{key, conversation}] = struct{}{}
+}
+
+func clearPeerEngineLimits(ctx context.Context, tx *sql.Tx, self pa.BotKey, agent pa.Agent, profile string, at time.Time) error {
+	if !agent.Valid() {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT bot FROM project_assistant_bots
+		WHERE machine=? AND bot<>?
+		AND json_extract(CAST(data AS TEXT),'$.Bot.engine_limit') IS NOT NULL
+		AND json_extract(CAST(data AS TEXT),'$.Bot.engine_limit.agent')=?
+		AND coalesce(json_extract(CAST(data AS TEXT),'$.Bot.login_profile'),'')=?`,
+		self.MachineID, self.BotID, string(agent), profile)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		peerKey := pa.BotKey{MachineID: self.MachineID, BotID: id}
+		peer, err := loadHead(ctx, tx, peerKey)
+		if err != nil {
+			return err
+		}
+		if peer.Bot.EngineLimit == nil || peer.Bot.EngineLimit.Agent != agent || peer.Bot.LoginProfile != profile {
+			continue
+		}
+		expected := peer.Bot.Version
+		peer.Bot.EngineLimit = nil
+		peer.Bot.Version++
+		if at.After(peer.Bot.UpdatedAt) {
+			peer.Bot.UpdatedAt = at
+		}
+		if err := persistHead(ctx, tx, peer, expected); err != nil {
+			return err
+		}
+		recordChatAddress(ctx, peer.Bot.Key, peer.Bot.ConversationID)
+	}
+	return nil
 }
 
 type rosterBus struct {

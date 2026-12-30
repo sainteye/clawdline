@@ -84,12 +84,13 @@ export function engineLimitLabel(code:string,w:Record<string,string>):string|und
   if (code === "engine_rate_limited") return w.engineLimitRate
 }
 
-export function engineLimitText(limit:ProjectAssistantEngineLimit|undefined,w:Record<string,string>,language:string) {
+export function engineLimitText(limit:ProjectAssistantEngineLimit|undefined,w:Record<string,string>,language:string,now?:number) {
   if (!limit) return
   const label=engineLimitLabel(limit.code,w)
   if (!label) return
-  const title=w.engineLimitStatus.replace("{engine}",agentName(limit.agent)).replace("{status}",label)
   const at=Date.parse(limit.reset_at??"")
+  if (now!==undefined&&Number.isFinite(at)&&at<=now) return
+  const title=w.engineLimitStatus.replace("{engine}",agentName(limit.agent)).replace("{status}",label)
   const reset=Number.isFinite(at)?w.engineLimitReset.replace("{time}",new Intl.DateTimeFormat(language,{dateStyle:"medium",timeStyle:"short"}).format(at)):undefined
   return {title,reset}
 }

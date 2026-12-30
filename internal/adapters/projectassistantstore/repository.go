@@ -459,6 +459,14 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 	if err = persist(ctx, tx, a, m.ExpectedVersion); err != nil {
 		return pa.Receipt{}, err
 	}
+	if !pa.EngineLimitEqual(previousLimit, a.Bot.EngineLimit) {
+		recordChatAddress(ctx, a.Bot.Key, a.Bot.ConversationID)
+	}
+	if m.ClearEngineLimitAgent != "" {
+		if err = clearPeerEngineLimits(ctx, tx, a.Bot.Key, m.ClearEngineLimitAgent, m.ClearEngineLimitProfile, a.Bot.UpdatedAt); err != nil {
+			return pa.Receipt{}, err
+		}
+	}
 	if err = projectBackgroundTurn(ctx, tx, a, m, previousBackgroundTurn); err != nil {
 		return pa.Receipt{}, err
 	}

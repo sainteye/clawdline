@@ -53,6 +53,7 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	if err != nil {
 		return err
 	}
+	wasActiveFence := a.promptActivity == e.Fence
 	if !a.observePromptActivity(t, e) {
 		return runtimeFailure(pa.StaleVersion, "incoming_turn")
 	}
@@ -122,6 +123,7 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	if count != 1 {
 		return runtimeFailure(pa.Invalid, "incoming_payload")
 	}
+	clearEngineLimitOnActivity(ctx, r.o.Repository, a.key, &bot, &m, e, t, wasActiveFence)
 	tool := e.Permission != nil || e.Trace != nil && (e.Trace.Category == "tool_call" || e.Trace.Category == "tool_call_update" || e.Trace.Category == "tool_activity")
 	if (!e.ToolDiscovery && observeAttempt(&t, tool)) || permissionWaitStarted {
 		m.Turn = &t
@@ -137,19 +139,43 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	}
 	// As Codync's "Approve automatically", an Approve Bot allows each request
 	// with the agent's allow-once option; AutoRead allows only read-only ones.
-	if e.Permission != nil && !pa.RestartReadOnlyTurn(t) && (bot.PermissionPolicy == pa.AutoRead || bot.PermissionPolicy == pa.Approve) {
-		for _, option := range e.Permission.Options {
-			if option.Allow && option.Kind == pa.AllowOnce && (option.ReadOnly || bot.PermissionPolicy == pa.Approve) {
-				answer := pa.PermissionAnswer{Fence: e.Fence, OfferID: e.Permission.ID, TurnID: e.TurnID, OptionID: option.ID}
-				command := runtimeCommand(a.key, pa.AnswerOperation, "runtime-auto-read-"+e.Permission.ID, answer)
-				a.mu.Unlock()
-				locked = false
-				_, err = r.Answer(ctx, AnswerRequest{Command: command, Answer: answer})
-				return err
-			}
-		}
+	if req, ok := autoAnswerPermission(a.key, bot, t, e); ok {
+		a.mu.Unlock()
+		locked = false
+		_, err = r.Answer(ctx, req)
+		return err
 	}
 	return nil
+}
+
+func autoAnswerPermission(key pa.BotKey, bot pa.Bot, t pa.Turn, e ProtocolEvent) (AnswerRequest, bool) {
+	if e.Permission == nil || pa.RestartReadOnlyTurn(t) || (bot.PermissionPolicy != pa.AutoRead && bot.PermissionPolicy != pa.Approve) {
+		return AnswerRequest{}, false
+	}
+	for _, option := range e.Permission.Options {
+		if option.Allow && option.Kind == pa.AllowOnce && (option.ReadOnly || bot.PermissionPolicy == pa.Approve) {
+			answer := pa.PermissionAnswer{Fence: e.Fence, OfferID: e.Permission.ID, TurnID: e.TurnID, OptionID: option.ID}
+			command := runtimeCommand(key, pa.AnswerOperation, "runtime-auto-read-"+e.Permission.ID, answer)
+			return AnswerRequest{Command: command, Answer: answer}, true
+		}
+	}
+	return AnswerRequest{}, false
+}
+
+func clearEngineLimitOnActivity(ctx context.Context, repo Repository, key pa.BotKey, bot *pa.Bot, m *Mutation, e ProtocolEvent, t pa.Turn, wasActiveFence bool) {
+	if e.ToolDiscovery || t.Origin == pa.CompactOrigin {
+		return
+	}
+	firstActivity := !wasActiveFence || (len(t.Attempts) > 0 && !t.Attempts[len(t.Attempts)-1].NativeActivity)
+	attemptAgent, attemptProfile := activeAttemptIdentity(ctx, repo, key, *bot, e.Fence.BindingID, t)
+	clearedSelf := false
+	if bot.EngineLimit != nil && bot.EngineLimit.Agent == attemptAgent && bot.LoginProfile == attemptProfile {
+		bot.EngineLimit = nil
+		clearedSelf = true
+	}
+	if attemptAgent.Valid() && (firstActivity || clearedSelf) {
+		m.ClearEngineLimitAgent, m.ClearEngineLimitProfile = attemptAgent, attemptProfile
+	}
 }
 
 func (a *runtimeActor) observePromptActivity(t pa.Turn, e ProtocolEvent) bool {

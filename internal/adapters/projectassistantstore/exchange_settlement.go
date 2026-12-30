@@ -85,6 +85,9 @@ func finishExchangeRequest(ctx context.Context, tx *sql.Tx, a *aggregate, m app.
 		if err = exchangeApply(ctx, tx, &owner, mo); err != nil {
 			return err
 		}
+		if !pa.EngineLimitEqual(previousOwnerLimit, owner.Bot.EngineLimit) {
+			recordChatAddress(ctx, owner.Bot.Key, owner.Bot.ConversationID)
+		}
 		if err = notifications.tellEngineLimit(ctx, tx, owner.Bot, previousOwnerLimit); err != nil {
 			return err
 		}
