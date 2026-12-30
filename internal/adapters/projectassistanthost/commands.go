@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -90,7 +91,7 @@ func (c transcriptCommands) CommandOutput(ctx context.Context, source app.Comman
 
 // refreshCommands records every listed Bot's running background commands.
 // A Bot without a running turn has none and reads no files.
-func (h *Host) refreshCommands(ctx context.Context, bots []pa.BotSummary) error {
+func (h *Host) refreshCommands(ctx context.Context, bots []pa.Bot) error {
 	h.mu.Lock()
 	s := h.service
 	h.mu.Unlock()
@@ -98,11 +99,11 @@ func (h *Host) refreshCommands(ctx context.Context, bots []pa.BotSummary) error 
 		return nil
 	}
 	var first error
-	for _, b := range bots {
+	for _, bot := range bots {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := s.RefreshRunningCommands(ctx, b.Bot); err != nil && first == nil {
+		if err := s.RefreshRunningCommands(ctx, bot); err != nil && first == nil {
 			first = err
 		}
 	}
@@ -118,18 +119,9 @@ func (h *Host) RefreshCommands(ctx context.Context) error {
 	if st == nil {
 		return failure(pa.Disabled, "feature")
 	}
-	query := pa.ListBots{MachineID: h.o.MachineID, PageSize: pa.MaxPageRows}
-	for {
-		page, err := st.List(ctx, query)
-		if err != nil {
-			return err
-		}
-		if err = h.refreshCommands(ctx, page.Items); err != nil {
-			return err
-		}
-		if page.NextCursor == "" {
-			return nil
-		}
-		query.Cursor = page.NextCursor
+	bots, err := featurestore.ListBotHeads(ctx, readDB(h.o), h.o.MachineID)
+	if err != nil {
+		return err
 	}
+	return h.refreshCommands(ctx, bots)
 }

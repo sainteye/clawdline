@@ -158,7 +158,7 @@ func (s *Store) WithdrawQuestion(ctx context.Context, fence pa.Fence, turnID str
 // one transaction per exchange. An answered question is left to the answer
 // turn, which forwards it as before.
 func (s *Store) ExpireWaitingDecisions(ctx context.Context, machine string, at time.Time) ([]pa.Exchange, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, target FROM project_assistant_exchanges WHERE machine=? AND json_extract(CAST(data AS TEXT),'$.outcome')=? ORDER BY rowid`, machine, string(pa.ExchangeNeedsPerson))
+	rows, err := s.reader.QueryContext(ctx, `SELECT id, target FROM project_assistant_exchanges WHERE machine=? AND json_extract(CAST(data AS TEXT),'$.outcome')=? ORDER BY rowid`, machine, string(pa.ExchangeNeedsPerson))
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +182,7 @@ func (s *Store) ExpireWaitingDecisions(ctx context.Context, machine string, at t
 	}
 	var expired []pa.Exchange
 	for _, c := range candidates {
-		due, e := hasExpiredWaitingDecision(ctx, s.db, machine, c.target, c.id, at)
+		due, e := hasExpiredWaitingDecision(ctx, s.reader, machine, c.target, c.id, at)
 		if e != nil {
 			return expired, e
 		}

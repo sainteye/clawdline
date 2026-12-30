@@ -455,3 +455,28 @@ func TestRoutineTickNeedTracksFutureWakeAndMainQueuedRuns(t *testing.T) {
 		t.Fatalf("main queued: needed=%v hasMain=%v (want true, true)", needed, hasMain)
 	}
 }
+
+func TestRoutineSweepReusableObeysFrontierAndWakeTime(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	wake := now.Add(30 * time.Second)
+	cached := routineSweepCache{valid: true, frontier: 42, nextWake: wake}
+
+	if !routineSweepReusable(cached, 42, true, now) {
+		t.Fatal("matching frontier before nextWake should reuse sweep")
+	}
+	if !routineSweepReusable(routineSweepCache{valid: true, frontier: 42}, 42, true, now.Add(time.Hour)) {
+		t.Fatal("matching frontier with no scheduled wake should reuse sweep")
+	}
+	if routineSweepReusable(cached, 42, true, wake) {
+		t.Fatal("sweep must not be reused once nextWake is reached")
+	}
+	if routineSweepReusable(cached, 43, true, now) {
+		t.Fatal("sweep must not be reused after frontier advances")
+	}
+	if routineSweepReusable(cached, 42, false, now) {
+		t.Fatal("sweep must not be reused when frontier read failed")
+	}
+	if routineSweepReusable(routineSweepCache{valid: false, frontier: 42, nextWake: wake}, 42, true, now) {
+		t.Fatal("invalid cache must not be reused")
+	}
+}

@@ -15,7 +15,7 @@ import (
 
 // RoutineRepository is additive to the frozen chat repository port.
 func (s *Store) Routines(ctx context.Context, key pa.BotKey) ([]pa.Routine, []pa.RoutineRun, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -288,7 +288,7 @@ func clearRoutineProgress(ctx context.Context, tx *sql.Tx, a aggregate) error {
 // RoutineHook resolves a bearer capability without exposing it in any export.
 // Ambiguous identifiers are unusable, just like unknown ones.
 func (s *Store) RoutineHook(ctx context.Context, id string) (pa.Routine, string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.data,h.secret FROM project_assistant_routines r JOIN project_assistant_routine_hooks h USING(machine,bot,id) WHERE r.id=? AND r.deleted=0`, id)
+	rows, err := s.reader.QueryContext(ctx, `SELECT r.data,h.secret FROM project_assistant_routines r JOIN project_assistant_routine_hooks h USING(machine,bot,id) WHERE r.id=? AND r.deleted=0`, id)
 	if err != nil {
 		return pa.Routine{}, "", err
 	}

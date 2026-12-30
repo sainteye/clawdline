@@ -1,6 +1,7 @@
 package projectassistantstore
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -88,6 +89,49 @@ func TestLoadCurrentStateReadsHeadCurrentBindingAndActiveTurn(t *testing.T) {
 		t.Fatalf("missing bot error = %v, want NotFound", err)
 	}
 	if _, err := LoadCurrentState(testContext, nil, e.Bot.Key); pa.Code(err) != pa.Disabled {
+		t.Fatalf("nil db error = %v, want Disabled", err)
+	}
+}
+
+func TestListBotHeadsExcludesBackgroundWorkersAndFiltersMachine(t *testing.T) {
+	e, _, _ := viewFixture(t, 1, 0, false)
+	db, s, _, _ := restoreViews(t, e)
+
+	owner := e.Bot.Key
+	bgBot := e.Bot
+	bgBot.Key.BotID = "bg-worker-1"
+	bgBot.Name = "BG Worker"
+	bgConv := e.Conversation
+	bgConv.ID = "conv-bg-1"
+	raw, err := json.Marshal(aggregate{
+		Bot:             bgBot,
+		Conversation:    bgConv,
+		BackgroundOwner: &owner,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(testContext, `INSERT INTO project_assistant_bots(machine,bot,version,data) VALUES(?,?,1,?)`, bgBot.Key.MachineID, bgBot.Key.BotID, raw); err != nil {
+		t.Fatalf("insert background worker: %v", err)
+	}
+
+	bots, err := ListBotHeads(testContext, s.reader, e.Bot.Key.MachineID)
+	if err != nil {
+		t.Fatalf("ListBotHeads: %v", err)
+	}
+	if len(bots) != 1 || bots[0].Key != e.Bot.Key {
+		t.Fatalf("got bots=%+v, want only primary bot %+v", bots, e.Bot.Key)
+	}
+
+	other, err := ListBotHeads(testContext, s.reader, "other-machine")
+	if err != nil {
+		t.Fatalf("ListBotHeads other machine: %v", err)
+	}
+	if len(other) != 0 {
+		t.Fatalf("got %d bots for other machine, want 0", len(other))
+	}
+
+	if _, err := ListBotHeads(testContext, nil, e.Bot.Key.MachineID); pa.Code(err) != pa.Disabled {
 		t.Fatalf("nil db error = %v, want Disabled", err)
 	}
 }

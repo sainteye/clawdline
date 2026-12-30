@@ -676,7 +676,7 @@ type BackgroundQueue struct {
 }
 
 func (s *Store) BackgroundQueues(ctx context.Context, machine string) ([]BackgroundQueue, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT bot, CASE state WHEN 'active' THEN worker ELSE '' END AS active_worker FROM project_assistant_background_tasks
+	rows, err := s.reader.QueryContext(ctx, `SELECT bot, CASE state WHEN 'active' THEN worker ELSE '' END AS active_worker FROM project_assistant_background_tasks
 		WHERE machine=? AND state IN ('waiting','active') GROUP BY bot,active_worker ORDER BY bot,active_worker`, machine)
 	if err != nil {
 		return nil, err

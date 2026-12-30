@@ -116,3 +116,32 @@ func (s *Store) ListForReaders(ctx context.Context, q pa.ListBots, primaryReader
 	}
 	return out, secondary, tx.Commit()
 }
+
+// ListBotHeads returns every non-background Bot head on the machine without
+// reading or projecting per-Bot facts (Permissions, WorkLinks, Messages, Turns).
+func ListBotHeads(ctx context.Context, db *sql.DB, machineID string) ([]pa.Bot, error) {
+	if db == nil {
+		return nil, failure(pa.Disabled, "feature")
+	}
+	rows, err := db.QueryContext(ctx, `SELECT data FROM project_assistant_bots WHERE (?='' OR machine=?) AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL ORDER BY machine,bot`, machineID, machineID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []pa.Bot
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		a, err := decodeHead(raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a.Bot)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
