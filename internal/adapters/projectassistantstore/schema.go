@@ -120,6 +120,7 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		botFactReadIndexes[7],
 		botFactReadIndexes[8],
 		`CREATE TABLE IF NOT EXISTS project_assistant_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, machine TEXT NOT NULL, bot TEXT NOT NULL, event_id TEXT NOT NULL, data BLOB NOT NULL, UNIQUE(machine,event_id))`,
+		eventRetentionSchema,
 		`CREATE INDEX IF NOT EXISTS project_assistant_event_bot ON project_assistant_events(machine,bot,seq)`,
 		eventBotTracesIndex,
 		`CREATE INDEX IF NOT EXISTS project_assistant_event_machine ON project_assistant_events(machine,seq)`,

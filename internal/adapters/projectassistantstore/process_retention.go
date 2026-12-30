@@ -58,6 +58,23 @@ type RetentionReport struct {
 	BackgroundTasks   int64
 }
 
+const eventRetentionSchema = `CREATE TABLE IF NOT EXISTS project_assistant_event_retention (
+	machine TEXT PRIMARY KEY,
+	pruned_through INTEGER NOT NULL DEFAULT 0
+)`
+
+func eventPrunedThroughTx(ctx context.Context, tx *sql.Tx, machine string) (int64, error) {
+	var seq int64
+	err := tx.QueryRowContext(ctx, `SELECT pruned_through FROM project_assistant_event_retention WHERE machine=?`, machine).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil && strings.Contains(err.Error(), "no such table") {
+		return 0, nil
+	}
+	return seq, err
+}
+
 // RetentionCleaner prunes expired Bot event-journal rows, old command receipts
 // and finished background worker aggregates without altering durable Bot facts
 // in project_assistant_bot_facts. It holds raw SQLite handles directly so it
@@ -78,7 +95,8 @@ func NewRetentionCleaner(db, reader *sql.DB) *RetentionCleaner {
 
 // RunPass executes one bounded pass across finished background workers,
 // expired events and expired receipts. Workers run first so deleteBotFacts
-// reclaims their rows in one transaction before scanning remaining tables.
+// reclaims their rows in one transaction before scanning remaining tables, and
+// expired events advance pruned_through before receipt cleanup runs.
 func (c *RetentionCleaner) RunPass(ctx context.Context, now time.Time, retention time.Duration, batch int) (RetentionReport, error) {
 	var rep RetentionReport
 	if c == nil || c.db == nil || retention <= 0 || batch <= 0 {
@@ -100,9 +118,11 @@ func (c *RetentionCleaner) RunPass(ctx context.Context, now time.Time, retention
 	return rep, err
 }
 
-// PruneExpiredEvents deletes non-trace event-journal rows older than retention.
-// Each machine's newest event seq is preserved so no reader frontier moves
-// backwards; active turns and project_assistant_bot_facts are never touched.
+// PruneExpiredEvents deletes non-trace event-journal rows older than retention
+// and advances each affected machine's pruned_through watermark in the same
+// transaction so readers resuming from an older AfterSeq receive CursorExpired
+// instead of silently missing messages. Each machine's newest event seq is
+// preserved; active turns and project_assistant_bot_facts are never touched.
 func (c *RetentionCleaner) PruneExpiredEvents(ctx context.Context, now time.Time, retention time.Duration, batch int) (int64, error) {
 	if c == nil || c.db == nil || retention <= 0 || batch <= 0 {
 		return 0, nil
@@ -112,8 +132,15 @@ func (c *RetentionCleaner) PruneExpiredEvents(ctx context.Context, now time.Time
 		return 0, err
 	}
 	cutoffUnix := now.UTC().Add(-retention).Unix()
-	res, err := c.db.ExecContext(ctx, `DELETE FROM project_assistant_events WHERE seq IN (
-		SELECT e.seq FROM project_assistant_events e
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, eventRetentionSchema); err != nil {
+		return 0, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT e.seq, e.machine FROM project_assistant_events e
 		LEFT JOIN project_assistant_bots b ON b.machine=e.machine AND b.bot=e.bot
 		WHERE json_valid(CAST(e.data AS TEXT))
 		  AND json_extract(CAST(e.data AS TEXT),'$.kind') <> 'trace_updated'
@@ -128,18 +155,63 @@ func (c *RetentionCleaner) PruneExpiredEvents(ctx context.Context, now time.Time
 		    )
 		  )
 		ORDER BY e.seq ASC
-		LIMIT ?
-	)`, cutoffUnix, batch)
+		LIMIT ?`, cutoffUnix, batch)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	type doomedEvent struct {
+		seq     int64
+		machine string
+	}
+	var doomed []doomedEvent
+	maxByMachine := map[string]int64{}
+	for rows.Next() {
+		var item doomedEvent
+		if err = rows.Scan(&item.seq, &item.machine); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		doomed = append(doomed, item)
+		if item.seq > maxByMachine[item.machine] {
+			maxByMachine[item.machine] = item.seq
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil || len(doomed) == 0 {
+		return 0, err
+	}
+	var deleted int64
+	for _, item := range doomed {
+		res, err := tx.ExecContext(ctx, `DELETE FROM project_assistant_events WHERE seq=?`, item.seq)
+		if err != nil {
+			return 0, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		deleted += n
+	}
+	for machine, maxSeq := range maxByMachine {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO project_assistant_event_retention(machine, pruned_through)
+			VALUES(?, ?) ON CONFLICT(machine) DO UPDATE SET pruned_through=max(pruned_through, excluded.pruned_through)`,
+			machine, maxSeq); err != nil {
+			return 0, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	return deleted, nil
 }
 
 // PruneExpiredReceipts deletes command receipts whose recorded event_seq is
-// strictly older than the retention window for their machine. Create receipts,
-// EffectUnknown receipts, receipts without an event_seq and receipts pointing
-// at open turns are always retained.
+// proven expired: either its event row is still present and older than
+// retention, or its event row is gone and event_seq <= the machine's durable
+// pruned_through watermark. Create receipts, EffectUnknown receipts, receipts
+// without a positive event_seq, and receipts referencing any open turn
+// (openTurnStatesSQL) are always retained.
 func (c *RetentionCleaner) PruneExpiredReceipts(ctx context.Context, now time.Time, retention time.Duration, batch int) (int64, error) {
 	if c == nil || c.db == nil || retention <= 0 || batch <= 0 {
 		return 0, nil
@@ -148,79 +220,61 @@ func (c *RetentionCleaner) PruneExpiredReceipts(ctx context.Context, now time.Ti
 	if err != nil || !ok {
 		return 0, err
 	}
-	cutoffUnix := now.UTC().Add(-retention).Unix()
-	rows, err := c.reader.QueryContext(ctx, `SELECT m.machine,
-		coalesce(
-			(SELECT min(e.seq) FROM project_assistant_events e
-			 WHERE e.machine=m.machine AND json_valid(CAST(e.data AS TEXT))
-			   AND unixepoch(json_extract(CAST(e.data AS TEXT),'$.at')) >= ?),
-			m.max_seq
-		) AS cutoff_seq
-		FROM (SELECT machine, max(seq) AS max_seq FROM project_assistant_events GROUP BY machine) m`, cutoffUnix)
+	hasRetention, err := tablesExist(ctx, c.reader, "project_assistant_event_retention")
 	if err != nil {
 		return 0, err
 	}
-	type machineCutoff struct {
-		machine   string
-		cutoffSeq int64
+	cutoffUnix := now.UTC().Add(-retention).Unix()
+	prunedClause := `0`
+	if hasRetention {
+		prunedClause = `EXISTS (
+			SELECT 1 FROM project_assistant_event_retention er
+			WHERE er.machine=r.machine
+			  AND CAST(json_extract(CAST(r.data AS TEXT),'$.event_seq') AS INTEGER) <= er.pruned_through
+			  AND NOT EXISTS (
+			    SELECT 1 FROM project_assistant_events e2
+			    WHERE e2.machine=r.machine AND e2.seq=CAST(json_extract(CAST(r.data AS TEXT),'$.event_seq') AS INTEGER)
+			  )
+		)`
 	}
-	var cutoffs []machineCutoff
-	for rows.Next() {
-		var mc machineCutoff
-		if err = rows.Scan(&mc.machine, &mc.cutoffSeq); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		if mc.cutoffSeq > 0 {
-			cutoffs = append(cutoffs, mc)
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil || len(cutoffs) == 0 {
+	res, err := c.db.ExecContext(ctx, `DELETE FROM project_assistant_receipts WHERE rowid IN (
+		SELECT r.rowid FROM project_assistant_receipts r
+		WHERE r.operation <> 'create'
+		  AND json_valid(CAST(r.data AS TEXT))
+		  AND coalesce(json_extract(CAST(r.data AS TEXT),'$.state'),'') <> 'unknown'
+		  AND CAST(coalesce(json_extract(CAST(r.data AS TEXT),'$.event_seq'), 0) AS INTEGER) > 0
+		  AND (
+		    EXISTS (
+		      SELECT 1 FROM project_assistant_events e
+		      WHERE e.machine=r.machine
+		        AND e.seq=CAST(json_extract(CAST(r.data AS TEXT),'$.event_seq') AS INTEGER)
+		        AND json_valid(CAST(e.data AS TEXT))
+		        AND unixepoch(json_extract(CAST(e.data AS TEXT),'$.at')) < ?
+		    )
+		    OR `+prunedClause+`
+		  )
+		  AND NOT EXISTS (
+		    SELECT 1 FROM project_assistant_bot_facts f
+		    WHERE f.machine=r.machine AND f.bot=r.bot AND f.collection='Turns'
+		      AND json_valid(CAST(f.data AS TEXT))
+		      AND json_extract(CAST(f.data AS TEXT),'$.state') IN `+openTurnStatesSQL+`
+		      AND f.member = coalesce(json_extract(CAST(r.data AS TEXT),'$.resource_id'),'')
+		  )
+		LIMIT ?
+	)`, cutoffUnix, batch)
+	if err != nil {
 		return 0, err
 	}
-	var deleted int64
-	remaining := batch
-	for _, mc := range cutoffs {
-		if remaining <= 0 {
-			break
-		}
-		res, err := c.db.ExecContext(ctx, `DELETE FROM project_assistant_receipts WHERE rowid IN (
-			SELECT r.rowid FROM project_assistant_receipts r
-			WHERE r.machine=?
-			  AND r.operation <> 'create'
-			  AND json_valid(CAST(r.data AS TEXT))
-			  AND coalesce(json_extract(CAST(r.data AS TEXT),'$.state'),'') <> 'unknown'
-			  AND CAST(coalesce(json_extract(CAST(r.data AS TEXT),'$.event_seq'), 0) AS INTEGER) > 0
-			  AND CAST(json_extract(CAST(r.data AS TEXT),'$.event_seq') AS INTEGER) < ?
-			  AND NOT EXISTS (
-			    SELECT 1 FROM project_assistant_bot_facts f
-			    WHERE f.machine=r.machine AND f.bot=r.bot AND f.collection='Turns'
-			      AND json_valid(CAST(f.data AS TEXT))
-			      AND json_extract(CAST(f.data AS TEXT),'$.state') IN ('queued','running','unknown')
-			      AND f.member = coalesce(json_extract(CAST(r.data AS TEXT),'$.resource_id'),'')
-			  )
-			LIMIT ?
-		)`, mc.machine, mc.cutoffSeq, remaining)
-		if err != nil {
-			return deleted, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return deleted, err
-		}
-		deleted += n
-		remaining -= int(n)
-	}
-	return deleted, nil
+	return res.RowsAffected()
 }
 
 // PruneFinishedBackgroundWorkers deletes background worker aggregates and
-// terminal task rows older than retention. Workers with an active turn,
-// pending permissions, open exchanges, unknown routine runs, or holding their
-// machine's newest event seq are skipped. Tasks referenced by discovery_rounds
-// keep their lightweight task row (with worker cleared) after worker deletion.
+// terminal task rows older than retention, advancing by order_id keyset so
+// permanently protected rows never starve later eligible tasks. Each candidate
+// is re-checked inside its write transaction (state, timestamp, active turn,
+// pending permissions, live/needs_person exchanges referencing worker or task,
+// unknown routine runs, and machine event frontier). Tasks referenced by
+// discovery_rounds keep their lightweight task row (with worker cleared).
 func (c *RetentionCleaner) PruneFinishedBackgroundWorkers(ctx context.Context, now time.Time, retention time.Duration, batch int) (int64, int64, error) {
 	if c == nil || c.db == nil || retention <= 0 || batch <= 0 {
 		return 0, 0, nil
@@ -238,78 +292,102 @@ func (c *RetentionCleaner) PruneFinishedBackgroundWorkers(ctx context.Context, n
 		return 0, 0, err
 	}
 	cutoff := now.UTC().Add(-retention)
-	query := `SELECT t.machine, t.bot, t.task, t.worker,
-		coalesce(CAST(t.ended_at AS TEXT),''), coalesce(CAST(t.started_at AS TEXT),''), coalesce(CAST(t.data AS TEXT),'')
-		FROM project_assistant_background_tasks t
-		WHERE t.state IN ('succeeded','failed','cancelled','unknown')`
-	if hasDiscovery {
-		query += ` AND (t.worker<>'' OR NOT EXISTS (SELECT 1 FROM discovery_rounds d WHERE d.machine=t.machine AND d.bot=t.bot AND d.id=t.task))`
-	}
-	query += ` ORDER BY t.order_id ASC`
-	rows, err := c.reader.QueryContext(ctx, query)
-	if err != nil {
-		return 0, 0, err
-	}
-	type candidate struct {
-		machine, bot, task, worker string
-	}
-	var cands []candidate
-	for rows.Next() {
-		var cand candidate
-		var endedAt, startedAt, raw string
-		if err = rows.Scan(&cand.machine, &cand.bot, &cand.task, &cand.worker, &endedAt, &startedAt, &raw); err != nil {
-			rows.Close()
-			return 0, 0, err
-		}
-		at, ok := parseBackgroundTaskTime(endedAt, startedAt, raw)
-		if !ok || !at.Before(cutoff) {
-			continue
-		}
-		cands = append(cands, cand)
-		if len(cands) >= batch {
-			break
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil || len(cands) == 0 {
-		return 0, 0, err
-	}
-	var workersDeleted, tasksDeleted int64
-	for _, cand := range cands {
+	var workersDeleted, tasksDeleted, progressed int64
+	var afterOrderID int64
+	for progressed < int64(batch) {
 		if err := ctx.Err(); err != nil {
 			return workersDeleted, tasksDeleted, err
 		}
-		wDel, tDel, err := c.pruneOneBackgroundTask(ctx, cand.machine, cand.bot, cand.task, hasDiscovery, hasRoutineRuns)
+		query := `SELECT t.order_id, t.machine, t.bot, t.task, t.worker,
+			coalesce(CAST(t.ended_at AS TEXT),''), coalesce(CAST(t.started_at AS TEXT),''), coalesce(CAST(t.data AS TEXT),'')
+			FROM project_assistant_background_tasks t
+			WHERE t.order_id > ?
+			  AND t.state IN ('succeeded','failed','cancelled','unknown')`
+		if hasDiscovery {
+			query += ` AND (t.worker<>'' OR NOT EXISTS (SELECT 1 FROM discovery_rounds d WHERE d.machine=t.machine AND d.bot=t.bot AND d.id=t.task))`
+		}
+		query += ` ORDER BY t.order_id ASC LIMIT ?`
+		rows, err := c.reader.QueryContext(ctx, query, afterOrderID, batch)
 		if err != nil {
 			return workersDeleted, tasksDeleted, err
 		}
-		workersDeleted += wDel
-		tasksDeleted += tDel
+		type candidate struct {
+			orderID                    int64
+			machine, bot, task, worker string
+			eligible                   bool
+		}
+		var page []candidate
+		for rows.Next() {
+			var cand candidate
+			var endedAt, startedAt, raw string
+			if err = rows.Scan(&cand.orderID, &cand.machine, &cand.bot, &cand.task, &cand.worker, &endedAt, &startedAt, &raw); err != nil {
+				rows.Close()
+				return workersDeleted, tasksDeleted, err
+			}
+			at, ok := parseBackgroundTaskTime(endedAt, startedAt, raw)
+			cand.eligible = ok && at.Before(cutoff)
+			page = append(page, cand)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil || len(page) == 0 {
+			return workersDeleted, tasksDeleted, err
+		}
+		for _, cand := range page {
+			afterOrderID = cand.orderID
+			if !cand.eligible {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return workersDeleted, tasksDeleted, err
+			}
+			wDel, tDel, cleared, err := c.pruneOneBackgroundTask(ctx, cand.machine, cand.bot, cand.task, cutoff, hasDiscovery, hasRoutineRuns)
+			if err != nil {
+				return workersDeleted, tasksDeleted, err
+			}
+			workersDeleted += wDel
+			tasksDeleted += tDel
+			if wDel > 0 || tDel > 0 || cleared {
+				progressed++
+				if progressed >= int64(batch) {
+					break
+				}
+			}
+		}
+		if len(page) < batch {
+			break
+		}
 	}
 	return workersDeleted, tasksDeleted, nil
 }
 
-func (c *RetentionCleaner) pruneOneBackgroundTask(ctx context.Context, machine, bot, task string, hasDiscovery, hasRoutineRuns bool) (int64, int64, error) {
+func (c *RetentionCleaner) pruneOneBackgroundTask(ctx context.Context, machine, bot, task string, cutoff time.Time, hasDiscovery, hasRoutineRuns bool) (int64, int64, bool, error) {
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, false, err
 	}
 	defer tx.Rollback()
-	var state, worker, raw string
-	err = tx.QueryRowContext(ctx, `SELECT state, worker, coalesce(CAST(data AS TEXT),'')
+	var state, worker, endedAt, startedAt, raw string
+	err = tx.QueryRowContext(ctx, `SELECT state, worker,
+		coalesce(CAST(ended_at AS TEXT),''), coalesce(CAST(started_at AS TEXT),''), coalesce(CAST(data AS TEXT),'')
 		FROM project_assistant_background_tasks
-		WHERE machine=? AND bot=? AND task=?`, machine, bot, task).Scan(&state, &worker, &raw)
+		WHERE machine=? AND bot=? AND task=?`, machine, bot, task).Scan(&state, &worker, &endedAt, &startedAt, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, 0, nil
+		return 0, 0, false, nil
 	}
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, false, err
 	}
 	switch state {
 	case "succeeded", "failed", "cancelled", "unknown":
 	default:
-		return 0, 0, nil
+		return 0, 0, false, nil
+	}
+	// Re-verify expiration inside the write transaction in case the task was
+	// requeued and completed again after the reader snapshot.
+	at, ok := parseBackgroundTaskTime(endedAt, startedAt, raw)
+	if !ok || !at.Before(cutoff) {
+		return 0, 0, false, nil
 	}
 	if hasRoutineRuns {
 		var unknownRun int
@@ -317,11 +395,35 @@ func (c *RetentionCleaner) pruneOneBackgroundTask(ctx context.Context, machine, 
 			WHERE machine=? AND bot=? AND state='unknown'
 			  AND json_valid(?) AND id=coalesce(json_extract(?,'$.routine.routine_run_id'),'')`,
 			machine, bot, raw, raw).Scan(&unknownRun); err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 		if unknownRun > 0 {
-			return 0, 0, nil
+			return 0, 0, false, nil
 		}
+	}
+	// Protect any live, pending-delivery, working, or needs_person exchange
+	// referencing this worker (directly or via request_worker_id) or this task
+	// (via follow_up_work_id).
+	var openExchanges int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM project_assistant_exchanges
+		WHERE machine=?
+		  AND (
+		    (? <> '' AND (source=? OR target=? OR (json_valid(CAST(data AS TEXT)) AND json_extract(CAST(data AS TEXT),'$.request_worker_id')=?)))
+		    OR (? <> '' AND follow_up_work_id=?)
+		  )
+		  AND (
+		    outstanding=1
+		    OR working=1
+		    OR (json_valid(CAST(data AS TEXT)) AND (
+		      json_extract(CAST(data AS TEXT),'$.delivery') IN ('waiting','queued')
+		      OR json_extract(CAST(data AS TEXT),'$.outcome') IN ('working','needs_person')
+		    ))
+		  )`,
+		machine, worker, worker, worker, worker, task, task).Scan(&openExchanges); err != nil {
+		return 0, 0, false, err
+	}
+	if openExchanges > 0 {
+		return 0, 0, false, nil
 	}
 	var workerDeleted int64
 	if worker != "" {
@@ -333,44 +435,34 @@ func (c *RetentionCleaner) pruneOneBackgroundTask(ctx context.Context, machine, 
 			coalesce(max(CASE WHEN json_valid(CAST(data AS TEXT)) AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NOT NULL THEN 1 ELSE 0 END),0)
 			FROM project_assistant_bots WHERE machine=? AND bot=?`, machine, worker).Scan(&workerRows, &activeTurn, &hasOwner)
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 		if workerRows > 0 {
 			if hasOwner == 0 || activeTurn != "" {
-				return 0, 0, nil
+				return 0, 0, false, nil
 			}
 			var pendingPerms int
 			if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM project_assistant_bot_facts
 				WHERE machine=? AND bot=? AND collection='Permissions'
 				  AND json_valid(CAST(data AS TEXT))
 				  AND json_extract(CAST(data AS TEXT),'$.state')='pending'`, machine, worker).Scan(&pendingPerms); err != nil {
-				return 0, 0, err
+				return 0, 0, false, err
 			}
 			if pendingPerms > 0 {
-				return 0, 0, nil
-			}
-			var openExchanges int
-			if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM project_assistant_exchanges
-				WHERE machine=? AND (source=? OR target=?)
-				  AND (outstanding=1 OR (json_valid(CAST(data AS TEXT)) AND json_extract(CAST(data AS TEXT),'$.delivery') IN ('waiting','queued')))`,
-				machine, worker, worker).Scan(&openExchanges); err != nil {
-				return 0, 0, err
-			}
-			if openExchanges > 0 {
-				return 0, 0, nil
+				return 0, 0, false, nil
 			}
 			var holdsFrontier int
 			if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM project_assistant_events e
 				WHERE e.machine=? AND e.bot=?
 				  AND e.seq=(SELECT max(seq) FROM project_assistant_events m WHERE m.machine=e.machine)`,
 				machine, worker).Scan(&holdsFrontier); err != nil {
-				return 0, 0, err
+				return 0, 0, false, err
 			}
 			if holdsFrontier > 0 {
-				return 0, 0, nil
+				return 0, 0, false, nil
 			}
 			if err = deleteBotFacts(ctx, tx, pa.BotKey{MachineID: machine, BotID: worker}); err != nil && pa.Code(err) != pa.NotFound {
-				return 0, 0, err
+				return 0, 0, false, err
 			}
 			workerDeleted = 1
 		}
@@ -379,34 +471,36 @@ func (c *RetentionCleaner) pruneOneBackgroundTask(ctx context.Context, machine, 
 	if hasDiscovery {
 		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM discovery_rounds WHERE machine=? AND bot=? AND id=?`,
 			machine, bot, task).Scan(&discoveryRef); err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 	}
 	var taskDeleted int64
+	clearedWorker := false
 	if discoveryRef > 0 {
 		if worker != "" {
 			if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET worker='' WHERE machine=? AND bot=? AND task=?`,
 				machine, bot, task); err != nil {
-				return 0, 0, err
+				return 0, 0, false, err
 			}
+			clearedWorker = true
 		} else {
-			return 0, 0, nil
+			return 0, 0, false, nil
 		}
 	} else {
 		res, err := tx.ExecContext(ctx, `DELETE FROM project_assistant_background_tasks WHERE machine=? AND bot=? AND task=?`,
 			machine, bot, task)
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 		taskDeleted, err = res.RowsAffected()
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 	}
 	if err = tx.Commit(); err != nil {
-		return 0, 0, err
+		return 0, 0, false, err
 	}
-	return workerDeleted, taskDeleted, nil
+	return workerDeleted, taskDeleted, clearedWorker, nil
 }
 
 func tablesExist(ctx context.Context, r *sql.DB, names ...string) (bool, error) {
@@ -424,20 +518,24 @@ func tablesExist(ctx context.Context, r *sql.DB, names ...string) (bool, error) 
 	return count == len(names), err
 }
 
+// parseBackgroundTaskTime parses the most specific non-empty timestamp among
+// ended_at, started_at, and data.created_at. A non-empty unparseable timestamp
+// refuses rather than falling back to an older column, preventing accidental
+// early expiration of a task whose ended_at format is unknown.
 func parseBackgroundTaskTime(endedAt, startedAt, dataJSON string) (time.Time, bool) {
-	if t, ok := parseStoredTimestamp(endedAt); ok {
-		return t, true
+	if s := strings.TrimSpace(endedAt); s != "" {
+		return parseStoredTimestamp(s)
 	}
-	if t, ok := parseStoredTimestamp(startedAt); ok {
-		return t, true
+	if s := strings.TrimSpace(startedAt); s != "" {
+		return parseStoredTimestamp(s)
 	}
 	if dataJSON != "" {
 		var meta struct {
 			CreatedAt string `json:"created_at"`
 		}
 		if json.Unmarshal([]byte(dataJSON), &meta) == nil {
-			if t, ok := parseStoredTimestamp(meta.CreatedAt); ok {
-				return t, true
+			if s := strings.TrimSpace(meta.CreatedAt); s != "" {
+				return parseStoredTimestamp(s)
 			}
 		}
 	}

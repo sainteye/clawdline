@@ -55,12 +55,21 @@ struct ComputerLastView: Decodable, Equatable {
     let actor_name: String?
 }
 
+struct ComputerHuman: Decodable, Equatable {
+    let device_id: String?
+    let panel_id: String?
+    let control_epoch: Int?
+}
+
 struct ComputerStatus: Decodable {
     let ok: Bool?
     let enabled: Bool?
     let stopped: Bool?
     let holder: ComputerHolder?
+    let human: ComputerHuman?
+    let waiters: Int?
     let pending_approval: ComputerPendingApproval?
+    let approved_until: String?
     let last_view: ComputerLastView?
 }
 
@@ -264,10 +273,26 @@ final class ComputerOverlay {
         }
     }
 
+    private static func isFutureISO8601(_ raw: String?) -> Bool {
+        guard let raw, !raw.isEmpty else { return false }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: raw) {
+            return date.timeIntervalSinceNow > 0
+        }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        if let date = plain.date(from: raw) {
+            return date.timeIntervalSinceNow > 0
+        }
+        return false
+    }
+
     private var nextInterval: TimeInterval {
         if mode != .hidden { return Self.activeInterval }
         guard let status else { return Self.idleInterval }
-        if status.holder != nil || status.pending_approval != nil || status.human != nil {
+        if status.holder != nil || status.pending_approval != nil || status.human != nil ||
+            (status.waiters ?? 0) > 0 || Self.isFutureISO8601(status.approved_until) {
             return Self.activeInterval
         }
         return Self.idleInterval

@@ -20,9 +20,16 @@ export type OverlayState = {
 
 const realTimers: LiveTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }
 
-export function overlayPollDelay(status: ComputerStatus | null): number {
+export function overlayPollDelay(status: ComputerStatus | null, now = Date.now()): number {
   if (!status) return IDLE_POLL_MS
-  return status.holder || status.pending_approval || status.human ? ACTIVE_POLL_MS : IDLE_POLL_MS
+  if (status.holder || status.pending_approval || status.human || (status.waiters ?? 0) > 0) {
+    return ACTIVE_POLL_MS
+  }
+  if (status.approved_until) {
+    const until = Date.parse(status.approved_until)
+    if (Number.isFinite(until) && until > now) return ACTIVE_POLL_MS
+  }
+  return IDLE_POLL_MS
 }
 
 /** True when the desktop app shell owns the floating overlay for this local machine. */

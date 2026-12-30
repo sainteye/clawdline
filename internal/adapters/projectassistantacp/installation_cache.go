@@ -58,24 +58,37 @@ func captureToolCandidate(path string) toolCandidateStamp {
 	return toolCandidateStamp{path: path, exists: true, lstat: ls, resolved: resolved, targetStat: ts}
 }
 
-func captureToolWatch(dirs []string, spec adapterSpec, t nativeTools) []toolCandidateStamp {
+func captureToolWatch(dirs []string, spec adapterSpec, t nativeTools) ([]toolCandidateStamp, bool) {
 	var watch []toolCandidateStamp
+	nodeFound, npmFound, cliFound := false, false, false
 	for _, d := range dirs {
-		nodeCand := captureToolCandidate(filepath.Join(d, "node"))
-		npmCand := captureToolCandidate(filepath.Join(d, "npm"))
-		watch = append(watch, nodeCand, npmCand)
-		if nodeCand.resolved == t.Node && npmCand.resolved == t.NPM {
+		if !nodeFound {
+			nodeCand := captureToolCandidate(filepath.Join(d, "node"))
+			watch = append(watch, nodeCand)
+			if nodeCand.exists && nodeCand.resolved == t.Node {
+				nodeFound = true
+			}
+		}
+		if !npmFound {
+			npmCand := captureToolCandidate(filepath.Join(d, "npm"))
+			watch = append(watch, npmCand)
+			if npmCand.exists && npmCand.path == t.NPM {
+				npmFound = true
+			}
+		}
+		if nodeFound && npmFound {
 			break
 		}
 	}
 	for _, d := range dirs {
 		cliCand := captureToolCandidate(filepath.Join(d, spec.CLI))
 		watch = append(watch, cliCand)
-		if cliCand.resolved == t.CLI {
+		if cliCand.exists && cliCand.resolved == t.CLI {
+			cliFound = true
 			break
 		}
 	}
-	return watch
+	return watch, nodeFound && npmFound && cliFound
 }
 
 type verifiedAdapterSnapshot struct {
@@ -200,6 +213,12 @@ func (c *adapterVerifyCache) match(ctx context.Context, state string, spec adapt
 			return ClaudeInstallation{}, false
 		}
 	}
+	if _, ok := statStamp(snap.installation.tools.Node, false); !ok {
+		return ClaudeInstallation{}, false
+	}
+	if _, ok := statStamp(snap.installation.tools.CLI, false); !ok {
+		return ClaudeInstallation{}, false
+	}
 	out := snap.installation
 	out.spec = &spec
 	out.profileEnv = nil
@@ -214,11 +233,16 @@ func (c *adapterVerifyCache) match(ctx context.Context, state string, spec adapt
 
 // store records a snapshot only after re-verifying every file's lstat metadata
 // tightly around its sealed SHA-256 digest in one walk, preventing TOCTOU drift
-// between hashing and metadata capture.
-func (c *adapterVerifyCache) store(ctx context.Context, state string, spec adapterSpec, i ClaudeInstallation) {
+// between hashing and metadata capture. It also refuses to cache if the
+// manifest changed during verification or if the chosen tool binaries no longer
+// match PATH resolution (e.g. during a concurrent CLI auto-update).
+func (c *adapterVerifyCache) store(ctx context.Context, state string, spec adapterSpec, i ClaudeInstallation, manifestBefore fileStatStamp, hadManifestBefore bool) {
 	manifest := manifestPath(state, spec)
 	ms, ok := statStamp(manifest, true)
 	if !ok || !ms.mode.IsRegular() {
+		return
+	}
+	if hadManifestBefore && ms != manifestBefore {
 		return
 	}
 	rawRoot, err := i.moduleRoot()
@@ -318,7 +342,13 @@ func (c *adapterVerifyCache) store(ctx context.Context, state string, spec adapt
 		return
 	}
 	dirs := installedToolDirectories(ctx, home)
-	watch := captureToolWatch(dirs, spec, i.tools)
+	watch, watchOK := captureToolWatch(dirs, spec, i.tools)
+	if !watchOK {
+		return
+	}
+	if msAfter, ok := statStamp(manifest, true); !ok || msAfter != ms {
+		return
+	}
 	saved := i
 	saved.profileEnv = nil
 	saved.Files = make(map[string]string, len(i.Files))
@@ -348,12 +378,13 @@ func (c *adapterVerifyCache) readAdapter(ctx context.Context, state string, spec
 	if hit, ok := c.match(ctx, state, spec); ok {
 		return hit, nil
 	}
+	manifestBefore, hadBefore := statStamp(manifestPath(state, spec), true)
 	i, err := readAdapter(ctx, state, spec)
 	if err != nil {
 		c.clear()
 		return i, err
 	}
-	c.store(ctx, state, spec, i)
+	c.store(ctx, state, spec, i, manifestBefore, hadBefore)
 	return i, nil
 }
 
@@ -361,11 +392,12 @@ func (c *adapterVerifyCache) ensureAdapter(ctx context.Context, state string, sp
 	if hit, ok := c.match(ctx, state, spec); ok {
 		return hit, nil
 	}
+	manifestBefore, hadBefore := statStamp(manifestPath(state, spec), true)
 	i, err := ensureAdapter(ctx, state, spec)
 	if err != nil {
 		c.clear()
 		return i, err
 	}
-	c.store(ctx, state, spec, i)
+	c.store(ctx, state, spec, i, manifestBefore, hadBefore)
 	return i, nil
 }

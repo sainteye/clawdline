@@ -351,4 +351,36 @@ func TestAdapterVerifyCacheSupportsInternalNodeModulesSymlinks(t *testing.T) {
 	if _, err := cache.readAdapter(ctx, state, spec); err == nil {
 		t.Fatal("escaped symlink was not refused")
 	}
+
+	// Regression (CLI auto-update race during store): if the CLI symlink is
+	// retargeted and the old target removed after readAdapter verified tools but
+	// before store captures toolWatch, store must refuse to cache the stale CLI.
+	if err := os.Remove(binLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../@agentclientprotocol/sym-acp/dist/index.js", binLink); err != nil {
+		t.Fatal(err)
+	}
+	verified, err := readAdapter(ctx, state, spec)
+	if err != nil {
+		t.Fatalf("readAdapter before swap: %v", err)
+	}
+	// Replace symcli with a symlink pointing to a brand-new binary version and remove the old one.
+	newTarget := filepath.Join(state, "symcli-2.0.0")
+	if err := os.WriteFile(newTarget, []byte("#!/bin/sh\necho 2.0.0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cliPath := filepath.Join(toolsDir, "symcli")
+	if err := os.Remove(cliPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(newTarget, cliPath); err != nil {
+		t.Fatal(err)
+	}
+	var raceCache adapterVerifyCache
+	msBefore, hadBefore := statStamp(manifestPath(state, spec), true)
+	raceCache.store(ctx, state, spec, verified, msBefore, hadBefore)
+	if _, ok := raceCache.match(ctx, state, spec); ok {
+		t.Fatal("cache hit after CLI binary was swapped before store")
+	}
 }

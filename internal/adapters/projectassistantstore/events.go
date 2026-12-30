@@ -142,6 +142,15 @@ func (s *Store) Read(ctx context.Context, q pa.EventQuery) (pa.EventPage, error)
 	if q.AfterSeq > last {
 		return out, failure(pa.CursorExpired, "event_cursor")
 	}
+	if q.AfterSeq > 0 {
+		prunedThrough, err := eventPrunedThroughTx(ctx, tx, q.Key.MachineID)
+		if err != nil {
+			return out, err
+		}
+		if q.AfterSeq < prunedThrough {
+			return out, failure(pa.CursorExpired, "event_cursor")
+		}
+	}
 	statement := viewAggregateSQL + `SELECT e.data FROM a,project_assistant_events e WHERE e.machine=? AND e.bot=? AND e.seq>? AND ` + ownChatEventSQL("CAST(e.data AS TEXT)") + ` ORDER BY e.seq LIMIT ?`
 	rows, err := tx.QueryContext(ctx, statement, q.Key.MachineID, q.Key.BotID, q.Key.MachineID, q.Key.BotID, q.AfterSeq, q.PageSize+1)
 	if err != nil {

@@ -130,4 +130,28 @@ func TestCompactInactiveToolOutputsCompactsOnlyOldIdleConversations(t *testing.T
 	if err != nil || rep2.Conversations != 0 || rep2.Entries != 0 || rep2.SavedBytes != 0 {
 		t.Fatalf("second pass = (%+v, %v), want zero report", rep2, err)
 	}
+
+	// Regression: uncompactable tool entries with large non-result metadata (e.g.
+	// long Command/Text) before a genuinely large tool result must not starve the
+	// later entry when batch is small (batch=1).
+	for ord := int64(4); ord <= 6; ord++ {
+		oldIdle.ordinal = ord
+		if err := oldIdle.saveEntry(ord, "t-meta", contract.TranscriptEntry{
+			Role: "tool", Tool: "run_command", Text: strings.Repeat("x", 2000), At: oldAt.Unix(),
+			Activity: &contract.TranscriptActivity{Status: "completed", Result: "ok"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldIdle.ordinal = 7
+	if err := oldIdle.saveEntry(7, "t-after-meta", contract.TranscriptEntry{
+		Role: "tool", Tool: "run_command", At: oldAt.Unix(),
+		Activity: &contract.TranscriptActivity{Status: "completed", Result: bigOutput},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rep3, err := h.CompactInactiveToolOutputs(context.Background(), now, 7*24*time.Hour, 1)
+	if err != nil || rep3.Entries != 1 || rep3.SavedBytes <= 2000 {
+		t.Fatalf("small-batch pass past uncompactable entries = (%+v, %v), want 1 entry compacted", rep3, err)
+	}
 }

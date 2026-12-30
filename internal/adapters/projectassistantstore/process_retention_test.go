@@ -226,6 +226,17 @@ func TestRetentionCleanerPrunesExpiredEventsAndPreservesInvariants(t *testing.T)
 	if len(x.Messages) == 0 || len(x.Turns) == 0 {
 		t.Fatalf("durable bot facts must remain untouched: messages=%d turns=%d", len(x.Messages), len(x.Turns))
 	}
+	// A reader resuming with a cursor strictly before pruned_through must receive CursorExpired.
+	if _, err := s.Read(testContext, pa.EventQuery{Key: b.Key, AfterSeq: oldPrunable, PageSize: 10}); pa.Code(err) != pa.CursorExpired {
+		t.Fatalf("Read with pruned AfterSeq=%d: got %v, want pa.CursorExpired", oldPrunable, err)
+	}
+	// AfterSeq=0 (full read) and AfterSeq>=pruned_through remain valid.
+	if _, err := s.Read(testContext, pa.EventQuery{Key: b.Key, AfterSeq: 0, PageSize: 10}); err != nil {
+		t.Fatalf("Read with AfterSeq=0: %v", err)
+	}
+	if _, err := s.Read(testContext, pa.EventQuery{Key: b.Key, AfterSeq: recentEv, PageSize: 10}); err != nil {
+		t.Fatalf("Read with recent AfterSeq=%d: %v", recentEv, err)
+	}
 }
 
 func TestRetentionCleanerPrunesExpiredReceiptsAndProtectsOpenAndUnknown(t *testing.T) {
@@ -263,8 +274,25 @@ func TestRetentionCleanerPrunesExpiredReceiptsAndProtectsOpenAndUnknown(t *testi
 	insertReceipt("send", "cmd-old-unknown", "rcpt-old-unknown", pa.Receipt{ID: "rcpt-old-unknown", State: pa.EffectUnknown, EventSeq: oldSeq, ResourceID: "some-turn"})
 	// Old receipt pointing at open turn ("turn" from populate is running) -> must be kept.
 	insertReceipt("send", "cmd-old-open-turn", "rcpt-old-open-turn", pa.Receipt{ID: "rcpt-old-open-turn", State: pa.EffectDelivered, EventSeq: oldSeq, ResourceID: "turn"})
+	// Old receipts pointing at accepted and waiting_permission open turns -> must also be kept.
+	for _, st := range []struct {
+		id    string
+		state pa.TurnState
+	}{
+		{"turn-accepted", pa.TurnAccepted},
+		{"turn-waiting-perm", pa.TurnWaitingPermission},
+	} {
+		tRaw, _ := json.Marshal(pa.Turn{ID: st.id, State: st.state})
+		if _, err := db.Exec(`INSERT INTO project_assistant_bot_facts(machine,bot,collection,member,ord,data) VALUES(?,?,'Turns',?,99,?)`,
+			b.Key.MachineID, b.Key.BotID, st.id, tRaw); err != nil {
+			t.Fatal(err)
+		}
+		insertReceipt("send", "cmd-"+st.id, "rcpt-"+st.id, pa.Receipt{ID: "rcpt-" + st.id, State: pa.EffectDelivered, EventSeq: oldSeq, ResourceID: st.id})
+	}
 	// Recent receipt -> must be kept.
 	insertReceipt("send", "cmd-recent", "rcpt-recent", pa.Receipt{ID: "rcpt-recent", State: pa.EffectDelivered, EventSeq: recentSeq, ResourceID: "recent-turn"})
+	// Orphan receipt whose event was never recorded as pruned_through -> must be kept conservatively.
+	insertReceipt("send", "cmd-gap-unpruned", "rcpt-gap-unpruned", pa.Receipt{ID: "rcpt-gap-unpruned", State: pa.EffectDelivered, EventSeq: recentSeq + 999, ResourceID: "unknown-gap"})
 
 	cleaner := NewRetentionCleaner(db, db)
 	pruned, err := cleaner.PruneExpiredReceipts(testContext, now, 7*24*time.Hour, 500)
@@ -284,10 +312,22 @@ func TestRetentionCleanerPrunesExpiredReceiptsAndProtectsOpenAndUnknown(t *testi
 	if hasReceipt("rcpt-old-done") {
 		t.Fatalf("expected rcpt-old-done to be pruned")
 	}
-	for _, keep := range []string{"rcpt-old-create", "rcpt-old-unknown", "rcpt-old-open-turn", "rcpt-recent"} {
+	for _, keep := range []string{"rcpt-old-create", "rcpt-old-unknown", "rcpt-old-open-turn", "rcpt-turn-accepted", "rcpt-turn-waiting-perm", "rcpt-recent", "rcpt-gap-unpruned"} {
 		if !hasReceipt(keep) {
 			t.Fatalf("expected receipt %s to be preserved", keep)
 		}
+	}
+	// Once PruneExpiredEvents deletes oldSeq and records pruned_through, a new expired receipt pointing at oldSeq is still pruned.
+	if _, err := cleaner.PruneExpiredEvents(testContext, now, 7*24*time.Hour, 500); err != nil {
+		t.Fatalf("PruneExpiredEvents: %v", err)
+	}
+	insertReceipt("send", "cmd-after-event-pruned", "rcpt-after-event-pruned", pa.Receipt{ID: "rcpt-after-event-pruned", State: pa.EffectDelivered, EventSeq: oldSeq, ResourceID: "finished-turn-2"})
+	pruned2, err := cleaner.PruneExpiredReceipts(testContext, now, 7*24*time.Hour, 500)
+	if err != nil || pruned2 != 1 {
+		t.Fatalf("PruneExpiredReceipts after event prune = (%d, %v), want (1, nil)", pruned2, err)
+	}
+	if hasReceipt("rcpt-after-event-pruned") {
+		t.Fatalf("expected rcpt-after-event-pruned to be pruned via pruned_through watermark")
 	}
 }
 
@@ -359,13 +399,28 @@ func TestRetentionCleanerPrunesFinishedBackgroundWorkersAndProtectsActiveAndDisc
 	}
 	insertTask("task-perm", "thread-perm", "succeeded", oldGoTime, `{}`)
 
-	// 6. Old worker referenced by an outstanding exchange -> must be kept.
+	// 6. Old worker referenced by a realistic needs_person exchange (source/target are main Bots, worker is in request_worker_id) -> must be kept.
 	insertWorkerBot("thread-exch", "")
-	if _, err := db.Exec(`INSERT INTO project_assistant_exchanges(machine,id,source,target,outstanding,revision,data) VALUES(?,'ex-1',?,?,1,1,'{}')`,
-		parent.Key.MachineID, parent.Key.BotID, "thread-exch"); err != nil {
+	if _, err := db.Exec(`INSERT INTO project_assistant_exchanges(machine,id,source,target,outstanding,revision,data) VALUES(?,'ex-1',?,?,0,1,?)`,
+		parent.Key.MachineID, parent.Key.BotID, "peer-main-bot", []byte(`{"request_worker_id":"thread-exch","outcome":"needs_person"}`)); err != nil {
 		t.Fatal(err)
 	}
 	insertTask("task-exch", "thread-exch", "succeeded", oldGoTime, `{}`)
+
+	// 6b. Old task referenced by follow_up_work_id on a working exchange -> must be kept.
+	insertWorkerBot("thread-followup", "")
+	if _, err := db.Exec(`INSERT INTO project_assistant_exchanges(machine,id,source,target,outstanding,revision,working,follow_up_work_id,data) VALUES(?,'ex-2',?,?,0,1,1,'task-followup',?)`,
+		parent.Key.MachineID, parent.Key.BotID, "peer-main-bot", []byte(`{"outcome":"working"}`)); err != nil {
+		t.Fatal(err)
+	}
+	insertTask("task-followup", "thread-followup", "succeeded", oldGoTime, `{}`)
+
+	// 6c. Unparseable non-empty ended_at with old started_at must NOT fall back to started_at and expire early.
+	insertWorkerBot("thread-bad-ts", "")
+	if _, err := db.Exec(`INSERT INTO project_assistant_background_tasks(machine,bot,task,worker,state,started_at,ended_at,data) VALUES(?,?,?,'thread-bad-ts','succeeded',?,'not-a-timestamp','{}')`,
+		parent.Key.MachineID, parent.Key.BotID, "task-bad-ts", oldSQLiteTime); err != nil {
+		t.Fatal(err)
+	}
 
 	// 7. Old discovery worker referenced by discovery_rounds -> worker pruned, task row kept with worker=''.
 	insertWorkerBot("thread-disc", "")
@@ -383,16 +438,28 @@ func TestRetentionCleanerPrunesFinishedBackgroundWorkersAndProtectsActiveAndDisc
 		t.Fatal(err)
 	}
 
+	// 9. Eligible task positioned AFTER multiple protected tasks -> keyset scan with small batch=2 must still reach and prune it without starvation.
+	insertWorkerBot("thread-after-protected", "")
+	insertTask("task-after-protected", "thread-after-protected", "succeeded", oldGoTime, `{}`)
+
 	cleaner := NewRetentionCleaner(db, db)
-	workersDel, tasksDel, err := cleaner.PruneFinishedBackgroundWorkers(testContext, now, 7*24*time.Hour, 500)
+	workersDel, tasksDel, err := cleaner.PruneFinishedBackgroundWorkers(testContext, now, 7*24*time.Hour, 2)
 	if err != nil {
-		t.Fatalf("PruneFinishedBackgroundWorkers: %v", err)
+		t.Fatalf("PruneFinishedBackgroundWorkers pass 1: %v", err)
 	}
-	if workersDel != 2 {
-		t.Fatalf("workersDel = %d, want 2 (thread-old-done + thread-disc)", workersDel)
+	// Pass 1 (batch=2) progresses 2 items (task-old-done + task-old-cancelled).
+	// Pass 2 (batch=2) must advance past all 7 protected tasks in between and prune task-disc + task-after-protected.
+	w2, t2, err := cleaner.PruneFinishedBackgroundWorkers(testContext, now, 7*24*time.Hour, 2)
+	if err != nil {
+		t.Fatalf("PruneFinishedBackgroundWorkers pass 2: %v", err)
 	}
-	if tasksDel != 2 {
-		t.Fatalf("tasksDel = %d, want 2 (task-old-done + task-old-cancelled)", tasksDel)
+	workersDel += w2
+	tasksDel += t2
+	if workersDel != 3 {
+		t.Fatalf("workersDel = %d, want 3 (thread-old-done + thread-disc + thread-after-protected)", workersDel)
+	}
+	if tasksDel != 3 {
+		t.Fatalf("tasksDel = %d, want 3 (task-old-done + task-old-cancelled + task-after-protected)", tasksDel)
 	}
 
 	hasBot := func(botID string) bool {
@@ -406,8 +473,8 @@ func TestRetentionCleanerPrunesFinishedBackgroundWorkersAndProtectsActiveAndDisc
 		return err == nil, worker
 	}
 
-	if hasBot("thread-old-done") || hasBot("thread-disc") {
-		t.Fatalf("expected thread-old-done and thread-disc worker rows to be deleted")
+	if hasBot("thread-old-done") || hasBot("thread-disc") || hasBot("thread-after-protected") {
+		t.Fatalf("expected thread-old-done, thread-disc, and thread-after-protected worker rows to be deleted")
 	}
 	if ok, _ := hasTask("task-old-done"); ok {
 		t.Fatalf("expected task-old-done to be deleted")
@@ -415,17 +482,20 @@ func TestRetentionCleanerPrunesFinishedBackgroundWorkersAndProtectsActiveAndDisc
 	if ok, _ := hasTask("task-old-cancelled"); ok {
 		t.Fatalf("expected task-old-cancelled to be deleted")
 	}
+	if ok, _ := hasTask("task-after-protected"); ok {
+		t.Fatalf("expected task-after-protected to be deleted")
+	}
 	if ok, worker := hasTask("task-disc"); !ok || worker != "" {
 		t.Fatalf("discovery task should remain with empty worker, got exists=%v worker=%q", ok, worker)
 	}
-	for _, keep := range []string{"thread-recent", "thread-active", "thread-perm", "thread-exch", "thread-frontier"} {
+	for _, keep := range []string{"thread-recent", "thread-active", "thread-perm", "thread-exch", "thread-followup", "thread-bad-ts", "thread-frontier"} {
 		if !hasBot(keep) {
 			t.Fatalf("expected protected worker %s to remain", keep)
 		}
 	}
-	// Idempotent second pass: discovery task with worker='' is not re-selected or mutated.
-	w2, t2, err := cleaner.PruneFinishedBackgroundWorkers(testContext, now, 7*24*time.Hour, 500)
-	if err != nil || w2 != 0 || t2 != 0 {
-		t.Fatalf("second pass = (%d, %d, %v), want (0, 0, nil)", w2, t2, err)
+	// Idempotent third pass: discovery task with worker='' is not re-selected or mutated.
+	w3, t3, err := cleaner.PruneFinishedBackgroundWorkers(testContext, now, 7*24*time.Hour, 500)
+	if err != nil || w3 != 0 || t3 != 0 {
+		t.Fatalf("third pass = (%d, %d, %v), want (0, 0, nil)", w3, t3, err)
 	}
 }

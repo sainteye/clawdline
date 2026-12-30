@@ -459,6 +459,15 @@ func viewEvents(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, out *app.R
 	if q.Request.AfterSeq > out.Head.EventFrontier {
 		return failure(pa.CursorExpired, "event_cursor")
 	}
+	if q.Request.AfterSeq > 0 {
+		prunedThrough, err := eventPrunedThroughTx(ctx, tx, out.Head.Key.MachineID)
+		if err != nil {
+			return err
+		}
+		if q.Request.AfterSeq < prunedThrough {
+			return failure(pa.CursorExpired, "event_cursor")
+		}
+	}
 	statement := strings.TrimSuffix(viewAggregateSQL, " ") + `, candidates AS MATERIALIZED (
  SELECT e.seq,e.event_id,CAST(e.data AS TEXT) j,length(e.data)+length(CAST(e.event_id AS BLOB)) n FROM a,project_assistant_events e
  WHERE e.machine=? AND e.bot=? AND e.seq>? AND ` + ownChatEventSQL("CAST(e.data AS TEXT)") + ` ORDER BY e.seq LIMIT ?

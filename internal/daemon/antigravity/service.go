@@ -142,24 +142,19 @@ func (s *Service) MaintainHistory(ctx context.Context) {
 		started := time.Now()
 		var total antigravitysession.HistoryCompactionReport
 		for _, h := range s.OwnedHosts() {
-			if h == nil {
+			if h == nil || ctx.Err() != nil {
 				continue
 			}
-			for {
-				if ctx.Err() != nil || time.Since(started) >= usagestore.BotProcessOpenBudgetLimit {
-					break
-				}
-				rep, err := h.CompactInactiveToolOutputs(ctx, time.Now(), retention, batch)
-				total.Conversations += rep.Conversations
-				total.Entries += rep.Entries
-				total.SavedBytes += rep.SavedBytes
-				if err != nil {
-					log.Printf("antigravity history compaction failed: %v", err)
-					break
-				}
-				if rep.Entries == 0 {
-					break
-				}
+			remaining := usagestore.BotProcessOpenBudgetLimit - time.Since(started)
+			if remaining <= 0 {
+				break
+			}
+			rep, err := h.CompactInactiveToolOutputsBudget(ctx, time.Now(), retention, batch, remaining)
+			total.Conversations += rep.Conversations
+			total.Entries += rep.Entries
+			total.SavedBytes += rep.SavedBytes
+			if err != nil {
+				log.Printf("antigravity history compaction failed: %v", err)
 			}
 		}
 		if total.Entries > 0 {
