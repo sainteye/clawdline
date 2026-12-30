@@ -53,7 +53,6 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	if err != nil {
 		return err
 	}
-	wasActiveFence := a.promptActivity == e.Fence
 	if !a.observePromptActivity(t, e) {
 		return runtimeFailure(pa.StaleVersion, "incoming_turn")
 	}
@@ -123,7 +122,7 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	if count != 1 {
 		return runtimeFailure(pa.Invalid, "incoming_payload")
 	}
-	clearEngineLimitOnActivity(ctx, r.o.Repository, a.key, &bot, &m, e, t, wasActiveFence)
+	clearedLimit := clearEngineLimitOnActivity(ctx, r.o.Repository, a, &bot, &m, e, t)
 	tool := e.Permission != nil || e.Trace != nil && (e.Trace.Category == "tool_call" || e.Trace.Category == "tool_call_update" || e.Trace.Category == "tool_activity")
 	if (!e.ToolDiscovery && observeAttempt(&t, tool)) || permissionWaitStarted {
 		m.Turn = &t
@@ -132,6 +131,9 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	_, err = mutateBot(ctx, r.o, bot, m)
 	if err != nil {
 		return err
+	}
+	if clearedLimit {
+		a.limitClearedFence = e.Fence
 	}
 	if e.Permission != nil {
 		a.pendingPermissions++
@@ -162,20 +164,43 @@ func autoAnswerPermission(key pa.BotKey, bot pa.Bot, t pa.Turn, e ProtocolEvent)
 	return AnswerRequest{}, false
 }
 
-func clearEngineLimitOnActivity(ctx context.Context, repo Repository, key pa.BotKey, bot *pa.Bot, m *Mutation, e ProtocolEvent, t pa.Turn, wasActiveFence bool) {
-	if e.ToolDiscovery || t.Origin == pa.CompactOrigin {
-		return
+// provesEngineRecovered excludes bare agent_message_chunk so providers that
+// stream a quota error line before returning a terminal limit failure never
+// clear EngineLimit prematurely or trigger duplicate push notifications.
+func provesEngineRecovered(e ProtocolEvent) bool {
+	if e.ToolDiscovery {
+		return false
 	}
-	firstActivity := !wasActiveFence || (len(t.Attempts) > 0 && !t.Attempts[len(t.Attempts)-1].NativeActivity)
-	attemptAgent, attemptProfile := activeAttemptIdentity(ctx, repo, key, *bot, e.Fence.BindingID, t)
-	clearedSelf := false
-	if bot.EngineLimit != nil && bot.EngineLimit.Agent == attemptAgent && bot.LoginProfile == attemptProfile {
+	if e.Message != "" || e.Permission != nil {
+		return true
+	}
+	if e.Trace == nil {
+		return false
+	}
+	switch e.Trace.Category {
+	case "tool_call", "tool_call_update", "tool_activity", "agent_thought_chunk", "plan":
+		return true
+	default:
+		return false
+	}
+}
+
+func clearEngineLimitOnActivity(ctx context.Context, repo Repository, a *runtimeActor, bot *pa.Bot, m *Mutation, e ProtocolEvent, t pa.Turn) bool {
+	if t.Origin == pa.CompactOrigin || !provesEngineRecovered(e) {
+		return false
+	}
+	if bot.EngineLimit == nil && a.limitClearedFence == e.Fence {
+		return false
+	}
+	attemptAgent, attemptProfile := activeAttemptIdentity(ctx, repo, a.key, *bot, e.Fence.BindingID, t)
+	if bot.EngineLimit.MatchesIdentity(attemptAgent, attemptProfile, bot.Agent, bot.LoginProfile) {
 		bot.EngineLimit = nil
-		clearedSelf = true
 	}
-	if attemptAgent.Valid() && (firstActivity || clearedSelf) {
+	if attemptAgent.Valid() {
 		m.ClearEngineLimitAgent, m.ClearEngineLimitProfile = attemptAgent, attemptProfile
+		return true
 	}
+	return false
 }
 
 func (a *runtimeActor) observePromptActivity(t pa.Turn, e ProtocolEvent) bool {

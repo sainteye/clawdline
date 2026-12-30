@@ -95,6 +95,16 @@ export function engineLimitText(limit:ProjectAssistantEngineLimit|undefined,w:Re
   return {title,reset}
 }
 
+export function nextEngineLimitExpiry(limits:readonly (ProjectAssistantEngineLimit|undefined)[],now:number):number|undefined {
+  let soonest:number|undefined
+  for (const limit of limits) {
+    if (!limit?.reset_at) continue
+    const at=Date.parse(limit.reset_at)
+    if (Number.isFinite(at)&&at>now&&(soonest===undefined||at<soonest)) soonest=at
+  }
+  return soonest
+}
+
 export function providerSetupFailure(field: string | undefined, w: Record<string,string>, agent?: ProjectAssistantAgent, code?: string): string | undefined {
   if (field === "openrouter_key") return w.failOpenRouterKey
   return setupFailureGuidance({ agent, code, field, w })?.message

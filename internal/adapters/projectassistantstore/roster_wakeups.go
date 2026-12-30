@@ -69,10 +69,19 @@ func clearPeerEngineLimits(ctx context.Context, tx *sql.Tx, self pa.BotKey, agen
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT bot FROM project_assistant_bots
 		WHERE machine=? AND bot<>?
+		AND instr(CAST(data AS TEXT),'"engine_limit"')>0
 		AND json_extract(CAST(data AS TEXT),'$.Bot.engine_limit') IS NOT NULL
 		AND json_extract(CAST(data AS TEXT),'$.Bot.engine_limit.agent')=?
-		AND coalesce(json_extract(CAST(data AS TEXT),'$.Bot.login_profile'),'')=?`,
-		self.MachineID, self.BotID, string(agent), profile)
+		AND (
+			json_extract(CAST(data AS TEXT),'$.Bot.engine_limit.login_profile')=?
+			OR (
+				json_extract(CAST(data AS TEXT),'$.Bot.engine_limit.login_profile') IS NULL
+				AND (CASE WHEN json_extract(CAST(data AS TEXT),'$.Bot.agent')=?
+					THEN coalesce(json_extract(CAST(data AS TEXT),'$.Bot.login_profile'),'')
+					ELSE '' END)=?
+			)
+		)`,
+		self.MachineID, self.BotID, string(agent), profile, string(agent), profile)
 	if err != nil {
 		return err
 	}
@@ -98,7 +107,7 @@ func clearPeerEngineLimits(ctx context.Context, tx *sql.Tx, self pa.BotKey, agen
 		if err != nil {
 			return err
 		}
-		if peer.Bot.EngineLimit == nil || peer.Bot.EngineLimit.Agent != agent || peer.Bot.LoginProfile != profile {
+		if !peer.Bot.EngineLimit.MatchesIdentity(agent, profile, peer.Bot.Agent, peer.Bot.LoginProfile) {
 			continue
 		}
 		expected := peer.Bot.Version

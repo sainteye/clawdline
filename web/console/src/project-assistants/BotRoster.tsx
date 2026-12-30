@@ -29,7 +29,7 @@ import { rosterIcon } from "./roster-icons"
 import { CharterCreate, CharterRosterEntry } from "./CharterRosterRow"
 import type { CharterSummary } from "./charter-api"
 import "./roster-controls.css"
-import { useNow } from "../reads/hooks.js"
+import { useRosterExpiryClock } from "./BotEngineLimitStatus"
 import { useRosterProject } from "./roster-project-filter"
 import { RosterProjectSelect } from "./RosterProjectSelect"
 export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,typed,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,cachedSources,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter,messageResults,onCreateCharter,charterWriters}: {
@@ -98,8 +98,8 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
   const defaultLayout=sorting||order==="default"||order==="unread"
   const projects=useRosterProject(rosterScope,items,machine,projectNames,w,language),shown=projects.shown
   const showingBots=!tower&&shown.length>0
-  // The rows' relative times move once a minute.
-  useNow(60_000,showingBots)
+  // The rows' relative times move once a minute, and expiring engine limits clear on time.
+  useRosterExpiryClock(shown,showingBots)
   const endDrag = () => gesture.cancel()
   const entryFor=(key:string)=>[...root.current?.querySelectorAll<HTMLElement>(".pa-roster-entry")??[]].find(row=>row.dataset.rosterDropKey===key)
   const pin=(key:string,pinned:boolean)=>{update(pinRosterBot(rosterState,key,pinned));requestAnimationFrame(()=>entryFor(key)?.querySelector<HTMLButtonElement>(".pa-bot-row")?.focus({preventScroll:true}))}

@@ -110,7 +110,7 @@ func applyWorkerEngineLimit(owner *pa.Bot, worker aggregate, t pa.Turn, at time.
 			limit.ResetAt = previousOwnerLimit.ResetAt
 		}
 		owner.EngineLimit = &limit
-	} else if t.State == pa.TurnSucceeded && previousOwnerLimit != nil && previousOwnerLimit.Agent == binding.Agent {
+	} else if t.State == pa.TurnSucceeded && previousOwnerLimit.MatchesIdentity(binding.Agent, binding.LoginProfile, owner.Agent, owner.LoginProfile) {
 		owner.EngineLimit = nil
 	}
 }

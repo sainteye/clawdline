@@ -418,7 +418,7 @@ func (ar *attemptRunner) finishOnceLocked(ctx context.Context, a *runtimeActor, 
 		}
 	} else if state == pa.TurnSucceeded && t.Origin != pa.CompactOrigin {
 		agent, profile := turnIdentity(bot, export, t)
-		if bot.EngineLimit != nil && bot.EngineLimit.Agent == agent && bot.LoginProfile == profile {
+		if bot.EngineLimit.MatchesIdentity(agent, profile, bot.Agent, bot.LoginProfile) {
 			bot.EngineLimit = nil
 		}
 		if agent.Valid() {
@@ -548,7 +548,8 @@ func turnEngineLimit(bot pa.Bot, export Export, t pa.Turn, cause error) *pa.Engi
 	if failure == nil || failure.LimitCode() == "" {
 		return nil
 	}
-	return &pa.EngineLimit{Code: failure.LimitCode(), Agent: turnAgent(bot, export, t), ResetAt: failure.ResetAt}
+	agent, profile := turnIdentity(bot, export, t)
+	return &pa.EngineLimit{Code: failure.LimitCode(), Agent: agent, LoginProfile: pa.EngineLimitProfile(profile), ResetAt: failure.ResetAt}
 }
 
 func turnAgent(bot pa.Bot, export Export, t pa.Turn) pa.Agent {

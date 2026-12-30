@@ -640,12 +640,29 @@ func TestBotEngineLimitClearsImmediatelyOnMidTurnActivityAndPeers(t *testing.T) 
 
 	rosterCursor := rosterRead(t, views, rosterQuery()).Frame.Cursor
 
-	// Real mid-turn provider trace immediately clears EngineLimit on both self and same-login peer.
+	// Bare agent_message_chunk must not clear EngineLimit prematurely, because
+	// a provider can stream an error line right before a terminal quota error.
 	if err := started.sink(testContext, app.ProtocolEvent{
 		ID:     "chunk-1",
 		Fence:  started.q.Turn.Fence,
 		TurnID: started.q.Turn.ID,
-		Trace:  &pa.Trace{ID: "seg-1", TurnID: started.q.Turn.ID, Category: "agent_message_chunk", Text: "Working now."},
+		Trace:  &pa.Trace{ID: "seg-1", TurnID: started.q.Turn.ID, Category: "agent_message_chunk", Text: "You've hit your limit."},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.Bot(testContext, active.Key); err != nil || b.EngineLimit == nil {
+		t.Fatalf("bare agent_message_chunk cleared EngineLimit prematurely: bot=%+v err=%v", b, err)
+	}
+	if b, err := s.Bot(testContext, samePeer.Key); err != nil || b.EngineLimit == nil {
+		t.Fatalf("bare agent_message_chunk cleared peer EngineLimit prematurely: bot=%+v err=%v", b, err)
+	}
+
+	// Real mid-turn execution activity (tool_call) immediately clears EngineLimit on both self and same-login peer.
+	if err := started.sink(testContext, app.ProtocolEvent{
+		ID:     "tool-1",
+		Fence:  started.q.Turn.Fence,
+		TurnID: started.q.Turn.ID,
+		Trace:  &pa.Trace{ID: "tool-1", TurnID: started.q.Turn.ID, Category: "tool_call", Text: "inspect"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -731,5 +748,156 @@ func TestBotEngineLimitClearsImmediatelyOnMidTurnActivityAndPeers(t *testing.T) 
 	}
 	if got := rosterSince(t, views, &rosterCursor, samePeer.Key, "peer limit cleared on finish"); got.Bot.EngineLimit != nil {
 		t.Fatalf("same-login peer roster row kept stale EngineLimit after sibling TurnSucceeded: %+v", got.Bot.EngineLimit)
+	}
+}
+
+func TestStreamedMessageChunkBeforeQuotaErrorDoesNotClearPeersOrReNotify(t *testing.T) {
+	_, s, _ := testDB(t)
+	active := seed(t, s, "active-stream-limit")
+	samePeer := seed(t, s, "peer-stream-limit")
+	reset := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+	for _, b := range []pa.Bot{active, samePeer} {
+		b.EngineLimit = &pa.EngineLimit{Code: pa.EngineQuotaExhausted, Agent: pa.ClaudeCode, LoginProfile: pa.EngineLimitProfile(""), ResetAt: &reset}
+		if _, err := s.Commit(testContext, app.Mutation{
+			Bot:             &b,
+			Command:         command(b.Key, pa.SendOperation, "seed-stream-limit-"+b.Key.BotID),
+			ExpectedVersion: b.Version,
+			Receipt:         pa.Receipt{ID: "seed-stream-limit-" + b.Key.BotID, State: pa.EffectDelivered},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var notifications atomic.Int32
+	s.Notifications.EngineLimit = func(_ context.Context, _ *sql.Tx, _ pa.Bot) error {
+		notifications.Add(1)
+		return nil
+	}
+	p := &liveLimitProvider{
+		started: make(chan struct {
+			q    app.PromptRequest
+			sink func(context.Context, app.ProtocolEvent) error
+		}, 1),
+		release: make(chan struct {
+			res app.PromptResult
+			err error
+		}, 1),
+	}
+	var ids atomic.Int64
+	r, err := app.NewRuntime(app.RuntimeOptions{
+		Repository:      s,
+		Memory:          s,
+		WorkBridge:      p,
+		Provider:        p,
+		ProjectResolver: engineLimitResolver{active.Project.ProjectID: active.Project},
+		Clock:           time.Now,
+		ID:              func() string { return fmt.Sprintf("stream-limit-%d", ids.Add(1)) },
+		Authorize: func(_ context.Context, key pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
+			return pa.FeatureState{Enabled: true}, recoverySource(key), nil
+		},
+		Limits: app.RuntimeLimits{MaxBots: 2, PromptTimeout: 5 * time.Second, CleanupTimeout: time.Second},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close(testContext)
+
+	if _, err := r.Submit(testContext, recoverySubmission(t, s, active, "retry-while-limited")); err != nil {
+		t.Fatal(err)
+	}
+	started := <-p.started
+	if err := started.sink(testContext, app.ProtocolEvent{
+		ID:     "err-chunk",
+		Fence:  started.q.Turn.Fence,
+		TurnID: started.q.Turn.ID,
+		Trace:  &pa.Trace{ID: "seg-err", TurnID: started.q.Turn.ID, Category: "agent_message_chunk", Text: "Usage limit reached."},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p.release <- struct {
+		res app.PromptResult
+		err error
+	}{err: &app.PromptLimitFailure{NoOutput: false, Failure: &app.ProviderFailure{
+		Reason: app.ProviderUsageExhausted, ResetAt: &reset, Cause: &pa.Failure{Code: pa.Unsupported, Field: "prompt_limit"},
+	}}}
+	recoveryAwait(t, func() bool {
+		turn, err := s.Turn(testContext, active.Key, started.q.Turn.ID)
+		return err == nil && turn.State == pa.TurnUnknown
+	})
+	if notifications.Load() != 0 {
+		t.Fatalf("same-period quota failure after agent_message_chunk re-notified %d times", notifications.Load())
+	}
+	if b, err := s.Bot(testContext, samePeer.Key); err != nil || b.EngineLimit == nil {
+		t.Fatalf("peer Bot lost EngineLimit after sibling failed with quota error: bot=%+v err=%v", b, err)
+	}
+}
+
+func TestFallbackProfileEngineLimitMatchesRecordedIdentity(t *testing.T) {
+	_, s, _ := testDB(t)
+	// Bot has primary (ClaudeCode, "work") and a recorded limit on fallback (ClaudeCode, "").
+	primaryWork := seed(t, s, "primary-work")
+	primaryWork.LoginProfile = "work"
+	if _, err := s.Commit(testContext, app.Mutation{
+		Bot:             &primaryWork,
+		Command:         command(primaryWork.Key, pa.EditOperation, "set-work-profile"),
+		ExpectedVersion: primaryWork.Version,
+		Receipt:         pa.Receipt{ID: "set-work-profile", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	primaryWork, err := s.Bot(testContext, primaryWork.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	primaryWork.EngineLimit = &pa.EngineLimit{Code: pa.EngineQuotaExhausted, Agent: pa.ClaudeCode, LoginProfile: pa.EngineLimitProfile("")}
+	if _, err := s.Commit(testContext, app.Mutation{
+		Bot:             &primaryWork,
+		Command:         command(primaryWork.Key, pa.SendOperation, "seed-fallback-limit"),
+		ExpectedVersion: primaryWork.Version,
+		Receipt:         pa.Receipt{ID: "seed-fallback-limit", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Another Bot runs on primary ("work"): clearing ("claude", "work") must NOT clear primaryWork's ("claude", "") limit.
+	otherWork := seed(t, s, "other-work")
+	otherWork.LoginProfile = "work"
+	if _, err := s.Commit(testContext, app.Mutation{
+		Bot:             &otherWork,
+		Command:         command(otherWork.Key, pa.EditOperation, "set-other-work"),
+		ExpectedVersion: otherWork.Version,
+		Receipt:         pa.Receipt{ID: "set-other-work", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	otherWork, err = s.Bot(testContext, otherWork.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Commit(testContext, app.Mutation{
+		Bot:                     &otherWork,
+		ClearEngineLimitAgent:   pa.ClaudeCode,
+		ClearEngineLimitProfile: "work",
+		Command:                 command(otherWork.Key, pa.SendOperation, "work-recovered"),
+		ExpectedVersion:         otherWork.Version,
+		Receipt:                 pa.Receipt{ID: "work-recovered", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Bot(testContext, primaryWork.Key); err != nil || got.EngineLimit == nil {
+		t.Fatalf("work profile recovery cleared default-profile fallback EngineLimit: bot=%+v err=%v", got, err)
+	}
+	// A Bot running on default profile ("") recovers: this MUST clear primaryWork's ("claude", "") fallback limit.
+	defaultBot := seed(t, s, "default-bot")
+	if _, err := s.Commit(testContext, app.Mutation{
+		Bot:                     &defaultBot,
+		ClearEngineLimitAgent:   pa.ClaudeCode,
+		ClearEngineLimitProfile: "",
+		Command:                 command(defaultBot.Key, pa.SendOperation, "default-recovered"),
+		ExpectedVersion:         defaultBot.Version,
+		Receipt:                 pa.Receipt{ID: "default-recovered", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Bot(testContext, primaryWork.Key); err != nil || got.EngineLimit != nil {
+		t.Fatalf("default profile recovery did not clear recorded default-profile fallback EngineLimit: bot=%+v err=%v", got, err)
 	}
 }

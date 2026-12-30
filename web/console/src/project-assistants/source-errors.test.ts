@@ -19,7 +19,7 @@ test("a Bot that cannot be changed says why",()=>{
   assert.equal(readOnlyReason({ ...ok, writable: false }, w), "這台機器關閉了從 Clawdline Cloud 操作")
   assert.equal(readOnlyReason(undefined, w), "正在載入")
 })
-import { botFailureText, botTurnOutcome, engineLimitText } from "./source-errors.ts"
+import { botFailureText, botTurnOutcome, engineLimitText, nextEngineLimitExpiry } from "./source-errors.ts"
 test("a failed Bot action says what to do, never only its code",()=>{
   const w = { failRetry: "再按一次", failOffline: "連不上", failGeneric: "失敗了" } as Record<string,string>
   assert.equal(botFailureText("pa_stale_version", w), "再按一次")
@@ -91,4 +91,24 @@ test("engineLimitText hides a limit once its reset time has passed",()=>{
   const withoutReset=engineLimitText({code:"engine_quota_exhausted",agent:"claude"},w,"zh-Hant",at+60_000)
   assert.equal(withoutReset?.title,"Claude Code · 額度用完")
   assert.equal(withoutReset?.reset,undefined)
+})
+
+test("nextEngineLimitExpiry picks the earliest future reset time",()=>{
+  const now=Date.parse("2026-12-30T15:00:00Z")
+  const past="2026-12-30T14:59:00Z"
+  const atNow="2026-12-30T15:00:00Z"
+  const soon="2026-12-30T15:05:00Z"
+  const later="2026-12-30T16:00:00Z"
+  assert.equal(nextEngineLimitExpiry([
+    undefined,
+    {code:"engine_quota_exhausted",agent:"claude"},
+    {code:"engine_quota_exhausted",agent:"codex",reset_at:past},
+    {code:"engine_quota_exhausted",agent:"codex",reset_at:atNow},
+    {code:"engine_rate_limited",agent:"codex",reset_at:later},
+    {code:"engine_quota_exhausted",agent:"antigravity",reset_at:soon},
+  ],now),Date.parse(soon))
+  assert.equal(nextEngineLimitExpiry([
+    {code:"engine_quota_exhausted",agent:"claude"},
+    {code:"engine_quota_exhausted",agent:"codex",reset_at:past},
+  ],now),undefined)
 })

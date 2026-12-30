@@ -250,6 +250,7 @@ type runtimeActor struct {
 	resetTurnID        string
 	promptActivity     pa.Fence
 	promptToolActivity pa.Fence
+	limitClearedFence  pa.Fence
 	// Includes only pending offers durably committed for this active turn.
 	pendingPermissions int
 	permissionFence    pa.Fence
