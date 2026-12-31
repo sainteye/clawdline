@@ -11,7 +11,7 @@ import type {
   VoiceHostSelection,
 } from "./refusal-client.d.ts"
 import { refreshSessionStatus } from "./session-row-read.js"
-import { SESSION_INVENTORY_ID, channelSegment, decodedChannelSegment } from "./client-identity.ts"
+import { MACHINE_REPLY_SESSION, SESSION_INVENTORY_ID, channelSegment, decodedChannelSegment } from "./client-identity.ts"
 import type { CloudEnvelope } from "./crypto.ts"
 import type { PendingRequestEntry } from "./pending-requests.ts"
 import { statusInventoryIDs } from "./status-projection.ts"
@@ -499,7 +499,7 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
     let identity: { machine: string; session: string } | null = null
     try { identity = this._sessionIdentity(value) } catch { /* base reader reports the original failure */ }
     const relay = () => super._read(value, type, extra, answer, timeoutMs, readOptions)
-    if (identity?.session === "__clawdline_machine__" && identity.machine &&
+    if (identity?.session === MACHINE_REPLY_SESSION && identity.machine &&
       (extra?.machine_id === undefined || extra.machine_id === identity.machine) &&
       this._botDirectReadEnabled(identity.machine, type, extra)) {
       const { machine } = identity
@@ -585,7 +585,7 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
     if (type === "peer-inbox" && (!expectedGen || !SESSION_GENERATION.test(expectedGen))) {
       throw refused("execution_target_required", "an exact Session execution is required")
     }
-    const botDirect = body?.session === "__clawdline_machine__" && body?.machine_id === machine &&
+    const botDirect = body?.session === MACHINE_REPLY_SESSION && body?.machine_id === machine &&
       body?.expected_generation === undefined && this._botDirectReadEnabled(machine, type, body)
     if (!pinnedRead(type, body) && !botDirect) return super._publishCommand(machine, type, body, envelopeClass, pending)
     return publishPinnedReadCommand(this, machine, type, body, envelopeClass, botDirect, pending)
@@ -623,7 +623,7 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
   override _settleRead(key: string, body: unknown, error: unknown): unknown {
     const waiters = this.readWaiters.get(key)
     if (waiters && !waiters.action && errorCodeOf(error) === "cloud_read_timeout") {
-      this._emit({ type: "error", machine: waiters.machine, error: this._withRef(error, waiters.ref) })
+      this._emit({ type: "error", machine: waiters.machine, requestWord: waiters.type, error: this._withRef(error, waiters.ref) })
     }
     this.pinnedReadProofs?.delete(key)
     this.carrierReads?.delete(key)

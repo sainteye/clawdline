@@ -1,4 +1,4 @@
-import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, boardReportSelection, channelSegment, decodedChannelSegment, sessionIdentity, sessionIdentityKey } from "./client-identity.ts"
+import { MACHINE_REPLY_SESSION, SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, boardReportSelection, channelSegment, decodedChannelSegment, sessionIdentity, sessionIdentityKey } from "./client-identity.ts"
 import { base64Bytes, bytesBase64, openEnvelope, parseEnvelopeChannel, sealEnvelope } from "./crypto.ts"
 import { T } from "../legacy/js/core/i18n.js"
 import { placeInventory } from "./cloud-places.ts"
@@ -75,7 +75,7 @@ export const SHELL_BYTES = 64 * 1024;
 
 // Limit concurrent image decrypts so large artifacts cannot starve foreground replies.
 export const IMAGE_READS_IN_FLIGHT = 3;
-export const MACHINE_REPLY_SESSION = "__clawdline_machine__";
+export { MACHINE_REPLY_SESSION };
 
 // The image cache is bounded by entries, total bytes and bytes per artifact.
 export const IMAGE_CACHE_MAX_ENTRIES = 64;

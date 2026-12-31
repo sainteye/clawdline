@@ -1,4 +1,6 @@
 import type { CloudMachine } from "./copied.js"
+import type { CloudEvent } from "./cloud-client-contract.ts"
+import { CARRIER_WORD, MACHINE_REPLY_SESSION } from "./client-identity.ts"
 
 /** A fresh client replaces transport, not the machine-management view the person opened. */
 export function screenAfterConnected<S extends { at: string }>(screen: S, hasReader: boolean): S | { at: "console" | "machines" } {
@@ -50,12 +52,13 @@ export interface AccessProblem {
   code: string
 }
 
-export interface AccessEvent {
-  realign?: boolean
-  type: string
-  machine?: string
-  identity?: { machine?: string }
-  error?: unknown
+export type AccessEvent = CloudEvent
+
+// Every viewer can receive a machine reply. Only our own requests can establish
+// access, and negotiating an optional direct carrier says nothing about relay access.
+function describesMachineAccess(event: AccessEvent): boolean {
+  if (event.realign || event.requestWord === CARRIER_WORD) return false
+  return event.type !== "read" || event.identity?.session !== MACHINE_REPLY_SESSION || !!event.requestWord
 }
 
 export interface ViewerEventLog {
@@ -90,7 +93,7 @@ export function machineAccessProblem(
   viewerEvents?: ViewerEventLog,
   onlyListedMachine?: string | null,
 ): AccessProblem | null {
-  if (event.realign || (event.type !== "error" && event.type !== "read")) return null
+  if ((event.type !== "error" && event.type !== "read") || !describesMachineAccess(event)) return null
   const code = failureCode(event.error)
   if (!code || !ACCESS_PROBLEMS.has(code)) return null
   const error = object(event.error)
@@ -138,7 +141,7 @@ export function readProblemOffersPairing(code: string): boolean {
 /** Retained publications and another machine answering cannot clear this machine's warning. */
 export function accessProblemAfterRead(held: AccessProblem | null, event: AccessEvent): AccessProblem | null {
   const machine = event.machine ?? event.identity?.machine
-  if (!held || event.error || event.realign || machine !== held.machine) return held
+  if (!held || event.error || machine !== held.machine || !describesMachineAccess(event)) return held
   if (event.type === "read") return null
   // A live Session publication disproves a machine-wide refresh warning, but
   // cannot prove that the machine still authorizes this viewer's requests.

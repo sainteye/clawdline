@@ -51,6 +51,8 @@ export interface CloudSnippets {
 export interface CloudEvent {
   realign?: boolean
   type: string
+  /** The operation matched by this page's pending request, independent of the reply body. */
+  requestWord?: string
   state?: string
   machine?: string
   identity?: Partial<CloudIdentity>

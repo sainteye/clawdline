@@ -1,4 +1,4 @@
-import { SESSION_INVENTORY_ID, channelSegment, decodedChannelSegment } from "./client-identity.ts"
+import { CARRIER_WORD, MACHINE_REPLY_SESSION, SESSION_INVENTORY_ID, channelSegment, decodedChannelSegment } from "./client-identity.ts"
 import { bytesBase64, openEnvelope, validateEnvelope, type CloudEnvelope } from "./crypto.ts"
 import type { CarrierOffer, DirectTry } from "./direct-carrier.ts"
 import {
@@ -16,9 +16,7 @@ import {
 
 const decoder = new TextDecoder()
 
-// The offer leaves on termi/, but its answer uses the ordinary machine reply channel.
-export const CARRIER_WORD = "carrier-offer"
-export const CARRIER_SESSION = "__clawdline_machine__"
+export { CARRIER_WORD, MACHINE_REPLY_SESSION as CARRIER_SESSION }
 export const CARRIER_TIMEOUT_MS = 15_000
 
 export interface CarrierCapabilityState {
@@ -134,7 +132,7 @@ export async function publishCarrierOffer(
     sdp: offer.sdp,
   }
   const answer = await host._read(
-    { machine, session: CARRIER_SESSION },
+    { machine, session: MACHINE_REPLY_SESSION },
     CARRIER_WORD,
     body,
     "read:" + offer.request,

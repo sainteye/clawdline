@@ -42,16 +42,17 @@ export const cloudClientPart2 = {
                       envelope, realign, selfHealed: true });
               }
           }
+          const waiters = this.readWaiters.get(settles);
           // Retained replies can satisfy only a correlated request, never a new bare read.
           if (!realign || /^(read|action):/.test(answer.read) || /^image\./.test(answer.read)) {
-              const observeBotRead = this.readWaiters.get(settles)?.observeBotRead;
+              const observeBotRead = waiters?.observeBotRead;
               observeBotRead?.("response_frame", receivedAt, envelope.seq,
                   typeof envelope.ct === "string" ? envelope.ct.length : undefined);
               observeBotRead?.("response_open_started", openingAt);
               observeBotRead?.("response_open");
               this._settleRead(settles, answer.body, answer.error);
           }
-          this._emit({ type: "read", read: answer.read, data: answer.body,
+          this._emit({ type: "read", read: answer.read, requestWord: waiters?.type, data: answer.body,
               error: answer.error, identity: transcriptIdentity, envelope,
               realign });
           return;

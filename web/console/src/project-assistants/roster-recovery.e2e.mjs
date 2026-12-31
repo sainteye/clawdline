@@ -151,7 +151,7 @@ async function checkRosterDuringConnection(page,language,width,name,tabKey) {
 async function checkCloudChatBeforeCapabilities(page, language) {
   for(const supportsChat of [true,false]){
     await page.goto(origin+"/?chat&lang="+language)
-    await page.locator(".pa-bot-row[data-bot-key]").first().click()
+    await page.locator(`.pa-bot-row[data-bot-key='["studio","bot-0"]']`).first().click()
     const chat = page.locator(".pa-chat")
     const reconnecting = page.locator(".pa-chat[data-reconnecting=true]")
     await reconnecting.waitFor()
@@ -198,7 +198,7 @@ async function checkMobileToolbarAndRetry(page,language,width) {
     assert.equal(rows.length,1)
     assert.equal(rows[0].event,"cloud.bots.roster.unavailable")
     assert.deepEqual(rows[0].data,{
-      machine:null,source_count:2,searching:false,order:"default",online:false,
+      machine:null,source_count:2,searching:false,order:"unread",online:false,
       sources:["studio|pa_invalid|||||","notebook|pa_invalid|||||"],
     })
   } finally {

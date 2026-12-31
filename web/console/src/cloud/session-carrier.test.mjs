@@ -4,6 +4,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { StatusCloudClient } from "./status-client.ts"
 import { bytesBase64, importMasterSecret, sealEnvelope } from "./crypto.ts"
+import { accessProblemAfterRead, machineAccessProblem } from "./state.ts"
 
 const genA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 /** Lets the reader's own promise chain run: a carrier publish and its fallback are both async. */
@@ -622,6 +623,75 @@ test("stop and retire cancel status recoveries and close carriers without trigge
   assert.equal(client.statusRecoveries.size, 0)
   assert.equal(carrier.closed, "carrier_client_stopped")
   assert.equal(relayFallbackCalls, 0)
+})
+
+function machineReads() {
+  const client = carrierClient(null)
+  client.carrierCapabilities.set("m", { supported: true })
+  client.orchestratorSnapshots.set("m", { machine: { commands: ["project-assistants.list"] } })
+  const events = []
+  client.events(event => events.push(event))
+  const channel = { kind: "transcript", machine: "m", session: "__clawdline_machine__" }
+  function receive(payload) {
+    client._applySnapshot(channel, payload, { seq: events.length + 1 }, false)
+    return events.at(-1)
+  }
+  return {
+    client, events,
+    offer: request => client.publishCarrierOffer("m", {
+      request, connection: "direct", keyID: "key", key: new Uint8Array(32), sdp: "v=0",
+    }),
+    list: request => client._machineRequestAs(request, "m", "project-assistants.list", {}, "read"),
+    refuse: read => receive({ read, status: 403, error: { code: "machine_pairing_required", message: "Pairing required" } }),
+    reply: (read, body) => receive({ read, status: 200, body }),
+  }
+}
+
+test("a refused carrier offer leaves Bot access on the relay while a real roster refusal still applies", async () => {
+  const reads = machineReads()
+  const offer = reads.offer("offer")
+  const list = reads.list("list")
+  await flush()
+  const direct = reads.refuse("read:offer")
+  await assert.rejects(offer, { code: "machine_pairing_required" })
+  assert.equal(machineAccessProblem(direct), null, "a direct-only refusal must not revoke Bots")
+  const roster = reads.refuse("action:list")
+  await assert.rejects(list, { code: "machine_pairing_required" })
+  const problem = machineAccessProblem(roster)
+  assert.equal(problem?.machine, "m")
+  assert.equal(problem?.code, "machine_pairing_required", "legacy sibling replies still belong to their request")
+})
+
+test("only the successful roster read clears a machine warning when the carrier also answers", async () => {
+  const reads = machineReads()
+  const held = { machine: "m", code: "capability_denied" }
+  const offer = reads.offer("open")
+  const list = reads.list("bots")
+  await flush()
+  const direct = reads.reply("read:open", { carrier: "direct", sdp_sealed: "answer" })
+  assert.equal((await offer).sdpSealed, "answer")
+  assert.equal(accessProblemAfterRead(held, direct), held)
+  const roster = reads.reply("read:bots", { bots: [] })
+  assert.deepEqual(await list, { bots: [] })
+  assert.equal(accessProblemAfterRead(held, roster), null)
+})
+
+test("a carrier timeout stays with the offer and a late reply cannot clear an access warning", async () => {
+  const reads = machineReads()
+  const offer = reads.offer("slow")
+  await flush()
+  reads.client.timers[0].fn()
+  await assert.rejects(offer, { code: "cloud_read_timeout" })
+  assert.deepEqual(reads.events.map(event => machineAccessProblem(event)).filter(Boolean), [])
+  const held = { machine: "m", code: "capability_denied" }
+  assert.equal(accessProblemAfterRead(held, reads.reply("read:slow", {})), held)
+})
+
+test("other viewers' machine replies cannot change this page's access", () => {
+  const reads = machineReads()
+  const held = { machine: "m", code: "capability_denied" }
+  assert.equal(machineAccessProblem(reads.refuse("read:another")), null)
+  assert.equal(accessProblemAfterRead(held, reads.reply("action:late", {})), held)
 })
 
 test("a pairing refusal on an unopened carrier stops later carrier attempts until pairing is restored", async () => {

@@ -1,5 +1,9 @@
 export const LOCAL_MACHINE = "this-mac"
 
+// Carrier negotiation shares the machine reply channel with ordinary reads.
+export const MACHINE_REPLY_SESSION = "__clawdline_machine__"
+export const CARRIER_WORD = "carrier-offer"
+
 /** The Cloud inventory marker's session id, and how many ids it may name.
  *  Every console file reads these two here; the daemon's copy is
  *  internal/domain/cloud InventorySessionID and InventoryLimit. */
