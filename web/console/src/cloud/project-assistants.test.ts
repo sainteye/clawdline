@@ -715,6 +715,57 @@ test("pictures and files are offered until the machine reports an older level", 
   assert.ok(BOT_BASE_PENDING_WORDS.has("project-assistants.upload"))
 })
 
+test("descriptor arrival updates live capabilities without revoking the client or kicking out an active chat", async () => {
+  const registry = new ProjectAssistantRegistry("account","trusted-reader")
+  let releaseView!: () => void
+  let viewStarted!: () => void
+  const waitingView = new Promise<void>(resolve => { releaseView = resolve })
+  const startedView = new Promise<void>(resolve => { viewStarted = resolve })
+  let notifications = 0
+  const stop = registry.subscribe(() => { notifications++ })
+  const transport = () => async (path: string) => {
+    if (path.includes("/view?")) {
+      viewStarted()
+      await waitingView
+      return Response.json(viewWire())
+    }
+    return Response.json(sourceStatus())
+  }
+  registry.sync([{...grant(),apiLevel:undefined,descriptorPending:true}],transport)
+  const before = registry.getSnapshot()[0] as ProjectAssistantSourceClient
+  assert.equal(before.canManage(),false)
+  assert.equal(before.pictures(),true)
+  assert.equal(before.canInputs(),true)
+
+  const inFlight = before.view(viewRequest,signal())
+  await startedView
+
+  registry.sync([{...grant(),apiLevel:148,descriptorPending:false}],transport)
+  const after = registry.getSnapshot()[0] as ProjectAssistantSourceClient
+  assert.equal(after,before,"apiLevel discovery must keep the same client instance")
+  assert.equal(after.authorizationRevision,before.authorizationRevision,"apiLevel discovery must not rotate authorizationRevision")
+  assert.equal(notifications,2,"registry must still notify subscribers when capabilities update")
+  assert.equal(after.canManage(),true)
+  assert.equal(after.canSendNow(),true)
+  assert.equal(after.canFollowView(),true)
+
+  releaseView()
+  const answer = await inFlight
+  assert.equal(answer.head.conversation.id,"chat")
+
+  registry.sync([{...grant(),apiLevel:61,descriptorPending:false}],transport)
+  assert.equal(registry.getSnapshot()[0],before)
+  assert.equal(before.canManage(),false)
+  assert.equal(before.canSendNow(),false)
+
+  registry.revoke("one")
+  assert.equal(before.canManage(),false)
+  assert.equal(before.pictures(),false)
+  assert.equal(before.canInputs(),false)
+  await assert.rejects(before.view(viewRequest,signal()),e => errorCode(e) === "pa_revoked")
+  stop()
+})
+
 test("the source exposes the current machine name without replacing the roster connection", () => {
   const registry = new ProjectAssistantRegistry("account","trusted-reader")
   const transport = () => async () => Response.json(sourceStatus())

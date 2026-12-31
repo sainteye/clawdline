@@ -35,7 +35,7 @@ test("API74 calendar saves retain the old wire and live API downgrades refuse ev
   live={...grant,apiLevel:75}
   const fresh=new ProjectAssistantSourceClient(live,async()=>{calls++;return Response.json(status())},()=>live)
   await fresh.status(signal());live={...grant,apiLevel:74}
-  await assert.rejects(fresh.saveRoutine({...calendar,triggers:[newRoutineTrigger("event")]},signal()),e=>errorCode(e)==="pa_unsupported"&&provablyNotSent(e))
+  assert.throws(()=>fresh.saveRoutine({...calendar,triggers:[newRoutineTrigger("event")]},signal()),e=>errorCode(e)==="pa_unsupported"&&provablyNotSent(e))
   assert.equal(calls,3)
 })
 

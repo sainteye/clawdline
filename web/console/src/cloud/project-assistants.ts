@@ -161,23 +161,23 @@ export class ProjectAssistantSourceClient implements SourceClient {
   readonly machineID: string
   readonly authorizationRevision: string
   readonly grant: Readonly<AssistantGrant>
-  readonly discoverySource=discoveryClient(()=>this.grant.apiLevel??0,(path,signal,body,method,level)=>this.request(path,signal,body,method,true,level),key=>this.key(key))
-  canTeamCards() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_TEAM_CARDS_API_LEVEL }
-  canDeferTraceCount() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_DEFER_TRACE_COUNT_API_LEVEL }
-  canExchangeExcerpts() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_EXCHANGE_EXCERPTS_API_LEVEL }
-  canReadProgress() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_PROGRESS_API_LEVEL }
-  canSettingsBase() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_SETTINGS_BASE_API_LEVEL }
-  canGroups() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_GROUPS_API_LEVEL }
+  readonly discoverySource=discoveryClient(()=>this.apiLevel(),(path,signal,body,method,level)=>this.request(path,signal,body,method,true,level),key=>this.key(key))
+  canTeamCards() { return this.apiLevel()>=PROJECT_ASSISTANTS_TEAM_CARDS_API_LEVEL }
+  canDeferTraceCount() { return this.apiLevel()>=PROJECT_ASSISTANTS_DEFER_TRACE_COUNT_API_LEVEL }
+  canExchangeExcerpts() { return this.apiLevel()>=PROJECT_ASSISTANTS_EXCHANGE_EXCERPTS_API_LEVEL }
+  canReadProgress() { return this.apiLevel()>=PROJECT_ASSISTANTS_PROGRESS_API_LEVEL }
+  canSettingsBase() { return this.apiLevel()>=PROJECT_ASSISTANTS_SETTINGS_BASE_API_LEVEL }
+  canGroups() { return this.apiLevel()>=PROJECT_ASSISTANTS_GROUPS_API_LEVEL }
   capabilityGap(): CapabilityGap {
     const live = this.currentGrant()
     if (!live || !live.online) return "offline"
     if (live.apiLevel === undefined) return live.descriptorPending ? "pending" : "outdated"
     return "outdated"
   }
-  canLeadTeamDefault() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_LEAD_TEAM_API_LEVEL }
-  canGroupContext() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_GROUP_CONTEXT_API_LEVEL }
-  canGroupDescription() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_GROUP_DESCRIPTION_API_LEVEL }
-  canPersonalGroups() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_PERSONAL_GROUPS_API_LEVEL }
+  canLeadTeamDefault() { return this.apiLevel()>=PROJECT_ASSISTANTS_LEAD_TEAM_API_LEVEL }
+  canGroupContext() { return this.apiLevel()>=PROJECT_ASSISTANTS_GROUP_CONTEXT_API_LEVEL }
+  canGroupDescription() { return this.apiLevel()>=PROJECT_ASSISTANTS_GROUP_DESCRIPTION_API_LEVEL }
+  canPersonalGroups() { return this.apiLevel()>=PROJECT_ASSISTANTS_PERSONAL_GROUPS_API_LEVEL }
   canGroupReactions() { try { this.check(new AbortController().signal,true,true,PROJECT_ASSISTANTS_GROUP_REACTIONS_API_LEVEL);return true } catch { return false } }
   groupReact(r:W.ProjectAssistantGroupReactRequest,s:AbortSignal) {
     return this.request<W.ProjectAssistantReceiptResponse>(base+"/rooms/groups/"+encodeURIComponent(r.command.key.bot_id)+"/reactions",s,r,"POST",true,PROJECT_ASSISTANTS_GROUP_REACTIONS_API_LEVEL)
@@ -222,10 +222,16 @@ export class ProjectAssistantSourceClient implements SourceClient {
     this.reportRead = reportRead
   }
   revoke() { this.lifetime.abort() }
-  get machineName() {
-    const grant=this.currentGrant()
-    return grant?.authorizationRevision===this.authorizationRevision?grant.name:undefined
+  private liveGrant(): AssistantGrant | null {
+    const live = this.currentGrant()
+    if (!live || this.lifetime.signal.aborted || live.accountKey !== this.grant.accountKey ||
+      live.readerID !== this.grant.readerID || live.machineID !== this.machineID ||
+      live.authorizationRevision !== this.authorizationRevision) return null
+    return live
   }
+  private apiLevel(): number { return this.liveGrant()?.apiLevel ?? 0 }
+  private assumedAttachments(): boolean { const live = this.liveGrant(); return !!live && attachmentsAssumed(live) }
+  get machineName() { return this.liveGrant()?.name }
   get browserRemote() { return this.grant.accountKey !== "local" }
   browserUnavailable(): string {
     try { this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_BROWSER_API_LEVEL); return "" }
@@ -264,9 +270,8 @@ export class ProjectAssistantSourceClient implements SourceClient {
   current(): boolean { try {this.check(new AbortController().signal,false,false);return true} catch {return false} }
   canReadCatalog(): boolean { try {this.check(new AbortController().signal,false,false,PROJECT_ASSISTANTS_API_LEVEL,this.grant.accountKey==="local"?"standard":"cloud-catalog");return true} catch {return false} }
   private check(signal: AbortSignal, write: boolean, content: boolean, minimum = PROJECT_ASSISTANTS_API_LEVEL, mode: AssistantRequestMode = "standard") {
-    const live = this.currentGrant()
-    if (!live || this.lifetime.signal.aborted || live.accountKey !== this.grant.accountKey ||
-      live.readerID !== this.grant.readerID || live.machineID !== this.machineID || live.authorizationRevision !== this.authorizationRevision) throw failure("pa_revoked")
+    const live = this.liveGrant()
+    if (!live) throw failure("pa_revoked")
     if (signal.aborted) throw new DOMException("Aborted", "AbortError")
     if (!live.paired) throw failure("pa_unpaired")
     if (mode === "cloud-view") { checkCloudViewGrant(live, minimum); return }
@@ -338,7 +343,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     catch (error) { if (!write) throw error; throw new AssistantTransportFailure("pa_outcome_unknown",{evidence,authority:error}) }
   }
   canFirstRun() {
-    return this.grant.accountKey === "local" && (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_FIRST_RUN_API_LEVEL
+    return this.grant.accountKey === "local" && this.apiLevel() >= PROJECT_ASSISTANTS_FIRST_RUN_API_LEVEL
   }
   firstRun(signal: AbortSignal, options?: { includeAll?: boolean }) {
     if (!this.canFirstRun()) throw failure("pa_unsupported")
@@ -370,7 +375,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   async projects(r: W.ProjectAssistantProjectsRequest,s: AbortSignal) {
     this.key({machine_id:r.machine_id,bot_id:""})
     if(typeof r.cursor!=="string"||!Number.isInteger(r.page_size)||r.page_size<1||r.page_size>100)throw failure("pa_invalid")
-    const path = projectCatalogPath(r,this.grant.apiLevel??0,this.canGemini()), mode = this.grant.accountKey === "local" ? "standard" : "cloud-catalog"
+    const path = projectCatalogPath(r,this.apiLevel(),this.canGemini()), mode = this.grant.accountKey === "local" ? "standard" : "cloud-catalog"
     const answer = projectChoices(await this.request<W.ProjectAssistantProjectsResponse>(path,s,undefined,"GET",true,PROJECT_ASSISTANTS_API_LEVEL,mode),r)
     this.check(s,false,false,PROJECT_ASSISTANTS_API_LEVEL,mode)
     const source={...answer.source,writable:answer.source.writable && this.currentGrant()?.writable === true}
@@ -421,13 +426,13 @@ export class ProjectAssistantSourceClient implements SourceClient {
     return effective
   }
   canRoster() {
-    if (this.grant.accountKey !== "local" || (this.grant.apiLevel ?? 0) < PROJECT_ASSISTANTS_ROSTER_API_LEVEL) return false
+    if (this.grant.accountKey !== "local" || this.apiLevel() < PROJECT_ASSISTANTS_ROSTER_API_LEVEL) return false
     try { this.check(this.lifetime.signal,false,false,PROJECT_ASSISTANTS_ROSTER_API_LEVEL); return true } catch { return false }
   }
   /** One local connection. The caller alone owns application, cursors and retries. */
   async subscribeRoster(r: W.ProjectAssistantRosterRequest, receive: (frame: W.ProjectAssistantRosterFrame) => void, s: AbortSignal): Promise<void> {
     this.check(s,false,false,PROJECT_ASSISTANTS_ROSTER_API_LEVEL)
-    if (this.grant.accountKey !== "local" || (this.grant.apiLevel ?? 0) < PROJECT_ASSISTANTS_ROSTER_API_LEVEL) throw failure("pa_unsupported")
+    if (this.grant.accountKey !== "local" || this.apiLevel() < PROJECT_ASSISTANTS_ROSTER_API_LEVEL) throw failure("pa_unsupported")
     validateRosterRequest(r); this.key({machine_id:r.machine_id,bot_id:""})
     // Capture input too: caller mutation must not replace the frame's scope.
     const request = { ...r }, decoder = new RosterSSEDecoder(request), control = new AbortController()
@@ -469,9 +474,9 @@ export class ProjectAssistantSourceClient implements SourceClient {
       else if (body) void body.cancel().catch(() => undefined)
     }
   }
-  canRoutineEvents() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_ROUTINE_EVENTS_API_LEVEL }
-  canRoutines() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_ROUTINES_API_LEVEL }
-  canRoutinePreview() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_ROUTINE_PREVIEW_API_LEVEL }
+  canRoutineEvents() { return this.apiLevel()>=PROJECT_ASSISTANTS_ROUTINE_EVENTS_API_LEVEL }
+  canRoutines() { return this.apiLevel()>=PROJECT_ASSISTANTS_ROUTINES_API_LEVEL }
+  canRoutinePreview() { return this.apiLevel()>=PROJECT_ASSISTANTS_ROUTINE_PREVIEW_API_LEVEL }
   async routinePreview(r: W.ProjectAssistantRoutinePreviewRequest, s: AbortSignal) {
     this.key(r.key)
     if(r.project.machine_id!==this.machineID || !r.conversation_id)throw failure("pa_scope_denied")
@@ -534,10 +539,10 @@ export class ProjectAssistantSourceClient implements SourceClient {
     }
     return answer
   }
-  canGrok() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_GROK_API_LEVEL }
-  canGemini() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_GEMINI_API_LEVEL }
+  canGrok() { return this.apiLevel()>=PROJECT_ASSISTANTS_GROK_API_LEVEL }
+  canGemini() { return this.apiLevel()>=PROJECT_ASSISTANTS_GEMINI_API_LEVEL }
   canFallbacks() { try { this.check(this.lifetime.signal,false,false,PROJECT_ASSISTANTS_FALLBACKS_API_LEVEL); return true } catch { return false } }
-  canReplyInput() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_REPLY_INPUT_API_LEVEL }
+  canReplyInput() { return this.apiLevel()>=PROJECT_ASSISTANTS_REPLY_INPUT_API_LEVEL }
   edit(r: W.ProjectAssistantEditRequest,s: AbortSignal) {
     const settings=r.settings
     const modern=settings?.agent!==undefined||settings?.runtime_settings!==undefined||settings?.notify!==undefined||settings?.work_review!==undefined
@@ -558,7 +563,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     }
   }
   canFollowView(): boolean {
-    return this.grant.accountKey !== "local" && (this.currentGrant()?.apiLevel ?? 0) >= PROJECT_ASSISTANTS_FOLLOW_API_LEVEL
+    return this.grant.accountKey !== "local" && this.apiLevel() >= PROJECT_ASSISTANTS_FOLLOW_API_LEVEL
   }
   async view(r: W.ProjectAssistantReadViewRequest,s: AbortSignal,observation?: BotReadObservation,follow=false) {
     this.key(r.key);readViewRequest(r)
@@ -584,17 +589,17 @@ export class ProjectAssistantSourceClient implements SourceClient {
     const plain=typeof r.text==="string"&&!!r.text.trim()&&!r.call_started&&!r.resume_turn_id&&!r.handoff&&!r.images?.length&&!r.upload_ids?.length
     return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/messages"),s,r,"POST",true,minimum,plain ? "plain-send" : "standard")
   }
-  canInputs() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_INPUTS_API_LEVEL }
+  canInputs() { return this.assumedAttachments() || this.apiLevel()>=PROJECT_ASSISTANTS_INPUTS_API_LEVEL }
   upload(r:W.ProjectAssistantUploadRequest,s:AbortSignal) { return this.request<W.ProjectAssistantUploadResponse>(endpoint(r.command.key,"/upload"),s,r,"POST",true,PROJECT_ASSISTANTS_INPUTS_API_LEVEL) }
   input(r:W.ProjectAssistantInputRequest,s:AbortSignal) { this.key(r.key);const {key,...fields}=r;return this.request<W.ProjectAssistantInputResponse>(endpoint(key,"/input")+query({machine_id:key.machine_id,...fields}),s,undefined,"GET",true,PROJECT_ASSISTANTS_INPUTS_API_LEVEL) }
   get intentAccount() { return this.grant.accountKey }
-  canRenameArtifact() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_RENAME_API_LEVEL && this.currentGrant()?.writable===true }
+  canRenameArtifact() { return this.apiLevel()>=PROJECT_ASSISTANTS_RENAME_API_LEVEL && this.liveGrant()?.writable===true }
   renameArtifact(r:W.ProjectAssistantRenameArtifactRequest,s:AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/artifacts/"+encodeURIComponent(r.artifact_id)+"/rename"),s,r,"POST",true,PROJECT_ASSISTANTS_RENAME_API_LEVEL) }
-  canLibraryUsage() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL }
-  canLibraryPrune() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL && this.currentGrant()?.writable===true }
+  canLibraryUsage() { return this.assumedAttachments() || this.apiLevel()>=PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL }
+  canLibraryPrune() { return this.apiLevel()>=PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL && this.liveGrant()?.writable===true }
   libraryUsage(key:W.ProjectAssistantBotKey,s:AbortSignal) { this.key(key);return this.request<W.ProjectAssistantLibraryUsage>(endpoint(key,"/library/usage")+query({machine_id:key.machine_id}),s,undefined,"GET",true,PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL) }
   pruneLibrary(r:W.ProjectAssistantLibraryPruneRequest,s:AbortSignal) { return this.request<W.ProjectAssistantLibraryPruneResult>(endpoint(r.command.key,"/library/prune"),s,r,"POST",true,PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL) }
-  canOutputs() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL }
+  canOutputs() { return this.assumedAttachments() || this.apiLevel()>=PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL }
   output(r:W.ProjectAssistantOutputRequest,s:AbortSignal):Promise<W.ProjectAssistantOutputResponse> {
     this.key(r.key)
     const {key,...fields}=r
@@ -603,7 +608,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   private mediaContext(minLevel = PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL): MediaTransportContext {
     return {
       accountKey: this.grant.accountKey,
-      apiLevel: this.grant.apiLevel,
+      apiLevel: this.liveGrant()?.apiLevel,
       minLevel,
       check: (s, write, fresh, min) => this.check(s, write, fresh, min),
       recheck: (s, write, fresh, min, res) => this.recheck(s, write, fresh, min, res),
@@ -617,12 +622,12 @@ export class ProjectAssistantSourceClient implements SourceClient {
     this.key(r.key);const {key,...fields}=r
     return fetchOutputRaw(this.mediaContext(),endpoint(key,"/output-raw")+query({machine_id:key.machine_id,...fields}),r,s)
   }
-  canOutputThumb() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL }
+  canOutputThumb() { return this.apiLevel()>=PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL }
   outputThumb(r:OutputThumbRequest,s:AbortSignal):Promise<Blob> {
     this.key(r.key);const {key,...fields}=r
     return fetchOutputThumb(this.mediaContext(),endpoint(key,"/output-thumb")+query({machine_id:key.machine_id,...fields}),r,s)
   }
-  canArtifactView() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL }
+  canArtifactView() { return this.apiLevel()>=PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL }
   artifactView(r:ArtifactViewRequest,s:AbortSignal):Promise<ArtifactViewResponse> {
     this.key(r.key);const {key,...fields}=r
     return this.request<ArtifactViewResponse>(endpoint(key,"/artifact-view")+query({machine_id:key.machine_id,...fields}),s,undefined,"GET",true,PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL)
@@ -631,7 +636,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     this.key(r.key);const {key,...fields}=r
     return fetchArtifactAsset(this.mediaContext(),endpoint(key,"/artifact-asset")+query({machine_id:key.machine_id,...fields}),r,s)
   }
-  pictures() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel ?? 0) >= (this.grant.accountKey==="local"?PROJECT_ASSISTANTS_PICTURES_API_LEVEL:PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL) }
+  pictures() { return this.assumedAttachments() || this.apiLevel() >= (this.grant.accountKey==="local"?PROJECT_ASSISTANTS_PICTURES_API_LEVEL:PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL) }
   attachmentURL(key: W.ProjectAssistantBotKey, id: string) { return this.grant.accountKey==="local" && this.pictures() && key.machine_id === this.machineID ? endpoint(key,`/attachments/${encodeURIComponent(id)}`)+query({machine_id:this.machineID}) : null }
   async attachment(key: W.ProjectAssistantBotKey, id: string, signal: AbortSignal): Promise<Blob> {
     this.key(key)
@@ -643,8 +648,8 @@ export class ProjectAssistantSourceClient implements SourceClient {
   private baseWriteMode(): AssistantRequestMode { return this.grant.accountKey === "local" ? "standard" : "cloud-base-write" }
   stop(r: W.ProjectAssistantStopRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/stop"),s,r,"POST",true,PROJECT_ASSISTANTS_API_LEVEL,this.baseWriteMode()) }
   unqueue(r: W.ProjectAssistantStopRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/stop"),s,r,"POST",true,PROJECT_ASSISTANTS_UNQUEUE_API_LEVEL) }
-  canUnqueue() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_UNQUEUE_API_LEVEL }
-  canEditQueue() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_QUEUE_EDIT_API_LEVEL }
+  canUnqueue() { return this.apiLevel() >= PROJECT_ASSISTANTS_UNQUEUE_API_LEVEL }
+  canEditQueue() { return this.apiLevel() >= PROJECT_ASSISTANTS_QUEUE_EDIT_API_LEVEL }
   editQueue(r: W.ProjectAssistantQueueEditRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/queue-edit"),s,r,"POST",true,PROJECT_ASSISTANTS_QUEUE_EDIT_API_LEVEL) }
   sendNow(r: W.ProjectAssistantSendNowRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/send-now"),s,r,"POST",true,PROJECT_ASSISTANTS_SEND_NOW_API_LEVEL) }
   rules(key: W.ProjectAssistantBotKey,s: AbortSignal) { return this.request<W.ProjectAssistantRulesResponse>(endpoint(key,"/rules")+query({machine_id:this.machineID}),s,undefined,"GET",true,PROJECT_ASSISTANTS_RULES_API_LEVEL) }
@@ -652,11 +657,11 @@ export class ProjectAssistantSourceClient implements SourceClient {
   setHidden(r: W.ProjectAssistantVisibilityRequest,s: AbortSignal) { return this.request<W.ProjectAssistantBotResponse>(endpoint(r.command.key,"/visibility"),s,r,"POST",true,PROJECT_ASSISTANTS_MANAGE_API_LEVEL) }
   deleteBot(r: W.ProjectAssistantDeleteRequest,s: AbortSignal) { return this.request<W.ProjectAssistantRulesResponse>(endpoint(r.command.key,"/delete"),s,r,"POST",true,PROJECT_ASSISTANTS_MANAGE_API_LEVEL) }
   // Hide and delete are carried over Cloud too, so a phone can remove a Bot.
-  canRosterActions() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_ROSTER_ACTIONS_API_LEVEL }
-  canManage() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_MANAGE_API_LEVEL }
-  canRules() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_RULES_API_LEVEL }
+  canRosterActions() { return this.apiLevel() >= PROJECT_ASSISTANTS_ROSTER_ACTIONS_API_LEVEL }
+  canManage() { return this.apiLevel() >= PROJECT_ASSISTANTS_MANAGE_API_LEVEL }
+  canRules() { return this.apiLevel() >= PROJECT_ASSISTANTS_RULES_API_LEVEL }
   canSourceRules() { try {this.check(this.lifetime.signal,false,true,PROJECT_ASSISTANTS_SOURCE_RULES_API_LEVEL);return true} catch {return false} }
-  canCommands() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_COMMANDS_API_LEVEL }
+  canCommands() { return this.apiLevel()>=PROJECT_ASSISTANTS_COMMANDS_API_LEVEL }
   commands(key:W.ProjectAssistantBotKey,s:AbortSignal){this.key(key);return this.request<W.ProjectAssistantBackgroundCommandsResponse>(endpoint(key,"/commands")+query({machine_id:this.machineID}),s,undefined,"GET",true,PROJECT_ASSISTANTS_COMMANDS_API_LEVEL)}
   commandOutput(key:W.ProjectAssistantBotKey,id:string,bytes:number,s:AbortSignal){this.key(key);return this.request<W.ProjectAssistantBackgroundCommandsResponse>(endpoint(key,"/commands/"+encodeURIComponent(id))+query({machine_id:this.machineID,bytes:String(bytes)}),s,undefined,"GET",true,PROJECT_ASSISTANTS_COMMANDS_API_LEVEL)}
   canDevServers() { return this.canSourceRules() }
@@ -680,7 +685,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     return this.request<W.ProjectAssistantHandoffResponse>(
       endpoint(r.command.key,"/handoff-card"),signal,r,"POST",true,PROJECT_ASSISTANTS_HANDOFF_API_LEVEL)
   }
-  canSendNow() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_SEND_NOW_API_LEVEL }
+  canSendNow() { return this.apiLevel() >= PROJECT_ASSISTANTS_SEND_NOW_API_LEVEL }
   answer(r: W.ProjectAssistantPermissionAnswerRequest,s: AbortSignal) {
     // A machine whose answer route predates this console refuses the shape at
     // its door (mac_preflight); request() keeps that a typed pa_invalid.
@@ -712,7 +717,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   messageSearch(text:string,botID:string|undefined,s:AbortSignal){return this.request<W.ProjectAssistantMessageSearchResponse>("/v1/project-assistant-message-search"+query({machine_id:this.machineID,query:text,...(botID?{bot_id:botID}:{})}),s,undefined,"GET",true,PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL)}
   towerFloors(s:AbortSignal){return this.request<W.ProjectAssistantTowerFloorsResponse>("/v1/project-assistant-floors"+query({machine_id:this.machineID}),s,undefined,"GET",true,PROJECT_ASSISTANTS_TOWER_FLOORS_API_LEVEL)}
   saveTowerFloor(r:W.ProjectAssistantTowerFloorRequest,s:AbortSignal){return this.request<W.ProjectAssistantTowerFloorsResponse>("/v1/project-assistant-floors",s,r,"POST",true,PROJECT_ASSISTANTS_TOWER_FLOORS_API_LEVEL)}
-  canModelCatalog(){return (this.grant.apiLevel??0)>=MODEL_CATALOG_API_LEVEL}
+  canModelCatalog(){return this.apiLevel()>=MODEL_CATALOG_API_LEVEL}
   modelCatalog(agent:string|undefined,s:AbortSignal){return this.request<W.ModelCatalogAnswer>("/v1/model-catalog"+(agent?query({agent}):""),s,undefined,"GET",true,MODEL_CATALOG_API_LEVEL)}
   sharedSettings(s:AbortSignal){return this.request<SharedSettingsAnswer>("/v1/project-assistant-shared-settings"+query({machine_id:this.machineID}),s,undefined,"GET",true,PROJECT_ASSISTANTS_SHARED_SETTINGS_API_LEVEL)}
   saveSharedSettings(r:SharedSettingsWrite,s:AbortSignal){return this.request<SharedSettingsAnswer>("/v1/project-assistant-shared-settings",s,r,"PUT",true,PROJECT_ASSISTANTS_SHARED_SETTINGS_API_LEVEL)}
@@ -732,7 +737,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   loginProfileAction(r:W.ProjectAssistantLoginProfileAction,signal:AbortSignal){return this.request<W.ProjectAssistantLoginProfileResponse>(endpoint(r.command.key,"/login-profile"),signal,r,"POST",true,r.kind==="api_key"||r.action==="prepare-key"?PROJECT_ASSISTANTS_KEY_PROFILES_API_LEVEL:PROJECT_ASSISTANTS_LOGIN_API_LEVEL)}
   canTopicMemory(){try{this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_TOPIC_MEMORY_API_LEVEL);return true}catch{return false}}
   canMemorySettings(){try{this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_MEMORY_SETTINGS_API_LEVEL);return true}catch{return false}}
-  canProjectMemoryPages(){return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_MEMORY_PAGES_API_LEVEL}
+  canProjectMemoryPages(){return this.apiLevel()>=PROJECT_ASSISTANTS_MEMORY_PAGES_API_LEVEL}
   async memoryView(key:W.ProjectAssistantBotKey,conversation:string,signal:AbortSignal,detail?:MemoryReadDetail,page?:ProjectMemoryPage){
     const mode = this.grant.accountKey === "local" ? "local-view" : "standard"
     this.key(key);const answer=await this.request<W.ProjectAssistantMemoryViewResponse>(endpoint(key,"/memory-view")+query({machine_id:this.machineID,conversation_id:conversation,source_epoch:"",layer:"",entry_id:"",revision:"",...detail,...page}),signal,undefined,"GET",true,page?PROJECT_ASSISTANTS_MEMORY_PAGES_API_LEVEL:PROJECT_ASSISTANTS_MEMORY_SETTINGS_API_LEVEL,mode)
@@ -748,7 +753,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   forget(r: W.ProjectAssistantForgetRequest,s: AbortSignal) { return this.request<W.ProjectAssistantMemoryResponse>(endpoint(r.command.key,"/memory/forget"),s,r,"POST") }
   undoDream(r: W.ProjectAssistantDreamUndoRequest,s: AbortSignal) { return this.request<W.ProjectAssistantMemoryResponse>(endpoint(r.command.key,"/memory/dream-undo"),s,r,"POST") }
   saveMemory(r: W.ProjectAssistantMemoryWriteRequest,s: AbortSignal) { return this.request<W.ProjectAssistantMemoryResponse>(endpoint(r.command.key,"/memory"),s,r,"POST",true,r.entry?.kind!==undefined||r.entry?.title!==undefined||r.entry?.summary!==undefined?PROJECT_ASSISTANTS_TOPIC_MEMORY_API_LEVEL:PROJECT_ASSISTANTS_API_LEVEL) }
-  canRecoverSend(){ return (this.grant.apiLevel??0)>=112 }
+  canRecoverSend(){ return this.apiLevel()>=112 }
   sendReceipt(r: W.ProjectAssistantSendRequest,s: AbortSignal) {
     this.key(r.command.key)
     return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/send-receipt")+query({
@@ -855,7 +860,7 @@ export class ProjectAssistantRegistry {
       return !old || JSON.stringify({...old,authorizationRevision:grant.authorizationRevision}) !== JSON.stringify(grant)
     })
     for (const [id,client] of this.clients) {
-      if (next.get(id)?.authorizationRevision !== this.revisions.get(id) || next.get(id)?.apiLevel !== this.grants.get(id)?.apiLevel) {client.revoke(); this.clients.delete(id);this.revisions.delete(id); changed = true}
+      if (next.get(id)?.authorizationRevision !== this.revisions.get(id)) {client.revoke(); this.clients.delete(id);this.revisions.delete(id); changed = true}
     }
     for (const id of [...this.projectCatalogs.keys()]) if (!next.has(id)) this.projectCatalogs.delete(id)
     const effective = new Map<string,AssistantGrant>()

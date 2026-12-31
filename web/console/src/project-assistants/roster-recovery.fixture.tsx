@@ -1,5 +1,5 @@
 /** Synthetic faults around the real roster; no daemon, provider or external API. */
-import React, {useState} from "react"
+import React, {useState,useSyncExternalStore} from "react"
 import {createRoot} from "react-dom/client"
 import type * as W from "@clawdline/contract"
 import {Bots} from "./Bots"
@@ -75,31 +75,41 @@ function cloudChat() {
   const base = fixtureSource(machineID)
   const list = "project-assistants.list", view = "project-assistants.view"
   const snapshots = new Map<string,unknown>()
+  const registry = new ProjectAssistantRegistry("cloud-chat-fixture", "fixture")
   const grant: AssistantGrant = {accountKey:"cloud-chat-fixture",readerID:"fixture",machineID,authorizationRevision:"fixture",
     apiLevel:undefined,descriptorPending:true,paired:true,online:true,writable:true}
-  let snapshotsRead = 0
+  let snapshotsRead = 0, listFails = false, listReads = 0
   const connection = {
     orchestratorSnapshots:snapshots,
     machineDescriptor:()=>({machine:{commands:[list]}}),
     async _machineRequest(id:string,command:string,fields:Record<string,unknown>) {
       if(id!==machineID)throw Error("Unexpected chat destination")
       const signal = new AbortController().signal
-      if(command===list)return base.list(fields as unknown as W.ProjectAssistantListRequest,signal)
+      if(command===list){
+        listReads++
+        if(listFails)throw Object.assign(new Error("Roster transport failed"),{code:"offline"})
+        return base.list(fields as unknown as W.ProjectAssistantListRequest,signal)
+      }
       if(command!==view)throw Error("Unexpected chat read")
       if(fields.mode==="snapshot")snapshotsRead++
       return base.view(fields as unknown as W.ProjectAssistantReadViewRequest,signal)
     },
   }
   const relay = capturedAssistantRelayFetch(machineID,()=>connection,[list,view])
+  const sync = () => registry.sync([{...grant}], () => relay)
+  sync()
   Object.assign(window,{cloudChat:{
-    advertise(supportsChat:boolean){
+    advertise(supportsChat:boolean, failNextList = false){
+      listFails = failNextList
       grant.apiLevel=115
       grant.descriptorPending=false
       snapshots.set(machineID,{machine:{commands:supportsChat?[list,view]:[list]}})
+      sync()
     },
     snapshotsRead:()=>snapshotsRead,
+    listReads:()=>listReads,
   }})
-  return [new ProjectAssistantSourceClient(grant,relay,()=>grant)]
+  return registry
 }
 
 const params=new URL(location.href).searchParams
@@ -107,10 +117,16 @@ const initial=params.has("retry")?"pa_invalid":"pa_offline"
 const studio=controlled("studio",!params.has("snapshots"),initial),notebook=controlled("notebook",false,initial)
 const language=params.get("lang")??"en"
 const connectionTest=params.has("connection")
-const sources=params.has("chat")?cloudChat():params.has("cloud")?cloudRoster(connectionTest?"request_timeout":undefined):[studio.source,notebook.source]
+const chatRegistry=params.has("chat")?cloudChat():null
+const staticSources=chatRegistry?null:params.has("cloud")?cloudRoster(connectionTest?"request_timeout":undefined):[studio.source,notebook.source]
 if(params.has("hold")){studio.hold();notebook.hold()}
 const diagnostic = new ViewerEventLog({storage:localStorage,key:connectionTest?"roster-connection-diagnostic":"roster-recovery-diagnostic"})
 function RecoveryFixture() {
+  const liveSources = useSyncExternalStore(
+    chatRegistry ? chatRegistry.subscribe : () => () => {},
+    chatRegistry ? chatRegistry.getSnapshot : () => staticSources!,
+    chatRegistry ? chatRegistry.getSnapshot : () => staticSources!,
+  )
   const [connection, setConnection] = useState(() => connectionLightState(false,false,false))
   const words = language === "en"
     ? {webConnConnecting:"connecting",webConnLive:"connected",webConnOffline:"offline"}
@@ -123,7 +139,7 @@ function RecoveryFixture() {
       <span className="counts"/>
       <button className="conn" data-state={connection}><span className="dot" aria-hidden="true"/>{label}</button>
     </header>}
-    <Bots sources={sources} language={language} accountKey="roster-recovery-fixture" readerID="fixture" onClose={()=>{}}
+    <Bots sources={liveSources} language={language} accountKey="roster-recovery-fixture" readerID="fixture" onClose={()=>{}}
       connection={connectionTest?connection:undefined}
       onRosterUnavailable={params.has("hold")||connectionTest ? evidence => diagnostic.recordImmediately("cloud.bots.roster.unavailable",evidence) : undefined}/>
   </>

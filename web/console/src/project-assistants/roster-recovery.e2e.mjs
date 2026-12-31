@@ -159,13 +159,17 @@ async function checkCloudChatBeforeCapabilities(page, language) {
     assert.equal(await page.evaluate(()=>window.cloudChat.snapshotsRead()),0)
     const editor = chat.locator(".pa-editor textarea")
     await editor.fill("Draft preserved while reconnecting")
-    await page.evaluate(supported=>window.cloudChat.advertise(supported),supportsChat)
+    const listReadsBefore = await page.evaluate(()=>window.cloudChat.listReads())
+    await page.evaluate(supported=>window.cloudChat.advertise(supported, supported),supportsChat)
     if(supportsChat){
       await page.waitForFunction(()=>window.cloudChat.snapshotsRead()===1)
+      await page.waitForFunction(n=>window.cloudChat.listReads()>n,listReadsBefore)
       await reconnecting.waitFor({state:"hidden"})
       assert.equal(await editor.inputValue(),"Draft preserved while reconnecting")
       assert.equal(await editor.isEnabled(),true)
       await chat.getByText("Help me plan the next tasks.",{exact:true}).waitFor()
+      assert.equal(await page.locator(".pa-roster-unavailable").count(),0,"a failed background roster refresh after descriptor arrival must not clear the roster or kick out the chat")
+      assert.ok((await page.locator(".pa-bot-row[data-bot-key]").count())>=3,"roster rows stay populated while typing")
     }else{
       await chat.getByRole("alert").filter({hasText:"pa_unsupported"}).waitFor()
       assert.equal(await page.evaluate(()=>window.cloudChat.snapshotsRead()),0)

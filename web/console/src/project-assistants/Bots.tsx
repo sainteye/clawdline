@@ -167,18 +167,24 @@ function rosterIsLoading(connection:ConnectionLightState,readable:boolean,source
 function useRosterRecovery(sources:readonly SourceClient[],connection:ConnectionLightState,pages:{current:SourcePages},
   live:{current:ReadonlyMap<SourceClient,()=>void>},snapshots:{current:ReadonlyMap<SourceClient,(append?:boolean)=>Promise<void>>},
   wakeCatalog:()=>void) {
-  const previous=useRef({connection,offline:new Set<SourceClient>()})
+  const previous=useRef({connection,offline:new Set<SourceClient>(),pending:new Set<SourceClient>()})
   useEffect(()=>{
-    // A machine can return without replacing its authorized client or changing the fleet connection.
+    // A machine can return or publish its descriptor without replacing its authorized client or changing the fleet connection.
     const offline=new Set(sources.filter(source=>source.capabilityGap?.()==="offline"))
+    const pending=new Set(sources.filter(source=>source.capabilityGap?.()==="pending"))
     const before=previous.current
-    previous.current={connection,offline}
+    previous.current={connection,offline,pending}
     const reconnected=connection==="live"&&before.connection!=="live"
-    if(reconnected)wakeCatalog()
+    const described=sources.some(source=>before.pending.has(source)&&!pending.has(source))
+    if(reconnected||described)wakeCatalog()
     for(const source of sources){
-      if(!reconnected&&(!before.offline.has(source)||offline.has(source)))continue
+      const returned=before.offline.has(source)&&!offline.has(source)
+      const ready=before.pending.has(source)&&!pending.has(source)
+      if(!reconnected&&!returned&&!ready)continue
       const page=pages.current[source.machineID]
-      if(page?.revision!==source.authorizationRevision||!retryableSourceError(page.error))continue
+      if(page?.revision!==source.authorizationRevision)continue
+      const needsWritable=ready&&!page.error&&!page.statuses.some(canWrite)
+      if(!needsWritable&&!retryableSourceError(page.error))continue
       const retry=live.current.get(source)??snapshots.current.get(source)
       void retry?.()
     }
@@ -294,12 +300,12 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
         try {
           const coverage=previous?.revision===source.authorizationRevision&&sameQuery?previous.loadedPages??1:1
           const response=await readSnapshotRoster(source,current,requestQuery,append?1:coverage,control.signal,cursor,evidence=>{failure=evidence})
-          if(control.signal.aborted)return
+          if(control.signal.aborted||!current().includes(source))return
           const own=response.sources.find(s=>s.machine_id===source.machineID)
           if (!own||!canRead(own)) onRosterRefused?.(source)
           setPages(old=>({...old,[source.machineID]:snapshotPage(source,response,own,old[source.machineID],query,requestQuery,append,coverage,rosterRetry)}))
         } catch (error) {
-          if (control.signal.aborted) return
+          if (control.signal.aborted || !current().includes(source)) return
           const code = rosterReadCode(error)
           const retryable=retryableSourceError(code)
           if (!retryable) {
@@ -333,7 +339,7 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
   },[authorization,current,botNav.reconcileAuthorization])
   // effect-exception(stream): Follows each snapshot roster on events with its own cadence through followSnapshotRoster.
   useEffect(()=>{
-    if(selected)return
+    if(selectedItem)return
     const observers:AbortController[]=[]
     // Each source owns its refresh cadence and in-flight read. A slow source
     // cannot hold up successful machines or cause overlapping retries.
@@ -347,7 +353,7 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
       },control.signal,EventRefreshMs,document,window,{readOnEntry:true})
     }
     return()=>{for(const control of observers)control.abort()}
-  },[selected,authorization,query,searchProjectNames,rosterRetry])
+  },[Boolean(selectedItem),authorization,query,searchProjectNames,rosterRetry])
   // effect-exception(stream): Subscribes to each live roster stream with reconnects.
   useEffect(()=>{
     const control=new AbortController()
