@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/config"
@@ -55,7 +56,7 @@ func runResources(stdout, stderr io.Writer, b *broker, args []string) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		return report(stdout, stderr, "resources reclaim", answer)
+		return reportReclaim(stdout, stderr, answer)
 	}
 	fs := flag.NewFlagSet("resources", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -154,4 +155,43 @@ func runResources(stdout, stderr io.Writer, b *broker, args []string) int {
 		return 0
 	}
 	return report(stdout, stderr, "resources", answer)
+}
+
+// reportReclaim keeps the per-path decisions for scripts and adds a summary
+// for both older and newer daemons.
+func reportReclaim(stdout, stderr io.Writer, a answer) int {
+	if a.ok() {
+		var sweep contract.BrokerReclaimReport
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(a.Body, &sweep) == nil && json.Unmarshal(a.Body, &fields) == nil && fields != nil {
+			type total struct {
+				Outcome       string `json:"outcome"`
+				Reason        string `json:"reason"`
+				Count         int    `json:"count"`
+				MeasuredBytes int64  `json:"measured_bytes"`
+			}
+			grouped := make(map[[2]string]total)
+			for _, decision := range sweep.Decisions {
+				key := [2]string{string(decision.Outcome), decision.Reason}
+				group := grouped[key]
+				group.Outcome, group.Reason = key[0], key[1]
+				group.Count++
+				group.MeasuredBytes += decision.Bytes
+				grouped[key] = group
+			}
+			totals := make([]total, 0, len(grouped))
+			for _, group := range grouped {
+				totals = append(totals, group)
+			}
+			sort.Slice(totals, func(i, j int) bool {
+				if totals[i].Outcome == totals[j].Outcome {
+					return totals[i].Reason < totals[j].Reason
+				}
+				return totals[i].Outcome < totals[j].Outcome
+			})
+			fields["by_reason"], _ = json.Marshal(totals)
+			a.Body, _ = json.Marshal(fields)
+		}
+	}
+	return report(stdout, stderr, "resources reclaim", a)
 }

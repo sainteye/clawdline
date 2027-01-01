@@ -91,6 +91,14 @@ func measuredSize(info os.FileInfo) (int64, error) {
 // InspectLegacyScratch is a read-only rooted check after the broker's legacy
 // ownership proof. It grants no generic path-based removal authority.
 func InspectLegacyScratch(ctx context.Context, path string) (Snapshot, error) {
+	return inspectLegacy(ctx, path, true)
+}
+
+func InspectLegacyArtifacts(ctx context.Context, path string) (Snapshot, error) {
+	return inspectLegacy(ctx, path, false)
+}
+
+func inspectLegacy(ctx context.Context, path string, scratch bool) (Snapshot, error) {
 	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return Snapshot{}, ErrUnsafe
@@ -104,7 +112,24 @@ func InspectLegacyScratch(ctx context.Context, path string) (Snapshot, error) {
 	if err != nil || !os.SameFile(info, actual) {
 		return Snapshot{}, ErrChanged
 	}
-	return snapshotWithOptions(ctx, root, false, true, true)
+	return snapshotWithOptions(ctx, root, false, true, scratch, !scratch, nil)
+}
+
+func isGitBoundaryName(name string) bool {
+	// Windows and default macOS volumes treat case variants as the same path.
+	return strings.EqualFold(strings.TrimRight(name, " ."), ".git")
+}
+
+func hasBareGitLayout(root *os.Root, directory string) bool {
+	// Git repositories may have no .git entry (including bare package caches).
+	// Treat the layout itself as evidence to keep, without invoking Git or
+	// trusting config, filters, object alternates, or remote-tracking refs.
+	for _, name := range [...]string{"HEAD", "objects"} {
+		if _, err := root.Lstat(pathpkg.Join(directory, name)); os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
 }
 
 // verifyInternalNodeBinLink accepts only a relative leaf symlink under a

@@ -11,7 +11,7 @@ type Reclamation struct {
 	mu      sync.Mutex
 	running bool
 	next    time.Time
-	cursors [2]ReclaimPosition
+	cursors [2][2]ReclaimPosition
 	last    *ReclaimReport
 	started time.Time
 	tabs    TabEvidence
@@ -61,11 +61,11 @@ func (r *Reclamation) Due(now time.Time, first, every time.Duration) bool {
 	return true
 }
 
-func (r *Reclamation) Begin() ([2]ReclaimPosition, bool) {
+func (r *Reclamation) Begin() ([2][2]ReclaimPosition, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.running {
-		return [2]ReclaimPosition{}, false
+		return [2][2]ReclaimPosition{}, false
 	}
 	r.running = true
 	return r.cursors, true
@@ -77,7 +77,7 @@ func (r *Reclamation) Stop() {
 	r.running = false
 }
 
-func (r *Reclamation) Save(rep ReclaimReport, cursors [2]ReclaimPosition) {
+func (r *Reclamation) Save(rep ReclaimReport, cursors [2][2]ReclaimPosition) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.cursors = cursors

@@ -157,7 +157,7 @@ func TestGateGoCacheRegistrationRejectsSharedAndEscapedPaths(t *testing.T) {
 	}
 }
 
-func TestLegacyUnregisteredGateScratchKeepsLinksForReview(t *testing.T) {
+func TestLegacyUnregisteredGateScratchUnlinksWithoutAdoptingTargets(t *testing.T) {
 	b, ctx, r, cache := cacheTask(t, "%child", false)
 	outside := t.TempDir()
 	keep := filepath.Join(outside, "keep")
@@ -171,11 +171,11 @@ func TestLegacyUnregisteredGateScratchKeepsLinksForReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := w6Decision(rep, r.ID, resourcesvc.ReclaimTaskDir); d.Outcome != resourcesvc.ReclaimKept || d.Reason != resourcesvc.WhyUnreadable {
-		t.Fatalf("linked legacy data needs review: %+v", d)
+	if d := w6Decision(rep, r.ID, resourcesvc.ReclaimTaskDir); d.Outcome != resourcesvc.ReclaimRemoved || d.Reason != resourcesvc.WhyWorkScratch {
+		t.Fatalf("linked legacy scratch was not reclaimed: %+v", d)
 	}
-	if _, err := os.Stat(cache); err != nil {
-		t.Fatalf("uncertain legacy scratch was removed: %v", err)
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatalf("disposable cache survived: %v", err)
 	}
 	if got, err := os.ReadFile(keep); err != nil || string(got) != "untouched" {
 		t.Fatalf("outside symlink target changed: %q, %v", got, err)
@@ -232,16 +232,6 @@ func TestGateGoCacheKeepsUnknownAndPresentOwnersThenRemovesReadOnlyScratch(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := w6Decision(rep, r.ID, resourcesvc.ReclaimTaskDir); d.Outcome != resourcesvc.ReclaimKept || d.Reason != resourcesvc.WhyUnreadable {
-		t.Fatal("uncertain linked scratch was not retained", d)
-	}
-	if err := os.Remove(filepath.Join(cache, "outside")); err != nil {
-		t.Fatal(err)
-	}
-	rep, err = b.Maintenance.Reclaim(ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if d := w6Decision(rep, r.ID, resourcesvc.ReclaimTaskDir); d.Outcome != resourcesvc.ReclaimRemoved {
 		t.Fatalf("owner gone: %+v", d)
 	}
@@ -255,7 +245,7 @@ func TestGateGoCacheKeepsUnknownAndPresentOwnersThenRemovesReadOnlyScratch(t *te
 
 type interruptedScratchRemoval struct{ resourcesvc.ResourceFSPort }
 
-func (interruptedScratchRemoval) RemoveLegacyScratchRooted(string, string) error {
+func (interruptedScratchRemoval) RemoveReviewedLegacyScratch(context.Context, string, string, string) error {
 	return errors.New("injected interruption")
 }
 

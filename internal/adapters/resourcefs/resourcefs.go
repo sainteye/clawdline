@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 
@@ -200,15 +201,22 @@ func Manifest(ctx context.Context, path string) (Snapshot, error) {
 }
 
 func snapshot(ctx context.Context, dir *os.Root, content, disposable bool) (Snapshot, error) {
-	return snapshotWithOptions(ctx, dir, content, disposable, false)
+	return snapshotWithOptions(ctx, dir, content, disposable, false, false, nil)
 }
 
-func snapshotWithOptions(ctx context.Context, dir *os.Root, content, disposable, allowInternalNodeBinLinks bool) (Snapshot, error) {
+func snapshotWithOptions(ctx context.Context, dir *os.Root, content, disposable, legacyScratch, allowInternalNodeBinLinks bool, capture func(string, os.FileInfo)) (Snapshot, error) {
 	out := Snapshot{Measured: true, AllocationKnown: true}
 	hash := sha256.New()
 	rootInfo, err := dir.Stat(".")
 	if err != nil {
 		return Snapshot{}, err
+	}
+	if legacyScratch || allowInternalNodeBinLinks {
+		identity, err := fileIdentity(dir.Name(), rootInfo)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		fmt.Fprintf(hash, "root\x00%s\n", identity)
 	}
 	err = fs.WalkDir(dir.FS(), ".", func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
@@ -221,16 +229,11 @@ func snapshotWithOptions(ctx context.Context, dir *os.Root, content, disposable,
 		if out.Files > taskresource.FilesLimit {
 			return ErrInventoryIncomplete
 		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			if !allowInternalNodeBinLinks {
-				return ErrUnsafe
-			}
-			target, ok := verifyInternalNodeBinLink(dir, rootInfo, path)
-			if !ok {
-				return ErrUnsafe
-			}
-			fmt.Fprintf(hash, "%s\x00link\x00%s\n", path, target)
-			return nil
+		if (legacyScratch || allowInternalNodeBinLinks) && strings.HasPrefix(entry.Name(), legacyRemovalClaimPrefix) {
+			return fmt.Errorf("interrupted removal at %s: %w", path, taskresource.ErrScratchChanged)
+		}
+		if legacyScratch && isGitBoundaryName(entry.Name()) {
+			return &taskresource.ScratchBoundaryError{Path: path, Rule: "nested_repository"}
 		}
 		// Read metadata through the opened root. Go 1.25 DirEntry.Info can
 		// resolve a nested Root.FS entry against the parent root instead.
@@ -238,17 +241,45 @@ func snapshotWithOptions(ctx context.Context, dir *os.Root, content, disposable,
 		if err != nil {
 			return err
 		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			var target string
+			if legacyScratch {
+				target, err = dir.Readlink(path)
+				if err != nil {
+					return err
+				}
+			} else {
+				var ok bool
+				if allowInternalNodeBinLinks {
+					target, ok = verifyInternalNodeBinLink(dir, rootInfo, path)
+				}
+				if !ok {
+					return ErrUnsafe
+				}
+			}
+			if capture != nil {
+				capture(path, info)
+			}
+			fmt.Fprintf(hash, "%s\x00link\x00%s\n", path, target)
+			return nil
+		}
 		if !info.IsDir() && !info.Mode().IsRegular() {
-			return ErrUnsafe
+			return fmt.Errorf("unsupported file type at %s: %w", path, ErrUnsafe)
 		}
 		if !sameFilesystem(rootInfo, info) {
+			return fmt.Errorf("different filesystem at %s: %w", path, ErrUnsafe)
+		}
+		if disposable && !legacyScratch && (entry.Name() == ".git" || entry.Name() == "artifacts" || entry.Name() == "result.json") {
 			return ErrUnsafe
 		}
-		if disposable && (entry.Name() == ".git" || entry.Name() == "artifacts" || entry.Name() == "result.json") {
-			return ErrUnsafe
+		if capture != nil {
+			capture(path, info)
 		}
 		fmt.Fprintf(hash, "%s\x00%d\x00%d\x00%d\n", path, info.Mode(), info.Size(), info.ModTime().UnixNano())
 		if info.IsDir() {
+			if legacyScratch && hasBareGitLayout(dir, path) {
+				return &taskresource.ScratchBoundaryError{Path: path, Rule: "nested_repository"}
+			}
 			return nil
 		}
 		if info.Size() < 0 || out.Logical > math.MaxInt64-info.Size() {

@@ -956,6 +956,9 @@
 | `resources.disk_low_free_bytes` | 21474836480 | `bytes` | `coalesce` | `diagnostics, notice` | — |
 | `resources.disk_reserve_bytes` | 2147483648 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `resources.disk_source_scan_files` | 2000000 | `rows` | `refuse` | `diagnostics` | — |
+| `resources.legacy_other_sweep_rows` | 192 | `rows` | `coalesce` | `diagnostics` | — |
+| `resources.legacy_scratch_sweep_rows` | 64 | `rows` | `coalesce` | `diagnostics` | — |
+| `resources.legacy_sweep_interval_seconds` | 3600 | `seconds` | `coalesce` | `diagnostics` | — |
 | `resources.log_seconds` | 604800 | `seconds` | `rotate` | `diagnostics, sender` | — |
 | `resources.measurement_retry_seconds` | 5 | `seconds` | `coalesce` | `diagnostics, sender` | — |
 | `resources.merged_branch_retention_seconds` | 604800 | `seconds` | `evict_oldest` | `diagnostics` | — |

@@ -120,11 +120,11 @@ func OwnedPath(root, path, taskID string) bool {
 // RemoveOwned removes path only after proving, again and as spelled, that it
 // is `root/<name>`, delegating to root-confined bottom-up removal inside os.Root
 // that never follows symlinks or chmods symlink targets.
-func RemoveOwned(p ResourceFSPort, root, path, name string) error {
+func RemoveOwned(ctx context.Context, p ResourceFSPort, root, path, name, expectedDigest string) error {
 	if !OwnedPath(root, path, name) {
 		return errors.New("refusing to remove a path this broker cannot prove it owns: " + path)
 	}
-	return p.RemoveLegacyScratchRooted(root, name)
+	return p.RemoveReviewedLegacyScratch(ctx, root, name, expectedDigest)
 }
 
 func (s *Service) Grace() time.Duration {

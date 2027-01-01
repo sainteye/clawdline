@@ -2,6 +2,12 @@ package capacity
 
 import "github.com/sainteye/clawdline/internal/domain/taskresource"
 
+const (
+	LegacySweepIntervalSecondsLimit = 60 * 60
+	LegacyScratchSweepRowsLimit     = 64
+	LegacyOtherSweepRowsLimit       = 192
+)
+
 // MachineDiskLow is the low free-space alert row.
 const MachineDiskLow = "resources.disk_low_free_bytes"
 
@@ -32,6 +38,9 @@ func devStorageToolBounds() []Entry {
 // resourceBounds registers retention, accounting and admission for disposable data.
 func resourceBounds() []Entry {
 	return []Entry{
+		{Name: "resources.legacy_sweep_interval_seconds", Class: Buffer, Unit: Seconds, Limit: LegacySweepIntervalSecondsLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.LegacySweepIntervalSecondsLimit"}},
+		{Name: "resources.legacy_scratch_sweep_rows", Class: Buffer, Unit: Rows, Limit: LegacyScratchSweepRowsLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.LegacyScratchSweepRowsLimit"}},
+		{Name: "resources.legacy_other_sweep_rows", Class: Buffer, Unit: Rows, Limit: LegacyOtherSweepRowsLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.LegacyOtherSweepRowsLimit"}},
 		{Name: "resources.ready_seconds", Class: Cache, Unit: Seconds, Limit: taskresource.PreparationReadySecondsLimit, AtLimit: Expire, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/taskresource.PreparationReadySecondsLimit"}},
 		{Name: "resources.admission_measurement_attempts", Class: Buffer, Unit: Rows, Limit: taskresource.AdmissionMeasurementAttemptsLimit, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/taskresource.AdmissionMeasurementAttemptsLimit"}},
 		{Name: "resources.measurement_retry_seconds", Class: Buffer, Unit: Seconds, Limit: taskresource.MeasurementRetrySecondsLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/taskresource.MeasurementRetrySecondsLimit"}},

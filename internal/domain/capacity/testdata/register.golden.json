@@ -18716,6 +18716,63 @@
   },
   {
     "Register": "daemon",
+    "Name": "resources.legacy_other_sweep_rows",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 192,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.LegacyOtherSweepRowsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "resources.legacy_scratch_sweep_rows",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 64,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.LegacyScratchSweepRowsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "resources.legacy_sweep_interval_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 3600,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.LegacySweepIntervalSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "resources.log_seconds",
     "Class": "diagnostic_log",
     "Unit": "seconds",

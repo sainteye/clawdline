@@ -1,10 +1,11 @@
 import type {
+  MachineReclaimReason,
   MachineStorageBreakdown,
   MachineStorageCategory,
   MachineStorageManagedBy,
 } from "@clawdline/contract"
 import { RefusalError, TransportError, isRefusal } from "../../../core/src/refusal.ts"
-import { nextWord } from "../next-strings.ts"
+import { byteWords, nextWord } from "../next-strings.ts"
 import { storageWord, type MachineStorageWordKey } from "./storage-words.ts"
 
 const reasons = {
@@ -35,6 +36,12 @@ const managedByLabels: Record<MachineStorageManagedBy, MachineStorageWordKey> = 
   automatic: "managedAutomatic",
   mixed: "managedMixed",
   manual: "managedManual",
+}
+
+export function reclaimReasonAmount({ count, measured_bytes }: MachineReclaimReason): string {
+  return measured_bytes
+    ? `${count} · ${storageWord("atLeast", { size: byteWords(measured_bytes) })}`
+    : String(count)
 }
 
 export function reclaimReasonWord(code: string): string {

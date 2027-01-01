@@ -251,7 +251,7 @@ func wireReclaim(rep resourcesvc.ReclaimReport) contract.BrokerReclaimReport {
 // problemKeys are the evidence keys that hold the error which left a question
 // unanswered; the wire has one name for all of them.
 var problemKeys = []string{"worktree_list", "snapshot", "walk", "attributes", "preserve", "remove", "intent",
-	"second_snapshot", "landing_proof"}
+	"second_snapshot", "landing_proof", "tree"}
 
 // wireEvidence is a decision's evidence in its contract type: the owner's
 // answers lifted beside the rest, and whichever error there was as `problem`.

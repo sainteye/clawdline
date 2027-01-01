@@ -498,6 +498,9 @@ type MachinePressure struct {
 type MachineReclaimReason struct {
 	Code  MachineReclaimReasonCode `json:"code"`
 	Count int64                    `json:"count"`
+
+	// Sum of recorded sizes. Rows without a size do not contribute.
+	MeasuredBytes int64 `json:"measured_bytes,omitempty"`
 }
 
 type MachineReclaimReasonCode string

@@ -108,12 +108,26 @@ output retention.
 
 ## What the broker can currently reclaim
 
-The legacy task reclaimer in `internal/app/orchestrator/reclaim.go` checks a terminal
+The legacy task reclaimer in `internal/app/orchestrator/resourcesvc/reclaim_scratch.go` checks a terminal
 task record, its exact broker-owned path, the default 24-hour grace period, and positive
 evidence that the owner left, accepted saved results and an unchanged protected-output
 manifest. It rechecks the scratch tree, owner and open readers after recording
-intent. Missing output proof, nested repositories and uncertain linked trees
-keep the scratch for review.
+intent. A nested Git boundary (a `.git` entry or bare repository layout)
+keeps the tree for review with its relative path. No Git subprocess or
+remote-tracking reference is used to infer that a nested repository is safe to
+discard. Missing output or owner evidence also keeps scratch for review.
+Within verified `work/`, names like `artifacts` and `result.json` carry no
+special meaning. Symbolic links are inspected by reading their link text and
+unlinked through the opened parent directory. Their targets are neither checked
+for eligibility nor traversed during removal. On the opened removal root, the
+broker compares the current snapshot with the earlier one and keeps the entry
+list from that walk. It only removes entries from that list. It checks directory identity
+when descending. Before unlinking a file, link, or emptied directory, it moves
+the entry to a private name in the same parent and checks its identity and
+metadata there. A changed or
+populated claim is kept under that name for recovery. The local decision shows
+where removal was interrupted. Later sweeps keep scratch with interrupted
+claims instead of adopting their contents.
 For a callback, the owner proof comes from its process group and run lock.
 The broker keeps lock metadata while legacy scratch still depends on it.
 Only then does it remove the task's `work/`.
@@ -128,6 +142,14 @@ Registered scratch is normally retained for 24 hours. When its measured total
 exceeds 16 GiB, background maintenance can reclaim it earlier if the task has
 ended and all other reclamation checks pass. See the registered scratch policy
 below for the required evidence.
+
+The automatic legacy sweep runs hourly with a dedicated 64-row task scratch
+lane, followed by a separate 192-row lane for task checkouts, artifacts and
+callback files. Each lane advances through provable and unknown owner groups
+separately. These are candidate budgets, subject to the sweep deadline and
+filesystem latency. The CLI groups the sweep by outcome and reason with measured
+bytes. The machine storage view exposes grouped standing decisions and measured
+bytes for paired devices, without the task IDs and paths in the local report.
 
 ### Task artifacts expire after 30 days (decided 2026-11-23)
 
@@ -198,7 +220,7 @@ decisions:
 | Standing reason | Tasks | Size at first measurement | Cause |
 | --- | ---: | ---: | --- |
 | `outputs_unverified` | 38 | 3.2 GB | The saved-result check compared the on-disk `result.json` with the accepted result by `reflect.DeepEqual`. A child writes `"symbols": []`; the store keeps the result with `omitempty`, so it decodes as `nil`. 37 of the 38 differed only that way. The check now compares both as the store encodes them (`sameSavedResult`). |
-| `unreadable` (`tree: unverified`) | 13 | 8.5 GB | The scratch tree holds symbolic links (a `node_modules` copy) or a nested `.git` (a repository copy such as `run1/`). Both are deliberate review boundaries (`TestLegacyUnregisteredGateScratchKeepsLinksForReview`); they were not relaxed. |
+| `unreadable` (`tree: unverified`) | 13 | 8.5 GB | The scratch tree holds symbolic links (a `node_modules` copy) or a nested `.git` (a repository copy such as `run1/`). Both were review boundaries at the time of the measurement. |
 | no decision yet, `within_grace`, `owner_present`, `owner_unknown` | 50 | 0.96 GB | Not yet eligible, or not yet visited by the advancing 64-subject sweep. |
 
 Other cleanup removed most of these directories during the measurement, so

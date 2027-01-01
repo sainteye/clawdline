@@ -21,14 +21,17 @@ func (Resources) OpenManaged(path string) (*taskresources.Service, error) {
 func (Resources) InspectLegacyScratch(ctx context.Context, path string) (taskresource.Snapshot, error) {
 	return resourcefs.InspectLegacyScratch(ctx, path)
 }
+func (Resources) InspectLegacyArtifacts(ctx context.Context, path string) (taskresource.Snapshot, error) {
+	return resourcefs.InspectLegacyArtifacts(ctx, path)
+}
 func (Resources) LegacySize(ctx context.Context, path string) (int64, error) {
 	return resourcefs.LegacySize(ctx, path)
 }
 func (Resources) Manifest(ctx context.Context, path string) (taskresource.Snapshot, error) {
 	return resourcefs.Manifest(ctx, path)
 }
-func (Resources) RemoveLegacyScratchRooted(parentDir, name string) error {
-	return resourcefs.RemoveLegacyScratchRooted(parentDir, name)
+func (Resources) RemoveReviewedLegacyScratch(ctx context.Context, parentDir, name, expectedDigest string) error {
+	return resourcefs.RemoveReviewedLegacyScratch(ctx, parentDir, name, expectedDigest)
 }
 func (Resources) UsePresence(ctx context.Context, path string) string {
 	return resourcefs.UsePresence(ctx, path)

@@ -9,6 +9,7 @@ import { failureWords, failureWordsLanguage } from "./read.js"
 import { storageWord } from "./storage-words.js"
 import {
   readMachineStorageBreakdown,
+  reclaimReasonAmount,
   reclaimReasonWord,
   storageBreakdownPath,
   storageCategoryWord,
@@ -153,7 +154,7 @@ export function MachineStoragePane({ get = globalThis.fetch }: { get?: typeof fe
               <span className="machine-label">{nextWord("machineReclaimReasons")}</span>
               <ul>
                 {data.reclaim.reasons.map((reason) => (
-                  <li key={reason.code}><span>{reclaimReasonWord(reason.code)}</span><b>{reason.count}</b></li>
+                  <li key={reason.code}><span>{reclaimReasonWord(reason.code)}</span><b>{reclaimReasonAmount(reason)}</b></li>
                 ))}
               </ul>
             </div>

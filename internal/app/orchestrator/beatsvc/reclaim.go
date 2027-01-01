@@ -31,11 +31,6 @@ import (
 // Defaults. The grace is limits §4.2's `work` row: twenty-four hours after
 // the task ended, and never while its owner may still be there.
 const (
-	// reclaimEvery is how often the beat starts a sweep, and reclaimFirst how
-	// long after the broker starts it runs its first — late enough that the
-	// first reading of the machine is in (the Swift app's six hours and its
-	// sweep at start, `Orchestrator.swift:6437`).
-	reclaimEvery = 6 * time.Hour
 	reclaimFirst = 2 * time.Minute
 	// reclaimDeadline bounds one automatic sweep: past it, the rest wait for
 	// the next. A removal already begun is never cut short by it.
@@ -43,10 +38,6 @@ const (
 	// removeTimeout bounds one `git worktree remove`, on a context no caller
 	// can cancel, so a request that gives up does not kill a removal halfway.
 	removeTimeout = 2 * time.Minute
-	// reclaimSweepLimit is how many subjects one sweep asks git about. The
-	// rest wait for the next sweep, which starts where this one stopped
-	// (broker-design #29: bounded, and advancing).
-	ReclaimSweepLimit = 64
 	// reclaimForeignLimit is how many foreign entries one report names; the
 	// count is always whole.
 	reclaimForeignLimit = 64
@@ -82,7 +73,7 @@ func (b *Maintenance) Reclaims(ctx context.Context) ([]ledger.Reclaim, error) {
 func (b *Maintenance) reclaimDue(ctx context.Context) {
 	resources := b.runtime.ResourceService()
 	resources.RunCleanup(ctx)
-	if !resources.ReclaimAuto || !resources.Reclamation.Due(b.tasks.Now(), reclaimFirst, reclaimEvery) {
+	if !resources.ReclaimAuto || !resources.Reclamation.Due(b.tasks.Now(), reclaimFirst, capacity.LegacySweepIntervalSecondsLimit*time.Second) {
 		return
 	}
 	resources.ScheduleCleanup(ctx, true)
@@ -122,27 +113,33 @@ func (b *Maintenance) Reclaim(ctx context.Context, dryRun bool) (resourcesvc.Rec
 	sort.Slice(records, func(i, j int) bool {
 		return reclaimOrder(&records[i]).Before(reclaimOrder(&records[j]))
 	})
-	groups := b.reclaimCandidates(ctx, records, rd, &rep)
-	asked := 0
-	for group, candidates := range groups {
-		cursor := cursors[group]
-		start := sort.Search(len(candidates), func(i int) bool {
-			return cursor.Before(reclaimOrder(candidates[i].record))
-		})
-		for i := range candidates {
-			if asked >= ReclaimSweepLimit || ctx.Err() != nil {
-				rep.Deferred += len(candidates) - i
-				break
+	lanes := b.reclaimCandidates(ctx, records, rd, &rep)
+	for lane, groups := range lanes {
+		limit := capacity.LegacyScratchSweepRowsLimit
+		if lane == 1 {
+			limit = capacity.LegacyOtherSweepRowsLimit
+		}
+		asked := 0
+		for group, candidates := range groups {
+			cursor := cursors[lane][group]
+			start := sort.Search(len(candidates), func(i int) bool {
+				return cursor.Before(reclaimOrder(candidates[i].record))
+			})
+			for i := range candidates {
+				if asked >= limit || ctx.Err() != nil {
+					rep.Deferred += len(candidates) - i
+					break
+				}
+				candidate := candidates[(start+i)%len(candidates)]
+				touched, deferred := b.reclaimCandidate(ctx, rd, candidate, &rep)
+				if touched {
+					asked++
+				}
+				if deferred {
+					rep.Deferred++
+				}
+				cursors[lane][group] = reclaimOrder(candidate.record)
 			}
-			candidate := candidates[(start+i)%len(candidates)]
-			touched, deferred := b.reclaimCandidate(ctx, rd, candidate, &rep)
-			if touched {
-				asked++
-			}
-			if deferred {
-				rep.Deferred++
-			}
-			cursors[group] = reclaimOrder(candidate.record)
 		}
 	}
 	b.ReclaimMergedBranches(ctx, records, &rep, dryRun)
@@ -163,10 +160,11 @@ func reclaimOrder(r *brokerstate.Record) resourcesvc.ReclaimPosition {
 type reclaimCandidate struct {
 	record                             *brokerstate.Record
 	checkout, scratch, artifacts, logs bool
+	gateScratch                        bool
 }
 
-func (b *Maintenance) reclaimCandidates(ctx context.Context, records []brokerstate.Record, rd brokerstate.Reading, rep *resourcesvc.ReclaimReport) [2][]reclaimCandidate {
-	var groups [2][]reclaimCandidate
+func (b *Maintenance) reclaimCandidates(ctx context.Context, records []brokerstate.Record, rd brokerstate.Reading, rep *resourcesvc.ReclaimReport) [2][2][]reclaimCandidate {
+	var groups [2][2][]reclaimCandidate
 	for i := range records {
 		r := &records[i]
 		if !r.State.Terminal() {
@@ -195,7 +193,13 @@ func (b *Maintenance) reclaimCandidates(ctx context.Context, records []brokersta
 		if _, why := brokerstate.OwnerTabEvidence(rd, *r); why != "" && r.Callback == nil {
 			group = 1
 		}
-		groups[group] = append(groups[group], candidate)
+		if candidate.scratch || r.Gate != nil {
+			groups[0][group] = append(groups[0][group], reclaimCandidate{record: r, scratch: candidate.scratch, gateScratch: r.Gate != nil && r.Dir != ""})
+		}
+		if candidate.checkout || candidate.artifacts || candidate.logs {
+			candidate.scratch = false
+			groups[1][group] = append(groups[1][group], candidate)
+		}
 	}
 	return groups
 }
@@ -226,7 +230,7 @@ func (b *Maintenance) reclaimCandidate(ctx context.Context, rd brokerstate.Readi
 		}
 		record(b.reclaimCheckout(ctx, rd, r, rep.At, rep.DryRun))
 	}
-	if candidate.scratch || (r.Gate != nil && r.Dir != "") {
+	if candidate.scratch || candidate.gateScratch {
 		if ctx.Err() != nil {
 			return touched, candidate.scratch || candidate.artifacts || candidate.logs
 		}

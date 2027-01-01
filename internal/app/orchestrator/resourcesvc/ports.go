@@ -81,10 +81,11 @@ type TaskDirPort interface {
 // without adopting them.
 type ResourceFSPort interface {
 	OpenManaged(path string) (*taskresources.Service, error)
+	InspectLegacyArtifacts(ctx context.Context, path string) (taskresource.Snapshot, error)
 	InspectLegacyScratch(ctx context.Context, path string) (taskresource.Snapshot, error)
 	LegacySize(ctx context.Context, path string) (int64, error)
 	Manifest(ctx context.Context, path string) (taskresource.Snapshot, error)
-	RemoveLegacyScratchRooted(parentDir, name string) error
+	RemoveReviewedLegacyScratch(ctx context.Context, parentDir, name, expectedDigest string) error
 	UsePresence(ctx context.Context, path string) string
 }
 

@@ -253,3 +253,11 @@ func Admission(p Policy, u Usage) string {
 	}
 	return ""
 }
+
+// ScratchBoundaryError identifies content that needs review before scratch can be removed.
+type ScratchBoundaryError struct {
+	Path string
+	Rule string
+}
+
+func (e *ScratchBoundaryError) Error() string { return e.Rule + ": " + e.Path }

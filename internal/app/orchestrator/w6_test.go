@@ -393,7 +393,7 @@ func TestOnlyOwnedPathsAreRemoved(t *testing.T) {
 			t.Errorf("ownedPath(%s) = %v", c.path, got)
 		}
 	}
-	if err := removeOwned(brokerfs.Resources{}, root, link, "c6200002-0000-4000-8000-000000000002"); err == nil {
+	if err := removeOwned(context.Background(), brokerfs.Resources{}, root, link, "c6200002-0000-4000-8000-000000000002", "not-used"); err == nil {
 		t.Fatal("a symlink out of the root was removed")
 	}
 	if !dirExists(outside) {
@@ -425,7 +425,13 @@ func TestOwnedScratchRemovesReadOnlyGoModulesWithoutFollowingSymlinks(t *testing
 	if err := os.Chmod(filepath.Dir(module), 0o555); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeOwned(brokerfs.Resources{}, root, work, "work"); err != nil {
+	ctx := context.Background()
+	files := brokerfs.Resources{}
+	snapshot, err := files.InspectLegacyScratch(ctx, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := removeOwned(ctx, files, root, work, "work", snapshot.Digest); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(work); !os.IsNotExist(err) {
