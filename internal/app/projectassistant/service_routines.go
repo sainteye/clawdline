@@ -124,28 +124,6 @@ func admitRoutineDelivery(ctx context.Context, s *Service, repo RoutineHookRepos
 	if plan.Busy {
 		return RoutineDeliveryResult{}, serviceFailure(pa.CapacityFull, "routine_busy")
 	}
-	var parentTurns map[string]pa.Turn
-	for _, run := range x.RoutineRuns {
-		if run.RoutineID == d.ID && run.State == pa.TurnUnknown {
-			if run.TurnID != "" && run.WorkerBotID == "" && parentTurns == nil {
-				parentTurns = routineTurnsByID(x.Turns)
-			}
-			blocked, err := routineRunHasUnknownTurn(ctx, s.opts.Repository, parentTurns, run)
-			if err != nil {
-				return RoutineDeliveryResult{}, err
-			}
-			if blocked {
-				return RoutineDeliveryResult{}, serviceFailure(pa.OutcomeUnknown, "routine_unknown")
-			}
-		}
-	}
-	if _, hasTaskStore := s.opts.Repository.(routineTaskStore); !hasTaskStore {
-		for _, turn := range x.Turns {
-			if turn.State == pa.TurnUnknown {
-				return RoutineDeliveryResult{}, serviceFailure(pa.OutcomeUnknown, "routine_unknown")
-			}
-		}
-	}
 	current, currentSecret, err := repo.RoutineHook(ctx, id)
 	if err != nil || currentSecret != secret || current.Version != d.Version {
 		return RoutineDeliveryResult{}, serviceFailure(pa.StaleVersion, "routine_hook_changed")

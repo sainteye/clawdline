@@ -170,16 +170,6 @@ func appendRoutineDefinitionRowTx(ctx context.Context, tx *sql.Tx, q app.Routine
 	if d.Deleted {
 		return "", failure(pa.Invalid, "routine_definition")
 	}
-	blocked, err := routineHasUnresolvedUnknownTx(ctx, tx, q.Key, d.ID)
-	if err != nil {
-		return "", err
-	}
-	if blocked {
-		if out.BlockedUnknown == nil {
-			out.BlockedUnknown = map[string]bool{}
-		}
-		out.BlockedUnknown[d.ID] = true
-	}
 	out.Definitions = append(out.Definitions, d)
 	return d.ID, nil
 }
@@ -197,15 +187,11 @@ func appendRoutineRunRowTx(ctx context.Context, tx *sql.Tx, q app.RoutineQuery, 
 	if err != nil {
 		return "", err
 	}
-	unresolved, err := routineRunUnresolvedUnknownTx(ctx, tx, q.Key, run)
-	if err != nil {
-		return "", err
-	}
 	workerAvailable, err := routineWorkerAvailableTx(ctx, tx, q.Key, run.WorkerBotID)
 	if err != nil {
 		return "", err
 	}
-	result.Result, result.Failure, result.WorkerAvailable, result.UnresolvedUnknown = text, runFailure, workerAvailable, unresolved
+	result.Result, result.Failure, result.WorkerAvailable = text, runFailure, workerAvailable
 	out.Runs = append(out.Runs, result)
 	return run.ID, nil
 }

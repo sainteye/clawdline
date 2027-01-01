@@ -129,8 +129,11 @@ Safe retries wait 60, 300 and 900 seconds, keeping the original run ID, turn ID,
 routine session slot and send idempotency key. `not_before` is a wake time, not
 an execution timeout or deadline; sleeping beyond it does not discard the work.
 After three retries a qualified failure is terminal. Never-started queued work and durably proved safe retry waits survive a planned
-restart under the original run/turn/key. Unknown results remain a durable barrier;
-started or unknown routine and follow-up runs are excluded from restart continuation.
+restart under the original run/turn/key. Started or unknown routine and follow-up
+runs are excluded from restart continuation and never automatically replay; a
+finished unknown isolated routine run preserves its provenance without blocking
+subsequent scheduled runs, new webhook deliveries, or explicit test runs for that
+routine.
 No unknown run is moved to another agent, fresh session or replacement key.
 Saving a completed result after a persistence failure still uses the existing
 completion recovery path and never sends another native prompt.

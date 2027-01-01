@@ -309,9 +309,11 @@ func TestRoutineWorkerRunsWhileParentBusyAndPreservesWebhookCoalescing(t *testin
 	}
 }
 
-func TestWebhookRoutineUnknownBarrierFollowsTurnState(t *testing.T) {
+func TestWebhookRoutineUnknownDoesNotBlockNewDeliveries(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
+	now := time.Now()
+	f.o.Clock = func() time.Time { return now }
 	f.start(t)
 	f.enable(t)
 	b := f.create(t, "webhook-unknown")
@@ -333,34 +335,6 @@ func TestWebhookRoutineUnknownBarrierFollowsTurnState(t *testing.T) {
 	main.reply <- app.PromptResult{FinalText: "ready"}
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 
-	commitSeed := func(idem string, m app.Mutation) {
-		t.Helper()
-		x, err := f.h.store.Export(ctx, b.Key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		bot := x.Bot
-		m.ExpectedVersion = bot.Version
-		m.Command = pa.Command{Key: b.Key, Operation: pa.EditOperation, IdempotencyKey: idem, ContentHash: fmt.Sprintf("%x", sha256.Sum256([]byte(idem)))}
-		m.Receipt = pa.Receipt{ID: idem + "-rcpt", State: pa.EffectDelivered}
-		if _, err := f.h.store.Commit(ctx, m); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	x, err := f.h.store.Export(ctx, b.Key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fence := pa.Fence{Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, BindingID: x.Conversation.BindingID, Generation: x.Conversation.Generation}
-	finished := f.o.Clock().Add(-time.Minute)
-
-	// An unresolved TurnUnknown on the owning routine blocks webhook delivery.
-	uTurn := pa.Turn{ID: "routine-turn-u1", RoutineRunID: "u1", Fence: fence, MessageID: "routine-msg-u1", State: pa.TurnUnknown, IdempotencyKey: "routine-u1", MemoryRevision: x.Memory.Revision, Instructions: x.Bot.Instructions, Failure: &pa.Failure{Code: pa.ExecutionEffectUnknown, Field: "execution"}}
-	uMsg := pa.Message{ID: uTurn.MessageID, Fence: fence, TurnID: uTurn.ID, Kind: pa.NoticeMessage, Text: "Hook", At: finished}
-	uRun := pa.RoutineRun{ID: "u1", RoutineID: saved.ID, Source: "webhook", MemoryRevision: x.Memory.Revision, Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, State: pa.TurnUnknown, TurnID: uTurn.ID, CreatedAt: finished.Add(-time.Minute), FinishedAt: &finished, TimeoutSeconds: 3600}
-	commitSeed("seed-u1", app.Mutation{Turn: &uTurn, Messages: []pa.Message{uMsg}, RoutineRun: &uRun})
-
 	service, err := f.h.Service()
 	if err != nil {
 		t.Fatal(err)
@@ -373,114 +347,45 @@ func TestWebhookRoutineUnknownBarrierFollowsTurnState(t *testing.T) {
 			func(context.Context, pa.BotKey, pa.ProjectScope) error { return nil },
 		)
 	}
-	if _, err := tryDeliver("deliv-blocked"); pa.Code(err) != pa.OutcomeUnknown {
-		t.Fatalf("expected pa_outcome_unknown while turn is unknown, got %v", err)
-	}
 
-	// Once acknowledged (and even with an additional historical routine_restart_interrupted
-	// run whose RoutineRun stays unknown), webhook delivery succeeds.
-	commitSeed("ack-u1", app.Mutation{AcknowledgeUnknown: []string{uTurn.ID}})
-	rTurn := pa.Turn{ID: "routine-turn-u2", RoutineRunID: "u2", Fence: fence, MessageID: "routine-msg-u2", State: pa.TurnFailed, IdempotencyKey: "routine-u2", Failure: &pa.Failure{Code: pa.ExecutionEffectUnknown, Field: pa.RoutineRestartInterrupted}}
-	rMsg := pa.Message{ID: rTurn.MessageID, Fence: fence, TurnID: rTurn.ID, Kind: pa.NoticeMessage, Text: "Hook", At: finished}
-	rRun := pa.RoutineRun{ID: "u2", RoutineID: saved.ID, Source: "webhook", MemoryRevision: x.Memory.Revision, Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, State: pa.TurnUnknown, TurnID: rTurn.ID, CreatedAt: finished.Add(-time.Minute), FinishedAt: &finished, TimeoutSeconds: 3600}
-	commitSeed("seed-u2", app.Mutation{Turn: &rTurn, Messages: []pa.Message{rMsg}, RoutineRun: &rRun})
-
-	res, err := tryDeliver("deliv-ok")
-	if err != nil || res.RunID == "" {
-		t.Fatalf("expected webhook delivery after historical unknown turns settled, got res=%+v err=%v", res, err)
-	}
-
-	// Missing TurnID on an unknown run fails closed for webhook delivery too.
-	emptyRun := pa.RoutineRun{ID: "u-empty", RoutineID: saved.ID, Source: "webhook", MemoryRevision: x.Memory.Revision, Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, State: pa.TurnUnknown, CreatedAt: finished.Add(-time.Minute), FinishedAt: &finished, TimeoutSeconds: 3600}
-	commitSeed("seed-u-empty", app.Mutation{RoutineRun: &emptyRun})
-	if _, err := tryDeliver("deliv-empty-blocked"); pa.Code(err) != pa.OutcomeUnknown {
-		t.Fatalf("expected pa_outcome_unknown for unknown run with empty turn id, got %v", err)
-	}
-
-	// Missing worker turn also fails closed on a separate webhook routine.
-	if _, err := f.send(t, b, "setup-2"); err != nil {
-		t.Fatal(err)
-	}
-	main2 := fixtureReceive(t, f.p.sessions)
-	fixtureReceive(t, f.p.sent)
-	saved2, err := main2.q.Tools.(app.RoutineTools).Routines(ctx, app.RoutineRequest{
-		Action: "save", IdempotencyKey: "save-hook-2", Name: "Hook 2", Instruction: "Handle hook 2",
-		Triggers: []pa.RoutineTrigger{{Type: "webhook"}}, Enabled: &enabled,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	main2.reply <- app.PromptResult{FinalText: "ready 2"}
-	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-
-	tryDeliver2 := func(id string) (app.RoutineDeliveryResult, error) {
-		return service.ReceiveRoutineHook(ctx, saved2.ID,
-			func(string) (app.RoutineDelivery, error) {
-				return app.RoutineDelivery{DeliveryID: id, Event: pa.RoutineEvent{"source": "webhook", "event": "push"}}, nil
-			},
-			func(context.Context, pa.BotKey, pa.ProjectScope) error { return nil },
-		)
-	}
-	missingWorkerRun := pa.RoutineRun{ID: "u-missing-w", RoutineID: saved2.ID, Source: "webhook", MemoryRevision: x.Memory.Revision, Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, State: pa.TurnUnknown, WorkerBotID: "thread-routine-gone", TurnID: "routine-turn-gone", CreatedAt: finished.Add(-time.Minute), FinishedAt: &finished, TimeoutSeconds: 3600}
-	commitSeed("seed-u-missing-w", app.Mutation{RoutineRun: &missingWorkerRun})
-	if _, err := tryDeliver2("deliv-missing-w"); pa.Code(err) != pa.OutcomeUnknown {
-		t.Fatalf("expected pa_outcome_unknown for missing worker turn, got %v", err)
-	}
-
-	// Real worker turn: legacy TurnUnknown + routine_restart_interrupted unblocks webhook delivery.
-	saved3, err := func() (app.RoutineResult, error) {
-		if _, err := f.send(t, b, "setup-3"); err != nil {
-			return app.RoutineResult{}, err
-		}
-		main3 := fixtureReceive(t, f.p.sessions)
-		fixtureReceive(t, f.p.sent)
-		r, err := main3.q.Tools.(app.RoutineTools).Routines(ctx, app.RoutineRequest{
-			Action: "save", IdempotencyKey: "save-hook-3", Name: "Hook 3", Instruction: "Handle hook 3",
-			Triggers: []pa.RoutineTrigger{{Type: "webhook"}}, Enabled: &enabled,
-		})
-		main3.reply <- app.PromptResult{FinalText: "ready 3"}
-		fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-		return r, err
-	}()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tryDeliver3 := func(id string) (app.RoutineDeliveryResult, error) {
-		return service.ReceiveRoutineHook(ctx, saved3.ID,
-			func(string) (app.RoutineDelivery, error) {
-				return app.RoutineDelivery{DeliveryID: id, Event: pa.RoutineEvent{"source": "webhook", "event": "push"}}, nil
-			},
-			func(context.Context, pa.BotKey, pa.ProjectScope) error { return nil },
-		)
-	}
-	wRes, err := tryDeliver3("deliv-w-1")
-	if err != nil {
-		t.Fatal(err)
+	// First delivery ends in TurnUnknown on its isolated worker.
+	firstRes, err := tryDeliver("deliv-unknown-1")
+	if err != nil || firstRes.RunID == "" {
+		t.Fatalf("first delivery failed: res=%+v err=%v", firstRes, err)
 	}
 	if err := f.h.engine.Routines.TickRoutines(ctx, b.Key); err != nil {
 		t.Fatal(err)
 	}
 	wSess := fixtureReceive(t, f.p.sessions)
-	wPrompt := fixtureReceive(t, f.p.sent)
+	_ = fixtureReceive(t, f.p.sent)
 	wKey := wSess.q.Bot.Key
-	wSess.reply <- app.PromptResult{FinalText: "done"}
+	wSess.failPrompt = true
+	wSess.reply <- app.PromptResult{}
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-	// Simulate unresolved worker TurnUnknown, then legacy routine_restart_interrupted, then acknowledged.
-	if _, err := f.o.Database.ExecContext(ctx, `UPDATE project_assistant_routine_runs SET state='unknown', published=0, data=json_set(CAST(data AS TEXT),'$.state','unknown','$.published',json('false')) WHERE machine=? AND bot=? AND id=?`, b.Key.MachineID, b.Key.BotID, wRes.RunID); err != nil {
+
+	// Redelivering the same delivery ID replays the original unknown run ID without enqueuing a new run.
+	replayRes, err := tryDeliver("deliv-unknown-1")
+	if err != nil || replayRes.RunID != firstRes.RunID {
+		t.Fatalf("expected same delivery replay to return %s, got res=%+v err=%v", firstRes.RunID, replayRes, err)
+	}
+
+	// A new distinct delivery is accepted even while the prior worker turn stays TurnUnknown.
+	secondRes, err := tryDeliver("deliv-after-unknown")
+	if err != nil || secondRes.RunID == "" || secondRes.RunID == firstRes.RunID {
+		t.Fatalf("expected new webhook delivery to succeed after unknown run, got res=%+v err=%v", secondRes, err)
+	}
+	// Advance past webhook coalescing window so the new run starts on a fresh isolated worker.
+	now = now.Add(time.Hour + time.Second)
+	if err := f.h.engine.Routines.TickRoutines(ctx, b.Key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.o.Database.ExecContext(ctx, `UPDATE project_assistant_bot_facts SET data=json_set(CAST(data AS TEXT),'$.state','unknown','$.failure',json('{"code":"execution_effect_unknown","field":"execution"}')) WHERE machine=? AND bot=? AND collection='Turns' AND member=?`, wKey.MachineID, wKey.BotID, wPrompt.Turn.ID); err != nil {
-		t.Fatal(err)
+	wSess2 := fixtureReceive(t, f.p.sessions)
+	_ = fixtureReceive(t, f.p.sent)
+	if wSess2.q.Bot.Key == wKey {
+		t.Fatalf("expected second webhook delivery to launch on a new worker, got %s", wSess2.q.Bot.Key.BotID)
 	}
-	if _, err := tryDeliver3("deliv-w-blocked"); pa.Code(err) != pa.OutcomeUnknown {
-		t.Fatalf("expected pa_outcome_unknown for unresolved worker turn, got %v", err)
-	}
-	if _, err := f.o.Database.ExecContext(ctx, `UPDATE project_assistant_bot_facts SET data=json_set(CAST(data AS TEXT),'$.failure',json('{"code":"execution_effect_unknown","field":"routine_restart_interrupted"}')) WHERE machine=? AND bot=? AND collection='Turns' AND member=?`, wKey.MachineID, wKey.BotID, wPrompt.Turn.ID); err != nil {
-		t.Fatal(err)
-	}
-	if res3, err := tryDeliver3("deliv-w-unblocked"); err != nil || res3.RunID == "" {
-		t.Fatalf("expected webhook delivery to unblock on legacy routine_restart_interrupted worker turn, got res=%+v err=%v", res3, err)
-	}
+	wSess2.reply <- app.PromptResult{FinalText: "handled"}
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
 }
 
 func TestRoutineWorkerUnknownPublishesParentNoticeAndReadRoutinesMetadata(t *testing.T) {
@@ -555,7 +460,9 @@ func TestRoutineWorkerUnknownPublishesParentNoticeAndReadRoutinesMetadata(t *tes
 		t.Fatalf("expected routine_unknown notice in parent chat, got messages: %+v", x.Messages)
 	}
 
-	// ReadRoutines exposes blocked_unknown on definitions and task/worker/unresolved on runs.
+	// ReadRoutines does not mark the definition blocked_unknown (future runs
+	// continue normally) while exposing task/worker provenance so the history
+	// panel still links directly to the unknown run's worker thread.
 	views, err := store.NewReadViews(f.o.Database)
 	if err != nil {
 		t.Fatal(err)
@@ -566,8 +473,8 @@ func TestRoutineWorkerUnknownPublishesParentNoticeAndReadRoutinesMetadata(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !defsPage.BlockedUnknown[saved.ID] {
-		t.Fatalf("expected BlockedUnknown[%s]=true, got %+v", saved.ID, defsPage.BlockedUnknown)
+	if defsPage.BlockedUnknown[saved.ID] {
+		t.Fatalf("expected BlockedUnknown[%s]=false, got %+v", saved.ID, defsPage.BlockedUnknown)
 	}
 	runsPage, err := views.ReadRoutines(ctx, app.RoutineQuery{
 		Key: b.Key, Project: b.Project, ConversationID: b.ConversationID, RoutineID: saved.ID, AuthorizationBinding: "auth", PageSize: 20,
@@ -575,9 +482,9 @@ func TestRoutineWorkerUnknownPublishesParentNoticeAndReadRoutinesMetadata(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runsPage.Runs) != 1 || !runsPage.Runs[0].UnresolvedUnknown || !runsPage.Runs[0].WorkerAvailable ||
+	if len(runsPage.Runs) != 1 || runsPage.Runs[0].UnresolvedUnknown || !runsPage.Runs[0].WorkerAvailable ||
 		runsPage.Runs[0].Run.TaskID != run.TaskID || runsPage.Runs[0].Run.WorkerBotID != wKey.BotID {
-		t.Fatalf("unexpected runs page while blocked: %+v", runsPage.Runs)
+		t.Fatalf("unexpected runs page after unknown run: %+v", runsPage.Runs)
 	}
 	rosterPage, err := views.ReadRoster(ctx, app.RosterQuery{
 		Request: pa.RosterRequest{MachineID: b.Key.MachineID}, ReaderID: "reader-1", AuthorizationBinding: "auth", ByteLimit: 1 << 20,

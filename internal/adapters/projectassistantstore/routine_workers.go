@@ -187,109 +187,26 @@ func saveRoutineRunTx(ctx context.Context, tx *sql.Tx, run pa.RoutineRun) error 
 
 func routineHasBlockingRunTx(ctx context.Context, tx *sql.Tx, key pa.BotKey, routineID, excludeRunID string) (bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT data FROM project_assistant_routine_runs
-		WHERE machine=? AND bot=? AND routine=? AND id<>? AND state IN ('running','unknown','queued')`,
+		WHERE machine=? AND bot=? AND routine=? AND id<>? AND state IN ('running','queued')`,
 		key.MachineID, key.BotID, routineID, excludeRunID)
 	if err != nil {
 		return false, err
 	}
-	var unknownRuns []pa.RoutineRun
+	defer rows.Close()
 	for rows.Next() {
 		var raw []byte
 		var r pa.RoutineRun
 		if err = rows.Scan(&raw); err != nil {
-			rows.Close()
 			return false, err
 		}
 		if err = json.Unmarshal(raw, &r); err != nil {
-			rows.Close()
 			return false, err
 		}
-		if r.State == pa.TurnRunning || (r.State == pa.TurnQueued && r.TurnID != "") || (r.State == pa.TurnUnknown && r.TurnID == "") {
-			rows.Close()
+		if r.State == pa.TurnRunning || (r.State == pa.TurnQueued && r.TurnID != "") {
 			return true, nil
 		}
-		if r.State == pa.TurnUnknown {
-			unknownRuns = append(unknownRuns, r)
-		}
 	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return false, err
-	}
-	rows.Close()
-	// RoutineRun.State stays TurnUnknown as immutable provenance; only an
-	// unresolved TurnUnknown on the owning parent or worker still blocks.
-	for _, r := range unknownRuns {
-		unresolved, err := routineRunUnresolvedUnknownTx(ctx, tx, key, r)
-		if err != nil || unresolved {
-			return unresolved, err
-		}
-	}
-	return false, nil
-}
-
-func routineRunUnresolvedUnknownTx(ctx context.Context, tx *sql.Tx, key pa.BotKey, r pa.RoutineRun) (bool, error) {
-	if r.State != pa.TurnUnknown {
-		return false, nil
-	}
-	if r.TurnID == "" {
-		return true, nil
-	}
-	target := key.BotID
-	if r.WorkerBotID != "" {
-		target = r.WorkerBotID
-	}
-	var state, field sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT
-		json_extract(CAST(data AS TEXT),'$.state'),
-		coalesce(json_extract(CAST(data AS TEXT),'$.failure.field'),'')
-		FROM project_assistant_bot_facts
-		WHERE machine=? AND bot=? AND collection=? AND member=?`,
-		key.MachineID, target, factTurns, r.TurnID).Scan(&state, &field)
-	if errors.Is(err, sql.ErrNoRows) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return pa.RoutineUnknownStateUnresolved(pa.TurnState(state.String), field.String), nil
-}
-
-func routineHasUnresolvedUnknownTx(ctx context.Context, tx *sql.Tx, key pa.BotKey, routineID string) (bool, error) {
-	var blocked bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(
-		SELECT 1
-		FROM project_assistant_routine_runs r
-		WHERE r.machine=?1 AND r.bot=?2 AND r.routine=?3 AND r.state='unknown'
-		AND (
-			coalesce(json_extract(CAST(r.data AS TEXT),'$.turn_id'),'')=''
-			OR NOT EXISTS (
-				SELECT 1 FROM project_assistant_bot_facts t
-				WHERE t.machine=r.machine
-				AND t.bot=CASE
-					WHEN coalesce(json_extract(CAST(r.data AS TEXT),'$.worker_bot_id'),'')<>''
-					THEN json_extract(CAST(r.data AS TEXT),'$.worker_bot_id')
-					ELSE r.bot
-				END
-				AND t.collection=?4
-				AND t.member=json_extract(CAST(r.data AS TEXT),'$.turn_id')
-			)
-			OR EXISTS (
-				SELECT 1 FROM project_assistant_bot_facts t
-				WHERE t.machine=r.machine
-				AND t.bot=CASE
-					WHEN coalesce(json_extract(CAST(r.data AS TEXT),'$.worker_bot_id'),'')<>''
-					THEN json_extract(CAST(r.data AS TEXT),'$.worker_bot_id')
-					ELSE r.bot
-				END
-				AND t.collection=?4
-				AND t.member=json_extract(CAST(r.data AS TEXT),'$.turn_id')
-				AND json_extract(CAST(t.data AS TEXT),'$.state')='unknown'
-				AND coalesce(json_extract(CAST(t.data AS TEXT),'$.failure.field'),'')<>?5
-			)
-		)
-	)`, key.MachineID, key.BotID, routineID, factTurns, pa.RoutineRestartInterrupted).Scan(&blocked)
-	return blocked, err
+	return false, rows.Err()
 }
 
 func routineWorkerAvailableTx(ctx context.Context, tx *sql.Tx, key pa.BotKey, workerBotID string) (bool, error) {

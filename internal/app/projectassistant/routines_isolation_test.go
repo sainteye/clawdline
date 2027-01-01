@@ -352,13 +352,14 @@ func TestRoutineScheduleIsolationKeepsHealthyQueuedWorkAndMainHistory(t *testing
 	f.idle(t)
 }
 
-func TestRoutineScheduleIsolationRetainsUnknownBarrier(t *testing.T) {
+func TestRoutineScheduleIsolationDoesNotBlockOnHistoricalUnknownRun(t *testing.T) {
 	f := newRoutineIsolationFixture(t)
 	f.main(t)
 	f.exhausted(t)
-	// Per-routine unknown barrier blocks the same routine while its owning turn
-	// remains TurnUnknown, and clears once that turn is acknowledged even though
-	// the historical RoutineRun keeps TurnUnknown as provenance.
+	// A finished TurnUnknown routine run keeps immutable TurnUnknown provenance
+	// and never replays automatically, while allowing the next scheduled run of
+	// the same routine to proceed on an isolated worker without waiting for
+	// manual acknowledgement.
 	d := f.schedule(t, "b-once", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
 	x := f.export(t)
 	fence := pa.Fence{Key: f.b.Key, Project: f.b.Project, ConversationID: f.b.ConversationID, BindingID: x.Conversation.BindingID, Generation: x.Conversation.Generation}
@@ -378,38 +379,11 @@ func TestRoutineScheduleIsolationRetainsUnknownBarrier(t *testing.T) {
 	unknownRun := pa.RoutineRun{ID: "prev-unknown", RoutineID: d.ID, Source: "schedule", Key: f.b.Key, Project: f.b.Project, ConversationID: f.b.ConversationID, State: pa.TurnUnknown, TurnID: unknownTurn.ID, CreatedAt: f.now.Add(-2 * time.Minute), FinishedAt: &finished, TimeoutSeconds: 3600}
 	f.commit(t, "prev-unknown-run", app.Mutation{Turn: &unknownTurn, Messages: []pa.Message{unknownMsg}, RoutineRun: &unknownRun})
 	f.tick(t)
-	f.tick(t)
-	x = f.export(t)
-	queued := 0
-	for _, r := range x.RoutineRuns {
-		if r.State == pa.TurnQueued {
-			queued++
-			if r.TurnID != "" {
-				t.Fatal("per-routine unknown barrier admitted another prompt", r)
-			}
-		}
-	}
-	if queued != 1 || len(x.RoutineRuns) != 3 || !x.Routines[1].NextDue.IsZero() {
-		t.Fatal("per-routine unknown barrier lost or repeated the once wake", x.RoutineRuns)
-	}
-	select {
-	case <-f.p.sent:
-		t.Fatal("per-routine unknown execution permitted another prompt for same routine")
-	default:
-	}
-
-	// Acknowledging the interrupted turn via a person message unblocks the
-	// routine while retaining the historical RoutineRun as TurnUnknown.
-	f.submit(t, "ack-unknown-routine")
-	ack := f.receive(t)
-	ack.reply <- app.PromptResult{FinalText: "Acknowledged"}
-	f.idle(t)
-	f.tick(t)
 	s := f.receive(t)
 	if !strings.HasPrefix(s.open.Bot.Key.BotID, "thread-routine-") {
-		t.Fatalf("expected isolated routine worker after acknowledgement, got %s", s.open.Bot.Key.BotID)
+		t.Fatalf("expected isolated routine worker despite prior unknown run, got %s", s.open.Bot.Key.BotID)
 	}
-	s.reply <- app.PromptResult{FinalText: "Routine ran after ack"}
+	s.reply <- app.PromptResult{FinalText: "Routine ran after unknown"}
 	f.idle(t)
 	after := f.export(t)
 	prevState := pa.TurnState("")
@@ -563,7 +537,7 @@ func TestLegacyUnknownWorkerRestartInterruptedDoesNotBlockSchedule(t *testing.T)
 	f.idle(t)
 }
 
-func TestUnknownRoutineRunWithoutTurnOrMissingWorkerFailsClosed(t *testing.T) {
+func TestUnknownRoutineRunWithoutTurnOrMissingWorkerDoesNotBlockSchedule(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		turnID      string
@@ -593,19 +567,20 @@ func TestUnknownRoutineRunWithoutTurnOrMissingWorkerFailsClosed(t *testing.T) {
 			}
 			f.commit(t, "seed-"+tc.name, app.Mutation{RoutineRun: &run})
 			f.tick(t)
-			select {
-			case s := <-f.p.sent:
-				t.Fatalf("%s: missing turn evidence should fail closed, got %+v", tc.name, s.open)
-			default:
+			next := f.receive(t)
+			if !strings.HasPrefix(next.open.Bot.Key.BotID, "thread-routine-") {
+				t.Fatalf("%s: expected new isolated worker, got %s", tc.name, next.open.Bot.Key.BotID)
 			}
+			next.reply <- app.PromptResult{FinalText: "ok"}
+			f.idle(t)
 		})
 	}
 }
 
-func TestUnresolvedWorkerUnknownTurnBlocksUntilAcknowledged(t *testing.T) {
+func TestTimedOutUnknownWorkerDoesNotBlockNextScheduleOrTestRun(t *testing.T) {
 	f := newRoutineIsolationFixture(t)
 	f.main(t)
-	installRoutineRetryProvider(t, f, "timeout")
+	p := installRoutineRetryProvider(t, f, "timeout")
 	f.schedule(t, "worker-unknown", pa.RoutineTrigger{Type: "interval", Seconds: 60})
 	f.tick(t)
 	f.idle(t)
@@ -613,41 +588,70 @@ func TestUnresolvedWorkerUnknownTurnBlocksUntilAcknowledged(t *testing.T) {
 	if len(x.RoutineRuns) != 1 || x.RoutineRuns[0].State != pa.TurnUnknown || x.RoutineRuns[0].WorkerBotID == "" {
 		t.Fatalf("expected timed-out worker run to remain unknown, got %+v", x.RoutineRuns)
 	}
+	firstRunID := x.RoutineRuns[0].ID
 	workerKey := pa.BotKey{MachineID: f.b.Key.MachineID, BotID: x.RoutineRuns[0].WorkerBotID}
 
-	// Next due run stays queued while worker turn is still TurnUnknown.
-	f.now = f.now.Add(61 * time.Second)
+	// Do not replay the timed-out run before the next scheduled occurrence.
 	f.tick(t)
-	select {
-	case s := <-f.p.sent:
-		t.Fatalf("routine ran while prior worker turn remained unknown: %+v", s.open)
-	default:
+	if p.opens.Load() != 1 {
+		t.Fatalf("timed-out unknown run replayed before next due: opens=%d", p.opens.Load())
 	}
-	wx, err := f.s.Export(t.Context(), workerKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wFence := pa.Fence{Key: workerKey, Project: f.b.Project, ConversationID: wx.Conversation.ID, BindingID: wx.Conversation.BindingID, Generation: wx.Conversation.Generation}
-	if _, err := f.r.Submit(t.Context(), app.Submission{
-		Command: routineIsolationCommand(workerKey, pa.SendOperation, "ack-worker"),
-		Message: pa.SendMessage{Fence: wFence, Text: "ack"},
-		Feature: pa.FeatureState{Enabled: true},
-		Source:  f.source(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	ack := f.receive(t)
-	ack.reply <- app.PromptResult{FinalText: "acked"}
-	f.idle(t)
 
-	// Once acknowledged, the queued run proceeds on a fresh worker.
+	// Restore normal provider for subsequent runs; the next due occurrence runs
+	// on a fresh isolated worker without requiring acknowledgement in the old worker.
+	if err := f.r.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.r = f.newRuntime(t)
+	f.now = f.now.Add(61 * time.Second)
 	f.tick(t)
 	second := f.receive(t)
 	if second.open.Bot.Key == workerKey || !strings.HasPrefix(second.open.Bot.Key.BotID, "thread-routine-") {
-		t.Fatalf("expected queued routine to launch on a new worker, got %s", second.open.Bot.Key.BotID)
+		t.Fatalf("expected next scheduled run on a fresh worker, got %s", second.open.Bot.Key.BotID)
 	}
 	second.reply <- app.PromptResult{FinalText: "recovered"}
 	f.idle(t)
+
+	// An explicit test run also starts immediately despite the prior unknown run.
+	defs := f.export(t).Routines
+	if len(defs) != 1 {
+		t.Fatalf("expected 1 routine definition, got %+v", defs)
+	}
+	testRun := pa.RoutineRun{
+		ID:             "explicit-test-after-unknown",
+		RoutineID:      defs[0].ID,
+		Source:         "test",
+		Key:            f.b.Key,
+		Project:        f.b.Project,
+		ConversationID: f.b.ConversationID,
+		State:          pa.TurnQueued,
+		CreatedAt:      f.now,
+		TimeoutSeconds: 3600,
+	}
+	f.commit(t, "queue-test-after-unknown", app.Mutation{RoutineRun: &testRun})
+	f.tick(t)
+	third := f.receive(t)
+	if third.open.Bot.Key == workerKey || !strings.HasPrefix(third.open.Bot.Key.BotID, "thread-routine-") {
+		t.Fatalf("expected explicit test run on a fresh worker, got %s", third.open.Bot.Key.BotID)
+	}
+	third.reply <- app.PromptResult{FinalText: "test ok"}
+	f.idle(t)
+
+	// The timed-out run preserves its TurnUnknown provenance while newer runs succeeded.
+	after := f.export(t)
+	var sawFirstUnknown bool
+	var succeededCount int
+	for _, r := range after.RoutineRuns {
+		if r.ID == firstRunID && r.State == pa.TurnUnknown && !r.Published {
+			sawFirstUnknown = true
+		}
+		if r.ID != firstRunID && r.State == pa.TurnSucceeded {
+			succeededCount++
+		}
+	}
+	if !sawFirstUnknown || succeededCount != 2 {
+		t.Fatalf("unexpected routine run states: %+v", after.RoutineRuns)
+	}
 }
 
 func TestRoutineZeroEffectServiceFailureDoesNotBlockNextSchedule(t *testing.T) {
@@ -657,11 +661,10 @@ func TestRoutineZeroEffectServiceFailureDoesNotBlockNextSchedule(t *testing.T) {
 		emitToolTrace   bool
 		wantRunState    pa.TurnState
 		wantFailureCode pa.ErrorCode
-		wantNextStarts  bool
 	}{
-		{name: "zero-effect-settles-failed", noOutput: true, wantRunState: pa.TurnFailed, wantFailureCode: pa.Unsupported, wantNextStarts: true},
-		{name: "partial-output-stays-unknown", noOutput: false, wantRunState: pa.TurnUnknown, wantFailureCode: pa.ExecutionEffectUnknown, wantNextStarts: false},
-		{name: "tool-activity-stays-unknown", noOutput: true, emitToolTrace: true, wantRunState: pa.TurnUnknown, wantFailureCode: pa.ExecutionEffectUnknown, wantNextStarts: false},
+		{name: "zero-effect-settles-failed", noOutput: true, wantRunState: pa.TurnFailed, wantFailureCode: pa.Unsupported},
+		{name: "partial-output-stays-unknown", noOutput: false, wantRunState: pa.TurnUnknown, wantFailureCode: pa.ExecutionEffectUnknown},
+		{name: "tool-activity-stays-unknown", noOutput: true, emitToolTrace: true, wantRunState: pa.TurnUnknown, wantFailureCode: pa.ExecutionEffectUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRoutineIsolationFixture(t)
@@ -699,30 +702,16 @@ func TestRoutineZeroEffectServiceFailureDoesNotBlockNextSchedule(t *testing.T) {
 				wx.Turns[0].Failure.Code != tc.wantFailureCode || wx.Turns[0].Failure.Field != "provider_overloaded" {
 				t.Fatalf("worker turn failure = %+v, want code=%s field=provider_overloaded", wx.Turns, tc.wantFailureCode)
 			}
+			// Regardless of whether the failed run stayed unknown or settled failed,
+			// the next scheduled occurrence runs on a fresh isolated worker.
 			f.now = f.now.Add(61 * time.Second)
 			f.tick(t)
-			if tc.wantNextStarts {
-				second := f.receive(t)
-				if !strings.HasPrefix(second.open.Bot.Key.BotID, "thread-routine-") {
-					t.Fatalf("expected next scheduled run on isolated worker, got %s", second.open.Bot.Key.BotID)
-				}
-				second.reply <- app.PromptResult{FinalText: "next ok"}
-				f.idle(t)
-				return
+			second := f.receive(t)
+			if second.open.Bot.Key == first.open.Bot.Key || !strings.HasPrefix(second.open.Bot.Key.BotID, "thread-routine-") {
+				t.Fatalf("expected next scheduled run on fresh isolated worker, got %s", second.open.Bot.Key.BotID)
 			}
-			after := f.export(t)
-			queued := 0
-			for _, r := range after.RoutineRuns {
-				if r.State == pa.TurnQueued {
-					queued++
-					if r.TaskID != "" || r.TurnID != "" {
-						t.Fatalf("blocked service failure admitted queued run: %+v", r)
-					}
-				}
-			}
-			if queued != 1 {
-				t.Fatalf("expected 1 blocked queued run, got %+v", after.RoutineRuns)
-			}
+			second.reply <- app.PromptResult{FinalText: "next ok"}
+			f.idle(t)
 		})
 	}
 }

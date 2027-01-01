@@ -576,9 +576,9 @@ func publishRoutineUnknownNotice(ctx context.Context, tx *sql.Tx, key pa.BotKey,
 	expected := a.Bot.Version
 	a.Bot.Version++
 	a.Bot.UpdatedAt = at
-	text := "Scheduled task ended with an unconfirmed outcome; future runs are paused until you review and acknowledge it."
+	text := "Scheduled task ended with an unconfirmed outcome; that run will not be retried automatically, and future scheduled runs will continue."
 	if title := strings.TrimSpace(task.Title); title != "" {
-		text = "Routine \"" + title + "\" ended with an unconfirmed outcome; future runs are paused until you review and acknowledge it."
+		text = "Routine \"" + title + "\" ended with an unconfirmed outcome; that run will not be retried automatically, and future scheduled runs will continue."
 	}
 	message := pa.Message{
 		ID:        noticeID,

@@ -16035,6 +16035,6 @@
   "botRoutineControls.blockedUnknown": "Needs review · schedule paused",
   "botRoutineControls.openRunThread": "Open thread",
   "botRoutineControls.unknownRunBlocking": "The effects of this run are unknown and future runs of this routine are paused. Open its thread and send a message to acknowledge and resume.",
-  "projectAssistants.routineUnknownNotice": "A scheduled task ended with an unconfirmed outcome. Future scheduled runs are paused until you open its thread and acknowledge it.",
-  "projectAssistants.routineUnknownNoticeNamed": "Routine \"{title}\" ended with an unconfirmed outcome. Future scheduled runs are paused until you open its thread and acknowledge it."
+  "projectAssistants.routineUnknownNotice": "A scheduled task ended with an unconfirmed outcome. That run will not be retried automatically, and future scheduled runs will continue.",
+  "projectAssistants.routineUnknownNoticeNamed": "Routine \"{title}\" ended with an unconfirmed outcome. That run will not be retried automatically, and future scheduled runs will continue."
 }
