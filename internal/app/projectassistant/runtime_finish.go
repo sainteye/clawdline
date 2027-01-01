@@ -9,10 +9,13 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-// Historical messages do not carry complete memory provenance. After a forget
-// fence, only a known turn captured at/after that fence can supply a quote.
-// Export is a single repository snapshot; no history read occurs in WithCurrent.
+// Historical quotes never inherit the authority of a pending work review.
 func resolvePromptQuote(export Export, id string, fence pa.Fence, memory pa.MemoryRevision) (*PromptQuote, error) {
+	return resolveInputQuote(export, id, fence, memory, "")
+}
+
+// Export is a single repository snapshot. No history is read in WithCurrent.
+func resolveInputQuote(export Export, id string, fence pa.Fence, memory pa.MemoryRevision, reviewKey string) (*PromptQuote, error) {
 	if id == "" {
 		return nil, nil
 	}
@@ -84,7 +87,9 @@ func resolvePromptQuote(export Export, id string, fence pa.Fence, memory pa.Memo
 	// An acknowledged unknown turn keeps the same provenance doubt.
 	effectUnknown := turnEffectUnknown(*source) || turnEffectUnknown(provenance.host)
 	if memory.ForgottenThrough > 0 && (provenance.memoryRevision < memory.ForgottenThrough || effectUnknown) {
-		return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")
+		if effectUnknown || !freshWorkResult(export, *source, reviewKey, id, memory) {
+			return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")
+		}
 	}
 	if provenance.memoryRevision > memory.Revision || source.MemoryRevision > memory.Revision {
 		return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")

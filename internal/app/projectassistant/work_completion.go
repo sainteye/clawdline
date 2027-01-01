@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -186,7 +187,7 @@ func checkWorkCompletion(x Export, taskID, quoteID string, requireFinishedOrigin
 			if turn.ID != link.TurnID || !sameSessionOwner(turn.Fence, link.Fence) {
 				continue
 			}
-			if turn.MemoryRevision < x.Memory.ForgottenThrough {
+			if turn.MemoryRevision < x.Memory.ForgottenThrough && !freshWorkResult(x, turn, pa.WorkCompletionPrefix+WorkCompletionSuffix(link), quoteID, x.Memory) {
 				return runtimeFailure(pa.ContextStale, "work_completion_origin")
 			}
 			// An origin interrupted after it dispatched still owns the work:
@@ -207,6 +208,100 @@ func checkWorkCompletion(x Export, taskID, quoteID string, requireFinishedOrigin
 		break
 	}
 	return runtimeFailure(pa.NotFound, "work_completion_source")
+}
+
+// A restart may continue the same review, but cannot turn a different
+// interrupted prompt into a work review.
+func reviewQuoteKey(x Export, t pa.Turn) string {
+	if source := pa.RestartSourceTurn(t); source != "" {
+		for _, prior := range x.Turns {
+			if prior.ID == source && sameSessionOwner(prior.Fence, t.Fence) && pa.IsWorkResultTurn(prior) {
+				return prior.IdempotencyKey
+			}
+		}
+	}
+	if pa.IsWorkResultTurn(t) {
+		return t.IdempotencyKey
+	}
+	return ""
+}
+
+// A worker posts its own result. The dispatch turn anchors the card in the
+// chat, but is not the author of a later report. Only the current report may
+// cross an unrelated memory deletion, never the dispatch prompt or history.
+func freshWorkResult(x Export, origin pa.Turn, reviewKey, quoteID string, memory pa.MemoryRevision) bool {
+	if reviewKey == "" || quoteID == "" || origin.ID == "" || origin.MessageID == "" ||
+		origin.Origin != pa.UserOrigin && origin.Origin != pa.HostNoticeOrigin ||
+		origin.State != pa.TurnSucceeded || origin.Failure != nil ||
+		origin.MemoryRevision < 1 || origin.JoinedTurnID != "" || origin.Room != nil || origin.Network != nil ||
+		origin.MainPeerRequest || origin.PeerWorkID != "" || origin.RoutineRunID != "" ||
+		!sameSessionOwner(origin.Fence, currentFence(x.Bot, x.Conversation)) {
+		return false
+	}
+	for _, link := range x.WorkLinks {
+		if link.TurnID != origin.ID || link.ResultMessageID != quoteID || link.TaskID == "" ||
+			pa.WorkCompletionPrefix+WorkCompletionSuffix(link) != reviewKey ||
+			!origin.HasExecutionFence(link.Fence) || link.PeerExchangeID != "" ||
+			link.State != pa.WorkAwaitingDispatcher && !isTerminalWorkState(link.State) ||
+			link.ReviewEndReason == "closed" || link.ReviewEndReason == "cancelled" {
+			continue
+		}
+		for _, m := range x.Messages {
+			if m.ID != quoteID || m.Kind != pa.WorkMessage || m.TurnID != origin.ID || m.Fence != link.Fence ||
+				m.Work == nil || m.Work.TaskID != link.TaskID || m.Work.Round != link.ReportRound ||
+				m.Work.Kind != pa.WorkEventReport && m.Work.Kind != pa.WorkEventResult {
+				continue
+			}
+			return createdAfterForget(x.Events, quoteID, memory.ForgottenThrough) &&
+				unrelatedMemoryDeletion(x, origin, link, memory)
+		}
+	}
+	return false
+}
+
+// Only deletion of known memory entries qualifies. Forgetting a source
+// directly, or losing its provenance, still invalidates the old dispatch.
+func unrelatedMemoryDeletion(x Export, origin pa.Turn, link pa.WorkLink, memory pa.MemoryRevision) bool {
+	related := map[string]bool{origin.ID: true, origin.MessageID: true, link.ID: true, link.TaskID: true, link.ResultMessageID: true}
+	for _, m := range x.Messages {
+		if m.TurnID == origin.ID {
+			related[m.ID], related[m.QuoteMessageID] = true, true
+		}
+	}
+	var before []string
+	for _, e := range x.Events {
+		if e.Kind == pa.MemoryChanged && e.Memory != nil && e.Memory.Key == memory.Key &&
+			e.Memory.Project == memory.Project && e.Memory.Revision <= origin.MemoryRevision {
+			before = e.Memory.ForgottenSourceIDs
+		}
+	}
+	entries := make(map[string]pa.MemoryEntry)
+	for _, entry := range x.MemoryEntries {
+		if entry.Forgotten && entry.Key == memory.Key && entry.Project == memory.Project {
+			entries[entry.ID] = entry
+		}
+	}
+	changed := false
+	for _, id := range memory.ForgottenSourceIDs {
+		if related[id] {
+			return false
+		}
+		if slices.Contains(before, id) {
+			continue
+		}
+		entry, ok := entries[id]
+		if !ok || len(entry.Sources) == 0 {
+			return false
+		}
+		for _, source := range entry.Sources {
+			if source.ID == "" || source.Key != memory.Key || source.Project != memory.Project ||
+				source.Revision < 1 || source.Revision > memory.Revision || related[source.ID] {
+				return false
+			}
+		}
+		changed = true
+	}
+	return changed
 }
 
 // RefuseWorkCompletion tells the person in the chat that a task ended but
@@ -242,9 +337,13 @@ func (r *Engine) RefuseWorkCompletion(ctx context.Context, link pa.WorkLink, ref
 	}
 	fence := link.Fence
 	language := replyLanguage(r.o)
-	text := productcopy.Format(language, "bot.work.review_refused", map[string]string{"status": workReviewStatus(language, link), "reason": reason})
+	noticeKey := "bot.work.review_refused"
+	if code == pa.ContextStale && field == "work_completion_origin" {
+		noticeKey = "bot.work.review_saved"
+	}
+	text := productcopy.Format(language, noticeKey, map[string]string{"status": workReviewStatus(language, link), "reason": reason})
 	message := pa.Message{ID: "work-completion-refused-" + WorkCompletionSuffix(link), Fence: fence, TurnID: link.TurnID, Kind: pa.NoticeMessage, Text: text, At: r.o.Clock(),
-		Notice: &pa.NoticeRef{Key: pa.NoticeWorkReviewHeld, Cause: link.TaskID}}
+		Notice: &pa.NoticeRef{Key: pa.NoticeWorkReviewHeld, Cause: link.TaskID, TaskTitle: link.Title, FailureCode: string(code), FailureField: field}}
 	_, err = mutateBot(ctx, r.o, x.Bot, Mutation{
 		Command: command, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: message.ID},
 		Messages: []pa.Message{message},

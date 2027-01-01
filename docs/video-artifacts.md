@@ -154,6 +154,25 @@ and update the publishing daemon to enable playback; a hosted bundle alone does
 not add video support to an older daemon. An older console cannot validate an
 MP4 listing, so reload it after updating.
 
+## Bot file previews
+
+Bots read a chat attachment or output under its original message identity
+and pinned metadata. A streaming pass can repeat one range on a transient
+offline response if the source remains current and has requested no delay.
+Cancellation, changed content and permission failures stop the read.
+
+For a comparison video the Bot viewer sends one audio track to the media
+source. It starts with the first enabled track and lets the viewer switch
+at the current playback position. If the browser rejects the streaming
+decoder or a long-lived tab can no longer load the streaming module, the
+viewer can use a complete file after checking its digest. Without the
+module, audio track selection depends on the browser's native controls.
+Some browsers expose only one of several enabled audio tracks. For native
+playback the viewer makes a temporary Blob that marks other audio track
+boxes as free space and enables the selected track. Media bytes, offsets
+and the original download stay unchanged. Closing the preview or revoking
+access cancels reads and releases playback URLs.
+
 ## Verification
 
 Behavior tests cover chunk boundaries and version changes, traversal and symlink

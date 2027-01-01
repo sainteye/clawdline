@@ -5,7 +5,7 @@ import { BotAvatar } from "./BotAvatar"
 import { WorkEventRow } from "./WorkEventRow"
 import { WorkPanel, type WorkPanelEvent } from "./WorkPanel"
 import { workEventOf } from "./work-event"
-import { workReviewNotice, type ChatItem } from "./chat-items"
+import { workReviewHeldSummary, workReviewNotice, type ChatItem } from "./chat-items"
 import type { SourceClient } from "./client"
 import type { Words } from "./words"
 
@@ -69,7 +69,7 @@ export function workReviews(messages: readonly W.ProjectAssistantMessage[], turn
     const notice=workReviewNotice(message)
     if(!notice)continue
     const state=states.get(message.turn_id)
-    if(notice.key==="work_review_held")reviews.set(notice.task,{text:w.workReviewHeld,details:message.text})
+    if(notice.key==="work_review_held")reviews.set(notice.task,workReviewHeldSummary(message,w,true))
     else if(notice.key==="work_review_waiting")reviews.set(notice.task,{text:w.workReviewQueued})
     else if(state==="queued"||state==="accepted"||state==="running"||state==="waiting_permission"){
       const text=notice.key==="restart_continuation"?w.workReviewResuming:state==="queued"||state==="accepted"?w.workReviewQueued:w.workReviewRunning

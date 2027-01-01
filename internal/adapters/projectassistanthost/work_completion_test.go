@@ -223,4 +223,13 @@ func TestCompletedWorkRespectsForgottenOrigin(t *testing.T) {
 	if len(x.Turns) != 1 || f.p.opens.Load() != 1 || len(x.WorkLinks) != 1 || x.WorkLinks[0].State != pa.WorkCompleted {
 		t.Fatalf("the forgotten turn was resumed or the result lost: turns=%d opens=%d links=%+v", len(x.Turns), f.p.opens.Load(), x.WorkLinks)
 	}
+	for _, m := range x.Messages {
+		if n := m.Notice; n != nil && n.Key == pa.NoticeWorkReviewHeld && n.Cause == link.TaskID {
+			if n.FailureCode != string(pa.ContextStale) || n.FailureField != "work_completion_origin" || n.TaskTitle != link.Title {
+				t.Fatalf("missing review provenance: %+v", n)
+			}
+			return
+		}
+	}
+	t.Fatal("the protected result should have an explanatory notice")
 }

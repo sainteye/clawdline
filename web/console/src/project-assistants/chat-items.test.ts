@@ -170,6 +170,8 @@ test("a standalone held work review summary names the task and reason",()=>{
     workReviewHeldTask:"task {id}",
     workReviewHeldLimit:"review chain limit reached",
     workReviewHeldStale:"original context expired",
+    workReviewSaved:"Result saved for {task}. The Bot could not review it using the original conversation.",
+    workReviewSavedOnCard:"Result saved. The Bot could not review it using the original conversation.",
     workReviewHeldRevoked:"authorization revoked",
     workReviewHeldBusy:"Bot was busy",
   }
@@ -178,14 +180,26 @@ test("a standalone held work review summary names the task and reason",()=>{
     notice:{key:"work_review_held",cause:"task-alpha-1234"},
     text:"Task task-alpha-1234 finished, but the Bot could not take it over: pa_context_stale (work_completion_origin).",
   } as W.ProjectAssistantMessage
-  assert.equal(workReviewHeldSummary(staleLegacy,words),
-    "Result received (task task-alp · original context expired). Tell the Bot what to do next.")
+  assert.deepEqual(workReviewHeldSummary(staleLegacy,words),
+    {text:"Result saved for task task-alp. The Bot could not review it using the original conversation."})
+  assert.deepEqual(workReviewHeldSummary(staleLegacy,words,true),{text:words.workReviewSavedOnCard})
+  const localized={...staleLegacy,text:"任務 task-alpha-1234「檢查 pa_busy」已回報，但 Bot 沒能接手：pa_context_stale (work_completion_origin)。"}
+  assert.deepEqual(workReviewHeldSummary(localized,words),
+    {text:"Result saved for 檢查 pa_busy. The Bot could not review it using the original conversation."})
+  const protectedReport={...staleLegacy,text:"Stored notice.",notice:{...staleLegacy.notice!,task_title:"Review patch",failure_code:"pa_context_stale",failure_field:"work_completion_origin"}}
+  assert.deepEqual(workReviewHeldSummary(protectedReport,words),
+    {text:"Result saved for Review patch. The Bot could not review it using the original conversation."})
+  const revoked={...staleLegacy,notice:{...staleLegacy.notice!,failure_code:"pa_revoked"}}
+  assert.deepEqual(workReviewHeldSummary(revoked,words),
+    {text:"Result received (task task-alp · authorization revoked). Tell the Bot what to do next.",details:revoked.text})
+  const unknown={...protectedReport,notice:{...protectedReport.notice,failure_code:"pa_future"}}
+  assert.equal(workReviewHeldSummary(unknown,words,true).details,"Stored notice. · pa_future")
 
   const titledLimit={
     ...message("work-completion-limit-task-beta-5678",2,"notice"),
     notice:{key:"work_review_held",cause:"task-beta-5678"},
     text:'Task task-beta-5678 ("Sync release docs") finished, but the Bot did not take it over: 3 review turns in a row reached the limit. / 任務 task-beta-5678「Sync release docs」已結束，但連續 3 次接手已達上限。',
   } as W.ProjectAssistantMessage
-  assert.equal(workReviewHeldSummary(titledLimit,words),
-    "Result received (Sync release docs · review chain limit reached). Tell the Bot what to do next.")
+  assert.deepEqual(workReviewHeldSummary(titledLimit,words),
+    {text:"Result received (Sync release docs · review chain limit reached). Tell the Bot what to do next.",details:titledLimit.text})
 })

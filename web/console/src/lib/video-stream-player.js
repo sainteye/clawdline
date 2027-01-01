@@ -1,3 +1,7 @@
+export class VideoDecoderError extends Error {
+    code = "video_format_unsupported";
+}
+
 /** Trusted native controls. MP4 bytes are decoder input, never HTML or script. */
 export function mountStreamingVideo(element, answer, errorText, events = {}) {
     const doc = element.ownerDocument, win = doc.defaultView;
@@ -12,7 +16,7 @@ export function mountStreamingVideo(element, answer, errorText, events = {}) {
     const lifetime = new AbortController();
     let source, url, closed = false, failed = false, positioned = false, seekAt = 0;
     const buffers = new Map();
-    const refusal = () => Object.assign(new Error(errorText), { code: "video_format_unsupported" });
+    const refusal = () => new VideoDecoderError(errorText);
     const fail = caught => {
         if (closed || failed) return;
         failed = true;
@@ -31,6 +35,8 @@ export function mountStreamingVideo(element, answer, errorText, events = {}) {
     };
     video.addEventListener("loadeddata", playable, { signal: lifetime.signal });
     video.addEventListener("canplay", playable, { signal: lifetime.signal });
+    // WebKit may emit canplay while a paused seek is still pending.
+    if (!events.seekToPosterTime) video.addEventListener("seeked", playable, { signal: lifetime.signal });
     video.addEventListener("playing", () => events.playing?.(), { signal: lifetime.signal });
     video.addEventListener("waiting", () => events.waiting?.(), { signal: lifetime.signal });
     video.addEventListener("pause", () => events.paused?.(), { signal: lifetime.signal });
@@ -51,7 +57,9 @@ export function mountStreamingVideo(element, answer, errorText, events = {}) {
             });
             source.duration = duration;
             // Declare both tracks before either initialization segment reaches the decoder.
-            for (const track of tracks) buffers.set(track.id, source.addSourceBuffer(track.mime));
+            try {
+                for (const track of tracks) buffers.set(track.id, source.addSourceBuffer(track.mime));
+            } catch { throw refusal(); }
             for (const track of tracks) await until(buffers.get(track.id), "updateend", () => buffers.get(track.id).appendBuffer(track.buffer));
         },
         async append(parts) {
@@ -96,7 +104,7 @@ function eventWaiter(lifetime, refusal) {
         target.addEventListener(name, success, { once: true });
         target.addEventListener("error", bad, { once: true });
         lifetime.signal.addEventListener("abort", cancel, { once: true });
-        try { action(); } catch (caught) { clean(); reject(caught); }
+        try { action(); } catch { clean(); reject(refusal()); }
     });
 }
 

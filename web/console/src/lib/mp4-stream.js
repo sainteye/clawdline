@@ -8,6 +8,24 @@ function active(signal) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
 }
 
+function playbackTracks(file, movie, options) {
+    const tracks = movie.tracks.filter(track => track.type === "video" || (!options.videoOnly && track.type === "audio"));
+    if (!options.audio) return tracks;
+    const audio = tracks.filter(track => track.type === "audio");
+    if (audio.length < 2) return tracks;
+    // Some media sources can only accept one audio buffer. Respect the
+    // movie's enabled track unless the viewer chose another.
+    const choices = audio.map(track => {
+        const {start, tkhd} = file.getTrackById(track.id);
+        return {name: track.name || "", start, flags: tkhd.flags, flagByte: tkhd.start + tkhd.hdr_size - 1};
+    });
+    const enabled = choices.findIndex(track => track.flags & 1);
+    const index = options.audio.audioIndex ?? Math.max(0, enabled);
+    if (!audio[index]) throw videoFormatError();
+    options.audio.onAudio?.(choices, index);
+    return tracks.filter(track => track.type !== "audio" || track === audio[index]);
+}
+
 /** The caller validates each response against its own source and pinned revision. */
 export function mp4Stream(first, chunkSize, maxBytes, read, options = {}) {
     options.progress?.(Math.floor(first.bytes.length * 100 / first.total));
@@ -56,7 +74,7 @@ export function mp4Stream(first, chunkSize, maxBytes, read, options = {}) {
                     if (!Number.isSafeInteger(at) || at <= offset || at >= first.total) throw videoFormatError();
                     offset = at;
                 }
-                const tracks = info.tracks.filter(track => track.type === "video" || (!options.videoOnly && track.type === "audio"));
+                const tracks = playbackTracks(file, info, options);
                 const duration = info.duration / info.timescale;
                 if (!tracks.some(track => track.type === "video") || !Number.isFinite(duration) || duration <= 0) throw videoFormatError();
                 // Reject impossible sample extents before the remuxer allocates data.

@@ -827,7 +827,12 @@ func (sc *steerCoordinator) steeringInput(ctx context.Context, queued, active pa
 		if err != nil {
 			return PromptRequest{}, err
 		}
-		input.Quote, err = resolvePromptQuote(export, message.QuoteMessageID, active.Fence, memory)
+		reviewKey := reviewQuoteKey(export, queued)
+		if reviewKey != "" && active.MemoryRevision < memory.ForgottenThrough {
+			// Leave the review queued for a filtered session.
+			return PromptRequest{}, runtimeFailure(pa.ContextStale, "work_completion_session")
+		}
+		input.Quote, err = resolveInputQuote(export, message.QuoteMessageID, active.Fence, memory, reviewKey)
 		if err != nil {
 			return PromptRequest{}, err
 		}

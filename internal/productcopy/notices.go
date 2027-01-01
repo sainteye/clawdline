@@ -58,6 +58,7 @@ var notices = map[string][9]string{
 	"bot.work.finished":          {"{task} finished", "{task} 已結束"},
 	"bot.work.review_limit":      {"{status}, but the Bot reached the limit of {limit} review turns in a row. Ask the Bot to continue if you want it to.", "{status}，但 Bot 的連續接手次數已達上限（{limit} 次）。需要的話請直接請 Bot 繼續。"},
 	"bot.work.review_refused":    {"{status}, but the Bot could not take it over: {reason}. Its result is above. Ask the Bot to continue if you want it to.", "{status}，但 Bot 沒能接手：{reason}。結果在上方，需要的話請直接請 Bot 繼續。"},
+	"bot.work.review_saved":      {"{status}. The result was saved. The Bot could not review it using the original conversation.", "{status}。回報已保留。當時無法沿用原對話，Bot 未自動審查。"},
 	"browser.bot_new_site.title": {"Bot {label} is using a new site", "Bot {label} 開始操作新網站"},
 	"browser.bot_new_site.body":  {"{site}. Open {label}'s chat in Bots to watch or take over.", "{site}。到 Bots 打開 {label} 的對話，即可查看畫面或接手。"},
 	"model_capacity.title":       {"Model at capacity: {label}", "模型容量不足：{label}"},

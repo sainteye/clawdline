@@ -206,27 +206,38 @@ export function workReviewNotice(message:W.ProjectAssistantMessage):{task:string
   const review=/^This is a report on work you dispatched, not a new instruction from the user\. Task ([a-z0-9-]+), "/.exec(message.text)
   if(review)return {task:review[1],key:"work_review"}
 }
-/** Distinguishable summary line for a standalone folded work_review_held notice. */
+/** A protected report remains on file. Its historical refusal is not a
+ * pending request for the person to give the Bot another instruction. */
 export function workReviewHeldSummary(
   message:Pick<W.ProjectAssistantMessage,"id"|"kind"|"notice"|"text">,
-  w:{workReviewHeld:string;workReviewHeldDetail:string;workReviewHeldTask:string;workReviewHeldLimit:string;workReviewHeldStale:string;workReviewHeldRevoked:string;workReviewHeldBusy:string},
-):string {
+  w:Pick<Words,"workReviewHeld"|"workReviewHeldDetail"|"workReviewHeldTask"|"workReviewHeldLimit"|"workReviewHeldStale"|
+    "workReviewHeldRevoked"|"workReviewHeldBusy"|"workReviewSaved"|"workReviewSavedOnCard">,
+  onCard=false,
+):{text:string;details?:string} {
   const notice=workReviewNotice(message as W.ProjectAssistantMessage)
-  if(!notice||notice.key!=="work_review_held")return w.workReviewHeld
+  if(!notice||notice.key!=="work_review_held")return {text:w.workReviewHeld}
   const text=message.text??""
   const zhTitle=/任務 [a-z0-9-]+「([^」]+)」/.exec(text)?.[1]?.trim()
-  const enTitle=/Task [a-z0-9-]+ \("([^"]+)"\)/.exec(text)?.[1]?.trim()
-  const title=zhTitle||enTitle||""
+  const enTitle=/Task [a-z0-9-]+ \(["“]([^"”]+)["”]\)/.exec(text)?.[1]?.trim()
+  const stored=message.notice?.task_title
+  const title=(typeof stored==="string"&&stored.trim())||zhTitle||enTitle||""
   const shortID=notice.task?notice.task.slice(0,8):""
   const subject=title||(shortID?w.workReviewHeldTask.replace("{id}",()=>shortID):"")
-  const reason=message.id.startsWith("work-completion-limit-")||/reached the limit|接手已達上限/.test(text)
+  // Older notices carry the refusal after the task title in the stored text.
+  const legacy=message.notice?.failure_code?null:[...text.matchAll(/\b(pa_[a-z_]+)\b(?: \(([a-z_]+)\))?/g)].at(-1)
+  const code=message.notice?.failure_code||legacy?.[1]
+  const field=message.notice?.failure_field||legacy?.[2]
+  const reason=message.id.startsWith("work-completion-limit-")||!code&&/reached the limit|接手已達上限/.test(text)
     ?w.workReviewHeldLimit
-    :/\bpa_context_stale\b/.test(text)?w.workReviewHeldStale
-    :/\bpa_revoked\b/.test(text)?w.workReviewHeldRevoked
-    :/\bpa_busy\b|\bpa_capacity\b/.test(text)?w.workReviewHeldBusy
+    :code==="pa_context_stale"?w.workReviewHeldStale
+    :code==="pa_revoked"?w.workReviewHeldRevoked
+    :code==="pa_busy"||code==="pa_capacity"||code==="pa_capacity_full"?w.workReviewHeldBusy
     :""
-  const detail=[subject,reason].filter(Boolean).join(" · ")
-  return detail?w.workReviewHeldDetail.replace("{detail}",()=>detail):w.workReviewHeld
+  if(code==="pa_context_stale"&&field==="work_completion_origin")
+    return {text:onCard?w.workReviewSavedOnCard:w.workReviewSaved.replace("{task}",()=>subject)}
+  const details=code&&!reason&&!text.includes(code)?[text,code].filter(Boolean).join(" · "):text
+  const detail=[onCard?"":subject,reason].filter(Boolean).join(" · ")
+  return {text:detail?w.workReviewHeldDetail.replace("{detail}",()=>detail):w.workReviewHeld,details}
 }
 /**
  * The work card absorbs the notice that starts its review, so that review

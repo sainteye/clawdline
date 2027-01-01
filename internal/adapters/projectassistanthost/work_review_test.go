@@ -107,6 +107,15 @@ func reportBotWorkRound(t *testing.T, b *orchestrator.Broker, taskID, summary st
 }
 
 func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
+	testBotWorkRoundReports(t, false)
+}
+
+func TestBotWorkRoundAfterForgettingUnrelatedMemory(t *testing.T) {
+	testBotWorkRoundReports(t, true)
+}
+
+func testBotWorkRoundReports(t *testing.T, forget bool) {
+	t.Helper()
 	n := startNative(t, func(f *hostFixture) {
 		b := f.rawBroker
 		b.Host.Live = func(context.Context) []session.Session {
@@ -114,6 +123,11 @@ func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
 		}
 	})
 	ctx, b := t.Context(), n.f.rawBroker
+	if forget {
+		if err := n.tools.EditMemory(ctx, "old-note", app.MemoryEdit{Append: "Retired preference."}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	link := dispatchUnrequested(t, n, "round-reports")
 	dir := b.Ledger.Resources.Tasks.Path(link.TaskID)
 	_, secret, err := taskdir.LoadCredential(dir)
@@ -126,12 +140,43 @@ func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
 	b.Beat.Pass(ctx) // Bind the terminal to its native conversation.
 	for round := 1; round <= 2; round++ {
 		summary := fmt.Sprintf("Worker report %d.", round)
+		if forget && round == 2 {
+			svc, err := n.f.h.Service()
+			if err != nil {
+				t.Fatal(err)
+			}
+			x, err := n.f.h.store.Export(ctx, n.bot.Key)
+			if err != nil || len(x.MemoryEntries) != 1 {
+				t.Fatalf("fixture memory: %d entries, err=%v", len(x.MemoryEntries), err)
+			}
+			if _, err := svc.Forget(ctx, app.ForgetRequest{
+				Command: pa.Command{Key: n.bot.Key, Operation: pa.ForgetOperation, IdempotencyKey: "forget-note"},
+				Project: n.bot.Project, ExpectedRevision: x.Memory.Revision, SourceIDs: []string{x.MemoryEntries[0].ID},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		reportBotWorkRound(t, b, link.TaskID, summary, round)
+		x, err := n.f.h.store.Export(ctx, n.bot.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range x.Messages {
+			if msg.Notice != nil && msg.Notice.Key == pa.NoticeWorkReviewHeld && msg.Notice.Cause == link.TaskID {
+				t.Fatalf("round %d was held: %s", round, msg.Text)
+			}
+		}
 		tools := fixtureReceive(t, n.openedTools)
 		review := fixtureReceive(t, n.f.p.sessions)
 		wake := fixtureReceive(t, n.f.p.sent)
 		if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Quote == nil || !strings.HasPrefix(wake.Quote.Text, summary) {
 			t.Fatalf("round %d woke without its report: %+v", round, wake)
+		}
+		if forget && round == 2 {
+			if review.q.Resume || wake.Handoff == nil || len(wake.Handoff.Continuation) != 0 || wake.Handoff.Recap != nil ||
+				strings.Contains(wake.Handoff.Context.Text, "Retired preference.") || wake.Turn.MemoryRevision != x.Memory.Revision {
+				t.Fatalf("review reopened pre-forget context: resume=%v handoff=%+v", review.q.Resume, wake.Handoff)
+			}
 		}
 		if err := b.CompleteReport(ctx, link.TaskID, secret, round); err != nil {
 			t.Fatal("same report:", err)
@@ -155,8 +200,8 @@ func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
 			return err == nil && turn.State == pa.TurnSucceeded
 		})
 	}
-	if wakes, results := workTurns(t, n); wakes != 2 || results != 2 {
-		t.Fatalf("wakes=%d results=%d, want two each", wakes, results)
+	if wakes, results := workTurns(t, n); wakes != 2 || results != 2 || n.f.launcher.calls.Load() != 1 {
+		t.Fatalf("wakes=%d results=%d launches=%d, want two reports from one dispatch", wakes, results, n.f.launcher.calls.Load())
 	}
 }
 

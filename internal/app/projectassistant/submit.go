@@ -289,7 +289,12 @@ func (sc *submissionCoordinator) checkSubmissionInputsLocked(ctx context.Context
 		if e != nil {
 			return e
 		}
-		if _, e = resolvePromptQuote(export, s.Message.QuoteMessageID, currentFence(bot, c), memory); e != nil {
+		fence := currentFence(bot, c)
+		var reviewKey string
+		if workReport(s) || s.Notice && s.RestartSource != "" {
+			reviewKey = reviewQuoteKey(export, pa.Turn{Fence: fence, Origin: pa.HostNoticeOrigin, IdempotencyKey: s.Command.IdempotencyKey})
+		}
+		if _, e = resolveInputQuote(export, s.Message.QuoteMessageID, fence, memory, reviewKey); e != nil {
 			return e
 		}
 	}

@@ -372,8 +372,15 @@ same receipt. The Bot reply uses the ordinary conversation queue. The task ID ke
 does not launch the worker or queue another Bot turn. The broker's existing
 outbox recovery handles interrupted delivery. An unstarted follow-up survives a
 daemon restart; an interrupted model prompt is never sent again automatically.
-A conversation reset, forgotten source or cancelled originating turn prevents
-the quoted result from starting a follow-up.
+A conversation reset, a forgotten task source or a cancelled originating turn
+prevents the quoted result from starting a follow-up. The turn that dispatched
+a worker anchors its work card. The worker's latest report has its own creation
+event. After an unrelated memory entry is deleted, the owning Bot may review a
+report created after that deletion in the same conversation. The task, round,
+result message and originating execution must agree. The host checks this at
+admission and execution, including restart. A reply still using the old memory
+cannot absorb the report. It stays queued for a filtered session. This leaves
+ordinary historical quotes, old reports and forgotten source material blocked.
 
 At the assistant boundary, the broker's known `over_capacity` refusal becomes
 `pa_capacity_full` with the original retry-after metadata. Its raw diagnostic

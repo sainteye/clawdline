@@ -6,8 +6,8 @@ import {BotMessageMarkdown} from "./BotMessageMarkdown"
 import {useEffect,useRef,useState} from "react"
 import type {SourceClient} from "./client"
 import {errorCode} from "./client"
-import {botVideo,isBotVideo,loadVideoDownload} from "./bot-video"
-import {mountStreamingVideo} from "../lib/video-stream-player.js"
+import {isBotVideo,loadVideoDownload} from "./bot-video"
+import {startVideo,type AudioSelection} from "./bot-video-player"
 import {catalogFormat,catalogWord} from "../catalog"
 import {DOCUMENT_MAX_BYTES} from "../pages/documents/document-links.ts"
 import {bindArtifactAssetHydration,subscribeArtifactLinks} from "./outputs"
@@ -45,6 +45,7 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
   const name=libraryItemName(item),artifact=item.kind==="output"&&!!item.message.output!.artifact_id
   const video=isBotVideo(item)
   const player=useRef<HTMLDivElement>(null)
+  const [audio,setAudio]=useState<AudioSelection|null>(null)
   const [buffering,setBuffering]=useState(true),[saving,setSaving]=useState(false),[saveError,setSaveError]=useState("")
   const pdf=!artifact&&/\.pdf$/i.test(name)
   const markdownFile=!artifact&&item.kind!=="picture"&&/\.(?:md|markdown)$/i.test(name)
@@ -68,7 +69,9 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
     const selected=latest.current.item
     if(isBotVideo(selected)&&player.current){
       setBuffering(true);setSaving(false);setSaveError("")
-      dispose=startVideo(player.current,source,selected,control.signal,setProgress,setBuffering,setError)
+      dispose=startVideo(player.current,source,selected,control.signal,catalogWord("documents","videoError"),{
+        progress:setProgress,buffering:setBuffering,error:setError,audio:setAudio,
+      })
     }else void loadViewerContent({
       source,kind,message,file,attachment,name,artifact,pdf,markdownFile,markdownMaxBytes:DOCUMENT_MAX_BYTES,attempt,
       signal:control.signal,hydrated:hydratedAssets.current,hydrator,
@@ -116,6 +119,11 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
         <div ref={player}/>
         {buffering&&<span role="status">{catalogFormat("documents","videoLoading",[progress])}</span>}
       </div>
+      {audio&&!error&&<label className="pa-video-audio">{catalogWord("documents","videoAudioTrack")}
+        <select value={audio.index} disabled={buffering} onChange={e=>audio.select(Number(e.currentTarget.value))}>
+          {audio.names.map((label,i)=><option key={i} value={i}>{i+1}{label&&label!=="SoundHandler"?" · "+label:""}</option>)}
+        </select>
+      </label>}
     </>}
     {value&&(markdownFile?<div className="pa-markdown-preview">
       {value.markdown===null?<p>{w.markdownPreviewUnavailable}</p>:
@@ -126,25 +134,6 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
       {value.pdfURL&&navigator.pdfViewerEnabled&&<iframe className="pa-pdf-frame" title={value.name} src={value.pdfURL} referrerPolicy="no-referrer"/>}
       {value.pictureURL&&<LibraryPicture key={value.pictureURL} url={value.pictureURL} alt={value.name} w={w} onClose={onClose}/>} {!!value.links.length&&<details><summary>{w.artifactLinks}</summary>{value.links.map(h=><p key={h}><a href={h} target="_blank" rel="noopener noreferrer">{h}</a></p>)}</details>}</>)}
   </div></div>
-}
-
-function startVideo(player:HTMLElement,source:SourceClient,selected:Parameters<typeof botVideo>[1],signal:AbortSignal,
-  setProgress:(n:number)=>void,setBuffering:(b:boolean)=>void,setError:(error:string)=>void) {
-  let dispose:(()=>void)|undefined
-  const failed=(reason:unknown)=>{
-    if(signal.aborted)return
-    dispose?.()
-    setBuffering(false)
-    const code=(reason as {code?:string})?.code ?? errorCode(reason)
-    setError(String(code))
-  }
-  try{
-    const answer=botVideo(source,selected,setProgress)
-    dispose=mountStreamingVideo(player,answer,catalogWord("documents","videoError"),{
-      error:failed,playable:()=>setBuffering(false),waiting:()=>setBuffering(true),playing:()=>setBuffering(false),
-    })
-  }catch(e){failed(e)}
-  return dispose
 }
 
 async function saveVideo(source:SourceClient,item:LibraryItem,name:string,lifetime:AbortController|null,

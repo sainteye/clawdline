@@ -376,7 +376,7 @@ func (ar *attemptRunner) readAttemptInputLocked(ctx context.Context, a *runtimeA
 			return err
 		}
 	}
-	quote, err := resolvePromptQuote(export, input.QuoteMessageID, currentFence(bot, c), s.current)
+	quote, err := resolveInputQuote(export, input.QuoteMessageID, currentFence(bot, c), s.current, reviewQuoteKey(export, t))
 	if err != nil {
 		return err
 	}

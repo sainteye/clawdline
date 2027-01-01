@@ -356,7 +356,10 @@ function foldedMessageBody(message:W.ProjectAssistantMessage,w:Words){
   if(reply)return <DecisionReplyBody reply={reply} w={w}/>
   if(message.notice?.key==="discovery_handoff")return <p>{discoveryWord("handoff")}</p>
   if(supplementOf(message))return <SupplementBody text={message.text} w={w}/>
-  if(workReviewNotice(message)?.key==="work_review_held")return <details><summary>{workReviewHeldSummary(message,w)}</summary><p>{message.text}</p></details>
+  if(workReviewNotice(message)?.key==="work_review_held"){
+    const review=workReviewHeldSummary(message,w)
+    return review.details?<details><summary>{review.text}</summary><p>{review.details}</p></details>:<p>{review.text}</p>
+  }
   return null
 }
 
