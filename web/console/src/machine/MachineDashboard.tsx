@@ -31,7 +31,7 @@ import { NeedsUpdate } from "./NeedsUpdate.js"
 import { asMachineNeedsUpdate } from "@clawdline/core"
 import { Mark } from "../session/List.js"
 import { byteWords, nextWord } from "../next-strings.js"
-import { reclaimReasonWord } from "./storage.js"
+import { reclaimReasonAmount, reclaimReasonWord } from "./storage.js"
 import "./machine.css"
 import { ControlIcon } from "../ui/ControlIcon.js"
 
@@ -246,7 +246,7 @@ export function MachineDashboard({ sessions, onClose, onClawdfather, readUsage =
                         <div className="machine-storage-reasons">
                           <span className="machine-label">{nextWord("machineReclaimReasons")}</span>
                           <ul>{usage.reclaim.reasons.map((reason) => (
-                            <li key={reason.code}><span>{reclaimReasonWord(reason.code)}</span><b>{reason.count}</b></li>
+                            <li key={reason.code}><span>{reclaimReasonWord(reason.code)}</span><b>{reclaimReasonAmount(reason)}</b></li>
                           ))}</ul>
                         </div>
                       ) : usage.reclaim.kept === 0 && usage.reclaim.removing === 0

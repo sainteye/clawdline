@@ -560,7 +560,8 @@
       "required": ["code", "count"],
       "properties": {
         "code": { "$ref": "#/$defs/MachineReclaimReasonCode" },
-        "count": { "type": "integer" }
+        "count": { "type": "integer" },
+        "measured_bytes": { "description": "Sum of recorded sizes. Rows without a size do not contribute.", "type": "integer" }
       }
     },
     "MachineReclaimReasonCode": {

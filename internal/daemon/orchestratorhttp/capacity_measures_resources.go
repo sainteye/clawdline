@@ -55,6 +55,11 @@ func (s *Service) ResourcesCapacityMeasures() map[string]func() capacity.Reading
 		capacity.ResourceProcessTableSeconds: func() capacity.Reading {
 			return capacity.Reading{Known: true, WindowSeconds: capacity.ResourceProcessTableSecondsLimit, Note: "per-query wait budget, including waiting for a read slot"}
 		},
+		"resources.legacy_sweep_interval_seconds": func() capacity.Reading {
+			return capacity.Reading{Known: true, WindowSeconds: capacity.LegacySweepIntervalSecondsLimit, Note: "interval between automatic legacy sweeps"}
+		},
+		"resources.legacy_scratch_sweep_rows": noteReading("task scratch candidates per sweep, independent of the other lane"),
+		"resources.legacy_other_sweep_rows":   noteReading("other legacy task candidates per sweep, with a separate cursor"),
 		"resources.scan_files": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-resource filesystem scan guard; incomplete scans never authorize deletion"}
 		},

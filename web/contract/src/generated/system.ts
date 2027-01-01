@@ -604,6 +604,11 @@ export interface MachinePressure {
 export interface MachineReclaimReason {
   code: MachineReclaimReasonCode
   count: number
+
+  /**
+   * Sum of recorded sizes. Rows without a size do not contribute.
+   */
+  measured_bytes?: number
 }
 
 export type MachineReclaimReasonCode =

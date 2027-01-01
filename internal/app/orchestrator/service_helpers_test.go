@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
 const assistantWorkStalled = beatsvc.AssistantWorkStalled
@@ -46,7 +47,7 @@ var pauseState = beatsvc.PauseState
 var pauseWire = beatsvc.PauseWire
 
 const presenceFresh = beatsvc.PresenceFresh
-const reclaimSweepLimit = beatsvc.ReclaimSweepLimit
+const reclaimSweepLimit = capacity.LegacyOtherSweepRowsLimit
 
 var spawnVerdict = beatsvc.SpawnVerdict
 var stallCandidate = beatsvc.StallCandidate

@@ -189,7 +189,6 @@ internal/app/orchestrator/brokerstate.ProgressLimit # admission: one progress no
 internal/app/orchestrator/brokerstate.ReadyLimit # parameter: how long a child has to reach a prompt
 internal/app/orchestrator/dispatchsvc.RespawnLimit # parameter: retries descending from one dispatch
 internal/app/orchestrator/beatsvc.reclaimForeignLimit # page: foreign checkouts one sweep report names; the count is whole (W6, limits N11)
-internal/app/orchestrator/beatsvc.ReclaimSweepLimit # parameter: subjects one reclamation sweep asks git about; the rest are the next sweep's (W6, broker-design #29)
 internal/app/orchestrator/dispatchsvc.rootLabelLimit # admission: a root label (limits N8's silent cut, C3)
 internal/domain/session.ReportTextLimit # admission: short delivery receipt text
 internal/app/orchestrator/beatsvc.StallIdleLimit # parameter: how long a briefed, unsigned child reads idle before its one nudge (limits: A child that stalls after its briefing)

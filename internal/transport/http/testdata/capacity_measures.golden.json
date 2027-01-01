@@ -4664,6 +4664,22 @@
     "Note": true
   },
   {
+    "Name": "resources.legacy_other_sweep_rows",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "resources.legacy_scratch_sweep_rows",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "resources.legacy_sweep_interval_seconds",
+    "Known": true,
+    "Note": true,
+    "WindowSeconds": true
+  },
+  {
     "Name": "resources.log_seconds",
     "Known": true,
     "Note": true,

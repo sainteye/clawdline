@@ -187,6 +187,36 @@ func TestReclaimChecksProvableOwnersBeforeUnknownOwners(t *testing.T) {
 	}
 }
 
+func TestArtifactBacklogCannotDelayExpiredScratch(t *testing.T) {
+	b, ctx, scratchTask, scratch := cacheTask(t, "%child", false)
+	for i := range reclaimSweepLimit + 1 {
+		id := fmt.Sprintf("ee3c0001-0000-4000-8000-%012x", i)
+		finished := scratchTask.FinishedAt.Add(-artifactRetention())
+		r := brokerstate.Record{
+			Protocol: brokerstate.Protocol, ID: id, State: model.StateSuccess,
+			CreatedAt: finished, FinishedAt: finished,
+			Dir: b.Ledger.Resources.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "tmux",
+		}
+		reclaimFixtureArtifact(t, r)
+		if err := b.Ledger.Save(ctx, r, brokerstate.HashSecret("s"), "test.fixture"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err := b.Maintenance.Reclaim(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w6Decision(rep, scratchTask.ID, resourcesvc.ReclaimTaskDir); got.Outcome != resourcesvc.ReclaimWouldRemove {
+		t.Fatalf("artifact backlog blocked scratch: %+v", got)
+	}
+	if rep.Deferred == 0 {
+		t.Fatal("the fixture did not exhaust the artifacts lane")
+	}
+	if _, err := os.Stat(scratch); err != nil {
+		t.Fatalf("dry run touched scratch: %v", err)
+	}
+}
+
 func TestReclaimRecordsTimedOutOwnerProofAndChecksTheNextTask(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	finishedAt := time.Now().Add(-artifactRetention() - time.Hour)

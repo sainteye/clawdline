@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
 func TestInspectAndRemoveLegacyScratchWithInternalNodeBinSymlink(t *testing.T) {
@@ -42,90 +44,129 @@ func TestInspectAndRemoveLegacyScratchWithInternalNodeBinSymlink(t *testing.T) {
 	if snap.Digest == "" {
 		t.Fatal("expected non-empty digest")
 	}
-	if err := RemoveLegacyScratchRooted(parent, "work"); err != nil {
-		t.Fatalf("RemoveLegacyScratchRooted failed: %v", err)
+	if err := RemoveReviewedLegacyScratch(ctx, parent, "work", snap.Digest); err != nil {
+		t.Fatalf("RemoveReviewedLegacyScratch failed: %v", err)
 	}
 	if _, err := os.Stat(work); !os.IsNotExist(err) {
 		t.Fatalf("work dir should be gone: %v", err)
 	}
 }
 
-func TestInspectLegacyScratchRejectsUnsafeSymlinksAndNestedGit(t *testing.T) {
-	ctx := context.Background()
-	outside := t.TempDir()
-	outsideFile := filepath.Join(outside, "secret.txt")
-	if err := os.WriteFile(outsideFile, []byte("keep"), 0o600); err != nil {
+func TestLegacyScratchRemovesSourceCopiesAndLinks(t *testing.T) {
+	parent := t.TempDir()
+	work := filepath.Join(parent, "work")
+	source := filepath.Join(work, "copy", "internal", "adapters", "artifacts")
+	if err := os.MkdirAll(source, 0o700); err != nil {
 		t.Fatal(err)
 	}
-
-	cases := []struct {
-		name  string
-		setup func(work string) error
-	}{
-		{
-			name: "outside symlink in root",
-			setup: func(work string) error {
-				return os.Symlink(outsideFile, filepath.Join(work, "leak"))
-			},
-		},
-		{
-			name: "relative escape from node_modules/.bin",
-			setup: func(work string) error {
-				bin := filepath.Join(work, "node_modules", ".bin")
-				if err := os.MkdirAll(bin, 0o700); err != nil {
-					return err
-				}
-				return os.Symlink("../../../outside", filepath.Join(bin, "escape"))
-			},
-		},
-		{
-			name: "dangling symlink in node_modules/.bin",
-			setup: func(work string) error {
-				bin := filepath.Join(work, "node_modules", ".bin")
-				if err := os.MkdirAll(bin, 0o700); err != nil {
-					return err
-				}
-				return os.Symlink("../missing/cli.js", filepath.Join(bin, "dangling"))
-			},
-		},
-		{
-			name: "directory symlink in node_modules/.bin",
-			setup: func(work string) error {
-				bin := filepath.Join(work, "node_modules", ".bin")
-				dir := filepath.Join(work, "node_modules", "pkg")
-				if err := os.MkdirAll(bin, 0o700); err != nil {
-					return err
-				}
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					return err
-				}
-				return os.Symlink("../pkg", filepath.Join(bin, "dirlink"))
-			},
-		},
-		{
-			name: "nested .git directory",
-			setup: func(work string) error {
-				return os.MkdirAll(filepath.Join(work, "sub", ".git"), 0o700)
-			},
-		},
+	if err := os.WriteFile(filepath.Join(source, "result.json"), []byte("source"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	outside := t.TempDir()
+	target := filepath.Join(outside, "keep")
+	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, destination := range map[string]string{"directory": outside, "file": target, "dangling": "missing"} {
+		if err := os.Symlink(destination, filepath.Join(work, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	snap, err := InspectLegacyScratch(ctx, work)
+	if err != nil {
+		t.Fatalf("disposable scratch was kept: %v", err)
+	}
+	if err := RemoveReviewedLegacyScratch(ctx, parent, "work", snap.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(target); err != nil || string(raw) != "keep" {
+		t.Fatalf("outside target changed: %q, %v", raw, err)
+	}
+	if _, err := os.Lstat(work); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("scratch remains: %v", err)
+	}
+}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			work := filepath.Join(t.TempDir(), "work")
-			if err := os.MkdirAll(work, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := tc.setup(work); err != nil {
-				t.Fatal(err)
-			}
-			_, err := InspectLegacyScratch(ctx, work)
-			if !errors.Is(err, ErrUnsafe) {
-				t.Fatalf("expected ErrUnsafe for %s, got %v", tc.name, err)
-			}
-			if raw, rerr := os.ReadFile(outsideFile); rerr != nil || string(raw) != "keep" {
-				t.Fatalf("outside target modified: %q %v", string(raw), rerr)
-			}
-		})
+func TestLegacyScratchReportsGitBoundary(t *testing.T) {
+	work := t.TempDir()
+	gitdir := filepath.Join(work, "clone", ".git")
+	if err := os.MkdirAll(gitdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := InspectLegacyScratch(context.Background(), work)
+	var boundary *taskresource.ScratchBoundaryError
+	if !errors.As(err, &boundary) || boundary.Rule != "nested_repository" || boundary.Path != "clone/.git" {
+		t.Fatalf("missing Git preservation reason: %v", err)
+	}
+}
+
+func TestLegacyScratchRemovalRefusesChangedTree(t *testing.T) {
+	ctx := context.Background()
+	parent := t.TempDir()
+	work := filepath.Join(parent, "work")
+	if err := os.Mkdir(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := InspectLegacyScratch(ctx, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(work, "new-data")
+	if err := os.WriteFile(keep, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveReviewedLegacyScratch(ctx, parent, "work", snap.Digest); !errors.Is(err, taskresource.ErrScratchChanged) {
+		t.Fatalf("removal used an outdated proof: %v", err)
+	}
+	if got, err := os.ReadFile(keep); err != nil || string(got) != "keep" {
+		t.Fatalf("new data was touched: %q, %v", got, err)
+	}
+}
+
+type afterScratchSnapshot struct {
+	context.Context
+	checks int
+	change func()
+}
+
+func (c *afterScratchSnapshot) Err() error {
+	c.checks++
+	if c.checks == 2 {
+		c.change()
+	}
+	return c.Context.Err()
+}
+
+func TestLegacyScratchPreservesRepositoryMovedInAfterFinalSnapshot(t *testing.T) {
+	parent := t.TempDir()
+	work := filepath.Join(parent, "work")
+	incoming := filepath.Join(parent, "incoming")
+	if err := os.Mkdir(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(incoming, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(incoming, "uncommitted"), []byte("unique"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	snap, err := InspectLegacyScratch(ctx, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(work, "clone")
+	gate := &afterScratchSnapshot{Context: ctx, change: func() {
+		if err := os.Rename(incoming, moved); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	err = RemoveReviewedLegacyScratch(gate, parent, "work", snap.Digest)
+	if !errors.Is(err, taskresource.ErrScratchChanged) {
+		t.Fatalf("expected a changed tree after the concurrent move, got %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(moved, "uncommitted")); err != nil || string(got) != "unique" {
+		t.Fatalf("new repository was touched: %q, %v", got, err)
 	}
 }

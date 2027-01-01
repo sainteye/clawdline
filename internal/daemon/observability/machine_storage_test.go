@@ -20,8 +20,8 @@ func TestMachineReclaimSummaryGroupsWithoutDisclosingPrivateRows(t *testing.T) {
 	}
 	defer st.Close()
 	for _, row := range []ledger.Reclaim{
-		{Task: "fictional-task-a", Subject: "worktree", Outcome: "kept", Reason: "preserve_failed", Detail: []byte(`{"path":"/fictional/private/task-a"}`)},
-		{Task: "fictional-task-f", Subject: "worktree", Outcome: "kept", Reason: "preserve_failed"},
+		{Task: "fictional-task-a", Subject: "worktree", Outcome: "kept", Reason: "preserve_failed", Bytes: 8192, Detail: []byte(`{"path":"/fictional/private/task-a"}`)},
+		{Task: "fictional-task-f", Subject: "worktree", Outcome: "kept", Reason: "preserve_failed", Bytes: 4096},
 		{Task: "fictional-task-b", Subject: "task_dir", Outcome: "kept", Reason: "within_grace"},
 		{Task: "fictional-task-c", Subject: "worktree", Outcome: "kept", Reason: "/fictional/private/unsafe-reason"},
 		{Task: "fictional-task-d", Subject: "worktree", Outcome: "removing", Reason: "landed"},
@@ -44,7 +44,7 @@ func TestMachineReclaimSummaryGroupsWithoutDisclosingPrivateRows(t *testing.T) {
 		}
 	}
 	got := s.machineReclaimSummary(ctx)
-	if !got.Known || got.Kept != 4 || got.Failures != 2 || got.Removing != 1 || len(got.Reasons) != 2 || string(got.Reasons[0].Code) != "preserve_failed" {
+	if !got.Known || got.Kept != 4 || got.Failures != 2 || got.Removing != 1 || len(got.Reasons) != 2 || string(got.Reasons[0].Code) != "preserve_failed" || got.Reasons[0].MeasuredBytes != 12288 {
 		t.Fatalf("grouped standing decisions: %+v", got)
 	}
 	body, err := json.Marshal(got)

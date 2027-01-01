@@ -14,3 +14,6 @@ type Snapshot struct {
 	Files           int    `json:"files"`
 	Digest          string `json:"digest"`
 }
+
+// ErrScratchChanged means the opened tree no longer matches the reviewed scratch.
+var ErrScratchChanged = errors.New("legacy_scratch_changed")

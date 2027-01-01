@@ -2,6 +2,7 @@ package resourcesvc
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"time"
 
@@ -23,7 +24,7 @@ import (
 // before removing them, and a root told to read a result.json that a sweep
 // took is the Swift app's silent loss over again; so the directory stays, and
 // whether it may go is left to a person (report.md).
-func (s *Service) ReclaimScratch(ctx context.Context, tabs TabEvidence, r Task, now time.Time, dryRun bool) ReclaimDecision {
+func (s *Service) ReclaimScratch(ctx context.Context, tabs TabEvidence, r Task, now time.Time, dryRun bool) (decision ReclaimDecision) {
 	scratch := filepath.Join(r.Dir, "work")
 	if !r.State.Terminal() {
 		return kept(r, ReclaimTaskDir, scratch, WhyLive, nil)
@@ -34,6 +35,13 @@ func (s *Service) ReclaimScratch(ctx context.Context, tabs TabEvidence, r Task, 
 	if !OwnedPath(TaskRoot(s.Tasks), r.Dir, r.ID) || !OwnedPath(r.Dir, scratch, "work") {
 		return kept(r, ReclaimTaskDir, scratch, WhyPathNotOwned, map[string]any{"root": TaskRoot(s.Tasks)})
 	}
+	defer func() {
+		if decision.Outcome == ReclaimKept {
+			if bytes, err := s.FS.LegacySize(ctx, scratch); err == nil {
+				decision.Bytes = bytes
+			}
+		}
+	}()
 	if r.FinishedAt.IsZero() {
 		return kept(r, ReclaimTaskDir, scratch, WhyEndUnknown, nil)
 	}
@@ -69,7 +77,13 @@ func (s *Service) ReclaimScratch(ctx context.Context, tabs TabEvidence, r Task, 
 	}
 	snapshot, err := s.FS.InspectLegacyScratch(ctx, scratch)
 	if err != nil {
-		return kept(r, ReclaimTaskDir, scratch, WhyUnreadable, map[string]any{"owner": owner, "tree": "unverified"})
+		evidence := map[string]any{"owner": owner, "tree": err.Error()}
+		var boundary *taskresource.ScratchBoundaryError
+		if errors.As(err, &boundary) {
+			evidence["path"] = boundary.Path
+			return kept(r, ReclaimTaskDir, scratch, boundary.Rule, evidence)
+		}
+		return kept(r, ReclaimTaskDir, scratch, WhyUnreadable, evidence)
 	}
 	presence := s.UsePresence(ctx, scratch)
 	if presence != "absent" {
@@ -113,15 +127,17 @@ func (s *Service) ReclaimScratch(ctx context.Context, tabs TabEvidence, r Task, 
 		return kept(r, ReclaimTaskDir, scratch, why, d.Evidence)
 	}
 	currentPreservation, e := s.PreservationDigest(ctx, r.ID)
-	currentTree, te := s.FS.InspectLegacyScratch(ctx, scratch)
-	if e != nil || te != nil || currentPreservation != preservation || currentTree.Digest != snapshot.Digest {
+	if e != nil || currentPreservation != preservation {
 		return kept(r, ReclaimTaskDir, scratch, WhyChanged, d.Evidence)
 	}
 	if s.UsePresence(ctx, scratch) != "absent" {
 		return kept(r, ReclaimTaskDir, scratch, WhyOwnerUnknown, d.Evidence)
 	}
-	if err := RemoveOwned(s.FS, r.Dir, scratch, "work"); err != nil {
+	if err := RemoveOwned(ctx, s.FS, r.Dir, scratch, "work", snapshot.Digest); err != nil {
 		d.Evidence["remove"] = err.Error()
+		if errors.Is(err, taskresource.ErrScratchChanged) {
+			return kept(r, ReclaimTaskDir, scratch, WhyChanged, d.Evidence)
+		}
 		return kept(r, ReclaimTaskDir, scratch, WhyRemoveFailed, d.Evidence)
 	}
 	d.Outcome = ReclaimRemoved

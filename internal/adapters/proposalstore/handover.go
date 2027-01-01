@@ -481,7 +481,7 @@ func (s *HandoverStore) ReclaimCounts(ctx context.Context) ([]ReclaimCount, erro
 		   'within_grace', 'owner_present', 'owner_unknown', 'path_not_owned',
 		   'unreadable', 'nested_repository', 'filters_present', 'preserve_failed',
 		   'changed_during_sweep', 'intent_not_recorded', 'remove_failed'
-		 ) THEN reason ELSE '' END AS safe_reason, COUNT(*)
+		 ) THEN reason ELSE '' END AS safe_reason, COUNT(*), SUM(bytes)
 		 FROM broker_reclaim WHERE outcome IN ('kept', 'removing')
 		 GROUP BY outcome, safe_reason`)
 	if err != nil {
@@ -491,7 +491,7 @@ func (s *HandoverStore) ReclaimCounts(ctx context.Context) ([]ReclaimCount, erro
 	out := []ReclaimCount{}
 	for rows.Next() {
 		var r ReclaimCount
-		if err := rows.Scan(&r.Outcome, &r.Reason, &r.Count); err != nil {
+		if err := rows.Scan(&r.Outcome, &r.Reason, &r.Count, &r.Bytes); err != nil {
 			return nil, sqlitedb.Classify(err)
 		}
 		out = append(out, r)
@@ -503,6 +503,7 @@ type ReclaimCount struct {
 	Outcome string
 	Reason  string
 	Count   int64
+	Bytes   int64
 }
 
 // ErrNoReclaim is a subject the sweep has never decided about.

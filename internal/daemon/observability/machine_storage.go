@@ -48,7 +48,7 @@ func machineReclaimCounts(rows []proposalstore.ReclaimCount, at int64) contract.
 			}
 			if machineReclaimReasons[row.Reason] {
 				out.Reasons = append(out.Reasons, contract.MachineReclaimReason{
-					Code: contract.MachineReclaimReasonCode(row.Reason), Count: row.Count,
+					Code: contract.MachineReclaimReasonCode(row.Reason), Count: row.Count, MeasuredBytes: row.Bytes,
 				})
 			}
 		case "removing":

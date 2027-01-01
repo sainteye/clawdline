@@ -570,7 +570,7 @@ func (s *Service) ReclaimArtifacts(ctx context.Context, tabs TabEvidence, r Task
 		return kept(r, ReclaimTaskArtifacts, dir, why, evidence)
 	}
 	evidence["owner"] = owner
-	snapshot, err := s.FS.InspectLegacyScratch(ctx, dir)
+	snapshot, err := s.FS.InspectLegacyArtifacts(ctx, dir)
 	if err != nil {
 		evidence["tree"] = "unverified"
 		return kept(r, ReclaimTaskArtifacts, dir, WhyUnreadable, evidence)
@@ -611,15 +611,14 @@ func (s *Service) ReclaimArtifacts(ctx context.Context, tabs TabEvidence, r Task
 	if gone, why, _ := s.taskOwnerGone(ctx, s.ownership.ChildTabs(ctx), current, checkout); !gone {
 		return kept(r, ReclaimTaskArtifacts, dir, why, evidence)
 	}
-	tree, err := s.FS.InspectLegacyScratch(ctx, dir)
-	if err != nil || tree.Digest != snapshot.Digest {
-		return kept(r, ReclaimTaskArtifacts, dir, WhyChanged, evidence)
-	}
 	if s.UsePresence(ctx, dir) != "absent" {
 		return kept(r, ReclaimTaskArtifacts, dir, WhyOwnerUnknown, evidence)
 	}
-	if err := RemoveOwned(s.FS, r.Dir, dir, "artifacts"); err != nil {
+	if err := RemoveOwned(ctx, s.FS, r.Dir, dir, "artifacts", snapshot.Digest); err != nil {
 		evidence["remove"] = err.Error()
+		if errors.Is(err, taskresource.ErrScratchChanged) {
+			return kept(r, ReclaimTaskArtifacts, dir, WhyChanged, evidence)
+		}
 		return kept(r, ReclaimTaskArtifacts, dir, WhyRemoveFailed, evidence)
 	}
 	d.Outcome = ReclaimRemoved
