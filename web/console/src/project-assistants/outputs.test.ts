@@ -5,7 +5,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {ARTIFACT_ASSET_PREFIX,ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,artifactTabLinkScript,INLINE_IMAGE_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,clearOutputCaches,inlineImageType,loadArtifactAsset,loadArtifactView,loadOutput,loadOutputThumb,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,reassembleArtifactHTML,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
+import {ARTIFACT_ASSET_PREFIX,ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,artifactTabLinkScript,INLINE_IMAGE_BYTES,OUTPUT_CHUNK_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,clearOutputCaches,inlineImageType,loadArtifactAsset,loadArtifactView,loadOutput,loadOutputThumb,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,reassembleArtifactHTML,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
 import {errorCode,failure} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}
@@ -463,16 +463,18 @@ test("a Bot comparison video streams just the selected audio track alongside the
   copy.writeUInt32BE(3,tkhd+20)
   movie[audio+tkhd+11]&=~1
   movie.writeUInt32BE(movie.readUInt32BE(moov)+copy.length,moov)
-  // Keep the sum of both tracks' sample sizes within the file size.
-  const free=Buffer.alloc(movie.length)
+  // Keep both tracks within the file size and exercise noninitial chunks.
+  const free=Buffer.alloc(Math.max(movie.length,2*OUTPUT_CHUNK_BYTES))
   free.writeUInt32BE(free.length);free.write("free",4)
   const f=await fixture(Buffer.concat([movie.subarray(0,end),copy,movie.subarray(end),free]))
   f.output.name="comparison.mp4"
   const message={id:q.message_id,fence:{key,conversation_id:q.conversation_id},output:f.output} as W.ProjectAssistantMessage
   for(const audioIndex of [undefined,0,1]){
+    const before=f.calls.length,files:Blob[]=[]
     let selected=-1,choices:AudioTrack[]=[]
     const player=botVideo(f.source,{kind:"output",key:"file",message},()=>{},{
       audioIndex,onAudio(tracks,index){choices=tracks;selected=index},
+      onFile:blob=>files.push(blob),
     })
     const emitted=new Set<number>(),expected=audioIndex===0?[1,2]:[1,3]
     await player.stream({
@@ -483,7 +485,11 @@ test("a Bot comparison video streams just the selected audio track alongside the
     assert.deepEqual([...emitted].sort(),expected)
     assert.equal(choices.length,2)
     assert.equal(selected,audioIndex??1)
-    const original=await loadVideoDownload(f.source,{kind:"output",key:"file",message},new AbortController().signal)
+    assert.equal(files.length,1,"reusing the completed transfer must not require another read")
+    assert.equal(f.calls.length-before,Math.ceil(f.output.bytes/OUTPUT_CHUNK_BYTES))
+    const original=files[0]
+    const download=await loadVideoDownload(f.source,{kind:"output",key:"file",message},new AbortController().signal)
+    assert.deepEqual(await original.arrayBuffer(),await download.arrayBuffer())
     const view=videoPlaybackFile(original,choices,selected)
     const parsed=createFile(false)
     parsed.appendBuffer(Object.assign(await view.arrayBuffer(),{fileStart:0}))
@@ -494,6 +500,17 @@ test("a Bot comparison video streams just the selected audio track alongside the
     assert.deepEqual(await view.slice(0,moov).arrayBuffer(),await original.slice(0,moov).arrayBuffer())
     assert.equal(Buffer.from(await crypto.subtle.digest("SHA-256",await original.arrayBuffer())).toString("hex"),f.output.sha256)
   }
+  const replay:Blob[]=[]
+  const player=botVideo(f.source,{kind:"output",key:"file",message},()=>{},{onFile:blob=>replay.push(blob)})
+  const sink={initialize(){},append(){},finish(){}}
+  await player.stream(sink,1,new AbortController().signal)
+  assert.deepEqual(replay,[])
+  const closed=new AbortController()
+  await assert.rejects(player.stream({...sink,append(){closed.abort()}},0,closed.signal),{name:"AbortError"})
+  assert.deepEqual(replay,[])
+  f.output.sha256="0".repeat(64)
+  await assert.rejects(player.stream(sink,0,new AbortController().signal),e=>errorCode(e)==="pa_invalid")
+  assert.deepEqual(replay,[])
 })
 
 test("a Bot video recovers one lost range without retrying revoked, stale or denied reads",async()=>{

@@ -163,7 +163,11 @@ Cancellation, changed content and permission failures stop the read.
 
 For a comparison video the Bot viewer sends one audio track to the media
 source. It starts with the first enabled track and lets the viewer switch
-at the current playback position. If the browser rejects the streaming
+at the current playback position. When the initial stream contains the
+complete comparison within the 32 MiB video budget, the viewer checks its
+digest and keeps the file for this preview only. Switching audio can then
+use the local file without fetching a new stream. Partial reads, seeks and
+larger streams do not create a replay file. If the browser rejects the streaming
 decoder or a long-lived tab can no longer load the streaming module, the
 viewer can use a complete file after checking its digest. Without the
 module, audio track selection depends on the browser's native controls.

@@ -26,6 +26,17 @@ function playbackTracks(file, movie, options) {
     return tracks.filter(track => track.type !== "audio" || track === audio[index]);
 }
 
+// Reject impossible sample extents before the remuxer allocates data.
+function checkSampleExtents(file, tracks, total) {
+    let mediaBytes = 0;
+    for (const track of tracks) for (const sample of file.getTrackById(track.id).samples) {
+        if (!Number.isSafeInteger(sample.size) || sample.size < 0 || !Number.isSafeInteger(sample.offset) ||
+            sample.offset < 0 || sample.offset + sample.size > total) throw videoFormatError();
+        mediaBytes += sample.size;
+        if (mediaBytes > total) throw videoFormatError();
+    }
+}
+
 /** The caller validates each response against its own source and pinned revision. */
 export function mp4Stream(first, chunkSize, maxBytes, read, options = {}) {
     options.progress?.(Math.floor(first.bytes.length * 100 / first.total));
@@ -39,7 +50,7 @@ export function mp4Stream(first, chunkSize, maxBytes, read, options = {}) {
             // authenticated chunks when feeding media, rather than downloading twice.
             const held = new Map([[0, first.bytes]]);
             let requested = first.bytes.length, received = requested;
-            let info, parseError, batch = [], batchBytes = 0;
+            let info, parseError, batch = [], batchBytes = 0, replay;
             const get = async (offset) => {
                 active(options.signal);
                 if (held.has(offset)) return held.get(offset);
@@ -50,6 +61,7 @@ export function mp4Stream(first, chunkSize, maxBytes, read, options = {}) {
                 const answer = await read(offset);
                 active(options.signal);
                 if (answer.total !== first.total || answer.bytes.length !== count) throw videoFormatError();
+                replay?.set(answer.bytes, offset);
                 received += answer.bytes.length;
                 options.progress?.(Math.floor(received * 100 / first.total));
                 return answer.bytes;
@@ -77,14 +89,7 @@ export function mp4Stream(first, chunkSize, maxBytes, read, options = {}) {
                 const tracks = playbackTracks(file, info, options);
                 const duration = info.duration / info.timescale;
                 if (!tracks.some(track => track.type === "video") || !Number.isFinite(duration) || duration <= 0) throw videoFormatError();
-                // Reject impossible sample extents before the remuxer allocates data.
-                let mediaBytes = 0;
-                for (const track of tracks) for (const sample of file.getTrackById(track.id).samples) {
-                    if (!Number.isSafeInteger(sample.size) || sample.size < 0 || !Number.isSafeInteger(sample.offset) ||
-                        sample.offset < 0 || sample.offset + sample.size > first.total) throw videoFormatError();
-                    mediaBytes += sample.size;
-                    if (mediaBytes > first.total) throw videoFormatError();
-                }
+                checkSampleExtents(file, tracks, first.total);
                 file.onReady = undefined;
                 file.discardMdatData = false;
                 file.onSegment = (id, _user, buffer, sample) => {
@@ -97,6 +102,12 @@ export function mp4Stream(first, chunkSize, maxBytes, read, options = {}) {
                 for (const track of tracks) file.setSegmentOptions(track.id, null, { nbSamples: 1, rapAlignement: false });
                 const initial = file.initializeSegmentation("per-track");
                 const startAt = options.startTime ?? duration * (options.startFraction ?? 0);
+                // A complete comparison can switch tracks locally. Do not keep
+                // an extra copy of single-track movies, large files or seeks.
+                if (options.audio?.complete && !startAt && info.audioTracks.length > 1 && first.total <= VIDEO_MAX_BYTES) {
+                    replay = new Uint8Array(first.total);
+                    for (const [offset, bytes] of held) replay.set(bytes, offset);
+                }
                 await sink.initialize(initial.map(part => ({ id: part.id, buffer: part.buffer,
                     mime: `${tracks.find(track => track.id === part.id).type}/mp4; codecs="${tracks.find(track => track.id === part.id).codec}"` })), duration, startAt);
                 active(options.signal);
@@ -114,6 +125,7 @@ export function mp4Stream(first, chunkSize, maxBytes, read, options = {}) {
                 file.flush();
                 if (parseError) throw videoFormatError();
                 await drain();
+                if (replay && received === first.total) await options.audio.complete(replay);
                 await sink.finish();
             } finally {
                 file.stop();

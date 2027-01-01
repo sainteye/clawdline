@@ -3,7 +3,7 @@ import { errorCode, failure } from "./client.ts"
 import { VideoDecoderError } from "../lib/video-stream-player.js"
 import { loadInput, INPUT_CHUNK_BYTES, INPUT_DOWNLOAD_CONCURRENCY, inputChunk, inputMetadata } from "./inputs.ts"
 import type { LibraryItem } from "./library-items"
-import { loadOutput, OUTPUT_CHUNK_BYTES, OUTPUT_CHUNK_CONCURRENCY, outputChunk, outputMetadata } from "./outputs.ts"
+import { fileDigest, loadOutput, OUTPUT_CHUNK_BYTES, OUTPUT_CHUNK_CONCURRENCY, outputChunk, outputMetadata } from "./outputs.ts"
 
 type VideoItem = Exclude<LibraryItem, {kind:"picture"}>
 export type AudioTrack = {name:string;start:number;flags:number;flagByte:number}
@@ -17,7 +17,7 @@ export function isBotVideo(item: LibraryItem): item is VideoItem {
 /** The source verifies the entire immutable snapshot before serving each range.
  * Only the decoder consumes partial bytes. Downloads retain full digest verification. */
 export function botVideo(source: SourceClient, item: VideoItem, progress: (percent:number) => void,
-  audio: {audioIndex?:number;onAudio?:(tracks:AudioTrack[],index:number)=>void} = {}) {
+  audio: {audioIndex?:number;onAudio?:(tracks:AudioTrack[],index:number)=>void;onFile?:(file:Blob)=>void} = {}) {
   const {message} = item
   const file = item.kind === "input" ? inputMetadata(item.file) : outputMetadata(message.output!)
   if (!isBotVideo(item) || !file.bytes) throw failure("pa_invalid")
@@ -69,7 +69,14 @@ export function botVideo(source: SourceClient, item: VideoItem, progress: (perce
       ])
       check()
       if (decoder instanceof VideoDecoderError) throw decoder
-      await decoder.mp4Stream(first, chunkSize, file.bytes, read, {signal, startTime, concurrency, progress, audio}).stream(sink)
+      const complete = audio.onFile && (async (bytes:Uint8Array<ArrayBuffer>) => {
+        check()
+        const hash = await fileDigest(bytes.buffer)
+        check()
+        if (hash !== file.sha256) throw failure("pa_invalid")
+        audio.onFile?.(new Blob([bytes], {type:"video/mp4"}))
+      })
+      await decoder.mp4Stream(first, chunkSize, file.bytes, read, {signal, startTime, concurrency, progress, audio:{...audio,complete}}).stream(sink)
     }
   }
 }

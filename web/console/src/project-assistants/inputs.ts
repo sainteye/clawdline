@@ -2,7 +2,7 @@ import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
 import {command,failure,errorCode} from "./client.ts"
 import {readSource} from "./read-views.ts"
-import {inlineImageType,sniffImageBytes} from "./outputs.ts"
+import {fileDigest,inlineImageType,sniffImageBytes} from "./outputs.ts"
 
 /** Same registered limits as the source. Selection keeps File objects, not bytes. */
 export const MAX_INPUT_BYTES = 100*1024*1024
@@ -13,7 +13,6 @@ export function inputMetadata(f:W.ProjectAssistantInputFile):W.ProjectAssistantI
   return f
 }
 const sameInput=(a:W.ProjectAssistantInputFile,b:W.ProjectAssistantInputFile)=>a.id===b.id&&a.name===b.name&&a.bytes===b.bytes&&a.sha256===b.sha256
-const digest=async(data:ArrayBuffer)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data))).map(n=>n.toString(16).padStart(2,"0")).join("")
 
 /** Explicit retry starts at zero with the same IDs; the source compares bytes.
  * Upload failure never calls send, and no content goes into an offline mailbox. */
@@ -27,7 +26,7 @@ export async function uploadInputs(source:SourceClient,fence:W.ProjectAssistantF
     const epoch=JSON.stringify({fence,revision})
     if(draft.fence&&draft.fence!==epoch){draft.id=crypto.randomUUID();draft.metadata=undefined}
     draft.fence=epoch
-    if(!draft.metadata)draft.metadata=inputMetadata({id:draft.id,name:draft.file.name,bytes:draft.file.size,sha256:await digest(await draft.file.arrayBuffer())})
+    if(!draft.metadata)draft.metadata=inputMetadata({id:draft.id,name:draft.file.name,bytes:draft.file.size,sha256:await fileDigest(await draft.file.arrayBuffer())})
     check();const file=draft.metadata
     for(let offset=0;;){
       const bytes=new Uint8Array(await draft.file.slice(offset,offset+INPUT_CHUNK_BYTES).arrayBuffer());check()
@@ -92,7 +91,7 @@ export async function loadInput(source:SourceClient,q:W.ProjectAssistantInputReq
       signal.removeEventListener("abort",onAbort)
     }
   }
-  const hash=await digest(bytes.buffer);check();if(hash!==file.sha256)throw failure("pa_invalid")
+  const hash=await fileDigest(bytes.buffer);check();if(hash!==file.sha256)throw failure("pa_invalid")
   const type=sniffImageBytes(bytes)||inlineImageType({name:file.name,bytes:file.bytes,artifact_id:""})||"application/octet-stream"
   return new Blob([bytes],{type})
 }

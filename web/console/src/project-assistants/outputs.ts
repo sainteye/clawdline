@@ -83,6 +83,11 @@ export function outputChunk(q:W.ProjectAssistantOutputRequest,offset:number,r:W.
   return {out,raw}
 }
 
+export async function fileDigest(data:ArrayBuffer):Promise<string> {
+  const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",data))
+  return Array.from(hash,n=>n.toString(16).padStart(2,"0")).join("")
+}
+
 /** A new load starts at zero. No bytes escape until the whole digest agrees. */
 export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputRequest,signal:AbortSignal,progress:(n:number,total:number)=>void=()=>{},options?:LoadOutputOptions):Promise<{output:W.ProjectAssistantOutput;blob:Blob}> {
   if(!source.output&&!source.outputRaw)throw failure("pa_unsupported")
@@ -158,8 +163,8 @@ export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputR
       signal.removeEventListener("abort",onAbort)
     }
   }
-  const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes!));check()
-  if([...hash].map(n=>n.toString(16).padStart(2,"0")).join("")!==meta.sha256)throw failure("pa_invalid")
+  const hash=await fileDigest(bytes!.buffer);check()
+  if(hash!==meta.sha256)throw failure("pa_invalid")
   const type=meta.artifact_id?"text/html":sniffImageBytes(bytes!)||inlineImageType(meta)||"application/octet-stream"
   const entry={output:meta,blob:new Blob([bytes!],{type})}
   outputBlobCache.set(outputCacheKey(source,q.key,meta.sha256),entry,meta.bytes)

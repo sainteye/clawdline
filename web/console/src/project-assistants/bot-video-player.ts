@@ -55,7 +55,7 @@ export function startVideo(player:HTMLElement,source:SourceClient,item:VideoItem
     events.audio(null)
     events.buffering(true)
     events.progress(0)
-    file=await loadVideoDownload(source,item,signal,(n,total)=>events.progress(Math.floor(n*100/total)))
+    file??=await loadVideoDownload(source,item,signal,(n,total)=>events.progress(Math.floor(n*100/total)))
     play(selected,previous)
   }
   function play(audioIndex?:number,previous?:Playback) {
@@ -71,7 +71,7 @@ export function startVideo(player:HTMLElement,source:SourceClient,item:VideoItem
         return
       }
       events.progress(0)
-      const answer=botVideo(source,item,events.progress,{audioIndex,onAudio:showAudio})
+      const answer=botVideo(source,item,events.progress,{audioIndex,onAudio:showAudio,onFile:blob=>{file=blob}})
       dispose=mountStreamingVideo(player,answer,errorText,{
         playable:(video:HTMLVideoElement)=>{
           const resume=previous
