@@ -10,7 +10,7 @@ import {isBotVideo,loadVideoDownload} from "./bot-video"
 import {startVideo,type AudioSelection} from "./bot-video-player"
 import {catalogFormat,catalogWord} from "../catalog"
 import {DOCUMENT_MAX_BYTES} from "../pages/documents/document-links.ts"
-import {bindArtifactAssetHydration,isHTMLFileName,MAX_HTML_PREVIEW_BYTES,subscribeArtifactLinks} from "./outputs"
+import {bindArtifactAssetHydration,isHTMLFileName,MAX_HTML_PREVIEW_BYTES,subscribeArtifactLinks,viewerDownloadName} from "./outputs"
 import type {CachedArtifactAsset} from "./output-cache"
 import {loadViewerContent,resolveFullArtifact,type ViewerValue} from "./output-viewer-load"
 import {openArtifactTab} from "./artifact-export"
@@ -24,8 +24,8 @@ export function libraryItemName(item:LibraryItem):string {
   return item.kind==="output"?item.message.output!.name:item.kind==="input"?item.file.name:tr("libraryPicture")+" "+item.attachment.id.slice(0,8)
 }
 
-function downloadViewerBlob(blob:Blob,name:string,asHTML:boolean) {
-  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name.replace(/[\/\\]/g,"_")+(asHTML?".html":"");a.click();setTimeout(()=>URL.revokeObjectURL(url),0)
+function downloadViewerBlob(blob:Blob,name:string,artifact:boolean) {
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=viewerDownloadName(name,artifact);a.click();setTimeout(()=>URL.revokeObjectURL(url),0)
 }
 
 function viewerFormat(item:LibraryItem,name:string) {
@@ -39,10 +39,10 @@ function viewerFormat(item:LibraryItem,name:string) {
 
 function saveViewerOutput(value:ViewerValue|null,source:SourceClient,artifact:boolean,active:AbortController|null,hydrated:ReadonlyMap<string,CachedArtifactAsset>,message:W.ProjectAssistantMessage) {
   if(!value||source.current?.()===false)return
-  if(value.blob){downloadViewerBlob(value.blob,value.name,artifact&&!isHTMLFileName(value.name));return}
+  if(value.blob){downloadViewerBlob(value.blob,value.name,artifact);return}
   const signal=(active??new AbortController()).signal
   void resolveFullArtifact(value,hydrated,source,message,signal)
-    .then(full=>{if(full&&source.current?.()!==false)downloadViewerBlob(full.blob,value.name,!isHTMLFileName(value.name))})
+    .then(full=>{if(full&&source.current?.()!==false)downloadViewerBlob(full.blob,value.name,true)})
     .catch(()=>{})
 }
 
@@ -74,7 +74,7 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
   const player=useRef<HTMLDivElement>(null)
   const [audio,setAudio]=useState<AudioSelection|null>(null)
   const [buffering,setBuffering]=useState(true),[saving,setSaving]=useState(false),[saveError,setSaveError]=useState("")
-  const htmlWorkspace=artifact||(canPreviewHTML&&(!value||!!value.html))
+  const htmlWorkspace=artifact||canPreviewHTML
   const kind=item.kind,message=item.message,file=item.kind==="input"?item.file:null,attachment=item.kind==="picture"?item.attachment:null
   // A resolved display title replaces the row objects without changing what is
   // read, so the transfer follows the bytes' authority and revision, not object identity.
@@ -115,10 +115,11 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
     cancel={pdf?undefined:tr("libraryCancel")} onCancel={pdf?undefined:()=>{active.current?.abort();setCancelled(true)}}/>
   const unavailable=cancelled?<p role="status">{tr("libraryCancelled")} <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></p>:
     error?<p role="alert">{video?catalogWord("documents",error==="video_format_unsupported"?"videoError":"videoReadFailed"):w.outputFailed+" ("+error+")"} <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></p>:null
-  if(htmlWorkspace)return <ArtifactWorkspace name={value?.name??name} message={message} html={value?.html} links={value?.links??[]}
+  const htmlUnavailable=htmlFile&&value&&!value.html?<div className="pa-library-actions"><p>{w.markdownPreviewUnavailable}</p><button type="button" onClick={save}>{w.downloadFile}</button></div>:null
+  if(htmlWorkspace)return <ArtifactWorkspace name={value?.name??name} message={message} html={value&&(artifact||value.html)?value.html:undefined} links={value?.links??[]}
     w={w} access={artifact?artifactComposer:undefined} onClose={onClose} save={save} openTab={openTab} refresh={()=>setAttempt(n=>n+1)}
     rename={artifact&&value?.output&&source.renameArtifact&&source.canRenameArtifact?.()===true?<ArtifactRename titleIcon={<ArtifactIcon size={17}/>} source={source} message={message} output={value.output} w={w} onRenamed={()=>{setAttempt(n=>n+1);onRenamed?.()}}/>:undefined}
-    state={loading||unavailable}/>
+    state={loading||unavailable||htmlUnavailable}/>
   const isPicture=!markdownFile&&!value?.pdfURL&&!!value?.pictureURL&&!value?.links.length
   return <div className="pa-output-scrim" {...backdrop}><div ref={panel} className="pa-output-overlay" data-markdown={markdownFile||undefined} data-video={video||undefined} data-picture={isPicture||undefined} role="dialog" aria-modal="true" aria-label={value?.name??name}>
     <header><h3 title={value?.name??name}>{value?.name??name}</h3>

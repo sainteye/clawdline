@@ -966,8 +966,13 @@ test("shared and attached HTML files decode for sandboxed report viewing within 
     const output={id:"out-"+name,name,bytes:bytes.byteLength,sha256:hash,artifact_id:""}
     const file={id:crypto.randomUUID(),name,bytes:bytes.byteLength,sha256:hash}
     const message={id:"msg-"+name,seq:1,at:"2027-01-02T00:00:00Z",fence,role:"assistant",text:"",...(kind==="output"?{output}:{files:[file]})}
+    let artifactViewCalled=false
     const source={
       machineID:key.machine_id,current:()=>true,
+      canArtifactView:()=>true,
+      async artifactView(){artifactViewCalled=true;throw new Error("non-artifact HTML must not call artifactView")},
+      canRenameArtifact:()=>true,
+      async renameArtifact(){throw new Error("non-artifact HTML must not rename")},
       async output(r){return{contract_version:"project-assistants.v1",key,conversation_id:"c",message_id:message.id,offset:r.offset,output,data:Buffer.from(bytes.subarray(r.offset,r.offset+384*1024)).toString("base64"),source:{machine_id:key.machine_id,state:"online",access:"interactive",readable:true,writable:true,fresh:true,observed_at:"",capabilities:[]}}},
       async input(r){return{contract_version:"project-assistants.v1",key,conversation_id:"c",message_id:message.id,offset:r.offset,file,data:Buffer.from(bytes.subarray(r.offset,r.offset+384*1024)).toString("base64"),source:{machine_id:key.machine_id,state:"online",access:"interactive",readable:true,writable:true,fresh:true,observed_at:"",capabilities:[]}}},
     }
@@ -979,6 +984,7 @@ test("shared and attached HTML files decode for sandboxed report viewing within 
       signal:new AbortController().signal,hydrated:new Map(),hydrator:null,
       onProgress:()=>{},onValue:v=>{received=v},onPreviewURL:()=>{},onStaleVersion:()=>{},
     })
+    assert.equal(artifactViewCalled,false,"non-artifact HTML must never call artifactView")
     return {received,message,output,file,source}
   }
 
@@ -996,6 +1002,10 @@ test("shared and attached HTML files decode for sandboxed report viewing within 
 
   const invalidUTF8=await runCase("output","broken.html",new Uint8Array([0xff,0xfe,0x3c,0x68,0x31,0x3e]))
   assert.equal(invalidUTF8.received.html,"")
+
+  const pngDisguisedAsHTML=await runCase("output","disguised.html",new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]))
+  assert.equal(pngDisguisedAsHTML.received.html,"")
+  assert.equal(pngDisguisedAsHTML.received.pictureURL,"","disguised raster image named .html must not emit both image and preview-unavailable")
 
   const withNul=await runCase("output","nul.html",new Uint8Array([0x3c,0x70,0x3e,0x00,0x3c,0x2f,0x70,0x3e]))
   assert.equal(withNul.received.html,"")

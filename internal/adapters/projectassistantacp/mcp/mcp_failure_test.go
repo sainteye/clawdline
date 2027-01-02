@@ -118,9 +118,9 @@ func TestMCPFailureResultIncludesActionableGuidance(t *testing.T) {
 		want  string
 	}{
 		{pa.Invalid, "mcp_output", "does not accept name"},
-		{pa.Invalid, "output_name", "non-empty title"},
+		{pa.Invalid, "output_name", "omit title when updating"},
 		{pa.Invalid, "artifact_html", "UTF-8 HTML"},
-		{pa.CapacityFull, "output_bytes", "5 MiB"},
+		{pa.CapacityFull, "output_bytes", "turns that allow regular file sharing"},
 	} {
 		got := extract(t, mcpFailureResult("publish_artifact", nil, refusal(tc.code, tc.field)))
 		reason, _ := got["reason"].(string)

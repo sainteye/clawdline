@@ -358,11 +358,11 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 		case code == string(pa.Invalid) && field == "mcp_output":
 			result["reason"] = "Pass idempotency_key, path, and title (or artifact to update an existing one); publish_artifact does not accept name."
 		case code == string(pa.Invalid) && field == "output_name":
-			result["reason"] = "New artifacts require a non-empty title (up to 200 UTF-8 bytes, no control characters)."
+			result["reason"] = "Artifact titles must be non-empty, up to 200 UTF-8 bytes, with no control characters (omit title when updating an existing artifact to keep its current title)."
 		case code == string(pa.Invalid) && field == "artifact_html":
 			result["reason"] = "The file must be valid UTF-8 HTML."
 		case code == string(pa.CapacityFull) && field == "output_bytes":
-			result["reason"] = "HTML artifacts are limited to 5 MiB; shrink embedded media or share the raw file with send_file (up to 100 MiB)."
+			result["reason"] = "HTML artifacts are limited to 5 MiB; shrink embedded media or, in turns that allow regular file sharing, share the raw file with send_file (up to 100 MiB)."
 		}
 	}
 	if (name == "publish_artifact" || name == "send_file") && code == string(pa.ScopeDenied) {

@@ -49,11 +49,6 @@ async function utf8Text(blob: Blob, maxBytes: number): Promise<string | null> {
   }
 }
 
-async function markdownText(blob: Blob, maxBytes: number): Promise<string | null> {
-  // Match the existing document reader's text budget. The original stays downloadable.
-  return utf8Text(blob, maxBytes)
-}
-
 async function htmlPreviewText(blob: Blob, maxBytes: number): Promise<string> {
   if (blob.size <= 0) return ""
   return (await utf8Text(blob, maxBytes)) ?? ""
@@ -228,9 +223,10 @@ export async function loadViewerContent(p: LoadViewerParams): Promise<void> {
     p.onProgress(blob.size, blob.size)
   }
   const isPDF = p.pdf && (await blob.slice(0, 5).text()) === "%PDF-"
-  const markdown = p.markdownFile ? await markdownText(blob, p.markdownMaxBytes) : null
+  // Match the existing document reader's text budget. The original stays downloadable.
+  const markdown = p.markdownFile ? await utf8Text(blob, p.markdownMaxBytes) : null
   if (!p.artifact && p.htmlFile) html = await htmlPreviewText(blob, p.htmlMaxBytes ?? 0)
-  const pictureType = p.artifact || html ? "" : p.attachment ? p.attachment.media_type : await sniffImageBlob(blob)
+  const pictureType = p.artifact || p.htmlFile ? "" : p.attachment ? p.attachment.media_type : await sniffImageBlob(blob)
   if (p.signal.aborted || p.source.current?.() === false) return
   if (output) p.onResolved?.(output)
   const previewURL = previewObjectURL(blob, pictureType, isPDF)

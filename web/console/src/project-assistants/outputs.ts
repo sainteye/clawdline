@@ -41,6 +41,13 @@ export function isHTMLFileName(name:string):boolean {
   return /\.html?$/i.test(base)
 }
 
+/** Computes the download filename; artifact exports append .html unless the
+ * literal name already ends with .html/.htm (including trailing labels like "(v2)"). */
+export function viewerDownloadName(name:string,artifact:boolean):string {
+  const safe=name.replace(/[\/\\]/g,"_")
+  return artifact&&!/\.html?$/i.test(safe.trimEnd())?safe+".html":safe
+}
+
 const ascii4=(b:Uint8Array,at:number)=>String.fromCharCode(b[at],b[at+1],b[at+2],b[at+3])
 
 /** Sniff safe raster image formats from verified bytes. SVG and HTML stay files. */

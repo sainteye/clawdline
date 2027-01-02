@@ -5,7 +5,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {ARTIFACT_ASSET_PREFIX,ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,artifactTabLinkScript,INLINE_IMAGE_BYTES,isHTMLFileName,MAX_HTML_PREVIEW_BYTES,OUTPUT_CHUNK_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,clearOutputCaches,inlineImageType,loadArtifactAsset,loadArtifactView,loadOutput,loadOutputThumb,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,reassembleArtifactHTML,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
+import {ARTIFACT_ASSET_PREFIX,ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,artifactTabLinkScript,INLINE_IMAGE_BYTES,isHTMLFileName,MAX_HTML_PREVIEW_BYTES,OUTPUT_CHUNK_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,clearOutputCaches,inlineImageType,loadArtifactAsset,loadArtifactView,loadOutput,loadOutputThumb,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,reassembleArtifactHTML,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks,viewerDownloadName} from "./outputs.ts"
 import {errorCode,failure} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}
@@ -546,4 +546,10 @@ test("isHTMLFileName detects .html and .htm files even with trailing labels and 
     assert.equal(isHTMLFileName(yes),true,yes)
   for(const no of ["report.html.txt","notes.md","html","diagram.svg","archive.zip","report.xhtml",""])
     assert.equal(isHTMLFileName(no),false,no)
+  assert.equal(viewerDownloadName("Interactive report",true),"Interactive report.html")
+  assert.equal(viewerDownloadName("Quarterly.html (final)",true),"Quarterly.html (final).html")
+  assert.equal(viewerDownloadName("report.html",true),"report.html")
+  assert.equal(viewerDownloadName("REPORT.HTM",true),"REPORT.HTM")
+  assert.equal(viewerDownloadName("展示候選總覽.html",false),"展示候選總覽.html")
+  assert.equal(viewerDownloadName("a/b\\c.html",false),"a_b_c.html")
 })
