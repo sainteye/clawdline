@@ -112,6 +112,22 @@ func TestMCPFailureResultIncludesActionableGuidance(t *testing.T) {
 	if outSym["field"] != "output_symlink" || !strings.Contains(outSym["reason"].(string), "symlink") {
 		t.Fatalf("send_file output_symlink missing actionable reason: %#v", outSym)
 	}
+	for _, tc := range []struct {
+		code  pa.ErrorCode
+		field string
+		want  string
+	}{
+		{pa.Invalid, "mcp_output", "does not accept name"},
+		{pa.Invalid, "output_name", "non-empty title"},
+		{pa.Invalid, "artifact_html", "UTF-8 HTML"},
+		{pa.CapacityFull, "output_bytes", "5 MiB"},
+	} {
+		got := extract(t, mcpFailureResult("publish_artifact", nil, refusal(tc.code, tc.field)))
+		reason, _ := got["reason"].(string)
+		if got["field"] != tc.field || !strings.Contains(reason, tc.want) {
+			t.Fatalf("publish_artifact %s/%s missing actionable reason %q: %#v", tc.code, tc.field, tc.want, got)
+		}
+	}
 	secret := extract(t, mcpFailureResult("save_progress", nil, refusal(pa.Invalid, "routine_progress_secret")))
 	if secret["field"] != "routine_progress_secret" || !strings.Contains(secret["reason"].(string), "密碼") || !strings.Contains(secret["reason"].(string), "帳號") {
 		t.Fatalf("save_progress routine_progress_secret missing trigger details: %#v", secret)

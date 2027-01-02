@@ -31,14 +31,14 @@ export interface ViewerValue {
 }
 
 export function extractArtifactLinks(html: string): string[] {
-  if (!html) return []
+  if (!html || typeof document === "undefined") return []
   const inert = document.createElement("template")
+  if (!inert?.content?.querySelectorAll) return []
   inert.innerHTML = html
   return [...new Set([...inert.content.querySelectorAll("a[href]")].map(a => artifactListedLink(a.getAttribute("href"))).filter((h): h is string => h !== null))]
 }
 
-async function markdownText(blob: Blob, maxBytes: number): Promise<string | null> {
-  // Match the existing document reader's text budget. The original stays downloadable.
+async function utf8Text(blob: Blob, maxBytes: number): Promise<string | null> {
   if (blob.size > maxBytes) return null
   const bytes = await blob.arrayBuffer()
   try {
@@ -47,6 +47,16 @@ async function markdownText(blob: Blob, maxBytes: number): Promise<string | null
   } catch {
     return null
   }
+}
+
+async function markdownText(blob: Blob, maxBytes: number): Promise<string | null> {
+  // Match the existing document reader's text budget. The original stays downloadable.
+  return utf8Text(blob, maxBytes)
+}
+
+async function htmlPreviewText(blob: Blob, maxBytes: number): Promise<string> {
+  if (blob.size <= 0) return ""
+  return (await utf8Text(blob, maxBytes)) ?? ""
 }
 
 function previewObjectURL(blob: Blob, pictureType: string, isPDF: boolean): string {
@@ -132,6 +142,8 @@ export interface LoadViewerParams {
   pdf: boolean
   markdownFile: boolean
   markdownMaxBytes: number
+  htmlFile?: boolean
+  htmlMaxBytes?: number
   attempt: number
   signal: AbortSignal
   hydrated: Map<string, CachedArtifactAsset>
@@ -217,7 +229,8 @@ export async function loadViewerContent(p: LoadViewerParams): Promise<void> {
   }
   const isPDF = p.pdf && (await blob.slice(0, 5).text()) === "%PDF-"
   const markdown = p.markdownFile ? await markdownText(blob, p.markdownMaxBytes) : null
-  const pictureType = p.artifact ? "" : p.attachment ? p.attachment.media_type : await sniffImageBlob(blob)
+  if (!p.artifact && p.htmlFile) html = await htmlPreviewText(blob, p.htmlMaxBytes ?? 0)
+  const pictureType = p.artifact || html ? "" : p.attachment ? p.attachment.media_type : await sniffImageBlob(blob)
   if (p.signal.aborted || p.source.current?.() === false) return
   if (output) p.onResolved?.(output)
   const previewURL = previewObjectURL(blob, pictureType, isPDF)

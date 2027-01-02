@@ -30,7 +30,7 @@ export function ArtifactWorkspace({name,message,html,links,w,state,rename,access
   name:string;message:ProjectAssistantMessage;html:string|undefined;links:readonly string[];w:Words;
   state:ReactNode;rename?:ReactNode;access?:ArtifactComposerAccess;onClose:()=>void;save:()=>void;openTab:(print:boolean)=>Promise<boolean>;refresh:()=>void;
 }) {
-  const artifactID=message.output!.artifact_id
+  const artifactID=message.output?.artifact_id??""
   const frame=useMemo(()=>html===undefined?undefined:artifactFrame(html),[html])
   const [draft,setDraft]=useState(()=>access?.read(artifactID)??"")
   const [sending,setSending]=useState(false),[receipt,setReceipt]=useState<ArtifactSendResult|null>(null)

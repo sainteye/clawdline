@@ -12,7 +12,7 @@ globalThis.document??={getElementById:()=>null,querySelector:()=>null,querySelec
 // The composer shares the browser recorder; rendering does not open it.
 globalThis.location??=new URL("http://synthetic.invalid/")
 globalThis.window??={document:globalThis.document,location:globalThis.location,navigator:globalThis.navigator,matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){}}),addEventListener(){},removeEventListener(){}}
-const {outputFiles}=await build({stdin:{contents:'export {BackgroundList,BackgroundCapsule,BackgroundHandoff} from "./BackgroundTasks";export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,permissionSections,withPermissionRecovery} from "./Chat";export {Trace,internalTrace,visibleTrace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton,DocumentSkeleton,DocumentSkeletonView} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,persistedHeldFailure} from "./UnsentRetry";export {settledRetry,restoreSendDraft} from "./chat-send";export {createViewState,draftIdentity} from "./view-state";export {ContextUsage} from "./ContextUsage";export {ContextMenu} from "./ContextMenu";export {TurnInterruption,RestartControls} from "./TurnInterruption";export {Composer} from "./Composer";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {default as BotTower} from "./tower/BotTower";export {TowerErrorPanel} from "./tower/TowerErrorPanel";export {towerBots,errorList} from "./tower/tower-state";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},define:{"import.meta.url":JSON.stringify(import.meta.url)}})
+const {outputFiles}=await build({stdin:{contents:'export {BackgroundList,BackgroundCapsule,BackgroundHandoff} from "./BackgroundTasks";export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,permissionSections,withPermissionRecovery} from "./Chat";export {Trace,internalTrace,visibleTrace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton,DocumentSkeleton,DocumentSkeletonView} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,persistedHeldFailure} from "./UnsentRetry";export {settledRetry,restoreSendDraft} from "./chat-send";export {createViewState,draftIdentity} from "./view-state";export {ContextUsage} from "./ContextUsage";export {ContextMenu} from "./ContextMenu";export {TurnInterruption,RestartControls} from "./TurnInterruption";export {Composer} from "./Composer";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {default as BotTower} from "./tower/BotTower";export {TowerErrorPanel} from "./tower/TowerErrorPanel";export {towerBots,errorList} from "./tower/tower-state";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client";export {OutputViewer} from "./OutputViewer";export {loadViewerContent} from "./output-viewer-load";export {MAX_HTML_PREVIEW_BYTES} from "./outputs"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},define:{"import.meta.url":JSON.stringify(import.meta.url)}})
 const compiled={exports:{}}
 // The browser bridge owns singleton clocks. Keep their lifetime inside this SSR fixture.
 const importedTimers=[],nativeTimers={setTimeout:globalThis.setTimeout,setInterval:globalThis.setInterval}
@@ -20,7 +20,7 @@ for(const kind of Object.keys(nativeTimers))globalThis[kind]=(...args)=>{const t
 try{new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)}
 finally{Object.assign(globalThis,nativeTimers)}
 after(()=>{for(const timer of importedTimers)clearTimeout(timer)})
-const {BotTower,TowerErrorPanel,towerBots,errorList,BackgroundList,BackgroundCapsule,BackgroundHandoff,ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,persistedHeldFailure,settledRetry,restoreSendDraft,createViewState,draftIdentity,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,permissionSections,withPermissionRecovery,Trace,internalTrace,visibleTrace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,DocumentSkeleton,DocumentSkeletonView,ContextUsage,ContextMenu,TurnInterruption,RestartControls,Composer,assistantBadge}=compiled.exports
+const {OutputViewer,loadViewerContent,MAX_HTML_PREVIEW_BYTES,BotTower,TowerErrorPanel,towerBots,errorList,BackgroundList,BackgroundCapsule,BackgroundHandoff,ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,persistedHeldFailure,settledRetry,restoreSendDraft,createViewState,draftIdentity,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,permissionSections,withPermissionRecovery,Trace,internalTrace,visibleTrace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,DocumentSkeleton,DocumentSkeletonView,ContextUsage,ContextMenu,TurnInterruption,RestartControls,Composer,assistantBadge}=compiled.exports
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props))
 const timeline=messages=>messages.map(message=>({id:message.id,kind:"message",anchor_message_seq:message.seq,observed_event_seq:0,message}))
 test("fixed global entry is bilingual and has no microphone or model side effect",()=>{
@@ -952,4 +952,68 @@ test("TurnInterruption shows provider failure_detail and offers New session on r
     assert.match(noUsage,new RegExp(`class="pa-new-session-button"[^>]*>${w.compactNewSession}<`))
     assert.equal(render(ContextMenu,{w,compactBlock:null,compacting:false,onCompact:()=>{}}),"")
   }
+})
+
+test("shared and attached HTML files decode for sandboxed report viewing within the 5 MiB UTF-8 bound",async()=>{
+  const key={machine_id:"m",bot_id:"b"}
+  const fence={key,project:{machine_id:"m",project_id:"p",canonical_id:"/repo",kind:"repository"},conversation_id:"c",binding_id:"bind",generation:1}
+  const sha256=async(bytes)=>{
+    const digest=await crypto.subtle.digest("SHA-256",bytes)
+    return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("")
+  }
+  const runCase=async(kind,name,bytes,maxBytes=MAX_HTML_PREVIEW_BYTES)=>{
+    const hash=await sha256(bytes)
+    const output={id:"out-"+name,name,bytes:bytes.byteLength,sha256:hash,artifact_id:""}
+    const file={id:crypto.randomUUID(),name,bytes:bytes.byteLength,sha256:hash}
+    const message={id:"msg-"+name,seq:1,at:"2027-01-02T00:00:00Z",fence,role:"assistant",text:"",...(kind==="output"?{output}:{files:[file]})}
+    const source={
+      machineID:key.machine_id,current:()=>true,
+      async output(r){return{contract_version:"project-assistants.v1",key,conversation_id:"c",message_id:message.id,offset:r.offset,output,data:Buffer.from(bytes.subarray(r.offset,r.offset+384*1024)).toString("base64"),source:{machine_id:key.machine_id,state:"online",access:"interactive",readable:true,writable:true,fresh:true,observed_at:"",capabilities:[]}}},
+      async input(r){return{contract_version:"project-assistants.v1",key,conversation_id:"c",message_id:message.id,offset:r.offset,file,data:Buffer.from(bytes.subarray(r.offset,r.offset+384*1024)).toString("base64"),source:{machine_id:key.machine_id,state:"online",access:"interactive",readable:true,writable:true,fresh:true,observed_at:"",capabilities:[]}}},
+    }
+    let received=null
+    await loadViewerContent({
+      source,kind,message,file:kind==="input"?file:null,attachment:null,name,
+      artifact:false,pdf:false,markdownFile:false,markdownMaxBytes:2*1024*1024,
+      htmlFile:true,htmlMaxBytes:maxBytes,attempt:0,
+      signal:new AbortController().signal,hydrated:new Map(),hydrator:null,
+      onProgress:()=>{},onValue:v=>{received=v},onPreviewURL:()=>{},onStaleVersion:()=>{},
+    })
+    return {received,message,output,file,source}
+  }
+
+  const reportBytes=new TextEncoder().encode("<!doctype html><h1>Quarterly Report</h1><p>Ready</p>")
+  const shared=await runCase("output","report.html",reportBytes)
+  assert.equal(shared.received.html,"<!doctype html><h1>Quarterly Report</h1><p>Ready</p>")
+  assert.equal(shared.received.blob.size,reportBytes.byteLength)
+
+  const attached=await runCase("input","summary.htm",reportBytes)
+  assert.equal(attached.received.html,"<!doctype html><h1>Quarterly Report</h1><p>Ready</p>")
+
+  const tooBig=await runCase("output","huge.html",reportBytes,16)
+  assert.equal(tooBig.received.html,"")
+  assert.equal(tooBig.received.blob.size,reportBytes.byteLength)
+
+  const invalidUTF8=await runCase("output","broken.html",new Uint8Array([0xff,0xfe,0x3c,0x68,0x31,0x3e]))
+  assert.equal(invalidUTF8.received.html,"")
+
+  const withNul=await runCase("output","nul.html",new Uint8Array([0x3c,0x70,0x3e,0x00,0x3c,0x2f,0x70,0x3e]))
+  assert.equal(withNul.received.html,"")
+
+  const empty=await runCase("output","empty.html",new Uint8Array())
+  assert.equal(empty.received.html,"")
+
+  const w=words("zh-Hant")
+  const composer={blocked:false,read:()=>"",write:()=>{},send:async()=>({state:"refused"}),progress:()=>null}
+  const sharedHTMLView=render(OutputViewer,{item:{kind:"output",key:shared.output.id,message:shared.message},source:shared.source,w,onClose:()=>{},artifactComposer:composer})
+  assert.match(sharedHTMLView,/pa-artifact-bar/,"shared .html opens in the sandboxed report workspace")
+  assert.doesNotMatch(sharedHTMLView,/pa-artifact-composer/,"non-artifact .html omits the artifact reply composer")
+  assert.doesNotMatch(sharedHTMLView,/pa-artifact-rename/,"non-artifact .html omits artifact rename")
+
+  const inputHTMLView=render(OutputViewer,{item:{kind:"input",key:attached.file.id,message:attached.message,file:attached.file},source:attached.source,w,onClose:()=>{}})
+  assert.match(inputHTMLView,/pa-artifact-bar/,"attached .htm opens in the sandboxed report workspace without crashing when message.output is absent")
+
+  const oversizedOutput={...shared.output,id:"oversized",name:"oversized.html",bytes:MAX_HTML_PREVIEW_BYTES+1}
+  const oversizedView=render(OutputViewer,{item:{kind:"output",key:oversizedOutput.id,message:{...shared.message,output:oversizedOutput}},source:shared.source,w,onClose:()=>{}})
+  assert.match(oversizedView,/pa-output-overlay/,"oversized .html falls back to the ordinary file overlay")
 })

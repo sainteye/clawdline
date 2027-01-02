@@ -15,23 +15,36 @@ import (
 func TestEveryBotFrameSaysToSendFilesNotPaths(t *testing.T) {
 	for _, agent := range []pa.Agent{pa.ClaudeCode, pa.Codex, pa.Grok, pa.Gemini} {
 		prompt := systemPrompt(projectassistant.OpenRequest{Bot: pa.Bot{Name: "Synthetic", Agent: agent}, Directory: t.TempDir()})
-		for _, fact := range []string{"call send_file with its path", "file:// link in your text is not a download"} {
+		for _, fact := range []string{"call send_file with its path", "file:// link in your text is not a download", "existing .html", "publish_artifact"} {
 			if !strings.Contains(prompt, fact) {
 				t.Fatalf("%s frame does not say %q", agent, fact)
 			}
 		}
 	}
+	if !strings.Contains(SendFileReminder, "publish_artifact") || !strings.Contains(SendFileReminder, "send_file") {
+		t.Fatalf("SendFileReminder should cover both publish_artifact and send_file: %s", SendFileReminder)
+	}
+	var sawSendFile, sawPublishArtifact bool
 	for _, tool := range acpmcp.Tools() {
 		m := tool.(map[string]any)
-		if m["name"] == "send_file" {
+		switch m["name"] {
+		case "send_file":
 			d := m["description"].(string)
-			if !strings.Contains(d, "copy a file made elsewhere") || !strings.Contains(d, "picture shows in place") {
+			if !strings.Contains(d, "copy a file made elsewhere") || !strings.Contains(d, "picture shows in place") || !strings.Contains(d, "publish_artifact") {
 				t.Fatalf("send_file description: %s", d)
 			}
-			return
+			sawSendFile = true
+		case "publish_artifact":
+			d := m["description"].(string)
+			if !strings.Contains(d, "new or existing") {
+				t.Fatalf("publish_artifact description: %s", d)
+			}
+			sawPublishArtifact = true
 		}
 	}
-	t.Fatal("send_file is not listed")
+	if !sawSendFile || !sawPublishArtifact {
+		t.Fatalf("missing tools: send_file=%v publish_artifact=%v", sawSendFile, sawPublishArtifact)
+	}
 }
 
 func TestResumedSessionHearsTheSendFileReminderOnPersonTurnsOnly(t *testing.T) {

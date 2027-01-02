@@ -206,7 +206,7 @@ func (c *Client) beforeSteer(turnID string) error {
 
 // SendFileReminder follows a person's message in a resumed session, whose
 // frozen instructions may not yet say how to hand over a file.
-const SendFileReminder = "[Clawdline: send_file(path, name?) shares a file in your working directory, such as an image you made, as a card in this chat; pictures show in place. Use it instead of a local path or file:// link, which the user cannot open.]"
+const SendFileReminder = "[Clawdline: publish_artifact(path, title) shares an HTML report as a readable document, and send_file(path, name?) shares other files such as images (pictures show in place). Use them instead of a local path or file:// link, which the user cannot open.]"
 
 // withSendFileReminder appends SendFileReminder to a person's own message when
 // the session's instructions may predate it. Bot requests, replies and host

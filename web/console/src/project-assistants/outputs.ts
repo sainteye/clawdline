@@ -16,6 +16,9 @@ export function outputMetadata(o:W.ProjectAssistantOutput):W.ProjectAssistantOut
 /** The largest shared picture a chat fetches whole to show in place
  * (internal/domain/projectassistant.MaxInlineImageBytes, as Codync's INLINE_BYTES). */
 export const INLINE_IMAGE_BYTES=20*1024*1024
+/** The largest shared or attached HTML file the viewer decodes for sandboxed preview
+ * (same registered 5 MiB bound as internal/domain/projectassistant.MaxArtifactBytes). */
+export const MAX_HTML_PREVIEW_BYTES=5*1024*1024
 const IMAGE_TYPES:Record<string,string>={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",heic:"image/heic",heif:"image/heif",gif:"image/gif",webp:"image/webp",avif:"image/avif",tiff:"image/tiff",tif:"image/tiff",bmp:"image/bmp"}
 const TRAILING_LABEL=/(?:\s*(?:\([^()]*\)|\uFF08[^\uFF08\uFF09]*\uFF09|\[[^\[\]]*\]|\u3010[^\u3010\u3011]*\u3011))+\s*$/
 const BMP_DIB_SIZES=new Set([12,40,52,56,108,124])
@@ -29,6 +32,13 @@ export function inlineImageType(o:Pick<W.ProjectAssistantOutput,"name"|"bytes"|"
   const base=o.name.trimEnd().replace(TRAILING_LABEL,"")
   const dot=base.lastIndexOf(".")
   return dot<0?"":IMAGE_TYPES[base.slice(dot+1).toLowerCase()]??""
+}
+
+/** Reports whether a filename refers to an HTML document (.html or .htm),
+ * ignoring trailing parenthetical labels just like inlineImageType. */
+export function isHTMLFileName(name:string):boolean {
+  const base=name.trimEnd().replace(TRAILING_LABEL,"")
+  return /\.html?$/i.test(base)
 }
 
 const ascii4=(b:Uint8Array,at:number)=>String.fromCharCode(b[at],b[at+1],b[at+2],b[at+3])

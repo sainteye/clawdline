@@ -5,7 +5,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {ARTIFACT_ASSET_PREFIX,ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,artifactTabLinkScript,INLINE_IMAGE_BYTES,OUTPUT_CHUNK_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,clearOutputCaches,inlineImageType,loadArtifactAsset,loadArtifactView,loadOutput,loadOutputThumb,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,reassembleArtifactHTML,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
+import {ARTIFACT_ASSET_PREFIX,ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,artifactTabLinkScript,INLINE_IMAGE_BYTES,isHTMLFileName,MAX_HTML_PREVIEW_BYTES,OUTPUT_CHUNK_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,clearOutputCaches,inlineImageType,loadArtifactAsset,loadArtifactView,loadOutput,loadOutputThumb,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,reassembleArtifactHTML,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
 import {errorCode,failure} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}
@@ -538,4 +538,12 @@ test("a Bot video recovers one lost range without retrying revoked, stale or den
     assert.equal(finished,mode==="lost")
     assert.equal(tries,mode==="lost"||mode==="offline"?2:1)
   }
+})
+
+test("isHTMLFileName detects .html and .htm files even with trailing labels and ignores other extensions",()=>{
+  assert.equal(MAX_HTML_PREVIEW_BYTES,5*1024*1024)
+  for(const yes of ["report.html","REPORT.HTM","overview.html (v2)","總覽.html（預覽）","summary.htm [1]"])
+    assert.equal(isHTMLFileName(yes),true,yes)
+  for(const no of ["report.html.txt","notes.md","html","diagram.svg","archive.zip","report.xhtml",""])
+    assert.equal(isHTMLFileName(no),false,no)
 })
